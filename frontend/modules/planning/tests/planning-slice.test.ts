@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { ar as planningAr } from "../i18n/ar.ts";
 import { en as planningEn } from "../i18n/en.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import {
+  toMoney,
+  parseSafeDecimal,
+  canonicalDimensionString,
+  makeRowKey,
+  makeCellKey,
+  generateFiscalPeriods,
+  formatDimensionSummary
+} from "../utils.ts";
 import { PLANNING_DESTINATIONS } from "../../../app/router/destination-registry.ts";
 import { ApiError } from "../../../core/api/http-client.ts";
 
@@ -113,5 +121,93 @@ describe("TODIR Module 28 (Planning & FP&A) — Frontend Unit & Slice Suite", ()
 
     assert.equal(baseline.originalBudget, 150000);
     assert.equal(computeCurrentBudget(baseline), 165000);
+  });
+
+  test("parseSafeDecimal validates decimals, zero, negatives, and positive constraints", () => {
+    // Standard positive decimal
+    const r1 = parseSafeDecimal("150000.75");
+    assert.equal(r1.isValid, true);
+    assert.equal(r1.value, 150000.75);
+
+    // Zero
+    const rZero = parseSafeDecimal("0");
+    assert.equal(rZero.isValid, true);
+    assert.equal(rZero.value, 0);
+
+    // Negative allowed
+    const rNeg = parseSafeDecimal("-500.25", { allowNegative: true });
+    assert.equal(rNeg.isValid, true);
+    assert.equal(rNeg.value, -500.25);
+
+    // Negative disallowed by default
+    const rNegDefault = parseSafeDecimal("-500.25");
+    assert.equal(rNegDefault.isValid, false);
+
+    // Require positive (zero rejected)
+    const rReqPosZero = parseSafeDecimal("0", { requirePositive: true });
+    assert.equal(rReqPosZero.isValid, false);
+
+    const rReqPosVal = parseSafeDecimal("100", { requirePositive: true });
+    assert.equal(rReqPosVal.isValid, true);
+    assert.equal(rReqPosVal.value, 100);
+
+    // Malformed strings rejected
+    assert.equal(parseSafeDecimal("abc").isValid, false);
+    assert.equal(parseSafeDecimal("").isValid, false);
+    assert.equal(parseSafeDecimal("12.34.56").isValid, false);
+    assert.equal(parseSafeDecimal(null).isValid, false);
+    assert.equal(parseSafeDecimal(undefined).isValid, false);
+  });
+
+  test("canonicalDimensionString produces deterministic JSON regardless of key order", () => {
+    const dimA = { department: "Sales", costCenter: "CC-101" };
+    const dimB = { costCenter: "CC-101", department: "Sales" };
+    const strA = canonicalDimensionString(dimA);
+    const strB = canonicalDimensionString(dimB);
+
+    assert.equal(strA, strB);
+    assert.equal(strA, '{"costCenter":"CC-101","department":"Sales"}');
+
+    // Null/undefined/empty
+    assert.equal(canonicalDimensionString(null), "{}");
+    assert.equal(canonicalDimensionString(undefined), "{}");
+    assert.equal(canonicalDimensionString({}), "{}");
+  });
+
+  test("makeRowKey and makeCellKey guarantee distinct coordinate identities", () => {
+    const entity = "00000000-0000-0000-0000-000000000001";
+    const metric = "OPEX";
+
+    const rowSales = makeRowKey(entity, metric, { department: "Sales" });
+    const rowEng = makeRowKey(entity, metric, { department: "Engineering" });
+    const rowNoDim = makeRowKey(entity, metric, null);
+
+    // Must all be unique
+    assert.notEqual(rowSales, rowEng);
+    assert.notEqual(rowSales, rowNoDim);
+    assert.notEqual(rowEng, rowNoDim);
+
+    // Cell keys combine legalEntityId, metricCode, dimensionKey, and periodStart
+    const cellP1 = makeCellKey(entity, metric, { department: "Sales" }, "2026-01-01");
+    const cellP2 = makeCellKey(entity, metric, { department: "Sales" }, "2026-02-01");
+    const cellEngP1 = makeCellKey(entity, metric, { department: "Engineering" }, "2026-01-01");
+
+    assert.notEqual(cellP1, cellP2);
+    assert.notEqual(cellP1, cellEngP1);
+    assert.equal(cellP1, `${rowSales}::2026-01-01`);
+  });
+
+  test("generateFiscalPeriods generates sequential monthly start dates", () => {
+    const periods = generateFiscalPeriods("2027-01-01", "2027-12-01");
+    assert.equal(periods.length, 12);
+    assert.equal(periods[0], "2027-01-01");
+    assert.equal(periods[1], "2027-02-01");
+    assert.equal(periods[11], "2027-12-01");
+  });
+
+  test("formatDimensionSummary displays clean human-readable badges", () => {
+    assert.deepEqual(formatDimensionSummary({ department: "Sales", region: "EMEA" }), ["department: Sales", "region: EMEA"]);
+    assert.deepEqual(formatDimensionSummary(null), []);
+    assert.deepEqual(formatDimensionSummary({}), []);
   });
 });

@@ -9,7 +9,7 @@ import { useSubledgerScope } from "../hooks/subledger-queries.ts";
 import { useCollectionsAnalysisRecommendations, useCollectionsAnalysisResult, useCollectionsAnalysisRuns, useCollectionsAnalysisStatus, useReviewCollectionsRecommendation, useStartCollectionsAnalysis } from "../hooks/collections-analysis-queries.ts";
 import type { AnalysisPartySummary, AnalysisRecommendation, AnalysisRun } from "../services/collections-analysis-api.ts";
 
-const money = (amount: string, currency: string) => <MoneyDisplay value={{ amount, currency }} displayCurrencyCode />;
+const money = (amount: string | number, currency: string) => <MoneyDisplay value={{ amount: String(amount), currency }} displayCurrencyCode />;
 
 export function CollectionsAnalysisPage(): React.JSX.Element {
   const { t } = useTranslation("subledger"); const { legalEntityId } = useSubledgerScope(); const [params, setParams] = useSearchParams();

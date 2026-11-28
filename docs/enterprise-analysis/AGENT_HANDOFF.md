@@ -1,5 +1,11 @@
 # Future-agent handoff
 
+## Current P2 checkpoint — 2026-11-29
+
+The authorized Collections Hygiene slice is implemented and partially verified on `dev`. The canonical disposable database `todir_analysis_reliability_20261128c` completed 288 migrations and Development Seed without compatibility SQL. PostgreSQL Analysis reliability tests passed 5/5, security tests passed 7/7, the real HTTP flow completed a run and recommendation review, and the real-browser Arabic RTL acceptance passed 1/1. See `evidence/collections-acceptance/collections-pilot-evidence.md` and `worker-reliability.md`.
+
+Remaining gates are the unrelated Planning TypeScript errors, three pre-existing Subledger assertions, and production-capacity/matched mixed-load limitations. Do not claim `COMPLETE` or production capacity from Development Seed. RabbitMQ was also verified healthy in an isolated local runtime; PostgreSQL remains the durable Analysis job source.
+
 ## Startup checklist
 
 1. Confirm branch `dev`, current SHA, worktree status and preserve unrelated changes.

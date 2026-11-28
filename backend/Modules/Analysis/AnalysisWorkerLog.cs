@@ -12,4 +12,10 @@ internal static partial class AnalysisWorkerLog
     public static partial void JobFailed(ILogger logger, Exception exception, Guid jobId);
     [LoggerMessage(4, LogLevel.Error, "Could not persist analysis failure.")]
     public static partial void FailurePersist(ILogger logger, Exception exception);
+    [LoggerMessage(5, LogLevel.Warning, "Analysis job {JobId} lost its lease before publication.")]
+    public static partial void LeaseLost(ILogger logger, Guid jobId);
+    [LoggerMessage(6, LogLevel.Error, "Analysis job {JobId} lease renewal failed.")]
+    public static partial void LeaseRenewalFailed(ILogger logger, Exception exception, Guid jobId);
+    [LoggerMessage(7, LogLevel.Error, "Analysis job {JobId} cancellation monitor failed.")]
+    public static partial void CancellationMonitorFailed(ILogger logger, Exception exception, Guid jobId);
 }

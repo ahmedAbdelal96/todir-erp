@@ -24,8 +24,11 @@ public static class AnalysisModuleExtensions
         group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(new[] { new AnalysisDefinitionDto("collections-hygiene", 1, "تحليل تحصيلات العملاء", "Collections Hygiene", "Active") }) : Results.Forbid());
         group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            var idempotencyKey = ReadIdempotencyKey(h);
+            var validation = ValidateRequest(request, idempotencyKey);
+            if (validation is not null) return Problem(400, validation);
             if (!await Read(h, s, a, "analysis.run.create", request.LegalEntityId, ct) || !await lifecycle.CanMutateAsync(Tenant(h), "analysis", request.LegalEntityId, ct)) return Results.Forbid();
-            var key = h.Request.Headers["Idempotency-Key"].ToString(); if (string.IsNullOrWhiteSpace(key)) return Problem(400, "analysis.idempotency_key_required");
+            var key = idempotencyKey; if (string.IsNullOrWhiteSpace(key)) return Problem(400, "analysis.idempotency_key_required");
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
             try { var definition = await repository.EnsureDefinitionAsync(Tenant(h), ct); var hash = AnalysisRepository.Hash(request); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = "Queued" }); }
             catch (AnalysisException ex) { return Problem(ex.Code == "analysis.idempotency_conflict" ? 409 : 400, ex.Code); }
@@ -44,14 +47,26 @@ public static class AnalysisModuleExtensions
         });
         group.MapPost("/recommendations/{recommendationId:guid}/review", async (Guid recommendationId, ReviewRecommendationRequest request, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
         {
-            if (!await Read(h, s, a, "analysis.recommendation.review", null, ct)) return Results.Forbid();
+            var security = await r.GetRecommendationSecurityAsync(Tenant(h), recommendationId, ct);
+            if (security is null || security.Value.RunStatus != "Completed" || !await Read(h, s, a, "analysis.recommendation.review", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
-            try { await r.ReviewAsync(Tenant(h), actor, membership, recommendationId, request, ct); return Results.NoContent(); } catch (AnalysisException ex) { return Problem(409, ex.Code); }
+            try { await r.ReviewAsync(Tenant(h), security.Value.LegalEntityId, actor, membership, recommendationId, request, ct); return Results.NoContent(); } catch (AnalysisException ex) { return Problem(409, ex.Code); }
         });
         return app;
     }
 
     private static TenantId Tenant(HttpContext h) => Guid.TryParse(h.User.FindFirstValue("tenant_id"), out var id) ? new(id) : throw new InvalidOperationException("analysis.tenant_required");
+    private static string ReadIdempotencyKey(HttpContext h) => h.Request.Headers["Idempotency-Key"].FirstOrDefault() ?? h.Request.Headers["X-Idempotency-Key"].FirstOrDefault() ?? string.Empty;
+    private static string? ValidateRequest(CreateAnalysisRunRequest request, string idempotencyKey)
+    {
+        if (request.LegalEntityId == Guid.Empty) return "analysis.legal_entity_required";
+        if (request.BranchId is not null) return "analysis.branch_unsupported";
+        if (request.PartyIds is { Count: > 500 }) return "analysis.party_filter_too_large";
+        if (request.PageSize is < 1 or > 500) return "analysis.page_size_invalid";
+        if (request.AsOfDate is { } asOfDate && asOfDate != DateOnly.FromDateTime(DateTime.UtcNow)) return "analysis.historical_cutoff_unsupported";
+        if (idempotencyKey.Length > 200) return "analysis.idempotency_key_too_long";
+        return null;
+    }
     private static async Task<bool> CanAccessRun(HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, Guid runId, string permission, CancellationToken ct)
     {
         var security = await repository.GetRunSecurityAsync(Tenant(h), runId, ct); if (security is null) return false;

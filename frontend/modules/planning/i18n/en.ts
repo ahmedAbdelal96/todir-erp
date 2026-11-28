@@ -149,10 +149,22 @@ export const en = {
     accessLevel: "Access Level",
     metricType: "Metric Type",
     dimension: "Dimension",
+    departmentRef: "Department",
+    costCenterRef: "Cost Center",
+    baselineAmount: "Baseline Budget Amount",
+    spreadMethod: "Spreading Method",
+    sourceDocumentId: "Source Document ID",
+    decision: "Decision",
+    availableBefore: "Available Before",
+    availableAfter: "Available After",
     modelSection: "Model",
     assumptionSection: "Assumption"
   },
   labels: {
+    equalSpread: "Equal Monthly Spread",
+    singlePeriod: "First Period Only",
+    addCoordinateRow: "Add New Dimension Coordinate Row",
+    dimensionsTag: "Dimensions",
     opex: "OPEX",
     revenue: "Revenue",
     workforce: "Workforce",
@@ -229,7 +241,8 @@ export const en = {
     confirm: "Confirm",
     retry: "Retry",
     preview: "Preview",
-    commit: "Commit Data"
+    commit: "Commit Data",
+    addCoordinate: "Add Coordinate Row"
   },
   messages: {
     loading: "Loading financial planning data...",
@@ -238,6 +251,7 @@ export const en = {
     noPermission: "You do not have permission to access this planning workspace.",
     readOnlyMode: "Read-Only Mode: Historical records remain accessible while mutations are disabled.",
     unsavedChanges: "You have unsaved changes in the planning grid.",
+    unsavedChangesConfirm: "You have unsaved changes. Discard and proceed?",
     savedSuccess: "Financial planning data saved successfully.",
     recalcStarted: "Financial calculation run started...",
     recalcFailed: "Calculation run failed. Review details and retry.",
@@ -256,6 +270,9 @@ export const en = {
     staleConflict: "Data was updated by another user. Please review changes before saving."
   },
   errors: {
+    amountInvalid: "Invalid amount: Please enter a valid numeric value.",
+    reasonRequired: "Please provide an operation reason.",
+    sourceDocRequired: "Please specify the source document ID.",
     cycleNotFound: "Planning cycle not found.",
     versionNotFound: "Plan version not found.",
     versionLocked: "Plan version is locked and cannot be edited.",

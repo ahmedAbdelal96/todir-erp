@@ -1,0 +1,151 @@
+using Modules.Analysis;
+using Npgsql;
+using Shared.Primitives.Identifiers;
+using Xunit;
+using Xunit.Sdk;
+
+namespace Modules.Analysis.Tests;
+
+[Collection("analysis-postgres")]
+public sealed class AnalysisPostgresIntegrationTests
+{
+    private static readonly TenantId Tenant = new(Guid.Parse("c9fea3c8-249d-f150-a53a-84f5a891c82b"));
+    private static readonly Guid LegalEntityId = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
+
+    [Fact]
+    public async Task ConcurrentDuplicateSubmissionsCreateOneDurableRun()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var definitionId = await repository.EnsureDefinitionAsync(Tenant, default);
+        var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, null, DateOnly.FromDateTime(DateTime.UtcNow), 25);
+        var key = $"integration-concurrent-{Guid.NewGuid():N}";
+        var hash = AnalysisRepository.Hash(request);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => repository.CreateRunAsync(
+            Tenant, request, key, hash, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default)));
+
+        Assert.Single(results.Select(result => result.RunId).Distinct());
+        Assert.Equal(1, results.Count(result => !result.Existing));
+        Assert.Equal(1, results.Count(result => result.Existing));
+        await DeleteRunAsync(admin, results[0].RunId);
+    }
+
+    [Fact]
+    public async Task LeaseRenewalAndFencingPreventStalePublication()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var first = await repository.ClaimNextJobAsync("analysis-test-a", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(first);
+        Assert.True(await repository.RenewLeaseAsync(first, TimeSpan.FromSeconds(30), default));
+        await ExpireLeaseAsync(dataSource, first.JobId);
+        var second = await repository.ClaimNextJobAsync("analysis-test-b", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(second);
+        Assert.NotEqual(first.LeaseId, second.LeaseId);
+
+        var work = new AnalysisWorkResult(
+            new(runId, "collections-hygiene", 1, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            [], []);
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, first, work, "test", default));
+        Assert.Equal("analysis.lease_lost", error.Code);
+        Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, runId));
+        await DeleteRunAsync(admin, runId);
+    }
+
+    [Fact]
+    public async Task RetryableFailureHonorsTheJobRetryBudgetAndFailsTheRun()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 1);
+        var claim = await repository.ClaimNextJobAsync("analysis-test-failure", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(claim);
+        await repository.MarkFailedAsync(Tenant, claim, "analysis.source_unavailable", "test source outage", retryable: true, default);
+
+        Assert.Equal("Failed", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", Tenant.Value, runId));
+        Assert.Equal("Failed", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_job where tenant_id=$1 and id=$2", Tenant.Value, claim.JobId));
+        await DeleteRunAsync(admin, runId);
+    }
+
+    private static NpgsqlDataSource CreateRuntimeDataSource()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_ANALYSIS_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connectionString)) throw SkipException.ForSkip("Set TODIR_ANALYSIS_TEST_CONNECTION to a migrated disposable database.");
+        return NpgsqlDataSource.Create(connectionString);
+    }
+
+    private static NpgsqlDataSource CreateAdminDataSource()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_ANALYSIS_ADMIN_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connectionString)) throw SkipException.ForSkip("Set TODIR_ANALYSIS_ADMIN_CONNECTION for integration cleanup.");
+        return NpgsqlDataSource.Create(connectionString);
+    }
+
+    private static async Task<Guid> CreateQueuedRunAsync(NpgsqlDataSource dataSource, int maxAttempts)
+    {
+        var runId = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var definitionId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using (var definition = new NpgsqlCommand("select id from business_analysis.analysis_definition where tenant_id=$1 and code='collections-hygiene' and version=1 limit 1", connection, transaction)) { definition.Parameters.AddWithValue(Tenant.Value); definitionId = (Guid)(await definition.ExecuteScalarAsync() ?? throw new InvalidOperationException("Analysis definition seed missing.")); }
+        await using (var run = new NpgsqlCommand("insert into business_analysis.analysis_run(tenant_id,legal_entity_id,id,definition_id,requested_by,requested_by_membership,idempotency_key,request_hash,filter_snapshot,status,requested_at) values($1,$2,$3,$4,$5,$6,$7,$8,'{}'::jsonb,'Queued',$9)", connection, transaction))
+        {
+            Add(run, Tenant.Value, LegalEntityId, runId, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), $"integration-direct-{runId:N}", new string('a', 64), now); await run.ExecuteNonQueryAsync();
+        }
+        await using (var job = new NpgsqlCommand("insert into business_analysis.analysis_job(tenant_id,legal_entity_id,id,run_id,max_attempts,next_attempt_at,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$6,$6)", connection, transaction)) { Add(job, Tenant.Value, LegalEntityId, jobId, runId, maxAttempts, now); await job.ExecuteNonQueryAsync(); }
+        await transaction.CommitAsync();
+        return runId;
+    }
+
+    private static async Task ExpireLeaseAsync(NpgsqlDataSource dataSource, Guid jobId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using (var command = new NpgsqlCommand("update business_analysis.analysis_job set lease_until=now()-interval '1 second' where tenant_id=$1 and id=$2", connection, transaction)) { Add(command, Tenant.Value, jobId); await command.ExecuteNonQueryAsync(); }
+        await transaction.CommitAsync();
+    }
+
+    private static async Task DeleteRunAsync(NpgsqlDataSource dataSource, Guid runId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using (var attempts = new NpgsqlCommand("delete from business_analysis.analysis_job_attempt where tenant_id=$1 and job_id in (select id from business_analysis.analysis_job where tenant_id=$1 and run_id=$2)", connection, transaction)) { Add(attempts, Tenant.Value, runId); await attempts.ExecuteNonQueryAsync(); }
+        await using (var jobs = new NpgsqlCommand("delete from business_analysis.analysis_job where tenant_id=$1 and run_id=$2", connection, transaction)) { Add(jobs, Tenant.Value, runId); await jobs.ExecuteNonQueryAsync(); }
+        await using (var runs = new NpgsqlCommand("delete from business_analysis.analysis_run where tenant_id=$1 and id=$2", connection, transaction)) { Add(runs, Tenant.Value, runId); await runs.ExecuteNonQueryAsync(); }
+        await transaction.CommitAsync();
+    }
+
+    private static async Task<long> CountAsync(NpgsqlDataSource dataSource, string sql, params object[] values) => Convert.ToInt64(await ExecuteScalarAsync(dataSource, sql, values), System.Globalization.CultureInfo.InvariantCulture);
+    private static async Task<string?> StringScalarAsync(NpgsqlDataSource dataSource, string sql, params object[] values) => (string?)await ExecuteScalarAsync(dataSource, sql, values);
+    private static async Task<object?> ExecuteScalarAsync(NpgsqlDataSource dataSource, string sql, object[] values)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, values); var value = await command.ExecuteScalarAsync(); await transaction.CommitAsync(); return value;
+    }
+    private static void Add(NpgsqlCommand command, params object[] values) { foreach (var value in values) command.Parameters.AddWithValue(value); }
+
+    private static async Task CleanupTestRowsAsync(NpgsqlDataSource dataSource)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var attempts = new NpgsqlCommand("delete from business_analysis.analysis_job_attempt where tenant_id=$1 and job_id in (select j.id from business_analysis.analysis_job j join business_analysis.analysis_run r on r.tenant_id=j.tenant_id and r.id=j.run_id where r.tenant_id=$1 and r.idempotency_key like 'integration-%')", connection, transaction)) { Add(attempts, Tenant.Value); await attempts.ExecuteNonQueryAsync(); }
+        await using (var jobs = new NpgsqlCommand("delete from business_analysis.analysis_job where tenant_id=$1 and run_id in (select r.id from business_analysis.analysis_run r where r.tenant_id=$1 and r.idempotency_key like 'integration-%')", connection, transaction)) { Add(jobs, Tenant.Value); await jobs.ExecuteNonQueryAsync(); }
+        await using (var runs = new NpgsqlCommand("delete from business_analysis.analysis_run where tenant_id=$1 and idempotency_key like 'integration-%'", connection, transaction)) { Add(runs, Tenant.Value); await runs.ExecuteNonQueryAsync(); }
+        await transaction.CommitAsync();
+    }
+}
+
+[CollectionDefinition("analysis-postgres", DisableParallelization = true)]
+public sealed class AnalysisPostgresCollectionDefinition { }

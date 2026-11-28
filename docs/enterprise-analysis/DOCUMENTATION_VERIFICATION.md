@@ -2,7 +2,7 @@
 
 ## Scope
 
-This P1 package is documentation/design only. No backend, frontend, migration, worker, security policy, API implementation, schema or infrastructure file was changed for this mission. The pre-existing untracked `frontend/modules/planning/` directory was preserved.
+The numbered documents preserve the P1 design record. The later P2 evidence package records the authorized Analysis foundation and Collections Hygiene implementation; it does not rewrite the historical P1 claims. Task-owned P2 changes are documented in `evidence/collections-acceptance/`, while unrelated Planning changes remain preserved.
 
 ## Checks required before delivery
 
@@ -15,7 +15,7 @@ This P1 package is documentation/design only. No backend, frontend, migration, w
 
 ## Evidence boundary
 
-P0 evidence is linked, not recalculated or rewritten. Current repository facts are based on the inspected `dev` checkout at `c02f12e5c33f5f0ebd5e3866d447b79eb3b124d6`. P1 has no runtime or performance measurements because Analysis is not implemented; the performance section is a future protocol and explicitly labels budgets as proposed.
+P0 evidence is linked, not recalculated or rewritten. Current P2 runtime facts are based on the disposable PostgreSQL/HTTP/browser evidence recorded in `evidence/collections-acceptance/`. The P1 design documents remain historical and their proposed-contract language is intentionally preserved; implementation evidence must be read from the P2 acceptance records.
 
 ## Final review rule
 

@@ -32,15 +32,32 @@ import {
 } from "../hooks/use-planning-queries.ts";
 import { planningApi } from "../services/planning-api.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import {
+  toMoney,
+  parseSafeDecimal,
+  makeRowKey,
+  makeCellKey,
+  formatDimensionSummary,
+  generateFiscalPeriods
+} from "../utils.ts";
 import type { CalculationRunView, CsvImportView, GridCellView } from "../types.ts";
 
-interface DirtyCell {
+export interface DirtyCell {
   readonly coordinateId: string;
+  readonly legalEntityId: string;
   readonly metricCode: string;
   readonly periodStart: string;
   readonly dimensionKey: Record<string, unknown>;
   readonly rawValue: string;
+}
+
+export interface GridRow {
+  readonly rowKey: string;
+  readonly legalEntityId: string;
+  readonly metricCode: string;
+  readonly dimensionKey: Record<string, unknown>;
+  readonly dimensionSummary: readonly string[];
+  readonly cellsByPeriod: Map<string, GridCellView>;
 }
 
 function downloadBase64File(fileName: string, contentType: string, base64: string) {
@@ -59,22 +76,37 @@ export function PlanningGridPage(): React.JSX.Element {
   const { legalEntityId, currencyCode, isReady } = usePlanningScope();
   const { canEditVersions, canExport } = usePlanningAccess();
 
-  const { data: versions = [], isLoading: versionsLoading } = usePlanVersions(isReady);
+  const { data: versions = [], isLoading: versionsLoading, refetch: refetchVersions } = usePlanVersions(isReady);
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [fromPeriod, setFromPeriod] = useState("2027-01-01");
   const [toPeriod, setToPeriod] = useState("2027-12-01");
   const [metricFilter, setMetricFilter] = useState("");
   const [page, setPage] = useState(1);
 
+  // Multidimensional row and dirty cell tracking
   const [dirtyMap, setDirtyMap] = useState<Record<string, DirtyCell>>({});
+  const [additionalCoordinates, setAdditionalCoordinates] = useState<
+    Array<{ metricCode: string; dimensionKey: Record<string, unknown> }>
+  >([]);
   const [lastCalcRun, setLastCalcRun] = useState<CalculationRunView | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger" | "warning"; text: string } | null>(null);
 
-  // Modals
+  // Unsaved changes confirmation dialog
+  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [isDiscardConfirmOpen, setIsDiscardConfirmOpen] = useState(false);
+
+  // Add Coordinate Modal
+  const [isAddCoordOpen, setIsAddCoordOpen] = useState(false);
+  const [newCoordMetric, setNewCoordMetric] = useState("");
+  const [newCoordDept, setNewCoordDept] = useState("");
+  const [newCoordCostCenter, setNewCoordCostCenter] = useState("");
+
+  // Spread Modal
   const [isSpreadOpen, setIsSpreadOpen] = useState(false);
   const [spreadMetric, setSpreadMetric] = useState("Revenue");
-  const [spreadTotal, setSpreadTotal] = useState("120000");
+  const [spreadTotal, setSpreadTotal] = useState("");
 
+  // Excel / CSV Import Modal
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [importPreviewResult, setImportPreviewResult] = useState<CsvImportView | null>(null);
@@ -98,7 +130,7 @@ export function PlanningGridPage(): React.JSX.Element {
       to: toPeriod,
       metricCode: metricFilter.trim() || null,
       page,
-      pageSize: 100
+      pageSize: 500
     },
     isReady && Boolean(selectedVersionId)
   );
@@ -114,21 +146,55 @@ export function PlanningGridPage(): React.JSX.Element {
 
   const cells = gridQuery.data ?? [];
 
+  // Group multidimensional coordinates into distinct rows by rowKey (legalEntityId + metricCode + dimensionKey)
   const { periods, rows } = useMemo(() => {
     const periodSet = new Set<string>();
-    const rowMap = new Map<string, Map<string, GridCellView>>();
+    const rowMap = new Map<string, GridRow>();
+
+    // Seed period set from date bounds
+    const defaultFiscalRange = generateFiscalPeriods(fromPeriod, toPeriod);
+    for (const p of defaultFiscalRange) {
+      periodSet.add(p);
+    }
+
     for (const c of cells) {
       periodSet.add(c.periodStart);
-      if (!rowMap.has(c.metricCode)) {
-        rowMap.set(c.metricCode, new Map());
+      const rKey = makeRowKey(c.legalEntityId, c.metricCode, c.dimensionKey);
+      let row = rowMap.get(rKey);
+      if (!row) {
+        row = {
+          rowKey: rKey,
+          legalEntityId: c.legalEntityId,
+          metricCode: c.metricCode,
+          dimensionKey: c.dimensionKey ?? {},
+          dimensionSummary: formatDimensionSummary(c.dimensionKey),
+          cellsByPeriod: new Map()
+        };
+        rowMap.set(rKey, row);
       }
-      rowMap.get(c.metricCode)!.set(c.periodStart, c);
+      row.cellsByPeriod.set(c.periodStart, c);
     }
+
+    // Include locally added coordinate rows if not already present
+    for (const extra of additionalCoordinates) {
+      const rKey = makeRowKey(legalEntityId, extra.metricCode, extra.dimensionKey);
+      if (!rowMap.has(rKey)) {
+        rowMap.set(rKey, {
+          rowKey: rKey,
+          legalEntityId,
+          metricCode: extra.metricCode,
+          dimensionKey: extra.dimensionKey,
+          dimensionSummary: formatDimensionSummary(extra.dimensionKey),
+          cellsByPeriod: new Map()
+        });
+      }
+    }
+
     return {
       periods: Array.from(periodSet).sort(),
-      rows: Array.from(rowMap.entries())
+      rows: Array.from(rowMap.values())
     };
-  }, [cells]);
+  }, [cells, additionalCoordinates, fromPeriod, toPeriod, legalEntityId]);
 
   if (!isReady) {
     return <PlanningNoScopePrompt />;
@@ -136,15 +202,36 @@ export function PlanningGridPage(): React.JSX.Element {
 
   const dirtyCount = Object.keys(dirtyMap).length;
 
-  const handleCellChange = (cell: GridCellView, rawValue: string) => {
-    const key = `${cell.metricCode}|${cell.periodStart}`;
+  const handleVersionChange = (nextVersionId: string) => {
+    if (dirtyCount > 0) {
+      setPendingVersionId(nextVersionId);
+      setIsDiscardConfirmOpen(true);
+    } else {
+      setSelectedVersionId(nextVersionId);
+      setDirtyMap({});
+      setPage(1);
+    }
+  };
+
+  const handleCellChange = (
+    cellTarget: {
+      coordinateId?: string;
+      legalEntityId: string;
+      metricCode: string;
+      dimensionKey: Record<string, unknown>;
+      periodStart: string;
+    },
+    rawValue: string
+  ) => {
+    const key = makeCellKey(cellTarget.legalEntityId, cellTarget.metricCode, cellTarget.dimensionKey, cellTarget.periodStart);
     setDirtyMap((prev) => ({
       ...prev,
       [key]: {
-        coordinateId: cell.coordinateId,
-        metricCode: cell.metricCode,
-        periodStart: cell.periodStart,
-        dimensionKey: cell.dimensionKey,
+        coordinateId: cellTarget.coordinateId ?? "",
+        legalEntityId: cellTarget.legalEntityId,
+        metricCode: cellTarget.metricCode,
+        periodStart: cellTarget.periodStart,
+        dimensionKey: cellTarget.dimensionKey,
         rawValue
       }
     }));
@@ -153,17 +240,33 @@ export function PlanningGridPage(): React.JSX.Element {
   const handleSaveBatch = async () => {
     if (!activeVersion || dirtyCount === 0) return;
     setFeedback(null);
+
+    // Validate all dirty cells for valid numeric input before submission
+    for (const d of Object.values(dirtyMap)) {
+      const trimmed = d.rawValue.trim();
+      if (trimmed !== "" && trimmed !== "0" && trimmed !== "0.0" && trimmed !== "0.00") {
+        const parsed = parseSafeDecimal(trimmed);
+        if (!parsed.isValid) {
+          setFeedback({
+            tone: "danger",
+            text: `${t("errors.amountInvalid")}: ${d.metricCode} (${d.periodStart})`
+          });
+          return;
+        }
+      }
+    }
+
     try {
       const payloadCells = Object.values(dirtyMap).map((d) => {
         const trimmed = d.rawValue.trim();
         const isZero = trimmed === "0" || trimmed === "0.0" || trimmed === "0.00";
-        const parsed = trimmed === "" ? null : Number(trimmed);
+        const parsed = trimmed === "" ? null : Number(d.rawValue.trim());
         return {
-          legalEntityId,
+          legalEntityId: d.legalEntityId,
           periodStart: d.periodStart,
           metricCode: d.metricCode,
-          dimensionKey: d.dimensionKey,
-          amount: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+          dimensionKey: d.dimensionKey ?? {},
+          amount: isZero ? 0 : parsed !== null && Number.isFinite(parsed) ? parsed : null,
           currencyCode,
           explicitZero: isZero,
           sourceLabel: "Planning Grid"
@@ -177,10 +280,33 @@ export function PlanningGridPage(): React.JSX.Element {
       });
       setDirtyMap({});
       setFeedback({ tone: "success", text: t("messages.savedSuccess") });
+      void gridQuery.refetch();
     } catch (err) {
       const mapped = mapPlanningError(err);
+      if (mapped.status === 409 || mapped.code === "planning.concurrency_stale") {
+        void refetchVersions();
+        void gridQuery.refetch();
+      }
       setFeedback({ tone: "danger", text: t(mapped.messageKey as never) });
     }
+  };
+
+  const handleAddCoordinate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCoordMetric.trim()) return;
+
+    const dimKey: Record<string, unknown> = {};
+    if (newCoordDept.trim()) dimKey["department"] = newCoordDept.trim();
+    if (newCoordCostCenter.trim()) dimKey["costCenter"] = newCoordCostCenter.trim();
+
+    setAdditionalCoordinates((prev) => [
+      ...prev,
+      { metricCode: newCoordMetric.trim(), dimensionKey: dimKey }
+    ]);
+    setIsAddCoordOpen(false);
+    setNewCoordMetric("");
+    setNewCoordDept("");
+    setNewCoordCostCenter("");
   };
 
   const handleRecalculate = async () => {
@@ -193,6 +319,7 @@ export function PlanningGridPage(): React.JSX.Element {
         tone: run.state === "Failed" ? "danger" : "success",
         text: run.state === "Failed" ? t("messages.recalcFailed") : t("messages.recalcStarted")
       });
+      void gridQuery.refetch();
     } catch (err) {
       const mapped = mapPlanningError(err);
       setFeedback({ tone: "danger", text: t(mapped.messageKey as never) });
@@ -206,6 +333,7 @@ export function PlanningGridPage(): React.JSX.Element {
       const run = await retryCalc.mutateAsync(lastCalcRun.id);
       setLastCalcRun(run);
       setFeedback({ tone: "success", text: t("messages.recalcStarted") });
+      void gridQuery.refetch();
     } catch (err) {
       const mapped = mapPlanningError(err);
       setFeedback({ tone: "danger", text: t(mapped.messageKey as never) });
@@ -244,6 +372,7 @@ export function PlanningGridPage(): React.JSX.Element {
       if (commit && res.committed) {
         setIsImportOpen(false);
         setFeedback({ tone: "success", text: t("messages.savedSuccess") });
+        void gridQuery.refetch();
       }
     } catch (err) {
       const mapped = mapPlanningError(err);
@@ -287,6 +416,11 @@ export function PlanningGridPage(): React.JSX.Element {
               </Button>
             ) : null}
             {canEditGrid ? (
+              <Button variant="secondary" onPress={() => setIsAddCoordOpen(true)}>
+                + {t("actions.addCoordinate")}
+              </Button>
+            ) : null}
+            {canEditGrid ? (
               <Button variant="secondary" onPress={() => setIsSpreadOpen(true)}>
                 {t("actions.spreadExact")}
               </Button>
@@ -297,10 +431,13 @@ export function PlanningGridPage(): React.JSX.Element {
               </Button>
             ) : null}
             {canEditGrid ? (
-              <Button variant="secondary" onPress={() => {
-                setImportPreviewResult(null);
-                setIsImportOpen(true);
-              }}>
+              <Button
+                variant="secondary"
+                onPress={() => {
+                  setImportPreviewResult(null);
+                  setIsImportOpen(true);
+                }}
+              >
                 {t("actions.importXlsx")}
               </Button>
             ) : null}
@@ -345,11 +482,7 @@ export function PlanningGridPage(): React.JSX.Element {
       <PlanningContextBar
         versions={versions}
         selectedVersionId={selectedVersionId}
-        onVersionChange={(id) => {
-          setSelectedVersionId(id);
-          setDirtyMap({});
-          setPage(1);
-        }}
+        onVersionChange={handleVersionChange}
         fromPeriod={fromPeriod}
         onFromPeriodChange={setFromPeriod}
         toPeriod={toPeriod}
@@ -379,10 +512,22 @@ export function PlanningGridPage(): React.JSX.Element {
         ) : (
           <>
             <div style={{ overflowX: "auto" }}>
-              <table data-testid="planning-spreadsheet-grid" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+              <table
+                data-testid="planning-spreadsheet-grid"
+                style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}
+              >
                 <thead>
-                  <tr style={{ borderBottom: "2px solid #cbd5e1", backgroundColor: "#f8fafc", textAlign: "start", color: "#334155" }}>
-                    <th style={{ padding: "10px 12px", minWidth: "150px" }}>{t("fields.metric")}</th>
+                  <tr
+                    style={{
+                      borderBottom: "2px solid #cbd5e1",
+                      backgroundColor: "#f8fafc",
+                      textAlign: "start",
+                      color: "#334155"
+                    }}
+                  >
+                    <th style={{ padding: "10px 12px", minWidth: "220px" }}>
+                      {t("fields.metric")} / {t("labels.dimensionsTag")}
+                    </th>
                     {periods.map((p) => (
                       <th key={p} style={{ padding: "10px 12px", minWidth: "130px" }}>
                         <BidiText>{p}</BidiText>
@@ -391,29 +536,46 @@ export function PlanningGridPage(): React.JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map(([metricCode, cellByPeriod]) => (
-                    <tr key={metricCode} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: "10px 12px", fontWeight: 700, color: "#102a43" }}>
-                        <BidiText>{metricCode}</BidiText>
+                  {rows.map((row) => (
+                    <tr key={row.rowKey} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "10px 12px", color: "#102a43" }}>
+                        <div style={{ fontWeight: 700 }}>
+                          <BidiText>{row.metricCode}</BidiText>
+                        </div>
+                        {row.dimensionSummary.length > 0 ? (
+                          <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", marginTop: "4px" }}>
+                            {row.dimensionSummary.map((dim) => (
+                              <span
+                                key={dim}
+                                style={{
+                                  fontSize: "0.75rem",
+                                  backgroundColor: "#e2e8f0",
+                                  color: "#334155",
+                                  padding: "1px 6px",
+                                  borderRadius: "4px"
+                                }}
+                              >
+                                <BidiText>{dim}</BidiText>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </td>
                       {periods.map((p) => {
-                        const cell = cellByPeriod.get(p);
-                        if (!cell) {
-                          return <td key={p} style={{ padding: "8px 12px", color: "#94a3b8" }}>{"—"}</td>;
-                        }
-                        const key = `${cell.metricCode}|${cell.periodStart}`;
-                        const dirty = dirtyMap[key];
-                        const isActual = cell.actualAmount !== null && cell.actualAmount !== undefined;
-                        const isCalc = cell.calculatedAmount !== null && cell.calculatedAmount !== undefined;
+                        const cell = row.cellsByPeriod.get(p);
+                        const cellKey = makeCellKey(row.legalEntityId, row.metricCode, row.dimensionKey, p);
+                        const dirty = dirtyMap[cellKey];
+                        const isActual = cell && cell.actualAmount !== null && cell.actualAmount !== undefined;
+                        const isCalc = cell && cell.calculatedAmount !== null && cell.calculatedAmount !== undefined;
                         const cellReadOnly = !canEditGrid || isActual || isCalc;
                         const displayVal = dirty
                           ? dirty.rawValue
-                          : cell.amount !== null && cell.amount !== undefined
+                          : cell && cell.amount !== null && cell.amount !== undefined
                             ? String(cell.amount)
                             : "";
 
                         if (cellReadOnly) {
-                          const numericReadVal = cell.actualAmount ?? cell.calculatedAmount ?? cell.amount;
+                          const numericReadVal = cell?.actualAmount ?? cell?.calculatedAmount ?? cell?.amount;
                           const reasonTitle = isActual
                             ? t("messages.cellReadOnlyActual")
                             : isCalc
@@ -441,11 +603,23 @@ export function PlanningGridPage(): React.JSX.Element {
                         return (
                           <td key={p} style={{ padding: "6px 8px" }}>
                             <input
-                              type="number"
-                              step="any"
-                              aria-label={`${metricCode} ${p}`}
+                              type="text"
+                              inputMode="decimal"
+                              data-testid={`cell-input-${cellKey}`}
+                              aria-label={`${row.metricCode} ${p} ${row.dimensionSummary.join(" ")}`}
                               value={displayVal}
-                              onChange={(e) => handleCellChange(cell, e.target.value)}
+                              onChange={(e) =>
+                                handleCellChange(
+                                  {
+                                    coordinateId: cell?.coordinateId ?? "",
+                                    legalEntityId: row.legalEntityId,
+                                    metricCode: row.metricCode,
+                                    dimensionKey: row.dimensionKey,
+                                    periodStart: p
+                                  },
+                                  e.target.value
+                                )
+                              }
                               style={{
                                 width: "100%",
                                 padding: "6px 8px",
@@ -470,7 +644,7 @@ export function PlanningGridPage(): React.JSX.Element {
             <div style={{ marginTop: "1rem", display: "flex", justifyContent: "flex-end" }}>
               <Pagination
                 page={page}
-                totalPages={cells.length >= 100 ? page + 1 : page}
+                totalPages={cells.length >= 500 ? page + 1 : page}
                 onPageChange={setPage}
               />
             </div>
@@ -478,25 +652,101 @@ export function PlanningGridPage(): React.JSX.Element {
         )}
       </Surface>
 
+      {/* Add Coordinate Row Modal */}
+      <Dialog
+        isOpen={isAddCoordOpen}
+        onClose={() => setIsAddCoordOpen(false)}
+        title={t("labels.addCoordinateRow")}
+        size="small"
+      >
+        <form onSubmit={handleAddCoordinate} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <TextField
+            label={t("fields.metric")}
+            value={newCoordMetric}
+            onChange={setNewCoordMetric}
+            isRequired
+          />
+          <TextField
+            label={t("fields.departmentRef")}
+            value={newCoordDept}
+            onChange={setNewCoordDept}
+          />
+          <TextField
+            label={t("fields.costCenterRef")}
+            value={newCoordCostCenter}
+            onChange={setNewCoordCostCenter}
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+            <Button type="button" variant="secondary" onPress={() => setIsAddCoordOpen(false)}>
+              {t("actions.cancel")}
+            </Button>
+            <Button type="submit" variant="primary">
+              {t("actions.addCoordinate")}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Unsaved Changes Confirmation Modal */}
+      <Dialog
+        isOpen={isDiscardConfirmOpen}
+        onClose={() => setIsDiscardConfirmOpen(false)}
+        title={t("messages.unsavedChanges")}
+        size="small"
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <p style={{ margin: 0 }}>{t("messages.unsavedChangesConfirm")}</p>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+            <Button variant="secondary" onPress={() => setIsDiscardConfirmOpen(false)}>
+              {t("actions.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              onPress={() => {
+                if (pendingVersionId) {
+                  setSelectedVersionId(pendingVersionId);
+                }
+                setDirtyMap({});
+                setIsDiscardConfirmOpen(false);
+                setPendingVersionId(null);
+              }}
+            >
+              {t("actions.discardChanges")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
       {/* Exact Spread Modal */}
-      <Dialog isOpen={isSpreadOpen} onClose={() => setIsSpreadOpen(false)} title={t("actions.spreadExact")} size="small">
+      <Dialog
+        isOpen={isSpreadOpen}
+        onClose={() => setIsSpreadOpen(false)}
+        title={t("actions.spreadExact")}
+        size="small"
+      >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (!selectedVersionId || periods.length === 0) return;
+            const parsed = parseSafeDecimal(spreadTotal, { requirePositive: true });
+            if (!parsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             try {
               await spreadExact.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
                 metricCode: spreadMetric,
                 dimensionKey: {},
-                total: Number(spreadTotal) || 0,
+                total: parsed.value,
                 method: "Equal",
                 targetPeriods: periods,
                 currencyCode
               });
               setIsSpreadOpen(false);
               setFeedback({ tone: "success", text: t("messages.savedSuccess") });
+              void gridQuery.refetch();
             } catch (err) {
               const mapped = mapPlanningError(err);
               setFeedback({ tone: "danger", text: t(mapped.messageKey as never) });
@@ -505,10 +755,19 @@ export function PlanningGridPage(): React.JSX.Element {
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
           <TextField label={t("fields.metric")} value={spreadMetric} onChange={setSpreadMetric} isRequired />
-          <MoneyField label={t("fields.amount")} value={{ amount: spreadTotal, currency: currencyCode }} onChange={(v) => setSpreadTotal(v.amount)} defaultCurrency={currencyCode} />
+          <MoneyField
+            label={t("fields.amount")}
+            value={{ amount: spreadTotal, currency: currencyCode }}
+            onChange={(v) => setSpreadTotal(v.amount)}
+            defaultCurrency={currencyCode}
+          />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <Button type="button" variant="secondary" onPress={() => setIsSpreadOpen(false)}>{t("actions.cancel")}</Button>
-            <Button type="submit" variant="primary" isDisabled={spreadExact.isPending}>{t("actions.spreadExact")}</Button>
+            <Button type="button" variant="secondary" onPress={() => setIsSpreadOpen(false)}>
+              {t("actions.cancel")}
+            </Button>
+            <Button type="submit" variant="primary" isDisabled={spreadExact.isPending}>
+              {t("actions.spreadExact")}
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -559,6 +818,7 @@ export function PlanningGridPage(): React.JSX.Element {
                 if (res.committed) {
                   setIsImportOpen(false);
                   setFeedback({ tone: "success", text: t("messages.savedSuccess") });
+                  void gridQuery.refetch();
                 }
               }}
             >

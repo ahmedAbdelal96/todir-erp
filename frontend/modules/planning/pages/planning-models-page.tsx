@@ -37,7 +37,7 @@ import {
   useCreateAssumption
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import { toMoney, parseSafeDecimal } from "../utils.ts";
 
 export function PlanningModelsPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -66,9 +66,9 @@ export function PlanningModelsPage(): React.JSX.Element {
   const isDraft = activeVersion?.state === "Draft";
 
   const opexQuery = useOpexLines(selectedVersionId, legalEntityId);
-  const workforceQuery = useWorkforcePlan(selectedVersionId, canReadWorkforce);
-  const workforceImpactQuery = useWorkforceCostImpact(selectedVersionId, canReadWorkforce);
-  const capexQuery = useCapexPlan(selectedVersionId, canReadCapex);
+  const workforceQuery = useWorkforcePlan(selectedVersionId, canReadWorkforce && Boolean(selectedVersionId));
+  const workforceImpactQuery = useWorkforceCostImpact(selectedVersionId, canReadWorkforce && Boolean(selectedVersionId));
+  const capexQuery = useCapexPlan(selectedVersionId, canReadCapex && Boolean(selectedVersionId));
   const assumptionsQuery = useAssumptions(selectedVersionId);
 
   const addOpex = useAddOpexLine();
@@ -81,42 +81,42 @@ export function PlanningModelsPage(): React.JSX.Element {
   const addFx = useAddPlanningFx();
   const createAssumption = useCreateAssumption();
 
-  // Modal states
+  // Modal and Form States - clean empty initial inputs without hardcoded demo strings
   const [isOpexModalOpen, setIsOpexModalOpen] = useState(false);
-  const [opexCategory, setOpexCategory] = useState("IT Infrastructure");
+  const [opexCategory, setOpexCategory] = useState("");
   const [opexMethod, setOpexMethod] = useState<"Fixed" | "Variable" | "Recurring" | "DriverBased">("Fixed");
   const [opexPeriod, setOpexPeriod] = useState("2027-01-01");
-  const [opexBase, setOpexBase] = useState("10000");
+  const [opexBase, setOpexBase] = useState("");
 
   const [isWorkforceModalOpen, setIsWorkforceModalOpen] = useState(false);
   const [wfPeriod, setWfPeriod] = useState("2027-01-01");
-  const [wfFte, setWfFte] = useState("5");
-  const [wfCost, setWfCost] = useState("15000");
+  const [wfFte, setWfFte] = useState("");
+  const [wfCost, setWfCost] = useState("");
 
   const [isCapexModalOpen, setIsCapexModalOpen] = useState(false);
-  const [capexName, setCapexName] = useState("Server Upgrade");
-  const [capexCategory, setCapexCategory] = useState("IT");
-  const [capexAmount, setCapexAmount] = useState("50000");
-  const [capexPeriod, setCapexPeriod] = useState("2027-02-01");
+  const [capexName, setCapexName] = useState("");
+  const [capexCategory, setCapexCategory] = useState("");
+  const [capexAmount, setCapexAmount] = useState("");
+  const [capexPeriod, setCapexPeriod] = useState("2027-01-01");
 
-  const [revKey, setRevKey] = useState("Enterprise Licenses");
+  const [revKey, setRevKey] = useState("");
   const [revPeriod, setRevPeriod] = useState("2027-01-01");
-  const [revVolume, setRevVolume] = useState("100");
-  const [revPrice, setRevPrice] = useState("1500");
+  const [revVolume, setRevVolume] = useState("");
+  const [revPrice, setRevPrice] = useState("");
 
   const [wcPeriod, setWcPeriod] = useState("2027-01-01");
-  const [wcDso, setWcDso] = useState("45");
-  const [wcDpo, setWcDpo] = useState("30");
-  const [wcInv, setWcInv] = useState("60");
+  const [wcDso, setWcDso] = useState("");
+  const [wcDpo, setWcDpo] = useState("");
+  const [wcInv, setWcInv] = useState("");
 
   const [fxPeriod, setFxPeriod] = useState("2027-01-01");
-  const [fxFrom, setFxFrom] = useState("USD");
-  const [fxRate, setFxRate] = useState("50");
+  const [fxFrom, setFxFrom] = useState("");
+  const [fxRate, setFxRate] = useState("");
 
   const [isAssumptionModalOpen, setIsAssumptionModalOpen] = useState(false);
-  const [assumptionCode, setAssumptionCode] = useState("HEADCOUNT_GROWTH");
-  const [assumptionName, setAssumptionName] = useState("Annual Headcount Growth");
-  const [assumptionUnit, setAssumptionUnit] = useState("Percent");
+  const [assumptionCode, setAssumptionCode] = useState("");
+  const [assumptionName, setAssumptionName] = useState("");
+  const [assumptionUnit, setAssumptionUnit] = useState("");
 
   if (!isReady) {
     return <PlanningNoScopePrompt />;
@@ -190,13 +190,13 @@ export function PlanningModelsPage(): React.JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {(opexQuery.data ?? []).map((line) => (
-                    <tr key={line.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: "8px 12px", fontWeight: 600 }}>{line.categoryCode}</td>
-                      <td style={{ padding: "8px 12px" }}>{line.method}</td>
-                      <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={line.periodStart} /></td>
-                      <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(line.plannedAmount, line.currencyCode)} /></td>
-                      <td style={{ padding: "8px 12px", color: "#64748b" }}>{line.source}</td>
+                  {(opexQuery.data ?? []).map((o) => (
+                    <tr key={o.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td style={{ padding: "8px 12px" }}>{o.categoryCode}</td>
+                      <td style={{ padding: "8px 12px" }}>{o.method}</td>
+                      <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={o.periodStart} /></td>
+                      <td style={{ padding: "8px 12px", fontWeight: 700 }}><MoneyDisplay value={toMoney(o.plannedAmount, currencyCode)} /></td>
+                      <td style={{ padding: "8px 12px", color: "#64748b" }}>{o.source}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -210,14 +210,20 @@ export function PlanningModelsPage(): React.JSX.Element {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!selectedVersionId) return;
+                const volParsed = parseSafeDecimal(revVolume, { requirePositive: true });
+                const priceParsed = parseSafeDecimal(revPrice, { requirePositive: true });
+                if (!revKey.trim() || !volParsed.isValid || !priceParsed.isValid) {
+                  setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+                  return;
+                }
                 void runMutation(() =>
                   addRevenue.mutateAsync({
                     planVersionId: selectedVersionId,
                     legalEntityId,
                     periodStart: revPeriod,
-                    driverKey: revKey,
-                    volume: Number(revVolume) || 0,
-                    price: Number(revPrice) || 0,
+                    driverKey: revKey.trim(),
+                    volume: volParsed.value,
+                    price: priceParsed.value,
                     currencyCode,
                     source: "Model Driver"
                   })
@@ -227,7 +233,7 @@ export function PlanningModelsPage(): React.JSX.Element {
             >
               <TextField label={t("fields.driverKey")} value={revKey} onChange={setRevKey} isRequired />
               <LocalDateField label={t("fields.period")} value={revPeriod} onChange={setRevPeriod} />
-              <TextField label={t("fields.volume")} value={revVolume} onChange={setRevVolume} type="number" />
+              <TextField label={t("fields.volume")} value={revVolume} onChange={setRevVolume} type="text" inputMode="decimal" isRequired />
               <MoneyField label={t("fields.price")} value={{ amount: revPrice, currency: currencyCode }} onChange={(v) => setRevPrice(v.amount)} defaultCurrency={currencyCode} />
               <Button type="submit" variant="primary" isDisabled={!canEditVersions || !isDraft || addRevenue.isPending}>
                 {t("actions.saveChanges")}
@@ -238,18 +244,30 @@ export function PlanningModelsPage(): React.JSX.Element {
           {/* Workforce Panel */}
           {canReadWorkforce ? (
             <TabPanel id="workforce">
-              <div style={{ margin: "1rem 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-                {!canReadSensitiveWorkforce ? (
+              {!canReadSensitiveWorkforce ? (
+                <div style={{ margin: "1rem 0" }}>
                   <Alert variant="info">{t("messages.workforceConfidentialNotice")}</Alert>
-                ) : <div />}
+                </div>
+              ) : null}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "1rem 0" }}>
+                <h3 style={{ margin: 0, fontSize: "1rem" }}>{t("labels.workforce")}</h3>
                 {canEditVersions && isDraft ? (
                   <Button variant="primary" onPress={() => setIsWorkforceModalOpen(true)}>+ {t("actions.addLine")}</Button>
                 ) : null}
               </div>
-
-              {workforceQuery.isLoading ? (
-                <LoadingState message={t("messages.loading")} />
-              ) : (workforceQuery.data ?? []).length === 0 ? (
+              {workforceImpactQuery.data && workforceImpactQuery.data.length > 0 ? (
+                <Surface style={{ padding: "0.75rem", marginBottom: "1rem", backgroundColor: "#f8fafc" }}>
+                  <strong>{t("labels.totalWorkforceImpact")}:</strong>{" "}
+                  {workforceImpactQuery.data.reduce((s, w) => s + w.fte, 0)} {t("fields.fte")} —{" "}
+                  <MoneyDisplay
+                    value={toMoney(
+                      workforceImpactQuery.data.reduce((s, w) => s + w.cost, 0),
+                      currencyCode
+                    )}
+                  />
+                </Surface>
+              ) : null}
+              {(workforceQuery.data ?? []).length === 0 ? (
                 <EmptyState title={t("messages.noData")} />
               ) : (
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
@@ -262,42 +280,33 @@ export function PlanningModelsPage(): React.JSX.Element {
                     </tr>
                   </thead>
                   <tbody>
-                    {(workforceQuery.data ?? []).map((wf) => (
-                      <tr key={wf.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={wf.periodStart} /></td>
-                        <td style={{ padding: "8px 12px", fontWeight: 700 }}>{wf.fte}</td>
-                        <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(wf.averageCost, wf.currencyCode)} /></td>
-                        <td style={{ padding: "8px 12px", color: "#64748b" }}>{wf.source}</td>
+                    {(workforceQuery.data ?? []).map((w) => (
+                      <tr key={w.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                        <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={w.periodStart} /></td>
+                        <td style={{ padding: "8px 12px" }}>{w.fte}</td>
+                        <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(w.averageCost, currencyCode)} /></td>
+                        <td style={{ padding: "8px 12px", color: "#64748b" }}>{w.source}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-
-              {(workforceImpactQuery.data ?? []).length > 0 ? (
-                <div style={{ marginTop: "1rem", fontSize: "0.85rem", color: "#475569" }}>
-                  {t("labels.totalWorkforceImpact")}:{" "}
-                  <MoneyDisplay
-                    value={toMoney((workforceImpactQuery.data ?? []).reduce((acc, i) => acc + i.cost, 0), currencyCode)}
-                  />
-                </div>
-              ) : null}
             </TabPanel>
           ) : null}
 
           {/* CapEx Panel */}
           {canReadCapex ? (
             <TabPanel id="capex">
-              <div style={{ margin: "1rem 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+              <div style={{ margin: "1rem 0" }}>
                 <Alert variant="info">{t("messages.capexDisclaimer")}</Alert>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "1rem 0" }}>
+                <h3 style={{ margin: 0, fontSize: "1rem" }}>{t("labels.capex")}</h3>
                 {canManageCapex && isDraft ? (
                   <Button variant="primary" onPress={() => setIsCapexModalOpen(true)}>+ {t("actions.addLine")}</Button>
                 ) : null}
               </div>
-
-              {capexQuery.isLoading ? (
-                <LoadingState message={t("messages.loading")} />
-              ) : (capexQuery.data ?? []).length === 0 ? (
+              {(capexQuery.data ?? []).length === 0 ? (
                 <EmptyState title={t("messages.noData")} />
               ) : (
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
@@ -308,31 +317,37 @@ export function PlanningModelsPage(): React.JSX.Element {
                       <th style={{ padding: "8px 12px" }}>{t("fields.plannedAmount")}</th>
                       <th style={{ padding: "8px 12px" }}>{t("fields.purchasePeriod")}</th>
                       <th style={{ padding: "8px 12px" }}>{t("fields.priority")}</th>
-                      <th style={{ padding: "8px 12px" }}>{t("fields.horizon")}</th>
-                      <th style={{ padding: "8px 12px" }}></th>
+                      {canManageCapex ? <th style={{ padding: "8px 12px" }}>{t("fields.modelSection")}</th> : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {(capexQuery.data ?? []).map((item) => (
-                      <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "8px 12px", fontWeight: 700 }}>{item.name}</td>
-                        <td style={{ padding: "8px 12px" }}>{item.category}</td>
-                        <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(item.plannedAmount, item.currencyCode)} /></td>
-                        <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={item.purchasePeriod} /></td>
-                        <td style={{ padding: "8px 12px" }}>{item.priority}</td>
-                        <td style={{ padding: "8px 12px" }}><PlanningStatusBadge status={item.state} /></td>
-                        <td style={{ padding: "8px 12px", display: "flex", gap: "0.35rem" }}>
-                          {canManageCapex && item.state === "Draft" ? (
-                            <Button variant="secondary" onPress={() => void runMutation(() => prioritizeCapex.mutateAsync({ id: item.id, priority: 1 }))}>
-                              {t("labels.priorityOne")}
-                            </Button>
-                          ) : null}
-                          {canManageCapex && item.state !== "Approved" ? (
-                            <Button variant="primary" onPress={() => void runMutation(() => approveCapex.mutateAsync(item.id))}>
-                              {t("actions.approve")}
-                            </Button>
-                          ) : null}
-                        </td>
+                    {(capexQuery.data ?? []).map((c) => (
+                      <tr key={c.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                        <td style={{ padding: "8px 12px", fontWeight: 700 }}>{c.name}</td>
+                        <td style={{ padding: "8px 12px" }}>{c.category}</td>
+                        <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(c.plannedAmount, currencyCode)} /></td>
+                        <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={c.purchasePeriod} /></td>
+                        <td style={{ padding: "8px 12px" }}>{c.priority}</td>
+                        {canManageCapex ? (
+                          <td style={{ padding: "8px 12px" }}>
+                            <div style={{ display: "flex", gap: "0.35rem" }}>
+                              <Button
+                                variant="secondary"
+                                isDisabled={prioritizeCapex.isPending}
+                                onPress={() => void runMutation(() => prioritizeCapex.mutateAsync({ id: c.id, priority: 1 }))}
+                              >
+                                {t("labels.priorityOne")}
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                isDisabled={approveCapex.isPending}
+                                onPress={() => void runMutation(() => approveCapex.mutateAsync(c.id))}
+                              >
+                                {t("actions.approve")}
+                              </Button>
+                            </div>
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
@@ -351,23 +366,30 @@ export function PlanningModelsPage(): React.JSX.Element {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!selectedVersionId) return;
+                  const dsoParsed = parseSafeDecimal(wcDso, { allowNegative: false });
+                  const dpoParsed = parseSafeDecimal(wcDpo, { allowNegative: false });
+                  const invParsed = parseSafeDecimal(wcInv, { allowNegative: false });
+                  if (!dsoParsed.isValid || !dpoParsed.isValid || !invParsed.isValid) {
+                    setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+                    return;
+                  }
                   void runMutation(() =>
                     addWorkingCapital.mutateAsync({
                       planVersionId: selectedVersionId,
                       legalEntityId,
                       periodStart: wcPeriod,
-                      dso: Number(wcDso) || 0,
-                      dpo: Number(wcDpo) || 0,
-                      inventoryDays: Number(wcInv) || 0
+                      dso: dsoParsed.value,
+                      dpo: dpoParsed.value,
+                      inventoryDays: invParsed.value
                     })
                   );
                 }}
                 style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}
               >
                 <LocalDateField label={t("fields.period")} value={wcPeriod} onChange={setWcPeriod} />
-                <TextField label={t("fields.dso")} value={wcDso} onChange={setWcDso} type="number" />
-                <TextField label={t("fields.dpo")} value={wcDpo} onChange={setWcDpo} type="number" />
-                <TextField label={t("fields.inventoryDays")} value={wcInv} onChange={setWcInv} type="number" />
+                <TextField label={t("fields.dso")} value={wcDso} onChange={setWcDso} type="text" inputMode="numeric" isRequired />
+                <TextField label={t("fields.dpo")} value={wcDpo} onChange={setWcDpo} type="text" inputMode="numeric" isRequired />
+                <TextField label={t("fields.inventoryDays")} value={wcInv} onChange={setWcInv} type="text" inputMode="numeric" isRequired />
                 <Button type="submit" variant="primary" isDisabled={!canEditVersions || !isDraft || addWorkingCapital.isPending}>
                   {t("actions.saveChanges")}
                 </Button>
@@ -377,13 +399,18 @@ export function PlanningModelsPage(): React.JSX.Element {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!selectedVersionId) return;
+                  const rateParsed = parseSafeDecimal(fxRate, { requirePositive: true });
+                  if (!fxFrom.trim() || !rateParsed.isValid) {
+                    setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+                    return;
+                  }
                   void runMutation(() =>
                     addFx.mutateAsync({
                       planVersionId: selectedVersionId,
                       periodStart: fxPeriod,
-                      fromCurrency: fxFrom,
+                      fromCurrency: fxFrom.trim().toUpperCase(),
                       toCurrency: currencyCode,
-                      rate: Number(fxRate) || 1,
+                      rate: rateParsed.value,
                       rateType: "Planning",
                       source: "Manual Planning FX"
                     })
@@ -392,8 +419,8 @@ export function PlanningModelsPage(): React.JSX.Element {
                 style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}
               >
                 <LocalDateField label={t("fields.period")} value={fxPeriod} onChange={setFxPeriod} />
-                <TextField label={t("fields.fromCurrency")} value={fxFrom} onChange={setFxFrom} />
-                <TextField label={t("fields.rate")} value={fxRate} onChange={setFxRate} type="number" />
+                <TextField label={t("fields.fromCurrency")} value={fxFrom} onChange={setFxFrom} isRequired />
+                <TextField label={t("fields.rate")} value={fxRate} onChange={setFxRate} type="text" inputMode="decimal" isRequired />
                 <Button type="submit" variant="primary" isDisabled={!canEditVersions || !isDraft || addFx.isPending}>
                   {t("actions.saveChanges")}
                 </Button>
@@ -441,14 +468,19 @@ export function PlanningModelsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            const baseParsed = parseSafeDecimal(opexBase, { requirePositive: true });
+            if (!opexCategory.trim() || !baseParsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void runMutation(async () => {
               await addOpex.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
-                categoryCode: opexCategory,
+                categoryCode: opexCategory.trim(),
                 periodStart: opexPeriod,
                 method: opexMethod,
-                baseAmount: Number(opexBase) || 0,
+                baseAmount: baseParsed.value,
                 driverValue: 0,
                 rate: 0,
                 growthPercent: 0,
@@ -456,6 +488,8 @@ export function PlanningModelsPage(): React.JSX.Element {
                 currencyCode
               });
               setIsOpexModalOpen(false);
+              setOpexCategory("");
+              setOpexBase("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
@@ -472,8 +506,13 @@ export function PlanningModelsPage(): React.JSX.Element {
               { id: "DriverBased", label: "DriverBased" }
             ]}
           />
-          <LocalDateField label={t("fields.period")} value={opexPeriod} onChange={setOpexPeriod} />
-          <MoneyField label={t("fields.baseAmount")} value={{ amount: opexBase, currency: currencyCode }} onChange={(v) => setOpexBase(v.amount)} defaultCurrency={currencyCode} />
+          <LocalDateField label={t("fields.period")} value={opexPeriod} onChange={setOpexPeriod} isRequired />
+          <MoneyField
+            label={t("fields.baseAmount")}
+            value={{ amount: opexBase, currency: currencyCode }}
+            onChange={(v) => setOpexBase(v.amount)}
+            defaultCurrency={currencyCode}
+          />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsOpexModalOpen(false)}>{t("actions.cancel")}</Button>
             <Button type="submit" variant="primary" isDisabled={addOpex.isPending}>{t("actions.confirm")}</Button>
@@ -487,23 +526,36 @@ export function PlanningModelsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            const fteParsed = parseSafeDecimal(wfFte, { requirePositive: true });
+            const costParsed = parseSafeDecimal(wfCost, { requirePositive: true });
+            if (!fteParsed.isValid || !costParsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void runMutation(async () => {
               await addWorkforce.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
                 periodStart: wfPeriod,
-                fte: Number(wfFte) || 0,
-                averageCost: Number(wfCost) || 0,
+                fte: fteParsed.value,
+                averageCost: costParsed.value,
                 currencyCode
               });
               setIsWorkforceModalOpen(false);
+              setWfFte("");
+              setWfCost("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
-          <LocalDateField label={t("fields.period")} value={wfPeriod} onChange={setWfPeriod} />
-          <TextField label={t("fields.fte")} value={wfFte} onChange={setWfFte} type="number" />
-          <MoneyField label={t("fields.averageCost")} value={{ amount: wfCost, currency: currencyCode }} onChange={(v) => setWfCost(v.amount)} defaultCurrency={currencyCode} />
+          <LocalDateField label={t("fields.period")} value={wfPeriod} onChange={setWfPeriod} isRequired />
+          <TextField label={t("fields.fte")} value={wfFte} onChange={setWfFte} type="text" inputMode="decimal" isRequired />
+          <MoneyField
+            label={t("fields.averageCost")}
+            value={{ amount: wfCost, currency: currencyCode }}
+            onChange={(v) => setWfCost(v.amount)}
+            defaultCurrency={currencyCode}
+          />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsWorkforceModalOpen(false)}>{t("actions.cancel")}</Button>
             <Button type="submit" variant="primary" isDisabled={addWorkforce.isPending}>{t("actions.confirm")}</Button>
@@ -517,26 +569,39 @@ export function PlanningModelsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            const capexParsed = parseSafeDecimal(capexAmount, { requirePositive: true });
+            if (!capexName.trim() || !capexCategory.trim() || !capexParsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void runMutation(async () => {
               await addCapex.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
-                name: capexName,
-                category: capexCategory,
-                plannedAmount: Number(capexAmount) || 0,
+                name: capexName.trim(),
+                category: capexCategory.trim(),
+                plannedAmount: capexParsed.value,
                 currencyCode,
                 purchasePeriod: capexPeriod,
                 priority: 1
               });
               setIsCapexModalOpen(false);
+              setCapexName("");
+              setCapexCategory("");
+              setCapexAmount("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
           <TextField label={t("fields.name")} value={capexName} onChange={setCapexName} isRequired />
           <TextField label={t("fields.category")} value={capexCategory} onChange={setCapexCategory} isRequired />
-          <MoneyField label={t("fields.plannedAmount")} value={{ amount: capexAmount, currency: currencyCode }} onChange={(v) => setCapexAmount(v.amount)} defaultCurrency={currencyCode} />
-          <LocalDateField label={t("fields.purchasePeriod")} value={capexPeriod} onChange={setCapexPeriod} />
+          <MoneyField
+            label={t("fields.plannedAmount")}
+            value={{ amount: capexAmount, currency: currencyCode }}
+            onChange={(v) => setCapexAmount(v.amount)}
+            defaultCurrency={currencyCode}
+          />
+          <LocalDateField label={t("fields.purchasePeriod")} value={capexPeriod} onChange={setCapexPeriod} isRequired />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsCapexModalOpen(false)}>{t("actions.cancel")}</Button>
             <Button type="submit" variant="primary" isDisabled={addCapex.isPending}>{t("actions.confirm")}</Button>
@@ -550,14 +615,21 @@ export function PlanningModelsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            if (!assumptionCode.trim() || !assumptionName.trim() || !assumptionUnit.trim()) {
+              setFeedback({ tone: "danger", text: t("errors.generic") });
+              return;
+            }
             void runMutation(async () => {
               await createAssumption.mutateAsync({
                 planVersionId: selectedVersionId,
-                code: assumptionCode,
-                name: assumptionName,
-                unit: assumptionUnit
+                code: assumptionCode.trim().toUpperCase(),
+                name: assumptionName.trim(),
+                unit: assumptionUnit.trim()
               });
               setIsAssumptionModalOpen(false);
+              setAssumptionCode("");
+              setAssumptionName("");
+              setAssumptionUnit("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}

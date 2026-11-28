@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
+using System.Net.Sockets;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
@@ -33,20 +35,102 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
 
     private async Task ProcessAsync(AnalysisJobClaim claim, SemaphoreSlim gate, CancellationToken ct)
     {
+        using var jobCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var monitorCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_JOB_TIMEOUT_SECONDS", 300), 30, 3600));
+        jobCts.CancelAfter(timeout);
+        var lease = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_LEASE_SECONDS", 120), 30, 900));
+        var leaseLost = false;
+        var cancelRequested = false;
+        var renewal = RenewLeaseAsync(claim, lease, jobCts, () => leaseLost = true, monitorCts.Token);
+        var cancellation = MonitorCancellationAsync(claim, jobCts, () => cancelRequested = true, monitorCts.Token);
         try
         {
-            if (await repository.IsCancelRequestedAsync(claim, ct)) { await repository.MarkCancelledAsync(claim, ct); return; }
-            var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, ct) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
-            var work = await analyzer.AnalyzeAsync(new TenantId(claim.TenantId), claim, request, ct);
-            if (await repository.IsCancelRequestedAsync(claim, ct)) { await repository.MarkCancelledAsync(claim, ct); return; }
-            await repository.SaveWorkAsync(new TenantId(claim.TenantId), claim, work, work.Result.SourceWatermark, ct);
+            if (await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { cancelRequested = true; await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
+            var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, jobCts.Token) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
+            var work = await analyzer.AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
+            if (cancelRequested || await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
+            await repository.SaveWorkAsync(new TenantId(claim.TenantId), claim, work, work.Result.SourceWatermark, jobCts.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException)
+        {
+            if (cancelRequested) await TryMarkCancelledAsync(claim);
+            else if (!leaseLost) await TryMarkFailedAsync(claim, "analysis.timeout", "The analysis job exceeded its execution timeout.", retryable: true);
+        }
+        catch (AnalysisException exception) when (exception.Code == "analysis.cancelled") { await TryMarkCancelledAsync(claim); }
+        catch (AnalysisException exception) when (exception.Code == "analysis.lease_lost") { AnalysisWorkerLog.LeaseLost(logger, claim.JobId); }
         catch (Exception exception)
         {
             AnalysisWorkerLog.JobFailed(logger, exception, claim.JobId);
-            try { await repository.MarkFailedAsync(new TenantId(claim.TenantId), claim, "analysis.processing_failed", exception.Message, retryable: false, CancellationToken.None); } catch (Exception saveException) { AnalysisWorkerLog.FailurePersist(logger, saveException); }
+            await TryMarkFailedAsync(claim, "analysis.processing_failed", exception.Message, IsRetryable(exception));
         }
-        finally { gate.Release(); }
+        finally
+        {
+            monitorCts.Cancel();
+            try { await Task.WhenAll(renewal, cancellation); } catch (OperationCanceledException) { }
+            gate.Release();
+        }
     }
+
+    private async Task RenewLeaseAsync(AnalysisJobClaim claim, TimeSpan lease, CancellationTokenSource jobCts, Action markLeaseLost, CancellationToken monitorToken)
+    {
+        var interval = TimeSpan.FromMilliseconds(Math.Max(500, lease.TotalMilliseconds / 3));
+        try
+        {
+            while (await Task.Delay(interval, monitorToken).ContinueWith(task => task.Status == TaskStatus.RanToCompletion, CancellationToken.None))
+            {
+                if (!await repository.RenewLeaseAsync(claim, lease, monitorToken))
+                {
+                    markLeaseLost();
+                    jobCts.Cancel();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (monitorToken.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            AnalysisWorkerLog.LeaseRenewalFailed(logger, exception, claim.JobId);
+            markLeaseLost();
+            jobCts.Cancel();
+        }
+    }
+
+    private async Task MonitorCancellationAsync(AnalysisJobClaim claim, CancellationTokenSource jobCts, Action markCancelled, CancellationToken monitorToken)
+    {
+        try
+        {
+            while (await Task.Delay(TimeSpan.FromMilliseconds(500), monitorToken).ContinueWith(task => task.Status == TaskStatus.RanToCompletion, CancellationToken.None))
+            {
+                if (await repository.IsCancelRequestedAsync(claim, monitorToken))
+                {
+                    markCancelled();
+                    jobCts.Cancel();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (monitorToken.IsCancellationRequested) { }
+        catch (Exception exception) { AnalysisWorkerLog.CancellationMonitorFailed(logger, exception, claim.JobId); }
+    }
+
+    private async Task TryMarkCancelledAsync(AnalysisJobClaim claim)
+    {
+        try { await repository.MarkCancelledAsync(claim, CancellationToken.None); }
+        catch (Exception exception) { AnalysisWorkerLog.FailurePersist(logger, exception); }
+    }
+
+    private async Task TryMarkFailedAsync(AnalysisJobClaim claim, string code, string detail, bool retryable)
+    {
+        try { await repository.MarkFailedAsync(new TenantId(claim.TenantId), claim, code, detail, retryable, CancellationToken.None); }
+        catch (Exception saveException) { AnalysisWorkerLog.FailurePersist(logger, saveException); }
+    }
+
+    private static bool IsRetryable(Exception exception) => exception switch
+    {
+        TimeoutException or IOException or SocketException => true,
+        NpgsqlException npgsql => npgsql.SqlState is not null && npgsql.SqlState.StartsWith("08", StringComparison.Ordinal),
+        _ => false
+    };
 }

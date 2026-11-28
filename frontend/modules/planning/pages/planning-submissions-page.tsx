@@ -28,7 +28,7 @@ import {
   useCreatePlanningProposal
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import { toMoney, parseSafeDecimal } from "../utils.ts";
 
 export function PlanningSubmissionsPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -265,13 +265,18 @@ export function PlanningSubmissionsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            const parsed = parseSafeDecimal(targetAmount, { requirePositive: true });
+            if (!parsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void runMutation(async () => {
               await createTarget.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
                 periodStart: targetPeriod,
                 metricCode: targetMetric,
-                targetAmount: Number(targetAmount) || 0,
+                targetAmount: parsed.value,
                 currencyCode
               });
               setIsTargetModalOpen(false);
@@ -295,13 +300,18 @@ export function PlanningSubmissionsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!selectedVersionId) return;
+            const parsed = parseSafeDecimal(propAmount, { requirePositive: true });
+            if (!parsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void runMutation(async () => {
               await createProposal.mutateAsync({
                 planVersionId: selectedVersionId,
                 legalEntityId,
                 periodStart: propPeriod,
                 metricCode: propMetric,
-                proposedAmount: Number(propAmount) || 0,
+                proposedAmount: parsed.value,
                 currencyCode,
                 reason: propReason || null
               });

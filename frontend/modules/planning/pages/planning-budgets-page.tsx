@@ -31,7 +31,7 @@ import {
   useCurrentBudget
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import { toMoney, parseSafeDecimal } from "../utils.ts";
 
 export function PlanningBudgetsPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -367,11 +367,16 @@ export function PlanningBudgetsPage(): React.JSX.Element {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const parsed = parseSafeDecimal(baselineTotal, { requirePositive: true });
+            if (!parsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void handleAction(async () => {
               const res = await createBaseline.mutateAsync({
                 planVersionId: baselinePlanVersionId,
                 name: baselineName,
-                originalTotal: Number(baselineTotal) || 0,
+                originalTotal: parsed.value,
                 currencyCode
               });
               setBaselineIdInput(res.id);
@@ -400,8 +405,13 @@ export function PlanningBudgetsPage(): React.JSX.Element {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const parsed = parseSafeDecimal(revDelta, { allowNegative: true });
+            if (!parsed.isValid || parsed.value === 0) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void handleAction(async () => {
-              await approveRevision.mutateAsync({ baselineId: baselineIdInput, request: { deltaAmount: Number(revDelta) || 0, reason: revReason } });
+              await approveRevision.mutateAsync({ baselineId: baselineIdInput, request: { deltaAmount: parsed.value, reason: revReason } });
               setIsRevisionModalOpen(false);
             });
           }}
@@ -421,10 +431,15 @@ export function PlanningBudgetsPage(): React.JSX.Element {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const parsed = parseSafeDecimal(transferAmount, { requirePositive: true });
+            if (!parsed.isValid) {
+              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+              return;
+            }
             void handleAction(async () => {
               await createTransfer.mutateAsync({
                 budgetId: baselineIdInput,
-                request: { fromCoordinateId: transferFromCoord, toCoordinateId: transferToCoord, amount: Number(transferAmount) || 0, reason: transferReason }
+                request: { fromCoordinateId: transferFromCoord, toCoordinateId: transferToCoord, amount: parsed.value, reason: transferReason }
               });
               setIsTransferModalOpen(false);
             });

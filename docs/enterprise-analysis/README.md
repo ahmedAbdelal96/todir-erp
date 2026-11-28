@@ -1,14 +1,14 @@
 # ToDir ERP — Business Analysis & Decision Recommendations | P2 Foundation Evidence
 
-**Version:** 1.1 — P1 approval closed; P2 foundation and Collections Hygiene evidence recorded  
-**Prepared:** 2026-11-28  
+**Version:** 1.2 — P1 approval closed; P2 foundation and Collections Hygiene partially verified  
+**Prepared:** 2026-11-29  
 **Reference branch:** `dev`  
-**Current repository baseline:** `f1226ec4a2b48676d58a0c6372f5057aabb568d9`  
+**Current repository baseline:** task-owned final commit recorded at delivery  
 **Audience:** Product Owner, ERP Architect, Backend/DB, Frontend, Security, Performance, QA, implementation agents.
 
-> **ما هذه الحزمة؟** مجموعة مواصفات مرتبة لتنفيذ تحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. هذه وثائق تصميم لا تعني أن أي جداول أو APIs أو Worker جديد قد تم إنشاؤه. أضيفت أدلة P0-B runtime/benchmark اللاحقة كملحق تحقق محلي مستقل.
+> **ما هذه الحزمة؟** مجموعة مواصفات وأدلة تنفيذ مرتبة لتحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. تم تنفيذ طبقة Analysis ومسار Collections Hygiene المصرّح به فقط؛ أما الإنتاج واسع النطاق وP3/P4 فما زالا خارج نطاق هذه الأدلة.
 
-> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، ونُفذت طبقة Analysis الأساسية ومسار Collections Hygiene الأول على بيئة محلية disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية، ولا تغلق بوابة P2 النهائية قبل معالجة القيود المذكورة.
+> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وتحقق مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح على بيئة محلية disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md) و[دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية، ولا تغلق بوابة P2 الكاملة قبل معالجة القيود المذكورة.
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
 

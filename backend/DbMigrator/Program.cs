@@ -482,6 +482,8 @@ await using (var supportExpiryOwnership = new NpgsqlCommand("alter function plat
     await supportExpiryOwnership.ExecuteNonQueryAsync();
 await using (var analysisClaimOwnership = new NpgsqlCommand("alter function business_analysis.claim_next_job(text,interval) owner to erp_dispatcher", connection))
     await analysisClaimOwnership.ExecuteNonQueryAsync();
+await using (var analysisLeaseOwnership = new NpgsqlCommand("alter function business_analysis.renew_job_lease(uuid,uuid,uuid,interval) owner to erp_dispatcher", connection))
+    await analysisLeaseOwnership.ExecuteNonQueryAsync();
 
 if (rebuildSubledger)
 {

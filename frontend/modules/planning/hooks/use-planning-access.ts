@@ -1,22 +1,15 @@
 import { useOutletContext } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
-import { hasPermissionInAccess, isModuleReadOnly } from "../../../core/runtime/effective-access.ts";
-
-const READ_ONLY_PERMISSIONS = new Set([
-  "planning.cycles.read",
-  "planning.models.read",
-  "planning.versions.read",
-  "planning.budget.read",
-  "planning.budget_control.read",
-  "planning.workforce.read",
-  "planning.workforce.sensitive.read",
-  "planning.capex.read",
-  "planning.variance.read",
-  "planning.export",
-  "planning.audit.read"
-]);
+import {
+  canPerformAction,
+  isModuleReadOnly,
+  isPermissionEffective,
+  isModuleOperational
+} from "../../../core/runtime/effective-access.ts";
 
 export interface PlanningAccess {
+  readonly isReady: boolean;
+  readonly isEntitled: boolean;
   readonly isReadOnly: boolean;
   readonly canReadCycles: boolean;
   readonly canManageCycles: boolean;
@@ -46,7 +39,7 @@ export interface PlanningAccess {
   readonly canRefreshActuals: boolean;
   readonly canExport: boolean;
   readonly canReadAudit: boolean;
-  readonly can: (permission: string) => boolean;
+  readonly can: (permission: string, isMutation?: boolean) => boolean;
 }
 
 export function usePlanningAccess(): PlanningAccess {
@@ -58,52 +51,126 @@ export function usePlanningAccess(): PlanningAccess {
   }
 
   const effectiveAccess = outletCtx?.effectiveAccess;
-  const permissions = outletCtx?.permissions;
-  const isReadOnly = effectiveAccess ? isModuleReadOnly(effectiveAccess, "planning") : false;
 
-  const can = (permission: string): boolean => {
-    if (isReadOnly && !READ_ONLY_PERMISSIONS.has(permission)) {
-      return false;
+  // Fail-closed: deny all access if effectiveAccess projection is missing or unresolved
+  if (!effectiveAccess) {
+    const denyAll = () => false;
+    return {
+      isReady: false,
+      isEntitled: false,
+      isReadOnly: false,
+      canReadCycles: false,
+      canManageCycles: false,
+      canReadModels: false,
+      canManageModels: false,
+      canReadVersions: false,
+      canEditVersions: false,
+      canSubmitVersions: false,
+      canApproveVersions: false,
+      canPublishVersions: false,
+      canCreateScenarios: false,
+      canShareScenarios: false,
+      canManageAssumptions: false,
+      canReadBudget: false,
+      canManageBudget: false,
+      canReviseBudget: false,
+      canTransferBudget: false,
+      canApproveTransfer: false,
+      canReadBudgetControl: false,
+      canRequestOverride: false,
+      canApproveOverride: false,
+      canReadWorkforce: false,
+      canReadSensitiveWorkforce: false,
+      canReadCapex: false,
+      canManageCapex: false,
+      canReadVariance: false,
+      canRefreshActuals: false,
+      canExport: false,
+      canReadAudit: false,
+      can: denyAll
+    };
+  }
+
+  const isEntitled = isModuleOperational(effectiveAccess, "planning", true);
+  if (!isEntitled) {
+    const denyAll = () => false;
+    return {
+      isReady: true,
+      isEntitled: false,
+      isReadOnly: false,
+      canReadCycles: false,
+      canManageCycles: false,
+      canReadModels: false,
+      canManageModels: false,
+      canReadVersions: false,
+      canEditVersions: false,
+      canSubmitVersions: false,
+      canApproveVersions: false,
+      canPublishVersions: false,
+      canCreateScenarios: false,
+      canShareScenarios: false,
+      canManageAssumptions: false,
+      canReadBudget: false,
+      canManageBudget: false,
+      canReviseBudget: false,
+      canTransferBudget: false,
+      canApproveTransfer: false,
+      canReadBudgetControl: false,
+      canRequestOverride: false,
+      canApproveOverride: false,
+      canReadWorkforce: false,
+      canReadSensitiveWorkforce: false,
+      canReadCapex: false,
+      canManageCapex: false,
+      canReadVariance: false,
+      canRefreshActuals: false,
+      canExport: false,
+      canReadAudit: false,
+      can: denyAll
+    };
+  }
+
+  const isReadOnly = isModuleReadOnly(effectiveAccess, "planning");
+
+  const can = (permission: string, isMutation = false): boolean => {
+    if (isMutation) {
+      return canPerformAction(effectiveAccess, permission, "planning");
     }
-    if (effectiveAccess) {
-      return hasPermissionInAccess(effectiveAccess, permission);
-    }
-    if (permissions) {
-      return permissions.hasPermission(permission);
-    }
-    return false;
+    return isPermissionEffective(effectiveAccess, permission, true);
   };
 
   return {
+    isReady: true,
+    isEntitled: true,
     isReadOnly,
-    canReadCycles: can("planning.cycles.read"),
-    canManageCycles: can("planning.cycles.manage"),
-    canReadModels: can("planning.models.read"),
-    canManageModels: can("planning.models.manage"),
-    canReadVersions: can("planning.versions.read"),
-    canEditVersions: can("planning.versions.edit"),
-    canSubmitVersions: can("planning.versions.submit"),
-    canApproveVersions: can("planning.versions.approve"),
-    canPublishVersions: can("planning.versions.publish"),
-    canCreateScenarios: can("planning.scenarios.create"),
-    canShareScenarios: can("planning.scenarios.share"),
-    canManageAssumptions: can("planning.assumptions.manage"),
-    canReadBudget: can("planning.budget.read"),
-    canManageBudget: can("planning.budget.manage"),
-    canReviseBudget: can("planning.budget.revision"),
-    canTransferBudget: can("planning.budget.transfer"),
-    canApproveTransfer: can("planning.budget.transfer.approve"),
-    canReadBudgetControl: can("planning.budget_control.read"),
-    canRequestOverride: can("planning.budget_control.override"),
-    canApproveOverride: can("planning.budget_control.override.approve"),
-    canReadWorkforce: can("planning.workforce.read"),
-    canReadSensitiveWorkforce: can("planning.workforce.sensitive.read"),
-    canReadCapex: can("planning.capex.read"),
-    canManageCapex: can("planning.capex.manage"),
-    canReadVariance: can("planning.variance.read"),
-    canRefreshActuals: can("planning.actuals.refresh"),
-    canExport: can("planning.export"),
-    canReadAudit: can("planning.audit.read"),
+    canReadCycles: can("planning.cycles.read", false),
+    canManageCycles: can("planning.cycles.manage", true),
+    canReadModels: can("planning.models.read", false),
+    canManageModels: can("planning.models.manage", true),
+    canReadVersions: can("planning.versions.read", false),
+    canEditVersions: can("planning.versions.edit", true),
+    canSubmitVersions: can("planning.versions.submit", true),
+    canApproveVersions: can("planning.versions.approve", true),
+    canPublishVersions: can("planning.versions.publish", true),
+    canCreateScenarios: can("planning.scenarios.create", true),
+    canShareScenarios: can("planning.scenarios.share", true),
+    canManageAssumptions: can("planning.assumptions.manage", true),
+    canReadBudget: can("planning.budget.read", false),
+    canManageBudget: can("planning.budget.manage", true),
+    canReviseBudget: can("planning.budget.revision", true),
+    canTransferBudget: can("planning.budget.transfer", true),
+    canApproveTransfer: can("planning.budget.transfer.approve", true),
+    canReadBudgetControl: can("planning.budget_control.read", false),
+    canRequestOverride: can("planning.budget_control.override", true),
+    canApproveOverride: can("planning.budget_control.override.approve", true),
+    canReadWorkforce: can("planning.workforce.read", false),
+    canReadSensitiveWorkforce: can("planning.workforce.sensitive.read", false),
+    canReadCapex: can("planning.capex.read", false),
+    canManageCapex: can("planning.capex.manage", true),
+    canReadVariance: can("planning.variance.read", false),
+    canRefreshActuals: can("planning.actuals.refresh", true),
+    canExport: can("planning.export", false),
+    canReadAudit: can("planning.audit.read", false),
     can
   };
 }

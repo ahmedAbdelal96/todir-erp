@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.1-p2-2026-11-28",
+  "version": "1.2-p2-2026-11-29",
   "created_on": "2026-11-22",
-  "status": "P2_FOUNDATION_PARTIALLY_VERIFIED",
+  "status": "P2_PARTIALLY_VERIFIED",
   "phase": "P2_FOUNDATION_AND_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "f1226ec4a2b48676d58a0c6372f5057aabb568d9",
-  "audited_on": "2026-11-25",
+  "pinned_sha": "5d7527139325aac1ed09533c5fe336560aa11d62",
+  "audited_on": "2026-11-29",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -28,7 +28,7 @@
     }
   },
   "p2_evidence": {
-    "status": "NOT_COMPLETE",
+    "status": "P2_PARTIALLY_VERIFIED",
     "path": "evidence/collections-acceptance",
     "documents": [
       "evidence/collections-acceptance/collections-pilot-evidence.md"
@@ -38,7 +38,8 @@
       "Development Seed dataset",
       "local disposable PostgreSQL and API host",
       "unrelated Planning TypeScript test typecheck failures",
-      "three existing Subledger integration assertions remain red"
+      "three existing Subledger integration assertions remain red",
+      "matched Analysis mixed-load percentiles and production-scale dataset remain unmeasured"
     ]
   },
   "user_locked": [

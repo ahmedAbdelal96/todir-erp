@@ -149,10 +149,22 @@ export const ar = {
     accessLevel: "مستوى الصلاحية",
     metricType: "تصنيف المقياس",
     dimension: "البعد التخطيطي",
+    departmentRef: "القسم",
+    costCenterRef: "مركز التكلفة",
+    baselineAmount: "مبلغ الموازنة الأصلية (الأساس)",
+    spreadMethod: "طريقة التوزيع",
+    sourceDocumentId: "معرف مستند المصدر",
+    decision: "القرار",
+    availableBefore: "المتاح قبل",
+    availableAfter: "المتاح بعد",
     modelSection: "النموذج",
     assumptionSection: "الافتراض"
   },
   labels: {
+    equalSpread: "توزيع شهري متساوٍ",
+    singlePeriod: "الفترة الأولى فقط",
+    addCoordinateRow: "إضافة سطر أبعاد جديد",
+    dimensionsTag: "الأبعاد",
     opex: "المصروفات التشغيلية (OPEX)",
     revenue: "الإيرادات",
     workforce: "القوى العاملة",
@@ -229,7 +241,8 @@ export const ar = {
     confirm: "تأكيد",
     retry: "إعادة المحاولة",
     preview: "معاينة قبل الحفظ",
-    commit: "تأكيد وحفظ البيانات"
+    commit: "تأكيد وحفظ البيانات",
+    addCoordinate: "إضافة سطر أبعاد"
   },
   messages: {
     loading: "جاري تحميل البيانات المالية...",
@@ -238,6 +251,7 @@ export const ar = {
     noPermission: "ليس لديك صلاحية للوصول إلى هذه الشاشة التخطيطية.",
     readOnlyMode: "النظام في وضع القراءة فقط (Read-Only): يمكنك استعراض البيانات التاريخية بدون إجراء تعديلات.",
     unsavedChanges: "لديك تعديلات غير محفوظة في طاولة التخطيط.",
+    unsavedChangesConfirm: "لديك تعديلات غير محفوظة. هل تريد تجاهلها والمتابعة؟",
     savedSuccess: "تم حفظ البيانات المالية بنجاح.",
     recalcStarted: "بدأ تشغيل محرك الحسابات المالية...",
     recalcFailed: "فشل تشغيل الحساب المالي. يمكنك مراجعة السبب وإعادة المحاولة.",
@@ -256,6 +270,9 @@ export const ar = {
     staleConflict: "تم تحديث البيانات من مستخدم آخر. يرجى مراجعة التعديلات قبل إعادة الحفظ."
   },
   errors: {
+    amountInvalid: "المبلغ غير صالح: يرجى إدخال قيمة عددية صحيحة.",
+    reasonRequired: "يرجى إدخال مبرر وسبب العملية.",
+    sourceDocRequired: "يرجى تحديد مستند المصدر.",
     cycleNotFound: "دورة التخطيط غير موجودة.",
     versionNotFound: "إصدار الخطة غير موجود.",
     versionLocked: "إصدار الخطة مقفل ولا يقبل التعديل.",

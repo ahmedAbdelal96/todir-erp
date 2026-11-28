@@ -252,12 +252,14 @@ export function PlanningForecastsPage(): React.JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (!leftVersionId) return;
+            const months = parseInt(rollHorizon, 10);
+            const horizonMonths = !isNaN(months) && months > 0 ? months : 12;
             void runMutation(async () => {
               await rollForecast.mutateAsync({
                 sourceVersionId: leftVersionId,
                 actualCutoff: rollCutoff,
                 name: rollName,
-                horizonMonths: Number(rollHorizon) || 12
+                horizonMonths
               });
               setIsRollModalOpen(false);
             });
