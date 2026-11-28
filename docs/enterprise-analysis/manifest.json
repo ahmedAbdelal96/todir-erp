@@ -5,7 +5,7 @@
   "status": "P2_PARTIALLY_VERIFIED",
   "phase": "P2_FOUNDATION_AND_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "5d7527139325aac1ed09533c5fe336560aa11d62",
+  "pinned_sha": "d0a33c16ea6864f32ec4d7eb122564eef8b7fd95",
   "audited_on": "2026-11-29",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -31,7 +31,8 @@
     "status": "P2_PARTIALLY_VERIFIED",
     "path": "evidence/collections-acceptance",
     "documents": [
-      "evidence/collections-acceptance/collections-pilot-evidence.md"
+      "evidence/collections-acceptance/collections-pilot-evidence.md",
+      "evidence/collections-acceptance/worker-reliability.md"
     ],
     "benchmark": "diagnostic_and_controlled_load_recorded",
     "limitations": [

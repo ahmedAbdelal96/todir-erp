@@ -24,3 +24,16 @@
 | P1-G20 documentation integrity | PASS | [DOCUMENTATION_VERIFICATION.md](DOCUMENTATION_VERIFICATION.md); checksums/links validated before commit. |
 
 P1 approval closure is `PASS`. P2 foundation and Collections Hygiene evidence is recorded in [collections-pilot-evidence.md](evidence/collections-acceptance/collections-pilot-evidence.md); full P2 completion remains open while the independent repository gates listed there remain red.
+
+## P2 acceptance snapshot
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| P2-G01 canonical migration and Development Seed | PASS | 288 ordered scripts on a fresh disposable PostgreSQL database; no `-PreMigrationSql`. |
+| P2-G02 durable Analysis reliability | PASS | PostgreSQL integration suite 5/5: idempotency, lease renewal/reclaim fencing, and bounded retry. |
+| P2-G03 runtime security and isolation | PASS | Security suite 7/7 plus real HTTP validation, tenant/legal-entity scope, and review checks. |
+| P2-G04 real runtime and browser journey | PASS | Separate API/AnalysisWorker, explicit run, result/history/review, and Arabic RTL Playwright 1/1. |
+| P2-G05 operational performance | PARTIALLY VERIFIED | Diagnostic/load baseline recorded; p99 is intentionally insufficient at 40 samples and matched Analysis mixed-load/customer-scale evidence remains open. |
+| P2-G06 repository-wide gates | OPEN | Two unrelated Planning TypeScript errors and three existing Subledger assertions remain red. |
+
+P2 delivery status is `P2_PARTIALLY_VERIFIED`; it is not a production-capacity certification and no P3/P4 scope was started.
