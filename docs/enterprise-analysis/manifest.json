@@ -38,7 +38,6 @@
     "limitations": [
       "Development Seed dataset",
       "local disposable PostgreSQL and API host",
-      "unrelated Planning TypeScript test typecheck failures",
       "three existing Subledger integration assertions remain red",
       "matched Analysis mixed-load percentiles and production-scale dataset remain unmeasured"
     ]

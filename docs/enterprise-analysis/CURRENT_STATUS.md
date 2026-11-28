@@ -27,14 +27,14 @@
 
 ## Remaining gates
 
-The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. Analysis-specific gates pass; the full repository gate remains open because two unrelated Planning test TypeScript errors and three existing Subledger integration assertions remain red, and Development Seed/local measurements are not production-capacity certification.
+The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. Analysis-specific gates pass; the full repository gate remains open because three existing Subledger integration assertions remain red, and Development Seed/local measurements are not production-capacity certification.
 
 ## P2 execution checkpoint
 
 - Authorized scope: P1 approval closure plus the Analysis foundation and Collections Hygiene vertical slice only.
 - Completed: P1 decision documents reconciled; Analysis module/schema/worker/API, Subledger read capability, seed entitlements, owning-module frontend route, PostgreSQL reliability tests (5/5), security tests (7/7), canonical disposable migration/seed, HTTP smoke, RabbitMQ-connected smoke, real-browser acceptance (1/1), and benchmark evidence.
 - Unfinished: full repository acceptance gate and production-capacity certification; matched mixed-load percentiles and customer-scale datasets remain unmeasured.
-- Current failure/dependency: two unrelated Planning test TypeScript errors remain in `planning-slice.test.ts`; three existing Subledger integration assertions fail in the disposable run. They were not modified or masked by Analysis.
+- Current failure/dependency: frontend typecheck passes; three existing Subledger integration assertions fail in the disposable run. They were not modified or masked by Analysis.
 - Next executable action: complete the documentation checksum refresh and SSH handoff; keep the final status below P2 completion because unrelated gates and production-capacity evidence remain open.
 - Evidence valid now: `evidence/collections-acceptance/collections-pilot-evidence.md`, `worker-reliability.md`, browser screenshots, benchmark artifacts, and historical P0/P1 evidence.
 
@@ -49,5 +49,5 @@ The Product Owner authorization approved Collections Hygiene, the formal Analysi
 | Immutable publication and reviews | Immutable result/evidence/review triggers, legal-entity review scope, optimistic version, HTTP review `204` | PASS for tested completed recommendation; full role matrix remains limited | Analysis repository/API | Cross-tenant/recommendation-scope review is denied; stale version is rejected |
 | Frontend journey | Route, filters, explicit run, result/history/recommendation UI, real Playwright screenshot | PASS 1/1 on real Vite/API/PostgreSQL/Worker stack; mobile/LTR/denial states remain unmeasured | Subledger Analysis page + Playwright | Authorized journey, responsive RTL/LTR, denial, no-auto-run and review are captured and inspected |
 | Operational mixed load | Prior hardened platform diagnostic/load plus RabbitMQ-connected worker smoke | Platform p99 intentionally insufficient at 40 samples; matched Analysis mixed-load percentile/recovery run remains unmeasured | Performance harness/Worker evidence | Errors, latency, throughput, PostgreSQL and Worker contention/recovery are measured and labelled |
-| Repository gates | Builds, focused tests and architecture gates previously recorded | Planning typecheck and three existing Subledger assertions remain outside Analysis ownership; Medium | Preserve and document unless regression is proven | Analysis gates pass; unrelated failures remain separately classified |
+| Repository gates | Builds, focused tests and architecture gates previously recorded | Three existing Subledger assertions remain outside Analysis ownership; Medium | Preserve and document unless regression is proven | Analysis gates pass; unrelated failures remain separately classified |
 | Documentation continuity | P2 evidence, worker reliability record and manifest exist | Checksum refresh is the remaining documentation action; Medium | Enterprise-analysis docs | Current SHA, matrix, evidence and checksums match the verified implementation delivery |

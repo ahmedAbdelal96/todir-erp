@@ -39,4 +39,4 @@ The previously blocked P0-B gates are now evidenced on the current `origin/dev` 
 
 ## P2 continuity note
 
-The P2 implementation is not silently folded into this historical P0 exit. Its current disposition is `NOT COMPLETE` for the full repository gate because two unrelated Planning test TypeScript errors and three existing Subledger integration assertions remain open; the implemented Analysis foundation and Collections Hygiene evidence are recorded under `evidence/collections-acceptance/`.
+The P2 implementation is not silently folded into this historical P0 exit. Its current disposition is `NOT COMPLETE` for the full repository gate because three existing Subledger integration assertions remain open; frontend typecheck passes. The implemented Analysis foundation and Collections Hygiene evidence are recorded under `evidence/collections-acceptance/`.

@@ -30,5 +30,5 @@ This is not a production mixed-load certification. The matched platform benchmar
 ## Remaining evidence boundaries
 
 - Development Seed is small and synthetic; it does not certify customer-scale throughput.
-- The full repository gate still has two unrelated Planning test type errors and three existing Subledger assertions; no Analysis production logic was changed to mask them.
+- The full repository gate still has three existing Subledger assertions; frontend typecheck passes and no Analysis production logic was changed to mask unrelated failures.
 - No P3/P4 analysis domain or autonomous business action was implemented.

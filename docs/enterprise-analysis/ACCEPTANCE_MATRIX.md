@@ -34,6 +34,6 @@ P1 approval closure is `PASS`. P2 foundation and Collections Hygiene evidence is
 | P2-G03 runtime security and isolation | PASS | Security suite 7/7 plus real HTTP validation, tenant/legal-entity scope, and review checks. |
 | P2-G04 real runtime and browser journey | PASS | Separate API/AnalysisWorker, explicit run, result/history/review, and Arabic RTL Playwright 1/1. |
 | P2-G05 operational performance | PARTIALLY VERIFIED | Diagnostic/load baseline recorded; p99 is intentionally insufficient at 40 samples and matched Analysis mixed-load/customer-scale evidence remains open. |
-| P2-G06 repository-wide gates | OPEN | Two unrelated Planning TypeScript errors and three existing Subledger assertions remain red. |
+| P2-G06 repository-wide gates | OPEN | Frontend typecheck passes; three existing Subledger assertions remain red. |
 
 P2 delivery status is `P2_PARTIALLY_VERIFIED`; it is not a production-capacity certification and no P3/P4 scope was started.
