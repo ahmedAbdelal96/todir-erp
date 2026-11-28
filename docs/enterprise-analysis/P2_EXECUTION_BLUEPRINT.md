@@ -1,6 +1,6 @@
 # P2 execution blueprint
 
-P2 may start only after the owner decisions in [ARCHITECTURE_APPROVAL_BRIEF.md](ARCHITECTURE_APPROVAL_BRIEF.md) are recorded as `APPROVED`. It must remain on `dev`, use the current module/host conventions, and avoid unrelated Planning, Quality, security-policy or navigation rewrites.
+P2 is authorized by the Product Owner task decision recorded in [DECISION_REGISTER.md](DECISION_REGISTER.md). It must remain on `dev`, use the current module/host conventions, and avoid unrelated Planning, Quality, security-policy or navigation rewrites.
 
 ## Ordered slices
 

@@ -6,18 +6,18 @@
 |---|---|---|
 | Product boundary | Formal `analysis` L4 business module owning analysis lifecycle and results; business pages remain in the owner module. | `ENGINEERING_RECOMMENDED` |
 | Schema | One Analysis-owned schema, proposed name `business_analysis`; no application data in `public`; RLS follows existing tenant/entity/branch rules. | `ENGINEERING_RECOMMENDED` |
-| Host | New minimal .NET Analysis worker process in P2, using existing PostgreSQL/RabbitMQ/observability conventions; do not add heavy work to the operational Worker. | `ENGINEERING_RECOMMENDED`; deployment acceptance `NEEDS_OWNER_APPROVAL` |
+| Host | New minimal .NET Analysis worker process in P2, using existing PostgreSQL/RabbitMQ/observability conventions; do not add heavy work to the operational Worker. | `APPROVED` by the Product Owner task authorization on 2026-11-28 |
 | Job authority | PostgreSQL durable job state is authoritative. RabbitMQ may wake or signal work but is not the source of job state. | `ENGINEERING_RECOMMENDED` |
-| Pilot | Collections Hygiene over approved Subledger read capabilities. | `NEEDS_OWNER_APPROVAL` |
-| Commercial packaging | Reuse existing entitlement/activation and permission projection. Whether Analysis is included or a paid add-on, and any quota, is a Product Owner decision. | `NEEDS_OWNER_APPROVAL` |
+| Pilot | Collections Hygiene over approved Subledger read capabilities. | `APPROVED` by the Product Owner task authorization on 2026-11-28 |
+| Commercial packaging | Reuse existing entitlement/activation and permission projection; no new billing or quota engine in P2. | `APPROVED`; detailed commercial packaging remains outside this slice |
 | Action handoff | No autonomous command. A separately authorized, revalidated handoff may be added only after the owning workflow contract exists. | `USER_LOCKED`; handoff deferred |
 
-## Decisions requested from Product Owner
+## Decisions now closed by Product Owner authorization
 
-1. Approve Collections Hygiene as the first pilot, or explicitly select the documented Sales Performance fallback.
-2. Approve the Analysis capability’s commercial treatment: included entitlement, optional add-on, and whether quota/retention limits are customer-visible.
-3. Accept a separate Analysis worker deployment unit with independent resource limits and operational ownership.
-4. Confirm the business owner for the Collections Hygiene result/review page and the review SLA/operating policy. This is not a technical permission decision.
+1. Collections Hygiene is the first pilot.
+2. Analysis reuses existing entitlement, activation and lifecycle controls; no parallel commercial engine is added.
+3. A separate Analysis worker deployment unit is accepted.
+4. Review is available to the effectively authorized finance/receivables-manager projection; no hardcoded job title or SLA is invented.
 
 ## Rejected alternatives
 

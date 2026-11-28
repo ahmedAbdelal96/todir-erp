@@ -1,0 +1,18 @@
+using System.Text.Json;
+
+namespace Modules.Analysis;
+
+public sealed record AnalysisDefinitionDto(string Code, int Version, string DisplayNameAr, string DisplayNameEn, string Status);
+public sealed record CreateAnalysisRunRequest(Guid LegalEntityId, Guid? BranchId, IReadOnlyCollection<Guid>? PartyIds, DateOnly? AsOfDate, DateOnly? DueBefore, int? PageSize);
+public sealed record AnalysisRunDto(Guid Id, string Code, string Status, Guid LegalEntityId, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt, IReadOnlyList<string> Warnings);
+public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
+public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt);
+public sealed record AnalysisMetricDto(string Code, string LabelAr, string Currency, decimal Amount, long Count);
+public sealed record AnalysisPartySummaryDto(string Label, string Currency, decimal OpenAmount, decimal OverdueAmount, long OpenItemCount, long PartialItemCount);
+public sealed record AnalysisEvidenceDto(string EvidenceType, string SourceReference, DateOnly? DueDate, string Currency, decimal OpenAmount, string Explanation);
+public sealed record AnalysisEvidencePage(IReadOnlyList<AnalysisEvidenceDto> Items, string? NextCursor);
+public sealed record AnalysisRecommendationDto(Guid Id, string RuleCode, string Status, string Priority, string? PartyLabel, string Explanation, long Version);
+public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
+public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
+public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);
+public sealed class AnalysisException(string code, string message) : Exception(message) { public string Code { get; } = code; }

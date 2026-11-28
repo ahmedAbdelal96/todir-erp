@@ -480,6 +480,8 @@ await using (var financeRateSourceOwnership = new NpgsqlCommand("alter function 
     await financeRateSourceOwnership.ExecuteNonQueryAsync();
 await using (var supportExpiryOwnership = new NpgsqlCommand("alter function platform.expire_support_access_grants() owner to erp_dispatcher", connection))
     await supportExpiryOwnership.ExecuteNonQueryAsync();
+await using (var analysisClaimOwnership = new NpgsqlCommand("alter function business_analysis.claim_next_job(text,interval) owner to erp_dispatcher", connection))
+    await analysisClaimOwnership.ExecuteNonQueryAsync();
 
 if (rebuildSubledger)
 {

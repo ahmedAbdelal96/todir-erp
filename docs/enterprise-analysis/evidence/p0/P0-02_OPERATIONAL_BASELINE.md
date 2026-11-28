@@ -52,3 +52,7 @@ The latest repository corrections are present and the canonical path now complet
 
 The existing `5% p95` statement in the design pack remains a provisional proposal, not a measured SLO.
 
+## P2 continuity addendum
+
+The separate Analysis foundation now has runtime evidence; the historical P0 row above remains unchanged. See `evidence/collections-acceptance/collections-pilot-evidence.md` for its bounded worker/result measurements and limits.
+

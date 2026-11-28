@@ -35,4 +35,8 @@ P0-D then reproduced the migration incident deterministically by launching two c
 
 `P0_EVIDENCE_COMPLETE`
 
-The previously blocked P0-B gates are now evidenced on the current `origin/dev` delivery: canonical fresh migration/seed, API targeting, functional behavior, runtime tenant isolation, existing security tests, bounded lease lifecycle, controlled performance samples, resource observations, repeatability and a durable verifiable archive. P1 and Analysis/Recommendation implementation remain outside this mission.
+The previously blocked P0-B gates are now evidenced on the current `origin/dev` delivery: canonical fresh migration/seed, API targeting, functional behavior, runtime tenant isolation, existing security tests, bounded lease lifecycle, controlled performance samples, resource observations, repeatability and a durable verifiable archive. P1 remains outside this historical P0 mission; the later Analysis/Collections work is recorded separately.
+
+## P2 continuity note
+
+The P2 implementation is not silently folded into this historical P0 exit. Its current disposition is `NOT COMPLETE` for the full repository gate because two unrelated Planning test TypeScript errors and three existing Subledger integration assertions remain open; the implemented Analysis foundation and Collections Hygiene evidence are recorded under `evidence/collections-acceptance/`.

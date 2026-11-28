@@ -1,14 +1,14 @@
-# ToDir ERP — Business Analysis & Decision Recommendations | P1 Design Pack
+# ToDir ERP — Business Analysis & Decision Recommendations | P2 Foundation Evidence
 
-**Version:** 1.0 — P1 design and approval package; **not approved for implementation**  
+**Version:** 1.1 — P1 approval closed; P2 foundation and Collections Hygiene evidence recorded  
 **Prepared:** 2026-11-28  
 **Reference branch:** `dev`  
-**Current repository commit:** `c02f12e5c33f5f0ebd5e3866d447b79eb3b124d6`  
+**Current repository baseline:** `f1226ec4a2b48676d58a0c6372f5057aabb568d9`  
 **Audience:** Product Owner, ERP Architect, Backend/DB, Frontend, Security, Performance, QA, implementation agents.
 
 > **ما هذه الحزمة؟** مجموعة مواصفات مرتبة لتنفيذ تحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. هذه وثائق تصميم لا تعني أن أي جداول أو APIs أو Worker جديد قد تم إنشاؤه. أضيفت أدلة P0-B runtime/benchmark اللاحقة كملحق تحقق محلي مستقل.
 
-> **حالة P1 الحالية:** اكتملت مصالحة الحالة الراهنة والتصميم المعماري وعقود القراءة والـWorker والتخزين والصلاحيات والواجهة والأداء ومواصفة الـPilot. الحزمة **جاهزة لمراجعة Product Owner**، لكن القرارات المعلّمة `NEEDS_OWNER_APPROVAL` ليست موافقة ضمنية ولا تسمح ببدء P2.
+> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، ونُفذت طبقة Analysis الأساسية ومسار Collections Hygiene الأول على بيئة محلية disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية، ولا تغلق بوابة P2 النهائية قبل معالجة القيود المذكورة.
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
 
@@ -77,7 +77,7 @@
 
 ## Definition of Ready لهذه الوثائق
 
-هذه حزمة **P1 design complete / owner approval pending** وليست مواصفة تنفيذ نهائية. P0 مغلق حسب أدلته؛ أما بدء P2 فيتطلب موافقة Product Owner على القرارات الموجودة في [ARCHITECTURE_APPROVAL_BRIEF.md](ARCHITECTURE_APPROVAL_BRIEF.md)، ثم تحقق التنفيذ من العقود المقترحة على الكود الحالي. لا يجوز ملء الفجوات بالتخمين.
+هذه حزمة **P1 approval closed / P2 foundation partially verified**. P0 مغلق حسب أدلته، وأدلة تنفيذ Collections Hygiene موجودة في `evidence/collections-acceptance/`. لا يجوز اعتبارها شهادة سعة إنتاجية أو إغلاق P2 الكامل قبل معالجة القيود المسجلة.
 
 ## References
 

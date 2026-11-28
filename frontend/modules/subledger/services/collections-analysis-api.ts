@@ -1,0 +1,42 @@
+import { generateKey, httpClient, type RequestOptions } from "../../../core/api/http-client.ts";
+
+export interface AnalysisDefinition {
+  readonly code: string;
+  readonly version: number;
+  readonly displayNameAr: string;
+  readonly displayNameEn: string;
+  readonly status: string;
+}
+export interface AnalysisRun {
+  readonly id: string;
+  readonly code: string;
+  readonly status: "Queued" | "Running" | "Completed" | "Failed" | "Cancelled";
+  readonly legalEntityId: string;
+  readonly requestedAt: string;
+  readonly completedAt?: string | null;
+  readonly warnings: readonly string[];
+}
+export interface AnalysisRunPage { readonly items: readonly AnalysisRun[]; readonly nextCursor?: string | null; }
+export interface AnalysisRequest { readonly legalEntityId: string; readonly branchId?: string | null; readonly partyIds?: readonly string[] | null; readonly asOfDate?: string | null; readonly dueBefore?: string | null; readonly pageSize?: number | null; }
+export interface AnalysisMetric { readonly code: string; readonly labelAr: string; readonly currency: string; readonly amount: string; readonly count: number; }
+export interface AnalysisPartySummary { readonly label: string; readonly currency: string; readonly openAmount: string; readonly overdueAmount: string; readonly openItemCount: number; readonly partialItemCount: number; }
+export interface AnalysisResult { readonly runId: string; readonly code: string; readonly definitionVersion: number; readonly cutoffDate: string; readonly metrics: readonly AnalysisMetric[]; readonly partySummaries: readonly AnalysisPartySummary[]; readonly warnings: readonly string[]; readonly sourceWatermark: string; readonly publishedAt: string; }
+export interface AnalysisRecommendation { readonly id: string; readonly ruleCode: string; readonly status: "Open" | "Accepted" | "Rejected" | "Deferred"; readonly priority: "High" | "Medium" | "Low"; readonly partyLabel?: string | null; readonly explanation: string; readonly version: number; }
+
+const base = "/api/v1/analysis";
+const options = (legalEntityId: string, extra: RequestOptions = {}): RequestOptions => ({ legalEntityId, ...extra });
+
+export const collectionsAnalysisApi = {
+  definitions: () => httpClient<readonly AnalysisDefinition[]>(`${base}/definitions`),
+  runs: (legalEntityId: string, cursor?: string) => {
+    const query = new URLSearchParams({ legalEntityId, pageSize: "25" }); if (cursor) query.set("cursor", cursor);
+    return httpClient<AnalysisRunPage>(`${base}/runs?${query.toString()}`, options(legalEntityId));
+  },
+  run: (request: AnalysisRequest): Promise<{ runId: string; existing: boolean; status: string }> =>
+    httpClient(`${base}/runs`, { ...options(request.legalEntityId), method: "POST", body: JSON.stringify(request), idempotencyKey: generateKey() }),
+  status: (runId: string) => httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`),
+  result: (runId: string) => httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`),
+  recommendations: (runId: string) => httpClient<readonly AnalysisRecommendation[]>(`${base}/runs/${encodeURIComponent(runId)}/recommendations`),
+  review: (id: string, decision: "Accepted" | "Rejected" | "Deferred", expectedVersion: number, note?: string) =>
+    httpClient(`${base}/recommendations/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify({ decision, expectedVersion, note }), idempotencyKey: generateKey() })
+};

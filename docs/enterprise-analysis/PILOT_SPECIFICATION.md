@@ -4,7 +4,7 @@ This specification follows `docs/enterprise-analysis/docs/17_PER_ANALYSIS_SPECIF
 
 ```yaml
 spec_id: collections-hygiene-v1
-status: NEEDS_OWNER_APPROVAL
+status: APPROVED_FOR_P2_IMPLEMENTATION
 owner_module: subledger
 analysis_code: collections-hygiene
 display_name_ar: تحليل تحصيلات العملاء
@@ -13,6 +13,7 @@ engine: deterministic_dotnet
 source_contract: proposed ICollectionsAnalysisReadCapability
 result: immutable_published_snapshot
 recommendations: deterministic_and_human_reviewed
+approval: Product Owner task authorization, 2026-11-28
 ```
 
 ## Decision question and scope

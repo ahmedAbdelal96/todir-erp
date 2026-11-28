@@ -21,7 +21,7 @@ function Get-ModeProfile {
             $parsed
         })
     }
-    if ($levels.Count -gt $defaults.MaxLevels) { throw "$Mode mode permits at most $($defaults.MaxLevels) concurrency levels." }
+    if (@($levels).Count -gt $defaults.MaxLevels) { throw "$Mode mode permits at most $($defaults.MaxLevels) concurrency levels." }
     if ($Mode -eq 'stress' -and ($levels | Measure-Object -Maximum).Maximum -gt 32) { throw 'Stress mode is bounded at concurrency 32.' }
     if ($RequestsPerEndpoint -lt 0) { throw 'RequestsPerEndpoint cannot be negative.' }
 

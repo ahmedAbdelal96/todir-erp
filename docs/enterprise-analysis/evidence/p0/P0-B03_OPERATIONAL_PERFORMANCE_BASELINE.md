@@ -62,3 +62,7 @@ After the later DbMigrator coordination correction, a new `template0` database w
 - RabbitMQ, Redis, Worker backlog, browser workload, production topology, autoscaling and cross-region behavior were not certified.
 - The benchmark labels all outputs as local evidence and not a production capacity claim.
 - Stress mode was not required for this P0 baseline and was not used to infer a safe production concurrency ceiling.
+
+## P2 continuity addendum
+
+The benchmark helper's scalar-concurrency handling was corrected as a tooling-only fix, then diagnostic and controlled-load runs were regenerated. The latest controlled-load run measured 40 samples per row at concurrency 1/4/8, with p50/p95 measured and p99 explicitly marked insufficient at that sample count. See `evidence/collections-acceptance/collections-pilot-evidence.md` for exact run boundaries and limits.

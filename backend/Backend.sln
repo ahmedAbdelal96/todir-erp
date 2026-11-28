@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Api", "Api\Api.csproj", "{AE907325-04DF-4F62-B481-91901F6C7754}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AnalysisWorker", "AnalysisWorker\AnalysisWorker.csproj", "{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Shared", "Shared", "{4F52FD11-658E-A102-6CD3-7D7C16FFA15B}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BuildingBlocks", "Shared\BuildingBlocks\BuildingBlocks.csproj", "{75CB0095-3BEF-4EC8-831C-8B9B68FBA14A}"
@@ -203,6 +205,18 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|x64.Build.0 = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Debug|x86.Build.0 = Debug|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|x64.ActiveCfg = Release|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|x64.Build.0 = Release|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|x86.ActiveCfg = Release|Any CPU
+		{2A6F0E95-A7F0-4B88-8F1A-B8F2D0DF6B19}.Release|x86.Build.0 = Release|Any CPU
 		{AE907325-04DF-4F62-B481-91901F6C7754}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{AE907325-04DF-4F62-B481-91901F6C7754}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AE907325-04DF-4F62-B481-91901F6C7754}.Debug|x64.ActiveCfg = Debug|Any CPU

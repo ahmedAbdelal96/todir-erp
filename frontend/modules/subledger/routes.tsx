@@ -2,10 +2,12 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { ModuleRouteRegistration } from "../../app/router/route-contract.ts";
+import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
 import { lazyNamed } from "../../app/router/lazy-route-component.ts";
 const SubledgerLandingPage = lazyNamed(() => import("./pages/subledger-landing-page.tsx"), "SubledgerLandingPage");
 const OpenItemsPage = lazyNamed(() => import("./pages/open-items-page.tsx"), "OpenItemsPage");
 const PartyFinancePage = lazyNamed(() => import("./pages/party-finance-page.tsx"), "PartyFinancePage");
+const CollectionsAnalysisPage = lazyNamed(() => import("./pages/collections-analysis-page.tsx"), "CollectionsAnalysisPage");
 import { AgingReportView } from "./features/aging-report-view.tsx";
 import { PartyStatementView } from "./features/party-statement-view.tsx";
 import { ControlReconciliationView } from "./features/control-reconciliation-view.tsx";
@@ -110,6 +112,14 @@ export const subledgerRoutes: ModuleRouteRegistration = {
     {
       path: "subledger/opening",
       element: <OpeningRouteWrapper />
+    },
+    {
+      path: "subledger/analysis/collections-hygiene",
+      element: (
+        <PermissionGuard permission={{ anyOf: ["analysis.catalog.read", "analysis.run.create", "analysis.history.read"] }} moduleId="subledger" mode="mixed">
+          <CollectionsAnalysisPage />
+        </PermissionGuard>
+      )
     }
   ]
 };

@@ -307,6 +307,19 @@ export const ACCOUNTING_DESTINATIONS: readonly NavDestination[] = [
     order: 80,
     mode: "mixed",
     keywords: ["عملات", "فروق عملة", "تقييم", "fx", "revaluation"]
+  },
+  {
+    id: "subledger-collections-hygiene",
+    category: "finance",
+    moduleId: "subledger",
+    path: "/subledger/analysis/collections-hygiene",
+    labelKey: "navigation.collectionsAnalysis",
+    fallbackLabel: "تحليل تحصيلات العملاء",
+    icon: "reports",
+    permission: { anyOf: ["analysis.catalog.read", "analysis.run.create", "analysis.history.read"] },
+    order: 90,
+    mode: "mixed",
+    keywords: ["تحصيل", "ذمم مدينة", "تحليل", "collections hygiene", "receivables"]
   }
 ];
 

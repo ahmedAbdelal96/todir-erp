@@ -4,7 +4,7 @@
 
 1. Confirm branch `dev`, current SHA, worktree status and preserve unrelated changes.
 2. Read this README, `CURRENT_STATUS.md`, `DECISION_REGISTER.md`, `ARCHITECTURE_APPROVAL_BRIEF.md`, `PILOT_SPECIFICATION.md`, and the applicable module pack.
-3. Confirm the owner decisions are `APPROVED`; if not, stop before P2 implementation.
+3. Confirm the owner decisions remain `APPROVED` in the Decision Register; the 2026-11-28 task authorization is the approval source for this P2 run.
 4. Reconcile current manifests, `backend/Api/Program.cs`, `backend/Worker/Program.cs`, effective access, entitlement/lifecycle and DbMigrator. Do not trust illustrative routes as implemented.
 5. Revalidate the approved Subledger read contract and temporal semantics against current code.
 

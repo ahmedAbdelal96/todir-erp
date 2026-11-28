@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../docs/platform/module-manifest-schema.json",
+  "id": "analysis",
+  "version": "1.0.0",
+  "contractsVersion": 1,
+  "layer": "L4",
+  "type": "business-module",
+  "purchasable": true,
+  "scope": "tenant",
+  "dependencies": { "hard": ["platform-kernel", "subledger"], "optionalCapabilities": ["directory.party"] },
+  "owns": { "schema": "business_analysis", "entities": ["analysis_definition", "analysis_run", "analysis_job", "analysis_job_attempt", "analysis_result", "analysis_evidence", "analysis_recommendation", "analysis_recommendation_review"] },
+  "permissions": ["analysis.catalog.read", "analysis.run.create", "analysis.run.read_own", "analysis.history.read", "analysis.result.read", "analysis.evidence.read", "analysis.recommendation.read", "analysis.recommendation.review", "analysis.run.cancel"],
+  "capabilities": { "provides": ["analysis.collections-hygiene"], "consumes": ["subledger.collections-analysis", "directory.party"] },
+  "messaging": { "publishes": [], "consumes": [] },
+  "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
+}

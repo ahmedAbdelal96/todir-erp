@@ -18,6 +18,8 @@ public static class SubledgerModuleExtensions
         services.AddSingleton<ITransactionalSubledgerOpenItemCapability, SubledgerTransactionCapability>();
         services.AddSingleton<ISubledgerCapabilities>(provider => provider.GetRequiredService<SubledgerService>());
         services.AddSingleton<SubledgerPlanningOwnerSource>();
+        services.AddSingleton<SubledgerCollectionsAnalysisSource>();
+        services.AddSingleton<Shared.Contracts.Analysis.ICollectionsAnalysisReadCapability>(provider => provider.GetRequiredService<SubledgerCollectionsAnalysisSource>());
         services.AddSingleton<Shared.Contracts.Planning.IPlanningOwnerReconciliationSource>(provider => provider.GetRequiredService<SubledgerPlanningOwnerSource>());
         return services;
     }
