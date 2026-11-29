@@ -18,8 +18,13 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
     public Task<PlanningCycleView> CreateCycleAsync(TenantId tenant, Guid actor, CreatePlanningCycleRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
     {
         if (string.IsNullOrWhiteSpace(request.Name) || request.StartPeriod > request.EndPeriod) throw new PlanningException("planning.cycle_invalid");
+        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var existing = await Scalar<Guid?>(c, "select id from business_planning.planning_cycle where tenant_id=$1 and idempotency_key=$2", token, tenant.Value, request.IdempotencyKey.Trim());
+            if (existing is { } existingId) return await GetCycle(c, tenant.Value, existingId, token) ?? throw new PlanningException("planning.cycle_not_found");
+        }
         var id = Guid.CreateVersion7();
-        await Exec(c, "insert into business_planning.planning_cycle(tenant_id,id,legal_entity_id,name,cycle_type,horizon,start_period,end_period,actual_cutoff,owner_user_id,due_at,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", token, tenant.Value, id, request.LegalEntityId, request.Name.Trim(), request.CycleType, request.Horizon, request.StartPeriod, request.EndPeriod, Db(request.ActualCutoff), Db(request.OwnerUserId), Db(request.DueAt), actor);
+        await Exec(c, "insert into business_planning.planning_cycle(tenant_id,id,legal_entity_id,name,cycle_type,horizon,start_period,end_period,actual_cutoff,owner_user_id,due_at,idempotency_key,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", token, tenant.Value, id, request.LegalEntityId, request.Name.Trim(), request.CycleType, request.Horizon, request.StartPeriod, request.EndPeriod, Db(request.ActualCutoff), Db(request.OwnerUserId), Db(request.DueAt), Db(request.IdempotencyKey?.Trim()), actor);
         return await GetCycle(c, tenant.Value, id, token) ?? throw new PlanningException("planning.cycle_not_found");
     }, ct);
 
@@ -74,7 +79,12 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
         if (!validScope) throw new PlanningException("planning.version_scope_invalid");
         if (request.ScenarioId is { } scenario && await Scalar<bool>(c, "select exists(select 1 from business_planning.scenario where tenant_id=$1 and id=$2)", token, tenant.Value, scenario) is false)
             throw new PlanningException("planning.scenario_not_found");
-        var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.plan_version(tenant_id,id,cycle_id,model_version_id,name,version_kind,scenario_id,actual_cutoff,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9)", token, tenant.Value, id, request.CycleId, request.ModelVersionId, request.Name.Trim(), request.VersionKind, Db(request.ScenarioId), Db(request.ActualCutoff), actor); return await GetPlanVersion(c, tenant.Value, id, token) ?? throw new PlanningException("planning.version_not_found");
+        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var existing = await Scalar<Guid?>(c, "select id from business_planning.plan_version where tenant_id=$1 and idempotency_key=$2", token, tenant.Value, request.IdempotencyKey.Trim());
+            if (existing is { } existingId) return await GetPlanVersion(c, tenant.Value, existingId, token) ?? throw new PlanningException("planning.version_not_found");
+        }
+        var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.plan_version(tenant_id,id,cycle_id,model_version_id,name,version_kind,scenario_id,actual_cutoff,idempotency_key,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", token, tenant.Value, id, request.CycleId, request.ModelVersionId, request.Name.Trim(), request.VersionKind, Db(request.ScenarioId), Db(request.ActualCutoff), Db(request.IdempotencyKey?.Trim()), actor); return await GetPlanVersion(c, tenant.Value, id, token) ?? throw new PlanningException("planning.version_not_found");
     }, ct);
 
     public Task<PlanVersionView> ClonePlanVersionAsync(TenantId tenant, Guid actor, Guid id, string name, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
@@ -114,6 +124,16 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
             await EnsurePlanVersionAccess(c, tenant.Value, baseVersion, actor, "Read", token);
         }
         var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.scenario(tenant_id,id,name,scenario_type,base_version_id,visibility,created_by) values($1,$2,$3,$4,$5,$6,$7)", token, tenant.Value, id, request.Name.Trim(), request.ScenarioType, Db(request.BaseVersionId), request.Visibility, actor); return new ScenarioView(id, request.Name.Trim(), request.ScenarioType, request.Visibility, "Draft");
+    }, ct);
+
+    public Task<IReadOnlyList<ScenarioView>> ListScenariosAsync(TenantId tenant, Guid actor, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
+    {
+        var result = new List<ScenarioView>();
+        const string sql = "select s.id,s.name,s.scenario_type,s.visibility,s.state from business_planning.scenario s where s.tenant_id=$1 and (s.created_by=$2 or s.visibility='Shared' or exists(select 1 from business_planning.scenario_access a where a.tenant_id=s.tenant_id and a.scenario_id=s.id and a.user_id=$2)) order by s.created_at desc,s.id desc limit 200";
+        await using var command = Cmd(c, sql, tenant.Value, actor);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+        return (IReadOnlyList<ScenarioView>)result;
     }, ct);
 
     public Task<ScenarioView> CloneScenarioAsync(TenantId tenant, Guid actor, Guid id, string name, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
@@ -196,7 +216,9 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
         if (string.IsNullOrWhiteSpace(request.Name) || request.OriginalTotal < 0m || request.CurrencyCode.Trim().Length != 3) throw new PlanningException("planning.baseline_invalid");
         var state = await Scalar<string>(c, "select state from business_planning.plan_version where tenant_id=$1 and id=$2", token, tenant.Value, request.PlanVersionId) ?? throw new PlanningException("planning.version_not_found");
         if (state is "Closed" or "Archived") throw new PlanningException("planning.version_immutable");
-        var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.budget_baseline(tenant_id,id,plan_version_id,name,original_total,currency_code) values($1,$2,$3,$4,$5,$6)", token, tenant.Value, id, request.PlanVersionId, request.Name.Trim(), request.OriginalTotal, request.CurrencyCode.Trim().ToUpperInvariant()); await Audit(c, tenant.Value, actor, "budget_baseline_created", id, token); return id;
+        var existing = await Scalar<Guid?>(c, "select id from business_planning.budget_baseline where tenant_id=$1 and (plan_version_id=$2 or ($3::text is not null and idempotency_key=$3))", token, tenant.Value, request.PlanVersionId, Db(request.IdempotencyKey?.Trim()));
+        if (existing is { } existingId) return existingId;
+        var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.budget_baseline(tenant_id,id,plan_version_id,name,original_total,currency_code,idempotency_key) values($1,$2,$3,$4,$5,$6,$7)", token, tenant.Value, id, request.PlanVersionId, request.Name.Trim(), request.OriginalTotal, request.CurrencyCode.Trim().ToUpperInvariant(), Db(request.IdempotencyKey?.Trim())); await Audit(c, tenant.Value, actor, "budget_baseline_created", id, token); return id;
     }, ct);
     public Task<decimal> CurrentBudgetAsync(TenantId tenant, Guid baselineId, CancellationToken ct) => CurrentBudgetAsync(tenant, baselineId, null, ct);
     public Task<decimal> CurrentBudgetAsync(TenantId tenant, Guid baselineId, DateOnly? asOfDate, CancellationToken ct) => coordinator.ExecuteAsync(tenant, (c, token) => Scalar<decimal>(c, "select coalesce(b.original_total,0)+coalesce((select sum(r.delta_amount) from business_planning.budget_revision r where r.tenant_id=b.tenant_id and r.baseline_id=b.id and r.state='Approved' and r.effective_from <= coalesce($3::date,current_date)),0)+coalesce((select sum(t.amount) from business_planning.budget_transfer t where t.tenant_id=b.tenant_id and t.baseline_id=b.id and t.state='Approved' and t.effective_from <= coalesce($3::date,current_date)),0)-coalesce((select sum(t.amount) from business_planning.budget_transfer t where t.tenant_id=b.tenant_id and t.baseline_id=b.id and t.state='Approved' and t.effective_from <= coalesce($3::date,current_date)),0) from business_planning.budget_baseline b where b.tenant_id=$1 and b.id=$2", token, tenant.Value, baselineId, Db(asOfDate)), ct);

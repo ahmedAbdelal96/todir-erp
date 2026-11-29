@@ -21,6 +21,7 @@ export interface CreatePlanningCycleRequest {
   readonly actualCutoff?: string | null;
   readonly ownerUserId?: string | null;
   readonly dueAt?: string | null;
+  readonly idempotencyKey?: string | null;
 }
 
 export interface PlanningModelView {
@@ -69,6 +70,7 @@ export interface CreatePlanVersionRequest {
   readonly versionKind: string;
   readonly scenarioId?: string | null;
   readonly actualCutoff?: string | null;
+  readonly idempotencyKey?: string | null;
 }
 
 export interface ScenarioView {
@@ -221,6 +223,7 @@ export interface CreateBaselineRequest {
   readonly name: string;
   readonly originalTotal: number;
   readonly currencyCode: string;
+  readonly idempotencyKey?: string | null;
 }
 
 export interface RevisionRequest {
@@ -409,6 +412,21 @@ export interface OpexPlanLineRequest {
   readonly rate: number;
   readonly growthPercent: number;
   readonly inflationPercent: number;
+  readonly currencyCode: string;
+  readonly source?: string | null;
+}
+
+export interface OpexSpreadRequest {
+  readonly planVersionId: string;
+  readonly legalEntityId: string;
+  readonly departmentRef?: string | null;
+  readonly categoryCode: string;
+  readonly accountRef?: string | null;
+  readonly costCenterRef?: string | null;
+  readonly method: "Even" | "Manual";
+  readonly total: number;
+  readonly targetPeriods: readonly string[];
+  readonly weights?: readonly number[] | null;
   readonly currencyCode: string;
   readonly source?: string | null;
 }

@@ -14,7 +14,7 @@ import {
   useCreatePlanVersion,
   useCreateBaseline,
   useSpreadExact,
-  useAddOpexLine
+  useSpreadOpexExact
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
 import { parseSafeDecimal, generateFiscalPeriods, toMoney } from "../utils.ts";
@@ -53,19 +53,27 @@ export function SimpleAnnualBudgetModal({
   const [hasRecordedRevenue, setHasRecordedRevenue] = useState(false);
   const [hasRecordedOpex, setHasRecordedOpex] = useState(false);
   const [hasCreatedBaseline, setHasCreatedBaseline] = useState(false);
+  const [workflowKey, setWorkflowKey] = useState(() => {
+    const storageKey = "planning.annual-budget.workflow-key";
+    const existing = sessionStorage.getItem(storageKey);
+    if (existing) return existing;
+    const created = globalThis.crypto.randomUUID();
+    sessionStorage.setItem(storageKey, created);
+    return created;
+  });
 
   const createCycle = useCreatePlanningCycle();
   const createVersion = useCreatePlanVersion();
   const createBaseline = useCreateBaseline();
   const spreadExact = useSpreadExact();
-  const addOpexLine = useAddOpexLine();
+  const spreadOpexExact = useSpreadOpexExact();
 
   const isPending =
     createCycle.isPending ||
     createVersion.isPending ||
     createBaseline.isPending ||
     spreadExact.isPending ||
-    addOpexLine.isPending;
+    spreadOpexExact.isPending;
 
   // Fiscal periods calculation
   const fiscalPeriods = useMemo(() => {
@@ -75,31 +83,22 @@ export function SimpleAnnualBudgetModal({
   // Exact period distribution preview using integer minor units (cents/piastres)
   const distributionPreview = useMemo(() => {
     const revParsed = parseSafeDecimal(revenueAmount, { allowNegative: false });
-    const opexParsed = parseSafeDecimal(opexAmount, { allowNegative: false });
     const targetPeriods = spreadMethod === "Equal" ? fiscalPeriods : [startPeriod];
     const count = targetPeriods.length;
     if (count === 0) return [];
 
     const revCents = revParsed.isValid ? Math.round(revParsed.value * 100) : 0;
-    const opexCents = opexParsed.isValid ? Math.round(opexParsed.value * 100) : 0;
-
     const revBase = Math.floor(revCents / count);
     let revRemainder = revCents - revBase * count;
-
-    const opexBase = Math.floor(opexCents / count);
-    let opexRemainder = opexCents - opexBase * count;
 
     return targetPeriods.map((p) => {
       const pRevCents = revBase + (revRemainder > 0 ? 1 : 0);
       if (revRemainder > 0) revRemainder--;
 
-      const pOpexCents = opexBase + (opexRemainder > 0 ? 1 : 0);
-      if (opexRemainder > 0) opexRemainder--;
-
       return {
         period: p,
         revenue: pRevCents / 100,
-        opex: pOpexCents / 100
+        opex: 0
       };
     });
   }, [fiscalPeriods, spreadMethod, revenueAmount, opexAmount, startPeriod]);
@@ -156,7 +155,8 @@ export function SimpleAnnualBudgetModal({
           cycleType: "AnnualBudget",
           horizon: "Monthly",
           startPeriod,
-          endPeriod
+          endPeriod,
+          idempotencyKey: `${workflowKey}:cycle`
         });
         cycleId = cycle.id;
         setCreatedCycleId(cycleId);
@@ -169,7 +169,8 @@ export function SimpleAnnualBudgetModal({
           cycleId,
           modelVersionId: defaultModelVersionId,
           name: `${name.trim()} - Base`,
-          versionKind: "Budget"
+          versionKind: "Budget",
+          idempotencyKey: `${workflowKey}:version`
         });
         versionId = version.id;
         setCreatedVersionId(versionId);
@@ -177,7 +178,6 @@ export function SimpleAnnualBudgetModal({
 
       // Step 3: Spread Revenue to grid using server-authoritative spreading capability
       const targetPeriods = spreadMethod === "Equal" ? fiscalPeriods : [startPeriod];
-      const count = targetPeriods.length;
 
       if (revParsed > 0 && !hasRecordedRevenue) {
         await spreadExact.mutateAsync({
@@ -194,33 +194,20 @@ export function SimpleAnnualBudgetModal({
         setHasRecordedRevenue(true);
       }
 
-      // Step 4: Record OPEX lines if provided (idempotent guard prevents duplicate lines on retry)
+      // Step 4: Record OPEX with the server's exact-decimal allocator. The
+      // transaction is atomic and coordinate identity makes retries safe.
       if (opexParsed > 0 && !hasRecordedOpex) {
-        const totalCents = Math.round(opexParsed * 100);
-        const baseCents = Math.floor(totalCents / count);
-        let remainderCents = totalCents - baseCents * count;
-
-        for (let idx = 0; idx < count; idx++) {
-          const p = targetPeriods[idx]!;
-          const periodCents = baseCents + (remainderCents > 0 ? 1 : 0);
-          if (remainderCents > 0) remainderCents--;
-          const opexPeriod = periodCents / 100;
-
-          await addOpexLine.mutateAsync({
-            planVersionId: versionId,
-            legalEntityId,
-            categoryCode: "GeneralOperations",
-            periodStart: p,
-            method: "Fixed",
-            baseAmount: opexPeriod,
-            driverValue: 0,
-            rate: 0,
-            growthPercent: 0,
-            inflationPercent: 0,
-            currencyCode,
-            source: `SME Budget:${spreadMethod}`
-          });
-        }
+        await spreadOpexExact.mutateAsync({
+          planVersionId: versionId,
+          legalEntityId,
+          categoryCode: "GeneralOperations",
+          method: spreadMethod === "Equal" ? "Even" : "Manual",
+          total: opexParsed,
+          targetPeriods,
+          weights: targetPeriods.map(() => 1),
+          currencyCode,
+          source: `SME Budget:${spreadMethod}`
+        });
         setHasRecordedOpex(true);
       }
 
@@ -230,13 +217,16 @@ export function SimpleAnnualBudgetModal({
           planVersionId: versionId,
           name: `${name.trim()} - Baseline`,
           originalTotal: baselineParsed,
-          currencyCode
+          currencyCode,
+          idempotencyKey: `${workflowKey}:baseline`
         });
         setHasCreatedBaseline(true);
       }
 
       // Complete and notify caller with new version ID
       onCreated?.(versionId);
+      sessionStorage.removeItem("planning.annual-budget.workflow-key");
+      setWorkflowKey(globalThis.crypto.randomUUID());
       onClose();
     } catch (err) {
       console.error("[SimpleAnnualBudgetModal Error]", err);

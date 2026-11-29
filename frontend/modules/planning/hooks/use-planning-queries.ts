@@ -33,6 +33,7 @@ import type {
   GridQueryRequest,
   GridWriteRequest,
   OpexPlanLineRequest,
+  OpexSpreadRequest,
   PlanningFxRequest,
   RevenueDriverRequest,
   RevisionRequest,
@@ -52,6 +53,7 @@ export const PLANNING_QUERY_KEYS = {
   all: ["planning"] as const,
   cycles: (legalEntityId?: string | null) => [...PLANNING_QUERY_KEYS.all, "cycles", legalEntityId ?? "all"] as const,
   versions: () => [...PLANNING_QUERY_KEYS.all, "versions"] as const,
+  scenarios: () => [...PLANNING_QUERY_KEYS.all, "scenarios"] as const,
   grid: (req: GridQueryRequest) => [...PLANNING_QUERY_KEYS.all, "grid", req.planVersionId, req.legalEntityId ?? "all", req.from ?? "", req.to ?? "", req.metricCode ?? "", req.page ?? 1] as const,
   assumptions: (planVersionId: string) => [...PLANNING_QUERY_KEYS.all, "assumptions", planVersionId] as const,
   submissions: (planVersionId?: string | null) => [...PLANNING_QUERY_KEYS.all, "submissions", planVersionId ?? "all"] as const,
@@ -110,6 +112,14 @@ export function usePlanVersions(enabled = true) {
   return useQuery({
     queryKey: PLANNING_QUERY_KEYS.versions(),
     queryFn: () => planningApi.listPlanVersions(),
+    enabled
+  });
+}
+
+export function useScenarios(enabled = true) {
+  return useQuery({
+    queryKey: PLANNING_QUERY_KEYS.scenarios(),
+    queryFn: () => planningApi.listScenarios(),
     enabled
   });
 }
@@ -365,6 +375,17 @@ export function useAddOpexLine() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: OpexPlanLineRequest) => planningApi.addOpexLine(req),
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: PLANNING_QUERY_KEYS.opex(vars.planVersionId, vars.legalEntityId) });
+      void qc.invalidateQueries({ queryKey: PLANNING_QUERY_KEYS.all });
+    }
+  });
+}
+
+export function useSpreadOpexExact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: OpexSpreadRequest) => planningApi.spreadOpexExact(req),
     onSuccess: (_, vars) => {
       void qc.invalidateQueries({ queryKey: PLANNING_QUERY_KEYS.opex(vars.planVersionId, vars.legalEntityId) });
       void qc.invalidateQueries({ queryKey: PLANNING_QUERY_KEYS.all });

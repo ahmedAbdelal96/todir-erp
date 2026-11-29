@@ -2,10 +2,10 @@ using System.Text.Json;
 
 namespace Modules.Planning;
 
-public sealed record CreatePlanningCycleRequest(Guid LegalEntityId, string Name, string CycleType, string Horizon, DateOnly StartPeriod, DateOnly EndPeriod, DateOnly? ActualCutoff, Guid? OwnerUserId, DateTimeOffset? DueAt);
+public sealed record CreatePlanningCycleRequest(Guid LegalEntityId, string Name, string CycleType, string Horizon, DateOnly StartPeriod, DateOnly EndPeriod, DateOnly? ActualCutoff, Guid? OwnerUserId, DateTimeOffset? DueAt, string? IdempotencyKey = null);
 public sealed record CreatePlanningModelRequest(string Name, string ModelType, Guid? LegalEntityId, string CurrencyCode);
 public sealed record CreateModelVersionRequest(Guid ModelId, JsonElement Definition);
-public sealed record CreatePlanVersionRequest(Guid CycleId, Guid ModelVersionId, string Name, string VersionKind, Guid? ScenarioId, DateOnly? ActualCutoff);
+public sealed record CreatePlanVersionRequest(Guid CycleId, Guid ModelVersionId, string Name, string VersionKind, Guid? ScenarioId, DateOnly? ActualCutoff, string? IdempotencyKey = null);
 public sealed record CreateScenarioRequest(string Name, string ScenarioType, Guid? BaseVersionId, string Visibility);
 public sealed record GridCellRequest(Guid LegalEntityId, DateOnly PeriodStart, string MetricCode, JsonElement DimensionKey, decimal? Amount, string CurrencyCode, bool ExplicitZero, string? SourceLabel);
 public sealed record GridWriteRequest(Guid PlanVersionId, IReadOnlyList<GridCellRequest> Cells, long? ExpectedVersion);
@@ -13,7 +13,7 @@ public sealed record GridQueryRequest(Guid PlanVersionId, Guid? LegalEntityId, D
 public sealed record CreateAssumptionRequest(Guid PlanVersionId, string Code, string Name, string Unit, string? Description);
 public sealed record AssumptionValueRequest(DateOnly PeriodStart, decimal Value, string? Source);
 public sealed record RecalculateRequest(Guid PlanVersionId);
-public sealed record CreateBaselineRequest(Guid PlanVersionId, string Name, decimal OriginalTotal, string CurrencyCode);
+public sealed record CreateBaselineRequest(Guid PlanVersionId, string Name, decimal OriginalTotal, string CurrencyCode, string? IdempotencyKey = null);
 public sealed record RevisionRequest(decimal DeltaAmount, string Reason, DateOnly? EffectiveFrom = null);
 public sealed record TransferRequest(Guid FromCoordinateId, Guid ToCoordinateId, decimal Amount, string Reason, Guid? FromBucketId = null, Guid? ToBucketId = null, DateOnly? EffectiveFrom = null);
 public sealed record BudgetBucketRequest(Guid PlanVersionId, Guid PolicyId, Guid LegalEntityId, DateOnly PeriodStart, string MetricCode, JsonElement DimensionKey, decimal OriginalBudget, string CurrencyCode);
@@ -24,6 +24,7 @@ public sealed record BudgetOverrideDecisionRequest(string Decision, string? Reas
 public sealed record BudgetControlReconciliationRequest(Guid? BucketId = null, bool Rebuild = false);
 public sealed record WorkforcePlanRequest(Guid PlanVersionId, Guid LegalEntityId, Guid? DepartmentRef, string? RoleCode, DateOnly PeriodStart, decimal Fte, decimal AverageCost, string CurrencyCode, string? Source);
 public sealed record OpexPlanLineRequest(Guid PlanVersionId, Guid LegalEntityId, Guid? DepartmentRef, string CategoryCode, string? AccountRef, string? CostCenterRef, DateOnly PeriodStart, string Method, decimal BaseAmount, decimal DriverValue, decimal Rate, decimal GrowthPercent, decimal InflationPercent, string CurrencyCode, string? Source);
+public sealed record OpexSpreadRequest(Guid PlanVersionId, Guid LegalEntityId, Guid? DepartmentRef, string CategoryCode, string? AccountRef, string? CostCenterRef, string Method, decimal Total, IReadOnlyList<DateOnly> TargetPeriods, IReadOnlyList<decimal>? Weights, string CurrencyCode, string? Source);
 public sealed record CapexPlanRequest(Guid PlanVersionId, Guid LegalEntityId, string Name, string Category, Guid? DepartmentRef, decimal PlannedAmount, string CurrencyCode, DateOnly PurchasePeriod, DateOnly? InServicePeriod, int Priority, string? Justification, int UsefulLifeMonths = 60);
 public sealed record RevenueDriverRequest(Guid PlanVersionId, Guid LegalEntityId, DateOnly PeriodStart, string DriverKey, decimal Volume, decimal Price, string CurrencyCode, string? Source);
 public sealed record WorkingCapitalRequest(Guid PlanVersionId, Guid LegalEntityId, DateOnly PeriodStart, decimal Dso, decimal Dpo, decimal InventoryDays);

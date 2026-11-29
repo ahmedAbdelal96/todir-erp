@@ -4,8 +4,8 @@
 - **Module ID**: `planning` (Module 28)
 - **Canonical Specification**: `docs/modules/28_ERP_SAAS_BUDGETING_FINANCIAL_PLANNING_FPA_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 - **Backend Handoff Baseline**: `docs/engineering/BUDGETING_BACKEND_FRONTEND_HANDOFF.md` (`c02f12e5c33f5f0ebd5e3866d447b79eb3b124d6`)
-- **OpenAPI Contract**: `docs/api/planning-openapi.json` (91 validated paths under `/api/v1/planning`)
-- **Delivery Status**: `FRONTEND COMPLETE — PRODUCT / UX ACCEPTANCE COMPLETE — READY FOR PRODUCT OWNER SIGN-OFF`
+- **OpenAPI Contract**: `docs/api/planning-openapi.json` (92 validated paths under `/api/v1/planning`)
+- **Delivery Status**: `NOT COMPLETE — targeted acceptance closure is not yet proven`
 
 ---
 
@@ -29,7 +29,7 @@ All 9 Planning workspaces are registered in `frontend/app/router/destination-reg
 
 ## 2. Rigorous Capability & Real-Stack Workflow Acceptance Matrix (UX-T01 – UX-T17)
 
-Every scenario in this matrix has been verified against a live release backend API (`Api.dll`) connected to disposable database `todir_planning_acceptance`, with zero Playwright route mocks (`page.route()`). Each scenario confirms real UI mutations, server roundtrips, and persisted business outcomes.
+The table below is a historical implementation baseline. Its prior `PASS` labels are superseded by the current closure audit in section 3; the 17-test real-stack run is useful smoke evidence, but it does not by itself prove persisted financial outcomes, restricted planner assignments, delegation validity, calculation recovery, populated reporting, or multi-entity aggregation.
 
 | Scenario ID | Capability & Business Flow | Implemented Status | Smoke Verified | Real Business Workflow Verified | Defective | Missing Acceptance | Outside Scope | Result |
 |---|---|---|---|---|---|---|---|---|
@@ -53,7 +53,30 @@ Every scenario in this matrix has been verified against a live release backend A
 
 ---
 
-## 3. Real-Stack Screenshot Evidence Artifacts
+## 3. Current Targeted Closure Audit (2026-11-29)
+
+The fresh disposable-database run completed **17/17 Playwright tests**, including the corrected Planner A → independent Admin → Planner A return/resubmit path and Expense Manager → independent Admin budget-control path. The result is still not product acceptance: several tests assert controls and alerts without proving the required persisted business outcome, and the inspected screenshots contain loading/empty reporting states.
+
+| Requirement | Current evidence | Closure result |
+|---|---|---|
+| T01 annual budget exact-decimal distribution, durable idempotency, reload/readback | Server-backed OPEX spread and stable workflow keys are implemented; the E2E test does not query persisted period totals or repeat after reload | **NOT PROVEN** |
+| T02/T03 restricted planner A/B, assignment isolation, return/resubmit, independent approval, valid/expired delegation | Planner A submit, Admin return, Planner A resubmit passed; planner B isolation and delegation were not exercised | **PARTIAL — NOT COMPLETE** |
+| T04 multidimensional coordinate identity and persistence | Grid interaction and save passed; direct persisted identity/readback was not asserted | **NOT PROVEN** |
+| T05/T06 governance and driver/workforce/CapEx outcomes | UI mutations and alerts passed; authoritative persisted outcomes were not read back | **NOT PROVEN** |
+| T07/T08 formula/spread/allocation and controlled calculation failure/recovery | Smoke flow passed; failed state, preserved prior result, authorized retry, and recovered persisted result were not demonstrated | **NOT PROVEN** |
+| T09/T10/T12 rolling cutoff/history, server-authoritative scenario adopt, and multi-entity FX rollup | Scenario create/compare and navigation passed; adopt-without-approved-budget mutation and multi-entity totals/FX/denial were not proven | **NOT PROVEN** |
+| T11 populated P&L/BS/CF comparison and drill-through | Analysis navigation passed, but the inspected analysis artifact is empty/loading | **NOT PROVEN** |
+| T13 Excel malformed/permission/readback/export acceptance | Excel smoke path passed; malformed input, permission rejection, and committed readback were not all asserted | **NOT PROVEN** |
+| T14 requester/approver separation and budget-control persistence | Real Expense Manager requester and independent Admin approval passed in the fresh run; HTTP self-approval rejection and persisted commitment/consumption/availability evidence remain unasserted in this UI run | **PARTIAL — NOT COMPLETE** |
+| T15 restricted navigation/lifecycle/confidentiality | Anonymous fail-closed guard passed | **PASS for tested guard only** |
+| T16 HTTP 409 winner, unsaved edit preservation, safe context switch | Smoke test passed; fresh evidence does not establish all required 409 winner/context-switch assertions | **NOT PROVEN** |
+| T17 Arabic/English/accessibility/visual acceptance | Direction and layout checks passed, but the fresh visual set includes a loading report state | **NOT PROVEN** |
+
+Accordingly, this file must not claim `PRODUCT / UX ACCEPTANCE COMPLETE` or readiness for Product Owner sign-off until the unmet rows above have fresh persisted-outcome evidence.
+
+---
+
+## 4. Real-Stack Screenshot Evidence Artifacts
 
 All screenshots captured during Playwright real-stack acceptance run against Release API and disposable PostgreSQL database:
 
@@ -74,9 +97,11 @@ All screenshots captured during Playwright real-stack acceptance run against Rel
 
 *Artifacts are persisted in `artifacts/planning-acceptance/real-stack/` and the agent session brain.*
 
+The fresh artifacts were inspected after the run. `01-planning-overview.png`, `07-planning-analysis-variance.png`, and `11-planning-rtl-ltr-responsive.png` show an empty or loading reporting state, so they are evidence of the remaining acceptance gap rather than proof of a completed populated-report journey.
+
 ---
 
-## 4. Full Repository Verification Gates Passed
+## 5. Verification Gates
 
 - `pnpm --dir frontend run typecheck` — **PASS (0 errors)**
 - `pnpm run architecture:frontend` (module boundaries, 10 fixtures, `localization:verify`) — **PASS**
@@ -85,4 +110,4 @@ All screenshots captured during Playwright real-stack acceptance run against Rel
 - `pnpm --dir frontend run build` — **PASS (Vite production bundle)**
 - `dotnet build backend/Api/Api.csproj -c Release` — **PASS (0 Warnings, 0 Errors)**
 - `git diff --check` — **PASS (0 whitespace errors)**
-- `playwright test --config=playwright.planning.config.ts` — **PASS (17 / 17 tests passed in 3.3m against live Release API + disposable DB, zero mocks)**
+- `playwright test --config=playwright.planning.config.ts` — **PASS (17 / 17 smoke tests passed in 2.3m against live Release API + disposable DB, zero mocks; targeted product acceptance remains incomplete per section 3)**

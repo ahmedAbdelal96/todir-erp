@@ -172,7 +172,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
   // UX-T02: Department planning and returned submission
   test("UX-T02: Department planning and returned submission (/planning/submissions)", async ({ page }) => {
-    await loginUser(page);
+    await loginUser(page, "planner-a@atlas.com");
     await page.goto("/planning/submissions");
     await expect(page.getByTestId("planning-submissions-page")).toBeVisible({ timeout: 20_000 });
 
@@ -199,8 +199,13 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await submitBtn.click();
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
 
-    // Approver returns submission with reason
-    const returnBtn = unitRow.getByRole("button", { name: /إعادة للتصحيح|إعادة للاستكمال|Return/i });
+    // Independent approver returns the submitted slice with a reason.
+    await loginUser(page, "admin@atlas.com");
+    await page.goto("/planning/submissions");
+    await expect(page.getByTestId("planning-submissions-page")).toBeVisible({ timeout: 20_000 });
+    const approverRow = page.getByRole("row", { name: new RegExp(pkgName, "i") });
+    await expect(approverRow).toBeVisible({ timeout: 10_000 });
+    const returnBtn = approverRow.getByRole("button", { name: /إعادة للتصحيح|إعادة للاستكمال|Return/i });
     await expect(returnBtn).toBeVisible({ timeout: 10_000 });
     await returnBtn.click();
 
@@ -212,8 +217,13 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await confirmReturnBtn.click();
     await expect(returnDialog).not.toBeVisible({ timeout: 10_000 });
 
-    // Resubmit unit after correction
-    const resubmitBtn = unitRow.getByRole("button", { name: /إرسال للاعتماد|Submit/i });
+    // Planner A resubmits after correction.
+    await loginUser(page, "planner-a@atlas.com");
+    await page.goto("/planning/submissions");
+    await expect(page.getByTestId("planning-submissions-page")).toBeVisible({ timeout: 20_000 });
+    const plannerRow = page.getByRole("row", { name: new RegExp(pkgName, "i") });
+    await expect(plannerRow).toBeVisible({ timeout: 10_000 });
+    const resubmitBtn = plannerRow.getByRole("button", { name: /إرسال للاعتماد|Submit/i });
     await expect(resubmitBtn).toBeVisible({ timeout: 10_000 });
     await resubmitBtn.click();
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });

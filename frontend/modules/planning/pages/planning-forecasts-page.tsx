@@ -18,6 +18,7 @@ import { usePlanningScope } from "../hooks/use-planning-scope.ts";
 import { usePlanningAccess } from "../hooks/use-planning-access.ts";
 import {
   usePlanVersions,
+  useScenarios,
   useRollForecast,
   useCalculateForecastAccuracy,
   useCreateScenario,
@@ -28,7 +29,7 @@ import {
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
 import { toMoney } from "../utils.ts";
-import type { ForecastAccuracyView, ScenarioView } from "../types.ts";
+import type { ForecastAccuracyView } from "../types.ts";
 
 export function PlanningForecastsPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -38,7 +39,7 @@ export function PlanningForecastsPage(): React.JSX.Element {
   const { data: versions = [] } = usePlanVersions(isReady);
   const [leftVersionId, setLeftVersionId] = useState("");
   const [rightVersionId, setRightVersionId] = useState("");
-  const [scenarios, setScenarios] = useState<ScenarioView[]>([]);
+  const { data: scenarios = [] } = useScenarios(isReady);
   const [accuracyResult, setAccuracyResult] = useState<ForecastAccuracyView | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
@@ -221,7 +222,7 @@ export function PlanningForecastsPage(): React.JSX.Element {
                     {canCreateScenarios ? (
                       <Button variant="secondary" onPress={() => void runMutation(async () => {
                         const cloned = await cloneScenario.mutateAsync({ id: s.id, name: `${s.name} (Clone)` });
-                        setScenarios((prev) => [cloned, ...prev]);
+                        void cloned;
                       })}>
                         {t("actions.clone")}
                       </Button>
@@ -288,7 +289,7 @@ export function PlanningForecastsPage(): React.JSX.Element {
                 baseVersionId: leftVersionId || null,
                 visibility: scenVis
               });
-              setScenarios((prev) => [created, ...prev]);
+              void created;
               setIsScenarioModalOpen(false);
             });
           }}

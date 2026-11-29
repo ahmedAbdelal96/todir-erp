@@ -7,7 +7,7 @@ create table if not exists business_planning.planning_cycle (
   tenant_id uuid not null, id uuid not null, legal_entity_id uuid not null,
   name text not null, cycle_type text not null, horizon text not null default 'Monthly',
   start_period date not null, end_period date not null, actual_cutoff date,
-  state text not null default 'Draft', owner_user_id uuid, due_at timestamptz,
+  state text not null default 'Draft', owner_user_id uuid, due_at timestamptz, idempotency_key text,
   row_version bigint not null default 1, created_by uuid not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   primary key (tenant_id,id), check (start_period <= end_period),
   check (cycle_type in ('AnnualBudget','RollingForecast','LongRangePlan','Target')), 
@@ -38,7 +38,7 @@ create table if not exists business_planning.plan_version (
   tenant_id uuid not null, id uuid not null, cycle_id uuid not null, model_version_id uuid not null,
   name text not null, version_kind text not null, state text not null default 'Draft', scenario_id uuid,
   actual_cutoff date, baseline_version_id uuid, published_at timestamptz, row_version bigint not null default 1,
-  created_by uuid not null, created_at timestamptz not null default now(),
+  created_by uuid not null, idempotency_key text, created_at timestamptz not null default now(),
   primary key (tenant_id,id), foreign key (tenant_id,cycle_id) references business_planning.planning_cycle(tenant_id,id), foreign key (tenant_id,model_version_id) references business_planning.planning_model_version(tenant_id,id),
   check (version_kind in ('Budget','Forecast','Target','Scenario')), check (state in ('Draft','Submitted','Approved','Published','Closed','Archived'))
 );
@@ -94,7 +94,7 @@ create table if not exists business_planning.planning_calculation_trace (
 );
 create table if not exists business_planning.budget_baseline (
   tenant_id uuid not null, id uuid not null, plan_version_id uuid not null, name text not null, state text not null default 'Draft',
-  original_total numeric(19,4) not null default 0, currency_code char(3) not null, approved_by uuid, approved_at timestamptz, primary key (tenant_id,id), unique (tenant_id,plan_version_id), foreign key (tenant_id,plan_version_id) references business_planning.plan_version(tenant_id,id), check (state in ('Draft','Approved','Published','Closed'))
+  original_total numeric(19,4) not null default 0, currency_code char(3) not null, idempotency_key text, approved_by uuid, approved_at timestamptz, primary key (tenant_id,id), unique (tenant_id,plan_version_id), foreign key (tenant_id,plan_version_id) references business_planning.plan_version(tenant_id,id), check (state in ('Draft','Approved','Published','Closed'))
 );
 create table if not exists business_planning.budget_revision (
   tenant_id uuid not null, id uuid not null, baseline_id uuid not null, delta_amount numeric(19,4) not null, reason text not null,

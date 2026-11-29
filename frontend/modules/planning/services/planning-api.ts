@@ -58,6 +58,7 @@ import type {
   ModelVersionView,
   OpexPlanLineRequest,
   OpexPlanLineView,
+  OpexSpreadRequest,
   PlanningCycleView,
   PlanningFxRequest,
   PlanningModelView,
@@ -180,6 +181,9 @@ export const planningApi = {
   // Scenarios
   createScenario(request: CreateScenarioRequest): Promise<ScenarioView> {
     return postJson<ScenarioView>(`${BASE}/scenarios`, request);
+  },
+  listScenarios(): Promise<ScenarioView[]> {
+    return httpClient<ScenarioView[]>(`${BASE}/scenarios`);
   },
   cloneScenario(id: string, name: string): Promise<ScenarioView> {
     return postJson<ScenarioView>(`${BASE}/scenarios/${id}/clone?name=${encodeURIComponent(name)}`);
@@ -339,6 +343,9 @@ export const planningApi = {
   },
   addOpexLine(request: OpexPlanLineRequest): Promise<OpexPlanLineView> {
     return postJson<OpexPlanLineView>(`${BASE}/opex`, request);
+  },
+  spreadOpexExact(request: OpexSpreadRequest): Promise<OpexPlanLineView[]> {
+    return postJson<OpexPlanLineView[]>(`${BASE}/opex/spread-exact`, request);
   },
   listCapex(planVersionId: string): Promise<CapexPlanView[]> {
     return httpClient<CapexPlanView[]>(`${BASE}/capex?planVersionId=${encodeURIComponent(planVersionId)}`);
