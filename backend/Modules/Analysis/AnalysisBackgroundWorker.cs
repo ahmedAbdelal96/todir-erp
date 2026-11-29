@@ -46,11 +46,14 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         var cancellation = MonitorCancellationAsync(claim, jobCts, () => cancelRequested = true, monitorCts.Token);
         try
         {
+            AnalysisPerformanceLog.Phase(logger, "job-claimed", claim.RunId, DateTimeOffset.UtcNow);
             if (await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { cancelRequested = true; await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
             var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, jobCts.Token) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
             var work = await analyzer.AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
             if (cancelRequested || await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
+            AnalysisPerformanceLog.Phase(logger, "publication-started", claim.RunId, DateTimeOffset.UtcNow);
             await repository.SaveWorkAsync(new TenantId(claim.TenantId), claim, work, work.Result.SourceWatermark, jobCts.Token);
+            AnalysisPerformanceLog.Phase(logger, "publication-completed", claim.RunId, DateTimeOffset.UtcNow);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (OperationCanceledException)

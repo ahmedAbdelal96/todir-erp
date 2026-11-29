@@ -8,10 +8,12 @@ param(
     [string]$SeedPassword = 'TodirDev2026!',
     [int]$OperationalRequests = 120,
     [int]$OperationalConcurrency = 8,
+    [int]$WarmupRequests = 16,
     [int]$AnalysisConcurrency = 4,
     [int]$AnalysisLeaseSeconds = 30,
     [int]$SyntheticOpenItems = 20000,
     [string]$ApiPortBase = '5291',
+    [string]$ScenarioOrder = 'a,b,c,d,e',
     [string]$ArtifactDirectory = ''
 )
 
@@ -33,6 +35,11 @@ $workerProcess = $null
 $samplerJobs = @()
 $createdDatabases = @()
 $sessions = @()
+$scenarioNames = @('a','b','c','d','e')
+$scenarioOrderValues = @($ScenarioOrder.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+if ($scenarioOrderValues.Count -ne $scenarioNames.Count -or @($scenarioOrderValues | Sort-Object -Unique).Count -ne $scenarioNames.Count -or @($scenarioOrderValues | Where-Object { $_ -notin $scenarioNames }).Count -gt 0) {
+    throw "ScenarioOrder must contain each of a,b,c,d,e exactly once. Received '$ScenarioOrder'."
+}
 
 function Assert-DatabaseName([string]$name) {
     if ($name -notmatch '^todir_analysis_mix_[a-z0-9_]+$') { throw "Refusing non-disposable database name '$name'." }
@@ -203,49 +210,80 @@ function Get-Percentile([double[]]$values, [double]$percent, [int]$minimum) {
     return [pscustomobject]@{ Value = [Math]::Round([double]$valid[$rank - 1], 2); Status = 'MEASURED'; Samples = $valid.Count }
 }
 
-function Invoke-OperationalLoad($session, [string]$entityId, [string]$partyId, [string]$scenario) {
-    $path = "/api/v1/subledger/parties/$partyId/exposure?legalEntityId=$entityId&direction=Receivable&asOfDate=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))"
-    $started = [Diagnostics.Stopwatch]::StartNew()
-    $url = "$($session.BaseUrl)$path"
-    $results = @()
-    foreach ($batch in (1..$OperationalRequests | Group-Object -Property { [Math]::Floor(($_ - 1) / $OperationalConcurrency) })) {
-        $jobs = @()
-        foreach ($item in $batch.Group) {
-            $jobs += Start-Job -ArgumentList $url, $session.Cookie -ScriptBlock {
-                param($requestUrl, $cookie)
-                $headers = @{ Cookie = $cookie }
-                $watch = [Diagnostics.Stopwatch]::StartNew()
-                try {
-                    $response = Invoke-WebRequest -Uri $requestUrl -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 60
-                    $watch.Stop()
-                    [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Success = ([int]$response.StatusCode -ge 200 -and [int]$response.StatusCode -lt 300); Milliseconds = [Math]::Round($watch.Elapsed.TotalMilliseconds, 2); Error = $null }
-                } catch {
-                    $watch.Stop()
-                    [pscustomobject]@{ StatusCode = 0; Success = $false; Milliseconds = [Math]::Round($watch.Elapsed.TotalMilliseconds, 2); Error = $_.Exception.Message }
-                }
-            }
-        }
-        Wait-Job -Job $jobs | Out-Null
-        $results += @(Receive-Job -Job $jobs)
-        Remove-Job -Job $jobs -Force -ErrorAction SilentlyContinue
+function Get-OperationalRequest($session, [string]$entityId, [string]$partyId, [string]$scenario, [int]$index, $preview) {
+    $kind = if ($null -ne $preview -and ($index % 10) -ge 8) { 'subledger.application-preview' } elseif (($index % 10) -eq 7) { 'subledger.open-items' } else { 'subledger.party-exposure' }
+    if ($kind -eq 'subledger.application-preview') {
+        $body = (@{
+            legalEntityId = $entityId
+            partyId = $preview.PartyId
+            direction = 'Receivable'
+            idempotencyKey = "analysis-performance-preview-$scenario-$index-$runId"
+            applicationDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+            settlementDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+            lines = @(@{ debitItemId = $preview.DebitId; creditItemId = $preview.CreditId; amount = '1'; expectedDebitVersion = $preview.DebitVersion; expectedCreditVersion = $preview.CreditVersion })
+        } | ConvertTo-Json -Compress)
+        $method = 'Post'; $path = '/api/v1/subledger/applications/preview'
+    } elseif ($kind -eq 'subledger.open-items') {
+        $method = 'Get'; $body = $null; $path = "/api/v1/subledger/open-items?partyId=$partyId&legalEntityId=$entityId&direction=Receivable&openOnly=true&limit=50&sort=due_date"
+    } else {
+        $method = 'Get'; $body = $null; $path = "/api/v1/subledger/parties/$partyId/exposure?legalEntityId=$entityId&direction=Receivable&asOfDate=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))"
     }
-    $started.Stop()
+    $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::$method, "$($session.BaseUrl)$path")
+    $request.Headers.Add('Cookie', $session.Cookie)
+    if ($method -ne 'Get') {
+        $request.Headers.Add('X-CSRF-TOKEN', $session.Csrf)
+        $request.Content = [System.Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
+    }
+    $startedTick = [Diagnostics.Stopwatch]::GetTimestamp()
+    try {
+        $task = $session.Client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseContentRead)
+        return [pscustomobject]@{ Request = $request; Task = $task; Kind = $kind; StartedTick = $startedTick }
+    } catch {
+        $request.Dispose(); throw
+    }
+}
+
+function Complete-OperationalRequest($entry) {
+    try {
+        $response = $entry.Task.GetAwaiter().GetResult()
+        $content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $elapsed = [Diagnostics.Stopwatch]::GetElapsedTime($entry.StartedTick).TotalMilliseconds
+        return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Success = $response.IsSuccessStatusCode; Milliseconds = [Math]::Round($elapsed, 2); Error = $null; Kind = $entry.Kind }
+    } catch {
+        $elapsed = [Diagnostics.Stopwatch]::GetElapsedTime($entry.StartedTick).TotalMilliseconds
+        return [pscustomobject]@{ StatusCode = 0; Success = $false; Milliseconds = [Math]::Round($elapsed, 2); Error = $_.Exception.Message; Kind = $entry.Kind }
+    } finally {
+        try { $entry.Request.Dispose() } catch { }
+    }
+}
+
+function Invoke-OperationalLoad($session, [string]$entityId, [string]$partyId, [string]$scenario, [int]$requestCount = $OperationalRequests, [bool]$isWarmup = $false, $preview = $null) {
+    $startedAt = [DateTimeOffset]::UtcNow
+    $startedTick = [Diagnostics.Stopwatch]::GetTimestamp()
+    $pending = [System.Collections.Generic.List[object]]::new()
+    $results = [System.Collections.Generic.List[object]]::new()
+    for ($index = 0; $index -lt $requestCount; $index++) {
+        $pending.Add((Get-OperationalRequest $session $entityId $partyId $scenario $index $preview))
+        while ($pending.Count -ge $OperationalConcurrency -or ($index -eq $requestCount - 1 -and $pending.Count -gt 0)) {
+            $tasks = [System.Threading.Tasks.Task[]]@($pending | ForEach-Object { $_.Task })
+            $completedTask = [System.Threading.Tasks.Task]::WhenAny($tasks).GetAwaiter().GetResult()
+            $completedIndex = -1
+            for ($candidate = 0; $candidate -lt $pending.Count; $candidate++) { if ($pending[$candidate].Task.Id -eq $completedTask.Id) { $completedIndex = $candidate; break } }
+            if ($completedIndex -lt 0) { throw 'Unable to match a completed HTTP task to the pending request.' }
+            $entry = $pending[$completedIndex]; $pending.RemoveAt($completedIndex); $results.Add((Complete-OperationalRequest $entry))
+        }
+    }
+    $completedAt = [DateTimeOffset]::UtcNow
+    if ($isWarmup) { return [pscustomobject]@{ Requests = $results.Count; StartedAtUtc = $startedAt; CompletedAtUtc = $completedAt; ClientElapsedMs = [Math]::Round([Diagnostics.Stopwatch]::GetElapsedTime($startedTick).TotalMilliseconds, 2); RequestMix = @($results | Group-Object Kind | ForEach-Object { [pscustomobject]@{ Kind = $_.Name; Count = $_.Count } }) } }
     $latency = @($results | ForEach-Object { [double]$_.Milliseconds })
     $errors = @($results | Where-Object { -not $_.Success })
     [pscustomobject]@{
-        Scenario = $scenario
-        Operation = 'subledger.party.exposure'
-        Requests = $results.Count
-        Successes = $results.Count - $errors.Count
-        Errors = $errors.Count
+        Scenario = $scenario; Operation = 'mixed-subledger-operational'; Requests = $results.Count; Successes = $results.Count - $errors.Count; Errors = $errors.Count; StartedAtUtc = $startedAt; CompletedAtUtc = $completedAt
+        WarmupRequests = $WarmupRequests; ClientElapsedMs = [Math]::Round([Diagnostics.Stopwatch]::GetElapsedTime($startedTick).TotalMilliseconds, 2); ClientProcessId = $PID; LoadGenerator = 'System.Net.Http.HttpClient rolling async window'; StartJobCount = 0
+        RequestMix = @($results | Group-Object Kind | ForEach-Object { [pscustomobject]@{ Kind = $_.Name; Count = $_.Count } })
         StatusCodes = [pscustomobject]([ordered]@{ '200' = @($results | Where-Object StatusCode -eq 200).Count; '401' = @($results | Where-Object StatusCode -eq 401).Count; '403' = @($results | Where-Object StatusCode -eq 403).Count; '4xx' = @($results | Where-Object { $_.StatusCode -ge 400 -and $_.StatusCode -lt 500 }).Count; '5xx' = @($results | Where-Object { $_.StatusCode -ge 500 }).Count; 'transport' = @($results | Where-Object StatusCode -eq 0).Count })
-        ErrorMessages = @($errors | ForEach-Object { $_.Error } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
-        ErrorRate = [Math]::Round($errors.Count / [Math]::Max(1, $results.Count), 4)
-        ThroughputRps = [Math]::Round($results.Count / [Math]::Max(0.001, $started.Elapsed.TotalSeconds), 2)
-        P50 = Get-Percentile $latency .50 2
-        P95 = Get-Percentile $latency .95 20
-        P99 = Get-Percentile $latency .99 100
-        MaxMs = [Math]::Round((($latency | Measure-Object -Maximum).Maximum), 2)
+        ErrorMessages = @($errors | ForEach-Object { $_.Error } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique); ErrorRate = [Math]::Round($errors.Count / [Math]::Max(1, $results.Count), 4); ThroughputRps = [Math]::Round($results.Count / [Math]::Max(0.001, [Diagnostics.Stopwatch]::GetElapsedTime($startedTick).TotalSeconds), 2)
+        P50 = Get-Percentile $latency .50 2; P95 = Get-Percentile $latency .95 20; P99 = Get-Percentile $latency .99 100; MaxMs = [Math]::Round((($latency | Measure-Object -Maximum).Maximum), 2)
     }
 }
 
@@ -267,6 +305,51 @@ function Wait-Analysis($session, [string]$runId, [int]$timeoutSeconds = 120) {
         Start-Sleep -Milliseconds 500
     }
     return 'Timeout'
+}
+
+function Wait-AnalysisRunning([string]$database, [string[]]$runIds, [int]$timeoutSeconds = 30) {
+    $until = [DateTimeOffset]::UtcNow.AddSeconds($timeoutSeconds)
+    $quoted = ($runIds | ForEach-Object { "'$_'::uuid" }) -join ','
+    while ([DateTimeOffset]::UtcNow -lt $until) {
+        $running = [int](Invoke-Sql $database "select count(*) from business_analysis.analysis_run where id in ($quoted) and status='Running'")
+        if ($running -eq $runIds.Count) { return $true }
+        Start-Sleep -Milliseconds 100
+    }
+    return $false
+}
+
+function Get-AnalysisWindows([string]$database, [string[]]$runIds) {
+    if ($runIds.Count -eq 0) { return @() }
+    $quoted = ($runIds | ForEach-Object { "'$_'::uuid" }) -join ','
+    $sql = @"
+select id::text || '|' || status || '|' || coalesce(to_char(requested_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(started_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(completed_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'')
+from business_analysis.analysis_run where id in ($quoted) order by requested_at,id
+"@
+    $raw = Invoke-Sql $database $sql
+    $rows = @($raw -split "`r?`n" | Where-Object { $_ })
+    @($rows | Where-Object { $_ } | ForEach-Object {
+        $parts = $_ -split '\|'
+        [pscustomobject]@{ RunId = $parts[0]; Status = $parts[1]; RequestedAtUtc = $parts[2]; StartedAtUtc = if ($parts[3] -eq '') { $null } else { $parts[3] }; CompletedAtUtc = if ($parts[4] -eq '') { $null } else { $parts[4] } }
+    })
+}
+
+function Get-AnalysisTimeline([string]$database, [string[]]$runIds) {
+    $path = Join-Path $artifactRoot "worker-$database.out.log"
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    $allowed = @{}; foreach ($runId in $runIds) { $allowed[$runId] = $true }
+    $events = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in Get-Content -LiteralPath $path) {
+        if ($line -match 'ANALYSIS_PERF phase=["'']?(?<phase>[^ "''}]+)["'']? runId=["'']?(?<run>[0-9a-f-]+)["'']? atUtc=["'']?(?<at>[^ "''}]+)["'']?') {
+            if ($allowed.ContainsKey($Matches.run)) { $events.Add([pscustomobject]@{ RunId = $Matches.run; Phase = $Matches.phase; AtUtc = $Matches.at }) }
+        }
+    }
+    @($events)
+}
+
+function Add-Overlap([object]$operational, [object[]]$windows) {
+    $loadStart = [DateTimeOffset]$operational.StartedAtUtc; $loadEnd = [DateTimeOffset]$operational.CompletedAtUtc
+    $overlaps = @($windows | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['StartedAtUtc'] -and $null -ne $_.PSObject.Properties['CompletedAtUtc'] -and $_.StartedAtUtc -and $_.CompletedAtUtc -and ([DateTimeOffset]$_.StartedAtUtc -le $loadEnd) -and ([DateTimeOffset]$_.CompletedAtUtc -ge $loadStart) })
+    return [pscustomobject]@{ OperationalStartUtc = $loadStart; OperationalEndUtc = $loadEnd; AnalysisWindows = $windows; OverlappingRunIds = @($overlaps | ForEach-Object { $_.RunId }); ActiveOverlapProven = ($overlaps.Count -gt 0) }
 }
 
 function Get-ResourceSummary([string]$database, [string]$name) {
@@ -321,45 +404,51 @@ function Run-Scenario([string]$name, [bool]$startWorker, [int]$workerConcurrency
     Write-Host "SAMPLERS_READY name=$name"
     Start-PostgresSampler $database
     Start-DockerSampler $database
+    Start-ProcessSampler $PID 'loadgen' $database
+    Write-Host "WARMUP_START name=$name requests=$WarmupRequests"
+    $warmup = Invoke-OperationalLoad $session $entityId $partyId $name $WarmupRequests $true $preview
+    Write-Host "WARMUP_END name=$name"
     $runIds = @()
     $analysisStatuses = @()
     if ($runAnalysis) {
         foreach ($i in 1..$analysisCount) { $runIds += Submit-Analysis $session $entityId ("mixed-$name-$i-$runId") }
+        if (-not (Wait-AnalysisRunning $database $runIds)) { throw "Analysis did not enter Running for scenario $name before the measured interval." }
         if ($killAndRecover) {
-            $running = $false
-            $until = [DateTimeOffset]::UtcNow.AddSeconds(10)
-            while (-not $running -and [DateTimeOffset]::UtcNow -lt $until) {
-                $status = (Invoke-SessionRequest $session 'Get' "/api/v1/analysis/runs/$($runIds[0])").Content | ConvertFrom-Json
-                $running = $status.status -eq 'Running'
-                if (-not $running) { Start-Sleep -Milliseconds 250 }
-            }
             Stop-Child $workerProcess
             $script:workerProcess = $null
         }
     }
     Write-Host "OPERATIONAL_LOAD_START name=$name"
-    $operational = Invoke-OperationalLoad $session $entityId $partyId $name
+    $operational = Invoke-OperationalLoad $session $entityId $partyId $name $OperationalRequests $false $preview
     Write-Host "OPERATIONAL_LOAD_END name=$name"
     if ($killAndRecover) {
         $script:workerProcess = Start-AnalysisWorker $database $workerHealth
+        Start-ProcessSampler $workerProcess.Id 'worker-recovery' $database
     }
     if ($runAnalysis) { foreach ($run in $runIds) { $analysisStatuses += Wait-Analysis $session $run 120 } }
+    $analysisWindows = Get-AnalysisWindows $database $runIds
+    $analysisTimeline = Get-AnalysisTimeline $database $runIds
+    $overlap = Add-Overlap $operational $analysisWindows
     $db = Get-DbSummary $database
     Stop-Samplers
     Stop-Child $workerProcess
     Stop-Child $apiProcess
     $script:workerProcess = $null
     $script:apiProcess = $null
-    [pscustomobject]@{ Scenario = $name; Operational = $operational; AnalysisRuns = $runIds.Count; AnalysisStatuses = @($analysisStatuses); Database = $database; DatabaseSnapshot = $db; Api = Get-ResourceSummary $database 'api'; Worker = Get-ResourceSummary $database 'worker'; DockerSamples = @(Import-Csv (Join-Path $artifactRoot "docker-$database.csv")) }
+    [pscustomobject]@{ Scenario = $name; Operational = $operational; Warmup = $warmup; AnalysisRuns = $runIds.Count; AnalysisStatuses = @($analysisStatuses); AnalysisWindows = $analysisWindows; AnalysisTimeline = $analysisTimeline; Overlap = $overlap; Database = $database; DatabaseSnapshot = $db; Api = Get-ResourceSummary $database 'api'; Worker = Get-ResourceSummary $database 'worker'; WorkerRecovery = Get-ResourceSummary $database 'worker-recovery'; LoadGenerator = Get-ResourceSummary $database 'loadgen'; DockerSamples = @(Import-Csv (Join-Path $artifactRoot "docker-$database.csv")) }
 }
 
 try {
     $templateSafe = $TemplateDatabase -replace "'", "''"
-    $ids = [ordered]@{ Tenant = ''; Entity = ''; Party = '' }
+    $ids = [ordered]@{ Tenant = ''; Entity = ''; Party = ''; PreviewParty = ''; PreviewDebit = ''; PreviewCredit = ''; PreviewDebitVersion = ''; PreviewCreditVersion = '' }
     $ids.Tenant = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select id::text from platform.tenant where slug='atlas-trading' limit 1") -join '').Trim()
     $ids.Entity = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select id::text from platform.legal_entity where tenant_id='$($ids.Tenant)' and status='Active' order by id limit 1") -join '').Trim()
-    $ids.Party = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select party_id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open order by id limit 1") -join '').Trim()
-    if ($ids.Tenant -eq '' -or $ids.Entity -eq '' -or $ids.Party -eq '') { throw 'Template database does not contain the required Atlas scope.' }
+    $ids.Party = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select party_id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' group by party_id having count(*) filter(where polarity='Debit') > 0 and count(*) filter(where polarity='Credit') > 0 order by count(*) desc,party_id limit 1") -join '').Trim()
+    $previewRow = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-F', '|', '-c', "select max(party_id::text) filter(where polarity='Credit'), max(id::text) filter(where polarity='Debit'), max(id::text) filter(where polarity='Credit'), max(row_version::text) filter(where polarity='Debit'), max(row_version::text) filter(where polarity='Credit') from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)'") -join '').Trim()
+    $previewParts = $previewRow -split '\|'
+    if ($previewParts.Count -eq 5) { $ids.PreviewParty = $previewParts[0]; $ids.PreviewDebit = $previewParts[1]; $ids.PreviewCredit = $previewParts[2]; $ids.PreviewDebitVersion = $previewParts[3]; $ids.PreviewCreditVersion = $previewParts[4] }
+    if ($ids.Tenant -eq '' -or $ids.Entity -eq '' -or $ids.Party -eq '' -or $ids.PreviewDebit -eq '' -or $ids.PreviewCredit -eq '') { throw 'Template database does not contain the required Atlas scope and preview pair.' }
+    $preview = [pscustomobject]@{ PartyId = $ids.PreviewParty; DebitId = $ids.PreviewDebit; CreditId = $ids.PreviewCredit; DebitVersion = [long]$ids.PreviewDebitVersion; CreditVersion = [long]$ids.PreviewCreditVersion }
     foreach ($database in $databases) {
         Assert-DatabaseName $database
         Invoke-AdminSql "create database $database template $TemplateDatabase" | Out-Null
@@ -369,19 +458,23 @@ try {
     $entityId = $ids.Entity
     $partyId = $ids.Party
     $scenarios = @()
-    $scenarios += Run-Scenario 'a' $false 0 $false 0 $false
-    $scenarios += Run-Scenario 'b' $true 1 $false 0 $false
-    $scenarios += Run-Scenario 'c' $true 1 $true 1 $false
-    $scenarios += Run-Scenario 'd' $true $AnalysisConcurrency $true $AnalysisConcurrency $false
-    $scenarios += Run-Scenario 'e' $true 1 $true 1 $true
+    foreach ($scenario in $scenarioOrderValues) {
+        $scenarios += switch ($scenario) {
+            'a' { Run-Scenario 'a' $false 0 $false 0 $false; break }
+            'b' { Run-Scenario 'b' $true 1 $false 0 $false; break }
+            'c' { Run-Scenario 'c' $true 1 $true 1 $false; break }
+            'd' { Run-Scenario 'd' $true $AnalysisConcurrency $true $AnalysisConcurrency $false; break }
+            'e' { Run-Scenario 'e' $true 1 $true 1 $true; break }
+        }
+    }
     $report = [pscustomobject]@{
         Kind = 'analysis-erp-mixed-load'
         RunId = $runId
         Commit = (& git rev-parse HEAD).Trim()
         GeneratedAtUtc = [DateTimeOffset]::UtcNow
-        Environment = [pscustomobject]@{ PostgresContainer = $PostgresContainer; PostgresPort = $PostgresPort; TemplateDatabase = $TemplateDatabase; SyntheticOpenItems = $SyntheticOpenItems; OperationalRequests = $OperationalRequests; OperationalConcurrency = $OperationalConcurrency; AnalysisConcurrency = $AnalysisConcurrency; LeaseSeconds = $AnalysisLeaseSeconds; P99MinimumSamples = 100; Dataset = [pscustomobject]@{ Tenant = $ids.Tenant; LegalEntity = $ids.Entity; Party = $ids.Party } }
+        Environment = [pscustomobject]@{ PostgresContainer = $PostgresContainer; PostgresPort = $PostgresPort; TemplateDatabase = $TemplateDatabase; SyntheticOpenItems = $SyntheticOpenItems; OperationalRequests = $OperationalRequests; WarmupRequests = $WarmupRequests; OperationalConcurrency = $OperationalConcurrency; AnalysisConcurrency = $AnalysisConcurrency; ScenarioOrder = $scenarioOrderValues; LoadGenerator = 'System.Net.Http.HttpClient rolling async window in one PowerShell process; no Start-Job per request'; LeaseSeconds = $AnalysisLeaseSeconds; P99MinimumSamples = 100; Dataset = [pscustomobject]@{ Tenant = $ids.Tenant; LegalEntity = $ids.Entity; Party = $ids.Party; PreviewParty = $ids.PreviewParty } }
         Scenarios = $scenarios
-        Limits = @('Disposable local PostgreSQL/API host only.', 'Development Seed plus synthetic open items; not production capacity certification.', 'Operational workload uses read-only Subledger exposure requests.', 'P99 is labelled insufficient below 100 measured operational requests.', 'RabbitMQ was unavailable and the bus stopped during this matched local comparison; RabbitMQ connectivity is covered by the separate smoke evidence.')
+        Limits = @('Disposable local PostgreSQL/API host only.', 'Development Seed plus synthetic open items; not production capacity certification.', 'Operational workload mixes read-only exposure/list reads with Subledger application preview; no financial write is performed by the load.', 'Analysis overlap is proven from analysis_run started_at/completed_at and worker phase markers.', 'P99 is labelled insufficient below 100 measured operational requests.', 'RabbitMQ was unavailable and the bus stopped during this matched local comparison; RabbitMQ connectivity is covered by the separate smoke evidence.')
     }
     $reportPath = Join-Path $artifactRoot "analysis-mixed-load-$runId.json"
     $report | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $reportPath -Encoding utf8

@@ -1,9 +1,11 @@
 import type { MoneyValue } from "../../components/contracts/domain-values.ts";
 import { normalizeDecimalInput, isValidDecimal } from "../../components/formatting/decimal-parser.ts";
 
-export function toMoney(amount: number | null | undefined, currency: string): MoneyValue | null {
+export function toMoney(amount: number | string | null | undefined, currency: string): MoneyValue | null {
   if (amount === null || amount === undefined) return null;
-  return { amount: String(amount), currency };
+  const str = String(amount).trim();
+  if (!str) return null;
+  return { amount: str, currency };
 }
 
 export function parseSafeDecimal(
@@ -91,4 +93,46 @@ export function generateFiscalPeriods(startPeriod: string, endPeriod: string): s
   }
 
   return periods.length > 0 ? periods : [startPeriod];
+}
+
+export function formatMetricLabel(metricCode: string, t: (key: any) => string): string {
+  if (!metricCode) return metricCode;
+  const key = `metrics.${metricCode.toLowerCase()}`;
+  const translated = t(key);
+  return translated && translated !== key ? `${translated} (${metricCode})` : metricCode;
+}
+
+export function formatSourceBasis(sourceBasis: string | null | undefined, t: (key: any) => string): string {
+  if (!sourceBasis) return "—";
+  const lower = sourceBasis.toLowerCase();
+  if (lower.includes("planning coordinate plus pinned actual snapshot") || lower.includes("pinned actual")) {
+    return t("provenance.pinnedActual");
+  }
+  if (lower.includes("ledger")) {
+    return t("provenance.ledgerActual");
+  }
+  if (lower.includes("subledger")) {
+    return t("provenance.subledgerActual");
+  }
+  if (lower.includes("manual") || lower.includes("input")) {
+    return t("provenance.manualInput");
+  }
+  if (lower.includes("formula") || lower.includes("calculated")) {
+    return t("provenance.formulaCalculated");
+  }
+  return sourceBasis;
+}
+
+export function formatCycleType(cycleType: string | null | undefined, t: (key: any) => string): string {
+  if (!cycleType) return "—";
+  const key = `cycleTypes.${cycleType}`;
+  const translated = t(key);
+  return translated && translated !== key ? translated : cycleType;
+}
+
+export function formatVersionKind(kind: string | null | undefined, t: (key: any) => string): string {
+  if (!kind) return "—";
+  const key = `versionKinds.${kind}`;
+  const translated = t(key);
+  return translated && translated !== key ? translated : kind;
 }

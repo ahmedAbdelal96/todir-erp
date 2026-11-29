@@ -50,7 +50,7 @@ export function PlanningForecastsPage(): React.JSX.Element {
 
   const [isScenarioModalOpen, setIsScenarioModalOpen] = useState(false);
   const [scenName, setScenName] = useState("Upside Scenario");
-  const [scenType, setScenType] = useState("Upside");
+  const [scenType, setScenType] = useState("Optimistic");
   const [scenVis, setScenVis] = useState("Private");
 
   const [shareScenarioId, setShareScenarioId] = useState<string | null>(null);
@@ -300,10 +300,11 @@ export function PlanningForecastsPage(): React.JSX.Element {
             selectedKey={scenType}
             onSelectionChange={(k) => k && setScenType(String(k))}
             options={[
-              { id: "Base", label: "Base" },
-              { id: "Upside", label: "Upside" },
-              { id: "Downside", label: "Downside" },
-              { id: "Stress", label: "Stress" }
+              { id: "Base", label: "الأساسي (Base)" },
+              { id: "Optimistic", label: "المتفائل (Optimistic)" },
+              { id: "Conservative", label: "المتحفظ (Conservative)" },
+              { id: "Stress", label: "الضاغط (Stress)" },
+              { id: "WhatIf", label: "ماذا لو (What-If)" }
             ]}
           />
           <Select

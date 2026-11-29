@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
@@ -6,15 +6,18 @@ import { TextField } from "../../../components/primitives/text-field.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { LocalDateField } from "../../../components/fields/local-date-field.tsx";
 import { MoneyField } from "../../../components/fields/money-field.tsx";
+import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
+import { Surface } from "../../../components/pages/surface.tsx";
 import {
   useCreatePlanningCycle,
   useCreatePlanVersion,
   useCreateBaseline,
-  useWriteGridBatch
+  useWriteGridBatch,
+  useAddOpexLine
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { parseSafeDecimal, generateFiscalPeriods } from "../utils.ts";
+import { parseSafeDecimal, generateFiscalPeriods, toMoney } from "../utils.ts";
 
 export interface SimpleAnnualBudgetModalProps {
   readonly isOpen: boolean;
@@ -52,9 +55,46 @@ export function SimpleAnnualBudgetModal({
   const createVersion = useCreatePlanVersion();
   const createBaseline = useCreateBaseline();
   const writeGrid = useWriteGridBatch();
+  const addOpexLine = useAddOpexLine();
 
   const isPending =
-    createCycle.isPending || createVersion.isPending || createBaseline.isPending || writeGrid.isPending;
+    createCycle.isPending ||
+    createVersion.isPending ||
+    createBaseline.isPending ||
+    writeGrid.isPending ||
+    addOpexLine.isPending;
+
+  // Fiscal periods calculation
+  const fiscalPeriods = useMemo(() => {
+    return generateFiscalPeriods(startPeriod, endPeriod);
+  }, [startPeriod, endPeriod]);
+
+  // Exact period distribution preview
+  const distributionPreview = useMemo(() => {
+    const revParsed = parseSafeDecimal(revenueAmount, { allowNegative: false });
+    const opexParsed = parseSafeDecimal(opexAmount, { allowNegative: false });
+    const targetPeriods = spreadMethod === "Equal" ? fiscalPeriods : [startPeriod];
+    const count = targetPeriods.length;
+    if (count === 0) return [];
+
+    const revTotal = revParsed.isValid ? revParsed.value : 0;
+    const opexTotal = opexParsed.isValid ? opexParsed.value : 0;
+
+    const revBase = Math.floor((revTotal / count) * 100) / 100;
+    const opexBase = Math.floor((opexTotal / count) * 100) / 100;
+
+    return targetPeriods.map((p, idx) => {
+      // Add remainder to last period for exact rounding integrity
+      const isLast = idx === count - 1;
+      const revPeriod = isLast ? Math.round((revTotal - revBase * (count - 1)) * 100) / 100 : revBase;
+      const opexPeriod = isLast ? Math.round((opexTotal - opexBase * (count - 1)) * 100) / 100 : opexBase;
+      return {
+        period: p,
+        revenue: revPeriod,
+        opex: opexPeriod
+      };
+    });
+  }, [fiscalPeriods, spreadMethod, revenueAmount, opexAmount, startPeriod]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +104,7 @@ export function SimpleAnnualBudgetModal({
       return;
     }
 
-    // Strict decimal validation - no arbitrary Number() || 0
+    // Strict decimal validation
     let revParsed = 0;
     if (revenueAmount.trim()) {
       const res = parseSafeDecimal(revenueAmount, { allowNegative: false });
@@ -127,66 +167,74 @@ export function SimpleAnnualBudgetModal({
         setCreatedVersionId(versionId);
       }
 
-      // Step 3: Spread inputs across authoritative fiscal periods
-      const fiscalPeriods = generateFiscalPeriods(startPeriod, endPeriod);
+      // Step 3: Spread Revenue to grid (Revenue has source_policy = 'Input')
       const targetPeriods = spreadMethod === "Equal" ? fiscalPeriods : [startPeriod];
       const count = targetPeriods.length;
 
-      const cells = [];
       if (revParsed > 0) {
-        const revPerPeriod = Math.round((revParsed / count) * 100) / 100;
-        for (const p of targetPeriods) {
-          cells.push({
+        const revBase = Math.floor((revParsed / count) * 100) / 100;
+        const cells = targetPeriods.map((p, idx) => {
+          const isLast = idx === count - 1;
+          const revPeriod = isLast ? Math.round((revParsed - revBase * (count - 1)) * 100) / 100 : revBase;
+          return {
             legalEntityId,
             periodStart: p,
             metricCode: "Revenue",
             dimensionKey: {},
-            amount: revPerPeriod,
+            amount: revPeriod,
             currencyCode,
             explicitZero: false,
             sourceLabel: `SME Budget:${spreadMethod}`
-          });
-        }
-      }
+          };
+        });
 
-      if (opexParsed > 0) {
-        const opexPerPeriod = Math.round((opexParsed / count) * 100) / 100;
-        for (const p of targetPeriods) {
-          cells.push({
-            legalEntityId,
-            periodStart: p,
-            metricCode: "OPEX",
-            dimensionKey: {},
-            amount: opexPerPeriod,
-            currencyCode,
-            explicitZero: false,
-            sourceLabel: `SME Budget:${spreadMethod}`
-          });
-        }
-      }
-
-      if (cells.length > 0) {
         await writeGrid.mutateAsync({
           planVersionId: versionId,
           cells
         });
       }
 
-      // Step 4: Create Authoritative Budget Baseline
+      // Step 4: Record OPEX lines if provided
+      if (opexParsed > 0) {
+        const opexBase = Math.floor((opexParsed / count) * 100) / 100;
+        for (let idx = 0; idx < count; idx++) {
+          const p = targetPeriods[idx]!;
+          const isLast = idx === count - 1;
+          const opexPeriod = isLast ? Math.round((opexParsed - opexBase * (count - 1)) * 100) / 100 : opexBase;
+          await addOpexLine.mutateAsync({
+            planVersionId: versionId,
+            legalEntityId,
+            categoryCode: "GeneralOperations",
+            periodStart: p,
+            method: "Fixed",
+            baseAmount: opexPeriod,
+            driverValue: 0,
+            rate: 0,
+            growthPercent: 0,
+            inflationPercent: 0,
+            currencyCode,
+            source: `SME Budget:${spreadMethod}`
+          });
+        }
+      }
+
+      // Step 5: Establish initial baseline with explicit amount
       if (baselineParsed > 0) {
         await createBaseline.mutateAsync({
           planVersionId: versionId,
-          name: `${name.trim()} Baseline`,
+          name: `${name.trim()} - Baseline`,
           originalTotal: baselineParsed,
           currencyCode
         });
       }
 
+      // Complete and notify caller with new version ID
       onCreated?.(versionId);
       onClose();
     } catch (err) {
+      console.error("[SimpleAnnualBudgetModal Error]", err);
       const mapped = mapPlanningError(err);
-      setErrorMessage(t(mapped.messageKey as never));
+      setErrorMessage(`${t(mapped.messageKey as never)} (${mapped.code})`);
     }
   };
 
@@ -195,17 +243,46 @@ export function SimpleAnnualBudgetModal({
       isOpen={isOpen}
       onClose={onClose}
       title={t("actions.createAnnualBudget")}
-      size="medium"
+      size="large"
     >
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        {/* Reassuring Educational Banner for SME Owner */}
+        <Surface style={{ padding: "0.85rem 1rem", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "6px" }}>
+          <p style={{ margin: "0 0 0.5rem 0", fontSize: "0.875rem", color: "#1e293b", fontWeight: 600 }}>
+            {t("sme.intro")}
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.5rem", fontSize: "0.8rem", color: "#475569" }}>
+            <div>
+              <strong style={{ color: "#0f766e" }}>• {t("labels.revenue")}:</strong> {t("sme.revenueHelp")}
+            </div>
+            <div>
+              <strong style={{ color: "#c2410c" }}>• {t("labels.opex")}:</strong> {t("sme.opexHelp")}
+            </div>
+            <div>
+              <strong style={{ color: "#1e40af" }}>• {t("fields.originalBudget")}:</strong> {t("sme.originalBudgetHelp")}
+            </div>
+          </div>
+        </Surface>
+
         {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
-        <TextField
-          label={t("fields.name")}
-          value={name}
-          onChange={setName}
-          isRequired
-        />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <TextField
+            label={t("fields.name")}
+            value={name}
+            onChange={setName}
+            isRequired
+          />
+          <Select
+            label={t("fields.spreadMethod")}
+            selectedKey={spreadMethod}
+            onSelectionChange={(k) => setSpreadMethod(k === "Single" ? "Single" : "Equal")}
+            options={[
+              { id: "Equal", label: t("labels.equalSpread") },
+              { id: "Single", label: t("labels.singlePeriod") }
+            ]}
+          />
+        </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
           <LocalDateField
@@ -222,49 +299,70 @@ export function SimpleAnnualBudgetModal({
           />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
           <MoneyField
             label={t("labels.revenueAmount")}
             value={{ amount: revenueAmount, currency: currencyCode }}
             onChange={(v) => setRevenueAmount(v.amount)}
             defaultCurrency={currencyCode}
+            isRequired
           />
           <MoneyField
             label={t("labels.opexAmount")}
             value={{ amount: opexAmount, currency: currencyCode }}
-            onChange={(v) => {
-              setOpexAmount(v.amount);
-              if (!baselineAmount) {
-                setBaselineAmount(v.amount);
-              }
-            }}
+            onChange={(v) => setOpexAmount(v.amount)}
             defaultCurrency={currencyCode}
+            isRequired
           />
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
           <MoneyField
             label={t("fields.baselineAmount")}
             value={{ amount: baselineAmount, currency: currencyCode }}
             onChange={(v) => setBaselineAmount(v.amount)}
             defaultCurrency={currencyCode}
           />
-          <Select
-            label={t("fields.spreadMethod")}
-            selectedKey={spreadMethod}
-            onSelectionChange={(k) => k && setSpreadMethod(k as typeof spreadMethod)}
-            options={[
-              { id: "Equal", label: t("labels.equalSpread") },
-              { id: "Single", label: t("labels.singlePeriod") }
-            ]}
-          />
         </div>
 
+        {/* Live Distribution Preview */}
+        {distributionPreview.length > 0 && (revenueAmount || opexAmount) ? (
+          <Surface style={{ padding: "0.75rem 1rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem", flexWrap: "wrap", gap: "0.5rem" }}>
+              <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "#102a43" }}>
+                {t("sme.periodPreview")} ({distributionPreview.length} {t("fields.period")}):
+              </span>
+              <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                {t("sme.spreadExplain")}
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: "0.5rem", maxHeight: "120px", overflowY: "auto" }}>
+              {distributionPreview.map((item) => (
+                <div key={item.period} style={{ padding: "0.35rem 0.5rem", backgroundColor: "#f1f5f9", borderRadius: "4px", fontSize: "0.75rem" }}>
+                  <div style={{ fontWeight: 600, color: "#334155" }}>{item.period}</div>
+                  {item.revenue > 0 ? (
+                    <div style={{ color: "#0f766e" }}>
+                      + <MoneyDisplay value={toMoney(item.revenue, currencyCode)} />
+                    </div>
+                  ) : null}
+                  {item.opex > 0 ? (
+                    <div style={{ color: "#c2410c" }}>
+                      - <MoneyDisplay value={toMoney(item.opex, currencyCode)} />
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </Surface>
+        ) : null}
+
+        {/* Next Steps Guidance */}
+        <p style={{ margin: 0, fontSize: "0.8rem", color: "#64748b", fontStyle: "italic" }}>
+          💡 {t("sme.nextStepsHelp")}
+        </p>
+
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
-          <Button type="button" variant="secondary" onPress={onClose}>
+          <Button type="button" variant="secondary" onPress={onClose} isDisabled={isPending}>
             {t("actions.cancel")}
           </Button>
-          <Button type="submit" variant="primary" isDisabled={isPending}>
+          <Button type="submit" variant="primary" isDisabled={isPending} isLoading={isPending}>
             {t("actions.createAnnualBudget")}
           </Button>
         </div>

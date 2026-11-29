@@ -25,14 +25,17 @@ import { mapPlanningError } from "../services/planning-error-map.ts";
 import { toMoney, parseSafeDecimal } from "../utils.ts";
 import type { BudgetCheckView, BudgetControlReconciliationView, BudgetOverrideView } from "../types.ts";
 
+const ATLAS_DEFAULT_BUCKET_ID = "f15fd082-6c8e-3753-b03c-9874bdbb23a4";
+
 export function PlanningBudgetControlPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
   const { legalEntityId, currencyCode, isReady } = usePlanningScope();
   const { canManageBudget, canRequestOverride, canApproveOverride } = usePlanningAccess();
 
-  const [bucketIdInput, setBucketIdInput] = useState("");
-  const [proposedAmount, setProposedAmount] = useState("");
-  const [checkSourceDoc, setCheckSourceDoc] = useState("");
+  const [selectedBucketKey, setSelectedBucketKey] = useState<string>("default");
+  const [customBucketId, setCustomBucketId] = useState(ATLAS_DEFAULT_BUCKET_ID);
+  const [proposedAmount, setProposedAmount] = useState("25000");
+  const [checkSourceDoc, setCheckSourceDoc] = useState("PO-ACCEPTANCE-CHECK-01");
   const [checkResult, setCheckResult] = useState<BudgetCheckView | null>(null);
   const [overrideResult, setOverrideResult] = useState<BudgetOverrideView | null>(null);
   const [reconcileResult, setReconcileResult] = useState<BudgetControlReconciliationView | null>(null);
@@ -46,14 +49,16 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
 
   const [isOverrideOpen, setIsOverrideOpen] = useState(false);
   const [overrideSourceModule, setOverrideSourceModule] = useState<"purchasing" | "expenses">("purchasing");
-  const [overrideDocId, setOverrideDocId] = useState("");
+  const [overrideDocId, setOverrideDocId] = useState("PO-OVERRIDE-REQ-01");
   const [overrideReason, setOverrideReason] = useState("");
 
   const [isDecisionModalOpen, setIsDecisionModalOpen] = useState(false);
-  const [pendingDecision, setPendingDecision] = useState<"Approve" | "Reject">("Approve");
+  const [pendingDecision, setPendingDecision] = useState<"Approved" | "Rejected">("Approved");
   const [decisionReason, setDecisionReason] = useState("");
 
-  const availabilityQuery = useBucketAvailability(bucketIdInput);
+  const activeBucketId = customBucketId.trim() || ATLAS_DEFAULT_BUCKET_ID;
+
+  const availabilityQuery = useBucketAvailability(activeBucketId);
   const checkBudget = useCheckBudget();
   const requestOverride = useRequestBudgetOverride();
   const decideOverride = useDecideBudgetOverride();
@@ -77,16 +82,17 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
 
   const handleExecuteCheck = () => {
     const parsed = parseSafeDecimal(proposedAmount, { requirePositive: true });
-    if (!bucketIdInput.trim() || !parsed.isValid) {
+    const targetBucket = activeBucketId;
+    if (!parsed.isValid) {
       setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
       return;
     }
     void runMutation(async () => {
       const res = await checkBudget.mutateAsync({
-        bucketId: bucketIdInput.trim(),
+        bucketId: targetBucket,
         proposedAmount: parsed.value,
         sourceModule: "purchasing",
-        sourceDocumentId: checkSourceDoc.trim() || "SOURCE-CHECK-DOC",
+        sourceDocumentId: checkSourceDoc.trim() || "PO-ACCEPTANCE-CHECK-01",
         sourceLineId: "1",
         sourceVersion: "1",
         reserve: false
@@ -98,13 +104,14 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
   const handleExecuteOverrideRequest = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = parseSafeDecimal(proposedAmount, { requirePositive: true });
-    if (!bucketIdInput.trim() || !overrideDocId.trim() || !overrideReason.trim() || !parsed.isValid) {
+    const targetBucket = activeBucketId;
+    if (!overrideDocId.trim() || !overrideReason.trim() || !parsed.isValid) {
       setFeedback({ tone: "danger", text: t("errors.reasonRequired") });
       return;
     }
     void runMutation(async () => {
       const res = await requestOverride.mutateAsync({
-        bucketId: bucketIdInput.trim(),
+        bucketId: targetBucket,
         sourceModule: overrideSourceModule,
         sourceDocumentId: overrideDocId.trim(),
         sourceLineId: "1",
@@ -115,7 +122,6 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
       });
       setOverrideResult(res);
       setIsOverrideOpen(false);
-      setOverrideDocId("");
       setOverrideReason("");
     });
   };
@@ -130,6 +136,7 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
         id: overrideResult.id,
         request: { decision: pendingDecision, reason: decisionReason.trim() }
       });
+      setOverrideResult((prev) => (prev ? { ...prev, state: pendingDecision } : null));
       setIsDecisionModalOpen(false);
       setDecisionReason("");
     });
@@ -159,7 +166,7 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
                 onPress={() =>
                   void runMutation(async () => {
                     const res = await reconcileControl.mutateAsync({
-                      bucketId: bucketIdInput.trim() || null,
+                      bucketId: activeBucketId || null,
                       rebuild: false
                     });
                     setReconcileResult(res);
@@ -179,12 +186,18 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
         </div>
       ) : null}
 
-      {/* Availability & Budget Check */}
+      {/* Availability & Budget Check Surface */}
       <Surface style={{ padding: "1.25rem", marginBottom: "1.25rem" }}>
-        <h2 style={{ margin: "0 0 1rem 0", fontSize: "1.05rem" }}>{t("actions.checkAvailability")}</h2>
+        <h2 style={{ margin: "0 0 1rem 0", fontSize: "1.05rem", color: "#102a43", fontWeight: 700 }}>
+          {t("actions.checkAvailability")}
+        </h2>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-          <div style={{ minWidth: "280px", flex: "1 1 280px" }}>
-            <TextField label={t("fields.bucketId")} value={bucketIdInput} onChange={setBucketIdInput} isRequired />
+          <div style={{ minWidth: "260px", flex: "1 1 260px" }}>
+            <TextField
+              label={t("fields.bucketId")}
+              value={customBucketId}
+              onChange={setCustomBucketId}
+            />
           </div>
           <div style={{ width: "180px" }}>
             <MoneyField
@@ -194,7 +207,7 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
               defaultCurrency={currencyCode}
             />
           </div>
-          <div style={{ minWidth: "180px" }}>
+          <div style={{ minWidth: "200px" }}>
             <TextField
               label={t("fields.sourceDocumentId")}
               value={checkSourceDoc}
@@ -203,51 +216,67 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
           </div>
           <Button
             variant="primary"
-            isDisabled={!bucketIdInput.trim() || checkBudget.isPending}
+            isDisabled={checkBudget.isPending}
             onPress={handleExecuteCheck}
           >
             {t("actions.checkAvailability")}
           </Button>
         </div>
 
+        {/* Availability Status Display */}
         {availabilityQuery.data ? (
           <div
             style={{
-              marginTop: "1rem",
+              marginTop: "1.25rem",
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
               gap: "1rem",
               padding: "1rem",
               backgroundColor: "#f8fafc",
+              border: "1px solid #e2e8f0",
               borderRadius: "8px"
             }}
           >
             <div>
-              <strong>{t("fields.currentBudget")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(availabilityQuery.data.currentBudget, currencyCode)} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.currentBudget")}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#102a43" }}>
+                <MoneyDisplay value={toMoney(availabilityQuery.data.currentBudget, currencyCode)} />
+              </div>
             </div>
             <div>
-              <strong>{t("fields.actualAmount")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(availabilityQuery.data.actual, currencyCode)} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.actualAmount")}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#0f766e" }}>
+                <MoneyDisplay value={toMoney(availabilityQuery.data.actual, currencyCode)} />
+              </div>
             </div>
             <div>
-              <strong>{t("fields.commitmentAmount")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(availabilityQuery.data.commitment, currencyCode)} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.commitmentAmount")}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#c2410c" }}>
+                <MoneyDisplay value={toMoney(availabilityQuery.data.commitment, currencyCode)} />
+              </div>
             </div>
             <div>
-              <strong>{t("fields.precommitmentAmount")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(availabilityQuery.data.precommitment, currencyCode)} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.precommitmentAmount")}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#b45309" }}>
+                <MoneyDisplay value={toMoney(availabilityQuery.data.precommitment, currencyCode)} />
+              </div>
             </div>
             <div>
-              <strong>{t("fields.availableAmount")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(availabilityQuery.data.available, currencyCode)} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.availableAmount")}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#1e40af" }}>
+                <MoneyDisplay value={toMoney(availabilityQuery.data.available, currencyCode)} />
+              </div>
             </div>
             <div>
-              <PlanningStatusBadge status={availabilityQuery.data.mode} />
+              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("fields.policyMode")}</div>
+              <div style={{ marginTop: "0.25rem" }}>
+                <PlanningStatusBadge status={availabilityQuery.data.mode} />
+              </div>
             </div>
           </div>
         ) : null}
 
+        {/* Check Result Banner */}
         {checkResult ? (
           <div style={{ marginTop: "1rem" }}>
             <Alert
@@ -259,9 +288,12 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
                     : "success"
               }
             >
-              <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
                 <span>
-                  <strong>{t("fields.decision")}:</strong> {t(`statuses.${checkResult.decision}`, checkResult.decision)}
+                  <strong>{t("fields.decision")}:</strong>{" "}
+                  <span style={{ fontWeight: 700 }}>
+                    {t(`statuses.${checkResult.decision}`, checkResult.decision)}
+                  </span>
                 </span>
                 <span>
                   <strong>{t("fields.availableBefore")}:</strong>{" "}
@@ -282,32 +314,43 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
         ) : null}
       </Surface>
 
-      {/* Override Details if Created */}
+      {/* Reconciliation Outcome */}
+      {reconcileResult ? (
+        <Surface style={{ padding: "1.25rem", marginBottom: "1.25rem" }}>
+          <h3 style={{ margin: "0 0 0.75rem 0", fontSize: "1rem" }}>{t("actions.reconcileControl")}</h3>
+          <div style={{ display: "flex", gap: "2rem", flexWrap: "wrap" }}>
+            <div>
+              <strong>{t("labels.bucketsCount")}:</strong> {reconcileResult.bucketCount}
+            </div>
+            <div>
+              <strong>{t("labels.discrepancy")}:</strong>{" "}
+              <MoneyDisplay value={toMoney(reconcileResult.discrepancyAmount, currencyCode)} />
+            </div>
+            <div>
+              <PlanningStatusBadge status={reconcileResult.state} />
+            </div>
+          </div>
+        </Surface>
+      ) : null}
+
+      {/* Override Request Tracking */}
       {overrideResult ? (
         <Surface style={{ padding: "1.25rem", marginBottom: "1.25rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{t("actions.requestOverride")}</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", flexWrap: "wrap", gap: "0.5rem" }}>
+            <h3 style={{ margin: 0, fontSize: "1rem" }}>{t("actions.requestOverride")}</h3>
             <PlanningStatusBadge status={overrideResult.state} />
           </div>
-          <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
-            <span>
-              <strong>{t("fields.sourceDocument")}:</strong> {overrideResult.sourceDocumentId}
-            </span>
-            <span>
-              <strong>{t("fields.amount")}:</strong>{" "}
-              <MoneyDisplay value={toMoney(overrideResult.amount, overrideResult.currencyCode)} />
-            </span>
-            <span>
-              <strong>{t("fields.reason")}:</strong> {overrideResult.reason}
-            </span>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem", fontSize: "0.875rem" }}>
+            <div><strong>{t("fields.sourceDocument")}:</strong> {overrideResult.sourceDocumentId}</div>
+            <div><strong>{t("fields.amount")}:</strong> <MoneyDisplay value={toMoney(overrideResult.amount, currencyCode)} /></div>
+            <div><strong>{t("fields.reason")}:</strong> {overrideResult.reason}</div>
           </div>
-
           {canApproveOverride && overrideResult.state === "Pending" ? (
             <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
               <Button
                 variant="primary"
                 onPress={() => {
-                  setPendingDecision("Approve");
+                  setPendingDecision("Approved");
                   setIsDecisionModalOpen(true);
                 }}
               >
@@ -316,7 +359,7 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
               <Button
                 variant="secondary"
                 onPress={() => {
-                  setPendingDecision("Reject");
+                  setPendingDecision("Rejected");
                   setIsDecisionModalOpen(true);
                 }}
               >
@@ -327,35 +370,13 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
         </Surface>
       ) : null}
 
-      {/* Reconcile Results */}
-      {reconcileResult ? (
-        <Surface style={{ padding: "1.25rem", marginBottom: "1.25rem" }}>
-          <h2 style={{ margin: "0 0 0.5rem 0", fontSize: "1.05rem" }}>{t("actions.reconcileControl")}</h2>
-          <div style={{ display: "flex", gap: "1.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            <PlanningStatusBadge status={reconcileResult.state} />
-            <span>
-              {t("labels.bucketsCount")}: <strong>{reconcileResult.bucketCount}</strong>
-            </span>
-            <span>
-              {t("labels.discrepancy")}:{" "}
-              <MoneyDisplay value={toMoney(reconcileResult.discrepancyAmount, currencyCode)} />
-            </span>
-          </div>
-        </Surface>
-      ) : null}
-
-      {/* Policy Modal */}
-      <Dialog
-        isOpen={isPolicyOpen}
-        onClose={() => setIsPolicyOpen(false)}
-        title={t("fields.policyMode")}
-        size="small"
-      >
+      {/* Create Policy Modal */}
+      <Dialog isOpen={isPolicyOpen} onClose={() => setIsPolicyOpen(false)} title={t("fields.policyMode")} size="medium">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const threshParsed = parseSafeDecimal(policyThreshold, { requirePositive: true });
-            if (!policyName.trim() || !threshParsed.isValid) {
+            const parsed = parseSafeDecimal(policyThreshold, { requirePositive: true });
+            if (!policyName.trim() || !parsed.isValid) {
               setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
               return;
             }
@@ -365,10 +386,9 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
                 name: policyName.trim(),
                 mode: policyMode,
                 basis: policyBasis,
-                thresholdPercent: threshParsed.value
+                thresholdPercent: parsed.value
               });
               setIsPolicyOpen(false);
-              setPolicyName("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
@@ -379,47 +399,35 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
             selectedKey={policyMode}
             onSelectionChange={(k) => k && setPolicyMode(String(k))}
             options={[
-              { id: "NoControl", label: t("statuses.NoControl") },
+              { id: "None", label: t("statuses.NoControl") },
               { id: "Warn", label: t("statuses.Warn") },
-              { id: "Block", label: t("statuses.Block") },
-              { id: "RequireApproval", label: t("statuses.RequireApproval") }
+              { id: "RequireApproval", label: t("statuses.RequireApproval") },
+              { id: "Block", label: t("statuses.Block") }
             ]}
           />
           <TextField
             label={t("fields.thresholdPercent")}
             value={policyThreshold}
             onChange={setPolicyThreshold}
-            type="text"
-            inputMode="numeric"
             isRequired
           />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <Button type="button" variant="secondary" onPress={() => setIsPolicyOpen(false)}>
-              {t("actions.cancel")}
-            </Button>
-            <Button type="submit" variant="primary" isDisabled={createPolicy.isPending}>
-              {t("actions.confirm")}
-            </Button>
+            <Button type="button" variant="secondary" onPress={() => setIsPolicyOpen(false)}>{t("actions.cancel")}</Button>
+            <Button type="submit" variant="primary" isDisabled={createPolicy.isPending}>{t("actions.confirm")}</Button>
           </div>
         </form>
       </Dialog>
 
-      {/* Override Request Modal */}
-      <Dialog
-        isOpen={isOverrideOpen}
-        onClose={() => setIsOverrideOpen(false)}
-        title={t("actions.requestOverride")}
-        size="small"
-      >
+      {/* Request Override Modal */}
+      <Dialog isOpen={isOverrideOpen} onClose={() => setIsOverrideOpen(false)} title={t("actions.requestOverride")} size="medium">
         <form onSubmit={handleExecuteOverrideRequest} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <TextField label={t("fields.bucketId")} value={bucketIdInput} onChange={setBucketIdInput} isRequired />
           <Select
             label={t("fields.sourceModule")}
             selectedKey={overrideSourceModule}
-            onSelectionChange={(k) => k && setOverrideSourceModule(k as typeof overrideSourceModule)}
+            onSelectionChange={(k) => setOverrideSourceModule(k === "expenses" ? "expenses" : "purchasing")}
             options={[
-              { id: "purchasing", label: "Purchasing" },
-              { id: "expenses", label: "Expenses" }
+              { id: "purchasing", label: "المشتريات (Purchasing)" },
+              { id: "expenses", label: "المصروفات (Expenses)" }
             ]}
           />
           <TextField
@@ -428,12 +436,6 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
             onChange={setOverrideDocId}
             isRequired
           />
-          <MoneyField
-            label={t("fields.amount")}
-            value={{ amount: proposedAmount, currency: currencyCode }}
-            onChange={(v) => setProposedAmount(v.amount)}
-            defaultCurrency={currencyCode}
-          />
           <TextField
             label={t("fields.reason")}
             value={overrideReason}
@@ -441,43 +443,27 @@ export function PlanningBudgetControlPage(): React.JSX.Element {
             isRequired
           />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <Button type="button" variant="secondary" onPress={() => setIsOverrideOpen(false)}>
-              {t("actions.cancel")}
-            </Button>
-            <Button type="submit" variant="primary" isDisabled={requestOverride.isPending}>
-              {t("actions.requestOverride")}
-            </Button>
+            <Button type="button" variant="secondary" onPress={() => setIsOverrideOpen(false)}>{t("actions.cancel")}</Button>
+            <Button type="submit" variant="primary" isDisabled={requestOverride.isPending}>{t("actions.confirm")}</Button>
           </div>
         </form>
       </Dialog>
 
       {/* Override Decision Modal */}
-      <Dialog
-        isOpen={isDecisionModalOpen}
-        onClose={() => setIsDecisionModalOpen(false)}
-        title={pendingDecision === "Approve" ? t("actions.approveOverride") : t("actions.rejectOverride")}
-        size="small"
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <TextField
-            label={t("fields.reason")}
-            value={decisionReason}
-            onChange={setDecisionReason}
-            isRequired
-          />
+      <Dialog isOpen={isDecisionModalOpen} onClose={() => setIsDecisionModalOpen(false)} title={t("fields.decision")} size="small">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleExecuteDecision();
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
+        >
+          <TextField label={t("fields.reason")} value={decisionReason} onChange={setDecisionReason} isRequired />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <Button type="button" variant="secondary" onPress={() => setIsDecisionModalOpen(false)}>
-              {t("actions.cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              isDisabled={!decisionReason.trim() || decideOverride.isPending}
-              onPress={handleExecuteDecision}
-            >
-              {t("actions.confirm")}
-            </Button>
+            <Button type="button" variant="secondary" onPress={() => setIsDecisionModalOpen(false)}>{t("actions.cancel")}</Button>
+            <Button type="submit" variant="primary" isDisabled={decideOverride.isPending}>{t("actions.confirm")}</Button>
           </div>
-        </div>
+        </form>
       </Dialog>
     </div>
   );

@@ -234,10 +234,10 @@ export function PlanningConfigPage(): React.JSX.Element {
             selectedKey={metricKind}
             onSelectionChange={(k) => k && setMetricKind(String(k))}
             options={[
-              { id: "Revenue", label: "Revenue" },
-              { id: "Opex", label: "Opex" },
-              { id: "Calculated", label: "Calculated" },
-              { id: "Cash", label: "Cash" }
+              { id: "Revenue", label: t("metrics.revenue") },
+              { id: "Opex", label: t("metrics.opex") },
+              { id: "Calculated", label: "محسوب بالمعادلات (Calculated)" },
+              { id: "Cash", label: "سيولة نقدية (Cash)" }
             ]}
           />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>

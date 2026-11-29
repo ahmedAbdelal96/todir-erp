@@ -139,7 +139,7 @@ export function PlanningSubmissionsPage(): React.JSX.Element {
             <thead>
               <tr style={{ borderBottom: "2px solid #e2e8f0", textAlign: "start", color: "#475569" }}>
                 <th style={{ padding: "8px 12px" }}>{t("fields.name")}</th>
-                <th style={{ padding: "8px 12px" }}>{t("fields.horizon")}</th>
+                <th style={{ padding: "8px 12px" }}>{t("fields.status")}</th>
                 <th style={{ padding: "8px 12px" }}></th>
               </tr>
             </thead>
@@ -195,7 +195,7 @@ export function PlanningSubmissionsPage(): React.JSX.Element {
                   <th style={{ padding: "8px 12px" }}>{t("fields.actualAmount")}</th>
                   <th style={{ padding: "8px 12px" }}>{t("fields.commitmentAmount")}</th>
                   <th style={{ padding: "8px 12px" }}>{t("fields.availableAmount")}</th>
-                  <th style={{ padding: "8px 12px" }}>{t("fields.horizon")}</th>
+                  <th style={{ padding: "8px 12px" }}>{t("fields.status")}</th>
                 </tr>
               </thead>
               <tbody>

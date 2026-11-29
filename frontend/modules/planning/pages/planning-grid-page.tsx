@@ -740,7 +740,7 @@ export function PlanningGridPage(): React.JSX.Element {
                 metricCode: spreadMetric,
                 dimensionKey: {},
                 total: parsed.value,
-                method: "Equal",
+                method: "Even",
                 targetPeriods: periods,
                 currencyCode
               });

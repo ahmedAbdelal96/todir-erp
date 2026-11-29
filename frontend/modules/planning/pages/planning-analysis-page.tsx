@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
 import { Dialog } from "../../../components/primitives/dialog.tsx";
@@ -26,10 +27,11 @@ import {
   useAddVarianceCommentary
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import { toMoney, formatMetricLabel, formatSourceBasis } from "../utils.ts";
 
 export function PlanningAnalysisPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
+  const navigate = useNavigate();
   const { legalEntityId, currencyCode, isReady } = usePlanningScope();
   const { canReadVariance, canEditVersions } = usePlanningAccess();
 
@@ -117,7 +119,7 @@ export function PlanningAnalysisPage(): React.JSX.Element {
                         <th style={{ padding: "8px 12px" }}>{t("fields.forecastAmount")}</th>
                         <th style={{ padding: "8px 12px" }}>{t("fields.actualAmount")}</th>
                         <th style={{ padding: "8px 12px" }}>{t("fields.varianceAmount")}</th>
-                        <th style={{ padding: "8px 12px" }}>{t("fields.horizon")}</th>
+                        <th style={{ padding: "8px 12px" }}>{t("fields.status")}</th>
                         <th style={{ padding: "8px 12px" }}></th>
                       </tr>
                     </thead>
@@ -125,7 +127,7 @@ export function PlanningAnalysisPage(): React.JSX.Element {
                       {(varianceQuery.data ?? []).map((v) => (
                         <tr key={v.coordinateId} style={{ borderBottom: "1px solid #f1f5f9" }}>
                           <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={v.periodStart} /></td>
-                          <td style={{ padding: "8px 12px", fontWeight: 700 }}><BidiText>{v.metricCode}</BidiText></td>
+                          <td style={{ padding: "8px 12px", fontWeight: 700 }}><BidiText>{formatMetricLabel(v.metricCode, t)}</BidiText></td>
                           <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(v.budgetAmount, currencyCode)} /></td>
                           <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(v.forecastAmount, currencyCode)} /></td>
                           <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(v.actualAmount, currencyCode)} /></td>
@@ -146,15 +148,15 @@ export function PlanningAnalysisPage(): React.JSX.Element {
           ) : null}
 
           <TabPanel id="statements">
-            <div style={{ margin: "1rem 0", maxWidth: "240px" }}>
+            <div style={{ margin: "1rem 0", maxWidth: "320px" }}>
               <Select
                 label={t("fields.statementType")}
                 selectedKey={statementType}
                 onSelectionChange={(k) => k && setStatementType(String(k))}
                 options={[
-                  { id: "PnL", label: "PnL" },
-                  { id: "BalanceSheet", label: "BalanceSheet" },
-                  { id: "CashFlow", label: "CashFlow" }
+                  { id: "PnL", label: t("reports.pnl") },
+                  { id: "BalanceSheet", label: t("reports.balanceSheet") },
+                  { id: "CashFlow", label: t("reports.cashFlow") }
                 ]}
               />
             </div>
@@ -162,13 +164,21 @@ export function PlanningAnalysisPage(): React.JSX.Element {
             {statementsQuery.isLoading ? (
               <LoadingState message={t("messages.loading")} />
             ) : (statementsQuery.data ?? []).length === 0 ? (
-              <EmptyState title={t("messages.noData")} />
+              <EmptyState
+                title={t("overview.statementsNotCalculatedTitle")}
+                description={t("overview.statementsNotCalculatedDesc")}
+                action={
+                  <Button variant="primary" onPress={() => navigate("/planning/grid")}>
+                    {t("actions.goToGrid")}
+                  </Button>
+                }
+              />
             ) : (
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
                 <thead>
                   <tr style={{ borderBottom: "2px solid #e2e8f0", textAlign: "start", color: "#475569" }}>
                     <th style={{ padding: "8px 12px" }}>{t("fields.period")}</th>
-                    <th style={{ padding: "8px 12px" }}>{t("fields.code")}</th>
+                    <th style={{ padding: "8px 12px" }}>{t("fields.metric")}</th>
                     <th style={{ padding: "8px 12px" }}>{t("fields.amount")}</th>
                     <th style={{ padding: "8px 12px" }}>{t("fields.source")}</th>
                   </tr>
@@ -177,9 +187,9 @@ export function PlanningAnalysisPage(): React.JSX.Element {
                   {(statementsQuery.data ?? []).map((line, i) => (
                     <tr key={i} style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={line.periodStart} /></td>
-                      <td style={{ padding: "8px 12px", fontWeight: 700 }}><BidiText>{line.lineCode}</BidiText></td>
+                      <td style={{ padding: "8px 12px", fontWeight: 700 }}><BidiText>{formatMetricLabel(line.lineCode, t)}</BidiText></td>
                       <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(line.amount, currencyCode)} /></td>
-                      <td style={{ padding: "8px 12px", color: "#64748b" }}>{line.sourceBasis}</td>
+                      <td style={{ padding: "8px 12px", color: "#64748b" }}>{formatSourceBasis(line.sourceBasis, t)}</td>
                     </tr>
                   ))}
                 </tbody>

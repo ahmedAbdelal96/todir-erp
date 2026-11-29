@@ -25,7 +25,7 @@ import {
   useRefreshActuals
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney } from "../utils.ts";
+import { toMoney, formatMetricLabel, formatSourceBasis } from "../utils.ts";
 
 export function PlanningOverviewPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -107,7 +107,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
         title={t("navigation.overview")}
         subtitle={t("subtitle")}
         primaryAction={
-          canManageCycles && canEditVersions && versions.length > 0
+          canManageCycles && canEditVersions
             ? {
                 label: `+ ${t("actions.createAnnualBudget")}`,
                 onPress: () => setIsSimpleModalOpen(true)
@@ -168,7 +168,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
             title={t("messages.noData")}
             action={
               canManageCycles && canEditVersions ? (
-                <Button variant="primary" onPress={() => navigate("/planning/budgets")}>
+                <Button variant="primary" onPress={() => setIsSimpleModalOpen(true)}>
                   {t("actions.createAnnualBudget")}
                 </Button>
               ) : undefined
@@ -177,7 +177,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
         </Surface>
       ) : (
         <>
-          {/* Max 3 Headline KPI Cards at First Glance */}
+          {/* Headline 3 KPI Cards at First Glance */}
           <div
             data-testid="planning-kpi-ribbon"
             style={{
@@ -196,7 +196,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
                   "—"
                 )
               }
-              subtitle={primaryMetric ? primaryMetric.metricCode : activeVersion?.name}
+              subtitle={primaryMetric ? formatMetricLabel(primaryMetric.metricCode, t) : activeVersion?.name}
               intent="info"
             />
             <StatCard
@@ -222,29 +222,41 @@ export function PlanningOverviewPage(): React.JSX.Element {
                   "—"
                 )
               }
-              subtitle={primaryMetric ? primaryMetric.sourceBasis : undefined}
+              subtitle={primaryMetric ? formatSourceBasis(primaryMetric.sourceBasis, t) : undefined}
               intent={primaryMetric && primaryMetric.reportingVarianceAmount < 0 ? "warning" : "success"}
             />
           </div>
 
-          {/* CFO Metrics & Drill-Through Table */}
+          {/* Strategic Management & Executive Navigation Surface */}
           <Surface style={{ padding: "1.25rem", marginBottom: "1.25rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.75rem" }}>
-              <h2 style={{ margin: 0, fontSize: "1.05rem", color: "#0f172a" }}>
-                {t("navigation.analysis")}
-              </h2>
-              <div style={{ display: "flex", gap: "0.5rem" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.05rem", color: "#102a43", fontWeight: 700 }}>
+                  {t("overview.summaryPerformance")}
+                </h2>
+                <p style={{ margin: "0.25rem 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                  {activeVersion?.name} — {activeVersion?.versionKind}
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <Button variant="secondary" onPress={() => navigate("/planning/budgets")}>
+                  {t("navigation.budgets")}
+                </Button>
                 <Button variant="secondary" onPress={() => navigate("/planning/grid")}>
                   {t("navigation.grid")}
                 </Button>
+                <Button variant="secondary" onPress={() => navigate("/planning/budget-control")}>
+                  {t("navigation.budgetControl")}
+                </Button>
                 {canReadVariance ? (
                   <Button variant="secondary" onPress={() => navigate("/planning/analysis")}>
-                    {t("actions.runAnalysis")}
+                    {t("navigation.analysis")}
                   </Button>
                 ) : null}
               </div>
             </div>
 
+            {/* Metrics Breakdown Table with Localized Terminology */}
             {cfoMetrics.length === 0 ? (
               <EmptyState title={t("messages.noData")} />
             ) : (
@@ -257,13 +269,14 @@ export function PlanningOverviewPage(): React.JSX.Element {
                       <th style={{ padding: "10px 12px" }}>{t("fields.actualAmount")}</th>
                       <th style={{ padding: "10px 12px" }}>{t("fields.varianceAmount")}</th>
                       <th style={{ padding: "10px 12px" }}>{t("fields.source")}</th>
+                      <th style={{ padding: "10px 12px" }}></th>
                     </tr>
                   </thead>
                   <tbody>
                     {cfoMetrics.map((m) => (
                       <tr key={m.metricCode} style={{ borderBottom: "1px solid #f1f5f9" }}>
                         <td style={{ padding: "10px 12px", fontWeight: 700, color: "#102a43" }}>
-                          <BidiText>{m.metricCode}</BidiText>
+                          <BidiText>{formatMetricLabel(m.metricCode, t)}</BidiText>
                         </td>
                         <td style={{ padding: "10px 12px" }}>
                           <MoneyDisplay value={toMoney(m.reportingForecastAmount, m.reportingCurrencyCode)} />
@@ -274,7 +287,19 @@ export function PlanningOverviewPage(): React.JSX.Element {
                         <td style={{ padding: "10px 12px" }}>
                           <MoneyDisplay value={toMoney(m.reportingVarianceAmount, m.reportingCurrencyCode)} />
                         </td>
-                        <td style={{ padding: "10px 12px", color: "#64748b" }}>{m.sourceBasis}</td>
+                        <td style={{ padding: "10px 12px", color: "#64748b" }}>
+                          {formatSourceBasis(m.sourceBasis, t)}
+                        </td>
+                        <td style={{ padding: "10px 12px", textAlign: "end" }}>
+                          {canReadVariance ? (
+                            <Button
+                              variant="secondary"
+                              onPress={() => navigate("/planning/analysis")}
+                            >
+                              {t("actions.viewAnalysis")}
+                            </Button>
+                          ) : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -283,7 +308,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
             )}
           </Surface>
 
-          {/* Actual Snapshot Provenance Summary */}
+          {/* Actual Snapshot & Accounting Basis Banner */}
           {actualBasisQuery.data ? (
             <Surface style={{ padding: "1rem 1.25rem" }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", alignItems: "center", fontSize: "0.85rem", color: "#475569" }}>

@@ -317,7 +317,7 @@ export function PlanningModelsPage(): React.JSX.Element {
                       <th style={{ padding: "8px 12px" }}>{t("fields.plannedAmount")}</th>
                       <th style={{ padding: "8px 12px" }}>{t("fields.purchasePeriod")}</th>
                       <th style={{ padding: "8px 12px" }}>{t("fields.priority")}</th>
-                      {canManageCapex ? <th style={{ padding: "8px 12px" }}>{t("fields.modelSection")}</th> : null}
+                      {canManageCapex && isDraft ? <th style={{ padding: "8px 12px" }}>{t("fields.modelSection")}</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -328,7 +328,7 @@ export function PlanningModelsPage(): React.JSX.Element {
                         <td style={{ padding: "8px 12px" }}><MoneyDisplay value={toMoney(c.plannedAmount, currencyCode)} /></td>
                         <td style={{ padding: "8px 12px" }}><LocalDateDisplay value={c.purchasePeriod} /></td>
                         <td style={{ padding: "8px 12px" }}>{c.priority}</td>
-                        {canManageCapex ? (
+                        {canManageCapex && isDraft ? (
                           <td style={{ padding: "8px 12px" }}>
                             <div style={{ display: "flex", gap: "0.35rem" }}>
                               <Button

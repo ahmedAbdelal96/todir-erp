@@ -290,9 +290,10 @@ if (app.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("TOD
                     isDisposable
                 });
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database context check unavailable");
+                Console.Error.WriteLine($"Database context check failed: {ex}");
+                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database context check unavailable", detail: ex.Message);
             }
         });
     }

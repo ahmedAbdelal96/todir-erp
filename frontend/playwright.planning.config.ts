@@ -77,11 +77,10 @@ export default defineConfig({
       timeout: 120 * 1000,
       env: {
         TODIR_DATABASE_CONNECTION: connectionString,
+        ConnectionStrings__Todir: connectionString,
         ConnectionStrings__DefaultConnection: connectionString,
         TODIR_CORS_ORIGINS: "http://127.0.0.1:5179,http://localhost:5179",
         ASPNETCORE_ENVIRONMENT: "Development",
-        DOTNET_ENVIRONMENT: "Development",
-        TODIR_COOKIE_SECURE_POLICY: "None",
         TODIR_ENABLE_ACCEPTANCE_DIAGNOSTICS: "true",
         TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: diagnosticToken
       }

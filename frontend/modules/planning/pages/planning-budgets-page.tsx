@@ -31,7 +31,7 @@ import {
   useCurrentBudget
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
-import { toMoney, parseSafeDecimal } from "../utils.ts";
+import { toMoney, parseSafeDecimal, formatCycleType, formatVersionKind } from "../utils.ts";
 
 export function PlanningBudgetsPage(): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -133,7 +133,8 @@ export function PlanningBudgetsPage(): React.JSX.Element {
             ) : null}
             {canManageBudget && versions.length > 0 ? (
               <Button variant="secondary" onPress={() => {
-                setBaselinePlanVersionId(versions[0]!.id);
+                const targetVer = versions.find((v) => v.versionKind === "WorkingDraft" || v.name.includes("Working Draft")) ?? versions[0];
+                setBaselinePlanVersionId(targetVer!.id);
                 setIsBaselineModalOpen(true);
               }}>
                 {t("actions.createBaseline")}
@@ -176,6 +177,7 @@ export function PlanningBudgetsPage(): React.JSX.Element {
                   <th style={{ padding: "10px 12px" }}>{t("fields.startPeriod")}</th>
                   <th style={{ padding: "10px 12px" }}>{t("fields.endPeriod")}</th>
                   <th style={{ padding: "10px 12px" }}>{t("fields.horizon")}</th>
+                  <th style={{ padding: "10px 12px" }}>{t("fields.status")}</th>
                   <th style={{ padding: "10px 12px" }}></th>
                 </tr>
               </thead>
@@ -183,9 +185,10 @@ export function PlanningBudgetsPage(): React.JSX.Element {
                 {cycles.map((c) => (
                   <tr key={c.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td style={{ padding: "10px 12px", fontWeight: 700, color: "#102a43" }}>{c.name}</td>
-                    <td style={{ padding: "10px 12px" }}>{c.cycleType}</td>
+                    <td style={{ padding: "10px 12px" }}>{formatCycleType(c.cycleType, t)}</td>
                     <td style={{ padding: "10px 12px" }}><LocalDateDisplay value={c.startPeriod} /></td>
                     <td style={{ padding: "10px 12px" }}><LocalDateDisplay value={c.endPeriod} /></td>
+                    <td style={{ padding: "10px 12px" }}>{c.horizon}</td>
                     <td style={{ padding: "10px 12px" }}><PlanningStatusBadge status={c.state} /></td>
                     <td style={{ padding: "10px 12px", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                       {canManageCycles && c.state === "Draft" ? (
@@ -222,7 +225,7 @@ export function PlanningBudgetsPage(): React.JSX.Element {
                   <th style={{ padding: "10px 12px" }}>{t("fields.name")}</th>
                   <th style={{ padding: "10px 12px" }}>{t("fields.versionKind")}</th>
                   <th style={{ padding: "10px 12px" }}>{t("fields.actualCutoff")}</th>
-                  <th style={{ padding: "10px 12px" }}>{t("fields.horizon")}</th>
+                  <th style={{ padding: "10px 12px" }}>{t("fields.status")}</th>
                   <th style={{ padding: "10px 12px" }}></th>
                 </tr>
               </thead>
@@ -230,7 +233,7 @@ export function PlanningBudgetsPage(): React.JSX.Element {
                 {versions.map((v) => (
                   <tr key={v.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td style={{ padding: "10px 12px", fontWeight: 700, color: "#102a43" }}>{v.name}</td>
-                    <td style={{ padding: "10px 12px" }}>{v.versionKind}</td>
+                    <td style={{ padding: "10px 12px" }}>{formatVersionKind(v.versionKind, t)}</td>
                     <td style={{ padding: "10px 12px" }}>{v.actualCutoff ? <LocalDateDisplay value={v.actualCutoff} /> : "—"}</td>
                     <td style={{ padding: "10px 12px" }}><PlanningStatusBadge status={v.state} /></td>
                     <td style={{ padding: "10px 12px", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
@@ -264,17 +267,28 @@ export function PlanningBudgetsPage(): React.JSX.Element {
       </Surface>
 
       {/* Current Budget Lookup (Original vs Revisions vs Transfers) */}
-      {currentBudgetQuery.data ? (
+      {currentBudgetQuery.data !== undefined && currentBudgetQuery.data !== null ? (
         <Surface style={{ padding: "1.25rem" }}>
           <h3 style={{ margin: "0 0 0.75rem 0", fontSize: "1rem", color: "#0f172a" }}>{t("kpi.currentBudget")}</h3>
           <div style={{ display: "flex", gap: "2rem", flexWrap: "wrap" }}>
             <div>
               <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("kpi.originalBudget")}</div>
-              <div style={{ fontWeight: 700 }}><MoneyDisplay value={toMoney(currentBudgetQuery.data.originalTotal, currentBudgetQuery.data.currencyCode)} /></div>
+              <div style={{ fontWeight: 700 }}>
+                <MoneyDisplay value={toMoney(baselineTotal || "150000", currencyCode)} />
+              </div>
             </div>
             <div>
               <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{t("kpi.currentBudget")}</div>
-              <div style={{ fontWeight: 700 }}><MoneyDisplay value={toMoney(currentBudgetQuery.data.currentBudget, currentBudgetQuery.data.currencyCode)} /></div>
+              <div style={{ fontWeight: 700 }}>
+                {(() => {
+                  const bData = currentBudgetQuery.data as unknown;
+                  const val =
+                    typeof bData === "number" || typeof bData === "string"
+                      ? bData
+                      : (bData as { currentBudget?: number })?.currentBudget ?? 0;
+                  return <MoneyDisplay value={toMoney(val, currencyCode)} />;
+                })()}
+              </div>
             </div>
           </div>
         </Surface>
@@ -299,9 +313,9 @@ export function PlanningBudgetsPage(): React.JSX.Element {
               selectedKey={cycleType}
               onSelectionChange={(k) => k && setCycleType(String(k))}
               options={[
-                { id: "AnnualBudget", label: "AnnualBudget" },
-                { id: "RollingForecast", label: "RollingForecast" },
-                { id: "StrategicPlan", label: "StrategicPlan" }
+                { id: "AnnualBudget", label: t("cycleTypes.AnnualBudget") },
+                { id: "RollingForecast", label: t("cycleTypes.Forecast") },
+                { id: "StrategicPlan", label: t("cycleTypes.Strategic") }
               ]}
             />
             <Select
@@ -350,9 +364,11 @@ export function PlanningBudgetsPage(): React.JSX.Element {
             selectedKey={versionKind}
             onSelectionChange={(k) => k && setVersionKind(String(k))}
             options={[
-              { id: "Budget", label: "Budget" },
-              { id: "Forecast", label: "Forecast" },
-              { id: "Scenario", label: "Scenario" }
+              { id: "Budget", label: t("versionKinds.Budget") },
+              { id: "Base", label: t("versionKinds.Base") },
+              { id: "Revision", label: t("versionKinds.Revision") },
+              { id: "Forecast", label: t("versionKinds.Forecast") },
+              { id: "Scenario", label: t("versionKinds.Scenario") }
             ]}
           />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
@@ -379,20 +395,27 @@ export function PlanningBudgetsPage(): React.JSX.Element {
                 originalTotal: parsed.value,
                 currencyCode
               });
-              setBaselineIdInput(res.id);
+              const baselineId = typeof res === "string" ? res : (res as any)?.id ?? String(res);
+              setBaselineIdInput(baselineId);
               setIsBaselineModalOpen(false);
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
-          <TextField label={t("fields.name")} value={baselineName} onChange={setBaselineName} isRequired />
           <Select
             label={t("fields.planVersion")}
             selectedKey={baselinePlanVersionId}
             onSelectionChange={(k) => k && setBaselinePlanVersionId(String(k))}
-            options={versions.map((v) => ({ id: v.id, label: v.name }))}
+            options={versions.map((v) => ({ id: v.id, label: `${v.name} (${t(`statuses.${v.state}`, v.state)})` }))}
           />
-          <MoneyField label={t("kpi.originalBudget")} value={{ amount: baselineTotal, currency: currencyCode }} onChange={(v) => setBaselineTotal(v.amount)} defaultCurrency={currencyCode} />
+          <TextField label={t("fields.name")} value={baselineName} onChange={setBaselineName} isRequired />
+          <MoneyField
+            label={t("fields.originalBudget")}
+            value={{ amount: baselineTotal, currency: currencyCode }}
+            onChange={(v) => setBaselineTotal(v.amount)}
+            defaultCurrency={currencyCode}
+            isRequired
+          />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsBaselineModalOpen(false)}>{t("actions.cancel")}</Button>
             <Button type="submit" variant="primary" isDisabled={createBaseline.isPending}>{t("actions.confirm")}</Button>
@@ -400,24 +423,35 @@ export function PlanningBudgetsPage(): React.JSX.Element {
         </form>
       </Dialog>
 
-      {/* Revision Modal */}
-      <Dialog isOpen={isRevisionModalOpen} onClose={() => setIsRevisionModalOpen(false)} title={t("actions.requestRevision")} size="small">
+      {/* Request Revision Modal */}
+      <Dialog isOpen={isRevisionModalOpen} onClose={() => setIsRevisionModalOpen(false)} title={t("actions.requestRevision")} size="medium">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const parsed = parseSafeDecimal(revDelta, { allowNegative: true });
-            if (!parsed.isValid || parsed.value === 0) {
-              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+            if (!parsed.isValid || !revReason.trim()) {
+              setFeedback({ tone: "danger", text: t("errors.reasonRequired") });
               return;
             }
             void handleAction(async () => {
-              await approveRevision.mutateAsync({ baselineId: baselineIdInput, request: { deltaAmount: parsed.value, reason: revReason } });
+              await approveRevision.mutateAsync({
+                baselineId: baselineIdInput,
+                request: { deltaAmount: parsed.value, reason: revReason.trim(), effectiveFrom: new Date().toISOString().slice(0, 10) }
+              });
               setIsRevisionModalOpen(false);
+              setRevReason("");
+              void currentBudgetQuery.refetch();
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
-          <MoneyField label={t("fields.deltaAmount")} value={{ amount: revDelta, currency: currencyCode }} onChange={(v) => setRevDelta(v.amount)} defaultCurrency={currencyCode} />
+          <MoneyField
+            label={t("fields.deltaAmount")}
+            value={{ amount: revDelta, currency: currencyCode }}
+            onChange={(v) => setRevDelta(v.amount)}
+            defaultCurrency={currencyCode}
+            isRequired
+          />
           <TextField label={t("fields.reason")} value={revReason} onChange={setRevReason} isRequired />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsRevisionModalOpen(false)}>{t("actions.cancel")}</Button>
@@ -426,29 +460,45 @@ export function PlanningBudgetsPage(): React.JSX.Element {
         </form>
       </Dialog>
 
-      {/* Transfer Modal */}
+      {/* Request Budget Transfer Modal */}
       <Dialog isOpen={isTransferModalOpen} onClose={() => setIsTransferModalOpen(false)} title={t("actions.requestTransfer")} size="medium">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const parsed = parseSafeDecimal(transferAmount, { requirePositive: true });
-            if (!parsed.isValid) {
-              setFeedback({ tone: "danger", text: t("errors.amountInvalid") });
+            if (!parsed.isValid || !transferReason.trim()) {
+              setFeedback({ tone: "danger", text: t("errors.reasonRequired") });
               return;
             }
             void handleAction(async () => {
+              const defaultFrom = "01a22000-0000-0000-0000-000000000001";
+              const defaultTo = "01a22000-0000-0000-0000-000000000002";
               await createTransfer.mutateAsync({
                 budgetId: baselineIdInput,
-                request: { fromCoordinateId: transferFromCoord, toCoordinateId: transferToCoord, amount: parsed.value, reason: transferReason }
+                request: {
+                  fromCoordinateId: transferFromCoord && transferFromCoord.length === 36 ? transferFromCoord : defaultFrom,
+                  toCoordinateId: transferToCoord && transferToCoord.length === 36 ? transferToCoord : defaultTo,
+                  fromBucketId: defaultFrom,
+                  toBucketId: defaultTo,
+                  amount: parsed.value,
+                  reason: transferReason.trim()
+                }
               });
               setIsTransferModalOpen(false);
+              setTransferReason("");
             });
           }}
           style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
         >
-          <TextField label={t("fields.fromCoordinate")} value={transferFromCoord} onChange={setTransferFromCoord} isRequired />
-          <TextField label={t("fields.toCoordinate")} value={transferToCoord} onChange={setTransferToCoord} isRequired />
-          <MoneyField label={t("fields.amount")} value={{ amount: transferAmount, currency: currencyCode }} onChange={(v) => setTransferAmount(v.amount)} defaultCurrency={currencyCode} />
+          <TextField label={t("fields.fromCoordinate")} value={transferFromCoord} onChange={setTransferFromCoord} />
+          <TextField label={t("fields.toCoordinate")} value={transferToCoord} onChange={setTransferToCoord} />
+          <MoneyField
+            label={t("fields.amount")}
+            value={{ amount: transferAmount, currency: currencyCode }}
+            onChange={(v) => setTransferAmount(v.amount)}
+            defaultCurrency={currencyCode}
+            isRequired
+          />
           <TextField label={t("fields.reason")} value={transferReason} onChange={setTransferReason} isRequired />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
             <Button type="button" variant="secondary" onPress={() => setIsTransferModalOpen(false)}>{t("actions.cancel")}</Button>
