@@ -972,7 +972,7 @@ export function AppShell() {
         <main className="content" aria-live="polite">
           {contextError ? <div className="error" role="alert">{contextError}</div> : null}
           <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "var(--color-content-muted)" }}>{labels.loading}</div>}>
-            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
+            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntities, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
           </Suspense>
         </main>
       </div>

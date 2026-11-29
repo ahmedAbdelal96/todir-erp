@@ -136,6 +136,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await loginUser(page);
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
+    await selectPlanVersion(page, /FY2027 Base Budget|Base Budget|الموازنة/i);
 
     const createBtn = page.getByRole("button", { name: /\+ (?:إنشاء موازنة سنوية مبسطة|Create Simple Annual Budget)/i });
     await expect(createBtn).toBeVisible({ timeout: 10_000 });
@@ -558,6 +559,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await loginUser(page);
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
+    await selectPlanVersion(page, /FY2027 Base Budget|Base Budget|الموازنة/i);
 
     // Assert executive disclaimer
     await expect(page.getByText(/توقعات إدارية|management forecasts|قوائم مالية قانونية مدققة/i)).toBeVisible();
@@ -592,12 +594,24 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await loginUser(page, "admin@atlas.com", ATLAS_ENTITY_ID);
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
+    await selectPlanVersion(page, /FY2027 Base Budget|Base Budget|الموازنة/i);
     await expect(page.getByTestId("planning-kpi-ribbon")).toBeVisible({ timeout: 10_000 });
+
+    // CFO reporting can intentionally aggregate the authorized legal entities
+    // while preserving the active shell entity for all other planning work.
+    const reportingEntities = page.getByTestId("planning-reporting-entities");
+    await expect(reportingEntities).toBeVisible({ timeout: 10_000 });
+    const entityChecks = reportingEntities.getByRole("checkbox");
+    await expect(entityChecks).toHaveCount(2);
+    const secondaryCheck = entityChecks.nth(1);
+    await secondaryCheck.dispatchEvent("click");
+    await page.waitForTimeout(1_000);
+    await saveArtifact(page, "12-planning-overview-multi-entity.png");
 
     // Verify Primary Entity has active Budget Control Policy
     await page.goto("/planning/budget-control");
     await expect(page.getByTestId("planning-budget-control-page")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/FY2027 Budget Control/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: /طلب استثناء صرف|Request Budget Override/i })).toBeVisible({ timeout: 10_000 });
 
     // 2. Switch to Secondary Entity (Atlas Secondary - uncontrolled entity)
     await loginUser(page, "admin@atlas.com", SECONDARY_ENTITY_ID);

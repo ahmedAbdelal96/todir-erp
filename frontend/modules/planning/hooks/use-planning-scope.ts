@@ -10,6 +10,7 @@ export interface PlanningScope {
   readonly legalEntityId: string;
   readonly legalEntityCode: string | undefined;
   readonly legalEntityName: string | undefined;
+  readonly legalEntities: ReadonlyArray<{ readonly id: string; readonly code: string; readonly name: string }>;
   readonly currencyCode: string;
   readonly isReady: boolean;
   readonly today: string;
@@ -40,6 +41,7 @@ export function usePlanningScope(options?: PlanningScopeOptions): PlanningScope 
   const legalEntityId = options?.legalEntityId || outletCtx?.legalEntityId || runtimeLegalEntityId || "";
   const legalEntityCode = outletCtx?.legalEntityCode ?? runtimeLegalEntityCode;
   const legalEntityName = outletCtx?.legalEntityName ?? runtimeLegalEntityName;
+  const legalEntities = outletCtx?.legalEntities ?? [];
   const currencyCode = runtimeCurrencyCode || "EGP";
   const isReady = Boolean(legalEntityId && legalEntityId.length > 0);
   const today = new Date().toISOString().split("T")[0]!;
@@ -48,6 +50,7 @@ export function usePlanningScope(options?: PlanningScopeOptions): PlanningScope 
     legalEntityId,
     legalEntityCode,
     legalEntityName,
+    legalEntities,
     currencyCode,
     isReady,
     today

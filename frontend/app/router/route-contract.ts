@@ -53,6 +53,7 @@ export type WorkspaceOutletContext = Readonly<{
   legalEntityId?: string | undefined;
   legalEntityCode?: string | undefined;
   legalEntityName?: string | undefined;
+  legalEntities?: ReadonlyArray<{ readonly id: string; readonly code: string; readonly name: string }> | undefined;
   branchId?: string | undefined;
   permissions?: PermissionSet | undefined;
   effectiveAccess?: EffectiveAccess | undefined;

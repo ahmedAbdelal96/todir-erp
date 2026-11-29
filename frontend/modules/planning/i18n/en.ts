@@ -140,6 +140,7 @@ export const en = {
     endPeriod: "End Period",
     actualCutoff: "Actual Cutoff",
     planVersion: "Plan Version",
+    reportingEntities: "Reporting entities",
     versionKind: "Version Kind",
     model: "Planning Model",
     modelType: "Model Type",
@@ -374,6 +375,7 @@ export const en = {
   help: {
     overview: {
       summary: "Provides the CFO and business owners with a unified view of approved budgets versus actual performance and remaining forecasts.",
+      reportingEntities: "Select one or more authorized legal entities; totals are converted to the reporting currency.",
       workflowSteps: [
         "Select the active legal entity and desired analysis period.",
         "Review the three headline KPIs: Current Budget, Actuals, and Variance.",

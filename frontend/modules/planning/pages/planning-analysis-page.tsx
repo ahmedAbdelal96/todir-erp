@@ -10,6 +10,7 @@ import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { LocalDateDisplay } from "../../../components/fields/local-date-display.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
+import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { Tabs, TabList, Tab, TabPanel } from "../../../components/primitives/tabs.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
@@ -39,7 +40,7 @@ export function PlanningAnalysisPage(): React.JSX.Element {
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [fromPeriod, setFromPeriod] = useState("2027-01-01");
   const [toPeriod, setToPeriod] = useState("2027-12-01");
-  const [statementType, setStatementType] = useState("PnL");
+  const [statementType, setStatementType] = useState("P&L");
   const [selectedCoordId, setSelectedCoordId] = useState<string | null>(null);
   const [commentBody, setCommentBody] = useState("");
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
@@ -106,6 +107,8 @@ export function PlanningAnalysisPage(): React.JSX.Element {
             <TabPanel id="variance">
               {varianceQuery.isLoading ? (
                 <LoadingState message={t("messages.loading")} />
+              ) : varianceQuery.isError ? (
+                <ErrorState title={t("errors.generic")} onRetry={() => void varianceQuery.refetch()} />
               ) : (varianceQuery.data ?? []).length === 0 ? (
                 <EmptyState title={t("messages.noData")} />
               ) : (
@@ -154,7 +157,7 @@ export function PlanningAnalysisPage(): React.JSX.Element {
                 selectedKey={statementType}
                 onSelectionChange={(k) => k && setStatementType(String(k))}
                 options={[
-                  { id: "PnL", label: t("reports.pnl") },
+                  { id: "P&L", label: t("reports.pnl") },
                   { id: "BalanceSheet", label: t("reports.balanceSheet") },
                   { id: "CashFlow", label: t("reports.cashFlow") }
                 ]}
@@ -163,6 +166,8 @@ export function PlanningAnalysisPage(): React.JSX.Element {
 
             {statementsQuery.isLoading ? (
               <LoadingState message={t("messages.loading")} />
+            ) : statementsQuery.isError ? (
+              <ErrorState title={t("errors.generic")} onRetry={() => void statementsQuery.refetch()} />
             ) : (statementsQuery.data ?? []).length === 0 ? (
               <EmptyState
                 title={t("overview.statementsNotCalculatedTitle")}

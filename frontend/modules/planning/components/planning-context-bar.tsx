@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
+import { Checkbox, CheckboxGroup } from "../../../components/primitives/checkbox.tsx";
 import { LocalDateField } from "../../../components/fields/local-date-field.tsx";
 import type { PlanVersionView } from "../types.ts";
 
@@ -13,6 +14,9 @@ export interface PlanningContextBarProps {
   readonly onFromPeriodChange?: ((value: string) => void) | undefined;
   readonly toPeriod?: string | undefined;
   readonly onToPeriodChange?: ((value: string) => void) | undefined;
+  readonly reportingEntities?: ReadonlyArray<{ readonly id: string; readonly code: string; readonly name: string }> | undefined;
+  readonly selectedReportingEntityIds?: string[] | undefined;
+  readonly onReportingEntitiesChange?: ((ids: string[]) => void) | undefined;
   readonly extraControls?: React.ReactNode | undefined;
 }
 
@@ -24,6 +28,9 @@ export function PlanningContextBar({
   onFromPeriodChange,
   toPeriod,
   onToPeriodChange,
+  reportingEntities,
+  selectedReportingEntityIds,
+  onReportingEntitiesChange,
   extraControls
 }: PlanningContextBarProps): React.JSX.Element {
   const { t } = useTranslation("planning");
@@ -71,6 +78,21 @@ export function PlanningContextBar({
             value={toPeriod ?? ""}
             onChange={onToPeriodChange}
           />
+        </div>
+      ) : null}
+
+      {reportingEntities && reportingEntities.length > 1 && onReportingEntitiesChange && selectedReportingEntityIds ? (
+        <div data-testid="planning-reporting-entities" style={{ minWidth: "260px", flex: "1 1 260px" }}>
+          <CheckboxGroup
+            label={t("fields.reportingEntities")}
+            description={t("help.overview.reportingEntities")}
+            value={selectedReportingEntityIds}
+            onChange={onReportingEntitiesChange}
+          >
+            {reportingEntities.map((entity) => (
+              <Checkbox key={entity.id} value={entity.id} label={`${entity.code} — ${entity.name}`} />
+            ))}
+          </CheckboxGroup>
         </div>
       ) : null}
 

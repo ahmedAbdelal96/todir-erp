@@ -102,6 +102,24 @@ public sealed class PlanningPackageCForecastReportingIntegrationTests
         await Assert.ThrowsAsync<PlanningException>(() => repository.QueryRollupAsync(new(TenantId), new(version, [Guid.CreateVersion7()], new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 1), "Revenue", "EGP"), default));
     }
 
+    [Fact(DisplayName = "Package C CFO overview aggregates entities in reporting currency")]
+    public async Task PackageCCfoOverviewAggregatesEntitiesInReportingCurrency()
+    {
+        await using var admin = new NpgsqlConnection(Required("TODIR_P04_ADMIN_CONNECTION"));
+        await admin.OpenAsync();
+        var version = (Guid)(await ScalarAsync(admin, "select id from business_planning.plan_version where tenant_id=$1 and name='FY2027 Base Budget' and state='Published'", TenantId) ?? throw new InvalidOperationException("Canonical seeded Budget version is missing."));
+        var main = (Guid)(await ScalarAsync(admin, "select id from platform.legal_entity where tenant_id=$1 and code='MAIN'", TenantId) ?? throw new InvalidOperationException("Seeded MAIN legal entity is missing."));
+        var secondary = (Guid)(await ScalarAsync(admin, "select id from platform.legal_entity where tenant_id=$1 and code='SECONDARY'", TenantId) ?? throw new InvalidOperationException("Seeded SECONDARY legal entity is missing."));
+        var repository = new PlanningRepository(new NpgsqlTransactionCoordinator(NpgsqlDataSource.Create(Required("TODIR_DATABASE_CONNECTION"))));
+
+        var cfo = await repository.QueryCfoOverviewAsync(new(TenantId), new(version, [main, secondary], new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 1), "EGP"), default);
+        var revenue = Assert.Single(cfo.Metrics, item => item.MetricCode == "Revenue");
+
+        Assert.Equal("EGP", cfo.ReportingCurrencyCode);
+        Assert.Equal(670000m, revenue.ReportingForecastAmount);
+        Assert.Contains(cfo.RollupLines, line => line.LegalEntityId == secondary && line.ReportingAmount == 520000m && line.SourceCurrency == "USD");
+    }
+
     private static async Task<(PlanningRepository Repository, NpgsqlConnection Admin, Guid Actor, Guid Version, Guid Entity)> ContextAsync(string kind)
     {
         var runtime = Required("TODIR_DATABASE_CONNECTION");
