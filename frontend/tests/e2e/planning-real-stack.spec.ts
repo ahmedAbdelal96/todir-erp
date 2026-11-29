@@ -64,6 +64,33 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     return data.token;
   }
 
+  async function apiGet<T>(page: Page, url: string): Promise<T> {
+    const response = await page.request.get(url);
+    expect(response.ok(), `${url} returned ${response.status()}`).toBeTruthy();
+    return (await response.json()) as T;
+  }
+
+  async function apiPost<T>(page: Page, url: string, body: unknown): Promise<T> {
+    const csrfToken = await getCsrfToken(page);
+    const response = await page.request.post(url, {
+      data: body,
+      headers: { "X-CSRF-TOKEN": csrfToken }
+    });
+    expect(response.ok(), `${url} returned ${response.status()}`).toBeTruthy();
+    return (await response.json()) as T;
+  }
+
+  async function selectedVersion(page: Page): Promise<{ id: string; name: string; state: string }> {
+    const selectedLabel = await page.locator('button[aria-haspopup="listbox"]').first().innerText();
+    const versions = await apiGet<Array<{ id: string; name: string; state: string }>>(
+      page,
+      "/api/v1/planning/versions"
+    );
+    const match = versions.find((version) => selectedLabel.includes(version.name));
+    expect(match, `Could not resolve selected version from ${selectedLabel}`).toBeDefined();
+    return match!;
+  }
+
   async function loginUser(page: Page, email = "admin@atlas.com", entityId = ATLAS_ENTITY_ID) {
     page.on("console", (msg) => {
       if (msg.type() === "error") console.log("[BROWSER ERROR]:", msg.text());
@@ -151,7 +178,8 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // Fill annual budget parameters
     const nameInput = dialog.locator('input[type="text"]').first();
-    await nameInput.fill(`FY2028 SME Annual Plan ${Date.now()}`);
+    const annualPlanName = `FY2028 SME Annual Plan ${Date.now()}`;
+    await nameInput.fill(annualPlanName);
 
     const revInput = dialog.getByLabel(/Revenue Amount|مبلغ الإيرادات/i);
     await revInput.fill("1200000");
@@ -169,6 +197,28 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     const submitBtn = dialog.getByRole("button", { name: /إنشاء موازنة سنوية مبسطة|Create Simple Annual Budget/i });
     await submitBtn.click();
     await expect(dialog).not.toBeVisible({ timeout: 15_000 });
+
+    // Durable readback: the workflow-created version, exact 12-period Revenue spread,
+    // and exact OPEX total must survive the modal closing and a fresh API read.
+    const versions = await apiGet<Array<{ id: string; name: string }>>(page, "/api/v1/planning/versions");
+    const createdVersion = versions.find((version) => version.name === `${annualPlanName} - Base`);
+    expect(createdVersion).toBeDefined();
+    const revenueCells = await apiPost<Array<{ amount?: number | null }>>(page, "/api/v1/planning/grids/query", {
+      planVersionId: createdVersion!.id,
+      legalEntityId: ATLAS_ENTITY_ID,
+      from: "2027-01-01",
+      to: "2027-12-01",
+      metricCode: "Revenue",
+      page: 1,
+      pageSize: 50
+    });
+    expect(revenueCells).toHaveLength(12);
+    expect(revenueCells.reduce((sum, cell) => sum + (cell.amount ?? 0), 0)).toBeCloseTo(1_200_000, 2);
+    const opexLines = await apiGet<Array<{ plannedAmount: number }>>(
+      page,
+      `/api/v1/planning/opex?planVersionId=${createdVersion!.id}&legalEntityId=${ATLAS_ENTITY_ID}`
+    );
+    expect(opexLines.reduce((sum, line) => sum + line.plannedAmount, 0)).toBeCloseTo(600_000, 2);
   });
 
   // UX-T02: Department planning and returned submission
@@ -228,6 +278,8 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(resubmitBtn).toBeVisible({ timeout: 10_000 });
     await resubmitBtn.click();
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
+    const submissions = await apiGet<Array<{ name: string; state: string }>>(page, "/api/v1/planning/submissions");
+    expect(submissions.find((submission) => submission.name === pkgName)?.state).toBe("Submitted");
     await saveArtifact(page, "09-planning-submissions.png");
   });
 
@@ -261,6 +313,8 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // Verify newly created version is rendered in the versions table
     await expect(page.getByText(verName)).toBeVisible({ timeout: 10_000 });
+    const versions = await apiGet<Array<{ name: string; state: string }>>(page, "/api/v1/planning/versions");
+    expect(versions.find((version) => version.name === verName)?.state).toBe("Draft");
     await saveArtifact(page, "03-planning-budgets-lifecycle.png");
   });
 
@@ -272,6 +326,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // Select mutable Draft version
     await selectPlanVersion(page, /Draft|مسودة|Working/i);
+    const draftVersion = await selectedVersion(page);
 
     // Add 3 coordinates with same metric (Revenue) and period, but different department dimensions:
     const addCoordBtn = page.getByRole("button", { name: /\+ (?:إضافة سطر أبعاد|Add Dimension Row)/i });
@@ -316,8 +371,13 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     const count = await cellInputs.count();
     expect(count).toBeGreaterThanOrEqual(3);
 
+    // Clear first so the test remains deterministic when rerun against a DB
+    // that already contains the canonical acceptance values.
+    await cellInputs.nth(0).fill("");
     await cellInputs.nth(0).fill("50000");
+    await cellInputs.nth(1).fill("");
     await cellInputs.nth(1).fill("30000");
+    await cellInputs.nth(2).fill("");
     await cellInputs.nth(2).fill("20000");
 
     // Save batch
@@ -335,6 +395,16 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(page.locator('input[value="50000"]').first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('input[value="30000"]').first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('input[value="20000"]').first()).toBeVisible({ timeout: 10_000 });
+    const persistedGrid = await apiPost<Array<{ amount?: number | null }>>(page, "/api/v1/planning/grids/query", {
+      planVersionId: draftVersion.id,
+      legalEntityId: ATLAS_ENTITY_ID,
+      from: "2027-01-01",
+      to: "2027-12-01",
+      metricCode: "Revenue",
+      page: 1,
+      pageSize: 50
+    });
+    expect(persistedGrid.map((cell) => cell.amount)).toEqual(expect.arrayContaining([50_000, 30_000, 20_000]));
 
     await saveArtifact(page, "04-planning-grid-workbench.png");
   });
@@ -354,7 +424,12 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(baselineDialog).toBeVisible({ timeout: 10_000 });
     await baselineDialog.locator('input[type="text"]').first().fill("FY2027 Operating Baseline");
     await baselineDialog.locator('input[type="text"]').nth(1).fill("150000");
+    const baselineResponse = page.waitForResponse(
+      (response) => response.url().includes("/api/v1/planning/budget/baselines") && response.request().method() === "POST"
+    );
     await baselineDialog.getByRole("button", { name: /تأكيد|Confirm/i }).click();
+    const baselineId = (await (await baselineResponse).json()) as string;
+    expect(baselineId).toMatch(/^[0-9a-f-]{36}$/i);
     await expect(baselineDialog).not.toBeVisible({ timeout: 10_000 });
 
     // Request revision with delta and reason
@@ -384,6 +459,11 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await transDialog.getByRole("button", { name: /تأكيد|Confirm/i }).click();
     await expect(transDialog).not.toBeVisible({ timeout: 10_000 });
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
+    const currentBudget = await apiGet<number>(
+      page,
+      `/api/v1/planning/budget/baselines/${baselineId}/current`
+    );
+    expect(currentBudget).toBe(175_000);
   });
 
   // UX-T06: Revenue, OPEX, Workforce and CapEx
@@ -394,6 +474,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // Select mutable Draft version
     await selectPlanVersion(page, /Draft|مسودة|Working/i);
+    const draftVersion = await selectedVersion(page);
 
     // Revenue Tab: Add Driver
     const revTab = page.getByRole("tab", { name: /الإيرادات|Revenue/i });
@@ -463,6 +544,22 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await selectPlanVersion(page, /Base Budget|الموازنة/i);
     await expect(page.getByRole("button", { name: /أولوية 1|Priority 1/i })).toHaveCount(0);
 
+    const opexLines = await apiGet<Array<{ categoryCode: string; plannedAmount: number }>>(
+      page,
+      `/api/v1/planning/opex?planVersionId=${draftVersion.id}&legalEntityId=${ATLAS_ENTITY_ID}`
+    );
+    expect(opexLines.some((line) => line.categoryCode === "Logistics & Fleet" && line.plannedAmount === 15_000)).toBeTruthy();
+    const workforce = await apiGet<Array<{ fte: number; averageCost: number }>>(
+      page,
+      `/api/v1/planning/workforce?planVersionId=${draftVersion.id}`
+    );
+    expect(workforce.some((line) => line.fte === 10 && line.averageCost === 20_000)).toBeTruthy();
+    const capex = await apiGet<Array<{ name: string; plannedAmount: number; priority: number }>>(
+      page,
+      `/api/v1/planning/capex?planVersionId=${draftVersion.id}`
+    );
+    expect(capex.some((line) => line.name === "Fleet EV Vans" && line.plannedAmount === 60_000 && line.priority === 1)).toBeTruthy();
+
     await saveArtifact(page, "05-planning-models-drivers.png");
   });
 
@@ -483,7 +580,13 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(spreadDialog).toBeVisible({ timeout: 10_000 });
     await spreadDialog.locator('input[type="text"]').nth(1).fill("120000");
     const confirmSpreadBtn = spreadDialog.getByRole("button", { name: /توزيع المبلغ بدقة|تأكيد|Confirm/i });
+    const spreadResponse = page.waitForResponse(
+      (response) => response.url().includes("/api/v1/planning/grids/spread-exact") && response.request().method() === "POST"
+    );
     await confirmSpreadBtn.click();
+    const spreadCells = (await (await spreadResponse).json()) as Array<{ amount: number }>;
+    expect(spreadCells).toHaveLength(12);
+    expect(spreadCells.reduce((sum, cell) => sum + cell.amount, 0)).toBeCloseTo(120_000, 2);
     await expect(spreadDialog).not.toBeVisible({ timeout: 10_000 });
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
 
@@ -560,6 +663,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
     await selectPlanVersion(page, /FY2027 Base Budget|Base Budget|الموازنة/i);
+    const baseVersion = await selectedVersion(page);
 
     // Assert executive disclaimer
     await expect(page.getByText(/توقعات إدارية|management forecasts|قوائم مالية قانونية مدققة/i)).toBeVisible();
@@ -582,6 +686,32 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     const statementsTab = page.getByRole("tab", { name: /القوائم المالية التقديرية|Projected Statements/i });
     await expect(statementsTab).toBeVisible({ timeout: 10_000 });
     await statementsTab.click();
+
+    const statementRequest = (statementType: string) => ({
+      planVersionId: baseVersion.id,
+      legalEntityId: ATLAS_ENTITY_ID,
+      from: "2027-01-01",
+      to: "2027-12-01",
+      statementType,
+      currencyCode: "EGP"
+    });
+    for (const statementType of ["P&L", "BalanceSheet", "CashFlow"]) {
+      const lines = await apiPost<Array<{ balanced: boolean }>>(
+        page,
+        "/api/v1/planning/statements/query",
+        statementRequest(statementType)
+      );
+      expect(lines.length, `${statementType} should be populated`).toBeGreaterThan(0);
+      expect(lines.every((line) => line.balanced)).toBeTruthy();
+    }
+    const versions = await apiGet<Array<{ id: string; state: string }>>(page, "/api/v1/planning/versions");
+    const comparisonVersion = versions.find((version) => version.id !== baseVersion.id && version.state === "Draft");
+    expect(comparisonVersion).toBeDefined();
+    const comparison = await apiGet<Array<{ difference: number }>>(
+      page,
+      `/api/v1/planning/versions/${baseVersion.id}/compare?otherVersionId=${comparisonVersion!.id}&legalEntityId=${ATLAS_ENTITY_ID}&from=2027-01-01&to=2027-12-01&metricCode=Revenue`
+    );
+    expect(Array.isArray(comparison)).toBeTruthy();
 
     await saveArtifact(page, "07-planning-analysis-variance.png");
   });
@@ -630,6 +760,16 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await page.goto("/planning/grid");
     await expect(page.getByTestId("planning-grid-page")).toBeVisible({ timeout: 20_000 });
     await selectPlanVersion(page, /Draft|مسودة|Working/i);
+    const draftVersion = await selectedVersion(page);
+    const beforeImportGrid = await apiPost<Array<{ amount?: number | null }>>(page, "/api/v1/planning/grids/query", {
+      planVersionId: draftVersion.id,
+      legalEntityId: ATLAS_ENTITY_ID,
+      from: "2027-01-01",
+      to: "2027-12-01",
+      metricCode: "Revenue",
+      page: 1,
+      pageSize: 50
+    });
 
     // 1. Download export Excel file
     const exportBtn = page.getByRole("button", { name: /تصدير Excel|Export Excel/i });
@@ -659,12 +799,49 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // 5. Commit import
     const commitBtn = importDialog.getByRole("button", { name: /تأكيد|Commit|استيراد/i }).first();
+    const importCommitResponse = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/planning/grid/import/xlsx") &&
+      !response.url().includes("/preview") &&
+      response.request().method() === "POST"
+    );
     await commitBtn.click();
+    const committedImport = await importCommitResponse;
+    const committedImportBody = await committedImport.text();
+    expect(committedImport.ok(), committedImportBody).toBeTruthy();
 
     // 6. Assert dialog closes, success feedback appears, and grid updates
     await expect(importDialog).not.toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("planning-spreadsheet-grid")).toBeVisible({ timeout: 10_000 });
+    const importedGrid = await apiPost<Array<{ amount?: number | null }>>(page, "/api/v1/planning/grids/query", {
+      planVersionId: draftVersion.id,
+      legalEntityId: ATLAS_ENTITY_ID,
+      from: "2027-01-01",
+      to: "2027-12-01",
+      metricCode: "Revenue",
+      page: 1,
+      pageSize: 50
+    });
+    expect(importedGrid.map((cell) => cell.amount)).toEqual(beforeImportGrid.map((cell) => cell.amount));
+
+    // Malformed XLSX is rejected while the focused import dialog remains open.
+    await importBtn.click();
+    const malformedDialog = page.getByRole("dialog");
+    await malformedDialog.locator('input[type="file"]').setInputFiles({
+      name: "malformed.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: Buffer.from("not a valid workbook")
+    });
+    await expect(malformedDialog).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/تعذر إتمام العملية المالية|Could not complete financial operation/i)).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+
+    // A user without planning.export is rejected by the API, independent of UI hiding.
+    await loginUser(page, "office@atlas.com");
+    const forbiddenExport = await page.request.get(
+      `/api/v1/planning/grid/export/xlsx?planVersionId=${draftVersion.id}&legalEntityId=${ATLAS_ENTITY_ID}`
+    );
+    expect(forbiddenExport.status()).toBe(403);
   });
 
   // UX-T14: Purchasing and Expenses Budget Control & Four-Eyes Segregation of Duties
@@ -791,6 +968,12 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
       const context2 = await browser.newContext();
       const page2 = await context2.newPage();
       try {
+        const staleWriteStatuses: number[] = [];
+        page2.on("response", (response) => {
+          if (response.url().includes("/api/v1/planning/grids/write-batch") && response.request().method() === "POST") {
+            staleWriteStatuses.push(response.status());
+          }
+        });
         await loginUser(page2, "admin@atlas.com");
         await page2.goto("/planning/grid");
         await expect(page2.getByTestId("planning-grid-page")).toBeVisible({ timeout: 20_000 });
@@ -813,6 +996,17 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
         // Assert Stale-Write rejection (HTTP 409) is detected and displayed without silent token overwrite
         await expect(page2.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
         await expect(page2.getByText(/تعارض في التحديث|مستخدم آخر|stale/i)).toBeVisible({ timeout: 10_000 });
+        expect(staleWriteStatuses).toContain(409);
+        const winnerReadback = await apiPost<Array<{ amount?: number | null }>>(page, "/api/v1/planning/grids/query", {
+          planVersionId: (await selectedVersion(page)).id,
+          legalEntityId: ATLAS_ENTITY_ID,
+          from: "2027-01-01",
+          to: "2027-01-01",
+          metricCode: "Revenue",
+          page: 1,
+          pageSize: 50
+        });
+        expect(winnerReadback.map((entry) => entry.amount)).toContain(12_345);
       } finally {
         await context2.close();
       }
@@ -826,6 +1020,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/إجمالي التوقعات المالية|Total Financial Forecast/i)).toBeVisible({ timeout: 20_000 });
 
     const dirRtl = await page.evaluate(() => document.documentElement.dir);
     expect(dirRtl).toBe("rtl");
@@ -850,6 +1045,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
     );
     expect(overflowLtr).toBeFalsy();
+    await saveArtifact(page, "11-planning-ltr-responsive.png");
 
     // Toggle back to Arabic to keep environment clean
     await langBtn.click();
