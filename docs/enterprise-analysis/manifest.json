@@ -5,7 +5,7 @@
   "status": "P2_COMPLETE",
   "phase": "P2_FOUNDATION_AND_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "d0a33c16ea6864f32ec4d7eb122564eef8b7fd95",
+  "pinned_sha": "42b915e36550f87f1a57c2b28c28c8ed6b8ca448",
   "audited_on": "2026-11-29",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -33,9 +33,10 @@
     "documents": [
       "evidence/collections-acceptance/collections-pilot-evidence.md",
       "evidence/collections-acceptance/worker-reliability.md",
-      "evidence/collections-acceptance/mixed-load.md"
+      "evidence/collections-acceptance/mixed-load.md",
+      "evidence/collections-acceptance/mixed-load-results.json"
     ],
-    "benchmark": "diagnostic_and_controlled_load_recorded",
+    "benchmark": "diagnostic_and_two_reordered_controlled_load_runs_recorded",
     "limitations": [
       "Development Seed dataset",
       "local disposable PostgreSQL and API host",

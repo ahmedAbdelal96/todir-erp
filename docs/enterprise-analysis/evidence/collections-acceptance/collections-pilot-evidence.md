@@ -62,16 +62,16 @@ The separate reliability record is [worker-reliability.md](worker-reliability.md
 
 ## Performance evidence and limits
 
-The hardened platform harness was run after fixing a benchmark-only PowerShell scalar-array defect. Both runs used a fresh disposable PostgreSQL 18 container, canonical migration and seed, no compatibility SQL, warm-ups, concurrency levels, API/database/resource sampling and two API instances for load mode. These platform baselines remain valid for platform regression comparison; they are not Analysis capacity certification.
+The hardened Analysis mixed-load harness was corrected after review of benchmark-only request generation, endpoint mix, row-version selection and overlap proof. The accepted repetitions used a fresh disposable PostgreSQL 18 database set, Release API/worker outputs, canonical seeded template, no compatibility SQL, 24-request warm-ups, 240 measured requests per scenario, operational concurrency 8, Analysis concurrency 4, mixed read plus safe preview requests, API/database/load-generator/resource sampling and explicit worker recovery. These are local pilot observations, not Analysis capacity certification.
 
 | Run | Profile | Requests | Result |
 |---|---|---:|---|
-| Diagnostic | 10 samples per row, concurrency 2 | 10 per endpoint row | 0 request errors; p95/p99 correctly labelled insufficient |
-| Controlled load | 40 samples per row, concurrency 1/4/8, sustained writes, 2 API instances | 40 per endpoint row | 0 request errors; p50/p95 measured; p99 insufficient at 40 samples |
+| Diagnostic | Small corrected-harness smoke, concurrency 4 | 10 per scenario | 0 request errors; payload, active-party and overlap instrumentation verified |
+| Controlled load | Two reordered A–E repetitions, concurrency 8, 20,000 synthetic open items | 240 per scenario | 1,200/1,200 operational requests per run; zero errors, zero lock waits; p50/p95/p99 measured; worker recovery completed |
 
-Representative controlled-load observations: Subledger party exposure at concurrency 8 was `p50 75.41 ms / p95 106.51 ms / p99 insufficient`, RPS `73.31`; peak sampled PostgreSQL connections `15`, active sessions `7`, sampled lock waits `5`; Docker PostgreSQL peak CPU `309.27%` and memory `3.25%`; primary API peak working set `357.77 MiB` and private memory `247.04 MiB`. These are platform baseline observations, not Analysis capacity certification.
+Representative accepted observations and the full per-scenario values are recorded in [mixed-load.md](mixed-load.md) and [mixed-load-results.json](mixed-load-results.json). The accepted runs reached zero lock waits, PostgreSQL sampled connections of `17–29`, active sessions `1–2`, Docker PostgreSQL peak CPU up to `593.26%`, and API peak working sets up to `320.39 MiB`. Percentiles varied with scenario order and shared-host contention, so they are not capacity limits or SLOs.
 
-Durable platform benchmark artifacts are in `benchmark/diagnostic/` and `benchmark/load/`. The matched Analysis harness and exact observations are in [mixed-load.md](mixed-load.md). The harness reports Development Seed size plus `20,000` synthetic open items for the pilot load; it explicitly excludes production, autoscaling, multi-region, broker contention certification and customer-scale datasets. RabbitMQ startup was separately verified; the matched local comparison recorded broker unavailability and bus stop, while the database-backed worker completed the recovery scenario.
+Durable platform benchmark artifacts are in `benchmark/diagnostic/` and `benchmark/load/`. The corrected Analysis harness and exact observations are in [mixed-load.md](mixed-load.md) and [mixed-load-results.json](mixed-load-results.json). The harness reports Development Seed size plus `20,000` synthetic open items for the pilot load; it explicitly excludes production, autoscaling, multi-region, broker contention certification and customer-scale datasets. RabbitMQ startup was separately verified; the matched local comparison recorded broker unavailability and bus stop, while the database-backed worker completed the recovery scenario.
 
 ## Final P2 gate review
 

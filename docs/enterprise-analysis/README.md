@@ -8,7 +8,7 @@
 
 > **ما هذه الحزمة؟** مجموعة مواصفات وأدلة تنفيذ مرتبة لتحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. تم تنفيذ طبقة Analysis ومسار Collections Hygiene المصرّح به فقط؛ أما الإنتاج واسع النطاق وP3/P4 فما زالا خارج نطاق هذه الأدلة.
 
-> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وقُبل مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح وبقياسات mixed-load محلية على بيئة disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md)، [دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md)، و[دليل mixed-load](evidence/collections-acceptance/mixed-load.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية.
+> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وقُبل مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح وبقياسين reordered لـ mixed-load محليين على بيئة disposable، باستخدام `240` عينة لكل سيناريو مع إثبات التداخل والتعافي. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md)، [دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md)، [دليل mixed-load](evidence/collections-acceptance/mixed-load.md)، و[البيانات المختصرة](evidence/collections-acceptance/mixed-load-results.json). لا تمثل هذه الأدلة شهادة سعة إنتاجية.
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
 

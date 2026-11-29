@@ -214,17 +214,19 @@ function Get-OperationalRequest($session, [string]$entityId, [string]$partyId, [
     $kind = if ($null -ne $preview -and ($index % 10) -ge 8) { 'subledger.application-preview' } elseif (($index % 10) -eq 7) { 'subledger.open-items' } else { 'subledger.party-exposure' }
     if ($kind -eq 'subledger.application-preview') {
         $body = (@{
-            legalEntityId = $entityId
+            legalEntityId = @{ value = $entityId }
             partyId = $preview.PartyId
             direction = 'Receivable'
             idempotencyKey = "analysis-performance-preview-$scenario-$index-$runId"
             applicationDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
             settlementDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-            lines = @(@{ debitItemId = $preview.DebitId; creditItemId = $preview.CreditId; amount = '1'; expectedDebitVersion = $preview.DebitVersion; expectedCreditVersion = $preview.CreditVersion })
+            actorId = '00000000-0000-0000-0000-000000000001'
+            correlationId = [Guid]::NewGuid()
+            lines = @(@{ debitItemId = $preview.DebitId; creditItemId = $preview.CreditId; amount = '1'; creditAmount = '1'; expectedDebitVersion = $preview.DebitVersion; expectedCreditVersion = $preview.CreditVersion })
         } | ConvertTo-Json -Compress)
         $method = 'Post'; $path = '/api/v1/subledger/applications/preview'
     } elseif ($kind -eq 'subledger.open-items') {
-        $method = 'Get'; $body = $null; $path = "/api/v1/subledger/open-items?partyId=$partyId&legalEntityId=$entityId&direction=Receivable&openOnly=true&limit=50&sort=due_date"
+        $method = 'Get'; $body = $null; $path = "/api/v1/subledger/open-items?partyId=$partyId&legalEntityId=$entityId&direction=Receivable&openOnly=true&limit=50&sort=dueDateAsc"
     } else {
         $method = 'Get'; $body = $null; $path = "/api/v1/subledger/parties/$partyId/exposure?legalEntityId=$entityId&direction=Receivable&asOfDate=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))"
     }
@@ -237,7 +239,7 @@ function Get-OperationalRequest($session, [string]$entityId, [string]$partyId, [
     $startedTick = [Diagnostics.Stopwatch]::GetTimestamp()
     try {
         $task = $session.Client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseContentRead)
-        return [pscustomobject]@{ Request = $request; Task = $task; Kind = $kind; StartedTick = $startedTick }
+        return [pscustomobject]@{ Request = $request; Task = $task; Kind = $kind; Path = $path; Body = $body; StartedTick = $startedTick }
     } catch {
         $request.Dispose(); throw
     }
@@ -248,7 +250,8 @@ function Complete-OperationalRequest($entry) {
         $response = $entry.Task.GetAwaiter().GetResult()
         $content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         $elapsed = [Diagnostics.Stopwatch]::GetElapsedTime($entry.StartedTick).TotalMilliseconds
-        return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Success = $response.IsSuccessStatusCode; Milliseconds = [Math]::Round($elapsed, 2); Error = $null; Kind = $entry.Kind }
+        $error = if ($response.IsSuccessStatusCode) { $null } else { "HTTP $([int]$response.StatusCode) $($entry.Path): $content body=$($entry.Body)" }
+        return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Success = $response.IsSuccessStatusCode; Milliseconds = [Math]::Round($elapsed, 2); Error = $error; Kind = $entry.Kind }
     } catch {
         $elapsed = [Diagnostics.Stopwatch]::GetElapsedTime($entry.StartedTick).TotalMilliseconds
         return [pscustomobject]@{ StatusCode = 0; Success = $false; Milliseconds = [Math]::Round($elapsed, 2); Error = $_.Exception.Message; Kind = $entry.Kind }
@@ -367,7 +370,11 @@ function Get-DbSummary([string]$database) {
 
 function Add-SyntheticItems([string]$database, [int]$count, [string]$tenantId, [string]$entityId, [string]$partyId) {
     if ($count -lt 1) { return }
-    $sql = @"
+    $batchSize = 5000
+    for ($offset = 0; $offset -lt $count; $offset += $batchSize) {
+        $start = $offset + 1
+        $end = [Math]::Min($count, $offset + $batchSize)
+        $sql = @"
 insert into finance_subledger.party_open_item(
  tenant_id,legal_entity_id,id,party_id,direction,polarity,source_type,source_reference,source_display_number,
  document_date,posting_date,due_date,transaction_currency,original_transaction_amount,settled_transaction_amount,open_transaction_amount,
@@ -376,10 +383,11 @@ insert into finance_subledger.party_open_item(
 select '$tenantId'::uuid,'$entityId'::uuid,md5('analysis-mixed-'||g)::uuid,'$partyId'::uuid,'Receivable','Debit','Invoice',
  'ANALYSIS-MIX-'||g,'ANALYSIS-MIX-'||g,current_date,current_date,current_date-1,'EGP',100,0,100,'EGP',100,0,100,
  'Receivable','role:Receivable','configuration:performance-v1',null,1,repeat('d',64),'Open',true,1,clock_timestamp()
-from generate_series(1,$count) g
+from generate_series($start,$end) g
 on conflict do nothing;
 "@
-    Invoke-Sql $database $sql | Out-Null
+        Invoke-Sql $database $sql | Out-Null
+    }
 }
 
 function Run-Scenario([string]$name, [bool]$startWorker, [int]$workerConcurrency, [bool]$runAnalysis, [int]$analysisCount, [bool]$killAndRecover) {
@@ -443,8 +451,8 @@ try {
     $ids = [ordered]@{ Tenant = ''; Entity = ''; Party = ''; PreviewParty = ''; PreviewDebit = ''; PreviewCredit = ''; PreviewDebitVersion = ''; PreviewCreditVersion = '' }
     $ids.Tenant = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select id::text from platform.tenant where slug='atlas-trading' limit 1") -join '').Trim()
     $ids.Entity = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select id::text from platform.legal_entity where tenant_id='$($ids.Tenant)' and status='Active' order by id limit 1") -join '').Trim()
-    $ids.Party = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select party_id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' group by party_id having count(*) filter(where polarity='Debit') > 0 and count(*) filter(where polarity='Credit') > 0 order by count(*) desc,party_id limit 1") -join '').Trim()
-    $previewRow = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-F', '|', '-c', "select max(party_id::text) filter(where polarity='Credit'), max(id::text) filter(where polarity='Debit'), max(id::text) filter(where polarity='Credit'), max(row_version::text) filter(where polarity='Debit'), max(row_version::text) filter(where polarity='Credit') from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)'") -join '').Trim()
+    $ids.Party = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select oi.party_id::text from finance_subledger.party_open_item oi join foundation_directory.party p on p.id=oi.party_id and p.tenant_id=oi.tenant_id where oi.tenant_id='$($ids.Tenant)' and oi.legal_entity_id='$($ids.Entity)' and oi.is_open and oi.direction='Receivable' and p.status='Active' group by oi.party_id having count(*) filter(where oi.polarity='Debit') > 0 and count(*) filter(where oi.polarity='Credit') > 0 order by count(*) desc,oi.party_id limit 1") -join '').Trim()
+    $previewRow = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-F', '|', '-c', "select (select party_id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)' and polarity='Credit' order by id limit 1),(select id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)' and polarity='Debit' order by id limit 1),(select id::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)' and polarity='Credit' order by id limit 1),(select row_version::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)' and polarity='Debit' order by id limit 1),(select row_version::text from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable' and party_id='$($ids.Party)' and polarity='Credit' order by id limit 1)") -join '').Trim()
     $previewParts = $previewRow -split '\|'
     if ($previewParts.Count -eq 5) { $ids.PreviewParty = $previewParts[0]; $ids.PreviewDebit = $previewParts[1]; $ids.PreviewCredit = $previewParts[2]; $ids.PreviewDebitVersion = $previewParts[3]; $ids.PreviewCreditVersion = $previewParts[4] }
     if ($ids.Tenant -eq '' -or $ids.Entity -eq '' -or $ids.Party -eq '' -or $ids.PreviewDebit -eq '' -or $ids.PreviewCredit -eq '') { throw 'Template database does not contain the required Atlas scope and preview pair.' }

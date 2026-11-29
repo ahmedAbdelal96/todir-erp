@@ -28,7 +28,7 @@ The browser acceptance run passed 2/2 and inspected screenshots under `artifacts
 
 The local RabbitMQ container was healthy (`rabbitmq-diagnostics -q ping`), with vhost `/erp-dev`. With the disposable Development configuration using the container's provisioned password, both API and AnalysisWorker logged `Bus started: rabbitmq://127.0.0.1/%2Ferp-dev`, and the database-backed analysis still completed. RabbitMQ is therefore an optional wake-up/integration path; PostgreSQL remained the source of job truth.
 
-The matched A–E local load evidence is recorded in [mixed-load.md](mixed-load.md). It used 120 operational requests per scenario, operational concurrency 8, Analysis concurrency 4 and 20,000 synthetic open items; all scenarios had 120/120 successful operational responses, zero errors and zero lock waits. Scenario E killed the worker after `Running`, restarted it and observed `Completed`. This remains a repeatable local pilot measurement, not production-capacity certification.
+The matched A–E local load evidence is recorded in [mixed-load.md](mixed-load.md). The corrected harness used two reordered repetitions with 240 operational requests per scenario, 24 warm-up requests, operational concurrency 8, Analysis concurrency 4 and 20,000 synthetic open items; every accepted scenario had 240/240 successful operational responses, zero errors and zero lock waits. C, D and E proved active overlap from durable timestamps and worker phase markers. Scenario E killed the worker after `Running`, restarted it and observed `Completed`. This remains a repeatable local pilot measurement, not production-capacity certification.
 
 ## Remaining evidence boundaries
 

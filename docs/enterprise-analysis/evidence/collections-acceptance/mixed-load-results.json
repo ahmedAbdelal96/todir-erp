@@ -1,0 +1,53 @@
+{
+  "kind": "analysis-erp-mixed-load",
+  "status": "PASS_WITH_LOCAL_LIMITS",
+  "commitUnderTest": "42b915e36550f87f1a57c2b28c28c8ed6b8ca448",
+  "environment": {
+    "postgres": "postgres:18 / todir-postgres-1 / 127.0.0.1:15432",
+    "databaseTemplate": "todir_analysis_reliability_20261128c",
+    "build": "Release",
+    "syntheticOpenItemsPerScenario": 20000,
+    "warmupRequests": 24,
+    "requestsPerScenario": 240,
+    "operationalConcurrency": 8,
+    "analysisConcurrency": 4,
+    "requestMix": {
+      "subledger.party-exposure": 192,
+      "subledger.open-items": 24,
+      "subledger.application-preview": 48
+    },
+    "loadGenerator": "System.Net.Http.HttpClient rolling async window; one PowerShell process; StartJobCount=0",
+    "p99MinimumSamples": 100,
+    "scope": "Development Seed plus synthetic receivable open items for one active Atlas party; no financial write"
+  },
+  "runs": [
+    {
+      "runId": "20261129180554_39984_d02c3245",
+      "scenarioOrder": ["c", "a", "e", "b", "d"],
+      "scenarios": [
+        {"name":"c","p50Ms":315.4,"p95Ms":523.22,"p99Ms":581.99,"throughputRps":24.2,"requests":240,"successes":240,"errors":0,"analysisRuns":1,"analysisStatuses":["Completed"],"analysisDurationsMs":[6317],"activeOverlapProven":true,"dbConnections":20,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.002758,"apiPeakWorkingSetMiB":252.86,"workerPeakWorkingSetMiB":124.28,"loadGeneratorPeakWorkingSetMiB":108.09,"loadGeneratorProcessorTimeMs":10437,"dockerPostgresPeakCpuPercent":353.26,"dockerPostgresFinalMemory":"480.6MiB / 6.635GiB"},
+        {"name":"a","p50Ms":236.93,"p95Ms":369.24,"p99Ms":523.28,"throughputRps":31.98,"requests":240,"successes":240,"errors":0,"analysisRuns":0,"analysisStatuses":[],"analysisDurationsMs":[],"activeOverlapProven":false,"dbConnections":17,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.012752,"apiPeakWorkingSetMiB":316.96,"workerPeakWorkingSetMiB":null,"loadGeneratorPeakWorkingSetMiB":115.73,"loadGeneratorProcessorTimeMs":1516,"dockerPostgresPeakCpuPercent":367.97,"dockerPostgresFinalMemory":"476.3MiB / 6.635GiB"},
+        {"name":"e","p50Ms":365.81,"p95Ms":610.25,"p99Ms":655.58,"throughputRps":20.26,"requests":240,"successes":240,"errors":0,"analysisRuns":1,"analysisStatuses":["Completed"],"analysisDurationsMs":[34806],"activeOverlapProven":true,"dbConnections":20,"dbActive":2,"lockWaits":0,"maxTransactionSeconds":0.005282,"apiPeakWorkingSetMiB":307.61,"workerPeakWorkingSetMiB":94.69,"workerRecoveryPeakWorkingSetMiB":126.8,"loadGeneratorPeakWorkingSetMiB":122.43,"loadGeneratorProcessorTimeMs":2593,"dockerPostgresPeakCpuPercent":319.81,"dockerPostgresFinalMemory":"485.2MiB / 6.635GiB"},
+        {"name":"b","p50Ms":318.34,"p95Ms":591.19,"p99Ms":662.9,"throughputRps":23.03,"requests":240,"successes":240,"errors":0,"analysisRuns":0,"analysisStatuses":[],"analysisDurationsMs":[],"activeOverlapProven":false,"dbConnections":18,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.007191,"apiPeakWorkingSetMiB":288.13,"workerPeakWorkingSetMiB":95.21,"loadGeneratorPeakWorkingSetMiB":127.05,"loadGeneratorProcessorTimeMs":1062,"dockerPostgresPeakCpuPercent":386.27,"dockerPostgresFinalMemory":"483.1MiB / 6.635GiB"},
+        {"name":"d","p50Ms":487.75,"p95Ms":779.15,"p99Ms":833.52,"throughputRps":15.66,"requests":240,"successes":240,"errors":0,"analysisRuns":4,"analysisStatuses":["Completed","Completed","Completed","Completed"],"analysisDurationsMs":[8134,6971,6795,6775],"activeOverlapProven":true,"dbConnections":29,"dbActive":2,"lockWaits":0,"maxTransactionSeconds":0.010851,"apiPeakWorkingSetMiB":320.39,"workerPeakWorkingSetMiB":185.03,"loadGeneratorPeakWorkingSetMiB":132.44,"loadGeneratorProcessorTimeMs":1500,"dockerPostgresPeakCpuPercent":593.26,"dockerPostgresFinalMemory":"537.5MiB / 6.635GiB"}
+      ]
+    },
+    {
+      "runId": "20261129181407_13196_16e70c43",
+      "scenarioOrder": ["d", "b", "a", "e", "c"],
+      "scenarios": [
+        {"name":"d","p50Ms":211.98,"p95Ms":327.16,"p99Ms":595.66,"throughputRps":35.92,"requests":240,"successes":240,"errors":0,"analysisRuns":4,"analysisStatuses":["Completed","Completed","Completed","Completed"],"analysisDurationsMs":[3157,2641,3265,3926],"activeOverlapProven":true,"dbConnections":23,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.003392,"apiPeakWorkingSetMiB":290.37,"workerPeakWorkingSetMiB":176.11,"loadGeneratorPeakWorkingSetMiB":135.83,"loadGeneratorProcessorTimeMs":9078,"dockerPostgresPeakCpuPercent":445.7,"dockerPostgresFinalMemory":"536.7MiB / 6.635GiB"},
+        {"name":"b","p50Ms":206.55,"p95Ms":358.6,"p99Ms":401.97,"throughputRps":36.26,"requests":240,"successes":240,"errors":0,"analysisRuns":0,"analysisStatuses":[],"analysisDurationsMs":[],"activeOverlapProven":false,"dbConnections":18,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.006182,"apiPeakWorkingSetMiB":315.93,"workerPeakWorkingSetMiB":96.41,"loadGeneratorPeakWorkingSetMiB":142.62,"loadGeneratorProcessorTimeMs":1437,"dockerPostgresPeakCpuPercent":359.06,"dockerPostgresFinalMemory":"511.4MiB / 6.635GiB"},
+        {"name":"a","p50Ms":227.22,"p95Ms":331.36,"p99Ms":428.81,"throughputRps":34.51,"requests":240,"successes":240,"errors":0,"analysisRuns":0,"analysisStatuses":[],"analysisDurationsMs":[],"activeOverlapProven":false,"dbConnections":17,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.006225,"apiPeakWorkingSetMiB":310.41,"workerPeakWorkingSetMiB":null,"loadGeneratorPeakWorkingSetMiB":145.92,"loadGeneratorProcessorTimeMs":1016,"dockerPostgresPeakCpuPercent":388.09,"dockerPostgresFinalMemory":"514MiB / 6.635GiB"},
+        {"name":"e","p50Ms":292.85,"p95Ms":475.1,"p99Ms":510.25,"throughputRps":26.51,"requests":240,"successes":240,"errors":0,"analysisRuns":1,"analysisStatuses":["Completed"],"analysisDurationsMs":[32961],"activeOverlapProven":true,"dbConnections":19,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.017972,"apiPeakWorkingSetMiB":308,"workerPeakWorkingSetMiB":95.52,"workerRecoveryPeakWorkingSetMiB":124.9,"loadGeneratorPeakWorkingSetMiB":148.79,"loadGeneratorProcessorTimeMs":1610,"dockerPostgresPeakCpuPercent":401.62,"dockerPostgresFinalMemory":"529.9MiB / 6.635GiB"},
+        {"name":"c","p50Ms":391.4,"p95Ms":630.96,"p99Ms":795.2,"throughputRps":19.56,"requests":240,"successes":240,"errors":0,"analysisRuns":1,"analysisStatuses":["Completed"],"analysisDurationsMs":[6162],"activeOverlapProven":true,"dbConnections":20,"dbActive":1,"lockWaits":0,"maxTransactionSeconds":0.017501,"apiPeakWorkingSetMiB":294.66,"workerPeakWorkingSetMiB":127.38,"loadGeneratorPeakWorkingSetMiB":153.1,"loadGeneratorProcessorTimeMs":1094,"dockerPostgresPeakCpuPercent":460.87,"dockerPostgresFinalMemory":"551.7MiB / 6.635GiB"}
+      ]
+    }
+  ],
+  "interpretation": {
+    "functionalResult": "All 2400 measured operational requests succeeded across the two accepted runs; all C/D/E Analysis jobs completed and E recovered after worker termination.",
+    "overlapResult": "C, D and E have activeOverlapProven=true from analysis_run timestamps; worker phase markers were captured for claim, extraction, calculation and publication.",
+    "repeatability": "Success/error/recovery/overlap behavior repeated. Latency and throughput varied with scenario order and shared Docker host contention, so percentiles are local observations rather than SLO or capacity limits.",
+    "productionCapacity": "Not certified. Customer-scale distributions, multi-tenant concurrency, broker contention, autoscaling, I/O isolation and production hardware remain out of scope."
+  }
+}
