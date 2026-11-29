@@ -66,6 +66,10 @@ Dataset volumes **must be chosen after P0** to reflect target Egyptian customer 
 ## Before declaring a module done
 
 One affected module can be delivered as an implementation slice **only after** its full backend/database/API/frontend integration and associated Acceptance tests are complete. Horizontal skeletons (schema without API, API without secure frontend, UI without real facts) are **not** product complete. No destructive DB migration or production cutover without explicit governance.
+
+## P3 Collections Pilot traceability supplement — 2026-11-29
+
+The current traceability record is [collections-business-acceptance.md](../evidence/collections-acceptance/collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](../evidence/collections-acceptance/collections-business-acceptance.json). It maps the signed source-owner semantics through Subledger read capability, Analysis calculation and persistence, Arabic RTL review UX, tenant/entity authorization, fresh migration/seed, and repeated mixed-load evidence. The pilot is `P3_READY_FOR_OWNER_APPROVAL`; no owner approval is represented as an agent assertion.
 # P0 evidence supplement
 
 The P0 verification ledger is [`P0-09_EVIDENCE_VERIFICATION_MANIFEST.md`](../evidence/p0/P0-09_EVIDENCE_VERIFICATION_MANIFEST.md). Historical rows retain their original `NOT MEASURED` wording where the disposable stack was unavailable; the current P0-B runtime and performance evidence is recorded in the dated `P0-B03`, `P0-B04`, `P0-B05` and `P0-B07` artifacts.

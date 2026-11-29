@@ -25,6 +25,21 @@ public sealed class DirectoryRepository(ITransactionCoordinator coordinator, Npg
         while (await reader.ReadAsync(cancellationToken)) { var id = reader.GetGuid(0); if (!result.ContainsKey(id)) result[id] = $"{Uri.EscapeDataString(reader.GetString(1))}:{Uri.EscapeDataString(reader.GetString(2))}"; }
         await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken); return result;
     }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> ReadVisiblePartyDisplayNamesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid legalEntityId, CancellationToken cancellationToken)
+    {
+        if (partyIds.Count > 500) throw new ArgumentOutOfRangeException(nameof(partyIds));
+        if (partyIds.Count == 0) return new Dictionary<Guid, string>();
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(tenantId.Value.ToString("D")); await scope.ExecuteNonQueryAsync(cancellationToken); }
+        const string sql = "select p.id,p.display_name from foundation_directory.party p where p.tenant_id=$1 and p.id=any($2) and exists(select 1 from foundation_directory.party_visibility v where v.tenant_id=p.tenant_id and v.party_id=p.id and (v.scope_type='TenantWide' or (v.scope_type in ('SelectedLegalEntities','SingleLegalEntity','LegalEntity') and v.legal_entity_id=$3))) order by p.id";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(partyIds.Distinct().ToArray()); command.Parameters.AddWithValue(legalEntityId);
+        var result = new Dictionary<Guid, string>(); await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result[reader.GetGuid(0)] = reader.GetString(1).Trim();
+        await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken); return result;
+    }
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> ResolveExternalPartyReferencesAsync(TenantId tenantId, IReadOnlyCollection<string> references, Guid? legalEntityId, CancellationToken cancellationToken)
     {
         if (references.Count > 500) throw new ArgumentOutOfRangeException(nameof(references));

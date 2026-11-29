@@ -8,10 +8,39 @@ public sealed record AnalysisRunDto(Guid Id, string Code, string Status, Guid Le
 public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
 public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt);
 public sealed record AnalysisMetricDto(string Code, string LabelAr, string Currency, decimal Amount, long Count);
-public sealed record AnalysisPartySummaryDto(string Label, string Currency, decimal OpenAmount, decimal OverdueAmount, long OpenItemCount, long PartialItemCount);
-public sealed record AnalysisEvidenceDto(string EvidenceType, string SourceReference, DateOnly? DueDate, string Currency, decimal OpenAmount, string Explanation);
+public sealed record AnalysisPartySummaryDto(string Label, string Currency, decimal OpenAmount, decimal OverdueAmount, long OpenItemCount, long PartialItemCount, Guid? PartyId = null, string DataQuality = "Complete");
+public sealed record AnalysisEvidenceDto(
+    string EvidenceType,
+    string SourceReference,
+    DateOnly? DueDate,
+    string Currency,
+    decimal OpenAmount,
+    string Explanation,
+    Guid? PartyId = null,
+    string? PartyLabel = null,
+    Guid? SourceItemId = null,
+    string? SourceType = null,
+    string? Polarity = null,
+    long SourceVersion = 0,
+    decimal? TransactionAmount = null,
+    string? TransactionCurrency = null);
 public sealed record AnalysisEvidencePage(IReadOnlyList<AnalysisEvidenceDto> Items, string? NextCursor);
-public sealed record AnalysisRecommendationDto(Guid Id, string RuleCode, string Status, string Priority, string? PartyLabel, string Explanation, long Version);
+public sealed record AnalysisRecommendationDto(
+    Guid Id,
+    string RuleCode,
+    string Status,
+    string Priority,
+    string? PartyLabel,
+    string Explanation,
+    long Version,
+    Guid? PartyId = null,
+    string? SourceReference = null,
+    string? Currency = null,
+    decimal? Amount = null,
+    int RuleVersion = 1,
+    string Confidence = "High",
+    string DataQuality = "Complete",
+    IReadOnlyList<string>? EvidenceReferences = null);
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);

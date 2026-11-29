@@ -351,6 +351,15 @@ export const ar = {
     advisoryNotice: "هذه مقترحات استشارية للمراجعة البشرية ولا تنفذ أي إجراء على دفتر الأستاذ المساعد.",
     accept: "اعتماد الاقتراح للمراجعة",
     defer: "تأجيل المراجعة",
+    reject: "رفض الاقتراح",
+    unnamedCustomer: "عميل غير مُسمى",
+    unknownEvidence: "دليل مصدر",
+    unknownWarning: "تعذر وصف أحد تنبيهات اكتمال البيانات.",
+    notAvailable: "غير متاح",
+    advisoryMetadata: "الأولوية: {{priority}} · الثقة: {{confidence}} · الحالة: {{status}}",
+    priorities: { High: "عالية", Medium: "متوسطة", Low: "منخفضة" },
+    recommendationStatuses: { Open: "مفتوح", Accepted: "معتمد للمراجعة", Rejected: "مرفوض", Deferred: "مؤجل" },
+    evidenceTypes: { available_credit: "رصيد دائن", overdue_receivable: "ذمة متأخرة", open_receivable: "ذمة مفتوحة" },
     scopeLabel: "نطاق الذمم",
     noRecommendationTitle: "لا توجد توصيات",
     noRecommendation: "لم تتجاوز البيانات الحالية قواعد المراجعة المحددة لهذا التحليل.",
@@ -380,6 +389,6 @@ export const ar = {
     noScopeTitle: "اختر منشأة مالية أولاً",
     noScopeDescription: "لا يمكن تشغيل تحليل الذمم دون نطاق منشأة مالية مصرح به.",
     statuses: { Queued: "في الانتظار", Running: "قيد التجهيز", Completed: "مكتمل", Failed: "فشل", Cancelled: "ملغى" },
-    warnings: { "analysis.no_open_receivables": "لا توجد ذمم مدينة مفتوحة في النطاق المحدد.", "analysis.dataset_limit_reached": "تم الوصول إلى حد البيانات الآمن؛ راجع نطاق التحليل قبل الاعتماد." }
+    warnings: { "analysis.no_open_receivables": "لا توجد ذمم مدينة مفتوحة في النطاق المحدد.", "analysis.dataset_limit_reached": "تم الوصول إلى حد البيانات الآمن؛ راجع نطاق التحليل قبل الاعتماد.", "analysis.source_current_only": "هذه النتيجة مبنية على الحالة الحالية للمصدر ولا تعيد بناء تاريخ المعرفة السابق.", "analysis.cash_metrics_unsupported": "لا يعرض هذا التحليل تحصيلاً نقدياً مؤكداً؛ مصدر التحليل هو الذمم المدينة، وليس حركات الدفع أو المطابقة البنكية.", "analysis.evidence_sampled": "تم عرض عينة أدلة محدودة، بينما حُسبت المؤشرات على كامل النطاق ضمن الحد الآمن.", "analysis.party_identity_unavailable": "تعذر إظهار اسم بعض العملاء ضمن نطاق الصلاحية؛ راجع بيانات الدليل قبل اتخاذ إجراء." }
   }
 } as const;

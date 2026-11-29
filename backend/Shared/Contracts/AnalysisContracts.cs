@@ -30,7 +30,9 @@ public sealed record CollectionsAnalysisFact(
     decimal SettledBaseAmount,
     decimal OpenBaseAmount,
     string Status,
-    long SourceVersion);
+    long SourceVersion,
+    string Polarity = "Debit",
+    string? PartyDisplayName = null);
 
 public sealed record CollectionsAnalysisPage(
     IReadOnlyList<CollectionsAnalysisFact> Items,

@@ -50,7 +50,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.NotEqual(first.LeaseId, second.LeaseId);
 
         var work = new AnalysisWorkResult(
-            new(runId, "collections-hygiene", 1, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            new(runId, "collections-hygiene", 2, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
             [], []);
         var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, first, work, "test", default));
         Assert.Equal("analysis.lease_lost", error.Code);
@@ -113,7 +113,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.NotNull(claim);
         Assert.True(await repository.CancelAsync(Tenant, runningRunId, default));
         var work = new AnalysisWorkResult(
-            new(runningRunId, "collections-hygiene", 1, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            new(runningRunId, "collections-hygiene", 2, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
             [], []);
         var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, claim!, work, "test", default));
         Assert.Equal("analysis.cancelled", error.Code);
@@ -159,11 +159,10 @@ public sealed class AnalysisPostgresIntegrationTests
 
     private static async Task<Guid> CreateQueuedRunAsync(NpgsqlDataSource dataSource, int maxAttempts)
     {
-        var runId = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var definitionId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
+        var runId = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var definitionId = await new AnalysisRepository(dataSource).EnsureDefinitionAsync(Tenant, default); var now = DateTimeOffset.UtcNow;
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
-        await using (var definition = new NpgsqlCommand("select id from business_analysis.analysis_definition where tenant_id=$1 and code='collections-hygiene' and version=1 limit 1", connection, transaction)) { definition.Parameters.AddWithValue(Tenant.Value); definitionId = (Guid)(await definition.ExecuteScalarAsync() ?? throw new InvalidOperationException("Analysis definition seed missing.")); }
         await using (var run = new NpgsqlCommand("insert into business_analysis.analysis_run(tenant_id,legal_entity_id,id,definition_id,requested_by,requested_by_membership,idempotency_key,request_hash,filter_snapshot,status,requested_at) values($1,$2,$3,$4,$5,$6,$7,$8,'{}'::jsonb,'Queued',$9)", connection, transaction))
         {
             Add(run, Tenant.Value, LegalEntityId, runId, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), $"integration-direct-{runId:N}", new string('a', 64), now); await run.ExecuteNonQueryAsync();

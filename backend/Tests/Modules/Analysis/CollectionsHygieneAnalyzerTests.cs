@@ -37,6 +37,29 @@ public sealed class CollectionsHygieneAnalyzerTests
         Assert.Empty(result.Recommendations);
     }
 
+    [Fact]
+    public async Task KeepsCreditsOutOfReceivableBalanceAndSeparatesDueCutoff()
+    {
+        var party = Guid.CreateVersion7();
+        var source = new StubSource([
+            new(Guid.NewGuid(), party, Guid.NewGuid(), "Invoice", "INV-FUTURE", "INV-FUTURE", new(2026, 2, 1), new(2026, 2, 1), new(2026, 3, 1), "EGP", 5000, 0, 5000, "EGP", 5000, 0, 5000, "Open", 1, "Debit", "شركة النور"),
+            new(Guid.NewGuid(), party, Guid.NewGuid(), "CreditNote", "CN-1", "CN-1", new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 15), "EGP", 1000, 0, 1000, "EGP", 1000, 0, 1000, "Open", 2, "Credit", "شركة النور")
+        ]);
+
+        var result = await new CollectionsHygieneAnalyzer(source).AnalyzeAsync(
+            new(Guid.NewGuid()),
+            new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), Guid.CreateVersion7()),
+            new(Guid.NewGuid(), null, null, new(2026, 2, 1), new(2026, 2, 1), 50),
+            CancellationToken.None);
+
+        Assert.Equal(4000m, result.Result.Metrics.Single(metric => metric.Code == "open_balance" && metric.Currency == "EGP").Amount);
+        Assert.Equal(-1000m, result.Result.Metrics.Single(metric => metric.Code == "due_balance" && metric.Currency == "EGP").Amount);
+        Assert.Equal(1000m, result.Result.Metrics.Single(metric => metric.Code == "available_credit" && metric.Currency == "EGP").Amount);
+        Assert.Equal("شركة النور", result.Result.PartySummaries.Single().Label);
+        Assert.Contains(result.Evidence, evidence => evidence.EvidenceType == "available_credit" && evidence.OpenAmount == 1000m && evidence.Polarity == "Credit");
+        Assert.Contains(result.Result.Warnings, warning => warning == "analysis.cash_metrics_unsupported");
+    }
+
     private sealed class StubSource(IReadOnlyList<CollectionsAnalysisFact> facts) : ICollectionsAnalysisReadCapability
     {
         public Task<CollectionsAnalysisPage> ListReceivableFactsAsync(TenantId tenantId, CollectionsAnalysisQuery query, CancellationToken cancellationToken = default) => Task.FromResult(new CollectionsAnalysisPage(facts, null, true, [], "test-watermark"));

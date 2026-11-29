@@ -20,3 +20,11 @@ The Product Owner task authorization on 2026-11-28 approves PO-01 Collections Hy
 ### Superseded statements
 
 Any earlier statement that Planning lacks a runtime owner is `SUPERSEDED` by the current Planning closure register and repository state. The old P0 evidence is not rewritten; it remains an as-of record.
+
+### P3 verification decisions
+
+| ID | Decision | Owner | Status | Evidence / next action |
+|---|---|---|---|---|
+| P3-001 | Receivable balances use Subledger polarity; debit is positive, credit reduces net receivables, and available credit is a separate positive metric. | Finance/domain owner | `NEEDS_OWNER_APPROVAL` | Deterministic fixture and `collections-business-acceptance.md`; approve wording and sign presentation. |
+| P3-002 | Collections analysis does not claim cash collection or bank-reconciled balance without an approved Payments/Banking read capability. | Finance/domain + module owners | `ENGINEERING_RECOMMENDED` | Explicit runtime warning and definition v2; add only in a future authorized scope. |
+| P3-003 | Current-source limitation remains explicit; historical knowledge-time and branch extraction are not inferred from request fields. | Product/Engineering | `APPROVED_FOR_PILOT_WITH_LIMITS` | Source contract and acceptance evidence; future scope requires owner capability. |

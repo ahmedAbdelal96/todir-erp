@@ -1,16 +1,18 @@
-# ToDir ERP — Business Analysis & Decision Recommendations | P2 Foundation Evidence
+# ToDir ERP — Business Analysis & Decision Recommendations | P3 Collections Pilot Evidence
 
-**Version:** 1.3 — P1 approval closed; P2 foundation and Collections Hygiene accepted  
+**Version:** 1.4 — P1 approval closed; P2 foundation verified; P3 Collections Pilot ready for owner approval  
 **Prepared:** 2026-11-29  
 **Reference branch:** `dev`  
 **Current repository baseline:** task-owned final commit recorded at delivery  
 **Audience:** Product Owner, ERP Architect, Backend/DB, Frontend, Security, Performance, QA, implementation agents.
 
-> **ما هذه الحزمة؟** مجموعة مواصفات وأدلة تنفيذ مرتبة لتحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. تم تنفيذ طبقة Analysis ومسار Collections Hygiene المصرّح به فقط؛ أما الإنتاج واسع النطاق وP3/P4 فما زالا خارج نطاق هذه الأدلة.
+> **ما هذه الحزمة؟** مجموعة مواصفات وأدلة تنفيذ مرتبة لتحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. تم تنفيذ طبقة Analysis ومسار Collections Hygiene المصرّح به فقط. تحقق P3 الحالي من الحقيقة المالية، العزل، واجهة المراجعة، والتشغيل المختلط؛ لا تمثل النتائج شهادة سعة إنتاجية.
 
 > **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وقُبل مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح وبقياسين reordered لـ mixed-load محليين على بيئة disposable، باستخدام `240` عينة لكل سيناريو مع إثبات التداخل والتعافي. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md)، [دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md)، [دليل mixed-load](evidence/collections-acceptance/mixed-load.md)، و[البيانات المختصرة](evidence/collections-acceptance/mixed-load-results.json). لا تمثل هذه الأدلة شهادة سعة إنتاجية.
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
+
+> **نتيجة P3:** `P3_READY_FOR_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v2 على قاعدة disposable جديدة، بما في ذلك signed debit/credit arithmetic، due/overdue cutoffs، أسماء الأطراف من Directory capability، provenance للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
 
 ## نقطة الدخول الحالية
 

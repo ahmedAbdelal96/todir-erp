@@ -63,6 +63,7 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         }
         catch (AnalysisException exception) when (exception.Code == "analysis.cancelled") { await TryMarkCancelledAsync(claim); }
         catch (AnalysisException exception) when (exception.Code == "analysis.lease_lost") { AnalysisWorkerLog.LeaseLost(logger, claim.JobId); }
+        catch (AnalysisException exception) { await TryMarkFailedAsync(claim, exception.Code, exception.Message, retryable: false); }
         catch (Exception exception)
         {
             AnalysisWorkerLog.JobFailed(logger, exception, claim.JobId);

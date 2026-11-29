@@ -35,3 +35,7 @@ The pilot supports current-state analysis and an explicit `asOfDate` only where 
 ## Completeness and failure
 
 The source contract returns `complete`, `partial`, or `unavailable` with reason codes. A partial result may be published only when the definition explicitly permits it and the UI prominently labels the limitation. A missing source, unauthorized scope, stale watermark, unsupported date semantics or pagination truncation must not be hidden in a green result.
+
+## P3 implementation verification
+
+The delivered Collections Hygiene source reads all bounded current open receivable items and does not apply the requested due cutoff as an extraction predicate. It carries `polarity`, `source_version`, `row_version` and visible party display name. The analyzer calculates due/overdue metrics after extraction and throws before publication when the safe dataset limit is exceeded; it never publishes a partial result merely because the limit was reached. Definition v2 records the current-source, signed-metric and unsupported-cash semantics in its definition JSON. Branch scope remains rejected by the existing contract, and `asOfDate` is accepted only for today/current-source operation.

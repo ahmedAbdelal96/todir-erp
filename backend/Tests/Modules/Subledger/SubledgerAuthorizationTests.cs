@@ -118,6 +118,7 @@ public sealed class SubledgerAuthorizationTests
     {
         public Task<bool> IsActivePartyAsync(TenantId tenantId, Guid partyId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<IReadOnlySet<Guid>> FindActivePartiesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlySet<Guid>>(partyIds.ToHashSet());
+        public Task<IReadOnlyDictionary<Guid, string>> ReadVisiblePartyDisplayNamesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, string>>(partyIds.ToDictionary(id => id, id => $"Party {id:N}"));
         public Task<Shared.Contracts.Directory.InvoicePartySnapshotContract?> ReadInvoiceSnapshotAsync(TenantId tenantId, Guid partyId, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<Shared.Contracts.Directory.InvoicePartySnapshotContract?>(null);
     }
 

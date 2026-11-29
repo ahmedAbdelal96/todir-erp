@@ -2,7 +2,7 @@
 
 ## Scope
 
-The numbered documents preserve the P1 design record. The later P2 evidence package records the authorized Analysis foundation and Collections Hygiene implementation; it does not rewrite the historical P1 claims. Task-owned P2 changes are documented in `evidence/collections-acceptance/`, while unrelated Planning changes remain preserved.
+The numbered documents preserve the P1 design record. The later P2/P3 evidence package records the authorized Analysis foundation and Collections Hygiene implementation; it does not rewrite the historical P1 claims. Task-owned P2/P3 changes are documented in `evidence/collections-acceptance/`, while unrelated Planning changes remain preserved.
 
 ## Checks required before delivery
 
@@ -15,7 +15,11 @@ The numbered documents preserve the P1 design record. The later P2 evidence pack
 
 ## Evidence boundary
 
-P0 evidence is linked, not recalculated or rewritten. Current P2 runtime facts are based on the disposable PostgreSQL/HTTP/browser evidence recorded in `evidence/collections-acceptance/`. The P1 design documents remain historical and their proposed-contract language is intentionally preserved; implementation evidence must be read from the P2 acceptance records.
+P0 evidence is linked, not recalculated or rewritten. Current P2/P3 runtime facts are based on the disposable PostgreSQL/HTTP/browser evidence recorded in `evidence/collections-acceptance/`. The P1 design documents remain historical and their proposed-contract language is intentionally preserved; current implementation evidence must be read from the Collections Pilot acceptance records.
+
+## P3 verification note — 2026-11-29
+
+The current acceptance record is [collections-business-acceptance.md](evidence/collections-acceptance/collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](evidence/collections-acceptance/collections-business-acceptance.json). The engineering gate is `P3_READY_FOR_OWNER_APPROVAL`; financial/domain owner approval is intentionally not asserted by this record.
 
 ## Final review rule
 

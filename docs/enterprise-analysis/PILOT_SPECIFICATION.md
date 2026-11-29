@@ -49,3 +49,7 @@ The vertical slice is accepted only when it has: explicit-run API; durable job a
 ## P2 verification note — 2026-11-29
 
 The Definition of Done is verified for the authorized pilot. The real-stack browser journey includes bounded history/evidence pagination and passed 2/2; PostgreSQL reliability passed 8/8; and the matched local A–E performance record is in [mixed-load.md](evidence/collections-acceptance/mixed-load.md). Results remain pilot evidence rather than production-capacity certification.
+
+## P3 engineering verification note — 2026-11-29
+
+The current Collections Hygiene implementation is verified against the signed source-owner boundary and is ready for owner approval. The current evidence is [collections-business-acceptance.md](evidence/collections-acceptance/collections-business-acceptance.md); it supersedes the earlier P2-only disposition for current engineering status without rewriting that historical record.

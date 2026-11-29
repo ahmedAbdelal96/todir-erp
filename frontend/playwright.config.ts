@@ -47,6 +47,23 @@ export default defineConfig({
           env: {
             NODE_OPTIONS: '--max-old-space-size=4096',
           },
+        },
+        {
+          command: 'dotnet ../backend/AnalysisWorker/bin/Debug/net10.0/AnalysisWorker.dll',
+          url: 'http://127.0.0.1:5092/health/live',
+          reuseExistingServer: true,
+          timeout: 120 * 1000,
+          env: {
+            TODIR_DATABASE_CONNECTION: process.env['TODIR_DATABASE_CONNECTION'] || `Host=${process.env['TODIR_DB_HOST'] || 'localhost'};Port=${process.env['TODIR_DB_PORT'] || '15432'};Database=${process.env['TODIR_DB_NAME'] || 'todir'};Username=${process.env['TODIR_DB_USER'] || 'erp_app'};Password=${process.env['TODIR_DB_PASSWORD'] || process.env['ERP_DEV_PASSWORD'] || 'todir-app-dev'}`,
+            TODIR_ANALYSIS_WORKER_HEALTH_URL: 'http://127.0.0.1:5092',
+            TODIR_ANALYSIS_WORKER_ENABLED: 'true',
+            TODIR_ANALYSIS_MAX_CONCURRENCY: '4',
+            TODIR_ANALYSIS_LEASE_SECONDS: '30',
+            TODIR_ANALYSIS_POLL_SECONDS: '1',
+            TODIR_ANALYSIS_JOB_TIMEOUT_SECONDS: '300',
+            TODIR_RABBITMQ_HOST: '',
+            ASPNETCORE_ENVIRONMENT: 'Development',
+          },
         }
       ],
 });

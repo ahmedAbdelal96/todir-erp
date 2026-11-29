@@ -21,7 +21,7 @@ public static class AnalysisModuleExtensions
     public static WebApplication MapAnalysisModule(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/analysis").WithTags("Analysis").RequireAuthorization().RequireRateLimiting("api").AddModuleLifecycleEnforcement();
-        group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(new[] { new AnalysisDefinitionDto("collections-hygiene", 1, "تحليل تحصيلات العملاء", "Collections Hygiene", "Active") }) : Results.Forbid());
+        group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(new[] { new AnalysisDefinitionDto("collections-hygiene", 2, "تحليل تحصيلات العملاء", "Collections Hygiene", "Active") }) : Results.Forbid());
         group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var idempotencyKey = ReadIdempotencyKey(h);

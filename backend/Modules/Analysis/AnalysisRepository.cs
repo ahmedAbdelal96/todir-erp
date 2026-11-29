@@ -17,13 +17,13 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await SetTenantAsync(connection, transaction, tenantId, ct);
         const string sql = """
             insert into business_analysis.analysis_definition(tenant_id,id,code,version,display_name_ar,display_name_en,definition_json,created_at)
-            values($1,$2,'collections-hygiene',1,'تحليل تحصيلات العملاء','Collections Hygiene', $3::jsonb, now())
-            on conflict(tenant_id,code,version) do update set status='Active'
+            values($1,$2,'collections-hygiene',2,'تحليل تحصيلات العملاء','Collections Hygiene', $3::jsonb, now())
+            on conflict(tenant_id,code,version) do update set status='Active',definition_json=excluded.definition_json
             returning id
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(Guid.CreateVersion7());
-        command.Parameters.AddWithValue("{\"cutoff\":\"today\",\"thresholds\":{\"highBalance\":1000},\"version\":1}");
+        command.Parameters.AddWithValue("{\"asOf\":\"current-source-state\",\"cutoff\":\"dueBefore-is-reporting-cutoff\",\"metrics\":{\"openBalance\":\"signed-base-open-amount\",\"dueBalance\":\"signed-base-open-amount-where-due-date-lte-cutoff\",\"overdueBalance\":\"signed-base-open-amount-where-due-date-lt-cutoff\",\"availableCredit\":\"credit-polarity-open-amount\"},\"thresholds\":{\"highOverdueBalance\":\"1000\",\"currency\":\"source-base-currency\"},\"cashMetrics\":\"unsupported-without-owner-payment-read-capability\",\"version\":2}");
         var id = (Guid)(await command.ExecuteScalarAsync(ct) ?? throw new InvalidOperationException("analysis.definition_not_created"));
         await transaction.CommitAsync(ct);
         return id;
@@ -168,13 +168,23 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         var resultId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var resultJson = JsonSerializer.Serialize(work.Result, JsonOptions); var warningsJson = JsonSerializer.Serialize(work.Result.Warnings, JsonOptions);
         await using (var result = new NpgsqlCommand("insert into business_analysis.analysis_result(tenant_id,legal_entity_id,id,run_id,definition_code,definition_version,result_json,source_watermark,filter_snapshot,warnings,published_at) select $1,$2,$3,$4,'collections-hygiene',$5,$6::jsonb,$7,r.filter_snapshot,$8::jsonb,$9 from business_analysis.analysis_run r where r.tenant_id=$1 and r.id=$4", connection, transaction))
         { Add(result, tenantId.Value, claim.LegalEntityId, resultId, claim.RunId, work.Result.DefinitionVersion, resultJson, sourceWatermark, warningsJson, now); await result.ExecuteNonQueryAsync(ct); }
+        var evidenceIdsByReference = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var evidence in work.Evidence)
         {
-            await using var e = new NpgsqlCommand("insert into business_analysis.analysis_evidence(tenant_id,id,result_id,evidence_type,source_reference,evidence_json,created_at) values($1,$2,$3,$4,$5,$6::jsonb,$7)", connection, transaction); Add(e, tenantId.Value, Guid.CreateVersion7(), resultId, evidence.EvidenceType, evidence.SourceReference, JsonSerializer.Serialize(evidence, JsonOptions), now); await e.ExecuteNonQueryAsync(ct);
+            var evidenceId = Guid.CreateVersion7();
+            await using var e = new NpgsqlCommand("insert into business_analysis.analysis_evidence(tenant_id,id,result_id,evidence_type,party_id,source_item_id,source_reference,evidence_json,created_at) values($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)", connection, transaction);
+            Add(e, tenantId.Value, evidenceId, resultId, evidence.EvidenceType, evidence.PartyId, evidence.SourceItemId, evidence.SourceReference, JsonSerializer.Serialize(evidence, JsonOptions), now);
+            await e.ExecuteNonQueryAsync(ct);
+            evidenceIdsByReference.TryAdd(evidence.SourceReference, evidenceId);
         }
         foreach (var recommendation in work.Recommendations)
         {
-            await using var r = new NpgsqlCommand("insert into business_analysis.analysis_recommendation(tenant_id,id,result_id,rule_code,status,priority,explanation_json,created_at) values($1,$2,$3,$4,'Open',$5,$6::jsonb,$7)", connection, transaction); Add(r, tenantId.Value, recommendation.Id, resultId, recommendation.RuleCode, recommendation.Priority, JsonSerializer.Serialize(new { recommendation.Explanation, recommendation.PartyLabel }, JsonOptions), now); await r.ExecuteNonQueryAsync(ct);
+            var evidenceIds = recommendation.EvidenceReferences is null
+                ? Array.Empty<Guid>()
+                : recommendation.EvidenceReferences.Where(evidenceIdsByReference.ContainsKey).Select(reference => evidenceIdsByReference[reference]).ToArray();
+            await using var r = new NpgsqlCommand("insert into business_analysis.analysis_recommendation(tenant_id,id,result_id,rule_code,status,priority,party_id,explanation_json,evidence_ids,created_at) values($1,$2,$3,$4,'Open',$5,$6,$7::jsonb,$8::jsonb,$9)", connection, transaction);
+            Add(r, tenantId.Value, recommendation.Id, resultId, recommendation.RuleCode, recommendation.Priority, recommendation.PartyId, JsonSerializer.Serialize(recommendation, JsonOptions), JsonSerializer.Serialize(evidenceIds, JsonOptions), now);
+            await r.ExecuteNonQueryAsync(ct);
         }
         await using (var run = new NpgsqlCommand("update business_analysis.analysis_run set status='Completed',completed_at=$3,result_id=$4,source_watermark=$5,row_version=row_version+1 where tenant_id=$1 and id=$2 and status='Running'", connection, transaction)) { Add(run, tenantId.Value, claim.RunId, now, resultId, sourceWatermark); if (await run.ExecuteNonQueryAsync(ct) != 1) throw new AnalysisException("analysis.lease_lost", "The analysis run is no longer publishable."); }
         await using (var job = new NpgsqlCommand("update business_analysis.analysis_job set status='Completed',lease_id=null,lease_until=null,updated_at=$3 where tenant_id=$1 and id=$2 and lease_id=$4", connection, transaction)) { Add(job, tenantId.Value, claim.JobId, now, claim.LeaseId); if (await job.ExecuteNonQueryAsync(ct) != 1) throw new AnalysisException("analysis.lease_lost", "The analysis lease changed during publication."); }
@@ -204,7 +214,29 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
 
     public async Task<IReadOnlyList<AnalysisRecommendationDto>> ListRecommendationsAsync(TenantId tenantId, Guid runId, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); const string sql = "select r.id,r.rule_code,r.status,r.priority,r.explanation_json,r.row_version from business_analysis.analysis_recommendation r join business_analysis.analysis_result x on x.tenant_id=r.tenant_id and x.id=r.result_id where r.tenant_id=$1 and x.run_id=$2 order by r.created_at,r.id"; await using var command = new NpgsqlCommand(sql, connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId); var list = new List<AnalysisRecommendationDto>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) { using var json = JsonDocument.Parse(reader.GetString(4)); var root = json.RootElement; list.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), root.TryGetProperty("partyLabel", out var party) ? party.GetString() : null, root.GetProperty("explanation").GetString() ?? "", reader.GetInt64(5))); } await reader.CloseAsync(); await transaction.CommitAsync(ct); return list;
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); const string sql = "select r.id,r.rule_code,r.status,r.priority,r.party_id,r.explanation_json,r.row_version from business_analysis.analysis_recommendation r join business_analysis.analysis_result x on x.tenant_id=r.tenant_id and x.id=r.result_id where r.tenant_id=$1 and x.run_id=$2 order by r.created_at,r.id"; await using var command = new NpgsqlCommand(sql, connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId); var list = new List<AnalysisRecommendationDto>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct))
+        {
+            using var json = JsonDocument.Parse(reader.GetString(5));
+            var root = json.RootElement;
+            var dto = JsonSerializer.Deserialize<AnalysisRecommendationDto>(root.GetRawText(), JsonOptions);
+            if (dto is null) continue;
+            var hasCurrentContract = root.TryGetProperty("ruleVersion", out _) || root.TryGetProperty("evidenceReferences", out _);
+            var partyLabel = root.TryGetProperty("partyLabel", out var party) && party.ValueKind == JsonValueKind.String ? party.GetString() : dto.PartyLabel;
+            var explanation = root.TryGetProperty("explanation", out var detail) && detail.ValueKind == JsonValueKind.String ? detail.GetString() ?? string.Empty : dto.Explanation;
+            list.Add(dto with
+            {
+                Id = reader.GetGuid(0),
+                RuleCode = reader.GetString(1),
+                Status = reader.GetString(2),
+                Priority = reader.GetString(3),
+                PartyLabel = partyLabel,
+                Explanation = explanation,
+                Version = reader.GetInt64(6),
+                PartyId = reader.IsDBNull(4) ? dto.PartyId : reader.GetGuid(4),
+                Confidence = hasCurrentContract ? dto.Confidence : "Unknown",
+                DataQuality = hasCurrentContract ? dto.DataQuality : "Legacy"
+            });
+        } await reader.CloseAsync(); await transaction.CommitAsync(ct); return list;
     }
 
     public async Task<(Guid LegalEntityId, Guid RunId, string RunStatus)?> GetRecommendationSecurityAsync(TenantId tenantId, Guid recommendationId, CancellationToken ct)

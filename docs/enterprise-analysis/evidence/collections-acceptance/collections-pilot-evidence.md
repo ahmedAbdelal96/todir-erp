@@ -76,3 +76,7 @@ Durable platform benchmark artifacts are in `benchmark/diagnostic/` and `benchma
 ## Final P2 gate review
 
 P2 is accepted for the authorized foundation and Collections Hygiene pilot. Frontend typecheck and the frontend test suite (305/305), localization verification, Analysis/API builds, worker build, PostgreSQL analysis tests (8/8), security tests (7/7), browser acceptance (2/2), frontend production build, frontend architecture boundary checks, module manifest validation, migration-policy validation and API drift checks passed. The two Subledger fixture failures remain explicitly recorded as external reds, not silently converted to green. Production-capacity certification and P3/P4 remain out of scope.
+
+## P3 continuation — 2026-11-29
+
+The P2 record above remains historical evidence for the foundation and initial pilot. Current P3 Collections Pilot engineering verification, including corrected signed receivable semantics, owner/source boundary, fresh migration and Development Seed, runtime security, browser evidence, and repeated controlled load results, is recorded in [collections-business-acceptance.md](collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](collections-business-acceptance.json). The current engineering disposition is `P3_READY_FOR_OWNER_APPROVAL`; owner approval and production-capacity certification remain separate gates.

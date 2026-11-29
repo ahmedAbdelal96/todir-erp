@@ -1,0 +1,50 @@
+{
+  "status": "P3_READY_FOR_OWNER_APPROVAL",
+  "engineeringStatus": "COMPLETE",
+  "branch": "dev",
+  "startingSha": "5905524a906b16a2195e761e40fa79e8609b1f76",
+  "verificationDate": "2026-11-29",
+  "database": {
+    "name": "todir_p3_collections_acceptance_20261129",
+    "postgres": "18",
+    "port": 15432,
+    "migrationScripts": 289,
+    "moduleManifests": 28,
+    "seedVersion": "2026-10-10",
+    "preMigrationSql": false,
+    "disposable": true
+  },
+  "financialFixture": {
+    "debitOpenBase": 5000,
+    "creditOpenBase": 1000,
+    "netOpenBalance": 4000,
+    "dueBalanceAtCutoff": -1000,
+    "availableCredit": 1000,
+    "currency": "EGP",
+    "partyLabel": "شركة النور",
+    "futureDebitIncludedInExtraction": true,
+    "cashClaim": false
+  },
+  "tests": {
+    "analysis": { "passed": 9, "failed": 0, "skipped": 0 },
+    "directory": { "passed": 11, "failed": 0, "skipped": 0 },
+    "subledgerAuthorization": { "passed": 3, "failed": 0, "skipped": 0 },
+    "security": { "passed": 7, "failed": 0, "skipped": 0 },
+    "frontendTypeLanguageArchitecture": "PASS"
+  },
+  "benchmark": {
+    "diagnostic": { "requestsPerScenario": 10, "warmup": 4, "concurrency": 4, "successes": 50, "errors": 0, "p95": "INSUFFICIENT_SAMPLES", "p99": "INSUFFICIENT_SAMPLES" },
+    "controlled": [
+      { "runId": "20261129195858_40508_a97042ad", "order": ["c", "a", "e", "b", "d"], "requests": 1200, "successes": 1200, "errors": 0, "lockWaits": 0, "p50Ms": { "a": 232.8, "b": 310.9, "c": 248.48, "d": 390.26, "e": 285.16 }, "p95Ms": { "a": 371.52, "b": 466.1, "c": 363.93, "d": 648.92, "e": 435.62 }, "p99Ms": { "a": 428.65, "b": 519.76, "c": 388.74, "d": 682.54, "e": 462.31 }, "throughputRps": { "a": 33.76, "b": 24.87, "c": 30.39, "d": 19.43, "e": 26.56 } },
+      { "runId": "20261129195219_37088_8a1eaf4b", "order": ["d", "b", "a", "e", "c"], "requests": 1200, "successes": 1200, "errors": 0, "lockWaits": 0, "p50Ms": { "a": 351.84, "b": 349.0, "c": 543.35, "d": 320.99, "e": 387.98 }, "p95Ms": { "a": 543.72, "b": 630.72, "c": 746.5, "d": 597.72, "e": 548.04 }, "p99Ms": { "a": 596.44, "b": 700.49, "c": 809.69, "d": 671.77, "e": 609.26 }, "throughputRps": { "a": 21.31, "b": 21.3, "c": 14.57, "d": 23.14, "e": 20.11 } }
+    ],
+    "dataset": "Development Seed plus 20,000 synthetic open items for one tenant/legal entity/EGP party; not production capacity certification"
+  },
+  "limitations": [
+    "Current-source state only; no historical knowledge-time reconstruction",
+    "Branch extraction unsupported by the existing approved contract",
+    "Cash collection and bank-reconciled KPIs unsupported without an owner read capability",
+    "Production scale, multi-tenant contention, autoscaling and multi-region behavior unverified",
+    "Two pre-existing large-scale Subledger fixture assertions remain outside this mission"
+  ]
+}

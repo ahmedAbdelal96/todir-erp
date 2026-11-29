@@ -351,6 +351,15 @@ export const en = {
     advisoryNotice: "Recommendations are advisory and human-reviewed; they never execute a Subledger action.",
     accept: "Accept for review",
     defer: "Defer review",
+    reject: "Reject recommendation",
+    unnamedCustomer: "Unnamed customer",
+    unknownEvidence: "Source evidence",
+    unknownWarning: "A data completeness warning could not be described.",
+    notAvailable: "Not available",
+    advisoryMetadata: "Priority: {{priority}} · Confidence: {{confidence}} · Status: {{status}}",
+    priorities: { High: "High", Medium: "Medium", Low: "Low" },
+    recommendationStatuses: { Open: "Open", Accepted: "Accepted for review", Rejected: "Rejected", Deferred: "Deferred" },
+    evidenceTypes: { available_credit: "Available credit", overdue_receivable: "Overdue receivable", open_receivable: "Open receivable" },
     scopeLabel: "Receivables scope",
     noRecommendationTitle: "No recommendations",
     noRecommendation: "The current data did not meet the review rules for this analysis.",
@@ -380,6 +389,6 @@ export const en = {
     noScopeTitle: "Select a legal entity first",
     noScopeDescription: "Receivables analysis requires an authorized legal-entity scope.",
     statuses: { Queued: "Queued", Running: "Running", Completed: "Completed", Failed: "Failed", Cancelled: "Cancelled" },
-    warnings: { "analysis.no_open_receivables": "No open receivables were found in the selected scope.", "analysis.dataset_limit_reached": "The safe dataset limit was reached; narrow the scope before relying on the result." }
+    warnings: { "analysis.no_open_receivables": "No open receivables were found in the selected scope.", "analysis.dataset_limit_reached": "The safe dataset limit was reached; narrow the scope before relying on the result.", "analysis.source_current_only": "This result reflects current source state and does not reconstruct historical knowledge-time state.", "analysis.cash_metrics_unsupported": "This analysis does not claim confirmed cash collection; its source is receivables, not payment movements or bank reconciliation.", "analysis.evidence_sampled": "Evidence is sampled for display, while metrics were calculated over the complete bounded dataset.", "analysis.party_identity_unavailable": "Some customer names were unavailable within the authorized scope; review Directory data before acting." }
   }
 } as const;

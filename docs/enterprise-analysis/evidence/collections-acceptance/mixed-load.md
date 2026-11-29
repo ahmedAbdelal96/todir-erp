@@ -99,3 +99,7 @@ pwsh -NoProfile -File backend/Tests/Performance/analysis-mixed-load-benchmark.ps
 ```
 
 Raw run directories remain local under `artifacts/performance/analysis-mixed-load/`; the reduced committed dataset is the independently reviewable evidence record.
+
+## P3 rerun continuation — 2026-11-29
+
+The P3 controlled repetitions are summarized in [collections-business-acceptance.md](collections-business-acceptance.md) and [collections-business-acceptance.json](collections-business-acceptance.json). The historical P2 measurements in this document remain unchanged; the P3 record is the current engineering verification and is labelled local pilot evidence rather than production capacity certification.
