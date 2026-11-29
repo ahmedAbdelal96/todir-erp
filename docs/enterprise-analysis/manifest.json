@@ -2,7 +2,7 @@
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
   "version": "1.2-p2-2026-11-29",
   "created_on": "2026-11-22",
-  "status": "P2_PARTIALLY_VERIFIED",
+  "status": "P2_COMPLETE",
   "phase": "P2_FOUNDATION_AND_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
   "pinned_sha": "d0a33c16ea6864f32ec4d7eb122564eef8b7fd95",
@@ -28,18 +28,19 @@
     }
   },
   "p2_evidence": {
-    "status": "P2_PARTIALLY_VERIFIED",
+    "status": "P2_COMPLETE",
     "path": "evidence/collections-acceptance",
     "documents": [
       "evidence/collections-acceptance/collections-pilot-evidence.md",
-      "evidence/collections-acceptance/worker-reliability.md"
+      "evidence/collections-acceptance/worker-reliability.md",
+      "evidence/collections-acceptance/mixed-load.md"
     ],
     "benchmark": "diagnostic_and_controlled_load_recorded",
     "limitations": [
       "Development Seed dataset",
       "local disposable PostgreSQL and API host",
-      "three existing Subledger integration assertions remain red",
-      "matched Analysis mixed-load percentiles and production-scale dataset remain unmeasured"
+      "two pre-existing Subledger performance-fixture assertions remain red",
+      "production-scale dataset and capacity certification remain deferred"
     ]
   },
   "user_locked": [

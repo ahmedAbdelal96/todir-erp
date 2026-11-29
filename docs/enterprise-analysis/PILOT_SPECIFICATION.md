@@ -45,3 +45,7 @@ Each rule has a version, deterministic inputs, explanation, limit and a `no_acti
 ## P2 Definition of Done
 
 The vertical slice is accepted only when it has: explicit-run API; durable job and retry/cancel path; approved Subledger read capability; deterministic calculation; saved immutable result/history/evidence; recommendation and no-recommendation states; tenant/entity/branch authorization and RLS proof; Arabic RTL frontend route within the owning module; no auto-run/duplicate proof; failure/partial/stale/cancelled states; and performance samples labelled as local pilot evidence.
+
+## P2 verification note — 2026-11-29
+
+The Definition of Done is verified for the authorized pilot. The real-stack browser journey includes bounded history/evidence pagination and passed 2/2; PostgreSQL reliability passed 8/8; and the matched local A–E performance record is in [mixed-load.md](evidence/collections-acceptance/mixed-load.md). Results remain pilot evidence rather than production-capacity certification.

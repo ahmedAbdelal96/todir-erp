@@ -1,8 +1,8 @@
 # Current status
 
-**Status:** `P2_PARTIALLY_VERIFIED`; Product Owner decisions PO-01 through PO-06 are approved by the task authorization.  
+**Status:** `P2_COMPLETE`; Product Owner decisions PO-01 through PO-06 are approved by the task authorization.  
 **As of:** 2026-11-29  
-**Branch / commit:** `dev` / `d0a33c16ea6864f32ec4d7eb122564eef8b7fd95` (verified P2 implementation delivery; documentation checksum refresh follows)
+**Branch / commit:** `dev` / `978b0c02e257ba50992cf42a0b6970013f503bab` (verified implementation base; final delivery SHA is recorded in the handoff)
 
 ## What is true now
 
@@ -27,16 +27,15 @@
 
 ## Remaining gates
 
-The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. Analysis-specific gates pass; the full repository gate remains open because three existing Subledger integration assertions remain red, and Development Seed/local measurements are not production-capacity certification.
+The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. The P2 foundation and Collections Hygiene gates pass. Two pre-existing Subledger performance-fixture assertions remain red in the broader Subledger suite; they are classified as external to Analysis and were not modified. Development Seed/local measurements are not production-capacity certification.
 
 ## P2 execution checkpoint
 
 - Authorized scope: P1 approval closure plus the Analysis foundation and Collections Hygiene vertical slice only.
-- Completed: P1 decision documents reconciled; Analysis module/schema/worker/API, Subledger read capability, seed entitlements, owning-module frontend route, PostgreSQL reliability tests (5/5), security tests (7/7), canonical disposable migration/seed, HTTP smoke, RabbitMQ-connected smoke, real-browser acceptance (1/1), and benchmark evidence.
-- Unfinished: full repository acceptance gate and production-capacity certification; matched mixed-load percentiles and customer-scale datasets remain unmeasured.
-- Current failure/dependency: frontend typecheck passes; three existing Subledger integration assertions fail in the disposable run. They were not modified or masked by Analysis.
-- Next executable action: complete the documentation checksum refresh and SSH handoff; keep the final status below P2 completion because unrelated gates and production-capacity evidence remain open.
-- Evidence valid now: `evidence/collections-acceptance/collections-pilot-evidence.md`, `worker-reliability.md`, browser screenshots, benchmark artifacts, and historical P0/P1 evidence.
+- Completed: P1 decision documents reconciled; Analysis module/schema/worker/API, Subledger read capability, seed entitlements, owning-module frontend route with history/evidence pagination, PostgreSQL reliability tests (8/8), security tests (7/7), canonical disposable migration/seed, HTTP smoke, RabbitMQ-connected smoke, real-browser acceptance (2/2), matched A–E mixed-load evidence, and documentation/checksum review.
+- Deferred by explicit scope: production-capacity certification and customer-scale datasets. P3/P4 were not started.
+- External classification: the full Subledger integration suite is 39/41; two large-scale fixture assumptions fail before Analysis-specific assertions. No Analysis or Subledger production logic was changed to force success.
+- Final evidence: `evidence/collections-acceptance/collections-pilot-evidence.md`, `worker-reliability.md`, `mixed-load.md`, browser screenshots, benchmark run records, and historical P0/P1 evidence.
 
 ## Consolidated P2 gap audit
 
@@ -47,7 +46,7 @@ The Product Owner authorization approved Collections Hygiene, the formal Analysi
 | Durable job claiming | `SKIP LOCKED`, lease token, renewal, retry budget, cancellation, fenced publication | PASS for PostgreSQL stale-lease and retry-budget tests; process termination/recovery is not a chaos certification | Analysis Worker/repository/schema | Duplicate claims, stale leases, retry/permanent failures, shutdown recovery and cancellation are proven |
 | Source completeness and financial truth | Bounded Subledger capability and deterministic seeded EGP result | PASS for seeded source watermark/metrics; synthetic dataset does not cover every currency/reversal fixture | Analysis/Subledger contract tests | Metrics reconcile to exact seeded source truth and unsupported history/branch is explicit |
 | Immutable publication and reviews | Immutable result/evidence/review triggers, legal-entity review scope, optimistic version, HTTP review `204` | PASS for tested completed recommendation; full role matrix remains limited | Analysis repository/API | Cross-tenant/recommendation-scope review is denied; stale version is rejected |
-| Frontend journey | Route, filters, explicit run, result/history/recommendation UI, real Playwright screenshot | PASS 1/1 on real Vite/API/PostgreSQL/Worker stack; mobile/LTR/denial states remain unmeasured | Subledger Analysis page + Playwright | Authorized journey, responsive RTL/LTR, denial, no-auto-run and review are captured and inspected |
-| Operational mixed load | Prior hardened platform diagnostic/load plus RabbitMQ-connected worker smoke | Platform p99 intentionally insufficient at 40 samples; matched Analysis mixed-load percentile/recovery run remains unmeasured | Performance harness/Worker evidence | Errors, latency, throughput, PostgreSQL and Worker contention/recovery are measured and labelled |
-| Repository gates | Builds, focused tests and architecture gates previously recorded | Three existing Subledger assertions remain outside Analysis ownership; Medium | Preserve and document unless regression is proven | Analysis gates pass; unrelated failures remain separately classified |
-| Documentation continuity | P2 evidence, worker reliability record and manifest exist | Checksum refresh is the remaining documentation action; Medium | Enterprise-analysis docs | Current SHA, matrix, evidence and checksums match the verified implementation delivery |
+| Frontend journey | Route, filters, explicit run, result/history/evidence/recommendation UI, real Playwright evidence | PASS 2/2 on real Vite/API/PostgreSQL/Worker stack; mobile/LTR and no-auto-run checks included | Subledger Analysis page + Playwright | Authorized journey, responsive RTL/LTR, denial, no-auto-run and review are captured and inspected |
+| Operational mixed load | Hardened A–E harness, 120 requests/scenario, concurrency 8, 20,000 synthetic open items, two matched runs plus corrected-label rerun | P99 is measured at 120 samples but noisy; local-only and not production certification | Performance harness/Worker evidence | Errors, latency, throughput, PostgreSQL and Worker contention/recovery are measured and labelled |
+| Repository gates | Builds, focused tests and runtime acceptance recorded | Two pre-existing Subledger performance-fixture assertions remain outside Analysis ownership; Medium | Preserve and document unless regression is proven | P2 Analysis gates pass; unrelated failures remain separately classified |
+| Documentation continuity | P2 evidence, worker reliability, mixed-load record, manifest and checksums | No open P2 documentation gap | Enterprise-analysis docs | Current evidence, limitations and checksums match the delivered scope |

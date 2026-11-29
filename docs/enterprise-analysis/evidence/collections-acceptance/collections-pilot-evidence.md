@@ -1,6 +1,6 @@
 # Collections Hygiene Foundation — Acceptance Evidence
 
-**Status:** `P2_PARTIALLY_VERIFIED`; the authorized foundation and Collections Hygiene vertical slice pass their focused functional, security, runtime and browser gates. Production-capacity certification and a clean unrelated-repository gate remain explicitly open.
+**Status:** `P2_COMPLETE`; the authorized foundation and Collections Hygiene vertical slice pass their functional, security, runtime, browser and local operational gates. Production-capacity certification remains explicitly deferred.
 
 ## Scope and ownership
 
@@ -45,8 +45,8 @@ All Analysis tables use tenant RLS and `FORCE ROW LEVEL SECURITY`; results, evid
 Focused and PostgreSQL proof:
 
 ```text
-dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj --no-restore -c Release
-Passed: 5, Failed: 0, Skipped: 0
+dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj --no-restore -c Release --logger "console;verbosity=minimal"
+Passed: 8, Failed: 0, Skipped: 0
 ```
 
 Existing runtime security proof on the same disposable database:
@@ -56,7 +56,7 @@ dotnet test backend/Tests/Security/SecurityTests.csproj --no-restore
 Passed: 7, Failed: 0, Skipped: 0
 ```
 
-The browser acceptance suite passed `1/1` against the real Vite/API/PostgreSQL/AnalysisWorker stack. Fresh screenshots were visually inspected at `artifacts/analysis-acceptance/real-stack/`. The page proved authorized navigation, no automatic run, explicit run, completed result, history and recommendation surface in Arabic RTL. The broader Subledger integration suite remains `38/41` from the prior verified run; its three baseline assertions are unrelated to Analysis.
+The browser acceptance suite passed `2/2` against the real Vite/API/PostgreSQL/AnalysisWorker stack. Fresh screenshots were visually inspected at `artifacts/analysis-acceptance/real-stack/`. The page proved authorized navigation, no automatic run, explicit run, completed result, history/evidence pagination, idempotency protection and recommendation surface in Arabic RTL, plus English/LTR and mobile overflow checks. The broader Subledger integration suite is `39/41`; two pre-existing large-scale fixture assertions fail because the disposable seed does not provide the dedicated scale fixtures. They are unrelated to Analysis and were not modified.
 
 The separate reliability record is [worker-reliability.md](worker-reliability.md).
 
@@ -71,8 +71,8 @@ The hardened platform harness was run after fixing a benchmark-only PowerShell s
 
 Representative controlled-load observations: Subledger party exposure at concurrency 8 was `p50 75.41 ms / p95 106.51 ms / p99 insufficient`, RPS `73.31`; peak sampled PostgreSQL connections `15`, active sessions `7`, sampled lock waits `5`; Docker PostgreSQL peak CPU `309.27%` and memory `3.25%`; primary API peak working set `357.77 MiB` and private memory `247.04 MiB`. These are platform baseline observations, not Analysis capacity certification.
 
-Durable benchmark artifacts are in `benchmark/diagnostic/` and `benchmark/load/`. The harness reports Development Seed size (`2` tenants, `4` legal entities, `300` parties, `142` open items in its independent fresh run) and explicitly excludes production, autoscaling, multi-region, RabbitMQ/Redis contention and large customer datasets. RabbitMQ startup was separately verified, but no statistically meaningful matched mixed-load percentile claim is made.
+Durable platform benchmark artifacts are in `benchmark/diagnostic/` and `benchmark/load/`. The matched Analysis harness and exact observations are in [mixed-load.md](mixed-load.md). The harness reports Development Seed size plus `20,000` synthetic open items for the pilot load; it explicitly excludes production, autoscaling, multi-region, broker contention certification and customer-scale datasets. RabbitMQ startup was separately verified; the matched local comparison recorded broker unavailability and bus stop, while the database-backed worker completed the recovery scenario.
 
-## Remaining gates
+## Final P2 gate review
 
-The implementation is not reported as production-capacity complete because three existing Subledger performance/integrity assertions remain red in the disposable run. Frontend typecheck and the frontend test suite (305/305), localization verification, Analysis/API builds, worker build, PostgreSQL analysis tests (5/5), security tests (7/7), browser acceptance (1/1), frontend production build, frontend architecture boundary checks, module manifest validation, migration-policy validation and API drift checks passed.
+P2 is accepted for the authorized foundation and Collections Hygiene pilot. Frontend typecheck and the frontend test suite (305/305), localization verification, Analysis/API builds, worker build, PostgreSQL analysis tests (8/8), security tests (7/7), browser acceptance (2/2), frontend production build, frontend architecture boundary checks, module manifest validation, migration-policy validation and API drift checks passed. The two Subledger fixture failures remain explicitly recorded as external reds, not silently converted to green. Production-capacity certification and P3/P4 remain out of scope.

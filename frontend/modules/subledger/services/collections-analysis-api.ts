@@ -17,6 +17,8 @@ export interface AnalysisRun {
   readonly warnings: readonly string[];
 }
 export interface AnalysisRunPage { readonly items: readonly AnalysisRun[]; readonly nextCursor?: string | null; }
+export interface AnalysisEvidence { readonly evidenceType: string; readonly sourceReference: string; readonly dueDate?: string | null; readonly currency: string; readonly openAmount: string; readonly explanation: string; }
+export interface AnalysisEvidencePage { readonly items: readonly AnalysisEvidence[]; readonly nextCursor?: string | null; }
 export interface AnalysisRequest { readonly legalEntityId: string; readonly branchId?: string | null; readonly partyIds?: readonly string[] | null; readonly asOfDate?: string | null; readonly dueBefore?: string | null; readonly pageSize?: number | null; }
 export interface AnalysisMetric { readonly code: string; readonly labelAr: string; readonly currency: string; readonly amount: string; readonly count: number; }
 export interface AnalysisPartySummary { readonly label: string; readonly currency: string; readonly openAmount: string; readonly overdueAmount: string; readonly openItemCount: number; readonly partialItemCount: number; }
@@ -36,6 +38,10 @@ export const collectionsAnalysisApi = {
     httpClient(`${base}/runs`, { ...options(request.legalEntityId), method: "POST", body: JSON.stringify(request), idempotencyKey: generateKey() }),
   status: (runId: string) => httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`),
   result: (runId: string) => httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`),
+  evidence: (runId: string, cursor?: string) => {
+    const query = new URLSearchParams({ pageSize: "100" }); if (cursor) query.set("cursor", cursor);
+    return httpClient<AnalysisEvidencePage>(`${base}/runs/${encodeURIComponent(runId)}/evidence?${query.toString()}`);
+  },
   recommendations: (runId: string) => httpClient<readonly AnalysisRecommendation[]>(`${base}/runs/${encodeURIComponent(runId)}/recommendations`),
   review: (id: string, decision: "Accepted" | "Rejected" | "Deferred", expectedVersion: number, note?: string) =>
     httpClient(`${base}/recommendations/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify({ decision, expectedVersion, note }), idempotencyKey: generateKey() })

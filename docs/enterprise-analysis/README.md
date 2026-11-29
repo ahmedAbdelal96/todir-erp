@@ -1,6 +1,6 @@
 # ToDir ERP — Business Analysis & Decision Recommendations | P2 Foundation Evidence
 
-**Version:** 1.2 — P1 approval closed; P2 foundation and Collections Hygiene partially verified  
+**Version:** 1.3 — P1 approval closed; P2 foundation and Collections Hygiene accepted  
 **Prepared:** 2026-11-29  
 **Reference branch:** `dev`  
 **Current repository baseline:** task-owned final commit recorded at delivery  
@@ -8,7 +8,7 @@
 
 > **ما هذه الحزمة؟** مجموعة مواصفات وأدلة تنفيذ مرتبة لتحليلات الأعمال والتوصيات داخل ToDir، مع الحفاظ على أداء ووظائف ERP الحالية. تم تنفيذ طبقة Analysis ومسار Collections Hygiene المصرّح به فقط؛ أما الإنتاج واسع النطاق وP3/P4 فما زالا خارج نطاق هذه الأدلة.
 
-> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وتحقق مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح على بيئة محلية disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md) و[دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية، ولا تغلق بوابة P2 الكاملة قبل معالجة القيود المذكورة.
+> **حالة P1/P2 الحالية:** أُغلقت موافقات P1 المطلوبة، وقُبل مسار Collections Hygiene وظيفياً وأمنياً وعبر المتصفح وبقياسات mixed-load محلية على بيئة disposable. راجع [دليل قبول Collections Hygiene](evidence/collections-acceptance/collections-pilot-evidence.md)، [دليل موثوقية العامل](evidence/collections-acceptance/worker-reliability.md)، و[دليل mixed-load](evidence/collections-acceptance/mixed-load.md). لا تمثل هذه الأدلة شهادة سعة إنتاجية.
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
 
@@ -77,7 +77,7 @@
 
 ## Definition of Ready لهذه الوثائق
 
-هذه حزمة **P1 approval closed / P2 foundation partially verified**. P0 مغلق حسب أدلته، وأدلة تنفيذ Collections Hygiene موجودة في `evidence/collections-acceptance/`. لا يجوز اعتبارها شهادة سعة إنتاجية أو إغلاق P2 الكامل قبل معالجة القيود المسجلة.
+هذه حزمة **P1 approval closed / P2 foundation and Collections Hygiene accepted**. P0 مغلق حسب أدلته، وأدلة التنفيذ والاختبارات والأداء المحلي موجودة في `evidence/collections-acceptance/`. لا يجوز اعتبارها شهادة سعة إنتاجية؛ customer-scale capacity مؤجلة لمهمة لاحقة.
 
 ## References
 

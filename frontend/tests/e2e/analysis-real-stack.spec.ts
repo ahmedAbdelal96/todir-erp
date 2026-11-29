@@ -24,6 +24,7 @@ test.describe("Collections analysis real-stack acceptance", () => {
     expect(login.ok()).toBeTruthy();
     await page.addInitScript((entityId) => {
       window.localStorage.setItem("todir_active_legal_entity_id", entityId);
+      window.localStorage.setItem("todir.ui.language", "ar");
     }, ATLAS_ENTITY_ID);
   }
 
@@ -35,7 +36,19 @@ test.describe("Collections analysis real-stack acceptance", () => {
     await expect(page.getByLabel("المستحق قبل")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "01-analysis-empty-ready.png"), fullPage: false });
 
-    await page.getByRole("button", { name: "بدء التحليل" }).click();
+    const runButton = page.getByRole("button", { name: "بدء التحليل" });
+    let runRequestCount = 0;
+    let idempotencyKey: string | undefined;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/api/v1/analysis/runs")) {
+        runRequestCount += 1;
+        idempotencyKey = request.headers()["x-idempotency-key"];
+      }
+    });
+    await runButton.click();
+    await expect(runButton).toBeDisabled();
+    expect(runRequestCount).toBe(1);
+    expect(idempotencyKey).toBeTruthy();
     await expect(page.getByText(/ملخص الذمم المدينة|جاري تجهيز نتيجة التحليل|التحليل قيد التجهيز/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("ملخص الذمم المدينة", { exact: true })).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText("تركيز الأرصدة حسب العميل", { exact: true })).toBeVisible();
@@ -48,5 +61,25 @@ test.describe("Collections analysis real-stack acceptance", () => {
       await expect(accept).toBeDisabled({ timeout: 10_000 });
     }
     await page.screenshot({ path: path.join(ARTIFACTS, "03-analysis-review-action.png"), fullPage: false });
+  });
+
+  test("does not create a run on opening, filtering, or refresh, and keeps the layout usable in English", async ({ page }) => {
+    await login(page);
+    let runPosts = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/api/v1/analysis/runs")) runPosts += 1;
+    });
+    await page.goto("/subledger/analysis/collections-hygiene");
+    await expect(page.getByText("تحليل تحصيلات العملاء", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.getByLabel("المستحق قبل").fill("2026-01-01");
+    await page.reload();
+    expect(runPosts).toBe(0);
+
+    await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
+    await expect(page.getByText("Collections Hygiene", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
   });
 });

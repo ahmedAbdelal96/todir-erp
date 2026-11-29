@@ -20,3 +20,7 @@ The recommended host is a minimal .NET Analysis worker executable in the existin
 ## Release gates
 
 No P2 release without: architecture tests, migration/RLS tests, owner-contract tests, explicit-run/idempotency tests, retry/lease/cancel/restart tests, source completeness tests, recommendation audit tests, authorization/RLS matrix, real frontend route evidence, and repeatable performance report with dataset size and environment. A successful Development Seed run is not production capacity certification.
+
+## Verification outcome — 2026-11-29
+
+The authorized P2 gates were executed on disposable PostgreSQL and real API/worker/frontend stacks. Analysis reliability passed 8/8, security passed 7/7, browser acceptance passed 2/2, and the matched A–E mixed-load harness completed two 120-request repetitions plus a corrected-label rerun with zero operational errors, zero lock waits and successful worker restart recovery. The broader Subledger suite remains 39/41 because two pre-existing performance-fixture assumptions are not satisfied by the disposable seed; they are recorded as external and were not changed. Production-capacity certification and P3/P4 remain out of scope.

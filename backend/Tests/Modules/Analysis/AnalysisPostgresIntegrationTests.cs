@@ -75,6 +75,74 @@ public sealed class AnalysisPostgresIntegrationTests
         await DeleteRunAsync(admin, runId);
     }
 
+    [Fact]
+    public async Task ConcurrentWorkersOnlyOneCanLeaseTheSameQueuedJob()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+
+        var claims = await Task.WhenAll(
+            repository.ClaimNextJobAsync("analysis-test-concurrent-a", TimeSpan.FromSeconds(30), default),
+            repository.ClaimNextJobAsync("analysis-test-concurrent-b", TimeSpan.FromSeconds(30), default));
+
+        Assert.Single(claims, claim => claim is not null);
+        Assert.Single(claims, claim => claim is null);
+        await DeleteRunAsync(admin, runId);
+    }
+
+    [Fact]
+    public async Task CancellationPreventsClaimAndPublishesNoPartialResult()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var queuedRunId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+
+        Assert.True(await repository.CancelAsync(Tenant, queuedRunId, default));
+        Assert.Null(await repository.ClaimNextJobAsync("analysis-test-cancel-queued", TimeSpan.FromSeconds(30), default));
+        Assert.Equal("Cancelled", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", Tenant.Value, queuedRunId));
+        Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, queuedRunId));
+        await DeleteRunAsync(admin, queuedRunId);
+
+        var runningRunId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var claim = await repository.ClaimNextJobAsync("analysis-test-cancel-running", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(claim);
+        Assert.True(await repository.CancelAsync(Tenant, runningRunId, default));
+        var work = new AnalysisWorkResult(
+            new(runningRunId, "collections-hygiene", 1, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            [], []);
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, claim!, work, "test", default));
+        Assert.Equal("analysis.cancelled", error.Code);
+        await repository.MarkCancelledAsync(claim!, default);
+        Assert.Equal("Cancelled", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", Tenant.Value, runningRunId));
+        Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, runningRunId));
+        await DeleteRunAsync(admin, runningRunId);
+    }
+
+    [Fact]
+    public async Task PermanentFailureDoesNotRequeueOrPublishAResult()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var claim = await repository.ClaimNextJobAsync("analysis-test-permanent-failure", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(claim);
+
+        await repository.MarkFailedAsync(Tenant, claim!, "analysis.source_invalid", "permanent source error", retryable: false, default);
+
+        Assert.Equal("Failed", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", Tenant.Value, runId));
+        Assert.Equal("Failed", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_job where tenant_id=$1 and id=$2", Tenant.Value, claim!.JobId));
+        Assert.Null(await repository.ClaimNextJobAsync("analysis-test-permanent-retry", TimeSpan.FromSeconds(30), default));
+        Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, runId));
+        await DeleteRunAsync(admin, runId);
+    }
+
     private static NpgsqlDataSource CreateRuntimeDataSource()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_ANALYSIS_TEST_CONNECTION");
