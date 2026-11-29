@@ -73,7 +73,8 @@ export const PLANNING_QUERY_KEYS = {
   compareVersions: (id: string, otherId: string, legalEntityId: string) => [...PLANNING_QUERY_KEYS.all, "compare", id, otherId, legalEntityId] as const,
   currentBudget: (baselineId: string) => [...PLANNING_QUERY_KEYS.all, "currentBudget", baselineId] as const,
   bucketAvailability: (bucketId: string) => [...PLANNING_QUERY_KEYS.all, "bucketAvailability", bucketId] as const,
-  budgetOverride: (overrideId: string) => [...PLANNING_QUERY_KEYS.all, "budgetOverride", overrideId] as const
+  budgetOverride: (overrideId: string) => [...PLANNING_QUERY_KEYS.all, "budgetOverride", overrideId] as const,
+  budgetOverrides: (bucketId?: string) => [...PLANNING_QUERY_KEYS.all, "budgetOverrides", bucketId ?? "all"] as const
 };
 
 export function usePlanningCycles(legalEntityId?: string | null, enabled = true) {
@@ -641,6 +642,22 @@ export function useApproveBudgetTransfer() {
   });
 }
 
+export function useBudgetPolicies(legalEntityId?: string | null) {
+  return useQuery({
+    queryKey: ["planning", "budget-policies", legalEntityId],
+    queryFn: () => planningApi.listBudgetPolicies(legalEntityId),
+    enabled: Boolean(legalEntityId)
+  });
+}
+
+export function useBudgetBuckets(legalEntityId?: string | null, policyId?: string | null, planVersionId?: string | null) {
+  return useQuery({
+    queryKey: ["planning", "budget-buckets", legalEntityId, policyId, planVersionId],
+    queryFn: () => planningApi.listBudgetBuckets(legalEntityId, policyId, planVersionId),
+    enabled: Boolean(legalEntityId)
+  });
+}
+
 export function useBucketAvailability(bucketId: string) {
   return useQuery({
     queryKey: PLANNING_QUERY_KEYS.bucketAvailability(bucketId),
@@ -663,6 +680,14 @@ export function useCheckAndReserveBudget() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: PLANNING_QUERY_KEYS.all });
     }
+  });
+}
+
+export function useBudgetOverrides(bucketId?: string, enabled = true) {
+  return useQuery({
+    queryKey: PLANNING_QUERY_KEYS.budgetOverrides(bucketId),
+    queryFn: () => planningApi.listBudgetOverrides(bucketId),
+    enabled
   });
 }
 

@@ -122,7 +122,12 @@ export const en = {
     Allow: "Allowed",
     Allowed: "Allowed",
     NoControl: "No Control",
-    Prioritized: "Prioritized"
+    Prioritized: "Prioritized",
+    Monthly: "Monthly",
+    Quarterly: "Quarterly",
+    Annual: "Annual",
+    Calculated: "Calculated",
+    Input: "Input"
   },
   fields: {
     name: "Name",
@@ -195,6 +200,7 @@ export const en = {
     sourceModule: "Source Module",
     sourceWatermark: "Source Watermark",
     bucketId: "Budget Bucket",
+    customBucketId: "Custom Bucket ID",
     policyMode: "Control Policy",
     thresholdPercent: "Threshold %",
     targetAmount: "Management Target",
@@ -255,6 +261,7 @@ export const en = {
     formulaHint: "Supported operators: +, -, *, / on metric codes (e.g.: Revenue - OPEX)."
   },
   actions: {
+    createPolicy: "Create Control Policy",
     createCycle: "Create Cycle",
     createVersion: "Create Plan Version",
     createAnnualBudget: "Create Simple Annual Budget",
@@ -332,6 +339,9 @@ export const en = {
     budgetWarning: "Budget Warning: This transaction exceeds the warning threshold for the budget bucket.",
     budgetBlocked: "Transaction Blocked: Insufficient available budget under strict control policy.",
     budgetApprovalRequired: "Transaction requires a budget override approval due to budget threshold exceeded.",
+    noBudgetControlPolicy: "No budget control policy configured for this legal entity. Operational transactions proceed without pre-expenditure blocks until a control policy is activated.",
+    noBucketsFound: "No budget buckets found for this active policy.",
+    selectBucketPrompt: "Select a budget bucket to check...",
     staleConflict: "Data was modified by another user. Review changes before saving again."
   },
   errors: {

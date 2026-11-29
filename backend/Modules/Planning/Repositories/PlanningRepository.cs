@@ -230,6 +230,26 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
         var id = Guid.CreateVersion7(); await Exec(c, "insert into business_planning.budget_control_policy(tenant_id,id,legal_entity_id,name,mode,basis,threshold_percent) values($1,$2,$3,$4,$5,$6,$7)", token, tenant.Value, id, legalEntityId, name.Trim(), normalizedMode, normalizedBasis, threshold); return id;
     }, ct);
 
+    public Task<IReadOnlyList<BudgetPolicyView>> ListPoliciesAsync(TenantId tenant, Guid? legalEntityId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
+    {
+        await using var cmd = Cmd(c, "select id, legal_entity_id, name, mode, basis, threshold_percent, active, control_horizon from business_planning.budget_control_policy where tenant_id=$1 and ($2::uuid is null or legal_entity_id=$2) and active=true order by name", tenant.Value, Db(legalEntityId));
+        await using var reader = await cmd.ExecuteReaderAsync(token);
+        var list = new List<BudgetPolicyView>();
+        while (await reader.ReadAsync(token))
+            list.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetDecimal(5), reader.GetBoolean(6), reader.GetString(7)));
+        return (IReadOnlyList<BudgetPolicyView>)list;
+    }, ct);
+
+    public Task<IReadOnlyList<BudgetBucketView>> ListBucketsAsync(TenantId tenant, Guid? legalEntityId, Guid? policyId, Guid? planVersionId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (c, token) =>
+    {
+        await using var cmd = Cmd(c, @"select b.id, b.policy_id, b.plan_version_id, b.legal_entity_id, b.period_start, b.metric_code, b.dimension_key::text, b.original_budget, coalesce(b.original_budget+b.revision_total+b.transfer_in-b.transfer_out,0), coalesce(b.original_budget+b.revision_total+b.transfer_in-b.transfer_out-b.actual_total-b.commitment_total-b.precommitment_total,0), b.currency_code from business_planning.budget_control_bucket b where b.tenant_id=$1 and ($2::uuid is null or b.legal_entity_id=$2) and ($3::uuid is null or b.policy_id=$3) and ($4::uuid is null or b.plan_version_id=$4) order by b.period_start, b.metric_code", tenant.Value, Db(legalEntityId), Db(policyId), Db(planVersionId));
+        await using var reader = await cmd.ExecuteReaderAsync(token);
+        var list = new List<BudgetBucketView>();
+        while (await reader.ReadAsync(token))
+            list.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetFieldValue<DateOnly>(4), reader.GetString(5), reader.GetString(6), reader.GetDecimal(7), reader.GetDecimal(8), reader.GetDecimal(9), reader.GetString(10).Trim()));
+        return (IReadOnlyList<BudgetBucketView>)list;
+    }, ct);
+
     public async Task<BudgetOverrideView> RequestBudgetOverrideAsync(TenantId tenant, Guid actor, Guid membershipId, BudgetOverrideRequest request, CancellationToken ct)
     {
         if (approvals is null) throw new PlanningException("planning.approvals_unavailable");
@@ -265,6 +285,41 @@ public sealed partial class PlanningRepository(ITransactionCoordinator coordinat
         {
             await Exec(c, "update business_planning.budget_override set state='Pending',approval_request_id=$3 where tenant_id=$1 and id=$2 and state='Requested'", token, tenant.Value, seed.Id, approval.Id);
             return await ReadBudgetOverride(c, tenant.Value, seed.Id, token) ?? throw new PlanningException("planning.budget_override_not_found");
+        }, ct);
+    }
+
+    public async Task<IReadOnlyList<BudgetOverrideView>> ListBudgetOverridesAsync(TenantId tenant, Guid? bucketId, CancellationToken ct)
+    {
+        return await coordinator.ExecuteAsync(tenant, async (c, token) =>
+        {
+            var sql = bucketId.HasValue && bucketId.Value != Guid.Empty
+                ? "select id,bucket_id,coalesce(source_module,''),coalesce(source_document_id,''),coalesce(source_line_id,''),coalesce(source_version,''),amount,used_amount,coalesce(currency_code,''),state,reason,approval_request_id,requested_by,approved_by,valid_until from business_planning.budget_override where tenant_id=$1 and bucket_id=$2 order by created_at desc limit 100"
+                : "select id,bucket_id,coalesce(source_module,''),coalesce(source_document_id,''),coalesce(source_line_id,''),coalesce(source_version,''),amount,used_amount,coalesce(currency_code,''),state,reason,approval_request_id,requested_by,approved_by,valid_until from business_planning.budget_override where tenant_id=$1 order by created_at desc limit 100";
+            await using var command = bucketId.HasValue && bucketId.Value != Guid.Empty
+                ? Cmd(c, sql, tenant.Value, bucketId.Value)
+                : Cmd(c, sql, tenant.Value);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            var list = new List<BudgetOverrideView>();
+            while (await reader.ReadAsync(token))
+            {
+                list.Add(new BudgetOverrideView(
+                    reader.GetGuid(0),
+                    reader.GetGuid(1),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetString(4),
+                    reader.GetString(5),
+                    reader.GetDecimal(6),
+                    reader.GetDecimal(7),
+                    reader.GetString(8).Trim(),
+                    reader.GetString(9),
+                    reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetGuid(11),
+                    reader.GetGuid(12),
+                    reader.IsDBNull(13) ? null : reader.GetGuid(13),
+                    reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14)));
+            }
+            return list;
         }, ct);
     }
 

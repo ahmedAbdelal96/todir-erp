@@ -13,7 +13,7 @@ import {
   useCreatePlanningCycle,
   useCreatePlanVersion,
   useCreateBaseline,
-  useWriteGridBatch,
+  useSpreadExact,
   useAddOpexLine
 } from "../hooks/use-planning-queries.ts";
 import { mapPlanningError } from "../services/planning-error-map.ts";
@@ -50,18 +50,21 @@ export function SimpleAnnualBudgetModal({
   // Resumable state across partial network or step failures
   const [createdCycleId, setCreatedCycleId] = useState<string | null>(null);
   const [createdVersionId, setCreatedVersionId] = useState<string | null>(null);
+  const [hasRecordedRevenue, setHasRecordedRevenue] = useState(false);
+  const [hasRecordedOpex, setHasRecordedOpex] = useState(false);
+  const [hasCreatedBaseline, setHasCreatedBaseline] = useState(false);
 
   const createCycle = useCreatePlanningCycle();
   const createVersion = useCreatePlanVersion();
   const createBaseline = useCreateBaseline();
-  const writeGrid = useWriteGridBatch();
+  const spreadExact = useSpreadExact();
   const addOpexLine = useAddOpexLine();
 
   const isPending =
     createCycle.isPending ||
     createVersion.isPending ||
     createBaseline.isPending ||
-    writeGrid.isPending ||
+    spreadExact.isPending ||
     addOpexLine.isPending;
 
   // Fiscal periods calculation
@@ -69,7 +72,7 @@ export function SimpleAnnualBudgetModal({
     return generateFiscalPeriods(startPeriod, endPeriod);
   }, [startPeriod, endPeriod]);
 
-  // Exact period distribution preview
+  // Exact period distribution preview using integer minor units (cents/piastres)
   const distributionPreview = useMemo(() => {
     const revParsed = parseSafeDecimal(revenueAmount, { allowNegative: false });
     const opexParsed = parseSafeDecimal(opexAmount, { allowNegative: false });
@@ -77,21 +80,26 @@ export function SimpleAnnualBudgetModal({
     const count = targetPeriods.length;
     if (count === 0) return [];
 
-    const revTotal = revParsed.isValid ? revParsed.value : 0;
-    const opexTotal = opexParsed.isValid ? opexParsed.value : 0;
+    const revCents = revParsed.isValid ? Math.round(revParsed.value * 100) : 0;
+    const opexCents = opexParsed.isValid ? Math.round(opexParsed.value * 100) : 0;
 
-    const revBase = Math.floor((revTotal / count) * 100) / 100;
-    const opexBase = Math.floor((opexTotal / count) * 100) / 100;
+    const revBase = Math.floor(revCents / count);
+    let revRemainder = revCents - revBase * count;
 
-    return targetPeriods.map((p, idx) => {
-      // Add remainder to last period for exact rounding integrity
-      const isLast = idx === count - 1;
-      const revPeriod = isLast ? Math.round((revTotal - revBase * (count - 1)) * 100) / 100 : revBase;
-      const opexPeriod = isLast ? Math.round((opexTotal - opexBase * (count - 1)) * 100) / 100 : opexBase;
+    const opexBase = Math.floor(opexCents / count);
+    let opexRemainder = opexCents - opexBase * count;
+
+    return targetPeriods.map((p) => {
+      const pRevCents = revBase + (revRemainder > 0 ? 1 : 0);
+      if (revRemainder > 0) revRemainder--;
+
+      const pOpexCents = opexBase + (opexRemainder > 0 ? 1 : 0);
+      if (opexRemainder > 0) opexRemainder--;
+
       return {
         period: p,
-        revenue: revPeriod,
-        opex: opexPeriod
+        revenue: pRevCents / 100,
+        opex: pOpexCents / 100
       };
     });
   }, [fiscalPeriods, spreadMethod, revenueAmount, opexAmount, startPeriod]);
@@ -167,40 +175,37 @@ export function SimpleAnnualBudgetModal({
         setCreatedVersionId(versionId);
       }
 
-      // Step 3: Spread Revenue to grid (Revenue has source_policy = 'Input')
+      // Step 3: Spread Revenue to grid using server-authoritative spreading capability
       const targetPeriods = spreadMethod === "Equal" ? fiscalPeriods : [startPeriod];
       const count = targetPeriods.length;
 
-      if (revParsed > 0) {
-        const revBase = Math.floor((revParsed / count) * 100) / 100;
-        const cells = targetPeriods.map((p, idx) => {
-          const isLast = idx === count - 1;
-          const revPeriod = isLast ? Math.round((revParsed - revBase * (count - 1)) * 100) / 100 : revBase;
-          return {
-            legalEntityId,
-            periodStart: p,
-            metricCode: "Revenue",
-            dimensionKey: {},
-            amount: revPeriod,
-            currencyCode,
-            explicitZero: false,
-            sourceLabel: `SME Budget:${spreadMethod}`
-          };
-        });
-
-        await writeGrid.mutateAsync({
+      if (revParsed > 0 && !hasRecordedRevenue) {
+        await spreadExact.mutateAsync({
           planVersionId: versionId,
-          cells
+          legalEntityId,
+          metricCode: "Revenue",
+          dimensionKey: {},
+          total: revParsed,
+          currencyCode,
+          method: spreadMethod === "Equal" ? "Even" : "Manual",
+          targetPeriods,
+          weights: spreadMethod === "Equal" ? targetPeriods.map(() => 1) : [1]
         });
+        setHasRecordedRevenue(true);
       }
 
-      // Step 4: Record OPEX lines if provided
-      if (opexParsed > 0) {
-        const opexBase = Math.floor((opexParsed / count) * 100) / 100;
+      // Step 4: Record OPEX lines if provided (idempotent guard prevents duplicate lines on retry)
+      if (opexParsed > 0 && !hasRecordedOpex) {
+        const totalCents = Math.round(opexParsed * 100);
+        const baseCents = Math.floor(totalCents / count);
+        let remainderCents = totalCents - baseCents * count;
+
         for (let idx = 0; idx < count; idx++) {
           const p = targetPeriods[idx]!;
-          const isLast = idx === count - 1;
-          const opexPeriod = isLast ? Math.round((opexParsed - opexBase * (count - 1)) * 100) / 100 : opexBase;
+          const periodCents = baseCents + (remainderCents > 0 ? 1 : 0);
+          if (remainderCents > 0) remainderCents--;
+          const opexPeriod = periodCents / 100;
+
           await addOpexLine.mutateAsync({
             planVersionId: versionId,
             legalEntityId,
@@ -216,16 +221,18 @@ export function SimpleAnnualBudgetModal({
             source: `SME Budget:${spreadMethod}`
           });
         }
+        setHasRecordedOpex(true);
       }
 
-      // Step 5: Establish initial baseline with explicit amount
-      if (baselineParsed > 0) {
+      // Step 5: Establish initial baseline with explicit amount (idempotent guard prevents duplicate baselines on retry)
+      if (baselineParsed > 0 && !hasCreatedBaseline) {
         await createBaseline.mutateAsync({
           planVersionId: versionId,
           name: `${name.trim()} - Baseline`,
           originalTotal: baselineParsed,
           currencyCode
         });
+        setHasCreatedBaseline(true);
       }
 
       // Complete and notify caller with new version ID

@@ -274,6 +274,31 @@ export interface BudgetCheckView {
   readonly reservationId?: string | null;
 }
 
+export interface BudgetPolicyView {
+  readonly id: string;
+  readonly legalEntityId: string;
+  readonly name: string;
+  readonly mode: string;
+  readonly basis: string;
+  readonly thresholdPercent: number;
+  readonly active: boolean;
+  readonly controlHorizon: string;
+}
+
+export interface BudgetBucketView {
+  readonly id: string;
+  readonly policyId: string;
+  readonly planVersionId: string;
+  readonly legalEntityId: string;
+  readonly periodStart: string;
+  readonly metricCode: string;
+  readonly dimensionKeyJson: string;
+  readonly originalBudget: number;
+  readonly currentBudget: number;
+  readonly available: number;
+  readonly currencyCode: string;
+}
+
 export interface BudgetAvailabilityView {
   readonly bucketId: string;
   readonly currentBudget: number;

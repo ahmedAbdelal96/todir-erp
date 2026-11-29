@@ -85,7 +85,9 @@ export function PlanningOverviewPage(): React.JSX.Element {
   };
 
   const cfoMetrics = cfoQuery.data?.metrics ?? [];
-  const primaryMetric = cfoMetrics[0];
+  const totalForecastAmount = cfoMetrics.reduce((sum, m) => sum + m.reportingForecastAmount, 0);
+  const totalActualAmount = cfoMetrics.reduce((sum, m) => sum + m.reportingActualAmount, 0);
+  const totalVarianceAmount = cfoMetrics.reduce((sum, m) => sum + m.reportingVarianceAmount, 0);
 
   const helpSteps = t("help.overview.workflowSteps", { returnObjects: true }) as readonly string[];
   const helpConcepts = t("help.overview.keyConcepts", { returnObjects: true }) as readonly string[];
@@ -190,20 +192,20 @@ export function PlanningOverviewPage(): React.JSX.Element {
             <StatCard
               title={t("kpi.forecastTotal")}
               value={
-                primaryMetric ? (
-                  <MoneyDisplay value={toMoney(primaryMetric.reportingForecastAmount, primaryMetric.reportingCurrencyCode)} />
+                cfoMetrics.length > 0 ? (
+                  <MoneyDisplay value={toMoney(totalForecastAmount, currencyCode)} />
                 ) : (
                   "—"
                 )
               }
-              subtitle={primaryMetric ? formatMetricLabel(primaryMetric.metricCode, t) : activeVersion?.name}
+              subtitle={activeVersion ? `${activeVersion.name} (${t(`statuses.${activeVersion.state}`, activeVersion.state)})` : undefined}
               intent="info"
             />
             <StatCard
               title={t("kpi.actuals")}
               value={
-                primaryMetric ? (
-                  <MoneyDisplay value={toMoney(primaryMetric.reportingActualAmount, primaryMetric.reportingCurrencyCode)} />
+                cfoMetrics.length > 0 ? (
+                  <MoneyDisplay value={toMoney(totalActualAmount, currencyCode)} />
                 ) : (
                   "—"
                 )
@@ -216,14 +218,14 @@ export function PlanningOverviewPage(): React.JSX.Element {
             <StatCard
               title={t("kpi.variance")}
               value={
-                primaryMetric ? (
-                  <MoneyDisplay value={toMoney(primaryMetric.reportingVarianceAmount, primaryMetric.reportingCurrencyCode)} />
+                cfoMetrics.length > 0 ? (
+                  <MoneyDisplay value={toMoney(totalVarianceAmount, currencyCode)} />
                 ) : (
                   "—"
                 )
               }
-              subtitle={primaryMetric ? formatSourceBasis(primaryMetric.sourceBasis, t) : undefined}
-              intent={primaryMetric && primaryMetric.reportingVarianceAmount < 0 ? "warning" : "success"}
+              subtitle={cfoMetrics.length > 0 ? `${cfoMetrics.length} ${t("fields.metric")}` : undefined}
+              intent={totalVarianceAmount < 0 ? "warning" : "success"}
             />
           </div>
 

@@ -99,7 +99,7 @@ export function formatMetricLabel(metricCode: string, t: (key: any) => string): 
   if (!metricCode) return metricCode;
   const key = `metrics.${metricCode.toLowerCase()}`;
   const translated = t(key);
-  return translated && translated !== key ? `${translated} (${metricCode})` : metricCode;
+  return translated && translated !== key ? translated : metricCode;
 }
 
 export function formatSourceBasis(sourceBasis: string | null | undefined, t: (key: any) => string): string {

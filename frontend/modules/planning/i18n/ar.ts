@@ -122,7 +122,12 @@ export const ar = {
     Allow: "مسموح",
     Allowed: "مسموح",
     NoControl: "بدون رقابة",
-    Prioritized: "ذات أولوية"
+    Prioritized: "ذات أولوية",
+    Monthly: "شهري",
+    Quarterly: "ربع سنوي",
+    Annual: "سنوي",
+    Calculated: "محسوب آلياً",
+    Input: "إدخال مباشر"
   },
   fields: {
     name: "الاسم",
@@ -195,6 +200,7 @@ export const ar = {
     sourceModule: "الموديول المصدر",
     sourceWatermark: "علامة التحديث المرجعية",
     bucketId: "وعاء الموازنة",
+    customBucketId: "معرف وعاء مخصص",
     policyMode: "سياسة الرقابة",
     thresholdPercent: "حد التنبيه %",
     targetAmount: "المستهدف الإداري",
@@ -255,6 +261,7 @@ export const ar = {
     formulaHint: "العمليات المدعومة: + و - و * و / على أكواد المقاييس (مثل: Revenue - OPEX)."
   },
   actions: {
+    createPolicy: "إنشاء سياسة رقابة جديدة",
     createCycle: "إنشاء دورة تخطيط",
     createVersion: "إنشاء إصدار خطة",
     createAnnualBudget: "إنشاء موازنة سنوية مبسطة",
@@ -332,6 +339,9 @@ export const ar = {
     budgetWarning: "تنبيه موازنة: هذا الصرف يتجاوز الحد التحذيري للوعاء المالي.",
     budgetBlocked: "تم حظر العملية: الرصيد المتاح في الموازنة غير كافٍ حسب سياسة الرقابة الصارمة.",
     budgetApprovalRequired: "يتطلب الصرف موافقة استثنائية (Override) بسبب تجاوز رصيد الموازنة.",
+    noBudgetControlPolicy: "لا توجد سياسة رقابة موازنة مهيأة لهذه المنشأة القانونية. يتم تطبيق الرقابة تلقائياً عند اعتماد ونشر سياسة موازنة.",
+    noBucketsFound: "لا توجد أوعية موازنة مسجلة ضمن هذه السياسة.",
+    selectBucketPrompt: "اختر وعاء الموازنة للفحص...",
     staleConflict: "تم تحديث البيانات من مستخدم آخر. يرجى مراجعة التعديلات قبل إعادة الحفظ."
   },
   errors: {

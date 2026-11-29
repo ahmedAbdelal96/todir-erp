@@ -108,6 +108,7 @@ export function PlanningGridPage(): React.JSX.Element {
 
   // Excel / CSV Import Modal
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [uploadedXlsxFile, setUploadedXlsxFile] = useState<File | null>(null);
   const [csvText, setCsvText] = useState("");
   const [importPreviewResult, setImportPreviewResult] = useState<CsvImportView | null>(null);
 
@@ -773,7 +774,16 @@ export function PlanningGridPage(): React.JSX.Element {
       </Dialog>
 
       {/* Excel / CSV Import Modal */}
-      <Dialog isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} title={t("actions.importXlsx")} size="medium">
+      <Dialog
+        isOpen={isImportOpen}
+        onClose={() => {
+          setIsImportOpen(false);
+          setUploadedXlsxFile(null);
+          setImportPreviewResult(null);
+        }}
+        title={t("actions.importXlsx")}
+        size="medium"
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
             <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, marginBottom: "0.35rem" }}>
@@ -784,10 +794,25 @@ export function PlanningGridPage(): React.JSX.Element {
               accept=".xlsx"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void handleXlsxFileUpload(file, false);
+                if (file) {
+                  setUploadedXlsxFile(file);
+                  void handleXlsxFileUpload(file, false);
+                }
               }}
             />
           </div>
+
+          {uploadedXlsxFile ? (
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <Button
+                variant="primary"
+                isDisabled={importXlsxCommit.isPending}
+                onPress={() => void handleXlsxFileUpload(uploadedXlsxFile, true)}
+              >
+                {t("actions.commit")}
+              </Button>
+            </div>
+          ) : null}
 
           <TextArea
             label={t("actions.importCsv")}

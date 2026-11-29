@@ -11,6 +11,7 @@ import type {
   AssumptionView,
   BudgetAvailabilityView,
   BudgetBucketRequest,
+  BudgetBucketView,
   BudgetCheckRequest,
   BudgetCheckView,
   BudgetControlReconciliationRequest,
@@ -18,6 +19,7 @@ import type {
   BudgetOverrideDecisionRequest,
   BudgetOverrideRequest,
   BudgetOverrideView,
+  BudgetPolicyView,
   CalculationRunView,
   CapexPlanRequest,
   CapexPlanView,
@@ -259,8 +261,20 @@ export const planningApi = {
     const params = new URLSearchParams({ legalEntityId, name, mode, basis, thresholdPercent: String(thresholdPercent) });
     return postJson(`${BASE}/budget/policies?${params.toString()}`);
   },
+  listBudgetPolicies(legalEntityId?: string | null): Promise<BudgetPolicyView[]> {
+    const qs = legalEntityId ? `?legalEntityId=${encodeURIComponent(legalEntityId)}` : "";
+    return httpClient<BudgetPolicyView[]>(`${BASE}/budget/policies${qs}`);
+  },
   createBudgetBucket(request: BudgetBucketRequest): Promise<{ id: string }> {
     return postJson(`${BASE}/budget/buckets`, request);
+  },
+  listBudgetBuckets(legalEntityId?: string | null, policyId?: string | null, planVersionId?: string | null): Promise<BudgetBucketView[]> {
+    const params = new URLSearchParams();
+    if (legalEntityId) params.set("legalEntityId", legalEntityId);
+    if (policyId) params.set("policyId", policyId);
+    if (planVersionId) params.set("planVersionId", planVersionId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return httpClient<BudgetBucketView[]>(`${BASE}/budget/buckets${qs}`);
   },
   createBudgetTransfer(budgetId: string, request: TransferRequest): Promise<{ id: string; state: string }> {
     return postJson(`${BASE}/budgets/${budgetId}/transfers`, request);
@@ -282,6 +296,10 @@ export const planningApi = {
   },
   adjustReservation(id: string, amount: number): Promise<{ id: string; reservedAmount: number }> {
     return postJson(`${BASE}/budget/reservations/${id}/adjust`, { amount });
+  },
+  listBudgetOverrides(bucketId?: string): Promise<BudgetOverrideView[]> {
+    const qs = bucketId ? `?bucketId=${encodeURIComponent(bucketId)}` : "";
+    return httpClient<BudgetOverrideView[]>(`${BASE}/budget/overrides${qs}`);
   },
   requestBudgetOverride(request: BudgetOverrideRequest): Promise<BudgetOverrideView> {
     return postJson<BudgetOverrideView>(`${BASE}/budget/overrides`, request);

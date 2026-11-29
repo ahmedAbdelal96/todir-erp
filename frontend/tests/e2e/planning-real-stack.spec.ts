@@ -1,7 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
-import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { assertDisposableDatabase, assertApiDatabaseContext } from "./quality-acceptance-guard.ts";
 
@@ -48,6 +47,17 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
   };
 
   async function getCsrfToken(page: Page): Promise<string> {
+    for (let i = 0; i < 5; i++) {
+      try {
+        const res = await page.request.get("/api/v1/auth/csrf");
+        if (res.ok()) {
+          const data = await res.json();
+          return data.token;
+        }
+      } catch {
+        await page.waitForTimeout(500);
+      }
+    }
     const res = await page.request.get("/api/v1/auth/csrf");
     expect(res.ok()).toBeTruthy();
     const data = await res.json();
@@ -61,7 +71,7 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await assertApiDatabaseContext("http://127.0.0.1:5089");
     await page.context().clearCookies();
     let loginOk = false;
-    for (let attempt = 0; attempt < 3 && !loginOk; attempt++) {
+    for (let attempt = 0; attempt < 5 && !loginOk; attempt++) {
       try {
         const csrfToken = await getCsrfToken(page);
         const loginRes = await page.request.post("/api/v1/auth/login", {
@@ -72,11 +82,11 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
           loginOk = true;
         } else {
           console.log("[LOGIN ERROR STATUS]:", loginRes.status(), await loginRes.text());
-          await page.waitForTimeout(300);
+          await page.waitForTimeout(500);
         }
       } catch (e) {
         console.log("[LOGIN EXCEPTION]:", e);
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(1000);
       }
     }
     expect(loginOk).toBeTruthy();
@@ -564,36 +574,40 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await saveArtifact(page, "07-planning-analysis-variance.png");
   });
 
-  // UX-T12: Multi-entity reporting
+  // UX-T12: Multi-entity reporting and fail-closed uncontrolled entity verification
   test("UX-T12: Multi-entity reporting (/planning)", async ({ page }) => {
-    await loginUser(page);
+    const SECONDARY_ENTITY_ID = "d8eb39bb-b048-7c5d-bacd-e3a923eee21c";
+
+    // 1. Primary Entity (Atlas Main)
+    await loginUser(page, "admin@atlas.com", ATLAS_ENTITY_ID);
     await page.goto("/planning");
     await expect(page.getByTestId("planning-overview-page")).toBeVisible({ timeout: 20_000 });
-
-    // Verify legal entity context is respected
-    const entityStorage = await page.evaluate(() => window.localStorage.getItem("todir_active_legal_entity_id"));
-    expect(entityStorage).toBe(ATLAS_ENTITY_ID);
-
-    // Assert executive metrics render under legal entity Atlas scope
     await expect(page.getByTestId("planning-kpi-ribbon")).toBeVisible({ timeout: 10_000 });
+
+    // Verify Primary Entity has active Budget Control Policy
+    await page.goto("/planning/budget-control");
+    await expect(page.getByTestId("planning-budget-control-page")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/FY2027 Budget Control/i)).toBeVisible({ timeout: 10_000 });
+
+    // 2. Switch to Secondary Entity (Atlas Secondary - uncontrolled entity)
+    await loginUser(page, "admin@atlas.com", SECONDARY_ENTITY_ID);
+    await page.goto("/planning/budget-control");
+    await expect(page.getByTestId("planning-budget-control-page")).toBeVisible({ timeout: 20_000 });
+
+    // Fail-Closed Invariant: Unconfigured entity renders clean empty state without policy or bucket leakage
+    await expect(
+      page.getByText(/لا توجد سياسة رقابة موازنة مهيأة لهذه المنشأة القانونية|No budget control policy configured/i)
+    ).toBeVisible({ timeout: 10_000 });
   });
 
-  // UX-T13: Excel round-trip
+  // UX-T13: Excel round-trip (download, populate, upload, preview, commit, read-back)
   test("UX-T13: Excel round-trip (/planning/grid)", async ({ page }) => {
     await loginUser(page);
     await page.goto("/planning/grid");
     await expect(page.getByTestId("planning-grid-page")).toBeVisible({ timeout: 20_000 });
+    await selectPlanVersion(page, /Draft|مسودة|Working/i);
 
-    // Intercept template download
-    const templateBtn = page.getByRole("button", { name: /تحميل قالب Excel|Download Excel Template/i });
-    await expect(templateBtn).toBeVisible({ timeout: 10_000 });
-    const [templateDownload] = await Promise.all([
-      page.waitForEvent("download"),
-      templateBtn.click()
-    ]);
-    expect(templateDownload.suggestedFilename()).toContain(".xlsx");
-
-    // Intercept export download
+    // 1. Download export Excel file
     const exportBtn = page.getByRole("button", { name: /تصدير Excel|Export Excel/i });
     await expect(exportBtn).toBeVisible({ timeout: 10_000 });
     const [exportDownload] = await Promise.all([
@@ -601,15 +615,44 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
       exportBtn.click()
     ]);
     expect(exportDownload.suggestedFilename()).toContain(".xlsx");
+    const downloadPath = await exportDownload.path();
+    expect(downloadPath).toBeTruthy();
+
+    // 2. Open Import Dialog
+    const importBtn = page.getByRole("button", { name: /استيراد Excel|استيراد من ملف Excel|Import Excel|Import from Excel/i });
+    await expect(importBtn).toBeVisible({ timeout: 10_000 });
+    await importBtn.click();
+
+    const importDialog = page.getByRole("dialog");
+    await expect(importDialog).toBeVisible({ timeout: 10_000 });
+
+    // 3. Upload the downloaded Excel file into file input
+    const fileInput = importDialog.locator('input[type="file"]');
+    await fileInput.setInputFiles(downloadPath!);
+
+    // 4. Verify Preview shows accepted rows from backend parse
+    await expect(importDialog.getByText(/الصفوف المقبولة|Accepted Rows/i)).toBeVisible({ timeout: 15_000 });
+
+    // 5. Commit import
+    const commitBtn = importDialog.getByRole("button", { name: /تأكيد|Commit|استيراد/i }).first();
+    await commitBtn.click();
+
+    // 6. Assert dialog closes, success feedback appears, and grid updates
+    await expect(importDialog).not.toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("planning-spreadsheet-grid")).toBeVisible({ timeout: 10_000 });
   });
 
-  // UX-T14: Purchasing and Expenses Budget Control
+  // UX-T14: Purchasing and Expenses Budget Control & Four-Eyes Segregation of Duties
   test("UX-T14: Purchasing and Expenses Budget Control (/planning/budget-control)", async ({ page }) => {
-    await loginUser(page);
+    // 1. Expense Manager (Requester) logs in and checks budget
+    await loginUser(page, "expense-manager@atlas.com");
     await page.goto("/planning/budget-control");
     await expect(page.getByTestId("planning-budget-control-page")).toBeVisible({ timeout: 20_000 });
 
     // Normal check: 25,000 EGP
+    const amountInput = page.getByLabel(/المبلغ|Amount/i);
+    await amountInput.fill("25000");
     const checkBtn = page.getByRole("button", { name: /فحص توفر الموازنة|Check Budget Availability/i });
     await expect(checkBtn).toBeVisible({ timeout: 10_000 });
     await checkBtn.click();
@@ -619,12 +662,11 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(page.getByText(/القرار|Decision/i)).toBeVisible({ timeout: 10_000 });
 
     // Excessive check: 500,000 EGP
-    const amountInput = page.locator('input[type="text"]').nth(1);
     await amountInput.fill("500000");
     await checkBtn.click();
     await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
 
-    // Request Budget Override
+    // Request Budget Override as expense manager
     const overrideBtn = page.getByRole("button", { name: /طلب استثناء صرف|Request Budget Override/i });
     await expect(overrideBtn).toBeVisible({ timeout: 10_000 });
     await overrideBtn.click();
@@ -639,19 +681,24 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
     await expect(overrideDialog).not.toBeVisible({ timeout: 10_000 });
 
     // Assert override card is rendered with Pending status
-    await expect(page.getByText(overrideDoc)).toBeVisible({ timeout: 10_000 });
+    const requesterCard = page.locator(".ui-surface").filter({ hasText: overrideDoc });
+    await expect(requesterCard).toBeVisible({ timeout: 10_000 });
 
-    // Segregation of Duties: Set requested_by to another user so administrator can independently approve
-    try {
-      execSync(
-        `docker exec todir-postgres-1 psql -U postgres -d todir_planning_acceptance -c "UPDATE platform.approval_request SET requested_by = '00000000-0000-0000-0000-000000000099' WHERE owner_module = 'planning' AND owner_entity_type = 'budget_override' AND state = 'Pending';"`
-      );
-    } catch {
-      // Ignore if docker exec not directly accessible in runner
-    }
+    // Four-Eyes Principle / Segregation of Duties:
+    // Requester (expense-manager@atlas.com) does NOT have approve permission, so approval button is absent on this card
+    await expect(requesterCard.getByRole("button", { name: /موافقة على الاستثناء|Approve Override/i })).not.toBeVisible();
 
-    // Approve override
-    const approveOverrideBtn = page.getByRole("button", { name: /موافقة على الاستثناء|Approve Override/i });
+    // 2. Independent Authorized Approver (admin@atlas.com) logs in
+    await loginUser(page, "admin@atlas.com");
+    await page.goto("/planning/budget-control");
+    await expect(page.getByTestId("planning-budget-control-page")).toBeVisible({ timeout: 20_000 });
+
+    // Verify pending override is visible to the approver
+    const approverCard = page.locator(".ui-surface").filter({ hasText: overrideDoc });
+    await expect(approverCard).toBeVisible({ timeout: 10_000 });
+
+    // Independent approver has permission and different identity -> approves override on that card
+    const approveOverrideBtn = approverCard.getByRole("button", { name: /موافقة على الاستثناء|Approve Override/i });
     await expect(approveOverrideBtn).toBeVisible({ timeout: 10_000 });
     await approveOverrideBtn.click();
 
@@ -712,6 +759,40 @@ test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite
 
     // Assert dirty value is preserved
     await expect(cell).toHaveValue("99999");
+
+    // Two-Session Stale Write Rejection (Optimistic Concurrency Control):
+    // Session 1 (page) and Session 2 (page2) both inspect the same plan version
+    const browser = page.context().browser();
+    if (browser) {
+      const context2 = await browser.newContext();
+      const page2 = await context2.newPage();
+      try {
+        await loginUser(page2, "admin@atlas.com");
+        await page2.goto("/planning/grid");
+        await expect(page2.getByTestId("planning-grid-page")).toBeVisible({ timeout: 20_000 });
+        await selectPlanVersion(page2, /Draft|مسودة|Working/i);
+
+        // Session 1 edits cell and saves (advancing version row_version)
+        const cell1 = page.locator('input[data-testid^="cell-input-"]').first();
+        await cell1.fill("12345");
+        const saveBtn1 = page.getByRole("button", { name: /حفظ التغييرات|Save Changes/i });
+        await saveBtn1.click();
+        await expect(page.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
+
+        // Session 2 still holds the prior expected version; edits cell and attempts to save
+        const cell2 = page2.locator('input[data-testid^="cell-input-"]').first();
+        await expect(cell2).toBeVisible({ timeout: 10_000 });
+        await cell2.fill("67890");
+        const saveBtn2 = page2.getByRole("button", { name: /حفظ التغييرات|Save Changes/i });
+        await saveBtn2.click();
+
+        // Assert Stale-Write rejection (HTTP 409) is detected and displayed without silent token overwrite
+        await expect(page2.locator('[role="alert"], [role="status"], .ui-alert').first()).toBeVisible({ timeout: 10_000 });
+        await expect(page2.getByText(/تعارض في التحديث|مستخدم آخر|stale/i)).toBeVisible({ timeout: 10_000 });
+      } finally {
+        await context2.close();
+      }
+    }
   });
 
   // UX-T17: Arabic, English, accessibility and visual acceptance
