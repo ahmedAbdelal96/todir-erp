@@ -1,0 +1,125 @@
+using System.Data;
+using Modules.Support.DTOs;
+using Modules.Support.Entities;
+using Npgsql;
+using Shared.Primitives.Identifiers;
+
+namespace Modules.Support.Repositories;
+
+public sealed class SupportRepository(NpgsqlDataSource dataSource)
+{
+    public async Task<SupportCaseDetails> CreateAsync(TenantId tenantId, Guid actorId, CreateSupportCaseRequest request, string idempotencyKey, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new SupportException("support.idempotency_required");
+        if (string.IsNullOrWhiteSpace(request.Subject) || request.Subject.Length > 240) throw new SupportException("support.subject_required");
+        if (string.IsNullOrWhiteSpace(request.Description) || request.Description.Length > 20000) throw new SupportException("support.description_required");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var existing = new NpgsqlCommand("select id from business_support.support_case where tenant_id=$1 and creation_idempotency_key=$2", connection, transaction); existing.Parameters.AddWithValue(tenantId.Value); existing.Parameters.AddWithValue(idempotencyKey); var existingId = await existing.ExecuteScalarAsync(ct);
+        if (existingId is Guid duplicate) { await transaction.CommitAsync(ct); return await GetAsync(tenantId, duplicate, ct) ?? throw new SupportException("support.case_not_found"); }
+        var caseId = Guid.CreateVersion7(); var conversationId = Guid.CreateVersion7(); var messageId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var number = $"SUP-{caseId.ToString("N")[..12].ToUpperInvariant()}";
+        await using (var insert = new NpgsqlCommand("insert into business_support.support_case(tenant_id,id,legal_entity_id,case_number,customer_party_id,requester_contact_id,subject,status,priority,severity,channel,assigned_agent_id,creation_idempotency_key,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,'Open',$8,$9,$10,null,$11,$12,$13,$13)", connection, transaction))
+        { Add(insert, tenantId.Value, caseId, request.LegalEntityId, number, request.CustomerPartyId, request.RequesterContactId, request.Subject, request.Priority.ToString(), request.Severity.ToString(), request.Channel.ToString(), idempotencyKey, actorId, now); await insert.ExecuteNonQueryAsync(ct); }
+        await using (var conversation = new NpgsqlCommand("insert into business_support.support_conversation(tenant_id,id,case_id,channel,external_thread_key,created_at,last_activity_at) values($1,$2,$3,$4,$5,$6,$6)", connection, transaction)) { Add(conversation, tenantId.Value, conversationId, caseId, request.Channel.ToString(), $"manual:{caseId:D}", now); await conversation.ExecuteNonQueryAsync(ct); }
+        await using (var message = new NpgsqlCommand("insert into business_support.support_message(tenant_id,id,conversation_id,case_id,visibility,author_type,author_id,text_body,idempotency_key,created_at) values($1,$2,$3,$4,'Customer','Agent',$5,$6,$7,$8)", connection, transaction)) { Add(message, tenantId.Value, messageId, conversationId, caseId, actorId, request.Description, $"case:{idempotencyKey}", now); await message.ExecuteNonQueryAsync(ct); }
+        await using (var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,null,'Open','created',$4,$5)", connection, transaction)) { Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, actorId, now); await history.ExecuteNonQueryAsync(ct); }
+        await transaction.CommitAsync(ct); return await GetAsync(tenantId, caseId, ct) ?? throw new SupportException("support.case_not_found");
+    }
+
+    public async Task<IReadOnlyCollection<SupportCaseSummary>> ListAsync(TenantId tenantId, SupportCaseStatus? status, int page, int pageSize, CancellationToken ct)
+    {
+        page = Math.Max(page, 1); pageSize = Math.Clamp(pageSize, 1, 100); await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        var sql = status is null
+            ? "select id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at from business_support.support_case where tenant_id=$1 order by updated_at desc,id desc offset $2 limit $3"
+            : "select id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at from business_support.support_case where tenant_id=$1 and status=$2 order by updated_at desc,id desc offset $3 limit $4";
+        await using var command = new NpgsqlCommand(sql, connection, transaction); command.Parameters.AddWithValue(tenantId.Value); if (status is null) { command.Parameters.AddWithValue((page - 1) * pageSize); command.Parameters.AddWithValue(pageSize); } else { command.Parameters.AddWithValue(status.Value.ToString()); command.Parameters.AddWithValue((page - 1) * pageSize); command.Parameters.AddWithValue(pageSize); } await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportCaseSummary>(); while (await reader.ReadAsync(ct)) result.Add(ReadSummary(reader)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<SupportCaseDetails?> GetAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var caseCommand = new NpgsqlCommand("select id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); caseCommand.Parameters.AddWithValue(tenantId.Value); caseCommand.Parameters.AddWithValue(caseId); await using var caseReader = await caseCommand.ExecuteReaderAsync(ct); if (!await caseReader.ReadAsync(ct)) return null; var summary = ReadSummary(caseReader); await caseReader.CloseAsync();
+        await using var messageCommand = new NpgsqlCommand("select id,visibility,author_type,author_id,text_body,created_at from business_support.support_message where tenant_id=$1 and case_id=$2 order by created_at,id", connection, transaction); messageCommand.Parameters.AddWithValue(tenantId.Value); messageCommand.Parameters.AddWithValue(caseId); await using var messageReader = await messageCommand.ExecuteReaderAsync(ct); var messages = new List<SupportMessageView>(); while (await messageReader.ReadAsync(ct)) messages.Add(new(messageReader.GetGuid(0), Enum.Parse<SupportMessageVisibility>(messageReader.GetString(1)), messageReader.GetString(2), messageReader.IsDBNull(3) ? null : messageReader.GetGuid(3), messageReader.GetString(4), messageReader.GetFieldValue<DateTimeOffset>(5))); await messageReader.CloseAsync(); await transaction.CommitAsync(ct); return new(summary, messages);
+    }
+
+    public async Task<SupportMessageView> AddMessageAsync(TenantId tenantId, Guid actorId, Guid caseId, SupportMessageVisibility visibility, string text, string idempotencyKey, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 20000) throw new SupportException("support.message_required");
+        if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new SupportException("support.idempotency_required");
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        var now = DateTimeOffset.UtcNow;
+        await using var duplicate = new NpgsqlCommand("select id,visibility,author_type,author_id,text_body,created_at from business_support.support_message where tenant_id=$1 and idempotency_key=$2", connection, transaction);
+        duplicate.Parameters.AddWithValue(tenantId.Value);
+        duplicate.Parameters.AddWithValue(idempotencyKey);
+        await using var duplicateReader = await duplicate.ExecuteReaderAsync(ct);
+        if (await duplicateReader.ReadAsync(ct))
+        {
+            var view = new SupportMessageView(duplicateReader.GetGuid(0), Enum.Parse<SupportMessageVisibility>(duplicateReader.GetString(1)), duplicateReader.GetString(2), duplicateReader.IsDBNull(3) ? null : duplicateReader.GetGuid(3), duplicateReader.GetString(4), duplicateReader.GetFieldValue<DateTimeOffset>(5));
+            await duplicateReader.CloseAsync();
+            await transaction.CommitAsync(ct);
+            return view;
+        }
+        await duplicateReader.CloseAsync();
+
+        await using var caseStatusCommand = new NpgsqlCommand("select status from business_support.support_case where tenant_id=$1 and id=$2 for update", connection, transaction);
+        Add(caseStatusCommand, tenantId.Value, caseId);
+        var currentStatusValue = await caseStatusCommand.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.case_not_found");
+        var messageId = Guid.CreateVersion7();
+        await using var insert = new NpgsqlCommand("insert into business_support.support_message(tenant_id,id,conversation_id,case_id,visibility,author_type,author_id,text_body,idempotency_key,created_at) select $1,$2,id,case_id,$3,'Agent',$4,$5,$6,$7 from business_support.support_conversation where tenant_id=$1 and case_id=$8 order by last_activity_at desc limit 1 returning id,visibility,author_type,author_id,text_body,created_at", connection, transaction);
+        Add(insert, tenantId.Value, messageId, visibility.ToString(), actorId, text, idempotencyKey, now, caseId);
+        await using var reader = await insert.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new SupportException("support.case_not_found");
+        var result = new SupportMessageView(reader.GetGuid(0), Enum.Parse<SupportMessageVisibility>(reader.GetString(1)), reader.GetString(2), reader.GetGuid(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5));
+        await reader.CloseAsync();
+        await using var touch = new NpgsqlCommand("update business_support.support_case set status=case when $3='Customer' and status in ('Resolved','Closed') then 'Open' else status end,updated_at=$4 where tenant_id=$1 and id=$2", connection, transaction);
+        Add(touch, tenantId.Value, caseId, visibility.ToString(), now);
+        await touch.ExecuteNonQueryAsync(ct);
+        if (visibility == SupportMessageVisibility.Customer && (currentStatusValue == nameof(SupportCaseStatus.Resolved) || currentStatusValue == nameof(SupportCaseStatus.Closed)))
+        {
+            await using var stateHistory = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,'Open','customer_follow_up',$5,$6)", connection, transaction);
+            Add(stateHistory, tenantId.Value, Guid.CreateVersion7(), caseId, currentStatusValue, actorId, now);
+            await stateHistory.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    public async Task<SupportCaseSummary> ChangeStatusAsync(TenantId tenantId, Guid actorId, Guid caseId, SupportCaseStatus target, string? reason, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var read = new NpgsqlCommand("select status from business_support.support_case where tenant_id=$1 and id=$2 for update", connection, transaction); Add(read, tenantId.Value, caseId); var currentValue = await read.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.case_not_found"); var current = Enum.Parse<SupportCaseStatus>(currentValue); SupportCaseRules.EnsureTransition(current, target); var now = DateTimeOffset.UtcNow; await using var update = new NpgsqlCommand("update business_support.support_case set status=$1,updated_at=$2 where tenant_id=$3 and id=$4", connection, transaction); Add(update, target.ToString(), now, tenantId.Value, caseId); await update.ExecuteNonQueryAsync(ct); await using var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8)", connection, transaction); Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, current.ToString(), target.ToString(), reason, actorId, now); await history.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); return (await GetAsync(tenantId, caseId, ct))!.Case;
+    }
+
+    public async Task<SupportCaseSummary> AssignAsync(TenantId tenantId, Guid actorId, Guid caseId, Guid? agentId, string? reason, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        var now = DateTimeOffset.UtcNow;
+        await using var currentCommand = new NpgsqlCommand("select status from business_support.support_case where tenant_id=$1 and id=$2 for update", connection, transaction);
+        Add(currentCommand, tenantId.Value, caseId);
+        var currentStatusValue = await currentCommand.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.case_not_found");
+        await using var update = new NpgsqlCommand("update business_support.support_case set assigned_agent_id=$1,status=case when status='Open' and $1 is not null then 'InProgress' else status end,updated_at=$2 where tenant_id=$3 and id=$4 returning id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at", connection, transaction);
+        Add(update, (object?)agentId ?? DBNull.Value, now, tenantId.Value, caseId);
+        await using var reader = await update.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new SupportException("support.case_not_found");
+        var result = ReadSummary(reader);
+        await reader.CloseAsync();
+        await using var assignmentHistory = new NpgsqlCommand("insert into business_support.support_case_assignment(tenant_id,id,case_id,agent_id,reason,assigned_by,assigned_at) values($1,$2,$3,$4,$5,$6,$7)", connection, transaction);
+        Add(assignmentHistory, tenantId.Value, Guid.CreateVersion7(), caseId, (object?)agentId ?? DBNull.Value, reason, actorId, now);
+        await assignmentHistory.ExecuteNonQueryAsync(ct);
+        if (currentStatusValue == nameof(SupportCaseStatus.Open) && agentId is not null)
+        {
+            await using var stateHistory = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,'Open','InProgress',$4,$5,$6)", connection, transaction);
+            Add(stateHistory, tenantId.Value, Guid.CreateVersion7(), caseId, reason ?? "assigned", actorId, now);
+            await stateHistory.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private static SupportCaseSummary ReadSummary(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.GetString(3), Enum.Parse<SupportCaseStatus>(reader.GetString(4)), Enum.Parse<SupportPriority>(reader.GetString(5)), Enum.Parse<SupportSeverity>(reader.GetString(6)), Enum.Parse<SupportChannel>(reader.GetString(7)), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetFieldValue<DateTimeOffset>(9), reader.GetFieldValue<DateTimeOffset>(10));
+    private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
+    private static void Add(NpgsqlCommand command, params object?[] values) { foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); }
+}

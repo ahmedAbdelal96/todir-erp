@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../docs/platform/module-manifest-schema.json",
+  "id": "support",
+  "version": "1.0.0",
+  "contractsVersion": 1,
+  "layer": "L4",
+  "type": "business-module",
+  "purchasable": true,
+  "scope": "tenant",
+  "dependencies": { "hard": ["platform-kernel", "directory"], "optionalCapabilities": ["platform.files", "service.requests", "quality.issues", "crm.leads"] },
+  "owns": { "schema": "business_support", "entities": ["support_case", "support_conversation", "support_message", "support_case_assignment", "support_case_state_history", "support_sla_policy", "support_case_sla"] },
+  "permissions": ["support.case.read", "support.case.create", "support.case.edit", "support.case.assign", "support.case.reply", "support.case.internal_note", "support.case.resolve", "support.case.close", "support.settings.manage", "support.analytics.read"],
+  "capabilities": { "provides": ["support.cases", "support.conversations", "support.customer-context"], "consumes": ["directory.party", "platform.communication", "platform.files", "service.requests", "quality.issues", "crm.leads"] },
+  "messaging": { "publishes": ["SupportCaseCreatedV1", "SupportMessageAddedV1", "SupportCaseResolvedV1"], "consumes": ["CommunicationInboundAcceptedV1", "ServiceRequestUpdatedV1", "QualityIssueUpdatedV1"] },
+  "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
+}

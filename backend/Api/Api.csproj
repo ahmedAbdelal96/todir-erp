@@ -45,5 +45,6 @@
     <ProjectReference Include="../Modules/Quality/Quality.csproj" />
     <ProjectReference Include="../Modules/Planning/Planning.csproj" />
     <ProjectReference Include="../Modules/Analysis/Analysis.csproj" />
+    <ProjectReference Include="../Modules/Support/Support.csproj" />
   </ItemGroup>
 </Project>

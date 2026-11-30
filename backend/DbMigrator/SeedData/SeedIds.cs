@@ -29,6 +29,9 @@ public static class SeedIds
     public static Guid AssetCategory(Guid tenantId, string code) => Stable($"{tenantId:D}:asset-category:{code}");
     public static Guid Asset(Guid tenantId, string code) => Stable($"{tenantId:D}:asset:{code}");
     public static Guid AssetBook(Guid tenantId, string code) => Stable($"{tenantId:D}:asset-book:{code}");
+    public static Guid SupportCase(Guid tenantId, int index) => Stable($"{tenantId:D}:support-case:{index:D2}");
+    public static Guid SupportConversation(Guid tenantId, int index) => Stable($"{tenantId:D}:support-conversation:{index:D2}");
+    public static Guid SupportMessage(Guid tenantId, int index) => Stable($"{tenantId:D}:support-message:{index:D2}");
 
     public static Guid Stable(string value)
     {

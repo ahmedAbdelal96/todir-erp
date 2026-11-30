@@ -23,6 +23,7 @@
     <ProjectReference Include="../../Modules/Planning/Planning.csproj" />
     <ProjectReference Include="../../Modules/Quality/Quality.csproj" />
     <ProjectReference Include="../../Modules/Service/Service.csproj" />
+    <ProjectReference Include="../../Modules/Support/Support.csproj" />
     <ProjectReference Include="../../Modules/Ledger/Ledger.csproj" />
     <ProjectReference Include="../../Modules/Banking/Banking.csproj" />
     <ProjectReference Include="../../Worker/Worker.csproj" Aliases="WorkerAssembly" />

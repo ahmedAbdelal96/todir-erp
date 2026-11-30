@@ -31,6 +31,7 @@ using Modules.Service;
 using Modules.Quality;
 using Modules.Planning;
 using Modules.Analysis;
+using Modules.Support;
 using Npgsql;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -40,6 +41,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Core.Identity;
+using Core.Communication;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
@@ -80,6 +82,7 @@ builder.Services.AddQualityModule();
 builder.Services.AddPlanningModule();
 builder.Services.AddAnalysisModule();
 builder.Services.AddServiceModule();
+builder.Services.AddSupportModule();
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 var configuredOrigins = (builder.Configuration["TODIR_CORS_ORIGINS"] ?? string.Empty)
@@ -326,6 +329,7 @@ if (builder.Configuration.GetValue<bool>("TODIR_METRICS_ENABLED"))
     app.MapPrometheusScrapingEndpoint("/internal/metrics");
 }
 app.MapCore();
+app.MapCommunication();
 app.MapSampleModule();
 app.MapDirectoryModule();
 app.MapCatalogModule();
@@ -353,6 +357,7 @@ app.MapQualityModule();
 app.MapPlanningModule();
 app.MapAnalysisModule();
 app.MapServiceModule();
+app.MapSupportModule();
 app.Run();
 
 public partial class Program;

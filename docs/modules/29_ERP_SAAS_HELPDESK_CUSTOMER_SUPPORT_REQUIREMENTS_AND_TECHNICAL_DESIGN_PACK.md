@@ -50,6 +50,10 @@ Primary design sources:
 
 # 0. Executive Decision
 
+## Approved ownership amendment — Shared Communication Integration Foundation
+
+External communication transport is a reusable Platform Kernel capability, not a Support-owned subsystem. Meta WhatsApp Cloud API, Twilio WhatsApp, Email and future channel adapters are selected through provider-neutral contracts. Tenant accounts, credential references, provider capabilities, outbound operations, delivery evidence, and normalized inbound events belong to the platform communication boundary; Support owns cases, conversations, messages, visibility, and customer-support history. Support is the first consumer, but communication availability is independent of Support entitlement. The accepted architecture is recorded in `docs/adr/communication-foundation.md`.
+
 TODIR `29 Helpdesk & Customer Support` is the canonical customer-support capability that answers:
 
 > **What problem or request did the customer contact us about, through which channel, who is the customer/requester, what business context matters, who owns the response, what SLA applies, what has already been communicated, what internal or downstream work is required, what resolution was delivered, and can TODIR prove the entire customer-support journey afterward?**

@@ -31,6 +31,10 @@ Request-scoped reuse is permitted only for immutable-in-request derived data and
 
 MassTransit/RabbitMQ tuning must preserve publisher confirmation, quorum queues, Inbox uniqueness, retry, and durable business outcomes. Tune one consumer at a time from backlog age, processing duration, duplicate/error counters, and database-pool pressure; broker delivery alone is not acceptance proof. Metrics use bounded dimensions and never expose tenant IDs, document IDs, SQL text, or search values.
 
+### Shared Communication boundary
+
+External communication transport is a Platform Kernel capability. Business modules consume the provider-neutral contracts under `Shared.Contracts.Communication`; they must not reference Meta, Twilio, SMTP, provider webhook payloads, provider credentials, or provider delivery enums. Account configuration stores secret references only. Provider calls occur after durable operation persistence, use stable idempotency keys, and represent uncertain outcomes explicitly. Platform Notifications remains the authority for notification intent and preferences; Communication owns transport and delivery evidence. Support is a consumer, not the owner, so Communication must remain usable when Support is disabled or not entitled.
+
 ## 1. New module start checklist
 
 Before writing code, record answers to these questions in the work plan or approved module documentation:

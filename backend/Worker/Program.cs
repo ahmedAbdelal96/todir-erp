@@ -23,6 +23,7 @@ using Modules.POS;
 using Modules.Projects;
 using Modules.Manufacturing;
 using Modules.FixedAssets;
+using Modules.Support;
 using Modules.Service;
 using Modules.Quality;
 using Modules.FixedAssets.Controllers;
@@ -95,6 +96,7 @@ builder.Services.AddManufacturingModule();
 builder.Services.AddQualityModule();
 builder.Services.AddFixedAssetsModule();
 builder.Services.AddServiceModule();
+builder.Services.AddSupportModule();
 builder.Services.AddScheduling(builder.Configuration, options =>
 {
     options.AddJob<HrExpiryReminderJob>(job => job

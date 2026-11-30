@@ -30,6 +30,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using System.Security.Cryptography;
 using MassTransit;
 using Core.Caching;
+using Core.Communication;
+using Shared.Contracts.Communication;
 
 namespace Core.Hosting;
 
@@ -40,6 +42,16 @@ public static class PlatformHostingExtensions
         var connectionString = configuration.GetRuntimeConnectionString();
         NpgsqlDataSource? platformDataSource = null;
         services.AddHttpContextAccessor();
+        services.AddHttpClient("communication-meta", client =>
+        {
+            client.BaseAddress = new Uri(configuration["TODIR_META_WHATSAPP_BASE_URL"] ?? "https://graph.facebook.com");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient("communication-twilio", client =>
+        {
+            client.BaseAddress = new Uri(configuration["TODIR_TWILIO_BASE_URL"] ?? "https://api.twilio.com");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddRabbitMq(configuration, configureConsumers);
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
@@ -231,6 +243,12 @@ public static class PlatformHostingExtensions
             : new InMemoryImportJobScheduler());
         services.AddSingleton<INotificationStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlNotificationStore(dataSource) : new InMemoryNotificationStore());
         services.AddSingleton<NotificationDispatcher>();
+        services.AddSingleton<ICommunicationProviderAdapter, MetaWhatsAppAdapter>();
+        services.AddSingleton<ICommunicationProviderAdapter, TwilioWhatsAppAdapter>();
+        services.AddSingleton<ICommunicationProviderAdapter, EmailCommunicationAdapter>();
+        services.AddSingleton<ICommunicationGateway>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new CommunicationGateway(dataSource, provider.GetServices<ICommunicationProviderAdapter>())
+            : new UnavailableCommunicationGateway());
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<ITransactionCoordinator, NpgsqlTransactionCoordinator>();
         services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));
         services.AddSingleton<IModuleRegistry>(provider => new ModuleRegistry(provider.GetRequiredService<IEnumerable<IModuleManifestProvider>>().Select(source => source.Manifest)));
