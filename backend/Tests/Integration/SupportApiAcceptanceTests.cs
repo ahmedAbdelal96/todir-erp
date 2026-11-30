@@ -21,6 +21,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         var tenant = await ReadTenantFactsAsync(adminConnectionString);
         var idempotencyKey = $"support-api-acceptance-{Guid.CreateVersion7():N}";
         Guid? caseId = null;
+        Guid? splitCaseId = null;
 
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
@@ -71,6 +72,24 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
             Assert.Equal(caseId.Value, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid());
 
+            var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
+            Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
+            Assert.Equal("mona.support@example.com", (await identity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("normalizedAddress").GetString());
+
+            var referenceId = Guid.CreateVersion7();
+            var reference = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/references", new { SourceModule = "sales", SourceType = "Quotation", SourceId = referenceId, ReferenceLabel = "Related quotation" });
+            Assert.Equal(HttpStatusCode.Created, reference.StatusCode);
+            var phone = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/phone-interactions", new { Direction = "Inbound", PhoneNumber = "+201001234567", StartedAt = DateTimeOffset.UtcNow, DurationSeconds = 90, Outcome = "Callback requested", RecordingReference = (string?)null, Notes = "Customer requested a callback." });
+            Assert.Equal(HttpStatusCode.Created, phone.StatusCode);
+            var handoff = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/handoffs", new { TargetCapability = "quality", RequestType = "Investigation", ContextJson = "{\"reason\":\"customer complaint\"}", IdempotencyKey = $"handoff-{Guid.CreateVersion7():N}" });
+            Assert.Equal(HttpStatusCode.Created, handoff.StatusCode);
+            Assert.Equal("Requested", (await handoff.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+            var csat = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/csat", new { Score = 5, Comment = "Solved quickly", Channel = "Portal" });
+            Assert.Equal(HttpStatusCode.Created, csat.StatusCode);
+            var knowledge = await adminClient.GetAsync("/api/v1/support/knowledge/search?query=delivery&locale=en");
+            Assert.Equal(HttpStatusCode.OK, knowledge.StatusCode);
+            Assert.True((await knowledge.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength() > 0);
+
             var assignment = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/assignment", new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Assigned for acceptance" });
             Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
             Assert.Equal("InProgress", (await assignment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
@@ -80,9 +99,9 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var note = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/internal-notes", new { Text = "Internal investigation note." }, ("Idempotency-Key", $"note-{Guid.CreateVersion7():N}"));
             Assert.Equal(HttpStatusCode.Created, note.StatusCode);
 
-            foreach (var transition in new[] { ("Waiting", "Awaiting customer evidence"), ("Resolved", "Resolution supplied"), ("Closed", "Customer confirmed closure") })
+            foreach (var transition in new[] { ("Waiting", "Awaiting customer evidence", "Customer"), ("Resolved", "Resolution supplied", (string?)null), ("Closed", "Customer confirmed closure", (string?)null) })
             {
-                var response = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/status", new { Status = transition.Item1, Reason = transition.Item2 });
+                var response = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/status", new { Status = transition.Item1, Reason = transition.Item2, WaitingOn = transition.Item3, ResolutionCode = transition.Item1 == "Resolved" ? "Answered" : null, ResolutionNotes = transition.Item1 == "Resolved" ? "Resolution supplied and confirmed." : null, PublicResolution = transition.Item1 == "Resolved" ? "The issue was resolved." : null });
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.Equal(transition.Item1, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
             }
@@ -98,9 +117,20 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             Assert.Equal(1, facts.AssignmentCount);
             Assert.Equal(6, facts.StateHistoryCount);
             Assert.Equal("Open", facts.Status);
+
+            var split = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/split", new { Subject = "Separated technical question", Description = "Split from the original case for a distinct technical investigation.", Channel = "Manual", Reason = "Different owner and resolution path" });
+            Assert.True(split.StatusCode == HttpStatusCode.Created, await split.Content.ReadAsStringAsync());
+            splitCaseId = (await split.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sourceCaseId").GetGuid();
+            var merge = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{splitCaseId}/merge", new { TargetCaseId = caseId, Reason = "Investigation completed in the original case" });
+            Assert.Equal(HttpStatusCode.OK, merge.StatusCode);
         }
         finally
         {
+            if (splitCaseId is { } separatedCase)
+            {
+                await ExecuteDeleteAsync(adminConnectionString, tenant.TenantId, separatedCase);
+                await DeleteRelationsAsync(adminConnectionString, tenant.TenantId, separatedCase);
+            }
             if (caseId is { } createdCase)
                 await DeleteCaseAsync(adminConnectionString, tenant.TenantId, createdCase);
         }
@@ -149,7 +179,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var table in new[] { "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
+        foreach (var table in new[] { "support_case_csat", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
         {
             var predicate = table == "support_case" ? "id=$2" : "case_id=$2";
             await using var command = new NpgsqlCommand($"delete from business_support.{table} where tenant_id=$1 and {predicate}", connection);
@@ -157,6 +187,18 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             command.Parameters.AddWithValue(caseId);
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task ExecuteDeleteAsync(string connectionString, Guid tenantId, Guid caseId)
+    {
+        await DeleteRelationsAsync(connectionString, tenantId, caseId);
+        await DeleteCaseAsync(connectionString, tenantId, caseId);
+    }
+
+    private static async Task DeleteRelationsAsync(string connectionString, Guid tenantId, Guid caseId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("delete from business_support.support_case_relation where tenant_id=$1 and (source_case_id=$2 or target_case_id=$2)", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(caseId); await command.ExecuteNonQueryAsync();
     }
 
     private sealed record CsrfResponse(string Token);
