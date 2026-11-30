@@ -41,10 +41,34 @@ public sealed record CollectionsAnalysisPage(
     IReadOnlyList<string> Warnings,
     string SourceWatermark);
 
+public sealed record CollectionsAnalysisPartyIdentityRead(
+    IReadOnlyDictionary<Guid, string> Names,
+    DateTimeOffset ReadAt);
+
+public interface ICollectionsAnalysisReadSession : IAsyncDisposable
+{
+    string SourceSnapshotId { get; }
+    string SourceWatermark { get; }
+
+    Task<CollectionsAnalysisPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
+
+    Task<CollectionsAnalysisPartyIdentityRead> ReadVisiblePartyDisplayNamesAsync(
+        IReadOnlyCollection<Guid> partyIds,
+        CancellationToken cancellationToken = default);
+}
+
 public interface ICollectionsAnalysisReadCapability
 {
-    Task<CollectionsAnalysisPage> ListReceivableFactsAsync(
+    Task<ICollectionsAnalysisReadSession> BeginReadSessionAsync(
         TenantId tenantId,
         CollectionsAnalysisQuery query,
         CancellationToken cancellationToken = default);
+}
+
+public static class CollectionsAnalysisEvidenceIdentity
+{
+    public static string For(string sourceType, Guid sourceItemId) => $"{sourceType}|{sourceItemId:D}";
+
+    public static string? For(string? sourceType, Guid? sourceItemId)
+        => sourceType is null || sourceItemId is null ? null : For(sourceType, sourceItemId.Value);
 }

@@ -1,0 +1,81 @@
+{
+  "verificationDate": "2026-11-30",
+  "baselineSha": "3b5df554420c7308c332a2090fc2418fb574df9b",
+  "engineeringStatus": "COMPLETE",
+  "phaseStatus": "READY_FOR_FINANCE_OWNER_APPROVAL",
+  "definitionVersion": 3,
+  "sourceConsistency": {
+    "strategy": "owner-repeatable-read",
+    "isolation": "RepeatableRead",
+    "readOnly": true,
+    "maxSeconds": 30,
+    "cursor": "due_date,id",
+    "watermark": "subledger snapshot identity plus directory read timestamp",
+    "directoryAtomicWithSubledger": false,
+    "postSnapshotMutation": "excluded from all pages",
+    "timeoutOrCancellation": "rollback and no publication"
+  },
+  "financialFixture": {
+    "futureDebit": 5000,
+    "openCredit": 1000,
+    "signedNetOpen": 4000,
+    "signedNetDueAtEarlierCutoff": -1000,
+    "cashClaim": false
+  },
+  "tests": {
+    "analysis": "10/10",
+    "financialUnit": "4/4",
+    "directory": "11/11 historical focused gate",
+    "subledgerAuthorization": "3/3",
+    "snapshotConcurrency": "1/1",
+    "security": "7/7",
+    "playwright": "2/2"
+  },
+  "canonicalMigration": {
+    "database": "todir_p3_final_corrections_20261129",
+    "postgres": "18.6",
+    "port": 15432,
+    "scripts": 289,
+    "manifests": 28,
+    "seed": "2026-10-10",
+    "preMigrationSql": false
+  },
+  "benchmark": {
+    "diagnostic": {
+      "runId": "20261130000218_42420_d4082799",
+      "requests": 210,
+      "errors": 0,
+      "p95P99": "insufficient samples"
+    },
+    "controlled": [
+      {
+        "runId": "20261130000534_26452_e377a312",
+        "requests": 6600,
+        "errors": 0,
+        "p50Ms": "18.82-1992.76",
+        "p95Ms": "22.71-2276.18",
+        "p99Ms": "26.97-2337.32",
+        "rps": "0.50-133.14",
+        "maxConnections": 16,
+        "maxLockWaits": 0
+      },
+      {
+        "runId": "20261130002111_19208_957bda7c",
+        "requests": 6600,
+        "errors": 0,
+        "p50Ms": "20.51-1995.62",
+        "p95Ms": "25.50-2079.45",
+        "p99Ms": "29.10-2158.19",
+        "rps": "0.50-110.87",
+        "maxConnections": 17,
+        "maxLockWaits": 0
+      }
+    ],
+    "limitations": [
+      "Development Seed dataset",
+      "single local host and disposable PostgreSQL",
+      "no Redis or RabbitMQ workload",
+      "not a production-capacity certification"
+    ]
+  }
+}

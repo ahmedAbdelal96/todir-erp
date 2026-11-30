@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Npgsql;
+using Shared.Contracts.Analysis;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
@@ -17,13 +18,18 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await SetTenantAsync(connection, transaction, tenantId, ct);
         const string sql = """
             insert into business_analysis.analysis_definition(tenant_id,id,code,version,display_name_ar,display_name_en,definition_json,created_at)
-            values($1,$2,'collections-hygiene',2,'تحليل تحصيلات العملاء','Collections Hygiene', $3::jsonb, now())
+            values($1,$2,'collections-hygiene',3,'تحليل تحصيلات العملاء','Collections Hygiene', $3::jsonb, now())
             on conflict(tenant_id,code,version) do update set status='Active',definition_json=excluded.definition_json
             returning id
             """;
+        await using (var deactivate = new NpgsqlCommand("update business_analysis.analysis_definition set status='Inactive' where tenant_id=$1 and code='collections-hygiene' and version<>3", connection, transaction))
+        {
+            deactivate.Parameters.AddWithValue(tenantId.Value);
+            await deactivate.ExecuteNonQueryAsync(ct);
+        }
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(Guid.CreateVersion7());
-        command.Parameters.AddWithValue("{\"asOf\":\"current-source-state\",\"cutoff\":\"dueBefore-is-reporting-cutoff\",\"metrics\":{\"openBalance\":\"signed-base-open-amount\",\"dueBalance\":\"signed-base-open-amount-where-due-date-lte-cutoff\",\"overdueBalance\":\"signed-base-open-amount-where-due-date-lt-cutoff\",\"availableCredit\":\"credit-polarity-open-amount\"},\"thresholds\":{\"highOverdueBalance\":\"1000\",\"currency\":\"source-base-currency\"},\"cashMetrics\":\"unsupported-without-owner-payment-read-capability\",\"version\":2}");
+        command.Parameters.AddWithValue("{\"asOf\":\"current-source-state\",\"cutoff\":\"dueBefore-is-reporting-cutoff\",\"sourceConsistency\":\"owner-repeatable-read-snapshot\",\"metrics\":{\"grossOpenDebit\":\"debit-open-base-amount\",\"grossDueDebit\":\"debit-open-base-amount-where-due-date-lte-cutoff\",\"grossOverdueDebit\":\"debit-open-base-amount-where-due-date-lt-cutoff\",\"openCreditBalance\":\"credit-open-base-amount-separate\",\"signedNetOpenPosition\":\"polarity-signed-open-base-amount\",\"signedNetDuePosition\":\"polarity-signed-open-base-amount-where-due-date-lte-cutoff\"},\"thresholds\":{\"highOverdueBalance\":\"1000\",\"currency\":\"source-base-currency\"},\"cashMetrics\":\"unsupported-without-owner-payment-read-capability\",\"evidence\":\"recommendations-reference-source-type-and-source-item-id\",\"version\":3}");
         var id = (Guid)(await command.ExecuteScalarAsync(ct) ?? throw new InvalidOperationException("analysis.definition_not_created"));
         await transaction.CommitAsync(ct);
         return id;
@@ -168,20 +174,31 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         var resultId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var resultJson = JsonSerializer.Serialize(work.Result, JsonOptions); var warningsJson = JsonSerializer.Serialize(work.Result.Warnings, JsonOptions);
         await using (var result = new NpgsqlCommand("insert into business_analysis.analysis_result(tenant_id,legal_entity_id,id,run_id,definition_code,definition_version,result_json,source_watermark,filter_snapshot,warnings,published_at) select $1,$2,$3,$4,'collections-hygiene',$5,$6::jsonb,$7,r.filter_snapshot,$8::jsonb,$9 from business_analysis.analysis_run r where r.tenant_id=$1 and r.id=$4", connection, transaction))
         { Add(result, tenantId.Value, claim.LegalEntityId, resultId, claim.RunId, work.Result.DefinitionVersion, resultJson, sourceWatermark, warningsJson, now); await result.ExecuteNonQueryAsync(ct); }
-        var evidenceIdsByReference = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var evidenceIdsByIdentity = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var evidenceIdsByLegacyReference = new Dictionary<string, Guid?>(StringComparer.Ordinal);
         foreach (var evidence in work.Evidence)
         {
             var evidenceId = Guid.CreateVersion7();
             await using var e = new NpgsqlCommand("insert into business_analysis.analysis_evidence(tenant_id,id,result_id,evidence_type,party_id,source_item_id,source_reference,evidence_json,created_at) values($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)", connection, transaction);
             Add(e, tenantId.Value, evidenceId, resultId, evidence.EvidenceType, evidence.PartyId, evidence.SourceItemId, evidence.SourceReference, JsonSerializer.Serialize(evidence, JsonOptions), now);
             await e.ExecuteNonQueryAsync(ct);
-            evidenceIdsByReference.TryAdd(evidence.SourceReference, evidenceId);
+            var identity = CollectionsAnalysisEvidenceIdentity.For(evidence.SourceType, evidence.SourceItemId);
+            if (identity is not null) evidenceIdsByIdentity[identity] = evidenceId;
+            if (evidenceIdsByLegacyReference.ContainsKey(evidence.SourceReference)) evidenceIdsByLegacyReference[evidence.SourceReference] = null;
+            else evidenceIdsByLegacyReference[evidence.SourceReference] = evidenceId;
         }
         foreach (var recommendation in work.Recommendations)
         {
             var evidenceIds = recommendation.EvidenceReferences is null
                 ? Array.Empty<Guid>()
-                : recommendation.EvidenceReferences.Where(evidenceIdsByReference.ContainsKey).Select(reference => evidenceIdsByReference[reference]).ToArray();
+                : recommendation.EvidenceReferences
+                    .Select(reference => evidenceIdsByIdentity.TryGetValue(reference, out var identityId)
+                        ? identityId
+                        : evidenceIdsByLegacyReference.TryGetValue(reference, out var legacyId) && legacyId is not null ? legacyId.Value : (Guid?)null)
+                    .Where(id => id is not null)
+                    .Select(id => id!.Value)
+                    .Distinct()
+                    .ToArray();
             await using var r = new NpgsqlCommand("insert into business_analysis.analysis_recommendation(tenant_id,id,result_id,rule_code,status,priority,party_id,explanation_json,evidence_ids,created_at) values($1,$2,$3,$4,'Open',$5,$6,$7::jsonb,$8::jsonb,$9)", connection, transaction);
             Add(r, tenantId.Value, recommendation.Id, resultId, recommendation.RuleCode, recommendation.Priority, recommendation.PartyId, JsonSerializer.Serialize(recommendation, JsonOptions), JsonSerializer.Serialize(evidenceIds, JsonOptions), now);
             await r.ExecuteNonQueryAsync(ct);

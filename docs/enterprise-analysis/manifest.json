@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.3-p3-2026-11-29",
+  "version": "1.4-p3-2026-11-30",
   "created_on": "2026-11-22",
-  "status": "P3_READY_FOR_OWNER_APPROVAL",
+  "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "5905524a906b16a2195e761e40fa79e8609b1f76",
-  "audited_on": "2026-11-29",
+  "pinned_sha": "3b5df554420c7308c332a2090fc2418fb574df9b",
+  "audited_on": "2026-11-30",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -45,22 +45,25 @@
     ]
   },
   "p3_evidence": {
-    "status": "P3_READY_FOR_OWNER_APPROVAL",
+    "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
     "engineering_status": "COMPLETE",
     "path": "evidence/collections-acceptance",
     "documents": [
       "evidence/collections-acceptance/collections-business-acceptance.md",
-      "evidence/collections-acceptance/collections-business-acceptance.json"
+      "evidence/collections-acceptance/collections-business-acceptance.json",
+      "evidence/collections-acceptance/collections-financial-consistency-correction.md",
+      "evidence/collections-acceptance/collections-financial-consistency-correction.json"
     ],
-    "definition_version": 2,
-    "fresh_database": "todir_p3_collections_acceptance_20261129",
+    "definition_version": 3,
+    "fresh_database": "todir_p3_final_corrections_20261129",
     "migration_scripts": 289,
-    "benchmark": "diagnostic_plus_two_successful_reordered_controlled_runs",
+    "benchmark": "diagnostic_plus_two_successful_100_sample_controlled_runs",
     "limitations": [
       "current-source state only",
       "historical and branch-capable source contracts not available",
       "cash metrics deferred without Payments/Banking owner capability",
-      "Development Seed plus 20,000 synthetic open items is not production capacity certification"
+      "Development Seed dataset and local host are not production capacity certification",
+      "Directory identity read is separate from the Subledger snapshot; no cross-module atomicity claim"
     ],
     "owner_approval_required": [
       "signed debit/credit display semantics",
@@ -139,13 +142,13 @@
     },
     {
       "filename": "12_COLLECTIONS_PILOT_DATA_TRUTH.md",
-      "sha256": "afd936f4c2c88368fd9bdf40d7739a3eefd6ddea2b3f2e2e08812b876f0375ff",
-      "bytes": 11194
+      "sha256": "50a07ba6525453e155f0ef2302225588bbbf2d17dfa68d0b51ba9d8d8ce50540",
+      "bytes": 11347
     },
     {
       "filename": "13_DELIVERY_ROADMAP_AND_ACCEPTANCE.md",
-      "sha256": "5d9ae8f1d922998fd423a6b44ea9a27fa52c83366af8dd652da9dde620cdd9bd",
-      "bytes": 8870
+      "sha256": "d8c02ec933f6c04ce38803ef4ae6d31f954f13f90f73bc61eb8080d3d3a8696c",
+      "bytes": 9714
     },
     {
       "filename": "14_ADRS_OPEN_QUESTIONS_AND_RISK_REGISTER.md",
@@ -154,8 +157,8 @@
     },
     {
       "filename": "15_TRACEABILITY_TEST_MATRIX.md",
-      "sha256": "eaaed7638509dee78a98a2d0b81a9b2a3e0d45fa655c622f1ae72488538c1a6a",
-      "bytes": 6272
+      "sha256": "6c3fc26ab853d25efb452303eccb200d404fd75c8367775bd58f432e6e26688d",
+      "bytes": 7079
     },
     {
       "filename": "16_IMPLEMENTATION_AGENT_HANDOFF.md",
@@ -186,8 +189,8 @@
     },
     {
       "filename": "evidence/p0/P0-02_OPERATIONAL_BASELINE.md",
-      "sha256": "e7e43519dc117a6045727540c1a46f81be02bc4eca97c00526b73d20b18c40bf",
-      "bytes": 3461
+      "sha256": "a289bd6a87a4835b1808f80639f1854f07b92c2f0c79f9b541766c9b9d53e2e3",
+      "bytes": 4078
     },
     {
       "filename": "evidence/p0/P0-03_SOURCE_OWNERSHIP_AND_DATA_TRUTH.md",
@@ -236,8 +239,8 @@
     },
     {
       "filename": "evidence/p0/P0-B03_OPERATIONAL_PERFORMANCE_BASELINE.md",
-      "sha256": "b18724d1391ad5762a04300f934636411472876d05af752783cb6a623c5d41e7",
-      "bytes": 6421
+      "sha256": "e2e23e16063ab9648125cd9ee2060e32269c6503854cdc4fa8db61fcee37493f",
+      "bytes": 6997
     },
     {
       "filename": "evidence/p0/P0-B04_POSTGRES_RESOURCE_ASSESSMENT.md",
@@ -246,8 +249,8 @@
     },
     {
       "filename": "evidence/p0/P0-B05_RUNTIME_SECURITY_EVIDENCE.md",
-      "sha256": "2e240c2fe1e05350fae55b4fa1948653da9b29070d01f82fa919b2760002d4bb",
-      "bytes": 2378
+      "sha256": "a514b39a63d70839f2c1effde4aa92f138173c2a9084f12e38cfb33370b0a4f5",
+      "bytes": 2908
     },
     {
       "filename": "evidence/p0/P0-B06_PERFORMANCE_ACCEPTANCE_RECOMMENDATION.md",
@@ -256,8 +259,8 @@
     },
     {
       "filename": "evidence/p0/P0-B07_INDEPENDENT_FINAL_REVIEW.md",
-      "sha256": "44c3aff096ca03cf5f42c424774eea19f973dd7a474dd5d2da3dba177748125d",
-      "bytes": 4712
+      "sha256": "c091a52aa07717d81835651328ec5dd5d48cd363914af5e96efcd19b29aaf3cc",
+      "bytes": 5237
     },
     {
       "filename": "evidence/p0/P0-B08_PER_OPERATION_BENCHMARK_AUDIT.md",

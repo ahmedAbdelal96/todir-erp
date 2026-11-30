@@ -21,7 +21,22 @@ export interface AnalysisEvidence { readonly evidenceType: string; readonly sour
 export interface AnalysisEvidencePage { readonly items: readonly AnalysisEvidence[]; readonly nextCursor?: string | null; }
 export interface AnalysisRequest { readonly legalEntityId: string; readonly branchId?: string | null; readonly partyIds?: readonly string[] | null; readonly asOfDate?: string | null; readonly dueBefore?: string | null; readonly pageSize?: number | null; }
 export interface AnalysisMetric { readonly code: string; readonly labelAr: string; readonly currency: string; readonly amount: string; readonly count: number; }
-export interface AnalysisPartySummary { readonly label: string; readonly currency: string; readonly openAmount: string; readonly overdueAmount: string; readonly openItemCount: number; readonly partialItemCount: number; readonly partyId?: string | null; readonly dataQuality?: "Complete" | "Sampled" | string; }
+export interface AnalysisPartySummary {
+  readonly label: string;
+  readonly currency: string;
+  readonly openAmount: string;
+  readonly overdueAmount: string;
+  readonly openItemCount: number;
+  readonly partialItemCount: number;
+  readonly partyId?: string | null;
+  readonly dataQuality?: "Complete" | "Sampled" | "Legacy" | string;
+  readonly grossOpenDebitAmount?: string | null;
+  readonly grossDueDebitAmount?: string | null;
+  readonly grossOverdueDebitAmount?: string | null;
+  readonly openCreditAmount?: string | null;
+  readonly signedNetOpenAmount?: string | null;
+  readonly signedNetDueAmount?: string | null;
+}
 export interface AnalysisResult { readonly runId: string; readonly code: string; readonly definitionVersion: number; readonly cutoffDate: string; readonly metrics: readonly AnalysisMetric[]; readonly partySummaries: readonly AnalysisPartySummary[]; readonly warnings: readonly string[]; readonly sourceWatermark: string; readonly publishedAt: string; }
 export interface AnalysisRecommendation { readonly id: string; readonly ruleCode: string; readonly status: "Open" | "Accepted" | "Rejected" | "Deferred"; readonly priority: "High" | "Medium" | "Low"; readonly partyLabel?: string | null; readonly explanation: string; readonly version: number; readonly partyId?: string | null; readonly sourceReference?: string | null; readonly currency?: string | null; readonly amount?: string | null; readonly ruleVersion?: number; readonly confidence?: string; readonly dataQuality?: string; readonly evidenceReferences?: readonly string[] | null; }
 

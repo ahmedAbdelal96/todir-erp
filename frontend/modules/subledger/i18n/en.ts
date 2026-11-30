@@ -360,6 +360,14 @@ export const en = {
     priorities: { High: "High", Medium: "Medium", Low: "Low" },
     recommendationStatuses: { Open: "Open", Accepted: "Accepted for review", Rejected: "Rejected", Deferred: "Deferred" },
     evidenceTypes: { available_credit: "Available credit", overdue_receivable: "Overdue receivable", open_receivable: "Open receivable" },
+    metricLabels: { gross_open_debit: "Gross open debit receivables", gross_due_debit: "Gross debit receivables due", gross_overdue_debit: "Gross overdue debit receivables", open_credit_balance: "Open credit balances", signed_net_open_position: "Signed net open position", signed_net_due_position: "Signed net due position" },
+    grossOpenDebit: "Gross open debit receivables",
+    grossDueDebit: "Gross debit receivables due",
+    grossOverdueDebit: "Gross overdue debit receivables",
+    openCredit: "Open credit balances",
+    signedNetOpen: "Signed net open position",
+    signedNetDue: "Signed net due position",
+    signedPositionNotice: "Signed values explain the net position; an open credit is not confirmed cash or an automatic application to a document.",
     scopeLabel: "Receivables scope",
     noRecommendationTitle: "No recommendations",
     noRecommendation: "The current data did not meet the review rules for this analysis.",
@@ -389,6 +397,6 @@ export const en = {
     noScopeTitle: "Select a legal entity first",
     noScopeDescription: "Receivables analysis requires an authorized legal-entity scope.",
     statuses: { Queued: "Queued", Running: "Running", Completed: "Completed", Failed: "Failed", Cancelled: "Cancelled" },
-    warnings: { "analysis.no_open_receivables": "No open receivables were found in the selected scope.", "analysis.dataset_limit_reached": "The safe dataset limit was reached; narrow the scope before relying on the result.", "analysis.source_current_only": "This result reflects current source state and does not reconstruct historical knowledge-time state.", "analysis.cash_metrics_unsupported": "This analysis does not claim confirmed cash collection; its source is receivables, not payment movements or bank reconciliation.", "analysis.evidence_sampled": "Evidence is sampled for display, while metrics were calculated over the complete bounded dataset.", "analysis.party_identity_unavailable": "Some customer names were unavailable within the authorized scope; review Directory data before acting." }
+    warnings: { "analysis.no_open_receivables": "No open receivables were found in the selected scope.", "analysis.dataset_limit_reached": "The safe dataset limit was reached; narrow the scope before relying on the result.", "analysis.source_current_only": "This result reflects current source state and does not reconstruct historical knowledge-time state.", "analysis.cash_metrics_unsupported": "This analysis does not claim confirmed cash collection; its source is receivables, not payment movements or bank reconciliation.", "analysis.evidence_sampled": "Evidence is sampled for display, while recommendation support is retained within the bounded result.", "analysis.party_identity_unavailable": "Some customer names were unavailable within the authorized scope; review Directory data before acting." }
   }
 } as const;

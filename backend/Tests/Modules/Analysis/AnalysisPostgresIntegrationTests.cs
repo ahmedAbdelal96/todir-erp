@@ -50,7 +50,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.NotEqual(first.LeaseId, second.LeaseId);
 
         var work = new AnalysisWorkResult(
-            new(runId, "collections-hygiene", 2, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            new(runId, "collections-hygiene", 3, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
             [], []);
         var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, first, work, "test", default));
         Assert.Equal("analysis.lease_lost", error.Code);
@@ -113,7 +113,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.NotNull(claim);
         Assert.True(await repository.CancelAsync(Tenant, runningRunId, default));
         var work = new AnalysisWorkResult(
-            new(runningRunId, "collections-hygiene", 2, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            new(runningRunId, "collections-hygiene", 3, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
             [], []);
         var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, claim!, work, "test", default));
         Assert.Equal("analysis.cancelled", error.Code);

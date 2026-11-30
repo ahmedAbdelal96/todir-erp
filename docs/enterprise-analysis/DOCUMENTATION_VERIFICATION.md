@@ -17,9 +17,9 @@ The numbered documents preserve the P1 design record. The later P2/P3 evidence p
 
 P0 evidence is linked, not recalculated or rewritten. Current P2/P3 runtime facts are based on the disposable PostgreSQL/HTTP/browser evidence recorded in `evidence/collections-acceptance/`. The P1 design documents remain historical and their proposed-contract language is intentionally preserved; current implementation evidence must be read from the Collections Pilot acceptance records.
 
-## P3 verification note — 2026-11-29
+## P3 verification note — 2026-11-30
 
-The current acceptance record is [collections-business-acceptance.md](evidence/collections-acceptance/collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](evidence/collections-acceptance/collections-business-acceptance.json). The engineering gate is `P3_READY_FOR_OWNER_APPROVAL`; financial/domain owner approval is intentionally not asserted by this record.
+The current acceptance record is [collections-business-acceptance.md](evidence/collections-acceptance/collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](evidence/collections-acceptance/collections-business-acceptance.json) and [final consistency correction evidence](evidence/collections-acceptance/collections-financial-consistency-correction.md). The engineering gate is `COMPLETE` with phase status `READY_FOR_FINANCE_OWNER_APPROVAL`; financial/domain owner approval is intentionally not asserted by this record.
 
 ## Final review rule
 

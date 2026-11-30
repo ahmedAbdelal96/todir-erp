@@ -35,3 +35,7 @@ These results are runtime evidence for the local disposable environment. They do
 ## P2 continuity addendum
 
 The new Analysis API and separate Analysis Worker were exercised on a fresh canonical seeded database. Unauthenticated Analysis access returned `401`, Atlas-to-Delta result access returned `403`, and an accepted run completed through the worker with tenant-scoped result/evidence reads. The focused Analysis test and existing seven-test Security suite passed; broader Subledger fixture limitations remain recorded in the P2 evidence.
+
+## P3 final correction follow-up
+
+On `todir_p3_final_corrections_20261129`, the existing security suite passed `7/7`, the real Subledger snapshot-concurrency test passed `1/1`, and fresh browser acceptance passed `2/2`. The corrected source session retains tenant/entity filtering inside the owner capability and the completed Arabic result visibly labels the current-source and non-cash limits. This is additional disposable runtime evidence; it does not alter the historical P0 security conclusion or weaken RLS/authorization.

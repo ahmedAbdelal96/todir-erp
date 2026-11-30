@@ -7,61 +7,126 @@ namespace Modules.Analysis.Tests;
 public sealed class CollectionsHygieneAnalyzerTests
 {
     [Fact]
-    public async Task SeparatesCurrencyMetricsAndEmitsEvidenceBasedRecommendations()
+    public async Task SeparatesGrossDebitCreditAndSignedMetricsUsingAnIndependentOracle()
     {
         var party = Guid.CreateVersion7();
+        var otherParty = Guid.CreateVersion7();
         var source = new StubSource([
-            new(Guid.NewGuid(), party, Guid.NewGuid(), "Invoice", "INV-1", "INV-1", new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 10), "EGP", 1500, 500, 1000, "EGP", 1500, 500, 1000, "PartiallySettled", 1),
-            new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Invoice", "INV-2", "INV-2", new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 10), "USD", 200, 0, 200, "USD", 6200, 0, 6200, "Open", 1)
+            Fact(party, "Invoice", "INV-1", new(2026, 3, 1), 5000, "Debit", "شركة النور", status: "Open"),
+            Fact(party, "CreditNote", "CN-1", new(2026, 1, 15), 1000, "Credit", "شركة النور", status: "Open"),
+            Fact(otherParty, "Invoice", "INV-2", new(2026, 1, 1), 2000, "Debit", "شركة الهلال", status: "PartiallySettled"),
+            Fact(otherParty, "Invoice", "INV-3", new(2026, 2, 1), 300, "Debit", "شركة الهلال", status: "PartiallySettled"),
+            Fact(otherParty, "Invoice", "INV-USD", new(2026, 1, 1), 100, "Debit", "شركة الهلال", currency: "USD", status: "Open")
         ]);
-        var analyzer = new CollectionsHygieneAnalyzer(source);
-        var runId = Guid.CreateVersion7();
-        var result = await analyzer.AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), runId, Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 2, 1), 50), CancellationToken.None);
 
-        Assert.Equal(2, result.Result.Metrics.Count(metric => metric.Code == "open_balance"));
-        Assert.Contains(result.Result.Metrics, metric => metric.Currency == "EGP" && metric.Amount == 1000);
-        Assert.Contains(result.Result.Metrics, metric => metric.Currency == "USD" && metric.Amount == 6200);
-        Assert.Contains(result.Recommendations, recommendation => recommendation.RuleCode == "OVERDUE_HIGH_BALANCE");
-        Assert.Contains(result.Recommendations, recommendation => recommendation.RuleCode == "PARTIAL_SETTLEMENT_FOLLOW_UP");
-        Assert.Equal(2, result.Evidence.Count);
+        var result = await Analyze(source, new(2026, 2, 1));
+
+        Assert.Equal(3, result.Result.DefinitionVersion);
+        AssertMetric(result, "gross_open_debit", "EGP", 7300, 3);
+        AssertMetric(result, "gross_due_debit", "EGP", 2300, 2);
+        AssertMetric(result, "gross_overdue_debit", "EGP", 2000, 1);
+        AssertMetric(result, "open_credit_balance", "EGP", 1000, 1);
+        AssertMetric(result, "signed_net_open_position", "EGP", 6300, 4);
+        AssertMetric(result, "signed_net_due_position", "EGP", 1300, 3);
+        AssertMetric(result, "gross_open_debit", "USD", 100, 1);
+        AssertMetric(result, "gross_due_debit", "USD", 100, 1);
+        AssertMetric(result, "gross_overdue_debit", "USD", 100, 1);
+        AssertMetric(result, "signed_net_open_position", "USD", 100, 1);
+        AssertMetric(result, "signed_net_due_position", "USD", 100, 1);
+
+        var summary = result.Result.PartySummaries.Single(item => item.Label == "شركة النور");
+        Assert.Equal(5000m, summary.GrossOpenDebitAmount);
+        Assert.Equal(0m, summary.GrossDueDebitAmount);
+        Assert.Equal(0m, summary.GrossOverdueDebitAmount);
+        Assert.Equal(1000m, summary.OpenCreditAmount);
+        Assert.Equal(4000m, summary.SignedNetOpenAmount);
+        Assert.Equal(-1000m, summary.SignedNetDueAmount);
+        Assert.DoesNotContain(result.Recommendations, item => item.PartyLabel == "شركة النور");
+        Assert.Contains(result.Recommendations, item => item.RuleCode == "OVERDUE_HIGH_BALANCE" && item.PartyLabel == "شركة الهلال");
+        Assert.Contains(result.Recommendations, item => item.RuleCode == "PARTIAL_SETTLEMENT_FOLLOW_UP" && item.PartyLabel == "شركة الهلال");
+        Assert.Contains(result.Evidence, evidence => evidence.EvidenceType == "available_credit" && evidence.OpenAmount == 1000m && evidence.Polarity == "Credit");
+    }
+
+    [Fact]
+    public async Task CreditOnlyProducesZeroGrossDebitMetricsAndNoCollectionRecommendation()
+    {
+        var result = await Analyze(new StubSource([Fact(Guid.CreateVersion7(), "CreditNote", "CN-ONLY", new(2026, 1, 1), 1000, "Credit", "شركة النور")]), new(2026, 2, 1));
+
+        AssertMetric(result, "gross_open_debit", "EGP", 0, 0);
+        AssertMetric(result, "gross_due_debit", "EGP", 0, 0);
+        AssertMetric(result, "gross_overdue_debit", "EGP", 0, 0);
+        AssertMetric(result, "open_credit_balance", "EGP", 1000, 1);
+        AssertMetric(result, "signed_net_open_position", "EGP", -1000, 1);
+        AssertMetric(result, "signed_net_due_position", "EGP", -1000, 1);
+        Assert.Empty(result.Recommendations);
+    }
+
+    [Fact]
+    public async Task RecommendationEvidenceUsesStableSourceIdentityWhenDisplayReferencesCollide()
+    {
+        var party = Guid.CreateVersion7();
+        var first = Fact(party, "Invoice", "DUP-1", new(2026, 1, 1), 2000, "Debit", "شركة النور");
+        var second = Fact(party, "CreditNote", "DUP-1", new(2026, 1, 1), 1500, "Debit", "شركة النور");
+        var result = await Analyze(new StubSource([first, second]), new(2026, 2, 1));
+
+        Assert.Equal(2, result.Recommendations.Count(item => item.RuleCode == "OVERDUE_HIGH_BALANCE"));
+        Assert.Equal(2, result.Recommendations.SelectMany(item => item.EvidenceReferences ?? []).Distinct().Count());
+        Assert.All(result.Recommendations, item => Assert.Contains('|', Assert.Single(item.EvidenceReferences!)));
     }
 
     [Fact]
     public async Task BoundedEmptySourceIsExplicitlyLabelled()
     {
-        var analyzer = new CollectionsHygieneAnalyzer(new StubSource([]));
-        var result = await analyzer.AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 2, 1), 50), CancellationToken.None);
+        var result = await Analyze(new StubSource([]), new(2026, 2, 1));
 
         Assert.Contains("analysis.no_open_receivables", result.Result.Warnings);
         Assert.Empty(result.Result.Metrics);
         Assert.Empty(result.Recommendations);
     }
 
-    [Fact]
-    public async Task KeepsCreditsOutOfReceivableBalanceAndSeparatesDueCutoff()
-    {
-        var party = Guid.CreateVersion7();
-        var source = new StubSource([
-            new(Guid.NewGuid(), party, Guid.NewGuid(), "Invoice", "INV-FUTURE", "INV-FUTURE", new(2026, 2, 1), new(2026, 2, 1), new(2026, 3, 1), "EGP", 5000, 0, 5000, "EGP", 5000, 0, 5000, "Open", 1, "Debit", "شركة النور"),
-            new(Guid.NewGuid(), party, Guid.NewGuid(), "CreditNote", "CN-1", "CN-1", new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 15), "EGP", 1000, 0, 1000, "EGP", 1000, 0, 1000, "Open", 2, "Credit", "شركة النور")
-        ]);
-
-        var result = await new CollectionsHygieneAnalyzer(source).AnalyzeAsync(
+    private static async Task<AnalysisWorkResult> Analyze(StubSource source, DateOnly cutoff)
+        => await new CollectionsHygieneAnalyzer(source).AnalyzeAsync(
             new(Guid.NewGuid()),
             new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), Guid.CreateVersion7()),
-            new(Guid.NewGuid(), null, null, new(2026, 2, 1), new(2026, 2, 1), 50),
+            new(Guid.NewGuid(), null, null, new(2026, 2, 1), cutoff, 50),
             CancellationToken.None);
 
-        Assert.Equal(4000m, result.Result.Metrics.Single(metric => metric.Code == "open_balance" && metric.Currency == "EGP").Amount);
-        Assert.Equal(-1000m, result.Result.Metrics.Single(metric => metric.Code == "due_balance" && metric.Currency == "EGP").Amount);
-        Assert.Equal(1000m, result.Result.Metrics.Single(metric => metric.Code == "available_credit" && metric.Currency == "EGP").Amount);
-        Assert.Equal("شركة النور", result.Result.PartySummaries.Single().Label);
-        Assert.Contains(result.Evidence, evidence => evidence.EvidenceType == "available_credit" && evidence.OpenAmount == 1000m && evidence.Polarity == "Credit");
-        Assert.Contains(result.Result.Warnings, warning => warning == "analysis.cash_metrics_unsupported");
+    private static CollectionsAnalysisFact Fact(Guid party, string sourceType, string reference, DateOnly dueDate, decimal amount, string polarity, string name, string currency = "EGP", string status = "Open")
+        => new(Guid.NewGuid(), party, Guid.CreateVersion7(), sourceType, reference, reference, dueDate.AddDays(-30), dueDate.AddDays(-30), dueDate,
+            currency, amount, 0, amount, currency, amount, 0, amount, status, 1, polarity, name);
+
+    private static void AssertMetric(AnalysisWorkResult result, string code, string currency, decimal amount, long count)
+    {
+        var metric = result.Result.Metrics.Single(item => item.Code == code && item.Currency == currency);
+        Assert.Equal(amount, metric.Amount);
+        Assert.Equal(count, metric.Count);
     }
 
     private sealed class StubSource(IReadOnlyList<CollectionsAnalysisFact> facts) : ICollectionsAnalysisReadCapability
     {
-        public Task<CollectionsAnalysisPage> ListReceivableFactsAsync(TenantId tenantId, CollectionsAnalysisQuery query, CancellationToken cancellationToken = default) => Task.FromResult(new CollectionsAnalysisPage(facts, null, true, [], "test-watermark"));
+        public Task<ICollectionsAnalysisReadSession> BeginReadSessionAsync(TenantId tenantId, CollectionsAnalysisQuery query, CancellationToken cancellationToken = default)
+            => Task.FromResult<ICollectionsAnalysisReadSession>(new StubSession(facts));
+    }
+
+    private sealed class StubSession(IReadOnlyList<CollectionsAnalysisFact> facts) : ICollectionsAnalysisReadSession
+    {
+        private bool returned;
+        public string SourceSnapshotId => "test-snapshot";
+        public string SourceWatermark => "test-snapshot";
+
+        public Task<CollectionsAnalysisPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
+        {
+            if (returned) return Task.FromResult(new CollectionsAnalysisPage([], null, true, [], SourceWatermark));
+            returned = true;
+            return Task.FromResult(new CollectionsAnalysisPage(facts, null, true, [], SourceWatermark));
+        }
+
+        public Task<CollectionsAnalysisPartyIdentityRead> ReadVisiblePartyDisplayNamesAsync(IReadOnlyCollection<Guid> partyIds, CancellationToken cancellationToken = default)
+            => Task.FromResult(new CollectionsAnalysisPartyIdentityRead(
+                facts.Where(fact => partyIds.Contains(fact.PartyId) && fact.PartyDisplayName is not null)
+                    .GroupBy(fact => fact.PartyId).ToDictionary(group => group.Key, group => group.First().PartyDisplayName!),
+                DateTimeOffset.UnixEpoch));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

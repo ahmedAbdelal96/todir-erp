@@ -1,12 +1,12 @@
 {
-  "status": "P3_READY_FOR_OWNER_APPROVAL",
+  "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "engineeringStatus": "COMPLETE",
   "branch": "dev",
-  "startingSha": "5905524a906b16a2195e761e40fa79e8609b1f76",
-  "verificationDate": "2026-11-29",
+  "startingSha": "3b5df554420c7308c332a2090fc2418fb574df9b",
+  "verificationDate": "2026-11-30",
   "database": {
-    "name": "todir_p3_collections_acceptance_20261129",
-    "postgres": "18",
+    "name": "todir_p3_final_corrections_20261129",
+    "postgres": "18.6",
     "port": 15432,
     "migrationScripts": 289,
     "moduleManifests": 28,
@@ -15,28 +15,31 @@
     "disposable": true
   },
   "financialFixture": {
-    "debitOpenBase": 5000,
+    "grossOpenDebit": 5000,
+    "grossDueDebit": 0,
+    "grossOverdueDebit": 0,
     "creditOpenBase": 1000,
     "netOpenBalance": 4000,
-    "dueBalanceAtCutoff": -1000,
-    "availableCredit": 1000,
+    "signedNetDueAtCutoff": -1000,
+    "openCredit": 1000,
     "currency": "EGP",
     "partyLabel": "شركة النور",
     "futureDebitIncludedInExtraction": true,
     "cashClaim": false
   },
   "tests": {
-    "analysis": { "passed": 9, "failed": 0, "skipped": 0 },
+    "analysis": { "passed": 10, "failed": 0, "skipped": 0 },
     "directory": { "passed": 11, "failed": 0, "skipped": 0 },
     "subledgerAuthorization": { "passed": 3, "failed": 0, "skipped": 0 },
+    "snapshotConcurrency": { "passed": 1, "failed": 0, "skipped": 0 },
     "security": { "passed": 7, "failed": 0, "skipped": 0 },
     "frontendTypeLanguageArchitecture": "PASS"
   },
   "benchmark": {
-    "diagnostic": { "requestsPerScenario": 10, "warmup": 4, "concurrency": 4, "successes": 50, "errors": 0, "p95": "INSUFFICIENT_SAMPLES", "p99": "INSUFFICIENT_SAMPLES" },
+    "diagnostic": { "requests": 210, "warmup": 5, "concurrency": [1, 4], "successes": 210, "errors": 0, "p95": "INSUFFICIENT_SAMPLES", "p99": "INSUFFICIENT_SAMPLES", "runId": "20261130000218_42420_d4082799" },
     "controlled": [
-      { "runId": "20261129195858_40508_a97042ad", "order": ["c", "a", "e", "b", "d"], "requests": 1200, "successes": 1200, "errors": 0, "lockWaits": 0, "p50Ms": { "a": 232.8, "b": 310.9, "c": 248.48, "d": 390.26, "e": 285.16 }, "p95Ms": { "a": 371.52, "b": 466.1, "c": 363.93, "d": 648.92, "e": 435.62 }, "p99Ms": { "a": 428.65, "b": 519.76, "c": 388.74, "d": 682.54, "e": 462.31 }, "throughputRps": { "a": 33.76, "b": 24.87, "c": 30.39, "d": 19.43, "e": 26.56 } },
-      { "runId": "20261129195219_37088_8a1eaf4b", "order": ["d", "b", "a", "e", "c"], "requests": 1200, "successes": 1200, "errors": 0, "lockWaits": 0, "p50Ms": { "a": 351.84, "b": 349.0, "c": 543.35, "d": 320.99, "e": 387.98 }, "p95Ms": { "a": 543.72, "b": 630.72, "c": 746.5, "d": 597.72, "e": 548.04 }, "p99Ms": { "a": 596.44, "b": 700.49, "c": 809.69, "d": 671.77, "e": 609.26 }, "throughputRps": { "a": 21.31, "b": 21.3, "c": 14.57, "d": 23.14, "e": 20.11 } }
+      { "runId": "20261130000534_26452_e377a312", "requests": 6600, "successes": 6600, "errors": 0, "lockWaits": 0, "concurrency": [1, 4, 8], "samplesPerRow": 100, "p50RangeMs": "18.82-1992.76", "p95RangeMs": "22.71-2276.18", "p99RangeMs": "26.97-2337.32", "throughputRangeRps": "0.50-133.14", "maxConnections": 16 },
+      { "runId": "20261130002111_19208_957bda7c", "requests": 6600, "successes": 6600, "errors": 0, "lockWaits": 0, "concurrency": [1, 4, 8], "samplesPerRow": 100, "p50RangeMs": "20.51-1995.62", "p95RangeMs": "25.50-2079.45", "p99RangeMs": "29.10-2158.19", "throughputRangeRps": "0.50-110.87", "maxConnections": 17 }
     ],
     "dataset": "Development Seed plus 20,000 synthetic open items for one tenant/legal entity/EGP party; not production capacity certification"
   },

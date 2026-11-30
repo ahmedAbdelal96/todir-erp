@@ -56,3 +56,7 @@ The existing `5% p95` statement in the design pack remains a provisional proposa
 
 The separate Analysis foundation now has runtime evidence; the historical P0 row above remains unchanged. See `evidence/collections-acceptance/collections-pilot-evidence.md` for its bounded worker/result measurements and limits.
 
+## Later P3 correction verification
+
+The historical P0 baseline remains immutable. The final P3 correction was rechecked on `todir_p3_final_corrections_20261129` with canonical migration/seed and no compatibility SQL. The corrected Collections path uses a bounded RepeatableRead read-only source snapshot across pages and definition v3 separates gross debit, open credit and signed positions. The current operational benchmark is recorded in `evidence/collections-acceptance/collections-financial-consistency-correction.md`; its 100-sample p50/p95/p99 values are local evidence, not a replacement P0 production SLO.
+

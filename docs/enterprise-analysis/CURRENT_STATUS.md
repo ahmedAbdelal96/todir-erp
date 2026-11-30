@@ -1,8 +1,8 @@
 # Current status
 
-**Status:** `P3_READY_FOR_OWNER_APPROVAL`; Product Owner decisions PO-01 through PO-06 are approved by the task authorization, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
-**As of:** 2026-11-29  
-**Branch / commit:** `dev` / `5905524a906b16a2195e761e40fa79e8609b1f76` (P3 starting base; final delivery SHA is recorded in the delivery report)
+**Status:** `READY_FOR_FINANCE_OWNER_APPROVAL`; engineering verification is complete, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
+**As of:** 2026-11-30  
+**Branch / commit:** `dev` / baseline `3b5df554420c7308c332a2090fc2418fb574df9b` (final delivery SHA is recorded in the delivery report)
 
 ## What is true now
 
@@ -11,7 +11,8 @@
 - The current operational Worker is one host containing existing outbox, scheduled, integration and maintenance workloads. It does not contain an Analysis job role and it must not receive heavy Analysis work during P2.
 - P2 implementation is authorized for Collections Hygiene. The Analysis foundation, separate worker, canonical migration/seed path, HTTP/browser runtime smoke, reliability evidence and bounded platform performance evidence are recorded in `evidence/collections-acceptance/`.
 - Subledger owns party open-item, application, settlement and aging truth. Collections/dunning is a separate future business boundary; the recommended pilot is analysis over approved Subledger read capabilities, not a duplicate collections case system.
-- P3 verification now uses Analysis definition version 2. Open receivable metrics are signed by Subledger polarity: debit increases receivables, credit reduces net receivables; available credit is separately displayed as a positive credit amount. Due and overdue are derived from the requested cutoff while extraction includes all bounded current open receivable items.
+- P3 verification now uses Analysis definition version 3. Gross open/due/overdue debit, open credit and signed net open/due positions are separate fields; a negative signed position is not presented as ordinary collectible debt. Due and overdue are derived from the requested cutoff while extraction includes all bounded current open receivable items.
+- Multi-page extraction now uses one bounded PostgreSQL `RepeatableRead`, read-only snapshot across every `(due_date,id)` page. Directory identity is read afterward through its owner capability and is explicitly not claimed to be atomically consistent with Subledger.
 - Party labels come from a tenant/legal-entity-visible Directory capability. Evidence and recommendations retain party/source provenance and rule metadata. Recommendations remain advisory and do not create collections, payment, ledger, or dunning actions.
 - Cash collection KPIs, bank-reconciled balances, historical knowledge-time reconstruction, and branch-scoped extraction are not claimed: no approved owner capability exists for cash proof, source state is current-only, and the existing branch contract rejects unsupported scope.
 
@@ -30,14 +31,14 @@
 
 ## Remaining gates
 
-The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. The P2 foundation and P3 engineering gates pass on disposable evidence; P3 remains `READY_FOR_OWNER_APPROVAL` until the financial/domain owner accepts the signed arithmetic, current-source limitation, and cash-metric deferral. Two pre-existing Subledger performance-fixture assertions remain red in the broader Subledger suite; they are classified as external to Analysis and were not modified. Development Seed/local measurements are not production-capacity certification.
+The Product Owner authorization approved Collections Hygiene, the formal Analysis boundary, the separate Analysis worker process, reuse of existing entitlement/lifecycle controls, the authorized review role projection, and advisory-only recommendations. No P1 or future Analysis slice was started. The P2 foundation and P3 engineering gates pass on disposable evidence; P3 is `READY_FOR_FINANCE_OWNER_APPROVAL` until the financial/domain owner accepts the signed arithmetic, current-source limitation, and cash-metric deferral. Two pre-existing Subledger performance-fixture assertions remain red in the broader Subledger suite; they are classified as external to Analysis and were not modified. Development Seed/local measurements are not production-capacity certification.
 
 ## P3 verification checkpoint
 
 - Authorized scope: close the Collections Pilot business and verification gaps only; no P1 restart, no Decision Recommendation module, no Quality reopening, and no P4.
-- Completed: current source extraction without due-date truncation, polarity-aware financial formulas, visible party identity capability, persisted evidence/recommendation provenance, definition v2, explicit unsupported-cash/current-source warnings, failed-run handling, recommendation rejection UI, i18n parity, fresh canonical migration/seed, Analysis/Directory/Subledger/security tests, diagnostic smoke, and two successful reordered controlled-load repetitions.
-- Fresh environment: disposable PostgreSQL 18 database `todir_p3_collections_acceptance_20261129`; `289` ordered scripts from `28` manifests; Development Seed Ready `2026-10-10`; no `-PreMigrationSql`.
-- Performance: diagnostic 10-request scenarios correctly mark p95/p99 insufficient; controlled repetitions each completed `1,200/1,200` operational requests with zero errors and zero lock waits at concurrency 8 over Development Seed plus `20,000` synthetic open items. Full values are in the P3 acceptance evidence.
+- Completed: current source extraction without due-date truncation, definition v3 gross/signed financial formulas, bounded RepeatableRead snapshot across pages, visible party identity capability, stable evidence identity, persisted evidence/recommendation provenance, explicit unsupported-cash/current-source warnings, failed-run handling, recommendation rejection UI, i18n parity, fresh canonical migration/seed, Analysis/Directory/Subledger/security tests, diagnostic smoke, and two successful 100-sample controlled-load repetitions.
+- Fresh environment: disposable PostgreSQL 18.6 database `todir_p3_final_corrections_20261129`; `289` ordered scripts from `28` manifests; Development Seed Ready `2026-10-10`; no `-PreMigrationSql`.
+- Performance: diagnostic `210/210` successful requests with p95/p99 correctly insufficient; controlled repetitions each completed `6,600/6,600` requests with zero errors and zero maximum lock waits at concurrency `1,4,8`. Full p50/p95/p99 ranges and resources are in the final correction evidence.
 - Remaining: finance/domain owner approval, production-scale/capacity certification, historical and branch-capable source contracts, and approved payment/bank read capabilities for cash KPIs.
 
 ## P2 execution checkpoint

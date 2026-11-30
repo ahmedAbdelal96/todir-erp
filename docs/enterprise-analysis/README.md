@@ -1,7 +1,7 @@
 # ToDir ERP — Business Analysis & Decision Recommendations | P3 Collections Pilot Evidence
 
-**Version:** 1.4 — P1 approval closed; P2 foundation verified; P3 Collections Pilot ready for owner approval  
-**Prepared:** 2026-11-29  
+**Version:** 1.5 — P1 approval closed; P2 foundation verified; P3 engineering complete and ready for finance owner approval  
+**Prepared:** 2026-11-30  
 **Reference branch:** `dev`  
 **Current repository baseline:** task-owned final commit recorded at delivery  
 **Audience:** Product Owner, ERP Architect, Backend/DB, Frontend, Security, Performance, QA, implementation agents.
@@ -12,7 +12,7 @@
 
 > **نتيجة P0-B/P0-D:** `P0_EVIDENCE_COMPLETE`. تم تشغيل مسار migration/seed النظيف دون `-PreMigrationSql`، وإثبات سلامة التشغيل المتوازي ودورة حياة bounded lease لـDbMigrator، والتحقق من API وfunctional smoke وtenant isolation وقياسات diagnostic/load القابلة لإعادة الحساب على بيئة disposable. النتائج baseline محلية وليست شهادة سعة إنتاجية. راجع [فهرس أدلة P0](evidence/p0/README.md).
 
-> **نتيجة P3:** `P3_READY_FOR_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v2 على قاعدة disposable جديدة، بما في ذلك signed debit/credit arithmetic، due/overdue cutoffs، أسماء الأطراف من Directory capability، provenance للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
+> **نتيجة P3:** `READY_FOR_FINANCE_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v3 على قاعدة disposable جديدة، بما في ذلك فصل gross debit عن open credit، signed net positions، snapshot واحد عبر صفحات المصدر، provenance ثابتة للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md)، [سجل التصحيح النهائي](evidence/collections-acceptance/collections-financial-consistency-correction.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
 
 ## نقطة الدخول الحالية
 

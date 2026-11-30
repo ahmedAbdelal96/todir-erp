@@ -83,7 +83,7 @@ Sum eligible completed receipt allocations linked to payment source, explicitly 
 - Opening-balance share, imported historical coverage, number of closed invoices per customer, currency/branch consistency.
 - Write-off/reversal/credit note rates; whether a source amount can move or be corrected after captured cutoff.
 - Backdated transactions and exact known-at reconstruction; compare historical computed totals to period-end documented reports.
-- Runtime performance of portfolio extraction on representative large entity under ongoing operational load.
+- Runtime performance of portfolio extraction on representative large entity under ongoing operational load. The P3 engineering correction proves page consistency on a bounded RepeatableRead snapshot, but does not certify representative customer-scale capacity.
 
 **Data thresholds:** Do not invent. Report distribution/coverage and present explicit acceptance proposal to finance/product owner. Static schema existence is **not** evidence of customer data quality.
 

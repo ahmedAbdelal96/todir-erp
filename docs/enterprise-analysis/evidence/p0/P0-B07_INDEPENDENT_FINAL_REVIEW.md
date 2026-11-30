@@ -40,3 +40,7 @@ The previously blocked P0-B gates are now evidenced on the current `origin/dev` 
 ## P2 continuity note
 
 The P2 implementation is not silently folded into this historical P0 exit. Its current disposition is `NOT COMPLETE` for the full repository gate because three existing Subledger integration assertions remain open; frontend typecheck passes. The implemented Analysis foundation and Collections Hygiene evidence are recorded under `evidence/collections-acceptance/`.
+
+## P3 correction review boundary
+
+The later P3 verification did not reopen or modify the completed Quality work or the P0 DbMigrator correction. It independently revalidated canonical migration/seed, financial fixture semantics, real PostgreSQL page consistency under insert/settlement/reversal, runtime security, browser behavior and hardened benchmark repeatability. The engineering result is `COMPLETE` with phase status `READY_FOR_FINANCE_OWNER_APPROVAL`; finance-owner approval and production-capacity certification remain genuine external gates.

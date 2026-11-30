@@ -8,7 +8,21 @@ public sealed record AnalysisRunDto(Guid Id, string Code, string Status, Guid Le
 public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
 public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt);
 public sealed record AnalysisMetricDto(string Code, string LabelAr, string Currency, decimal Amount, long Count);
-public sealed record AnalysisPartySummaryDto(string Label, string Currency, decimal OpenAmount, decimal OverdueAmount, long OpenItemCount, long PartialItemCount, Guid? PartyId = null, string DataQuality = "Complete");
+public sealed record AnalysisPartySummaryDto(
+    string Label,
+    string Currency,
+    decimal OpenAmount,
+    decimal OverdueAmount,
+    long OpenItemCount,
+    long PartialItemCount,
+    Guid? PartyId = null,
+    string DataQuality = "Complete",
+    decimal GrossOpenDebitAmount = 0,
+    decimal GrossDueDebitAmount = 0,
+    decimal GrossOverdueDebitAmount = 0,
+    decimal OpenCreditAmount = 0,
+    decimal SignedNetOpenAmount = 0,
+    decimal SignedNetDueAmount = 0);
 public sealed record AnalysisEvidenceDto(
     string EvidenceType,
     string SourceReference,

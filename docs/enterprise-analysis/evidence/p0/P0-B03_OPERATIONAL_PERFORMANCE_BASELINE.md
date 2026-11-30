@@ -66,3 +66,7 @@ After the later DbMigrator coordination correction, a new `template0` database w
 ## P2 continuity addendum
 
 The benchmark helper's scalar-concurrency handling was corrected as a tooling-only fix, then diagnostic and controlled-load runs were regenerated. The latest controlled-load run measured 40 samples per row at concurrency 1/4/8, with p50/p95 measured and p99 explicitly marked insufficient at that sample count. See `evidence/collections-acceptance/collections-pilot-evidence.md` for exact run boundaries and limits.
+
+## P3 final correction follow-up
+
+This P0-B baseline is historical and is not rewritten. A fresh hardened harness execution on 2026-11-30 used `100` measured requests per row at concurrency `1,4,8` and two independent disposable databases. Each run completed `6,600/6,600` requests with zero errors and zero maximum lock waits; p50/p95/p99 ranges, database connections and resource samples are in [the P3 correction evidence](../collections-acceptance/collections-financial-consistency-correction.md). The Development Seed dataset and local host remain explicit limitations.

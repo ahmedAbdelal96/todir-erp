@@ -42,15 +42,15 @@ P2 delivery status is `P2_COMPLETE`; it is not a production-capacity certificati
 
 | Gate | Result | Evidence / limitation |
 |---|---|---|
-| P3-G01 financial polarity and net arithmetic | PASS | Definition v2 and deterministic debit/credit fixture: debit increases receivables, credit reduces net receivables, available credit is separate and positive. |
+| P3-G01 financial polarity and net arithmetic | PASS | Definition v3 and deterministic fixture: gross debit, due/overdue debit, open credit and signed net positions are separate; a negative signed position is not ordinary collectible debt. |
 | P3-G02 due/overdue temporal semantics | PASS WITH CURRENT-SOURCE LIMIT | Extraction includes future open items; `due_date <= cutoff` and `due_date < cutoff` are applied in calculation. Historical knowledge-time reconstruction is not supported and is disclosed. |
-| P3-G03 source ownership and provenance | PASS | Subledger owns open-item truth; Directory supplies visible party names; evidence/recommendations persist source, party, rule version and quality metadata. |
+| P3-G03 source ownership and provenance | PASS | Subledger owns open-item truth through one bounded RepeatableRead snapshot across pages; Directory supplies visible party names in a separate read; evidence/recommendations persist stable source identity, party, rule version and quality metadata. |
 | P3-G04 cash/noncash boundary | PASS WITH DEFERRED CASH | Credit notes/advances are noncash. No cash KPI is emitted because no approved Payments/Banking analytical read capability exists. |
 | P3-G05 recommendation safety | PASS | Advisory rules have explicit threshold, evidence reference, confidence and human Accept/Reject/Defer review; no financial command is executed. |
 | P3-G06 tenant/entity security | PASS | Fresh disposable canonical seed plus security suite 7/7; Directory visibility is tenant/legal-entity scoped. |
 | P3-G07 real runtime and UI contract | PASS WITH OWNER REVIEW | Typecheck, localization, API drift and frontend architecture pass; UI exposes traceable warnings, evidence and recommendation rejection. Finance owner approval remains required. |
-| P3-G08 diagnostic benchmark | PASS | 5 scenarios × 10 requests, warm-up 4, concurrency 4, 50/50 successful operational requests; p95/p99 marked insufficient. |
-| P3-G09 controlled benchmark repeatability | PASS WITH LOCAL LIMITS | Two reordered A–E repetitions, 240 requests/scenario, concurrency 8, Analysis concurrency 4, 20,000 synthetic items; 2,400/2,400 successful, zero lock waits, measured p50/p95/p99. |
+| P3-G08 diagnostic benchmark | PASS | Hardened platform harness: 210/210 successful requests, warm-up 5, concurrency 1/4; p95/p99 correctly marked insufficient. |
+| P3-G09 controlled benchmark repeatability | PASS WITH LOCAL LIMITS | Two fresh disposable repetitions, 6,600 requests each, 100 samples/result row, concurrency 1/4/8, two API instances, sustained writes; 13,200/13,200 successful, zero maximum lock waits, measured p50/p95/p99. |
 | P3-G10 documentation and delivery integrity | PASS | Current acceptance Markdown/JSON, manifest and checksum set are synchronized after verification. |
 
-P3 engineering delivery is `COMPLETE`; phase status is `P3_READY_FOR_OWNER_APPROVAL`. Production-capacity certification, historical/branch source contracts and cash KPI ownership remain deferred.
+P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_APPROVAL`. Production-capacity certification, historical/branch source contracts and cash KPI ownership remain deferred.

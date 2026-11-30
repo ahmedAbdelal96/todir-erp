@@ -9,7 +9,7 @@ import { useSubledgerScope } from "../hooks/subledger-queries.ts";
 import { useCollectionsAnalysisEvidence, useCollectionsAnalysisRecommendations, useCollectionsAnalysisResult, useCollectionsAnalysisRuns, useCollectionsAnalysisStatus, useReviewCollectionsRecommendation, useStartCollectionsAnalysis } from "../hooks/collections-analysis-queries.ts";
 import type { AnalysisEvidence, AnalysisPartySummary, AnalysisRecommendation, AnalysisRun } from "../services/collections-analysis-api.ts";
 
-const money = (amount: string | number, currency: string) => <MoneyDisplay value={{ amount: String(amount), currency }} displayCurrencyCode />;
+const money = (amount: string | number | null | undefined, currency: string) => <MoneyDisplay value={amount == null ? null : { amount: String(amount), currency }} displayCurrencyCode />;
 
 export function CollectionsAnalysisPage(): React.JSX.Element {
   const { t } = useTranslation("subledger"); const { legalEntityId } = useSubledgerScope(); const [params, setParams] = useSearchParams();
@@ -22,13 +22,25 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   useEffect(() => { if (evidence.data) setEvidenceItems((current) => evidenceCursor ? [...current, ...evidence.data.items] : [...evidence.data.items]); }, [evidence.data, evidenceCursor]);
   const start = useStartCollectionsAnalysis(legalEntityId); const review = useReviewCollectionsRecommendation(selectedRunId);
   const run = () => { if (!legalEntityId) return; start.mutate({ dueBefore, pageSize: 200 }, { onSuccess: (created) => setParams(current => { current.set("runId", created.runId); return current; }) }); };
-  const partyColumns = useMemo<readonly DataGridColumn<AnalysisPartySummary>[]>(() => [
-    { id: "label", header: t("collectionsAnalysis.customer"), width: 170 },
-    { id: "openAmount", header: t("collectionsAnalysis.openBalance"), cellRenderer: ({ row }) => money(row.openAmount, row.currency), align: "end" },
-    { id: "overdueAmount", header: t("collectionsAnalysis.overdueBalance"), cellRenderer: ({ row }) => money(row.overdueAmount, row.currency), align: "end" },
-    { id: "openItemCount", header: t("collectionsAnalysis.openItems"), align: "end" },
-    { id: "partialItemCount", header: t("collectionsAnalysis.partialItems"), align: "end" }
-  ], [t]);
+  const partyColumns = useMemo<readonly DataGridColumn<AnalysisPartySummary>[]>(() => {
+    if ((result.data?.definitionVersion ?? 2) >= 3) return [
+      { id: "label", header: t("collectionsAnalysis.customer"), width: 170 },
+      { id: "grossOpenDebitAmount", header: t("collectionsAnalysis.grossOpenDebit"), cellRenderer: ({ row }) => money(row.grossOpenDebitAmount, row.currency), align: "end" },
+      { id: "grossDueDebitAmount", header: t("collectionsAnalysis.grossDueDebit"), cellRenderer: ({ row }) => money(row.grossDueDebitAmount, row.currency), align: "end" },
+      { id: "grossOverdueDebitAmount", header: t("collectionsAnalysis.grossOverdueDebit"), cellRenderer: ({ row }) => money(row.grossOverdueDebitAmount, row.currency), align: "end" },
+      { id: "openCreditAmount", header: t("collectionsAnalysis.openCredit"), cellRenderer: ({ row }) => money(row.openCreditAmount, row.currency), align: "end" },
+      { id: "signedNetOpenAmount", header: t("collectionsAnalysis.signedNetOpen"), cellRenderer: ({ row }) => money(row.signedNetOpenAmount, row.currency), align: "end" },
+      { id: "openItemCount", header: t("collectionsAnalysis.openItems"), align: "end" },
+      { id: "partialItemCount", header: t("collectionsAnalysis.partialItems"), align: "end" }
+    ];
+    return [
+      { id: "label", header: t("collectionsAnalysis.customer"), width: 170 },
+      { id: "openAmount", header: t("collectionsAnalysis.openBalance"), cellRenderer: ({ row }) => money(row.openAmount, row.currency), align: "end" },
+      { id: "overdueAmount", header: t("collectionsAnalysis.overdueBalance"), cellRenderer: ({ row }) => money(row.overdueAmount, row.currency), align: "end" },
+      { id: "openItemCount", header: t("collectionsAnalysis.openItems"), align: "end" },
+      { id: "partialItemCount", header: t("collectionsAnalysis.partialItems"), align: "end" }
+    ];
+  }, [result.data?.definitionVersion, t]);
   const runColumns = useMemo<readonly DataGridColumn<AnalysisRun>[]>(() => [
     { id: "requestedAt", header: t("collectionsAnalysis.requestedAt"), width: 210 },
     { id: "status", header: t("collectionsAnalysis.status"), width: 140, cellRenderer: ({ value }) => <span>{String(value) === "Queued" ? t("collectionsAnalysis.statuses.Queued") : String(value) === "Running" ? t("collectionsAnalysis.statuses.Running") : String(value) === "Completed" ? t("collectionsAnalysis.statuses.Completed") : String(value) === "Failed" ? t("collectionsAnalysis.statuses.Failed") : t("collectionsAnalysis.statuses.Cancelled")}</span> },
@@ -57,7 +69,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     {result.isError && <ErrorState title={t("collectionsAnalysis.resultErrorTitle")} onRetry={() => void result.refetch()} />}
     {result.data && <>
       {result.data.warnings.length > 0 && <Alert variant="warning" title={t("collectionsAnalysis.warningsTitle")}>{result.data.warnings.map((warning) => <div key={warning}>{t(`collectionsAnalysis.warnings.${warning}`, { defaultValue: t("collectionsAnalysis.unknownWarning") })}</div>)}</Alert>}
-      <Surface title={t("collectionsAnalysis.metricsTitle")} description={t("collectionsAnalysis.sourceWatermark", { value: result.data.sourceWatermark })}><div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>{result.data.metrics.map((metric) => <div key={`${metric.code}-${metric.currency}`} style={{ minWidth: "13rem", padding: "1rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "#fff" }}><div style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{metric.labelAr}</div><div style={{ marginTop: "0.5rem", fontWeight: 700 }}>{money(metric.amount, metric.currency)}</div></div>)}</div></Surface>
+      <Surface title={t("collectionsAnalysis.metricsTitle")} description={t("collectionsAnalysis.sourceWatermark", { value: result.data.sourceWatermark })}><small style={{ display: "block", marginBottom: "1rem", color: "var(--color-content-muted)" }}>{t("collectionsAnalysis.signedPositionNotice")}</small><div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>{result.data.metrics.map((metric) => <div key={`${metric.code}-${metric.currency}`} style={{ minWidth: "13rem", padding: "1rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "#fff" }}><div style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t(`collectionsAnalysis.metricLabels.${metric.code}`, { defaultValue: metric.labelAr })}</div><div style={{ marginTop: "0.5rem", fontWeight: 700 }}>{money(metric.amount, metric.currency)}</div></div>)}</div></Surface>
       <Surface title={t("collectionsAnalysis.partiesTitle")}><DataGrid columns={partyColumns} staticRows={result.data.partySummaries} emptyMessage={t("collectionsAnalysis.noRows")} /></Surface>
       <Surface title={t("collectionsAnalysis.evidenceTitle")} description={t("collectionsAnalysis.evidenceDescription")}><DataGrid columns={evidenceColumns} staticRows={evidenceItems} loading={evidence.isLoading} emptyMessage={t("collectionsAnalysis.noEvidence")} />{evidence.data?.nextCursor && <div style={{ display: "flex", justifyContent: "center", marginTop: "1rem" }}><Button variant="secondary" isDisabled={evidence.isFetching} onPress={() => setEvidenceCursor(evidence.data?.nextCursor ?? undefined)}>{t("collectionsAnalysis.loadMoreEvidence")}</Button></div>}</Surface>
       <Surface title={t("collectionsAnalysis.recommendationsTitle")} description={t("collectionsAnalysis.advisoryNotice")}>

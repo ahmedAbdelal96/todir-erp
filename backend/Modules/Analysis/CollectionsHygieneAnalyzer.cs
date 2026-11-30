@@ -7,9 +7,10 @@ namespace Modules.Analysis;
 
 public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapability source, ILogger<CollectionsHygieneAnalyzer>? logger = null)
 {
-    private const int DefinitionVersion = 2;
+    private const int DefinitionVersion = 3;
     private const decimal HighOverdueBalanceThreshold = 1000m;
     private const int EvidenceSampleLimit = 500;
+    private const int RecommendationLimit = 100;
     private const int DatasetSafetyLimit = 100_000;
 
     public async Task<AnalysisWorkResult> AnalyzeAsync(TenantId tenantId, AnalysisJobClaim claim, CreateAnalysisRunRequest request, CancellationToken ct)
@@ -20,21 +21,35 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
         var sourceStartedAt = DateTimeOffset.UtcNow;
         AnalysisPerformanceLog.Phase(perfLogger, "source-extraction-started", claim.RunId, sourceStartedAt);
 
+        var query = new CollectionsAnalysisQuery(claim.LegalEntityId, request.BranchId, request.PartyIds, request.AsOfDate, Math.Clamp(request.PageSize ?? 200, 1, 500), cutoff, null);
         var facts = new List<CollectionsAnalysisFact>();
         var warnings = new List<string> { "analysis.source_current_only", "analysis.cash_metrics_unsupported" };
         string? cursor = null;
-        var watermark = string.Empty;
-        do
+        string watermark;
+
+        await using (var extraction = await source.BeginReadSessionAsync(tenantId, query, ct))
         {
-            var page = await source.ListReceivableFactsAsync(tenantId,
-                new(request.LegalEntityId, request.BranchId, request.PartyIds, request.AsOfDate, Math.Clamp(request.PageSize ?? 200, 1, 500), cutoff, cursor), ct);
-            facts.AddRange(page.Items);
-            warnings.AddRange(page.Warnings);
-            watermark = page.SourceWatermark;
-            cursor = page.NextCursor;
-            if (facts.Count > DatasetSafetyLimit)
-                throw new AnalysisException("analysis.dataset_limit_reached", "The analysis dataset exceeded the safe publication limit.");
-        } while (cursor is not null);
+            watermark = extraction.SourceWatermark;
+            do
+            {
+                var page = await extraction.ReadPageAsync(cursor, ct);
+                facts.AddRange(page.Items);
+                warnings.AddRange(page.Warnings);
+                watermark = page.SourceWatermark;
+                cursor = page.NextCursor;
+                if (facts.Count > DatasetSafetyLimit)
+                    throw new AnalysisException("analysis.dataset_limit_reached", "The analysis dataset exceeded the safe publication limit.");
+            } while (cursor is not null);
+
+            if (facts.Count > 0)
+            {
+                var identity = await extraction.ReadVisiblePartyDisplayNamesAsync(facts.Select(fact => fact.PartyId).Distinct().ToArray(), ct);
+                facts = facts.Select(fact => identity.Names.TryGetValue(fact.PartyId, out var name)
+                    ? fact with { PartyDisplayName = name }
+                    : fact).ToList();
+                watermark = $"{watermark};directory-read-at:{identity.ReadAt:O}";
+            }
+        }
 
         var sourceCompletedAt = DateTimeOffset.UtcNow;
         AnalysisPerformanceLog.Phase(perfLogger, "source-extraction-completed", claim.RunId, sourceCompletedAt);
@@ -49,27 +64,48 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
         var metrics = BuildMetrics(facts, cutoff);
         var parties = facts
             .GroupBy(x => new { x.PartyId, x.BaseCurrency })
-            .Select(group => new AnalysisPartySummaryDto(
-                group.First().PartyDisplayName ?? "عميل غير مُسمى",
-                group.Key.BaseCurrency,
-                SignedSum(group),
-                SignedSum(group.Where(x => x.DueDate < cutoff)),
-                group.LongCount(),
-                group.LongCount(x => x.Status == "PartiallySettled" && x.Polarity == "Debit"),
-                group.Key.PartyId,
-                dataQuality))
-            .OrderByDescending(x => Math.Abs(x.OpenAmount))
+            .Select(group =>
+            {
+                var groupFacts = group.ToArray();
+                var signedNetOpen = SignedSum(groupFacts);
+                var signedNetDue = SignedSum(groupFacts.Where(x => x.DueDate <= cutoff));
+                return new AnalysisPartySummaryDto(
+                    groupFacts[0].PartyDisplayName ?? "عميل غير مُسمى",
+                    group.Key.BaseCurrency,
+                    signedNetOpen,
+                    SignedSum(groupFacts.Where(x => x.DueDate < cutoff)),
+                    groupFacts.LongLength,
+                    groupFacts.LongCount(x => x.Status == "PartiallySettled" && x.Polarity == "Debit"),
+                    group.Key.PartyId,
+                    dataQuality,
+                    groupFacts.Where(x => x.Polarity == "Debit").Sum(x => x.OpenBaseAmount),
+                    groupFacts.Where(x => x.Polarity == "Debit" && x.DueDate <= cutoff).Sum(x => x.OpenBaseAmount),
+                    groupFacts.Where(x => x.Polarity == "Debit" && x.DueDate < cutoff).Sum(x => x.OpenBaseAmount),
+                    groupFacts.Where(x => x.Polarity == "Credit").Sum(x => x.OpenBaseAmount),
+                    signedNetOpen,
+                    signedNetDue);
+            })
+            .OrderByDescending(x => Math.Abs(x.SignedNetOpenAmount))
             .ToArray();
 
-        var evidence = facts
+        var recommendationFacts = facts
+            .Where(x => (x.Polarity == "Debit" && x.DueDate < cutoff && x.OpenBaseAmount >= HighOverdueBalanceThreshold)
+                     || (x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0))
+            .OrderByDescending(x => x.OpenBaseAmount)
+            .Take(RecommendationLimit * 2)
+            .ToArray();
+        var evidenceFacts = facts
             .OrderByDescending(x => Math.Abs(SignedAmount(x)))
             .Take(EvidenceSampleLimit)
-            .Select(x => ToEvidence(x, cutoff))
+            .Concat(recommendationFacts)
+            .GroupBy(x => new { x.SourceType, x.SourceItemId })
+            .Select(group => group.First())
             .ToArray();
+        var evidence = evidenceFacts.Select(x => ToEvidence(x, cutoff)).ToArray();
 
         var recommendations = new List<AnalysisRecommendationDto>();
         foreach (var item in facts.Where(x => x.Polarity == "Debit" && x.DueDate < cutoff && x.OpenBaseAmount >= HighOverdueBalanceThreshold)
-                     .OrderByDescending(x => x.OpenBaseAmount).Take(100))
+                     .OrderByDescending(x => x.OpenBaseAmount).Take(RecommendationLimit))
         {
             recommendations.Add(new(
                 Guid.CreateVersion7(),
@@ -86,11 +122,11 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 1,
                 "High",
                 dataQuality,
-                [item.SourceDisplayNumber ?? item.SourceReference]));
+                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)]));
         }
 
         foreach (var item in facts.Where(x => x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0)
-                     .OrderByDescending(x => x.OpenBaseAmount).Take(100))
+                     .OrderByDescending(x => x.OpenBaseAmount).Take(RecommendationLimit))
         {
             recommendations.Add(new(
                 Guid.CreateVersion7(),
@@ -107,7 +143,7 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 1,
                 "High",
                 dataQuality,
-                [item.SourceDisplayNumber ?? item.SourceReference]));
+                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)]));
         }
 
         var result = new AnalysisResultDto(claim.RunId, "collections-hygiene", DefinitionVersion, cutoff, metrics, parties, warnings.Distinct().ToArray(), watermark, DateTimeOffset.UtcNow);
@@ -118,18 +154,30 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
     private static List<AnalysisMetricDto> BuildMetrics(IReadOnlyList<CollectionsAnalysisFact> facts, DateOnly cutoff)
     {
         var metrics = new List<AnalysisMetricDto>();
-        AddMetric(metrics, "open_balance", "إجمالي الرصيد المفتوح", facts, _ => true);
-        AddMetric(metrics, "due_balance", "الرصيد المستحق حتى تاريخ التحليل", facts, item => item.DueDate <= cutoff);
-        AddMetric(metrics, "overdue_balance", "الرصيد المتأخر", facts, item => item.DueDate < cutoff);
-        AddMetric(metrics, "available_credit", "الأرصدة الدائنة المتاحة", facts, item => item.Polarity == "Credit", signed: false);
+        foreach (var currency in facts.Select(x => x.BaseCurrency).Distinct(StringComparer.Ordinal))
+        {
+            var group = facts.Where(x => string.Equals(x.BaseCurrency, currency, StringComparison.Ordinal)).ToArray();
+            AddMetric(metrics, "gross_open_debit", "إجمالي المديونيات المفتوحة", currency, group.Where(x => x.Polarity == "Debit"));
+            AddMetric(metrics, "gross_due_debit", "المديونيات المستحقة", currency, group.Where(x => x.Polarity == "Debit" && x.DueDate <= cutoff));
+            AddMetric(metrics, "gross_overdue_debit", "المديونيات المتأخرة", currency, group.Where(x => x.Polarity == "Debit" && x.DueDate < cutoff));
+            AddMetric(metrics, "open_credit_balance", "الأرصدة الدائنة المفتوحة", currency, group.Where(x => x.Polarity == "Credit"));
+            AddMetric(metrics, "signed_net_open_position", "صافي الرصيد المفتوح", currency, group);
+            AddMetric(metrics, "signed_net_due_position", "صافي الرصيد المستحق", currency, group.Where(x => x.DueDate <= cutoff));
+        }
         return metrics;
     }
 
-    private static void AddMetric(List<AnalysisMetricDto> metrics, string code, string label, IReadOnlyList<CollectionsAnalysisFact> facts, Func<CollectionsAnalysisFact, bool> predicate, bool signed = true)
+    private static void AddMetric(List<AnalysisMetricDto> metrics, string code, string label, string currency, IEnumerable<CollectionsAnalysisFact> facts)
     {
-        foreach (var group in facts.Where(predicate).GroupBy(x => x.BaseCurrency, StringComparer.Ordinal))
-            metrics.Add(new(code, label, group.Key, signed ? SignedSum(group) : group.Sum(x => x.OpenBaseAmount), group.LongCount()));
+        var values = facts.ToArray();
+        metrics.Add(new(code, label, currency, values.Sum(SignedAmountForMetric(code)), values.LongLength));
     }
+
+    private static Func<CollectionsAnalysisFact, decimal> SignedAmountForMetric(string code) => code switch
+    {
+        "gross_open_debit" or "gross_due_debit" or "gross_overdue_debit" or "open_credit_balance" => fact => fact.OpenBaseAmount,
+        _ => SignedAmount
+    };
 
     private static decimal SignedSum(IEnumerable<CollectionsAnalysisFact> facts) => facts.Sum(SignedAmount);
 
@@ -141,7 +189,7 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
         var isOverdue = fact.DueDate < cutoff;
         var type = isCredit ? "available_credit" : isOverdue ? "overdue_receivable" : "open_receivable";
         var explanation = isCredit
-            ? "رصيد دائن متاح للتوزيع؛ لا يُعرض كتحصيل نقدي مؤكد."
+            ? "رصيد دائن مفتوح؛ لا يُعرض كتحصيل نقدي مؤكد ولا يُطبّق تلقائياً على مستند بعينه."
             : isOverdue
                 ? "ذمة مدينة مفتوحة تجاوزت تاريخ الاستحقاق وتحتاج إلى مراجعة تحصيلية."
                 : "ذمة مدينة مفتوحة ضمن نطاق التحليل الحالي.";

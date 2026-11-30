@@ -22,6 +22,14 @@ test.describe("Collections analysis real-stack acceptance", () => {
       headers: { "X-CSRF-TOKEN": csrfToken },
     });
     expect(login.ok()).toBeTruthy();
+    const csrfAfterLogin = await page.request.get("/api/v1/auth/csrf");
+    expect(csrfAfterLogin.ok()).toBeTruthy();
+    const preferenceCsrfToken = (await csrfAfterLogin.json() as { token: string }).token;
+    const preferences = await page.request.patch("/api/v1/me/preferences", {
+      data: { language: "ar" },
+      headers: { "X-CSRF-TOKEN": preferenceCsrfToken },
+    });
+    expect(preferences.ok()).toBeTruthy();
     await page.addInitScript((entityId) => {
       window.localStorage.setItem("todir_active_legal_entity_id", entityId);
       window.localStorage.setItem("todir.ui.language", "ar");

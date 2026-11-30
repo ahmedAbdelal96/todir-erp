@@ -360,6 +360,14 @@ export const ar = {
     priorities: { High: "عالية", Medium: "متوسطة", Low: "منخفضة" },
     recommendationStatuses: { Open: "مفتوح", Accepted: "معتمد للمراجعة", Rejected: "مرفوض", Deferred: "مؤجل" },
     evidenceTypes: { available_credit: "رصيد دائن", overdue_receivable: "ذمة متأخرة", open_receivable: "ذمة مفتوحة" },
+    metricLabels: { gross_open_debit: "إجمالي المديونيات المفتوحة", gross_due_debit: "المديونيات المستحقة", gross_overdue_debit: "المديونيات المتأخرة", open_credit_balance: "الأرصدة الدائنة المفتوحة", signed_net_open_position: "صافي الرصيد المفتوح", signed_net_due_position: "صافي الرصيد المستحق (موقّع)" },
+    grossOpenDebit: "إجمالي المديونيات المفتوحة",
+    grossDueDebit: "المديونيات المستحقة",
+    grossOverdueDebit: "المديونيات المتأخرة",
+    openCredit: "الأرصدة الدائنة المفتوحة",
+    signedNetOpen: "صافي الرصيد المفتوح",
+    signedNetDue: "صافي الرصيد المستحق (موقّع)",
+    signedPositionNotice: "القيم الموقّعة توضّح صافي المركز؛ لا تعني أن الرصيد الدائن تحصيل نقدي أو تطبيق تلقائي على مستند.",
     scopeLabel: "نطاق الذمم",
     noRecommendationTitle: "لا توجد توصيات",
     noRecommendation: "لم تتجاوز البيانات الحالية قواعد المراجعة المحددة لهذا التحليل.",
@@ -389,6 +397,6 @@ export const ar = {
     noScopeTitle: "اختر منشأة مالية أولاً",
     noScopeDescription: "لا يمكن تشغيل تحليل الذمم دون نطاق منشأة مالية مصرح به.",
     statuses: { Queued: "في الانتظار", Running: "قيد التجهيز", Completed: "مكتمل", Failed: "فشل", Cancelled: "ملغى" },
-    warnings: { "analysis.no_open_receivables": "لا توجد ذمم مدينة مفتوحة في النطاق المحدد.", "analysis.dataset_limit_reached": "تم الوصول إلى حد البيانات الآمن؛ راجع نطاق التحليل قبل الاعتماد.", "analysis.source_current_only": "هذه النتيجة مبنية على الحالة الحالية للمصدر ولا تعيد بناء تاريخ المعرفة السابق.", "analysis.cash_metrics_unsupported": "لا يعرض هذا التحليل تحصيلاً نقدياً مؤكداً؛ مصدر التحليل هو الذمم المدينة، وليس حركات الدفع أو المطابقة البنكية.", "analysis.evidence_sampled": "تم عرض عينة أدلة محدودة، بينما حُسبت المؤشرات على كامل النطاق ضمن الحد الآمن.", "analysis.party_identity_unavailable": "تعذر إظهار اسم بعض العملاء ضمن نطاق الصلاحية؛ راجع بيانات الدليل قبل اتخاذ إجراء." }
+    warnings: { "analysis.no_open_receivables": "لا توجد ذمم مدينة مفتوحة في النطاق المحدد.", "analysis.dataset_limit_reached": "تم الوصول إلى حد البيانات الآمن؛ راجع نطاق التحليل قبل الاعتماد.", "analysis.source_current_only": "هذه النتيجة مبنية على الحالة الحالية للمصدر ولا تعيد بناء تاريخ المعرفة السابق.", "analysis.cash_metrics_unsupported": "لا يعرض هذا التحليل تحصيلاً نقدياً مؤكداً؛ مصدر التحليل هو الذمم المدينة، وليس حركات الدفع أو المطابقة البنكية.", "analysis.evidence_sampled": "تم عرض عينة أدلة محدودة، بينما حُسبت المؤشرات على كامل النطاق ضمن الحد الآمن، مع حفظ أدلة التوصيات.", "analysis.party_identity_unavailable": "تعذر إظهار اسم بعض العملاء ضمن نطاق الصلاحية؛ راجع بيانات الدليل قبل اتخاذ إجراء." }
   }
 } as const;
