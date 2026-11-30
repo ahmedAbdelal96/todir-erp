@@ -73,6 +73,7 @@ builder.Services.AddCore(builder.Configuration, bus =>
     bus.AddConsumer<QualityIntegrationConsumer, QualityIntegrationConsumerDefinition>();
     bus.AddConsumer<CacheInvalidationConsumer, CacheInvalidationConsumerDefinition>();
     bus.AddConsumer<SupportCommunicationInboundConsumer, SupportCommunicationInboundConsumerDefinition>();
+    bus.AddConsumer<CommunicationOutboundConsumer, CommunicationOutboundConsumerDefinition>();
 });
 builder.Services.AddSampleModule();
 builder.Services.AddCatalogModule();
@@ -126,6 +127,7 @@ builder.Services.AddHostedService<FinanceBaseRateSyncWorker>();
 builder.Services.AddHostedService<PricingScheduledActivationWorker>();
 builder.Services.AddHostedService<InventoryReservationExpiryWorker>();
 builder.Services.AddHostedService<ServiceMaintenanceWorker>();
+builder.Services.AddHostedService<SupportSlaMonitorWorker>();
 WorkerMetrics.MarkCycleStarted();
 var app = builder.Build();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));

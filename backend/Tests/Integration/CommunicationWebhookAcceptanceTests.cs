@@ -1,8 +1,15 @@
+extern alias WorkerAssembly;
+
+using System.Diagnostics;
 using Core.Communication;
+using Core.Messaging;
+using MassTransit;
 using Modules.Support.Repositories;
 using Npgsql;
+using RabbitMQ.Client;
 using Shared.Contracts.Communication;
 using Shared.Primitives.Identifiers;
+using WorkerAssembly::Worker;
 using Xunit;
 
 namespace KernelIntegrationTests;
@@ -10,6 +17,65 @@ namespace KernelIntegrationTests;
 [Collection("database-integration")]
 public sealed class CommunicationWebhookAcceptanceTests
 {
+    [Fact]
+    public async Task OutboundCommunicationFlowsThroughBrokerInboxAndBusinessOutcome()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION") ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the communication acceptance gate.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION") ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the communication acceptance gate.");
+        var rabbitHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "127.0.0.1";
+        var rabbitPort = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var port) ? port : 5672;
+        var rabbitUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
+        var rabbitPassword = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
+        var rabbitVHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+        await using var admin = new NpgsqlConnection(adminConnectionString); await admin.OpenAsync();
+        var tenantId = await ReadTenantAsync(admin); var accountId = Guid.CreateVersion7(); Process? worker = null; IBusControl? bus = null;
+        try
+        {
+            await ExecuteAsync(admin, "insert into platform.communication_account(tenant_id,id,channel,provider,display_name,sender_reference,credential_reference,capabilities,enabled) values($1,$2,'Email','Email','Acceptance email','support@example.test','secret-ref',73,true)", tenantId, accountId);
+            await using var dataSource = NpgsqlDataSource.Create(runtimeConnectionString);
+            var gateway = new CommunicationGateway(dataSource, [new EmailCommunicationAdapter()]);
+            var requested = await gateway.SendAsync(new(new TenantId(tenantId), accountId, "customer@example.test", "Outbound acceptance", null, null, $"outbound-worker-{Guid.CreateVersion7():N}"));
+            Assert.Equal(CommunicationOperationStatus.Pending, requested.Status);
+            var outbox = await ReadOutboundMessageAsync(admin, tenantId, requested.OperationId);
+
+            worker = StartWorker(runtimeConnectionString, rabbitHost, rabbitPort, rabbitUser, rabbitPassword, rabbitVHost);
+            var rabbitFactory = new ConnectionFactory { HostName = rabbitHost, Port = rabbitPort, VirtualHost = rabbitVHost, UserName = rabbitUser, Password = rabbitPassword };
+            await using (var rabbitConnection = await rabbitFactory.CreateConnectionAsync())
+            {
+                var declared = false;
+                for (var attempt = 0; attempt < 40; attempt++)
+                {
+                    try { await using var channel = await rabbitConnection.CreateChannelAsync(); await channel.QueueDeclarePassiveAsync(CommunicationOutboundConsumer.EndpointName); declared = true; break; }
+                    catch { await Task.Delay(500); }
+                }
+                Assert.True(declared, "Worker failed to declare the Communication outbound queue within 20 seconds.");
+            }
+            var hostUri = new UriBuilder("rabbitmq", rabbitHost) { Port = rabbitPort, Path = $"/{Uri.EscapeDataString(rabbitVHost.StartsWith('/') ? rabbitVHost : "/" + rabbitVHost)}" }.Uri;
+            bus = Bus.Factory.CreateUsingRabbitMq(cfg => cfg.Host(hostUri, h => { h.Username(rabbitUser); h.Password(rabbitPassword); })); await bus.StartAsync();
+            var message = new OutboxPublishedMessage(outbox.MessageId, "CommunicationOutboundRequestedV1", outbox.Payload, new TenantId(tenantId), outbox.OccurredAt, outbox.CorrelationId, outbox.CausationId, "communication", null);
+            await bus.Publish(message);
+            var failed = false;
+            for (var attempt = 0; attempt < 30; attempt++)
+            {
+                if (await ReadStatusAsync(admin, tenantId, requested.OperationId) == "Failed" && await ReadInboxProcessedAsync(admin, tenantId, outbox.MessageId)) { failed = true; break; }
+                await Task.Delay(500);
+            }
+            Assert.True(failed, "Communication outbound event did not reach the Worker Inbox and business outcome.");
+            await bus.Publish(message);
+            await Task.Delay(1000);
+            Assert.Equal(1, await ReadInboxCountAsync(admin, tenantId, outbox.MessageId));
+        }
+        finally
+        {
+            if (bus is not null) await bus.StopAsync();
+            await StopWorkerAsync(worker);
+            await ExecuteAsync(admin, "delete from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2", tenantId, CommunicationOutboundConsumer.EndpointName);
+            await ExecuteAsync(admin, "delete from platform.outbox_message where tenant_id=$1 and message_type='CommunicationOutboundRequestedV1'", tenantId);
+            await ExecuteAsync(admin, "delete from platform.communication_outbound_operation where tenant_id=$1 and account_id=$2", tenantId, accountId);
+            await ExecuteAsync(admin, "delete from platform.communication_account where tenant_id=$1 and id=$2", tenantId, accountId);
+        }
+    }
+
     [Fact]
     public async Task InboundAndDeliveryEventsAreDurableIdempotentAndMonotonic()
     {
@@ -84,6 +150,41 @@ public sealed class CommunicationWebhookAcceptanceTests
     {
         await using var command = new NpgsqlCommand("select id from platform.tenant where slug='atlas-trading'", connection);
         return (Guid)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("Atlas tenant is missing."));
+    }
+
+    private static async Task<(Guid MessageId, string Payload, DateTimeOffset OccurredAt, Guid CorrelationId, Guid CausationId)> ReadOutboundMessageAsync(NpgsqlConnection connection, Guid tenantId, Guid operationId)
+    {
+        await using var command = new NpgsqlCommand("select m.id,m.payload::text,m.occurred_at,m.correlation_id,m.causation_id from platform.outbox_message m where m.tenant_id=$1 and m.message_type='CommunicationOutboundRequestedV1' and m.payload->>'OperationId'=$2 order by m.occurred_at desc limit 1", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(operationId.ToString("D")); await using var reader = await command.ExecuteReaderAsync(); if (!await reader.ReadAsync()) throw new InvalidOperationException("Communication outbound outbox message is missing."); return (reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetGuid(3), reader.GetGuid(4));
+    }
+
+    private static async Task<string?> ReadStatusAsync(NpgsqlConnection connection, Guid tenantId, Guid operationId)
+    {
+        await using var command = new NpgsqlCommand("select status from platform.communication_outbound_operation where tenant_id=$1 and id=$2", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(operationId); return await command.ExecuteScalarAsync() as string;
+    }
+
+    private static async Task<bool> ReadInboxProcessedAsync(NpgsqlConnection connection, Guid tenantId, Guid messageId)
+    {
+        await using var command = new NpgsqlCommand("select processed_at is not null from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(CommunicationOutboundConsumer.EndpointName); command.Parameters.AddWithValue(messageId); return (bool?)await command.ExecuteScalarAsync() == true;
+    }
+
+    private static async Task<long> ReadInboxCountAsync(NpgsqlConnection connection, Guid tenantId, Guid messageId)
+    {
+        await using var command = new NpgsqlCommand("select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(CommunicationOutboundConsumer.EndpointName); command.Parameters.AddWithValue(messageId); return (long)(await command.ExecuteScalarAsync() ?? 0L);
+    }
+
+    private static Process StartWorker(string connectionString, string rabbitHost, int rabbitPort, string rabbitUser, string rabbitPassword, string rabbitVHost)
+    {
+        var repository = new DirectoryInfo(Environment.GetEnvironmentVariable("TODIR_REPOSITORY_ROOT") ?? AppContext.BaseDirectory);
+        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "backend", "DbMigrator", "DbMigrator.csproj"))) repository = repository.Parent;
+        if (repository is null) throw new InvalidOperationException("The repository root could not be located for the Worker process.");
+        var worker = new Process { StartInfo = new ProcessStartInfo("dotnet", "run --project backend/Worker/Worker.csproj --no-build --no-restore --no-launch-profile") { WorkingDirectory = repository.FullName, UseShellExecute = false, RedirectStandardOutput = false, RedirectStandardError = false, CreateNoWindow = true } };
+        worker.StartInfo.Environment["DOTNET_ENVIRONMENT"] = "Development"; worker.StartInfo.Environment["TODIR_DATABASE_CONNECTION"] = connectionString; worker.StartInfo.Environment["TODIR_RABBITMQ_HOST"] = rabbitHost; worker.StartInfo.Environment["TODIR_RABBITMQ_PORT"] = rabbitPort.ToString(System.Globalization.CultureInfo.InvariantCulture); worker.StartInfo.Environment["TODIR_RABBITMQ_USER"] = rabbitUser; worker.StartInfo.Environment["TODIR_RABBITMQ_PASSWORD"] = rabbitPassword; worker.StartInfo.Environment["TODIR_RABBITMQ_VHOST"] = rabbitVHost; worker.StartInfo.Environment["TODIR_RABBITMQ_CONSUMER"] = "true"; worker.Start(); return worker;
+    }
+
+    private static async Task StopWorkerAsync(Process? worker)
+    {
+        if (worker is null) return; if (!worker.HasExited) { try { worker.Kill(true); } catch { } await worker.WaitForExitAsync(); } worker.Dispose();
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, params object[] values)

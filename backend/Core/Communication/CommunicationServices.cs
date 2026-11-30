@@ -99,7 +99,7 @@ public sealed class CommunicationGateway(NpgsqlDataSource dataSource, IEnumerabl
 
     public async Task<SendCommunicationResult> SendAsync(SendCommunicationRequest request, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new CommunicationException("communication.idempotency_required");
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || string.IsNullOrWhiteSpace(request.Recipient) || string.IsNullOrWhiteSpace(request.Text)) throw new CommunicationException("communication.request_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetTenantAsync(connection, transaction, request.TenantId, cancellationToken);
@@ -115,14 +115,57 @@ public sealed class CommunicationGateway(NpgsqlDataSource dataSource, IEnumerabl
         var account = new CommunicationAccount(request.TenantId, request.AccountId, Enum.Parse<CommunicationChannel>(reader.GetString(0)), Enum.Parse<CommunicationProvider>(reader.GetString(1)), reader.GetString(2), reader.GetString(3), reader.GetString(4), (CommunicationCapabilities)reader.GetInt32(5), reader.GetBoolean(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7));
         await reader.CloseAsync();
         var operationId = Guid.CreateVersion7();
-        await using var insert = new NpgsqlCommand("insert into platform.communication_outbound_operation(tenant_id,id,account_id,channel,provider,idempotency_key,recipient,text_body,status,created_at,correlation_id) values($1,$2,$3,$4,$5,$6,$7,$8,'Pending',now(),$9)", connection, transaction);
-        insert.Parameters.AddWithValue(request.TenantId.Value); insert.Parameters.AddWithValue(operationId); insert.Parameters.AddWithValue(request.AccountId); insert.Parameters.AddWithValue(account.Channel.ToString()); insert.Parameters.AddWithValue(account.Provider.ToString()); insert.Parameters.AddWithValue(request.IdempotencyKey); insert.Parameters.AddWithValue(request.Recipient); insert.Parameters.AddWithValue(request.Text); insert.Parameters.AddWithValue((object?)request.CorrelationId ?? DBNull.Value); await insert.ExecuteNonQueryAsync(cancellationToken);
+        await using var insert = new NpgsqlCommand("insert into platform.communication_outbound_operation(tenant_id,id,account_id,channel,provider,idempotency_key,recipient,text_body,template_name,media_url,status,created_at,correlation_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Pending',now(),$11)", connection, transaction);
+        insert.Parameters.AddWithValue(request.TenantId.Value); insert.Parameters.AddWithValue(operationId); insert.Parameters.AddWithValue(request.AccountId); insert.Parameters.AddWithValue(account.Channel.ToString()); insert.Parameters.AddWithValue(account.Provider.ToString()); insert.Parameters.AddWithValue(request.IdempotencyKey); insert.Parameters.AddWithValue(request.Recipient); insert.Parameters.AddWithValue(request.Text); insert.Parameters.AddWithValue((object?)request.TemplateName ?? DBNull.Value); insert.Parameters.AddWithValue((object?)request.MediaUrl ?? DBNull.Value); insert.Parameters.AddWithValue((object?)request.CorrelationId ?? DBNull.Value); await insert.ExecuteNonQueryAsync(cancellationToken);
+        var payload = JsonSerializer.Serialize(new CommunicationOutboundRequested(operationId));
+        await using var outbox = new NpgsqlCommand("insert into platform.outbox_message(id,message_type,payload,tenant_id,occurred_at,correlation_id,causation_id,source_module,status,next_attempt_at) values($1,'CommunicationOutboundRequestedV1',$2::jsonb,$3,now(),$4,$4,'communication','Pending',now())", connection, transaction);
+        outbox.Parameters.AddWithValue(Guid.CreateVersion7()); outbox.Parameters.AddWithValue(payload); outbox.Parameters.AddWithValue(request.TenantId.Value); outbox.Parameters.AddWithValue(request.CorrelationId ?? operationId);
+        await outbox.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        if (!account.Enabled) { await MarkOperationAsync(request.TenantId, operationId, CommunicationOperationStatus.Failed, null, "communication.account_disabled", cancellationToken); return new(operationId, CommunicationOperationStatus.Failed, null, "communication.account_disabled", false); }
-        if (!adapters.TryGetValue(account.Provider, out var adapter)) { await MarkOperationAsync(request.TenantId, operationId, CommunicationOperationStatus.Failed, null, "communication.provider_adapter_missing", cancellationToken); return new(operationId, CommunicationOperationStatus.Failed, null, "communication.provider_adapter_missing", false); }
-        var sent = await adapter.SendAsync(account, request, cancellationToken);
-        await MarkOperationAsync(request.TenantId, operationId, sent.Status, sent.ProviderReference, sent.ErrorCode, cancellationToken);
-        return new(operationId, sent.Status, sent.ProviderReference, sent.ErrorCode, false);
+        return new(operationId, CommunicationOperationStatus.Pending, null, null, false);
+    }
+
+    public async Task<SendCommunicationResult> ProcessPendingAsync(TenantId tenantId, Guid operationId, CancellationToken cancellationToken = default)
+    {
+        CommunicationAccount account;
+        SendCommunicationRequest request;
+        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+            await using var lockCommand = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction);
+            lockCommand.Parameters.AddWithValue(operationId.ToString("D")); await lockCommand.ExecuteScalarAsync(cancellationToken);
+            await using var command = new NpgsqlCommand("select o.account_id,o.channel,o.provider,o.idempotency_key,o.recipient,o.text_body,o.template_name,o.media_url,o.status,a.display_name,a.sender_reference,a.credential_reference,a.capabilities,a.enabled,a.last_verified_at from platform.communication_outbound_operation o join platform.communication_account a on a.tenant_id=o.tenant_id and a.id=o.account_id where o.tenant_id=$1 and o.id=$2", connection, transaction);
+            command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(operationId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) throw new CommunicationException("communication.operation_not_found");
+            var status = Enum.Parse<CommunicationOperationStatus>(reader.GetString(8));
+            if (status is CommunicationOperationStatus.Sent or CommunicationOperationStatus.Delivered or CommunicationOperationStatus.Read or CommunicationOperationStatus.Failed)
+            {
+                await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken); return new(operationId, status, null, null, true);
+            }
+            var channel = Enum.Parse<CommunicationChannel>(reader.GetString(1));
+            var provider = Enum.Parse<CommunicationProvider>(reader.GetString(2));
+            account = new(tenantId, reader.GetGuid(0), channel, provider, reader.GetString(9), reader.GetString(10), reader.GetString(11), (CommunicationCapabilities)reader.GetInt32(12), reader.GetBoolean(13), reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14));
+            request = new(tenantId, account.Id, reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(3), operationId);
+            await reader.CloseAsync();
+            await using var attempt = new NpgsqlCommand("update platform.communication_outbound_operation set attempt_count=attempt_count+1,last_attempt_at=now() where tenant_id=$1 and id=$2", connection, transaction);
+            attempt.Parameters.AddWithValue(tenantId.Value); attempt.Parameters.AddWithValue(operationId); await attempt.ExecuteNonQueryAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        if (!account.Enabled) { await MarkOperationAsync(tenantId, operationId, CommunicationOperationStatus.Failed, null, "communication.account_disabled", cancellationToken); return new(operationId, CommunicationOperationStatus.Failed, null, "communication.account_disabled", false); }
+        if (!adapters.TryGetValue(account.Provider, out var adapter)) { await MarkOperationAsync(tenantId, operationId, CommunicationOperationStatus.Failed, null, "communication.provider_adapter_missing", cancellationToken); return new(operationId, CommunicationOperationStatus.Failed, null, "communication.provider_adapter_missing", false); }
+        try
+        {
+            var sent = await adapter.SendAsync(account, request, cancellationToken);
+            await MarkOperationAsync(tenantId, operationId, sent.Status, sent.ProviderReference, sent.ErrorCode, cancellationToken);
+            return new(operationId, sent.Status, sent.ProviderReference, sent.ErrorCode, false);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            await MarkOperationAsync(tenantId, operationId, CommunicationOperationStatus.Unknown, null, "communication.provider_send_uncertain", cancellationToken);
+            throw new CommunicationException("communication.provider_send_uncertain");
+        }
     }
 
     private async Task MarkOperationAsync(TenantId tenantId, Guid operationId, CommunicationOperationStatus status, string? providerReference, string? errorCode, CancellationToken cancellationToken)
@@ -149,4 +192,5 @@ public sealed class UnavailableCommunicationGateway : ICommunicationGateway
     public Task<IReadOnlyCollection<CommunicationAccount>> ListAccountsAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<CommunicationAccount>>([]);
     public Task<CommunicationAccount> UpsertAccountAsync(CommunicationAccount account, CancellationToken cancellationToken = default) => throw new CommunicationException("communication.database_unavailable");
     public Task<SendCommunicationResult> SendAsync(SendCommunicationRequest request, CancellationToken cancellationToken = default) => throw new CommunicationException("communication.database_unavailable");
+    public Task<SendCommunicationResult> ProcessPendingAsync(TenantId tenantId, Guid operationId, CancellationToken cancellationToken = default) => throw new CommunicationException("communication.database_unavailable");
 }

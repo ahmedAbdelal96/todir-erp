@@ -13,7 +13,7 @@ public sealed record UpdateOrderRequest(long Version, IReadOnlyList<QuotationLin
 public sealed record OrderCommandRequest(long Version, string IdempotencyKey, string? Reason = null, Guid? WarehouseId = null, string? CreditOverrideReason = null);
 public sealed record FulfillOrderLineRequest(Guid OrderLineId, decimal Quantity, Guid? WarehouseId = null);
 public sealed record FulfillOrderRequest(long Version, string IdempotencyKey, IReadOnlyList<FulfillOrderLineRequest> Lines);
-public sealed record CreateReturnRequest(Guid LegalEntityId, Guid? BranchId, Guid PartyId, Guid? SourceDocumentId, string SourceDocumentType, IReadOnlyList<ReturnLineRequest> Lines, string Reason);
+public sealed record CreateReturnRequest(Guid LegalEntityId, Guid? BranchId, Guid PartyId, Guid? SourceDocumentId, string SourceDocumentType, IReadOnlyList<ReturnLineRequest> Lines, string Reason, string? SupportExternalReference = null);
 public sealed record ReturnLineRequest(Guid? SourceLineId, Guid? ProductVariantId, decimal Quantity, string Description,
     Guid? UnitOfMeasureId = null, Guid? WarehouseId = null, Guid? LocationId = null, string StockStatus = "Available",
     Guid? LotId = null, Guid? SerialId = null);

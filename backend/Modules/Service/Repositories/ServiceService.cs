@@ -10,6 +10,7 @@ using Shared.Contracts.Invoicing;
 using Shared.Contracts.Projects;
 using Shared.Contracts.Platform;
 using Shared.Contracts.Maintenance;
+using Shared.Contracts.Support;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Service.Services;
@@ -20,7 +21,7 @@ public sealed class ServiceService(
     IInvoicingSourceCapabilities? invoicing = null,
     IServiceInvoiceReadCapability? invoiceReader = null,
     IProjectSourceIntegrationCapabilities? projects = null,
-    IPlatformFileReferenceCapability? fileReferences = null) : IMaintenanceDowntimeCapabilities
+    IPlatformFileReferenceCapability? fileReferences = null) : IMaintenanceDowntimeCapabilities, IServiceSupportHandoffCapability
 {
     private static readonly JsonSerializerOptions OfflineJsonOptions = new(JsonSerializerDefaults.Web);
     public Task<Guid?> GetWorkOrderLegalEntityAsync(TenantId tenant, Guid workOrderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) => await ScalarAsync<Guid?>(context, "select legal_entity_id from business_service.work_order where tenant_id=$1 and id=$2", token, tenant.Value, workOrderId), ct);
@@ -57,6 +58,19 @@ public sealed class ServiceService(
         context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ServiceRequestCreatedV1", JsonSerializer.Serialize(new { requestId = id, requestNumber = number, request.LegalEntityId }), tenant, DateTimeOffset.UtcNow, correlationId, id, "service"));
         return await ReadRequestAsync(context, tenant.Value, id, token) ?? throw new ServiceException("service.request_not_found");
     }, ct);
+
+    public Task<SupportHandoffOwnerResult> CreateFromSupportAsync(TenantId tenantId, Guid actorId, SupportHandoffOwnerRequest request, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(tenantId, async (context, token) =>
+    {
+        // Serialize retries for the same handoff so an idempotent replay cannot leave an orphan request.
+        await ScalarAsync<long>(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token, request.HandoffId.ToString("D"));
+        var existing = await ScalarAsync<Guid?>(context, "select entity_id from business_service.service_external_reference where tenant_id=$1 and source_module='support' and source_type='handoff' and source_id=$2", token, tenantId.Value, request.HandoffId.ToString("D"));
+        if (existing is { } existingId) return new SupportHandoffOwnerResult(existingId, "ServiceRequest", "New", true);
+        var id = Guid.CreateVersion7(); var number = Number("REQ", id);
+        await ExecuteAsync(context, "insert into business_service.service_request(tenant_id,id,legal_entity_id,request_number,context,title,description,customer_party_id,state,priority,requested_at,created_by) values($1,$2,$3,$4,'CustomerFieldService',$5,$6,$7,'New','Normal',now(),$8)", token, tenantId.Value, id, request.LegalEntityId, number, request.Title.Trim(), request.Description.Trim(), Db(request.CustomerPartyId), actorId);
+        await ExecuteAsync(context, "insert into business_service.service_external_reference(tenant_id,id,entity_type,entity_id,source_module,source_type,source_id,snapshot) values($1,$2,'ServiceRequest',$3,'support','handoff',$4,$5::jsonb) on conflict(tenant_id,source_module,source_type,source_id) do nothing", token, tenantId.Value, Guid.CreateVersion7(), id, request.HandoffId.ToString("D"), request.ContextJson);
+        var actual = await ScalarAsync<Guid?>(context, "select entity_id from business_service.service_external_reference where tenant_id=$1 and source_module='support' and source_type='handoff' and source_id=$2", token, tenantId.Value, request.HandoffId.ToString("D")) ?? throw new InvalidOperationException("Service handoff reference was not persisted.");
+        return new SupportHandoffOwnerResult(actual, "ServiceRequest", "New", actual != id);
+    }, cancellationToken);
 
     public Task<PagedResult<ServiceRequestView>> ListRequestsAsync(TenantId tenant, Guid? legalEntityId, string? state, string? search, int page, int pageSize, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {

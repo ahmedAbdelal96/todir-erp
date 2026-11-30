@@ -19,6 +19,7 @@ using Core.Messaging;
 using System.Text;
 using Core.Security;
 using Core.Authorization;
+using Core.Ai;
 using Shared.Contracts.Platform;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +33,7 @@ using MassTransit;
 using Core.Caching;
 using Core.Communication;
 using Shared.Contracts.Communication;
+using Shared.Contracts.Ai;
 
 namespace Core.Hosting;
 
@@ -250,6 +252,8 @@ public static class PlatformHostingExtensions
         services.AddSingleton<ICommunicationGateway>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new CommunicationGateway(dataSource, provider.GetServices<ICommunicationProviderAdapter>())
             : new UnavailableCommunicationGateway());
+        services.AddSingleton<IAiToolAuditSink, InMemoryAiToolAuditSink>();
+        services.AddSingleton<IAiToolLayer, DeterministicAiToolLayer>();
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<CommunicationInboundService>();
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<ITransactionCoordinator, NpgsqlTransactionCoordinator>();
         services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));

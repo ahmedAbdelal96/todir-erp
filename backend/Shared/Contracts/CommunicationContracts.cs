@@ -54,6 +54,8 @@ public sealed record SendCommunicationResult(
     string? ErrorCode,
     bool AlreadyProcessed);
 
+public sealed record CommunicationOutboundRequested(Guid OperationId);
+
 public sealed record NormalizedInboundCommunication(
     CommunicationProvider Provider,
     string ProviderAccountReference,
@@ -70,4 +72,5 @@ public interface ICommunicationGateway
     Task<IReadOnlyCollection<CommunicationAccount>> ListAccountsAsync(TenantId tenantId, CancellationToken cancellationToken = default);
     Task<CommunicationAccount> UpsertAccountAsync(CommunicationAccount account, CancellationToken cancellationToken = default);
     Task<SendCommunicationResult> SendAsync(SendCommunicationRequest request, CancellationToken cancellationToken = default);
+    Task<SendCommunicationResult> ProcessPendingAsync(TenantId tenantId, Guid operationId, CancellationToken cancellationToken = default);
 }

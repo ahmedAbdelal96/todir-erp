@@ -13,13 +13,17 @@ using Shared.Contracts.Subledger;
 using Shared.Contracts.Payments;
 using Shared.Contracts.Banking;
 using Shared.Primitives.Identifiers;
+using Shared.Contracts.Support;
 
 namespace Modules.Payments.Services;
 
 public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCapabilities directory,
     IFinanceBaseCapabilities financeBase, IPlatformOrganizationCapabilities organization, ISubledgerCapabilities subledger,
-    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability
+    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability, IPaymentsSupportHandoffCapability
 {
+    public Task<SupportHandoffOwnerResult> CreateRefundReviewFromSupportAsync(TenantId tenantId, Guid actorId,
+        SupportHandoffOwnerRequest request, SupportRefundReviewRequest refundRequest, CancellationToken cancellationToken = default)
+        => repository.CreateRefundReviewFromSupportAsync(tenantId, actorId, request, refundRequest, cancellationToken);
     public Task<PaymentReconciliationMovement?> GetForReconciliationAsync(ITransactionContext context, TenantId tenantId, Guid legalEntityId, Guid paymentId, CancellationToken cancellationToken = default)
         => PaymentsRepository.GetForReconciliationAsync(context, tenantId, legalEntityId, paymentId, cancellationToken);
     public Task CreateCompatibilityInTransactionAsync(ITransactionContext context, TenantId tenantId, Guid legalEntityId, Guid accountId, Guid? branchId, string code, string name, string accountType, string currencyPolicy, string? currencyCode, string? bankName, string? accountHolder, string? maskedIdentifier, string? secretRef, string status, DateTimeOffset now, CancellationToken cancellationToken = default)

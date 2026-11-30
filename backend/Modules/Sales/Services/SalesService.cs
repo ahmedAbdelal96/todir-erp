@@ -10,6 +10,7 @@ using Shared.Contracts.Invoicing;
 using Shared.Contracts.Pricing;
 using Shared.Contracts.Subledger;
 using Shared.Contracts.Tax;
+using Shared.Contracts.Support;
 using Shared.Primitives.Identifiers;
 using Todir.Sales.Contracts;
 
@@ -25,10 +26,22 @@ public sealed partial class SalesService(
     IFinanceBaseCapabilities financeBase,
     ISubledgerCapabilities subledger,
     ISalesInventoryCapabilities? inventory = null,
-    IInvoicingCorrectionCapabilities? correction = null)
+    IInvoicingCorrectionCapabilities? correction = null) : ISalesSupportHandoffCapability
 {
     public Task<IReadOnlyList<Shared.Contracts.ManufacturingPlanning.ManufacturingDemandSnapshot>> ListAcceptedManufacturingDemandAsync(TenantId tenant, Guid legalEntityId, DateOnly from, DateOnly to, CancellationToken ct)
         => repository.ListAcceptedManufacturingDemandAsync(tenant, legalEntityId, from, to, ct);
+
+    public async Task<SupportHandoffOwnerResult> CreateReturnFromSupportAsync(TenantId tenantId, Guid actorId,
+        SupportHandoffOwnerRequest request, SupportSalesReturnRequest salesRequest, CancellationToken cancellationToken = default)
+    {
+        if (salesRequest.Lines.Count == 0) throw new SalesException("sales.return_lines_required");
+        var id = await CreateReturnAsync(tenantId, actorId, new CreateReturnRequest(salesRequest.LegalEntityId, salesRequest.BranchId,
+            salesRequest.CustomerPartyId, salesRequest.SourceDocumentId, salesRequest.SourceDocumentType, salesRequest.Lines.Select(line =>
+                new ReturnLineRequest(line.SourceLineId, line.ProductVariantId, line.Quantity, line.Description,
+                    line.UnitOfMeasureId, line.WarehouseId, line.LocationId, line.StockStatus, line.LotId, line.SerialId)).ToArray(),
+            salesRequest.Reason, request.IdempotencyKey), cancellationToken);
+        return new(id, "SalesReturn", "Requested", false);
+    }
     public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, CancellationToken ct)
     {
         ValidateHeader(request.LegalEntityId, request.CurrencyCode);

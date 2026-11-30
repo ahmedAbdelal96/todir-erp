@@ -12,6 +12,7 @@ using Shared.Contracts.Subledger;
 using Shared.Contracts.Payments;
 using Shared.Contracts.Banking;
 using Shared.Primitives.Identifiers;
+using Shared.Contracts.Support;
 
 namespace Modules.Payments.Repositories;
 
@@ -21,6 +22,22 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
     ITransactionalBankingTreasuryAccountCapability banking)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public async Task<SupportHandoffOwnerResult> CreateRefundReviewFromSupportAsync(TenantId tenantId, Guid actorId,
+        SupportHandoffOwnerRequest request, SupportRefundReviewRequest refundRequest, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(refundRequest.Amount) || string.IsNullOrWhiteSpace(refundRequest.ReasonCode))
+            throw new PaymentException("payments.refund_request_invalid", "Refund review details are incomplete.");
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var config = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
+        { config.Parameters.AddWithValue(tenantId.Value.ToString("D")); await config.ExecuteNonQueryAsync(cancellationToken); }
+        var reviewId = Guid.CreateVersion7();
+        await using var command = new NpgsqlCommand("insert into finance_payments.payment_refund_review(tenant_id,legal_entity_id,id,customer_party_id,original_payment_id,payment_account_id,amount,reason_code,requested_date,state,support_external_reference,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,'Requested',$10,$11,now()) on conflict(tenant_id,support_external_reference) do update set updated_at=now() returning id,state", connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(refundRequest.LegalEntityId); command.Parameters.AddWithValue(reviewId); command.Parameters.AddWithValue(refundRequest.CustomerPartyId); command.Parameters.AddWithValue(refundRequest.OriginalPaymentId); command.Parameters.AddWithValue(refundRequest.PaymentAccountId); command.Parameters.AddWithValue(refundRequest.Amount.Trim()); command.Parameters.AddWithValue(refundRequest.ReasonCode.Trim()); command.Parameters.AddWithValue(refundRequest.RequestedDate); command.Parameters.AddWithValue(request.IdempotencyKey); command.Parameters.AddWithValue(actorId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken); if (!await reader.ReadAsync(cancellationToken)) throw new PaymentException("payments.refund_review_failed", "The refund review could not be created."); var persistedId = reader.GetGuid(0); var state = reader.GetString(1); await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken);
+        return new(persistedId, "RefundReview", state, persistedId != reviewId);
+    }
 
     public static async Task<PaymentReconciliationMovement?> GetForReconciliationAsync(ITransactionContext context, TenantId tenant,
         Guid legalEntityId, Guid paymentId, CancellationToken ct = default)

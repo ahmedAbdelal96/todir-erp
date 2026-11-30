@@ -327,6 +327,11 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
         if (request.Lines.Count == 0) throw new SalesException("sales.return_lines_required"); var id = Guid.CreateVersion7(); var now = clock.GetUtcNow();
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
+            if (!string.IsNullOrWhiteSpace(request.SupportExternalReference))
+            {
+                var existing = await ExecuteScalarAsync(context, "select id from business_sales.sales_return_request where tenant_id=$1 and support_external_reference=$2", token, tenant.Value, request.SupportExternalReference.Trim());
+                if (existing is Guid existingId) return existingId;
+            }
             if (request.SourceDocumentType.Equals("SalesOrder", StringComparison.OrdinalIgnoreCase))
                 foreach (var line in request.Lines)
                 {
@@ -334,7 +339,7 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
                     var available = await ExecuteScalarAsync(context, "select l.fulfilled_quantity-coalesce((select sum(rl.quantity) from business_sales.sales_return_request_line rl join business_sales.sales_return_request rr on rr.tenant_id=rl.tenant_id and rr.legal_entity_id=rl.legal_entity_id and rr.id=rl.return_id where rl.tenant_id=$1 and rl.legal_entity_id=$2 and rl.source_line_id=$3 and rr.state not in ('Rejected','Cancelled')),0) from business_sales.sales_order_line l where l.tenant_id=$1 and l.legal_entity_id=$2 and l.id=$3 and l.order_id=$4 for update", token, tenant.Value, request.LegalEntityId, sourceLineId, request.SourceDocumentId!.Value);
                     if (available is not decimal remaining || remaining < line.Quantity) throw new SalesException("sales.return_quantity_exceeded");
                 }
-            await ExecuteAsync(context, "insert into business_sales.sales_return_request(tenant_id,id,legal_entity_id,branch_id,party_id,source_document_type,source_document_id,state,reason,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,'Requested',$8,$9,$10,$10)", token, tenant.Value, id, request.LegalEntityId, request.BranchId ?? (object)DBNull.Value, request.PartyId, request.SourceDocumentType, request.SourceDocumentId ?? (object)DBNull.Value, request.Reason.Trim(), actor, now);
+            await ExecuteAsync(context, "insert into business_sales.sales_return_request(tenant_id,id,legal_entity_id,branch_id,party_id,source_document_type,source_document_id,state,reason,created_by,created_at,updated_at,support_external_reference) values($1,$2,$3,$4,$5,$6,$7,'Requested',$8,$9,$10,$10,$11)", token, tenant.Value, id, request.LegalEntityId, request.BranchId ?? (object)DBNull.Value, request.PartyId, request.SourceDocumentType, request.SourceDocumentId ?? (object)DBNull.Value, request.Reason.Trim(), actor, now, (object?)request.SupportExternalReference ?? DBNull.Value);
             foreach (var line in request.Lines)
                 await ExecuteAsync(context, "insert into business_sales.sales_return_request_line(tenant_id,id,legal_entity_id,return_id,source_line_id,product_variant_id,description,quantity,unit_of_measure_id,warehouse_id,location_id,stock_status,lot_id,serial_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)", token, tenant.Value, Guid.CreateVersion7(), request.LegalEntityId, id, line.SourceLineId ?? (object)DBNull.Value, line.ProductVariantId ?? (object)DBNull.Value, line.Description.Trim(), line.Quantity, line.UnitOfMeasureId ?? (object)DBNull.Value, line.WarehouseId ?? (object)DBNull.Value, line.LocationId ?? (object)DBNull.Value, line.StockStatus.Trim(), line.LotId ?? (object)DBNull.Value, line.SerialId ?? (object)DBNull.Value);
             AddOutbox(context, tenant, "SalesReturnRequestedV1", new { returnId = id }, now, id); return id;

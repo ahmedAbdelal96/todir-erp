@@ -31,6 +31,11 @@ public sealed record CreateKnowledgeArticleRequest(string Slug, string Title, st
 public sealed record CreateKnowledgeVersionRequest(string Title, string Body);
 public sealed record KnowledgeArticleAdminView(Guid Id, string Slug, string Title, string Locale, string Status, Guid? CategoryId, DateTimeOffset UpdatedAt);
 public sealed record KnowledgeVersionView(Guid Id, Guid ArticleId, int VersionNumber, string Title, string Body, string Locale, string Status, Guid CreatedBy, DateTimeOffset CreatedAt, Guid? ReviewedBy, DateTimeOffset? ReviewedAt, DateTimeOffset? PublishedAt);
+public sealed record ReplyTemplateView(Guid Id, string Code, string Locale, string Name, string Body, string Status, DateTimeOffset UpdatedAt);
+public sealed record CreateReplyTemplateRequest(string Code, string Locale, string Name, string Body);
+public sealed record KnownIssueView(Guid Id, string Code, string Title, string Description, string Status, string? Workaround, Guid? KnowledgeArticleId, DateTimeOffset UpdatedAt);
+public sealed record CreateKnownIssueRequest(string Code, string Title, string Description, string? Workaround, Guid? KnowledgeArticleId);
+public sealed record UpdateKnownIssueRequest(string Status, string? Workaround, string? Reason);
 public sealed record MergeSupportCaseRequest(Guid TargetCaseId, string Reason);
 public sealed record SplitSupportCaseRequest(string Subject, string Description, SupportChannel Channel, string Reason);
 public sealed record SupportCaseRelationView(Guid Id, Guid SourceCaseId, Guid TargetCaseId, string RelationType, string Reason, DateTimeOffset CreatedAt);
@@ -40,3 +45,49 @@ public sealed record SetSupportPresenceRequest(string Presence, int? CapacityOve
 public sealed record SupportPresenceView(Guid AgentId, string Presence, int? CapacityOverride, DateTimeOffset ChangedAt);
 public sealed record SupportCaseSlaView(Guid Id, Guid CaseId, Guid PolicyVersionId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset ResolutionDueAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolutionAt, bool FirstResponseBreached, bool ResolutionBreached, long PausedSeconds);
 public sealed record SupportSlaRiskView(Guid CaseId, Guid SlaId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset ResolutionDueAt, bool FirstResponseBreached, bool ResolutionBreached);
+public sealed record SupportSlaMonitorView(int FirstResponseBreaches, int ResolutionBreaches);
+public sealed record SupportSlaOverrideRequest(DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset? ResolutionDueAt, string Reason);
+public sealed record CreatePortalCaseRequest(Guid LegalEntityId, Guid? CustomerPartyId, Guid? SiteId, string Subject, string Description);
+public sealed record PortalCaseSummary(Guid Id, string Number, Guid CustomerPartyId, Guid? SiteId, string Subject, SupportCaseStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record PortalMessageView(Guid Id, string Text, DateTimeOffset CreatedAt);
+public sealed record PortalAttachmentView(Guid FileId, string OriginalName, string ContentType, long SizeBytes, string Classification, DateTimeOffset CreatedAt, string? DownloadUrl, DateTimeOffset? DownloadExpiresAt);
+public sealed record PortalCaseDetails(PortalCaseSummary Case, IReadOnlyCollection<PortalMessageView> Messages, IReadOnlyCollection<PortalAttachmentView> Attachments);
+public sealed record PortalCsatRequest(int Score, string? Comment);
+public sealed record PortalCsatView(Guid Id, int Score, string? Comment, DateTimeOffset SubmittedAt);
+public sealed record AttachPortalFileRequest(Guid FileId);
+public sealed record GrantPortalAccessScopeRequest(Guid ExternalIdentityId, Guid PartyId, string Role, Guid? SiteId, string Reason);
+public sealed record PortalAccessScopeView(Guid Id, Guid ExternalIdentityId, Guid PartyId, string Role, Guid? SiteId, bool Active, DateTimeOffset GrantedAt);
+public sealed record PortalCaseExport(PortalCaseDetails Case, DateTimeOffset ExportedAt, bool Redacted, bool LegalHold);
+public sealed record SupportLegalHoldRequest(bool Enabled, string Reason);
+public sealed record SupportRedactionRequest(string Reason);
+
+public sealed record SupportReportRequest(DateTimeOffset From, DateTimeOffset To, Guid? QueueId = null, string? CategoryCode = null, SupportCaseStatus? Status = null);
+public sealed record SupportReportMetricView(string Code, string Definition, decimal Value, string Unit, int? Count = null);
+public sealed record SupportReportDimensionView(string Dimension, string Key, int Count);
+public sealed record SupportReportSummaryView(DateTimeOffset From, DateTimeOffset To, string Scope, IReadOnlyCollection<SupportReportMetricView> Metrics, IReadOnlyCollection<SupportReportDimensionView> Dimensions);
+public sealed record SupportReportCaseView(Guid Id, string Number, string Subject, SupportCaseStatus Status, SupportChannel Channel, Guid? CustomerPartyId, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset? ResolvedAt, string MetricCode, string SlaStatus);
+public sealed record SupportReportDrillThroughView(string MetricCode, int Page, int PageSize, int Total, IReadOnlyCollection<SupportReportCaseView> Items);
+
+public sealed record SupportLegacyImportRequest(Guid LegalEntityId, string SourceSystem, string BatchReference, string FileSha256, IReadOnlyCollection<SupportLegacyCaseImportRow> Rows);
+public sealed record SupportLegacyCaseImportRow(
+    string RowReference,
+    string ExternalCaseId,
+    string Subject,
+    string? Description,
+    string State,
+    string Priority,
+    string Severity,
+    string Channel,
+    string? RequesterAddress,
+    string? RequesterDisplayName,
+    string? ExternalAgentReference,
+    string? WaitingOn,
+    DateTimeOffset OriginalCreatedAt,
+    DateTimeOffset? OriginalUpdatedAt,
+    DateTimeOffset? OriginalResolvedAt,
+    DateTimeOffset? OriginalClosedAt,
+    IReadOnlyCollection<SupportLegacyMessageImportRow> Messages);
+public sealed record SupportLegacyMessageImportRow(string MessageReference, string Text, string Visibility, string Channel, string? SenderExternalReference, DateTimeOffset OriginalCreatedAt);
+public sealed record SupportLegacyImportRowView(string RowReference, string ExternalCaseId, string Status, IReadOnlyCollection<string> Issues, Guid? ImportedCaseId, int ImportedMessageCount, bool UnknownRequester, string HistoricalSlaStatus);
+public sealed record SupportLegacyImportBatchView(Guid BatchId, string SourceSystem, string BatchReference, string Status, int SourceCaseCount, int ImportedCaseCount, int AlreadyImportedCount, int ErrorCount, int MessageCount, int UnknownRequesterCount, int HistoricalSlaUnknownCount, string Operation, IReadOnlyCollection<SupportLegacyImportRowView> Rows);
+public sealed record SupportLegacyImportReconciliationView(Guid BatchId, string SourceSystem, string BatchReference, int SourceCases, int Imported, int Skipped, int Errors, int Messages, int Attachments, int OpenCaseCount, int UnknownRequesterCount, int HistoricalSlaUnknownCount, string HistoricalSlaBasis);

@@ -19,6 +19,7 @@ public static class QualityModuleExtensions
         services.AddSingleton<QualityRepository>();
         services.AddSingleton<Shared.Contracts.Quality.IQualityDecisionCapabilities>(provider => provider.GetRequiredService<QualityRepository>());
         services.AddSingleton<Shared.Contracts.Quality.IQualityReceivingCapabilities>(provider => provider.GetRequiredService<QualityRepository>());
+        services.AddSingleton<Shared.Contracts.Support.IQualitySupportHandoffCapability>(provider => provider.GetRequiredService<QualityRepository>());
         return services;
     }
 

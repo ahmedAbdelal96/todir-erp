@@ -8,9 +8,9 @@
   "purchasable": true,
   "scope": "tenant",
   "dependencies": { "hard": ["platform-kernel", "directory"], "optionalCapabilities": ["platform.files", "service.requests", "quality.issues", "crm.leads"] },
-  "owns": { "schema": "business_support", "entities": ["support_case", "support_conversation", "support_message", "support_case_assignment", "support_case_state_history", "support_sla_policy", "support_case_sla"] },
-  "permissions": ["support.case.read", "support.case.create", "support.case.edit", "support.case.assign", "support.case.reply", "support.case.internal_note", "support.case.resolve", "support.case.close", "support.settings.manage", "support.analytics.read"],
-  "capabilities": { "provides": ["support.cases", "support.conversations", "support.customer-context"], "consumes": ["directory.party", "platform.communication", "platform.files", "service.requests", "quality.issues", "crm.leads"] },
+  "owns": { "schema": "business_support", "entities": ["support_case", "support_conversation", "support_message", "support_case_assignment", "support_case_state_history", "support_sla_policy", "support_case_sla", "support_case_sla_event", "support_portal_access_scope", "support_case_attachment", "support_case_privacy_control", "support_legacy_import_batch", "support_legacy_import_row", "support_legacy_case_reference", "support_legacy_message_reference"] },
+  "permissions": ["support.case.read", "support.case.create", "support.case.edit", "support.case.assign", "support.case.reply", "support.case.internal_note", "support.case.resolve", "support.case.close", "support.settings.manage", "support.analytics.read", "support.reports.read", "support.import", "support.sla.monitor", "support.sla.override", "support.privacy.manage"],
+  "capabilities": { "provides": ["support.cases", "support.conversations", "support.customer-context"], "consumes": ["directory.party", "platform.communication", "platform.files", "service.requests", "quality.issues", "sales.returns", "payments.refund-review", "crm.leads"] },
   "messaging": { "publishes": ["SupportCaseCreatedV1", "SupportMessageAddedV1", "SupportCaseResolvedV1"], "consumes": ["CommunicationInboundAcceptedV1", "ServiceRequestUpdatedV1", "QualityIssueUpdatedV1"] },
   "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
 }

@@ -131,6 +131,15 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         await using var touch = new NpgsqlCommand("update business_support.support_case set status=case when $3='Customer' and status in ('Resolved','Closed') then 'Open' else status end,updated_at=$4 where tenant_id=$1 and id=$2", connection, transaction);
         Add(touch, tenantId.Value, caseId, visibility.ToString(), now);
         await touch.ExecuteNonQueryAsync(ct);
+        if (visibility == SupportMessageVisibility.Customer)
+        {
+            await using var firstResponse = new NpgsqlCommand("update business_support.support_case_sla set first_response_at=coalesce(first_response_at,$1),first_response_breached=first_response_breached or (first_response_due_at is not null and first_response_due_at <= $1) where tenant_id=$2 and case_id=$3", connection, transaction);
+            Add(firstResponse, now, tenantId.Value, caseId);
+            await firstResponse.ExecuteNonQueryAsync(ct);
+            await using var firstBreach = new NpgsqlCommand("insert into business_support.support_case_sla_event(tenant_id,id,sla_id,case_id,event_type,metric,deadline_at,reason,actor_id,source,details) select tenant_id,$1,id,case_id,'Breach','FirstResponse',first_response_due_at,'first_response_deadline_elapsed',$2,'case_message','{}'::jsonb from business_support.support_case_sla where tenant_id=$3 and case_id=$4 and first_response_breached=true and first_response_due_at is not null on conflict(tenant_id,sla_id,metric) where event_type='Breach' do nothing", connection, transaction);
+            Add(firstBreach, Guid.CreateVersion7(), actorId, tenantId.Value, caseId);
+            await firstBreach.ExecuteNonQueryAsync(ct);
+        }
         if (visibility == SupportMessageVisibility.Customer && (currentStatusValue == nameof(SupportCaseStatus.Resolved) || currentStatusValue == nameof(SupportCaseStatus.Closed)))
         {
             await using var stateHistory = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,'Open','customer_follow_up',$5,$6)", connection, transaction);
@@ -147,6 +156,15 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var read = new NpgsqlCommand("select status from business_support.support_case where tenant_id=$1 and id=$2 for update", connection, transaction); Add(read, tenantId.Value, caseId); var currentValue = await read.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.case_not_found"); var current = Enum.Parse<SupportCaseStatus>(currentValue); SupportCaseRules.EnsureTransition(current, request.Status); var now = DateTimeOffset.UtcNow;
         var updateSql = "update business_support.support_case set status=$1,waiting_on=$2,resolution_code=$3,resolution_notes=$4,public_resolution=$5,resolved_at=case when $1='Resolved' then coalesce(resolved_at,$6) else resolved_at end,closed_at=case when $1='Closed' then coalesce(closed_at,$6) else closed_at end,updated_at=$6 where tenant_id=$7 and id=$8";
         await using var update = new NpgsqlCommand(updateSql, connection, transaction); Add(update, request.Status.ToString(), request.Status == SupportCaseStatus.Waiting ? request.WaitingOn!.Trim() : DBNull.Value, (object?)request.ResolutionCode ?? DBNull.Value, (object?)request.ResolutionNotes ?? DBNull.Value, (object?)request.PublicResolution ?? DBNull.Value, now, tenantId.Value, caseId); await update.ExecuteNonQueryAsync(ct);
+        if (request.Status is SupportCaseStatus.Resolved or SupportCaseStatus.Closed)
+        {
+            await using var resolution = new NpgsqlCommand("update business_support.support_case_sla set resolution_at=coalesce(resolution_at,$1),resolution_breached=resolution_breached or resolution_due_at <= $1 where tenant_id=$2 and case_id=$3", connection, transaction);
+            Add(resolution, now, tenantId.Value, caseId);
+            await resolution.ExecuteNonQueryAsync(ct);
+            await using var resolutionBreach = new NpgsqlCommand("insert into business_support.support_case_sla_event(tenant_id,id,sla_id,case_id,event_type,metric,deadline_at,reason,actor_id,source,details) select tenant_id,$1,id,case_id,'Breach','Resolution',resolution_due_at,'resolution_deadline_elapsed',$2,'case_resolution','{}'::jsonb from business_support.support_case_sla where tenant_id=$3 and case_id=$4 and resolution_breached=true and resolution_due_at <= $5 on conflict(tenant_id,sla_id,metric) where event_type='Breach' do nothing", connection, transaction);
+            Add(resolutionBreach, Guid.CreateVersion7(), actorId, tenantId.Value, caseId, now);
+            await resolutionBreach.ExecuteNonQueryAsync(ct);
+        }
         if (request.Status == SupportCaseStatus.Waiting && current != SupportCaseStatus.Waiting)
         {
             await using var pausePolicy = new NpgsqlCommand("select p.pause_policy from business_support.support_case_sla s join business_support.support_sla_policy_version p on p.tenant_id=s.tenant_id and p.id=s.policy_version_id where s.tenant_id=$1 and s.case_id=$2", connection, transaction);

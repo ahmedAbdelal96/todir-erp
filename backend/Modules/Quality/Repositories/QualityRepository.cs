@@ -8,6 +8,7 @@ using Modules.Quality.DTOs;
 using Modules.Quality.Entities;
 using Npgsql;
 using Shared.Contracts.Quality;
+using Shared.Contracts.Support;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Quality.Repositories;
@@ -15,7 +16,7 @@ namespace Modules.Quality.Repositories;
 public sealed class QualityRepository(ITransactionCoordinator coordinator, Shared.Contracts.Quality.IInventoryQualityCapabilities? inventory = null,
     IInventoryQualityDispositionCapabilities? inventoryDisposition = null,
     IPurchasingQualityDispositionCapabilities? purchasingDisposition = null,
-    IManufacturingQualityDispositionCapabilities? manufacturingDisposition = null) : IQualityDecisionCapabilities, IQualityReceivingCapabilities
+    IManufacturingQualityDispositionCapabilities? manufacturingDisposition = null) : IQualityDecisionCapabilities, IQualityReceivingCapabilities, IQualitySupportHandoffCapability
 {
     private readonly Shared.Contracts.Quality.IInventoryQualityCapabilities? inventoryCapability = inventory;
     private readonly IInventoryQualityDispositionCapabilities? inventoryDispositionCapability = inventoryDisposition;
@@ -1352,6 +1353,16 @@ public sealed class QualityRepository(ITransactionCoordinator coordinator, Share
         var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_quality.quality_issue(tenant_id,id,legal_entity_id,issue_type,title,description,severity,inspection_id,supplier_party_id,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", token, tenant.Value, id, legalEntityId, request.IssueType, request.Title.Trim(), request.Description.Trim(), request.Severity, Db(request.InspectionId), Db(request.SupplierPartyId), actor);
         return new QualityIssueView(id, request.IssueType, request.Title.Trim(), request.Severity, "Open", request.InspectionId, request.SupplierPartyId, DateTimeOffset.UtcNow);
     }, ct);
+
+    public Task<SupportHandoffOwnerResult> CreateFromSupportAsync(TenantId tenantId, Guid actorId, SupportHandoffOwnerRequest request, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(tenantId, async (context, token) =>
+    {
+        var externalReference = $"support:handoff:{request.HandoffId:D}";
+        var existing = await ScalarAsync<Guid?>(context, "select id from business_quality.quality_issue where tenant_id=$1 and external_reference=$2", token, tenantId.Value, externalReference);
+        if (existing is { } existingId) return new SupportHandoffOwnerResult(existingId, "QualityIssue", "Open", true);
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(context, "insert into business_quality.quality_issue(tenant_id,id,legal_entity_id,issue_type,title,description,severity,customer_party_id,created_by,external_reference) values($1,$2,$3,'SupportComplaint',$4,$5,'Major',$6,$7,$8)", token, tenantId.Value, id, request.LegalEntityId, request.Title.Trim(), request.Description.Trim(), Db(request.CustomerPartyId), actorId, externalReference);
+        return new SupportHandoffOwnerResult(id, "QualityIssue", "Open", false);
+    }, cancellationToken);
 
     public Task<QualityNcrView> CreateNcrAsync(TenantId tenant, Guid actor, Guid legalEntityId, CreateNcrRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {

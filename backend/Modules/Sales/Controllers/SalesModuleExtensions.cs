@@ -19,6 +19,7 @@ public static class SalesModuleExtensions
         services.AddSingleton<IModuleManifestProvider, SalesModuleManifestProvider>();
         services.AddSingleton<Repositories.SalesRepository>();
         services.AddSingleton<SalesService>();
+        services.AddSingleton<Shared.Contracts.Support.ISalesSupportHandoffCapability>(provider => provider.GetRequiredService<SalesService>());
         services.AddSingleton<SalesCapabilities>();
         services.AddSingleton<Todir.Sales.Contracts.ISalesQuotationCapabilities>(provider => provider.GetRequiredService<SalesCapabilities>());
         services.AddSingleton<Shared.Contracts.ManufacturingPlanning.IManufacturingDemandCapabilities>(provider => provider.GetRequiredService<SalesCapabilities>());

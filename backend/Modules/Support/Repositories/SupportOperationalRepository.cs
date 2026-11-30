@@ -2,12 +2,15 @@ using Modules.Support.DTOs;
 using Modules.Support.Entities;
 using Npgsql;
 using Shared.Primitives.Identifiers;
+using Shared.Contracts.Support;
 using System.Text.Json;
 
 namespace Modules.Support.Repositories;
 
-public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
+public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IServiceSupportHandoffCapability? serviceHandoff = null, IQualitySupportHandoffCapability? qualityHandoff = null,
+    ISalesSupportHandoffCapability? salesHandoff = null, IPaymentsSupportHandoffCapability? paymentsHandoff = null, ICrmSupportHandoffCapability? crmHandoff = null)
 {
+    private static readonly JsonSerializerOptions HandoffJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ReferenceModules = new(StringComparer.OrdinalIgnoreCase) { "sales", "invoicing", "inventory", "service", "quality", "crm", "payments", "purchasing" };
     private static readonly HashSet<string> HandoffCapabilities = new(StringComparer.OrdinalIgnoreCase) { "service", "quality", "returns", "refunds", "crm" };
 
@@ -47,6 +50,41 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         await using var currentCommand = new NpgsqlCommand("select state from business_support.support_handoff where tenant_id=$1 and id=$2 for update", connection, transaction); Add(currentCommand, tenantId.Value, handoffId); var current = await currentCommand.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.handoff_not_found"); if (!IsValidHandoffTransition(current, request.State)) throw new SupportException("support.handoff_state_transition");
         await using var command = new NpgsqlCommand("update business_support.support_handoff set state=$1,linked_object_type=$2,linked_object_id=$3,updated_at=now() where tenant_id=$4 and id=$5 returning id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at", connection, transaction); Add(command, request.State, (object?)request.LinkedObjectType ?? DBNull.Value, (object?)request.LinkedObjectId ?? DBNull.Value, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = new HandoffView(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<HandoffView> ExecuteHandoffAsync(TenantId tenantId, Guid actorId, Guid handoffId, CancellationToken ct)
+    {
+        string target; string requestType; string contextJson; Guid legalEntityId; Guid? customerPartyId; string title; string description;
+        await using (var connection = await dataSource.OpenConnectionAsync(ct))
+        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        {
+            await SetTenantAsync(connection, transaction, tenantId, ct);
+            await using var read = new NpgsqlCommand("select h.target_capability,h.state,h.request_type,h.context::text,c.legal_entity_id,c.customer_party_id,c.subject,coalesce((select m.text_body from business_support.support_message m where m.tenant_id=c.tenant_id and m.case_id=c.id and m.visibility='Customer' order by m.created_at desc limit 1),c.subject) from business_support.support_handoff h join business_support.support_case c on c.tenant_id=h.tenant_id and c.id=h.case_id where h.tenant_id=$1 and h.id=$2 for update", connection, transaction); Add(read, tenantId.Value, handoffId); await using var reader = await read.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.handoff_not_found"); target = reader.GetString(0); var state = reader.GetString(1); requestType = reader.GetString(2); contextJson = reader.GetString(3); legalEntityId = reader.GetGuid(4); customerPartyId = reader.IsDBNull(5) ? null : reader.GetGuid(5); title = reader.GetString(6); description = reader.GetString(7); await reader.CloseAsync(); if (state == "Completed") return await ReadHandoffAsync(connection, transaction, tenantId, handoffId, ct); if (state is not ("Requested" or "Accepted" or "InProgress")) throw new SupportException("support.handoff_state_transition"); await using var mark = new NpgsqlCommand("update business_support.support_handoff set state='InProgress',attempt_count=attempt_count+1,last_attempt_at=now(),last_error=null,updated_at=now() where tenant_id=$1 and id=$2", connection, transaction); Add(mark, tenantId.Value, handoffId); await mark.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct);
+        }
+        try
+        {
+            var request = new SupportHandoffOwnerRequest(handoffId, legalEntityId, customerPartyId, title, description, $"support-handoff:{handoffId:D}", contextJson);
+            var owner = target switch
+            {
+                "service" => serviceHandoff is null ? throw new SupportException("support.service_handoff_unavailable") : await serviceHandoff.CreateFromSupportAsync(tenantId, actorId, request, ct),
+                "quality" => qualityHandoff is null ? throw new SupportException("support.quality_handoff_unavailable") : await qualityHandoff.CreateFromSupportAsync(tenantId, actorId, request, ct),
+                "returns" => salesHandoff is null ? throw new SupportException("support.sales_handoff_unavailable") : await salesHandoff.CreateReturnFromSupportAsync(tenantId, actorId, request, DeserializeContext<SupportSalesReturnRequest>(contextJson, customerPartyId, legalEntityId, title), ct),
+                "refunds" => paymentsHandoff is null ? throw new SupportException("support.payments_handoff_unavailable") : await paymentsHandoff.CreateRefundReviewFromSupportAsync(tenantId, actorId, request, DeserializeContext<SupportRefundReviewRequest>(contextJson, customerPartyId, legalEntityId, title), ct),
+                "crm" => crmHandoff is null ? throw new SupportException("support.crm_handoff_unavailable") : await crmHandoff.CreateReferralFromSupportAsync(tenantId, actorId, request, DeserializeContext<SupportCommercialReferralRequest>(contextJson, customerPartyId, legalEntityId, title), ct),
+                _ => throw new SupportException("support.handoff_capability_unavailable")
+            };
+            return await CompleteHandoffAsync(tenantId, handoffId, owner, ct);
+        }
+        catch (SupportException ex)
+        {
+            await FailHandoffAsync(tenantId, handoffId, ex.Code, ct);
+            throw;
+        }
+        catch (Exception)
+        {
+            await FailHandoffAsync(tenantId, handoffId, "support.handoff_owner_execution_failed", ct);
+            throw new SupportException("support.handoff_owner_execution_failed");
+        }
     }
 
     public async Task<EscalationView> CreateEscalationAsync(TenantId tenantId, Guid actorId, Guid caseId, CreateSupportEscalationRequest request, CancellationToken ct)
@@ -117,16 +155,41 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
     {
         if (request.Score is < 1 or > 5) throw new SupportException("support.csat_score_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await EnsureCaseAsync(connection, transaction, tenantId, caseId, ct);
-        await using var command = new NpgsqlCommand("insert into business_support.support_case_csat(tenant_id,id,case_id,score,comment,channel) values($1,$2,$3,$4,$5,$6) on conflict(tenant_id,case_id) do update set score=excluded.score,comment=excluded.comment,channel=excluded.channel,submitted_at=now() returning id,score,comment,channel,submitted_at", connection, transaction);
+        await using var command = new NpgsqlCommand("insert into business_support.support_case_csat(tenant_id,id,case_id,score,comment,channel) values($1,$2,$3,$4,$5,$6) on conflict(tenant_id,case_id) do nothing returning id,score,comment,channel,submitted_at", connection, transaction);
         Add(command, tenantId.Value, Guid.CreateVersion7(), caseId, request.Score, (object?)request.Comment ?? DBNull.Value, request.Channel.Trim());
-        await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = new CsatView(reader.GetGuid(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetFieldValue<DateTimeOffset>(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        CsatView result;
+        if (await reader.ReadAsync(ct)) result = new(reader.GetGuid(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetFieldValue<DateTimeOffset>(4));
+        else { await reader.CloseAsync(); await using var prior = new NpgsqlCommand("select id,score,comment,channel,submitted_at from business_support.support_case_csat where tenant_id=$1 and case_id=$2", connection, transaction); Add(prior, tenantId.Value, caseId); await using var priorReader = await prior.ExecuteReaderAsync(ct); if (!await priorReader.ReadAsync(ct)) throw new SupportException("support.csat_not_found"); result = new(priorReader.GetGuid(0), priorReader.GetInt32(1), priorReader.IsDBNull(2) ? null : priorReader.GetString(2), priorReader.GetString(3), priorReader.GetFieldValue<DateTimeOffset>(4)); await priorReader.CloseAsync(); }
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
-    public async Task<IReadOnlyCollection<KnowledgeArticleView>> SearchKnowledgeAsync(TenantId tenantId, string query, string? locale, CancellationToken ct)
+    public async Task<IReadOnlyCollection<KnowledgeArticleView>> SearchKnowledgeAsync(TenantId tenantId, string query, string? locale, bool customerVisible = false, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select id,slug,title,locale,category_id,ts_rank(to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')),plainto_tsquery('simple',$2)) from business_support.support_knowledge_article where tenant_id=$1 and status='Published' and ($3='' or locale=$3) and ($2='' or to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')) @@ plainto_tsquery('simple',$2)) order by 6 desc,id limit 50", connection, transaction);
-        Add(command, tenantId.Value, query.Trim(), locale?.Trim() ?? ""); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<KnowledgeArticleView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetDouble(5))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await using var command = new NpgsqlCommand("select id,slug,title,locale,category_id,ts_rank(to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')),plainto_tsquery('simple',$2)) from business_support.support_knowledge_article where tenant_id=$1 and status='Published' and ($3='' or locale=$3) and ($4=false or audience in ('CustomerPortal','Public')) and ($2='' or to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')) @@ plainto_tsquery('simple',$2)) order by 6 desc,id limit 50", connection, transaction);
+        Add(command, tenantId.Value, query.Trim(), locale?.Trim() ?? "", customerVisible); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<KnowledgeArticleView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetDouble(5))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<ReplyTemplateView> CreateReplyTemplateAsync(TenantId tenantId, Guid actorId, CreateReplyTemplateRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Locale) || string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Body)) throw new SupportException("support.reply_template_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("insert into business_support.support_reply_template(tenant_id,id,code,locale,name,body,status,created_by) values($1,$2,$3,$4,$5,$6,'Active',$7) on conflict(tenant_id,code,locale) do update set name=excluded.name,body=excluded.body,status='Active',updated_at=now() returning id,code,locale,name,body,status,updated_at", connection, transaction); Add(command, tenantId.Value, Guid.CreateVersion7(), request.Code.Trim(), request.Locale.Trim(), request.Name.Trim(), request.Body.Trim(), actorId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = new ReplyTemplateView(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetFieldValue<DateTimeOffset>(6)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<KnownIssueView> CreateKnownIssueAsync(TenantId tenantId, Guid actorId, CreateKnownIssueRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description)) throw new SupportException("support.known_issue_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("insert into business_support.support_known_issue(tenant_id,id,code,title,description,workaround,knowledge_article_id,created_by) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(tenant_id,code) do update set title=excluded.title,description=excluded.description,workaround=excluded.workaround,knowledge_article_id=excluded.knowledge_article_id,updated_at=now() returning id,code,title,description,status,workaround,knowledge_article_id,updated_at", connection, transaction); Add(command, tenantId.Value, Guid.CreateVersion7(), request.Code.Trim(), request.Title.Trim(), request.Description.Trim(), (object?)request.Workaround ?? DBNull.Value, (object?)request.KnowledgeArticleId ?? DBNull.Value, actorId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = ReadKnownIssue(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<KnownIssueView> UpdateKnownIssueAsync(TenantId tenantId, Guid issueId, UpdateKnownIssueRequest request, CancellationToken ct)
+    {
+        if (request.Status is not ("Open" or "Mitigated" or "Resolved" or "Retired")) throw new SupportException("support.known_issue_status_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("update business_support.support_known_issue set status=$1,workaround=coalesce($2,workaround),updated_at=now() where tenant_id=$3 and id=$4 returning id,code,title,description,status,workaround,knowledge_article_id,updated_at", connection, transaction); Add(command, request.Status, (object?)request.Workaround ?? DBNull.Value, tenantId.Value, issueId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.known_issue_not_found"); var result = ReadKnownIssue(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
     public async Task<KnowledgeArticleAdminView> CreateKnowledgeArticleAsync(TenantId tenantId, Guid actorId, CreateKnowledgeArticleRequest request, CancellationToken ct)
@@ -172,10 +235,91 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var command = new NpgsqlCommand("select case_id,id,first_response_due_at,resolution_due_at,first_response_breached,resolution_breached from business_support.support_case_sla where tenant_id=$1 and ((first_response_at is null and first_response_due_at <= now()+interval '1 hour') or (resolution_at is null and resolution_due_at <= now()+interval '1 hour')) order by resolution_due_at,case_id limit 100", connection, transaction); Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportSlaRiskView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? null : reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetBoolean(4), reader.GetBoolean(5))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
+    public async Task<SupportSlaMonitorView> MonitorSlaAsync(TenantId tenantId, Guid actorId, CancellationToken ct)
+    {
+        var firstResponseBreaches = 0;
+        var resolutionBreaches = 0;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        var now = DateTimeOffset.UtcNow;
+        await using var select = new NpgsqlCommand("select id,case_id,first_response_due_at,resolution_due_at,first_response_breached,resolution_breached from business_support.support_case_sla where tenant_id=$1 and ((first_response_at is null and first_response_due_at <= $2 and first_response_breached=false) or (resolution_at is null and resolution_due_at <= $2 and resolution_breached=false)) order by coalesce(first_response_due_at,resolution_due_at),id for update skip locked limit 500", connection, transaction);
+        Add(select, tenantId.Value, now);
+        var due = new List<(Guid SlaId, Guid CaseId, DateTimeOffset? FirstDue, DateTimeOffset ResolutionDue, bool FirstBreached, bool ResolutionBreached)>();
+        await using (var reader = await select.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct)) due.Add((reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? null : reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetBoolean(4), reader.GetBoolean(5)));
+        }
+        foreach (var item in due)
+        {
+            if (!item.FirstBreached && item.FirstDue is { } firstDue && firstDue <= now)
+            {
+                await using var update = new NpgsqlCommand("update business_support.support_case_sla set first_response_breached=true where tenant_id=$1 and id=$2 and first_response_at is null and first_response_breached=false", connection, transaction);
+                Add(update, tenantId.Value, item.SlaId);
+                if (await update.ExecuteNonQueryAsync(ct) == 1)
+                {
+                    await InsertSlaEventAsync(connection, transaction, tenantId, item.SlaId, item.CaseId, "Breach", "FirstResponse", firstDue, null, null, "first_response_deadline_elapsed", actorId, "monitor", "{}", ct);
+                    firstResponseBreaches++;
+                }
+            }
+            if (!item.ResolutionBreached && item.ResolutionDue <= now)
+            {
+                await using var update = new NpgsqlCommand("update business_support.support_case_sla set resolution_breached=true where tenant_id=$1 and id=$2 and resolution_at is null and resolution_breached=false", connection, transaction);
+                Add(update, tenantId.Value, item.SlaId);
+                if (await update.ExecuteNonQueryAsync(ct) == 1)
+                {
+                    await InsertSlaEventAsync(connection, transaction, tenantId, item.SlaId, item.CaseId, "Breach", "Resolution", item.ResolutionDue, null, null, "resolution_deadline_elapsed", actorId, "monitor", "{}", ct);
+                    resolutionBreaches++;
+                }
+            }
+        }
+        await transaction.CommitAsync(ct);
+        return new SupportSlaMonitorView(firstResponseBreaches, resolutionBreaches);
+    }
+
+    public async Task<SupportCaseSlaView> OverrideSlaAsync(TenantId tenantId, Guid actorId, Guid caseId, SupportSlaOverrideRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.FirstResponseDueAt is null && request.NextResponseDueAt is null && request.ResolutionDueAt is null)
+            throw new SupportException("support.sla_override_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var read = new NpgsqlCommand("select id,first_response_due_at,next_response_due_at,resolution_due_at from business_support.support_case_sla where tenant_id=$1 and case_id=$2 for update", connection, transaction);
+        Add(read, tenantId.Value, caseId);
+        await using var reader = await read.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new SupportException("support.sla_not_found");
+        var slaId = reader.GetGuid(0);
+        var previousFirst = reader.IsDBNull(1) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(1);
+        var previousNext = reader.IsDBNull(2) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(2);
+        var previousResolution = reader.GetFieldValue<DateTimeOffset>(3);
+        await reader.CloseAsync();
+        var details = JsonSerializer.Serialize(new { previousFirst, previousNext, previousResolution, request.FirstResponseDueAt, request.NextResponseDueAt, request.ResolutionDueAt });
+        await using var update = new NpgsqlCommand("update business_support.support_case_sla set first_response_due_at=coalesce($1,first_response_due_at),next_response_due_at=coalesce($2,next_response_due_at),resolution_due_at=coalesce($3,resolution_due_at) where tenant_id=$4 and case_id=$5", connection, transaction);
+        Add(update, (object?)request.FirstResponseDueAt ?? DBNull.Value, (object?)request.NextResponseDueAt ?? DBNull.Value, (object?)request.ResolutionDueAt ?? DBNull.Value, tenantId.Value, caseId);
+        await update.ExecuteNonQueryAsync(ct);
+        await InsertSlaEventAsync(connection, transaction, tenantId, slaId, caseId, "Override", null, null, previousResolution, request.ResolutionDueAt, request.Reason.Trim(), actorId, "api", details, ct);
+        await using var result = new NpgsqlCommand("select id,case_id,policy_version_id,first_response_due_at,next_response_due_at,resolution_due_at,first_response_at,resolution_at,first_response_breached,resolution_breached,paused_seconds from business_support.support_case_sla where tenant_id=$1 and case_id=$2", connection, transaction);
+        Add(result, tenantId.Value, caseId);
+        await using var resultReader = await result.ExecuteReaderAsync(ct);
+        await resultReader.ReadAsync(ct);
+        var value = ReadSla(resultReader);
+        await resultReader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return value;
+    }
+
+    private static async Task InsertSlaEventAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid slaId, Guid caseId, string eventType, string? metric, DateTimeOffset? deadlineAt, DateTimeOffset? previousDeadlineAt, DateTimeOffset? newDeadlineAt, string reason, Guid actorId, string source, string details, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("insert into business_support.support_case_sla_event(tenant_id,id,sla_id,case_id,event_type,metric,deadline_at,previous_deadline_at,new_deadline_at,reason,actor_id,source,details) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb) on conflict(tenant_id,sla_id,metric) where event_type='Breach' do nothing", connection, transaction);
+        Add(command, tenantId.Value, Guid.CreateVersion7(), slaId, caseId, eventType, (object?)metric ?? DBNull.Value, (object?)deadlineAt ?? DBNull.Value, (object?)previousDeadlineAt ?? DBNull.Value, (object?)newDeadlineAt ?? DBNull.Value, reason, actorId == Guid.Empty ? DBNull.Value : actorId, source, details);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
     private static SupportCaseSlaView ReadSla(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.GetBoolean(8), reader.GetBoolean(9), reader.GetInt64(10));
     private static SupportCaseSummary ReadSummary(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.GetString(3), Enum.Parse<SupportCaseStatus>(reader.GetString(4)), Enum.Parse<SupportPriority>(reader.GetString(5)), Enum.Parse<SupportSeverity>(reader.GetString(6)), Enum.Parse<SupportChannel>(reader.GetString(7)), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetFieldValue<DateTimeOffset>(9), reader.GetFieldValue<DateTimeOffset>(10));
     private static EscalationView ReadEscalation(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetString(6), reader.GetGuid(7), reader.GetFieldValue<DateTimeOffset>(8), reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9));
     private static KnowledgeVersionView ReadKnowledgeVersion(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetGuid(7), reader.GetFieldValue<DateTimeOffset>(8), reader.IsDBNull(9) ? null : reader.GetGuid(9), reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10), reader.IsDBNull(11) ? null : reader.GetFieldValue<DateTimeOffset>(11));
+    private static KnownIssueView ReadKnownIssue(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetGuid(6), reader.GetFieldValue<DateTimeOffset>(7));
     private static bool IsValidHandoffTransition(string current, string target) => current switch { "Requested" => target is "Accepted" or "Rejected" or "Cancelled", "Accepted" => target is "InProgress" or "Rejected" or "Cancelled", "InProgress" => target is "Completed" or "Rejected" or "Cancelled", _ => false };
     private static SupportBusinessCalendar ReadCalendar(NpgsqlDataReader reader)
     {
@@ -239,7 +383,24 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
     }
 
     private static string Normalize(string channel, string address) => channel.Equals("Email", StringComparison.OrdinalIgnoreCase) ? address.Trim().ToLowerInvariant() : new string(address.Where(char.IsLetterOrDigit).ToArray());
+    private static T DeserializeContext<T>(string contextJson, Guid? customerPartyId, Guid legalEntityId, string title)
+    {
+        try
+        {
+            var value = JsonSerializer.Deserialize<T>(contextJson, HandoffJsonOptions);
+            if (value is not null) return value;
+        }
+        catch (JsonException) { }
+        throw new SupportException("support.handoff_context_required");
+    }
     private static async Task EnsureCaseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid caseId, CancellationToken ct) { await using var command = new NpgsqlCommand("select 1 from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, caseId); if (await command.ExecuteScalarAsync(ct) is null) throw new SupportException("support.case_not_found"); }
+    private async Task<HandoffView> CompleteHandoffAsync(TenantId tenantId, Guid handoffId, SupportHandoffOwnerResult owner, CancellationToken ct)
+    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Completed',linked_object_type=$1,linked_object_id=$2,last_error=null,updated_at=now() where tenant_id=$3 and id=$4 returning id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at", connection, transaction); Add(command, owner.OwnerObjectType, owner.OwnerObjectId, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.handoff_not_found"); var result = ReadHandoff(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result; }
+    private async Task FailHandoffAsync(TenantId tenantId, Guid handoffId, string error, CancellationToken ct)
+    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Requested',last_error=$1,updated_at=now() where tenant_id=$2 and id=$3", connection, transaction); Add(command, error, tenantId.Value, handoffId); await command.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); }
+    private static async Task<HandoffView> ReadHandoffAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid handoffId, CancellationToken ct)
+    { await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at from business_support.support_handoff where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = ReadHandoff(reader); await reader.CloseAsync(); return result; }
+    private static HandoffView ReadHandoff(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6));
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void Add(NpgsqlCommand command, params object?[] values) { foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); }
 }

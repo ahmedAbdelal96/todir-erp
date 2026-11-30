@@ -32,6 +32,9 @@ public static class SeedIds
     public static Guid SupportCase(Guid tenantId, int index) => Stable($"{tenantId:D}:support-case:{index:D2}");
     public static Guid SupportConversation(Guid tenantId, int index) => Stable($"{tenantId:D}:support-conversation:{index:D2}");
     public static Guid SupportMessage(Guid tenantId, int index) => Stable($"{tenantId:D}:support-message:{index:D2}");
+    public static Guid SupportExternalIdentity(Guid tenantId, string role) => Stable($"{tenantId:D}:support-external-identity:{role}");
+    public static Guid SupportPortalScope(Guid tenantId, string role) => Stable($"{tenantId:D}:support-portal-scope:{role}");
+    public static Guid SupportPortalSite(Guid tenantId) => Stable($"{tenantId:D}:support-portal-site:main");
 
     public static Guid Stable(string value)
     {
