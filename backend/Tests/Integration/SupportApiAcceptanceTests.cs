@@ -105,7 +105,12 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             Assert.Equal(HttpStatusCode.Created, phone.StatusCode);
             var handoff = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/handoffs", new { TargetCapability = "quality", RequestType = "Investigation", ContextJson = "{\"reason\":\"customer complaint\"}", IdempotencyKey = $"handoff-{Guid.CreateVersion7():N}" });
             Assert.Equal(HttpStatusCode.Created, handoff.StatusCode);
-            Assert.Equal("Requested", (await handoff.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+            var handoffBody = await handoff.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Requested", handoffBody.GetProperty("state").GetString());
+            var handoffId = handoffBody.GetProperty("id").GetGuid();
+            var handoffAccepted = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId}/status", new { State = "Accepted", LinkedObjectType = "QualityIssue", LinkedObjectId = (Guid?)null });
+            Assert.Equal(HttpStatusCode.OK, handoffAccepted.StatusCode);
+            Assert.Equal("Accepted", (await handoffAccepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
             var escalation = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/escalations", new { EscalationType = "SlaRisk", Reason = "Resolution deadline requires management attention", Trigger = "Acceptance", OwnerAgentId = (Guid?)null });
             Assert.Equal(HttpStatusCode.Created, escalation.StatusCode);
             var escalationId = (await escalation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
