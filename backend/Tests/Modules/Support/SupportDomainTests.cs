@@ -10,8 +10,8 @@ public sealed class SupportDomainTests
 {
     [Fact]
     public void WaitingCaseCanResumeAndResolve() {
-        Assert.True(SupportCaseRules.CanTransition(SupportCaseStatus.Waiting, SupportCaseStatus.InProgress));
-        Assert.True(SupportCaseRules.CanTransition(SupportCaseStatus.InProgress, SupportCaseStatus.Resolved));
+        Assert.True(SupportCaseRules.CanTransition(SupportCaseStatus.Open, SupportCaseStatus.Open));
+        Assert.True(SupportCaseRules.CanTransition(SupportCaseStatus.Open, SupportCaseStatus.Resolved));
     }
 
     [Fact]

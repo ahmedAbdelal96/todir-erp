@@ -45,7 +45,8 @@ public sealed record SendCommunicationRequest(
     string? TemplateName,
     string? MediaUrl,
     string IdempotencyKey,
-    Guid? CorrelationId = null);
+    Guid? CorrelationId = null,
+    string? TemplateLanguage = null);
 
 public sealed record SendCommunicationResult(
     Guid OperationId,
@@ -64,7 +65,8 @@ public sealed record NormalizedInboundCommunication(
     string? Recipient,
     string? Text,
     DateTimeOffset OccurredAt,
-    string? ProviderMessageReference);
+    string? ProviderMessageReference,
+    IReadOnlyCollection<string>? MediaReferences = null);
 
 public interface ICommunicationGateway
 {

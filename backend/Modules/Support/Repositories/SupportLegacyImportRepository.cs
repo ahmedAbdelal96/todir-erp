@@ -15,7 +15,7 @@ public sealed class SupportLegacyImportRepository(NpgsqlDataSource dataSource)
     private const int MaximumRows = 500;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> WarningCodes = ["support.import_unknown_requester", "support.import_historical_sla_unknown", "support.import_agent_unmapped"];
-    private static readonly HashSet<string> States = ["Open", "InProgress", "Waiting", "Resolved", "Closed"];
+    private static readonly HashSet<string> States = ["New", "Open", "Resolved", "Closed", "Cancelled", "Merged"];
     private static readonly HashSet<string> Priorities = ["Low", "Normal", "High", "Urgent"];
     private static readonly HashSet<string> Severities = ["Minor", "Normal", "Major", "Critical"];
     private static readonly HashSet<string> Channels = ["Manual", "Email", "WhatsApp", "Phone", "Portal", "Chat"];
@@ -126,7 +126,7 @@ public sealed class SupportLegacyImportRepository(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
         var batch = await ReadBatchHeaderAsync(connection, transaction, tenantId, batchId, ct) ?? throw new SupportException("support.import_batch_not_found");
-        await using var command = new NpgsqlCommand("select count(*)::int, count(*) filter(where r.status='Imported')::int, count(*) filter(where r.status='AlreadyImported')::int, count(*) filter(where r.status='Rejected')::int, coalesce(sum(r.imported_message_count),0)::int, count(*) filter(where r.unknown_requester)::int, count(*) filter(where r.historical_sla_status='Unknown')::int, (select count(*)::int from business_support.support_legacy_case_reference x join business_support.support_case c on c.tenant_id=x.tenant_id and c.id=x.case_id where x.tenant_id=$1 and x.batch_id=$2 and c.status in ('Open','InProgress','Waiting')) from business_support.support_legacy_import_row r where r.tenant_id=$1 and r.batch_id=$2", connection, transaction);
+        await using var command = new NpgsqlCommand("select count(*)::int, count(*) filter(where r.status='Imported')::int, count(*) filter(where r.status='AlreadyImported')::int, count(*) filter(where r.status='Rejected')::int, coalesce(sum(r.imported_message_count),0)::int, count(*) filter(where r.unknown_requester)::int, count(*) filter(where r.historical_sla_status='Unknown')::int, (select count(*)::int from business_support.support_legacy_case_reference x join business_support.support_case c on c.tenant_id=x.tenant_id and c.id=x.case_id where x.tenant_id=$1 and x.batch_id=$2 and c.status in ('New','Open')) from business_support.support_legacy_import_row r where r.tenant_id=$1 and r.batch_id=$2", connection, transaction);
         Add(command, tenantId.Value, batchId);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new SupportException("support.import_reconciliation_unavailable");
@@ -175,7 +175,7 @@ public sealed class SupportLegacyImportRepository(NpgsqlDataSource dataSource)
             var closedAt = row.State == "Closed" ? row.OriginalClosedAt ?? resolvedAt : null;
             await using (var insertCase = new NpgsqlCommand("insert into business_support.support_case(tenant_id,id,legal_entity_id,case_number,customer_party_id,requester_contact_id,subject,status,priority,severity,channel,assigned_agent_id,creation_idempotency_key,created_by,created_at,updated_at,waiting_on,resolved_at,closed_at,requester_external_identity_id) values($1,$2,$3,$4,$5,null,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)", connection, transaction))
             {
-                Add(insertCase, tenantId.Value, caseId, batch.LegalEntityId, caseNumber, (object?)customerPartyId ?? DBNull.Value, row.Subject.Trim(), row.State, row.Priority, row.Severity, row.Channel, (object?)agentId ?? DBNull.Value, $"legacy:{batch.SourceSystem}:{row.ExternalCaseId}", actorId, createdAt, updatedAt, row.State == "Waiting" ? row.WaitingOn : null, (object?)resolvedAt ?? DBNull.Value, (object?)closedAt ?? DBNull.Value, (object?)externalIdentityId ?? DBNull.Value);
+                Add(insertCase, tenantId.Value, caseId, batch.LegalEntityId, caseNumber, (object?)customerPartyId ?? DBNull.Value, row.Subject.Trim(), row.State, row.Priority, row.Severity, row.Channel, (object?)agentId ?? DBNull.Value, $"legacy:{batch.SourceSystem}:{row.ExternalCaseId}", actorId, createdAt, updatedAt, row.WaitingOn, (object?)resolvedAt ?? DBNull.Value, (object?)closedAt ?? DBNull.Value, (object?)externalIdentityId ?? DBNull.Value);
                 await insertCase.ExecuteNonQueryAsync(ct);
             }
             await using (var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,null,$4,'legacy_import',$5,$6)", connection, transaction))
@@ -241,7 +241,7 @@ public sealed class SupportLegacyImportRepository(NpgsqlDataSource dataSource)
         if (!Severities.Contains(row.Severity)) issues.Add("support.import_severity_invalid");
         if (!Channels.Contains(row.Channel)) issues.Add("support.import_channel_invalid");
         if (row.OriginalCreatedAt == default || row.OriginalCreatedAt > DateTimeOffset.UtcNow.AddMinutes(1)) issues.Add("support.import_created_at_invalid");
-        if (row.State == "Waiting" && string.IsNullOrWhiteSpace(row.WaitingOn)) issues.Add("support.import_waiting_on_required");
+        if (string.IsNullOrWhiteSpace(row.WaitingOn) is false && row.State != "Open") issues.Add("support.import_waiting_on_requires_open_state");
         if (row.Messages is null || row.Messages.Count > 100) issues.Add("support.import_message_count_invalid");
         if (row.Messages is not null)
         {

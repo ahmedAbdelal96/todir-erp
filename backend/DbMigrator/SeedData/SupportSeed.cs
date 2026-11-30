@@ -40,8 +40,8 @@ public static class SupportSeed
         var cases = new[]
         {
             (1, "استفسار عن موعد التسليم", "Open", "Normal", "Normal", "Manual"),
-            (2, "توقف جهاز العميل", "InProgress", "High", "Major", "Phone"),
-            (3, "طلب مستند الفاتورة", "Waiting", "Normal", "Minor", "Email"),
+            (2, "توقف جهاز العميل", "Open", "High", "Major", "Phone"),
+            (3, "طلب مستند الفاتورة", "Open", "Normal", "Minor", "Email"),
             (4, "حل مشكلة الدخول", "Resolved", "High", "Major", "WhatsApp"),
             (5, "استفسار مغلق", "Closed", "Low", "Minor", "Portal")
         };

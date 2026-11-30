@@ -1,6 +1,6 @@
 namespace Modules.Support.Entities;
 
-public enum SupportCaseStatus { Open, InProgress, Waiting, Resolved, Closed }
+public enum SupportCaseStatus { New, Open, Resolved, Closed, Cancelled, Merged }
 public enum SupportPriority { Low, Normal, High, Urgent }
 public enum SupportSeverity { Minor, Normal, Major, Critical }
 public enum SupportChannel { Manual, Email, WhatsApp, Phone, Portal, Chat }
@@ -10,9 +10,8 @@ public static class SupportCaseRules
 {
     public static bool CanTransition(SupportCaseStatus from, SupportCaseStatus to) => (from, to) switch
     {
-        (SupportCaseStatus.Open, SupportCaseStatus.InProgress or SupportCaseStatus.Waiting or SupportCaseStatus.Resolved) => true,
-        (SupportCaseStatus.InProgress, SupportCaseStatus.Waiting or SupportCaseStatus.Resolved) => true,
-        (SupportCaseStatus.Waiting, SupportCaseStatus.InProgress or SupportCaseStatus.Resolved) => true,
+        (SupportCaseStatus.New, SupportCaseStatus.Open or SupportCaseStatus.Cancelled) => true,
+        (SupportCaseStatus.Open, SupportCaseStatus.Open or SupportCaseStatus.Resolved or SupportCaseStatus.Closed or SupportCaseStatus.Cancelled or SupportCaseStatus.Merged) => true,
         (SupportCaseStatus.Resolved, SupportCaseStatus.Open or SupportCaseStatus.Closed) => true,
         (SupportCaseStatus.Closed, SupportCaseStatus.Open) => true,
         _ => false

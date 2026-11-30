@@ -248,6 +248,7 @@ public static class PlatformHostingExtensions
         services.AddSingleton<ICommunicationProviderAdapter, MetaWhatsAppAdapter>();
         services.AddSingleton<ICommunicationProviderAdapter, TwilioWhatsAppAdapter>();
         services.AddSingleton<ICommunicationProviderAdapter, EmailCommunicationAdapter>();
+        services.AddSingleton<ICommunicationCredentialResolver, ConfigurationCommunicationCredentialResolver>();
         services.AddSingleton<ICommunicationWebhookSecretResolver, ConfigurationCommunicationWebhookSecretResolver>();
         services.AddSingleton<ICommunicationGateway>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new CommunicationGateway(dataSource, provider.GetServices<ICommunicationProviderAdapter>())

@@ -1,25 +1,54 @@
 # Module 29 Backend-to-Frontend Handoff
 
-This handoff documents the currently implemented backend slice; it is not a claim that the full Module 29 pack is complete.
+This handoff is the verified backend contract for frontend implementation. It does not claim `MODULE COMPLETE`; live provider activation and Product/UX acceptance remain separate gates.
 
-## Implemented contracts
+## Runtime and authorization
 
-- `GET /api/v1/support/cases?status=&page=&pageSize=` lists tenant-visible cases with bounded page size (1–100).
-- `GET /api/v1/support/cases/{caseId}` returns the case and its timeline. Internal notes are marked `Internal`; customer replies are marked `Customer`.
-- `POST /api/v1/support/cases` requires `Idempotency-Key` and creates a case, conversation, first message and state-history row in one transaction.
-- `POST /api/v1/support/cases/{caseId}/reply` and `/internal-notes` are separate commands and require `Idempotency-Key`.
-- `POST /api/v1/support/cases/{caseId}/status` applies the small lifecycle (`Open`, `InProgress`, `Waiting`, `Resolved`, `Closed`) with explicit transition validation.
-- `POST /api/v1/support/cases/{caseId}/assignment` writes an assignment history row.
+- Development API uses `DOTNET_ENVIRONMENT=Development`, `ASPNETCORE_ENVIRONMENT=Development`, `TODIR_DATABASE_CONNECTION`, and the local RabbitMQ variables `TODIR_RABBITMQ_HOST`, `TODIR_RABBITMQ_PORT`, `TODIR_RABBITMQ_USER`, `TODIR_RABBITMQ_PASSWORD`, and `TODIR_RABBITMQ_VHOST`.
+- OpenAPI JSON is exposed at `/openapi/v1.json` in Development. The API uses tenant, membership, actor, module entitlement, and permission claims; backend authorization is authoritative.
+- Support permissions include `support.case.read`, `support.case.create`, `support.case.edit`, `support.case.reply`, `support.case.internal_note`, `support.case.assign`, `support.case.resolve`, `support.case.close`, `support.analytics.read`, `support.reports.read`, `support.sla.monitor`, `support.sla.override`, `support.import`, `support.privacy.manage`, and `support.settings.manage`.
+- Communication account management requires `platform.settings.read` or `platform.settings.manage`. Communication is Platform-owned and remains usable by authorized non-Support consumers; Support is not required for account management or transport persistence.
+- Stable errors include `support.idempotency_required`, `support.invalid_case_transition`, `support.waiting_on_required`, `support.case_not_found`, `support.case_claim_conflict`, `support.portal_scope_denied`, `support.privacy_legal_hold_active`, `communication.account_not_found`, `communication.account_disabled`, `communication.account_capability_missing`, `communication.credential_unavailable`, `communication.provider_authentication_failed`, `communication.provider_rate_limited`, `communication.provider_transient_failure`, `communication.provider_send_uncertain`, and `communication.database_unavailable`.
 
-## Shared Communication foundation
+## Support case contracts
 
-- `GET /api/v1/platform/communication/providers` exposes provider/channel/capability metadata.
-- `GET /api/v1/platform/communication/accounts` and `PUT /api/v1/platform/communication/accounts/{accountId}` manage tenant-owned accounts. The request contains a credential reference, never a secret value.
-- `POST /api/v1/platform/communication/send` persists an idempotent operation and returns `Failed` when an account is disabled or its adapter is unavailable. It does not claim delivery without provider evidence.
-- Support must present manual case creation and internal workflows even when no account is configured. Live Meta/Twilio activation, signed webhook intake, and worker dispatch are pending implementation.
+- `GET /api/v1/support/cases?status=&page=&pageSize=` returns bounded tenant-visible case summaries.
+- `GET /api/v1/support/cases/{caseId}` returns the case and ordered timeline; message visibility is `Customer` or `Internal`.
+- `POST /api/v1/support/cases` requires `Idempotency-Key` and creates the case, conversation, first customer message, and immutable creation history in one transaction.
+- `POST /api/v1/support/cases/{caseId}/reply` and `/internal-notes` require `Idempotency-Key` and keep customer/internal content separate.
+- `POST /api/v1/support/cases/{caseId}/status` accepts canonical lifecycle values `New`, `Open`, `Resolved`, `Closed`, `Cancelled`, and `Merged`. `WaitingOn` is not a lifecycle value: it is an independent reason on an `Open` case. Resolution fields are `ResolutionCode`, `ResolutionNotes`, and `PublicResolution`; closure is a later explicit transition.
+- `POST /api/v1/support/cases/{caseId}/triage` sets category, priority, and severity snapshots. Assignment, claim, and route endpoints perform atomic assignment and preserve history.
+- `POST /api/v1/support/cases/{caseId}/merge` records a `MergedInto` relation and moves the source to `Merged`; `/split` creates a new case and `SplitFrom` relation. Customer follow-up reopens `Resolved` or `Closed` to `Open` and preserves history.
+- Case lists are page/pageSize bounded; timelines are ordered server-side. Mutating commands use idempotency keys and database concurrency/row locking where applicable.
 
-The platform also exposes deterministic verifier contracts for Meta `X-Hub-Signature-256` raw-body validation and Twilio `X-Twilio-Signature` signed-form validation. They are covered by unit tests; they are not yet wired to a durable inbound webhook endpoint.
+## Queues, SLA, escalation, and customer context
 
-Stable error codes include `support.idempotency_required`, `support.invalid_case_transition`, `support.case_not_found`, `communication.account_not_found`, `communication.account_disabled`, and `communication.database_unavailable`.
+- `GET /api/v1/support/queues`, `GET /api/v1/support/queues/{queueId}/work`, `POST .../assign-next`, and `POST /api/v1/support/agents/me/presence` expose queue worklists, atomic assignment, and presence/capacity.
+- `POST /api/v1/support/routing/preview` is non-mutating; `POST /api/v1/support/cases/{caseId}/route` commits the selected queue/agent decision.
+- SLA endpoints `POST .../sla/ensure`, `GET .../sla`, `GET /api/v1/support/sla/at-risk`, `POST /api/v1/support/sla/monitor`, and `POST .../sla/override` expose policy-resolved deadlines, pause-aware monitoring, historical breach evidence, and audited overrides.
+- `POST /api/v1/support/cases/{caseId}/escalations` and `POST /api/v1/support/escalations/{escalationId}/status` manage escalation lifecycle.
+- References, phone interactions, external-identity resolution, and identity linking are exposed under `/references`, `/phone-interactions`, `/external-identities/resolve`, and `/external-identities/{identityId}/link`.
 
-Required permissions are listed in `backend/Modules/Support/module.manifest.json`; the platform account endpoints use `platform.settings.read` and `platform.settings.manage`.
+## Knowledge, templates, portal, CSAT, privacy, analytics, and import
+
+- Knowledge uses `/api/v1/support/knowledge/search`, `/knowledge/articles`, `/knowledge/articles/{articleId}/versions`, and version review/publish/retire endpoints. Templates use `/knowledge/templates`; known issues use `/known-issues` and `/known-issues/{issueId}/status`.
+- Portal uses `/api/v1/support/portal/cases`, portal reply, ready-file attachment, attachment download, CSAT, and `/portal/knowledge/search`. Portal access is claim-based plus tenant/party/site scope; internal notes never enter portal responses.
+- Privacy uses `/api/v1/support/cases/{caseId}/privacy/export`, `/privacy/legal-hold`, and `/privacy/redact`. Legal hold blocks redaction and retention mutation; export records audit evidence and reflects redaction.
+- Analytics uses `/api/v1/support/reports/summary` and `/api/v1/support/reports/{metricCode}/cases`. Import uses `/api/v1/support/imports/legacy/preview`, validate, commit, replay, and reconciliation endpoints with source hashes, provenance, idempotency, and explicit unknown historical SLA.
+
+## Shared Communication contracts
+
+- `GET /api/v1/platform/communication/providers`, `GET /accounts`, `PUT /accounts/{accountId}`, and `POST /send` expose provider metadata, tenant accounts, account updates, and idempotent outbound operations.
+- Only credential references are stored or returned. Meta Cloud API uses bearer credentials and `/v20.0/{phone-number-id}/messages`; template, text, and media payloads are supported. Twilio WhatsApp uses Basic authentication, Message Resource form fields, approved `ContentSid` templates, and `MediaUrl`.
+- Webhooks are `POST /api/v1/platform/communication/webhooks/{tenantId}/{accountId}/meta` and `/twilio`. Meta validates `X-Hub-Signature-256`; Twilio validates `X-Twilio-Signature`. Both normalize inbound text/media and deduplicate provider events; delivery callbacks are monotonic.
+- The Worker consumes `CommunicationOutboundRequestedV1` through RabbitMQ and Inbox idempotency. HTTP transport failures remain `Unknown`/uncertain; provider authentication, rate-limit, transient, and rejected outcomes are classified separately. Provider activation still requires real tenant credentials and is not claimed here.
+
+## Handoffs, automation, and AI
+
+- Handoffs use `/api/v1/support/cases/{caseId}/handoffs`, `/handoffs/{handoffId}/status`, and `/handoffs/{handoffId}/execute`. Service and Quality runtime evidence is present; Sales returns, Payments refund review, and CRM referral contracts are implemented with owner persistence and validation.
+- SLA monitoring and Communication processing are Worker automation. Frontend must refresh authoritative operation/case state rather than infer completion from a queued state.
+- The Core `IAiToolLayer` provides deterministic local summary, classification, grounded reply draft, Knowledge retrieval, translation suggestion, duplicate/known-issue suggestion, and handoff summary contracts with permission/source visibility, prompt-injection filtering, citations, audit metadata, and human-review flags. No external model activation or quality certification is claimed.
+
+## Seed and verification
+
+The disposable Development Seed provides two tenants, canonical admin accounts, five Support cases/conversations/messages per tenant, queue/SLA/routing scenarios, Arabic/English Knowledge, templates, known issue, portal identities/scopes/site/case, and the no-provider scenario. Fresh continuation verification applied 311 ordered scripts and reported `Development Seed Ready (version 2026-10-10)`. Support API acceptance, provider adapter acceptance, Communication broker acceptance, AI tests, source-owner tests, build, RLS/security checks, and OpenAPI generation remain backend release evidence; frontend/Product acceptance is separate.

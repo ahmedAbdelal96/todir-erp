@@ -30,9 +30,9 @@ public sealed class CommunicationInboundService(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
         var eventId = Guid.CreateVersion7();
-        await using (var insert = new NpgsqlCommand("insert into platform.communication_inbound_event(tenant_id,id,account_id,provider,provider_event_reference,sender,recipient,text_body,provider_message_reference,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (tenant_id,provider,provider_event_reference) do nothing returning id", connection, transaction))
+        await using (var insert = new NpgsqlCommand("insert into platform.communication_inbound_event(tenant_id,id,account_id,provider,provider_event_reference,sender,recipient,text_body,provider_message_reference,media_references,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) on conflict (tenant_id,provider,provider_event_reference) do nothing returning id", connection, transaction))
         {
-            Add(insert, tenantId.Value, eventId, accountId, inbound.Provider.ToString(), inbound.ProviderEventReference, inbound.Sender, (object?)inbound.Recipient ?? DBNull.Value, (object?)inbound.Text ?? DBNull.Value, (object?)inbound.ProviderMessageReference ?? DBNull.Value, inbound.OccurredAt);
+            Add(insert, tenantId.Value, eventId, accountId, inbound.Provider.ToString(), inbound.ProviderEventReference, inbound.Sender, (object?)inbound.Recipient ?? DBNull.Value, (object?)inbound.Text ?? DBNull.Value, (object?)inbound.ProviderMessageReference ?? DBNull.Value, JsonSerializer.Serialize(inbound.MediaReferences ?? []), inbound.OccurredAt);
             var inserted = await insert.ExecuteScalarAsync(ct);
             if (inserted is not Guid acceptedId)
             {

@@ -13,7 +13,7 @@ public sealed class SupportAnalyticsRepository(NpgsqlDataSource dataSource)
     {
         ["casesCreated"] = "Cases created in the requested UTC interval.",
         ["casesResolved"] = "Cases resolved or closed in the requested UTC interval.",
-        ["openBacklog"] = "Cases in Open, InProgress, or Waiting status within the requested creation scope.",
+        ["openBacklog"] = "Cases in New or Open status within the requested creation scope.",
         ["firstResponseAverageSeconds"] = "Average elapsed seconds from case creation to the first customer-visible agent response; cases without a response are excluded.",
         ["resolutionAverageSeconds"] = "Average elapsed seconds from case creation to resolution or closure; unresolved cases are excluded.",
         ["firstResponseSlaMetPercent"] = "Customer-visible first-response SLA met percentage among cases with a persisted first-response SLA deadline.",
@@ -42,7 +42,7 @@ public sealed class SupportAnalyticsRepository(NpgsqlDataSource dataSource)
             select
                 count(*)::int,
                 sum(case when coalesce(c.resolved_at,c.closed_at) >= $2 and coalesce(c.resolved_at,c.closed_at) < $3 then 1 else 0 end)::int,
-                sum(case when c.status in ('Open','InProgress','Waiting') then 1 else 0 end)::int,
+                sum(case when c.status in ('New','Open') then 1 else 0 end)::int,
                 coalesce(avg(case when s.first_response_at is not null then extract(epoch from (s.first_response_at - c.created_at)) end)::numeric,0),
                 coalesce(avg(case when coalesce(c.resolved_at,c.closed_at) is not null then extract(epoch from (coalesce(c.resolved_at,c.closed_at) - c.created_at)) end)::numeric,0),
                 coalesce((100.0 * sum(case when s.first_response_due_at is not null and s.first_response_at is not null and not s.first_response_breached then 1 else 0 end)
@@ -152,7 +152,7 @@ public sealed class SupportAnalyticsRepository(NpgsqlDataSource dataSource)
     {
         "casesCreated" => "true",
         "casesResolved" => "coalesce(c.resolved_at,c.closed_at) >= $2 and coalesce(c.resolved_at,c.closed_at) < $3",
-        "openBacklog" => "c.status in ('Open','InProgress','Waiting')",
+        "openBacklog" => "c.status in ('New','Open')",
         "firstResponseAverageSeconds" => "exists (select 1 from business_support.support_message m where m.tenant_id=c.tenant_id and m.case_id=c.id and m.visibility='Customer' and m.author_type='Agent')",
         "resolutionAverageSeconds" => "coalesce(c.resolved_at,c.closed_at) is not null",
         "firstResponseSlaMetPercent" => "s.first_response_due_at is not null",

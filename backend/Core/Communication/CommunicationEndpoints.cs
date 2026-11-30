@@ -27,7 +27,7 @@ public static class CommunicationEndpoints
         group.MapPost("/send", async (SendRequest request, HttpContext http, ICommunicationGateway gateway, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
             var access = await AccessAsync(http, subjects, authorizer, "platform.settings.manage", ct); if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
-            try { return Results.Ok(await gateway.SendAsync(new(access.Tenant, request.AccountId, request.Recipient, request.Text, request.TemplateName, request.MediaUrl, request.IdempotencyKey, Guid.TryParse(http.Request.Headers["X-Correlation-Id"], out var correlation) ? correlation : null), ct)); }
+            try { return Results.Ok(await gateway.SendAsync(new(access.Tenant, request.AccountId, request.Recipient, request.Text, request.TemplateName, request.MediaUrl, request.IdempotencyKey, Guid.TryParse(http.Request.Headers["X-Correlation-Id"], out var correlation) ? correlation : null, request.TemplateLanguage), ct)); }
             catch (CommunicationException ex) { return Results.Problem(statusCode: ex.Code.Contains("not_found") ? 404 : 400, title: ex.Code, extensions: new Dictionary<string, object?> { ["code"] = ex.Code }); }
         });
         var webhooks = app.MapGroup("/api/v1/platform/communication/webhooks/{tenantId:guid}/{accountId:guid}").WithTags("Platform Communication").AllowAnonymous().RequireRateLimiting("api");
@@ -51,7 +51,8 @@ public static class CommunicationEndpoints
                         if (value.TryGetProperty("messages", out var messages))
                             foreach (var message in messages.EnumerateArray())
                             {
-                                var result = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.MetaWhatsApp, "", message.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty, message.TryGetProperty("from", out var from) ? from.GetString() ?? string.Empty : string.Empty, value.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("display_phone_number", out var to) ? to.GetString() : null, message.TryGetProperty("text", out var text) && text.TryGetProperty("body", out var body) ? body.GetString() : null, DateTimeOffset.UtcNow, message.TryGetProperty("id", out var providerId) ? providerId.GetString() : null), ct);
+                                var media = message.EnumerateObject().Where(x => x.Name is "image" or "video" or "audio" or "document").Select(x => x.Value.TryGetProperty("id", out var mediaId) ? mediaId.GetString() : null).Where(x => !string.IsNullOrWhiteSpace(x)).Cast<string>().ToArray();
+                                var result = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.MetaWhatsApp, "", message.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty, message.TryGetProperty("from", out var from) ? from.GetString() ?? string.Empty : string.Empty, value.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("display_phone_number", out var to) ? to.GetString() : null, message.TryGetProperty("text", out var text) && text.TryGetProperty("body", out var body) ? body.GetString() : null, DateTimeOffset.UtcNow, message.TryGetProperty("id", out var providerId) ? providerId.GetString() : null, media), ct);
                                 if (result.AlreadyAccepted) duplicates++; else accepted++;
                             }
                     }
@@ -69,7 +70,8 @@ public static class CommunicationEndpoints
             var result = await inbound.ApplyDeliveryAsync(new(tenantId), accountId, CommunicationProvider.TwilioWhatsApp, values.GetValueOrDefault("EventSid", messageSid), messageSid, status, DateTimeOffset.UtcNow, ct);
             return Results.Ok(result);
         }
-        var inboundResult = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.TwilioWhatsApp, values.GetValueOrDefault("AccountSid", string.Empty), values.GetValueOrDefault("MessageSid", string.Empty), values.GetValueOrDefault("From", string.Empty), values.GetValueOrDefault("To"), values.GetValueOrDefault("Body"), DateTimeOffset.UtcNow, values.GetValueOrDefault("MessageSid")), ct);
+        var media = values.Where(x => x.Key.StartsWith("MediaUrl", StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
+        var inboundResult = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.TwilioWhatsApp, values.GetValueOrDefault("AccountSid", string.Empty), values.GetValueOrDefault("MessageSid", string.Empty), values.GetValueOrDefault("From", string.Empty), values.GetValueOrDefault("To"), values.GetValueOrDefault("Body"), DateTimeOffset.UtcNow, values.GetValueOrDefault("MessageSid"), media), ct);
         return Results.Ok(inboundResult);
     }
 
@@ -79,6 +81,6 @@ public static class CommunicationEndpoints
         var tenant = new TenantId(tenantId); var subject = await subjects.LoadAsync(tenant, membershipId, ct); return subject is null ? null : new(tenant, actorId, authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant)));
     }
     public sealed record CommunicationAccountRequest(CommunicationChannel Channel, CommunicationProvider Provider, string DisplayName, string SenderReference, string CredentialReference, CommunicationCapabilities Capabilities, bool Enabled);
-    public sealed record SendRequest(Guid AccountId, string Recipient, string Text, string? TemplateName, string? MediaUrl, string IdempotencyKey);
+    public sealed record SendRequest(Guid AccountId, string Recipient, string Text, string? TemplateName, string? MediaUrl, string IdempotencyKey, string? TemplateLanguage = null);
     private sealed record Access(TenantId Tenant, Guid ActorId, bool Allowed);
 }

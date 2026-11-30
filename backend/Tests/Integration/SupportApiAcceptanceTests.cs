@@ -177,14 +177,14 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
             var assignment = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/assignment", new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Assigned for acceptance" });
             Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
-            Assert.Equal("InProgress", (await assignment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+            Assert.Equal("Open", (await assignment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
             var reply = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/reply", new { Text = "Customer-facing progress update." }, ("Idempotency-Key", $"reply-{Guid.CreateVersion7():N}"));
             Assert.Equal(HttpStatusCode.Created, reply.StatusCode);
             var note = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/internal-notes", new { Text = "Internal investigation note." }, ("Idempotency-Key", $"note-{Guid.CreateVersion7():N}"));
             Assert.Equal(HttpStatusCode.Created, note.StatusCode);
 
-            foreach (var transition in new[] { ("Waiting", "Awaiting customer evidence", "Customer"), ("Resolved", "Resolution supplied", (string?)null), ("Closed", "Customer confirmed closure", (string?)null) })
+            foreach (var transition in new[] { ("Open", "Awaiting customer evidence", "Customer"), ("Resolved", "Resolution supplied", (string?)null), ("Closed", "Customer confirmed closure", (string?)null) })
             {
                 var response = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/status", new { Status = transition.Item1, Reason = transition.Item2, WaitingOn = transition.Item3, ResolutionCode = transition.Item1 == "Resolved" ? "Answered" : null, ResolutionNotes = transition.Item1 == "Resolved" ? "Resolution supplied and confirmed." : null, PublicResolution = transition.Item1 == "Resolved" ? "The issue was resolved." : null });
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -200,7 +200,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
             var facts = await ReadPersistedFactsAsync(adminConnectionString, tenant.TenantId, caseId.Value);
             Assert.Equal(1, facts.AssignmentCount);
-            Assert.Equal(6, facts.StateHistoryCount);
+            Assert.Equal(5, facts.StateHistoryCount);
             Assert.Equal(1, facts.SlaPauseCount);
             Assert.Equal(0, facts.OpenSlaPauseCount);
             Assert.Equal("Open", facts.Status);
@@ -210,9 +210,9 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             splitCaseId = (await split.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sourceCaseId").GetGuid();
             var claim = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{splitCaseId}/claim", new { });
             Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
-            Assert.Equal("InProgress", (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+            Assert.Equal("Open", (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
             var merge = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{splitCaseId}/merge", new { TargetCaseId = caseId, Reason = "Investigation completed in the original case" });
-            Assert.Equal(HttpStatusCode.OK, merge.StatusCode);
+            Assert.True(merge.StatusCode == HttpStatusCode.OK, await merge.Content.ReadAsStringAsync());
         }
         finally
         {
