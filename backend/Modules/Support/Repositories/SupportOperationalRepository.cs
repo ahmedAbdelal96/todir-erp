@@ -2,6 +2,7 @@ using Modules.Support.DTOs;
 using Modules.Support.Entities;
 using Npgsql;
 using Shared.Primitives.Identifiers;
+using System.Text.Json;
 
 namespace Modules.Support.Repositories;
 
@@ -54,6 +55,25 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         await using var command = new NpgsqlCommand("select id,slug,title,locale,category_id,ts_rank(to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')),plainto_tsquery('simple',$2)) from business_support.support_knowledge_article where tenant_id=$1 and status='Published' and ($3='' or locale=$3) and ($2='' or to_tsvector('simple',coalesce(title,'') || ' ' || coalesce(body,'')) @@ plainto_tsquery('simple',$2)) order by 6 desc,id limit 50", connection, transaction);
         Add(command, tenantId.Value, query.Trim(), locale?.Trim() ?? ""); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<KnowledgeArticleView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetDouble(5))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<SupportCaseSlaView> EnsureSlaAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var existing = new NpgsqlCommand("select id,case_id,policy_version_id,first_response_due_at,next_response_due_at,resolution_due_at,first_response_at,resolution_at,first_response_breached,resolution_breached,paused_seconds from business_support.support_case_sla where tenant_id=$1 and case_id=$2", connection, transaction); Add(existing, tenantId.Value, caseId); await using var existingReader = await existing.ExecuteReaderAsync(ct); if (await existingReader.ReadAsync(ct)) { var result = ReadSla(existingReader); await existingReader.CloseAsync(); await transaction.CommitAsync(ct); return result; } await existingReader.CloseAsync();
+        await using var policy = new NpgsqlCommand("select p.id,p.first_response_target_seconds,p.resolution_target_seconds,p.business_calendar_id,c.time_zone,c.working_days,c.daily_start,c.daily_end,c.holidays from business_support.support_case x join business_support.support_sla_policy_version p on p.tenant_id=x.tenant_id and p.status='Active' and p.effective_from <= now() and (p.effective_to is null or p.effective_to > now()) and (p.priority is null or p.priority=x.priority) and (p.severity is null or p.severity=x.severity) and (p.channel is null or p.channel=x.channel) left join business_support.support_business_calendar c on c.tenant_id=p.tenant_id and c.id=p.business_calendar_id where x.tenant_id=$1 and x.id=$2 order by (p.priority is not null)::int+(p.severity is not null)::int+(p.channel is not null)::int desc,p.effective_from desc limit 1", connection, transaction); Add(policy, tenantId.Value, caseId); await using var policyReader = await policy.ExecuteReaderAsync(ct); if (!await policyReader.ReadAsync(ct)) throw new SupportException("support.sla_policy_not_found"); var policyId = policyReader.GetGuid(0); var firstTarget = policyReader.IsDBNull(1) ? (TimeSpan?)null : TimeSpan.FromSeconds(policyReader.GetInt32(1)); var resolutionTarget = TimeSpan.FromSeconds(policyReader.GetInt32(2)); var calendar = ReadCalendar(policyReader); await policyReader.CloseAsync();
+        var now = DateTimeOffset.UtcNow; DateTimeOffset? firstDue = firstTarget is null ? null : SupportSlaRules.AddBusinessTime(now, firstTarget.Value, calendar); var resolutionDue = SupportSlaRules.AddBusinessTime(now, resolutionTarget, calendar); var slaId = Guid.CreateVersion7();
+        await using var insert = new NpgsqlCommand("insert into business_support.support_case_sla(tenant_id,id,case_id,policy_version_id,first_response_due_at,resolution_due_at) values($1,$2,$3,$4,$5,$6) on conflict(tenant_id,case_id) do nothing", connection, transaction); Add(insert, tenantId.Value, slaId, caseId, policyId, (object?)firstDue ?? DBNull.Value, resolutionDue); await insert.ExecuteNonQueryAsync(ct);
+        await using var resultCommand = new NpgsqlCommand("select id,case_id,policy_version_id,first_response_due_at,next_response_due_at,resolution_due_at,first_response_at,resolution_at,first_response_breached,resolution_breached,paused_seconds from business_support.support_case_sla where tenant_id=$1 and case_id=$2", connection, transaction); Add(resultCommand, tenantId.Value, caseId); await using var resultReader = await resultCommand.ExecuteReaderAsync(ct); await resultReader.ReadAsync(ct); var resultValue = ReadSla(resultReader); await resultReader.CloseAsync(); await transaction.CommitAsync(ct); return resultValue;
+    }
+
+    private static SupportCaseSlaView ReadSla(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.GetBoolean(8), reader.GetBoolean(9), reader.GetInt64(10));
+    private static SupportBusinessCalendar ReadCalendar(NpgsqlDataReader reader)
+    {
+        if (reader.IsDBNull(4)) return new("UTC", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday }, new TimeOnly(0, 0), new TimeOnly(23, 59, 59), new HashSet<DateOnly>());
+        var workingDays = JsonSerializer.Deserialize<int[]>(reader.GetString(5))?.Select(day => (DayOfWeek)day).ToHashSet() ?? new HashSet<DayOfWeek>();
+        var holidays = JsonSerializer.Deserialize<string[]>(reader.GetString(8))?.Select(DateOnly.Parse).ToHashSet() ?? new HashSet<DateOnly>();
+        return new(reader.GetString(4), workingDays, TimeOnly.FromTimeSpan(reader.GetTimeSpan(6)), TimeOnly.FromTimeSpan(reader.GetTimeSpan(7)), holidays);
     }
 
     public async Task<ExternalIdentityView> ResolveExternalIdentityAsync(TenantId tenantId, ResolveExternalIdentityRequest request, CancellationToken ct)

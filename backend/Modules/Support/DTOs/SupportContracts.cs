@@ -23,3 +23,4 @@ public sealed record KnowledgeArticleView(Guid Id, string Slug, string Title, st
 public sealed record MergeSupportCaseRequest(Guid TargetCaseId, string Reason);
 public sealed record SplitSupportCaseRequest(string Subject, string Description, SupportChannel Channel, string Reason);
 public sealed record SupportCaseRelationView(Guid Id, Guid SourceCaseId, Guid TargetCaseId, string RelationType, string Reason, DateTimeOffset CreatedAt);
+public sealed record SupportCaseSlaView(Guid Id, Guid CaseId, Guid PolicyVersionId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset ResolutionDueAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolutionAt, bool FirstResponseBreached, bool ResolutionBreached, long PausedSeconds);

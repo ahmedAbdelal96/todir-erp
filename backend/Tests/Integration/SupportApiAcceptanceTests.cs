@@ -75,6 +75,9 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
             Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
             Assert.Equal("mona.support@example.com", (await identity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("normalizedAddress").GetString());
+            var sla = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/sla/ensure", new { });
+            Assert.Equal(HttpStatusCode.OK, sla.StatusCode);
+            Assert.True((await sla.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resolutionDueAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
 
             var referenceId = Guid.CreateVersion7();
             var reference = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/references", new { SourceModule = "sales", SourceType = "Quotation", SourceId = referenceId, ReferenceLabel = "Related quotation" });
@@ -179,7 +182,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var table in new[] { "support_case_csat", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
+        foreach (var table in new[] { "support_case_sla_pause", "support_case_sla", "support_case_csat", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
         {
             var predicate = table == "support_case" ? "id=$2" : "case_id=$2";
             await using var command = new NpgsqlCommand($"delete from business_support.{table} where tenant_id=$1 and {predicate}", connection);
