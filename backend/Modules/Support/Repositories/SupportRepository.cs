@@ -180,6 +180,18 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         await using var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8)", connection, transaction); Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, current.ToString(), request.Status.ToString(), request.Reason, actorId, now); await history.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); return (await GetAsync(tenantId, caseId, ct))!.Case;
     }
 
+    public async Task<SupportCaseSummary> TriageAsync(TenantId tenantId, Guid actorId, Guid caseId, TriageSupportCaseRequest request, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        string? categoryCode = null; string? categoryNameAr = null; string? categoryNameEn = null;
+        if (request.CategoryId is { } categoryId)
+        {
+            await using var category = new NpgsqlCommand("select code,name_ar,name_en from business_support.support_category where tenant_id=$1 and id=$2 and status='Active'", connection, transaction); Add(category, tenantId.Value, categoryId); await using var categoryReader = await category.ExecuteReaderAsync(ct); if (!await categoryReader.ReadAsync(ct)) throw new SupportException("support.category_not_found"); categoryCode = categoryReader.GetString(0); categoryNameAr = categoryReader.GetString(1); categoryNameEn = categoryReader.GetString(2); await categoryReader.CloseAsync();
+        }
+        var now = DateTimeOffset.UtcNow;
+        await using var update = new NpgsqlCommand("update business_support.support_case set category_id=$1,category_code_snapshot=$2,category_name_ar_snapshot=$3,category_name_en_snapshot=$4,priority=$5,severity=$6,triaged_at=$7,triaged_by=$8,updated_at=$7 where tenant_id=$9 and id=$10 returning id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at", connection, transaction); Add(update, (object?)request.CategoryId ?? DBNull.Value, (object?)categoryCode ?? DBNull.Value, (object?)categoryNameAr ?? DBNull.Value, (object?)categoryNameEn ?? DBNull.Value, request.Priority.ToString(), request.Severity.ToString(), now, actorId, tenantId.Value, caseId); await using var reader = await update.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.case_not_found"); var result = ReadSummary(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
     public async Task<SupportCaseSummary> AssignAsync(TenantId tenantId, Guid actorId, Guid caseId, Guid? agentId, string? reason, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);

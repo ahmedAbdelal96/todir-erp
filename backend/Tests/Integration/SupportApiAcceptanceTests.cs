@@ -72,6 +72,10 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
             Assert.Equal(caseId.Value, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid());
 
+            var triage = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/triage", new { CategoryId = tenant.CategoryId, Priority = "High", Severity = "Major", Reason = "Classified during acceptance" });
+            Assert.Equal(HttpStatusCode.OK, triage.StatusCode);
+            Assert.Equal("High", (await triage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("priority").GetString());
+
             var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
             Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
             var identityBody = await identity.Content.ReadFromJsonAsync<JsonElement>();
@@ -175,14 +179,14 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         return await client.SendAsync(request);
     }
 
-    private static async Task<(Guid TenantId, Guid LegalEntityId, Guid CustomerPartyId, Guid AdminIdentityId)> ReadTenantFactsAsync(string connectionString)
+    private static async Task<(Guid TenantId, Guid LegalEntityId, Guid CustomerPartyId, Guid AdminIdentityId, Guid CategoryId)> ReadTenantFactsAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select t.id, le.id, p.id, i.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id join platform.identity i on i.tenant_id=t.id and i.login_prefix='admin' where t.slug='atlas-trading' order by le.id,p.id limit 1", connection);
+        await using var command = new NpgsqlCommand("select t.id, le.id, p.id, i.id, c.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id join platform.identity i on i.tenant_id=t.id and i.login_prefix='admin' join business_support.support_category c on c.tenant_id=t.id and c.code='TECHNICAL' where t.slug='atlas-trading' order by le.id,p.id limit 1", connection);
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new InvalidOperationException("The Atlas development seed is missing the support acceptance facts.");
-        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3));
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4));
     }
 
     private static async Task<(int AssignmentCount, int StateHistoryCount, int SlaPauseCount, int OpenSlaPauseCount, string Status)> ReadPersistedFactsAsync(string connectionString, Guid tenantId, Guid caseId)
