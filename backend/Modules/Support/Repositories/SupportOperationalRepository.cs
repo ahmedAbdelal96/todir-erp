@@ -56,6 +56,33 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var command = new NpgsqlCommand("update business_support.support_escalation set status=$1,owner_agent_id=$2,resolved_at=case when $1 in ('Resolved','Cancelled') then coalesce(resolved_at,now()) else resolved_at end where tenant_id=$3 and id=$4 returning id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at", connection, transaction); Add(command, request.Status, (object?)request.OwnerAgentId ?? DBNull.Value, tenantId.Value, escalationId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.escalation_not_found"); var result = ReadEscalation(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
+    public Task<SupportRoutingDecisionView> PreviewRoutingAsync(TenantId tenantId, PreviewSupportRoutingRequest request, CancellationToken ct) => ResolveRoutingAsync(tenantId, request.CaseId, request.QueueId, false, Guid.Empty, ct);
+
+    public Task<SupportRoutingDecisionView> RouteAsync(TenantId tenantId, Guid actorId, Guid caseId, Guid? queueId, CancellationToken ct) => ResolveRoutingAsync(tenantId, caseId, queueId, true, actorId, ct);
+
+    private async Task<SupportRoutingDecisionView> ResolveRoutingAsync(TenantId tenantId, Guid caseId, Guid? requestedQueueId, bool commit, Guid actorId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await EnsureCaseAsync(connection, transaction, tenantId, caseId, ct);
+        Guid? queueId = requestedQueueId; string explanation;
+        if (queueId is not null)
+        {
+            await using var queue = new NpgsqlCommand("select id from business_support.support_queue where tenant_id=$1 and id=$2 and status='Active'", connection, transaction); Add(queue, tenantId.Value, queueId.Value); if (await queue.ExecuteScalarAsync(ct) is null) throw new SupportException("support.queue_not_found"); explanation = "Explicit queue selected";
+        }
+        else
+        {
+            await using var rule = new NpgsqlCommand("select r.id,r.target_queue_id,r.name from business_support.support_routing_rule_version r where r.tenant_id=$1 and r.status='Active' and r.effective_from <= now() and (r.effective_to is null or r.effective_to > now()) and r.target_queue_id is not null order by r.priority,r.effective_from desc limit 1", connection, transaction); Add(rule, tenantId.Value); await using var ruleReader = await rule.ExecuteReaderAsync(ct); if (await ruleReader.ReadAsync(ct)) { queueId = ruleReader.GetGuid(1); explanation = $"Routing rule: {ruleReader.GetString(2)}"; } else explanation = "Default queue fallback"; await ruleReader.CloseAsync();
+            if (queueId is null) { await using var fallback = new NpgsqlCommand("select id from business_support.support_queue where tenant_id=$1 and status='Active' order by name,id limit 1", connection, transaction); Add(fallback, tenantId.Value); var fallbackValue = await fallback.ExecuteScalarAsync(ct); queueId = fallbackValue is Guid fallbackId ? fallbackId : null; }
+        }
+        if (queueId is null) throw new SupportException("support.queue_not_configured");
+        var decisionId = Guid.CreateVersion7();
+        if (commit)
+        {
+            await using var update = new NpgsqlCommand("update business_support.support_case set assigned_queue_id=$1,updated_at=now() where tenant_id=$2 and id=$3", connection, transaction); Add(update, queueId.Value, tenantId.Value, caseId); await update.ExecuteNonQueryAsync(ct);
+            await using var decision = new NpgsqlCommand("insert into business_support.support_case_routing_decision(tenant_id,id,case_id,queue_id,routing_method,explanation) values($1,$2,$3,$4,'Rule',$5)", connection, transaction); Add(decision, tenantId.Value, decisionId, caseId, queueId.Value, explanation); await decision.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct); return new(decisionId, caseId, queueId, null, "Rule", explanation, commit);
+    }
+
     public async Task<CsatView> SubmitCsatAsync(TenantId tenantId, Guid caseId, SubmitCsatRequest request, CancellationToken ct)
     {
         if (request.Score is < 1 or > 5) throw new SupportException("support.csat_score_invalid");

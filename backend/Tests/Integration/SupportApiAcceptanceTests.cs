@@ -75,6 +75,12 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var triage = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/triage", new { CategoryId = tenant.CategoryId, Priority = "High", Severity = "Major", Reason = "Classified during acceptance" });
             Assert.Equal(HttpStatusCode.OK, triage.StatusCode);
             Assert.Equal("High", (await triage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("priority").GetString());
+            var routingPreview = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/routing/preview", new { CaseId = caseId, QueueId = (Guid?)null });
+            Assert.Equal(HttpStatusCode.OK, routingPreview.StatusCode);
+            Assert.False((await routingPreview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("committed").GetBoolean());
+            var routed = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/route", new { });
+            Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
+            Assert.True((await routed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("committed").GetBoolean());
 
             var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
             Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
@@ -179,14 +185,14 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         return await client.SendAsync(request);
     }
 
-    private static async Task<(Guid TenantId, Guid LegalEntityId, Guid CustomerPartyId, Guid AdminIdentityId, Guid CategoryId)> ReadTenantFactsAsync(string connectionString)
+    private static async Task<(Guid TenantId, Guid LegalEntityId, Guid CustomerPartyId, Guid AdminIdentityId, Guid CategoryId, Guid QueueId)> ReadTenantFactsAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select t.id, le.id, p.id, i.id, c.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id join platform.identity i on i.tenant_id=t.id and i.login_prefix='admin' join business_support.support_category c on c.tenant_id=t.id and c.code='TECHNICAL' where t.slug='atlas-trading' order by le.id,p.id limit 1", connection);
+        await using var command = new NpgsqlCommand("select t.id, le.id, p.id, i.id, c.id, q.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id join platform.identity i on i.tenant_id=t.id and i.login_prefix='admin' join business_support.support_category c on c.tenant_id=t.id and c.code='TECHNICAL' join business_support.support_queue q on q.tenant_id=t.id and q.name='New / Unassigned' where t.slug='atlas-trading' order by le.id,p.id limit 1", connection);
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new InvalidOperationException("The Atlas development seed is missing the support acceptance facts.");
-        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4));
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), reader.GetGuid(5));
     }
 
     private static async Task<(int AssignmentCount, int StateHistoryCount, int SlaPauseCount, int OpenSlaPauseCount, string Status)> ReadPersistedFactsAsync(string connectionString, Guid tenantId, Guid caseId)
@@ -205,7 +211,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var table in new[] { "support_case_sla_pause", "support_case_sla", "support_case_csat", "support_escalation", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
+        foreach (var table in new[] { "support_case_sla_pause", "support_case_sla", "support_case_csat", "support_escalation", "support_handoff", "support_phone_interaction", "support_case_reference", "support_case_routing_decision", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
         {
             var predicate = table == "support_case" ? "id=$2" : "case_id=$2";
             await using var command = new NpgsqlCommand($"delete from business_support.{table} where tenant_id=$1 and {predicate}", connection);

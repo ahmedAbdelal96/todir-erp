@@ -6,6 +6,7 @@ public sealed record CreateSupportCaseRequest(Guid LegalEntityId, Guid? Customer
 public sealed record AddSupportMessageRequest(string Text);
 public sealed record ChangeSupportStatusRequest(SupportCaseStatus Status, string? Reason, string? WaitingOn = null, string? ResolutionCode = null, string? ResolutionNotes = null, string? PublicResolution = null);
 public sealed record TriageSupportCaseRequest(Guid? CategoryId, SupportPriority Priority, SupportSeverity Severity, string? Reason);
+public sealed record PreviewSupportRoutingRequest(Guid CaseId, Guid? QueueId);
 public sealed record AssignSupportCaseRequest(Guid? AgentId, string? Reason);
 public sealed record SupportCaseSummary(Guid Id, string Number, Guid? CustomerPartyId, string Subject, SupportCaseStatus Status, SupportPriority Priority, SupportSeverity Severity, SupportChannel Channel, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 public sealed record SupportMessageView(Guid Id, SupportMessageVisibility Visibility, string AuthorType, Guid? AuthorId, string Text, DateTimeOffset CreatedAt);
@@ -28,5 +29,6 @@ public sealed record KnowledgeArticleView(Guid Id, string Slug, string Title, st
 public sealed record MergeSupportCaseRequest(Guid TargetCaseId, string Reason);
 public sealed record SplitSupportCaseRequest(string Subject, string Description, SupportChannel Channel, string Reason);
 public sealed record SupportCaseRelationView(Guid Id, Guid SourceCaseId, Guid TargetCaseId, string RelationType, string Reason, DateTimeOffset CreatedAt);
+public sealed record SupportRoutingDecisionView(Guid Id, Guid CaseId, Guid? QueueId, Guid? AgentId, string RoutingMethod, string Explanation, bool Committed);
 public sealed record SupportCaseSlaView(Guid Id, Guid CaseId, Guid PolicyVersionId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset ResolutionDueAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolutionAt, bool FirstResponseBreached, bool ResolutionBreached, long PausedSeconds);
 public sealed record SupportSlaRiskView(Guid CaseId, Guid SlaId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset ResolutionDueAt, bool FirstResponseBreached, bool ResolutionBreached);
