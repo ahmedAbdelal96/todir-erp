@@ -82,6 +82,14 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var routed = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/route", new { });
             Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
             Assert.True((await routed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("committed").GetBoolean());
+            var queues = await adminClient.GetAsync("/api/v1/support/queues");
+            Assert.Equal(HttpStatusCode.OK, queues.StatusCode);
+            Assert.True((await queues.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength() >= 1);
+            var queueWork = await adminClient.GetAsync($"/api/v1/support/queues/{tenant.QueueId}/work");
+            Assert.Equal(HttpStatusCode.OK, queueWork.StatusCode);
+            Assert.Contains((await queueWork.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray(), item => item.GetProperty("id").GetGuid() == caseId.Value);
+            var presence = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/agents/me/presence", new { Presence = "Available", CapacityOverride = 5 });
+            Assert.Equal(HttpStatusCode.OK, presence.StatusCode);
 
             var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
             Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
