@@ -22,6 +22,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         var idempotencyKey = $"support-api-acceptance-{Guid.CreateVersion7():N}";
         Guid? caseId = null;
         Guid? splitCaseId = null;
+        Guid? knowledgeArticleId = null;
 
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
@@ -116,6 +117,16 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var knowledge = await adminClient.GetAsync("/api/v1/support/knowledge/search?query=delivery&locale=en");
             Assert.Equal(HttpStatusCode.OK, knowledge.StatusCode);
             Assert.True((await knowledge.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength() > 0);
+            var article = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/knowledge/articles", new { Slug = $"acceptance-{Guid.CreateVersion7():N}", Title = "Acceptance troubleshooting", Locale = "en", Body = "Use this troubleshooting guide for acceptance validation.", CategoryId = tenant.CategoryId });
+            Assert.Equal(HttpStatusCode.Created, article.StatusCode);
+            knowledgeArticleId = (await article.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var version = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/knowledge/articles/{knowledgeArticleId}/versions", new { Title = "Acceptance troubleshooting v2", Body = "Use the approved troubleshooting steps." });
+            Assert.Equal(HttpStatusCode.Created, version.StatusCode);
+            var versionId = (await version.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/knowledge/versions/{versionId}/review", new { })).StatusCode);
+            var publish = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/knowledge/versions/{versionId}/publish", new { });
+            Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
+            Assert.Equal("Published", (await publish.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
             var assignment = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/assignment", new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Assigned for acceptance" });
             Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
@@ -165,6 +176,8 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             }
             if (caseId is { } createdCase)
                 await DeleteCaseAsync(adminConnectionString, tenant.TenantId, createdCase);
+            if (knowledgeArticleId is { } articleId)
+                await DeleteKnowledgeArticleAsync(adminConnectionString, tenant.TenantId, articleId);
         }
     }
 
@@ -231,6 +244,13 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
     {
         await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
         await using var command = new NpgsqlCommand("delete from business_support.support_case_relation where tenant_id=$1 and (source_case_id=$2 or target_case_id=$2)", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(caseId); await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task DeleteKnowledgeArticleAsync(string connectionString, Guid tenantId, Guid articleId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using (var versions = new NpgsqlCommand("delete from business_support.support_knowledge_article_version where tenant_id=$1 and article_id=$2", connection)) { versions.Parameters.AddWithValue(tenantId); versions.Parameters.AddWithValue(articleId); await versions.ExecuteNonQueryAsync(); }
+        await using var article = new NpgsqlCommand("delete from business_support.support_knowledge_article where tenant_id=$1 and id=$2", connection); article.Parameters.AddWithValue(tenantId); article.Parameters.AddWithValue(articleId); await article.ExecuteNonQueryAsync();
     }
 
     private sealed record CsrfResponse(string Token);

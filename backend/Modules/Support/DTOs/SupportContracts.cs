@@ -26,6 +26,10 @@ public sealed record ResolveExternalIdentityRequest(string Channel, string Addre
 public sealed record ExternalIdentityView(Guid Id, string Channel, string NormalizedAddress, string? DisplayName, string VerificationState, Guid? LinkedContactId, Guid? LinkedPartyId, DateTimeOffset CreatedAt);
 public sealed record LinkExternalIdentityRequest(Guid? ContactId, Guid? PartyId, string Reason);
 public sealed record KnowledgeArticleView(Guid Id, string Slug, string Title, string Locale, Guid? CategoryId, double Rank);
+public sealed record CreateKnowledgeArticleRequest(string Slug, string Title, string Locale, string Body, Guid? CategoryId);
+public sealed record CreateKnowledgeVersionRequest(string Title, string Body);
+public sealed record KnowledgeArticleAdminView(Guid Id, string Slug, string Title, string Locale, string Status, Guid? CategoryId, DateTimeOffset UpdatedAt);
+public sealed record KnowledgeVersionView(Guid Id, Guid ArticleId, int VersionNumber, string Title, string Body, string Locale, string Status, Guid CreatedBy, DateTimeOffset CreatedAt, Guid? ReviewedBy, DateTimeOffset? ReviewedAt, DateTimeOffset? PublishedAt);
 public sealed record MergeSupportCaseRequest(Guid TargetCaseId, string Reason);
 public sealed record SplitSupportCaseRequest(string Subject, string Description, SupportChannel Channel, string Reason);
 public sealed record SupportCaseRelationView(Guid Id, Guid SourceCaseId, Guid TargetCaseId, string RelationType, string Reason, DateTimeOffset CreatedAt);
