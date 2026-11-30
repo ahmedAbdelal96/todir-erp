@@ -3,6 +3,8 @@ using Core.Authorization;
 using Core.Modules;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Extensions;
+using System.Text.Json;
 using Shared.Contracts.Communication;
 using Shared.Primitives.Identifiers;
 
@@ -28,7 +30,47 @@ public static class CommunicationEndpoints
             try { return Results.Ok(await gateway.SendAsync(new(access.Tenant, request.AccountId, request.Recipient, request.Text, request.TemplateName, request.MediaUrl, request.IdempotencyKey, Guid.TryParse(http.Request.Headers["X-Correlation-Id"], out var correlation) ? correlation : null), ct)); }
             catch (CommunicationException ex) { return Results.Problem(statusCode: ex.Code.Contains("not_found") ? 404 : 400, title: ex.Code, extensions: new Dictionary<string, object?> { ["code"] = ex.Code }); }
         });
+        var webhooks = app.MapGroup("/api/v1/platform/communication/webhooks/{tenantId:guid}/{accountId:guid}").WithTags("Platform Communication").AllowAnonymous().RequireRateLimiting("api");
+        webhooks.MapPost("/meta", HandleMetaWebhookAsync);
+        webhooks.MapPost("/twilio", HandleTwilioWebhookAsync);
         return app;
+    }
+
+    private static async Task<IResult> HandleMetaWebhookAsync(Guid tenantId, Guid accountId, HttpContext http, CommunicationInboundService inbound, ICommunicationWebhookSecretResolver secrets, CancellationToken ct)
+    {
+        using var memory = new MemoryStream(); await http.Request.Body.CopyToAsync(memory, ct); var raw = memory.ToArray();
+        var secret = secrets.Resolve(new TenantId(tenantId), accountId, CommunicationProvider.MetaWhatsApp);
+        if (!CommunicationWebhookSecurity.VerifyMetaSignature(raw, http.Request.Headers["X-Hub-Signature-256"], secret ?? string.Empty)) return Results.Unauthorized();
+        using var document = JsonDocument.Parse(raw); var accepted = 0; var duplicates = 0;
+        if (document.RootElement.TryGetProperty("entry", out var entries))
+            foreach (var entry in entries.EnumerateArray())
+                if (entry.TryGetProperty("changes", out var changes))
+                    foreach (var change in changes.EnumerateArray())
+                    {
+                        if (!change.TryGetProperty("value", out var value)) continue;
+                        if (value.TryGetProperty("messages", out var messages))
+                            foreach (var message in messages.EnumerateArray())
+                            {
+                                var result = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.MetaWhatsApp, "", message.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty, message.TryGetProperty("from", out var from) ? from.GetString() ?? string.Empty : string.Empty, value.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("display_phone_number", out var to) ? to.GetString() : null, message.TryGetProperty("text", out var text) && text.TryGetProperty("body", out var body) ? body.GetString() : null, DateTimeOffset.UtcNow, message.TryGetProperty("id", out var providerId) ? providerId.GetString() : null), ct);
+                                if (result.AlreadyAccepted) duplicates++; else accepted++;
+                            }
+                    }
+        return Results.Ok(new { accepted, duplicates });
+    }
+
+    private static async Task<IResult> HandleTwilioWebhookAsync(Guid tenantId, Guid accountId, HttpContext http, CommunicationInboundService inbound, ICommunicationWebhookSecretResolver secrets, CancellationToken ct)
+    {
+        var form = await http.Request.ReadFormAsync(ct); var values = form.ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.Ordinal);
+        var secret = secrets.Resolve(new TenantId(tenantId), accountId, CommunicationProvider.TwilioWhatsApp);
+        if (!CommunicationWebhookSecurity.VerifyTwilioSignature(http.Request.GetDisplayUrl(), values, http.Request.Headers["X-Twilio-Signature"], secret ?? string.Empty)) return Results.Unauthorized();
+        if (values.TryGetValue("MessageStatus", out var statusText) && values.TryGetValue("MessageSid", out var messageSid))
+        {
+            var status = statusText.ToLowerInvariant() switch { "sent" => CommunicationOperationStatus.Sent, "delivered" => CommunicationOperationStatus.Delivered, "read" => CommunicationOperationStatus.Read, "failed" or "undelivered" => CommunicationOperationStatus.Failed, _ => CommunicationOperationStatus.Unknown };
+            var result = await inbound.ApplyDeliveryAsync(new(tenantId), accountId, CommunicationProvider.TwilioWhatsApp, values.GetValueOrDefault("EventSid", messageSid), messageSid, status, DateTimeOffset.UtcNow, ct);
+            return Results.Ok(result);
+        }
+        var inboundResult = await inbound.AcceptAsync(new(tenantId), accountId, new(CommunicationProvider.TwilioWhatsApp, values.GetValueOrDefault("AccountSid", string.Empty), values.GetValueOrDefault("MessageSid", string.Empty), values.GetValueOrDefault("From", string.Empty), values.GetValueOrDefault("To"), values.GetValueOrDefault("Body"), DateTimeOffset.UtcNow, values.GetValueOrDefault("MessageSid")), ct);
+        return Results.Ok(inboundResult);
     }
 
     private static async Task<Access?> AccessAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, CancellationToken ct)

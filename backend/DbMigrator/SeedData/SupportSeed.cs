@@ -4,6 +4,14 @@ public static class SupportSeed
 {
     public static async Task<SupportSeedSummary> SeedAsync(SeedContext context, CancellationToken ct)
     {
+        var calendarId = SeedIds.Child(context.Tenant.Id, "support-calendar", 1);
+        var policyId = SeedIds.Child(context.Tenant.Id, "support-sla-policy", 1);
+        var teamId = SeedIds.Child(context.Tenant.Id, "support-team", 1);
+        var queueId = SeedIds.Child(context.Tenant.Id, "support-queue", 1);
+        await context.ExecuteAsync("insert into business_support.support_business_calendar(tenant_id,id,name,time_zone,working_days,daily_start,daily_end,holidays) values($1,$2,'Atlas Egypt business hours','Africa/Cairo','[1,2,3,4,5]'::jsonb,'08:00','17:00','[]'::jsonb) on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, calendarId);
+        await context.ExecuteAsync("insert into business_support.support_sla_policy_version(tenant_id,id,legal_entity_id,name,priority,severity,channel,business_calendar_id,first_response_target_seconds,resolution_target_seconds,pause_policy,effective_from,created_by) values($1,$2,$3,'Standard support policy','Normal','Normal',null,$4,3600,28800,'WaitingCustomer',$5,$6) on conflict(tenant_id,id) do update set resolution_target_seconds=excluded.resolution_target_seconds", ct, context.Tenant.Id, policyId, context.EntityId, calendarId, context.AsOf, context.AdministratorId);
+        await context.ExecuteAsync("insert into business_support.support_team(tenant_id,id,name) values($1,$2,'Customer Care') on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, teamId);
+        await context.ExecuteAsync("insert into business_support.support_queue(tenant_id,id,team_id,name) values($1,$2,$3,'New / Unassigned') on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, queueId, teamId);
         var cases = new[]
         {
             (1, "استفسار عن موعد التسليم", "Open", "Normal", "Normal", "Manual"),

@@ -84,3 +84,29 @@ grant select,insert,update on platform.communication_account to erp_app;
 grant select,insert,update on platform.communication_outbound_operation to erp_app;
 grant select,insert,update on platform.communication_inbound_event to erp_app;
 create index if not exists ix_communication_outbound_pending on platform.communication_outbound_operation(tenant_id,status,created_at) where status in ('Pending','Unknown');
+
+alter table platform.communication_inbound_event add column if not exists provider_message_reference text;
+
+create table if not exists platform.communication_delivery_event (
+ tenant_id uuid not null,
+ id uuid not null,
+ account_id uuid not null,
+ provider text not null,
+ provider_event_reference text not null,
+ provider_message_reference text not null,
+ status text not null,
+ occurred_at timestamptz not null,
+ received_at timestamptz not null default now(),
+ primary key (tenant_id,id),
+ unique (tenant_id,provider,provider_event_reference),
+ foreign key (tenant_id,account_id) references platform.communication_account(tenant_id,id),
+ check (status in ('Sent','Delivered','Read','Failed','Unknown'))
+);
+
+alter table platform.communication_delivery_event enable row level security;
+alter table platform.communication_delivery_event force row level security;
+drop policy if exists tenant_isolation on platform.communication_delivery_event;
+create policy tenant_isolation on platform.communication_delivery_event using (tenant_id = nullif(current_setting('app.tenant_id',true),'')::uuid) with check (tenant_id = nullif(current_setting('app.tenant_id',true),'')::uuid);
+grant select,insert on platform.communication_delivery_event to erp_app;
+create index if not exists ix_communication_inbound_processing on platform.communication_inbound_event(tenant_id,processed_at,received_at);
+create index if not exists ix_communication_delivery_message on platform.communication_delivery_event(tenant_id,account_id,provider_message_reference,occurred_at desc);

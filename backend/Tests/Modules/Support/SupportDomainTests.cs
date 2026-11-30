@@ -43,4 +43,25 @@ public sealed class SupportDomainTests
         Assert.True(CommunicationWebhookSecurity.VerifyTwilioSignature("https://example.test/webhook", values, signature, "auth-token"));
         Assert.False(CommunicationWebhookSecurity.VerifyTwilioSignature("https://example.test/webhook", values, "invalid", "auth-token"));
     }
+
+    [Fact]
+    public void CustomerPausePolicyDoesNotPauseForInternalWaiting() {
+        var policy = new SupportSlaPolicy(TimeSpan.FromHours(1), null, TimeSpan.FromHours(8), "WaitingCustomer");
+        Assert.True(SupportSlaRules.AllowsPause(policy, SupportSlaPauseReason.WaitingCustomer));
+        Assert.False(SupportSlaRules.AllowsPause(policy, SupportSlaPauseReason.ApprovedExternalDependency));
+    }
+
+    [Fact]
+    public void BusinessCalendarSkipsWeekend() {
+        var calendar = new SupportBusinessCalendar("UTC", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday }, new TimeOnly(8, 0), new TimeOnly(17, 0), new HashSet<DateOnly>());
+        var due = SupportSlaRules.AddBusinessTime(new DateTimeOffset(2026, 11, 27, 16, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(2), calendar);
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero), due);
+    }
+
+    [Fact]
+    public void BreachIsHistoricalUntilCompletionIsRecorded() {
+        var due = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        Assert.Equal(SupportSlaState.Breached, SupportSlaRules.Evaluate(due.AddMinutes(1), due, null, TimeSpan.FromHours(1)));
+        Assert.Equal(SupportSlaState.Completed, SupportSlaRules.Evaluate(due.AddDays(1), due, due.AddDays(1), TimeSpan.FromHours(1)));
+    }
 }

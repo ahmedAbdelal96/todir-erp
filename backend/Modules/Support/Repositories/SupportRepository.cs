@@ -1,4 +1,6 @@
 using System.Data;
+using System.Text.Json;
+using Shared.Contracts.Communication;
 using Modules.Support.DTOs;
 using Modules.Support.Entities;
 using Npgsql;
@@ -8,6 +10,59 @@ namespace Modules.Support.Repositories;
 
 public sealed class SupportRepository(NpgsqlDataSource dataSource)
 {
+    public async Task ApplyInboundAsync(TenantId tenantId, NormalizedInboundCommunication inbound, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(inbound.Text)) return;
+        var threadKey = $"{inbound.Provider}:{inbound.ProviderAccountReference}:{inbound.Sender}";
+        var messageKey = $"communication:{inbound.Provider}:{inbound.ProviderEventReference}";
+        var channel = inbound.Provider == CommunicationProvider.Email ? SupportChannel.Email : SupportChannel.WhatsApp;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        var now = DateTimeOffset.UtcNow;
+        Guid caseId;
+        Guid conversationId;
+        await using (var existing = new NpgsqlCommand("select c.id,co.id from business_support.support_conversation co join business_support.support_case c on c.tenant_id=co.tenant_id and c.id=co.case_id where co.tenant_id=$1 and co.external_thread_key=$2 order by co.last_activity_at desc limit 1", connection, transaction))
+        {
+            Add(existing, tenantId.Value, threadKey);
+            await using var reader = await existing.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct)) { caseId = reader.GetGuid(0); conversationId = reader.GetGuid(1); }
+            else
+            {
+                await reader.CloseAsync();
+                var legalEntityAndActor = await ResolveDefaultOwnerAsync(connection, transaction, tenantId, ct);
+                caseId = Guid.CreateVersion7(); conversationId = Guid.CreateVersion7();
+                var caseNumber = $"SUP-{caseId.ToString("N")[..12].ToUpperInvariant()}";
+                await using var insertCase = new NpgsqlCommand("insert into business_support.support_case(tenant_id,id,legal_entity_id,case_number,subject,status,priority,severity,channel,creation_idempotency_key,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,'Open','Normal','Normal',$6,$7,$8,$9,$9)", connection, transaction);
+                Add(insertCase, tenantId.Value, caseId, legalEntityAndActor.LegalEntityId, caseNumber, inbound.Text[..Math.Min(inbound.Text.Length, 240)], channel.ToString(), $"inbound:{inbound.Provider}:{inbound.ProviderEventReference}", legalEntityAndActor.ActorId, now);
+                await insertCase.ExecuteNonQueryAsync(ct);
+                await using var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,null,'Open','inbound_message',$4,$5)", connection, transaction);
+                Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, legalEntityAndActor.ActorId, now);
+                await history.ExecuteNonQueryAsync(ct);
+                await using var insertConversation = new NpgsqlCommand("insert into business_support.support_conversation(tenant_id,id,case_id,channel,external_thread_key,created_at,last_activity_at) values($1,$2,$3,$4,$5,$6,$6)", connection, transaction);
+                Add(insertConversation, tenantId.Value, conversationId, caseId, channel.ToString(), threadKey, now);
+                await insertConversation.ExecuteNonQueryAsync(ct);
+            }
+            await reader.CloseAsync();
+        }
+        await using (var insertMessage = new NpgsqlCommand("insert into business_support.support_message(tenant_id,id,conversation_id,case_id,visibility,author_type,author_id,text_body,idempotency_key,created_at) values($1,$2,$3,$4,'Customer','Customer',null,$5,$6,$7) on conflict(tenant_id,idempotency_key) do nothing", connection, transaction))
+        {
+            Add(insertMessage, tenantId.Value, Guid.CreateVersion7(), conversationId, caseId, inbound.Text, messageKey, now);
+            await insertMessage.ExecuteNonQueryAsync(ct);
+        }
+        await using (var touch = new NpgsqlCommand("update business_support.support_conversation set last_activity_at=$1 where tenant_id=$2 and id=$3", connection, transaction))
+        {
+            Add(touch, now, tenantId.Value, conversationId);
+            await touch.ExecuteNonQueryAsync(ct);
+        }
+        await using (var touchCase = new NpgsqlCommand("update business_support.support_case set status=case when status in ('Resolved','Closed') then 'Open' else status end,updated_at=$1 where tenant_id=$2 and id=$3", connection, transaction))
+        {
+            Add(touchCase, now, tenantId.Value, caseId);
+            await touchCase.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+    }
+
     public async Task<SupportCaseDetails> CreateAsync(TenantId tenantId, Guid actorId, CreateSupportCaseRequest request, string idempotencyKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new SupportException("support.idempotency_required");
@@ -122,4 +177,12 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
     private static SupportCaseSummary ReadSummary(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.GetString(3), Enum.Parse<SupportCaseStatus>(reader.GetString(4)), Enum.Parse<SupportPriority>(reader.GetString(5)), Enum.Parse<SupportSeverity>(reader.GetString(6)), Enum.Parse<SupportChannel>(reader.GetString(7)), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetFieldValue<DateTimeOffset>(9), reader.GetFieldValue<DateTimeOffset>(10));
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void Add(NpgsqlCommand command, params object?[] values) { foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); }
+    private static async Task<(Guid LegalEntityId, Guid ActorId)> ResolveDefaultOwnerAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("select (select id from platform.legal_entity where tenant_id=$1 order by id limit 1),(select id from platform.identity where tenant_id=$1 and login_prefix='admin' order by id limit 1)", connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1)) throw new SupportException("support.inbound_owner_not_configured");
+        return (reader.GetGuid(0), reader.GetGuid(1));
+    }
 }

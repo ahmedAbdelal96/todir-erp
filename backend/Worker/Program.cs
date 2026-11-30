@@ -72,6 +72,7 @@ builder.Services.AddCore(builder.Configuration, bus =>
     bus.AddConsumer<ManufacturingIntegrationConsumer, ManufacturingIntegrationConsumerDefinition>();
     bus.AddConsumer<QualityIntegrationConsumer, QualityIntegrationConsumerDefinition>();
     bus.AddConsumer<CacheInvalidationConsumer, CacheInvalidationConsumerDefinition>();
+    bus.AddConsumer<SupportCommunicationInboundConsumer, SupportCommunicationInboundConsumerDefinition>();
 });
 builder.Services.AddSampleModule();
 builder.Services.AddCatalogModule();
