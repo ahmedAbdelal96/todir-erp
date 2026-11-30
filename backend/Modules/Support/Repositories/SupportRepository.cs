@@ -146,7 +146,38 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         if (request.Status == SupportCaseStatus.Waiting && string.IsNullOrWhiteSpace(request.WaitingOn)) throw new SupportException("support.waiting_on_required");
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var read = new NpgsqlCommand("select status from business_support.support_case where tenant_id=$1 and id=$2 for update", connection, transaction); Add(read, tenantId.Value, caseId); var currentValue = await read.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.case_not_found"); var current = Enum.Parse<SupportCaseStatus>(currentValue); SupportCaseRules.EnsureTransition(current, request.Status); var now = DateTimeOffset.UtcNow;
         var updateSql = "update business_support.support_case set status=$1,waiting_on=$2,resolution_code=$3,resolution_notes=$4,public_resolution=$5,resolved_at=case when $1='Resolved' then coalesce(resolved_at,$6) else resolved_at end,closed_at=case when $1='Closed' then coalesce(closed_at,$6) else closed_at end,updated_at=$6 where tenant_id=$7 and id=$8";
-        await using var update = new NpgsqlCommand(updateSql, connection, transaction); Add(update, request.Status.ToString(), request.Status == SupportCaseStatus.Waiting ? request.WaitingOn!.Trim() : DBNull.Value, (object?)request.ResolutionCode ?? DBNull.Value, (object?)request.ResolutionNotes ?? DBNull.Value, (object?)request.PublicResolution ?? DBNull.Value, now, tenantId.Value, caseId); await update.ExecuteNonQueryAsync(ct); await using var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8)", connection, transaction); Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, current.ToString(), request.Status.ToString(), request.Reason, actorId, now); await history.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); return (await GetAsync(tenantId, caseId, ct))!.Case;
+        await using var update = new NpgsqlCommand(updateSql, connection, transaction); Add(update, request.Status.ToString(), request.Status == SupportCaseStatus.Waiting ? request.WaitingOn!.Trim() : DBNull.Value, (object?)request.ResolutionCode ?? DBNull.Value, (object?)request.ResolutionNotes ?? DBNull.Value, (object?)request.PublicResolution ?? DBNull.Value, now, tenantId.Value, caseId); await update.ExecuteNonQueryAsync(ct);
+        if (request.Status == SupportCaseStatus.Waiting && current != SupportCaseStatus.Waiting)
+        {
+            await using var pausePolicy = new NpgsqlCommand("select p.pause_policy from business_support.support_case_sla s join business_support.support_sla_policy_version p on p.tenant_id=s.tenant_id and p.id=s.policy_version_id where s.tenant_id=$1 and s.case_id=$2", connection, transaction);
+            Add(pausePolicy, tenantId.Value, caseId);
+            var policy = await pausePolicy.ExecuteScalarAsync(ct) as string;
+            if (policy is "WaitingCustomer" or "WaitingCustomerAndApprovedDependency")
+            {
+                await using var pause = new NpgsqlCommand("insert into business_support.support_case_sla_pause(tenant_id,id,case_id,reason,started_at,actor_id,policy_basis) values($1,$2,$3,'WaitingCustomer',$4,$5,$6) on conflict do nothing", connection, transaction);
+                Add(pause, tenantId.Value, Guid.CreateVersion7(), caseId, now, actorId, policy);
+                await pause.ExecuteNonQueryAsync(ct);
+            }
+        }
+        else if (current == SupportCaseStatus.Waiting && request.Status != SupportCaseStatus.Waiting)
+        {
+            await using var resume = new NpgsqlCommand("with open_pause as (select id,started_at from business_support.support_case_sla_pause where tenant_id=$1 and case_id=$2 and ended_at is null order by started_at desc limit 1) update business_support.support_case_sla_pause p set ended_at=$3 where p.tenant_id=$1 and p.id=(select id from open_pause) returning p.started_at", connection, transaction);
+            Add(resume, tenantId.Value, caseId, now);
+            var started = await resume.ExecuteScalarAsync(ct);
+            var startedAt = started switch
+            {
+                DateTimeOffset value => value.UtcDateTime,
+                DateTime value => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+                _ => (DateTime?)null
+            };
+            if (startedAt is { } startedDateTime)
+            {
+                await using var addPaused = new NpgsqlCommand("update business_support.support_case_sla set paused_seconds=paused_seconds+greatest(0,extract(epoch from ($1-$2)))::bigint where tenant_id=$3 and case_id=$4", connection, transaction);
+                Add(addPaused, now.UtcDateTime, startedDateTime, tenantId.Value, caseId);
+                await addPaused.ExecuteNonQueryAsync(ct);
+            }
+        }
+        await using var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,$4,$5,$6,$7,$8)", connection, transaction); Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, current.ToString(), request.Status.ToString(), request.Reason, actorId, now); await history.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); return (await GetAsync(tenantId, caseId, ct))!.Case;
     }
 
     public async Task<SupportCaseSummary> AssignAsync(TenantId tenantId, Guid actorId, Guid caseId, Guid? agentId, string? reason, CancellationToken ct)

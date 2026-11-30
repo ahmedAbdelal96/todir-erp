@@ -83,6 +83,9 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var sla = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/sla/ensure", new { });
             Assert.Equal(HttpStatusCode.OK, sla.StatusCode);
             Assert.True((await sla.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resolutionDueAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
+            var slaRead = await adminClient.GetAsync($"/api/v1/support/cases/{caseId}/sla");
+            Assert.Equal(HttpStatusCode.OK, slaRead.StatusCode);
+            Assert.Equal(caseId.Value, (await slaRead.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("caseId").GetGuid());
 
             var referenceId = Guid.CreateVersion7();
             var reference = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/references", new { SourceModule = "sales", SourceType = "Quotation", SourceId = referenceId, ReferenceLabel = "Related quotation" });
@@ -124,6 +127,8 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var facts = await ReadPersistedFactsAsync(adminConnectionString, tenant.TenantId, caseId.Value);
             Assert.Equal(1, facts.AssignmentCount);
             Assert.Equal(6, facts.StateHistoryCount);
+            Assert.Equal(1, facts.SlaPauseCount);
+            Assert.Equal(0, facts.OpenSlaPauseCount);
             Assert.Equal("Open", facts.Status);
 
             var split = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/split", new { Subject = "Separated technical question", Description = "Split from the original case for a distinct technical investigation.", Channel = "Manual", Reason = "Different owner and resolution path" });
@@ -174,16 +179,16 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3));
     }
 
-    private static async Task<(int AssignmentCount, int StateHistoryCount, string Status)> ReadPersistedFactsAsync(string connectionString, Guid tenantId, Guid caseId)
+    private static async Task<(int AssignmentCount, int StateHistoryCount, int SlaPauseCount, int OpenSlaPauseCount, string Status)> ReadPersistedFactsAsync(string connectionString, Guid tenantId, Guid caseId)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select (select count(*) from business_support.support_case_assignment where tenant_id=$1 and case_id=$2), (select count(*) from business_support.support_case_state_history where tenant_id=$1 and case_id=$2), (select status from business_support.support_case where tenant_id=$1 and id=$2)", connection);
+        await using var command = new NpgsqlCommand("select (select count(*) from business_support.support_case_assignment where tenant_id=$1 and case_id=$2), (select count(*) from business_support.support_case_state_history where tenant_id=$1 and case_id=$2), (select count(*) from business_support.support_case_sla_pause where tenant_id=$1 and case_id=$2), (select count(*) from business_support.support_case_sla_pause where tenant_id=$1 and case_id=$2 and ended_at is null), (select status from business_support.support_case where tenant_id=$1 and id=$2)", connection);
         command.Parameters.AddWithValue(tenantId);
         command.Parameters.AddWithValue(caseId);
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new InvalidOperationException("Support acceptance case was not persisted.");
-        return (reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2));
+        return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetString(4));
     }
 
     private static async Task DeleteCaseAsync(string connectionString, Guid tenantId, Guid caseId)

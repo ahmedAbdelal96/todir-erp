@@ -67,6 +67,18 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var resultCommand = new NpgsqlCommand("select id,case_id,policy_version_id,first_response_due_at,next_response_due_at,resolution_due_at,first_response_at,resolution_at,first_response_breached,resolution_breached,paused_seconds from business_support.support_case_sla where tenant_id=$1 and case_id=$2", connection, transaction); Add(resultCommand, tenantId.Value, caseId); await using var resultReader = await resultCommand.ExecuteReaderAsync(ct); await resultReader.ReadAsync(ct); var resultValue = ReadSla(resultReader); await resultReader.CloseAsync(); await transaction.CommitAsync(ct); return resultValue;
     }
 
+    public async Task<SupportCaseSlaView?> GetSlaAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,case_id,policy_version_id,first_response_due_at,next_response_due_at,resolution_due_at,first_response_at,resolution_at,first_response_breached,resolution_breached,paused_seconds from business_support.support_case_sla where tenant_id=$1 and case_id=$2", connection, transaction); Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) { await reader.CloseAsync(); await transaction.CommitAsync(ct); return null; } var result = ReadSla(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<SupportSlaRiskView>> ListSlaAtRiskAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select case_id,id,first_response_due_at,resolution_due_at,first_response_breached,resolution_breached from business_support.support_case_sla where tenant_id=$1 and ((first_response_at is null and first_response_due_at <= now()+interval '1 hour') or (resolution_at is null and resolution_due_at <= now()+interval '1 hour')) order by resolution_due_at,case_id limit 100", connection, transaction); Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportSlaRiskView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? null : reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetBoolean(4), reader.GetBoolean(5))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
     private static SupportCaseSlaView ReadSla(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.GetBoolean(8), reader.GetBoolean(9), reader.GetInt64(10));
     private static SupportBusinessCalendar ReadCalendar(NpgsqlDataReader reader)
     {
