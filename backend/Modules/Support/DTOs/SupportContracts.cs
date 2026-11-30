@@ -15,6 +15,9 @@ public sealed record AddPhoneInteractionRequest(string Direction, string PhoneNu
 public sealed record PhoneInteractionView(Guid Id, string Direction, string PhoneNumber, DateTimeOffset StartedAt, int? DurationSeconds, string? Outcome, string? Notes, DateTimeOffset CreatedAt);
 public sealed record CreateSupportHandoffRequest(string TargetCapability, string RequestType, string? ContextJson, string IdempotencyKey);
 public sealed record HandoffView(Guid Id, string TargetCapability, string RequestType, string State, string? LinkedObjectType, Guid? LinkedObjectId, DateTimeOffset CreatedAt);
+public sealed record CreateSupportEscalationRequest(string EscalationType, string Reason, string Trigger, Guid? OwnerAgentId);
+public sealed record UpdateSupportEscalationRequest(string Status, Guid? OwnerAgentId);
+public sealed record EscalationView(Guid Id, Guid CaseId, string EscalationType, string Reason, string Trigger, Guid? OwnerAgentId, string Status, Guid CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset? ResolvedAt);
 public sealed record SubmitCsatRequest(int Score, string? Comment, string Channel);
 public sealed record CsatView(Guid Id, int Score, string? Comment, string Channel, DateTimeOffset SubmittedAt);
 public sealed record ResolveExternalIdentityRequest(string Channel, string Address, string? DisplayName, string? ProviderIdentityReference);

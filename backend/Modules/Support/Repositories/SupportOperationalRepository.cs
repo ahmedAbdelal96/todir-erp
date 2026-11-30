@@ -41,6 +41,21 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
         await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = new HandoffView(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
+    public async Task<EscalationView> CreateEscalationAsync(TenantId tenantId, Guid actorId, Guid caseId, CreateSupportEscalationRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.EscalationType) || string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Trigger)) throw new SupportException("support.escalation_request_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await EnsureCaseAsync(connection, transaction, tenantId, caseId, ct);
+        await using var existing = new NpgsqlCommand("select id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at from business_support.support_escalation where tenant_id=$1 and case_id=$2 and escalation_type=$3 and trigger=$4 and status in ('Open','Acknowledged') order by created_at desc limit 1", connection, transaction); Add(existing, tenantId.Value, caseId, request.EscalationType.Trim(), request.Trigger.Trim()); await using var existingReader = await existing.ExecuteReaderAsync(ct); if (await existingReader.ReadAsync(ct)) { var duplicate = ReadEscalation(existingReader); await existingReader.CloseAsync(); await transaction.CommitAsync(ct); return duplicate; } await existingReader.CloseAsync();
+        await using var command = new NpgsqlCommand("insert into business_support.support_escalation(tenant_id,id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by) values($1,$2,$3,$4,$5,$6,$7,'Open',$8) returning id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at", connection, transaction); Add(command, tenantId.Value, Guid.CreateVersion7(), caseId, request.EscalationType.Trim(), request.Reason.Trim(), request.Trigger.Trim(), (object?)request.OwnerAgentId ?? DBNull.Value, actorId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = ReadEscalation(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<EscalationView> UpdateEscalationAsync(TenantId tenantId, Guid escalationId, UpdateSupportEscalationRequest request, CancellationToken ct)
+    {
+        if (request.Status is not ("Open" or "Acknowledged" or "Resolved" or "Cancelled")) throw new SupportException("support.escalation_status_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("update business_support.support_escalation set status=$1,owner_agent_id=$2,resolved_at=case when $1 in ('Resolved','Cancelled') then coalesce(resolved_at,now()) else resolved_at end where tenant_id=$3 and id=$4 returning id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at", connection, transaction); Add(command, request.Status, (object?)request.OwnerAgentId ?? DBNull.Value, tenantId.Value, escalationId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.escalation_not_found"); var result = ReadEscalation(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
     public async Task<CsatView> SubmitCsatAsync(TenantId tenantId, Guid caseId, SubmitCsatRequest request, CancellationToken ct)
     {
         if (request.Score is < 1 or > 5) throw new SupportException("support.csat_score_invalid");
@@ -80,6 +95,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource)
     }
 
     private static SupportCaseSlaView ReadSla(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.GetBoolean(8), reader.GetBoolean(9), reader.GetInt64(10));
+    private static EscalationView ReadEscalation(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetString(6), reader.GetGuid(7), reader.GetFieldValue<DateTimeOffset>(8), reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9));
     private static SupportBusinessCalendar ReadCalendar(NpgsqlDataReader reader)
     {
         if (reader.IsDBNull(4)) return new("UTC", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday }, new TimeOnly(0, 0), new TimeOnly(23, 59, 59), new HashSet<DateOnly>());

@@ -95,6 +95,12 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var handoff = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/handoffs", new { TargetCapability = "quality", RequestType = "Investigation", ContextJson = "{\"reason\":\"customer complaint\"}", IdempotencyKey = $"handoff-{Guid.CreateVersion7():N}" });
             Assert.Equal(HttpStatusCode.Created, handoff.StatusCode);
             Assert.Equal("Requested", (await handoff.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+            var escalation = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/escalations", new { EscalationType = "SlaRisk", Reason = "Resolution deadline requires management attention", Trigger = "Acceptance", OwnerAgentId = (Guid?)null });
+            Assert.Equal(HttpStatusCode.Created, escalation.StatusCode);
+            var escalationId = (await escalation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var escalationUpdate = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/escalations/{escalationId}/status", new { Status = "Acknowledged", OwnerAgentId = tenant.AdminIdentityId });
+            Assert.Equal(HttpStatusCode.OK, escalationUpdate.StatusCode);
+            Assert.Equal("Acknowledged", (await escalationUpdate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
             var csat = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/csat", new { Score = 5, Comment = "Solved quickly", Channel = "Portal" });
             Assert.Equal(HttpStatusCode.Created, csat.StatusCode);
             var knowledge = await adminClient.GetAsync("/api/v1/support/knowledge/search?query=delivery&locale=en");
@@ -195,7 +201,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var table in new[] { "support_case_sla_pause", "support_case_sla", "support_case_csat", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
+        foreach (var table in new[] { "support_case_sla_pause", "support_case_sla", "support_case_csat", "support_escalation", "support_handoff", "support_phone_interaction", "support_case_reference", "support_message", "support_case_assignment", "support_case_state_history", "support_conversation", "support_case" })
         {
             var predicate = table == "support_case" ? "id=$2" : "case_id=$2";
             await using var command = new NpgsqlCommand($"delete from business_support.{table} where tenant_id=$1 and {predicate}", connection);
