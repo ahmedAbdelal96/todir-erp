@@ -74,7 +74,12 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
             var identity = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/external-identities/resolve", new { Channel = "Email", Address = "Mona.Support@Example.com", DisplayName = "Mona Support", ProviderIdentityReference = "acceptance" });
             Assert.Equal(HttpStatusCode.Created, identity.StatusCode);
-            Assert.Equal("mona.support@example.com", (await identity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("normalizedAddress").GetString());
+            var identityBody = await identity.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("mona.support@example.com", identityBody.GetProperty("normalizedAddress").GetString());
+            var identityId = identityBody.GetProperty("id").GetGuid();
+            var linkedIdentity = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/external-identities/{identityId}/link", new { PartyId = tenant.CustomerPartyId, ContactId = (Guid?)null, Reason = "Verified by acceptance" });
+            Assert.Equal(HttpStatusCode.OK, linkedIdentity.StatusCode);
+            Assert.Equal("Verified", (await linkedIdentity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("verificationState").GetString());
             var sla = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/sla/ensure", new { });
             Assert.Equal(HttpStatusCode.OK, sla.StatusCode);
             Assert.True((await sla.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resolutionDueAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
@@ -124,6 +129,9 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var split = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/split", new { Subject = "Separated technical question", Description = "Split from the original case for a distinct technical investigation.", Channel = "Manual", Reason = "Different owner and resolution path" });
             Assert.True(split.StatusCode == HttpStatusCode.Created, await split.Content.ReadAsStringAsync());
             splitCaseId = (await split.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sourceCaseId").GetGuid();
+            var claim = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{splitCaseId}/claim", new { });
+            Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
+            Assert.Equal("InProgress", (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
             var merge = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{splitCaseId}/merge", new { TargetCaseId = caseId, Reason = "Investigation completed in the original case" });
             Assert.Equal(HttpStatusCode.OK, merge.StatusCode);
         }

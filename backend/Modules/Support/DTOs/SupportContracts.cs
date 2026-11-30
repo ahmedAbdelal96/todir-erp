@@ -19,6 +19,7 @@ public sealed record SubmitCsatRequest(int Score, string? Comment, string Channe
 public sealed record CsatView(Guid Id, int Score, string? Comment, string Channel, DateTimeOffset SubmittedAt);
 public sealed record ResolveExternalIdentityRequest(string Channel, string Address, string? DisplayName, string? ProviderIdentityReference);
 public sealed record ExternalIdentityView(Guid Id, string Channel, string NormalizedAddress, string? DisplayName, string VerificationState, Guid? LinkedContactId, Guid? LinkedPartyId, DateTimeOffset CreatedAt);
+public sealed record LinkExternalIdentityRequest(Guid? ContactId, Guid? PartyId, string Reason);
 public sealed record KnowledgeArticleView(Guid Id, string Slug, string Title, string Locale, Guid? CategoryId, double Rank);
 public sealed record MergeSupportCaseRequest(Guid TargetCaseId, string Reason);
 public sealed record SplitSupportCaseRequest(string Subject, string Description, SupportChannel Channel, string Reason);
