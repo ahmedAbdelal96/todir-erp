@@ -64,6 +64,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         try
         {
             var request = new SupportHandoffOwnerRequest(handoffId, legalEntityId, customerPartyId, title, description, $"support-handoff:{handoffId:D}", contextJson);
+            if (target is "returns" or "refunds" or "crm") EnsureContextScope(contextJson, legalEntityId, customerPartyId);
             var owner = target switch
             {
                 "service" => serviceHandoff is null ? throw new SupportException("support.service_handoff_unavailable") : await serviceHandoff.CreateFromSupportAsync(tenantId, actorId, request, ct),
@@ -392,6 +393,24 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         }
         catch (JsonException) { }
         throw new SupportException("support.handoff_context_required");
+    }
+    private static void EnsureContextScope(string contextJson, Guid legalEntityId, Guid? customerPartyId)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(contextJson);
+            var root = document.RootElement;
+            var requestedEntity = root.EnumerateObject().FirstOrDefault(property => property.Name.Equals("legalEntityId", StringComparison.OrdinalIgnoreCase)).Value;
+            var requestedCustomer = root.EnumerateObject().FirstOrDefault(property => property.Name.Equals("customerPartyId", StringComparison.OrdinalIgnoreCase)).Value;
+            if (requestedEntity.ValueKind != JsonValueKind.String || !requestedEntity.TryGetGuid(out var entity) ||
+                requestedCustomer.ValueKind != JsonValueKind.String || !requestedCustomer.TryGetGuid(out var customer) ||
+                customerPartyId is not { } authoritativeCustomer || entity != legalEntityId || customer != authoritativeCustomer)
+                throw new SupportException("support.handoff_context_scope_invalid");
+        }
+        catch (JsonException)
+        {
+            throw new SupportException("support.handoff_context_scope_invalid");
+        }
     }
     private static async Task EnsureCaseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid caseId, CancellationToken ct) { await using var command = new NpgsqlCommand("select 1 from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, caseId); if (await command.ExecuteScalarAsync(ct) is null) throw new SupportException("support.case_not_found"); }
     private async Task<HandoffView> CompleteHandoffAsync(TenantId tenantId, Guid handoffId, SupportHandoffOwnerResult owner, CancellationToken ct)
