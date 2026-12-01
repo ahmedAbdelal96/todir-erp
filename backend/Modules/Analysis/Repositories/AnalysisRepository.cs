@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Net.Sockets;
 using Npgsql;
 using Shared.Contracts.Analysis;
 using Shared.Primitives.Identifiers;
@@ -330,4 +331,10 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     private static void Add(NpgsqlCommand command, params object?[] values) { foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); }
     private static (DateTimeOffset At, Guid Id)? ParseCursor(string? cursor) { if (string.IsNullOrWhiteSpace(cursor)) return null; var p = cursor.Split('|', 2); return p.Length == 2 && DateTimeOffset.TryParse(p[0], out var at) && Guid.TryParse(p[1], out var id) ? (at, id) : throw new AnalysisException("analysis.cursor_invalid", "The history cursor is invalid."); }
     public static string Hash(object value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions)))).ToLowerInvariant();
+    internal static bool IsRetryableException(Exception exception) => exception switch
+    {
+        TimeoutException or IOException or SocketException => true,
+        NpgsqlException npgsql => npgsql.SqlState is not null && npgsql.SqlState.StartsWith("08", StringComparison.Ordinal),
+        _ => false
+    };
 }

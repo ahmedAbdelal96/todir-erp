@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using System.Net.Sockets;
 using System.Collections.Concurrent;
-using System.Data.Common;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
@@ -153,10 +152,5 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         catch (Exception saveException) { AnalysisWorkerLog.FailurePersist(logger, saveException); }
     }
 
-    private static bool IsRetryable(Exception exception) => exception switch
-    {
-        TimeoutException or IOException or SocketException => true,
-        DbException databaseException => databaseException.InnerException is IOException,
-        _ => false
-    };
+    private static bool IsRetryable(Exception exception) => AnalysisRepository.IsRetryableException(exception);
 }
