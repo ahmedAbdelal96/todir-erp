@@ -342,6 +342,7 @@ export const ar = {
     openItems: "المستندات المفتوحة",
     partialItems: "التسويات الجزئية",
     requestedAt: "وقت الطلب",
+    publishedAt: "آخر تحديث للنتيجة:",
     status: "الحالة",
     openResult: "النتيجة",
     view: "عرض",

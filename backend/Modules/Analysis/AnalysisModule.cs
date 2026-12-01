@@ -34,10 +34,10 @@ public static class AnalysisModuleExtensions
             catch (AnalysisException ex) { return Problem(ex.Code == "analysis.idempotency_conflict" ? 409 : 400, ex.Code); }
         });
         group.MapGet("/runs", async (Guid legalEntityId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.history.read", legalEntityId, ct) ? Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, ct)) : Results.Forbid());
-        group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", ct) ? (await r.GetRunAsync(Tenant(h), runId, ct) is { } run ? Results.Ok(run) : Results.NotFound()) : Results.Forbid());
-        group.MapGet("/runs/{runId:guid}/result", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.result.read", ct) ? (await r.GetResultAsync(Tenant(h), runId, ct) is { } result ? Results.Ok(result) : Results.NotFound()) : Results.Forbid());
-        group.MapGet("/runs/{runId:guid}/evidence", async (Guid runId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.evidence.read", ct) ? Results.Ok(await r.ListEvidenceAsync(Tenant(h), runId, pageSize ?? 100, cursor, ct)) : Results.Forbid());
-        group.MapGet("/runs/{runId:guid}/recommendations", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.recommendation.read", ct) ? Results.Ok(await r.ListRecommendationsAsync(Tenant(h), runId, ct)) : Results.Forbid());
+        group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", true, ct) ? (await r.GetRunAsync(Tenant(h), runId, ct) is { } run ? Results.Ok(run) : Results.NotFound()) : Results.Forbid());
+        group.MapGet("/runs/{runId:guid}/result", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.result.read", false, ct) ? (await r.GetResultAsync(Tenant(h), runId, ct) is { } result ? Results.Ok(result) : Results.NotFound()) : Results.Forbid());
+        group.MapGet("/runs/{runId:guid}/evidence", async (Guid runId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.evidence.read", false, ct) ? Results.Ok(await r.ListEvidenceAsync(Tenant(h), runId, pageSize ?? 100, cursor, ct)) : Results.Forbid());
+        group.MapGet("/runs/{runId:guid}/recommendations", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.recommendation.read", false, ct) ? Results.Ok(await r.ListRecommendationsAsync(Tenant(h), runId, ct)) : Results.Forbid());
         group.MapPost("/runs/{runId:guid}/cancel", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
         {
             var security = await r.GetRunSecurityAsync(Tenant(h), runId, ct);
@@ -67,10 +67,11 @@ public static class AnalysisModuleExtensions
         if (idempotencyKey.Length > 200) return "analysis.idempotency_key_too_long";
         return null;
     }
-    private static async Task<bool> CanAccessRun(HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, Guid runId, string permission, CancellationToken ct)
+    private static async Task<bool> CanAccessRun(HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, Guid runId, string permission, bool allowHistoryOrOwnerFallback, CancellationToken ct)
     {
         var security = await repository.GetRunSecurityAsync(Tenant(h), runId, ct); if (security is null) return false;
         if (await Read(h, store, authorizer, permission, security.Value.LegalEntityId, ct)) return true;
+        if (!allowHistoryOrOwnerFallback) return false;
         if (await Read(h, store, authorizer, "analysis.history.read", security.Value.LegalEntityId, ct)) return true;
         return Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) && actor == security.Value.RequestedBy && await Read(h, store, authorizer, "analysis.run.read_own", security.Value.LegalEntityId, ct);
     }

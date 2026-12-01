@@ -6,17 +6,17 @@ const keys = { all: ["subledger", "collections-analysis"] as const, runs: (id: s
 export function useCollectionsAnalysisRuns(legalEntityId: string, cursor?: string) {
   return useQuery({ queryKey: [...keys.runs(legalEntityId), cursor ?? "first"], queryFn: () => collectionsAnalysisApi.runs(legalEntityId, cursor), enabled: Boolean(legalEntityId), staleTime: 15_000 });
 }
-export function useCollectionsAnalysisStatus(runId: string | undefined) {
-  return useQuery({ queryKey: keys.status(runId ?? ""), queryFn: () => collectionsAnalysisApi.status(runId ?? ""), enabled: Boolean(runId), refetchInterval: (query) => query.state.data?.status === "Queued" || query.state.data?.status === "Running" ? 2000 : false });
+export function useCollectionsAnalysisStatus(runId: string | undefined, legalEntityId: string) {
+  return useQuery({ queryKey: [...keys.status(runId ?? ""), legalEntityId], queryFn: () => collectionsAnalysisApi.status(runId ?? "", legalEntityId), enabled: Boolean(runId && legalEntityId), refetchInterval: (query) => query.state.data?.status === "Queued" || query.state.data?.status === "Running" ? 2000 : false });
 }
-export function useCollectionsAnalysisResult(runId: string | undefined) {
-  return useQuery({ queryKey: keys.result(runId ?? ""), queryFn: () => collectionsAnalysisApi.result(runId ?? ""), enabled: Boolean(runId) });
+export function useCollectionsAnalysisResult(runId: string | undefined, legalEntityId: string) {
+  return useQuery({ queryKey: [...keys.result(runId ?? ""), legalEntityId], queryFn: () => collectionsAnalysisApi.result(runId ?? "", legalEntityId), enabled: Boolean(runId && legalEntityId) });
 }
-export function useCollectionsAnalysisEvidence(runId: string | undefined, cursor?: string) {
-  return useQuery({ queryKey: [...keys.result(runId ?? ""), "evidence", cursor ?? "first"], queryFn: () => collectionsAnalysisApi.evidence(runId ?? "", cursor), enabled: Boolean(runId), staleTime: 15_000 });
+export function useCollectionsAnalysisEvidence(runId: string | undefined, legalEntityId: string, cursor?: string) {
+  return useQuery({ queryKey: [...keys.result(runId ?? ""), "evidence", legalEntityId, cursor ?? "first"], queryFn: () => collectionsAnalysisApi.evidence(runId ?? "", legalEntityId, cursor), enabled: Boolean(runId && legalEntityId), staleTime: 15_000 });
 }
-export function useCollectionsAnalysisRecommendations(runId: string | undefined) {
-  return useQuery({ queryKey: keys.recommendations(runId ?? ""), queryFn: () => collectionsAnalysisApi.recommendations(runId ?? ""), enabled: Boolean(runId) });
+export function useCollectionsAnalysisRecommendations(runId: string | undefined, legalEntityId: string) {
+  return useQuery({ queryKey: [...keys.recommendations(runId ?? ""), legalEntityId], queryFn: () => collectionsAnalysisApi.recommendations(runId ?? "", legalEntityId), enabled: Boolean(runId && legalEntityId) });
 }
 export function useStartCollectionsAnalysis(legalEntityId: string) {
   const client = useQueryClient();

@@ -342,6 +342,7 @@ export const en = {
     openItems: "Open items",
     partialItems: "Partial settlements",
     requestedAt: "Requested at",
+    publishedAt: "Result updated:",
     status: "Status",
     openResult: "Result",
     view: "View",

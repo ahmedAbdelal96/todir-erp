@@ -17,7 +17,7 @@ export interface AnalysisRun {
   readonly warnings: readonly string[];
 }
 export interface AnalysisRunPage { readonly items: readonly AnalysisRun[]; readonly nextCursor?: string | null; }
-export interface AnalysisEvidence { readonly evidenceType: string; readonly sourceReference: string; readonly dueDate?: string | null; readonly currency: string; readonly openAmount: string; readonly explanation: string; readonly partyId?: string | null; readonly partyLabel?: string | null; readonly sourceItemId?: string | null; readonly sourceType?: string | null; readonly polarity?: "Debit" | "Credit" | null; readonly sourceVersion?: number; readonly transactionAmount?: string | null; readonly transactionCurrency?: string | null; }
+export interface AnalysisEvidence { readonly evidenceType: string; readonly sourceReference: string; readonly dueDate?: string | null; readonly currency: string; readonly openAmount: string; readonly explanation: string; readonly explanationEn?: string | null; readonly partyId?: string | null; readonly partyLabel?: string | null; readonly sourceItemId?: string | null; readonly sourceType?: string | null; readonly polarity?: "Debit" | "Credit" | null; readonly sourceVersion?: number; readonly transactionAmount?: string | null; readonly transactionCurrency?: string | null; }
 export interface AnalysisEvidencePage { readonly items: readonly AnalysisEvidence[]; readonly nextCursor?: string | null; }
 export interface AnalysisRequest { readonly legalEntityId: string; readonly branchId?: string | null; readonly partyIds?: readonly string[] | null; readonly asOfDate?: string | null; readonly dueBefore?: string | null; readonly pageSize?: number | null; }
 export interface AnalysisMetric { readonly code: string; readonly labelAr: string; readonly currency: string; readonly amount: string; readonly count: number; }
@@ -38,7 +38,7 @@ export interface AnalysisPartySummary {
   readonly signedNetDueAmount?: string | null;
 }
 export interface AnalysisResult { readonly runId: string; readonly code: string; readonly definitionVersion: number; readonly cutoffDate: string; readonly metrics: readonly AnalysisMetric[]; readonly partySummaries: readonly AnalysisPartySummary[]; readonly warnings: readonly string[]; readonly sourceWatermark: string; readonly publishedAt: string; }
-export interface AnalysisRecommendation { readonly id: string; readonly ruleCode: string; readonly status: "Open" | "Accepted" | "Rejected" | "Deferred"; readonly priority: "High" | "Medium" | "Low"; readonly partyLabel?: string | null; readonly explanation: string; readonly version: number; readonly partyId?: string | null; readonly sourceReference?: string | null; readonly currency?: string | null; readonly amount?: string | null; readonly ruleVersion?: number; readonly confidence?: string; readonly dataQuality?: string; readonly evidenceReferences?: readonly string[] | null; }
+export interface AnalysisRecommendation { readonly id: string; readonly ruleCode: string; readonly status: "Open" | "Accepted" | "Rejected" | "Deferred"; readonly priority: "High" | "Medium" | "Low"; readonly partyLabel?: string | null; readonly explanation: string; readonly explanationEn?: string | null; readonly version: number; readonly partyId?: string | null; readonly sourceReference?: string | null; readonly currency?: string | null; readonly amount?: string | null; readonly ruleVersion?: number; readonly confidence?: string; readonly dataQuality?: string; readonly evidenceReferences?: readonly string[] | null; }
 
 const base = "/api/v1/analysis";
 const options = (legalEntityId: string, extra: RequestOptions = {}): RequestOptions => ({ legalEntityId, ...extra });
@@ -51,13 +51,13 @@ export const collectionsAnalysisApi = {
   },
   run: (request: AnalysisRequest): Promise<{ runId: string; existing: boolean; status: string }> =>
     httpClient(`${base}/runs`, { ...options(request.legalEntityId), method: "POST", body: JSON.stringify(request), idempotencyKey: generateKey() }),
-  status: (runId: string) => httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`),
-  result: (runId: string) => httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`),
-  evidence: (runId: string, cursor?: string) => {
+  status: (runId: string, legalEntityId: string) => httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`, options(legalEntityId)),
+  result: (runId: string, legalEntityId: string) => httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`, options(legalEntityId)),
+  evidence: (runId: string, legalEntityId: string, cursor?: string) => {
     const query = new URLSearchParams({ pageSize: "100" }); if (cursor) query.set("cursor", cursor);
-    return httpClient<AnalysisEvidencePage>(`${base}/runs/${encodeURIComponent(runId)}/evidence?${query.toString()}`);
+    return httpClient<AnalysisEvidencePage>(`${base}/runs/${encodeURIComponent(runId)}/evidence?${query.toString()}`, options(legalEntityId));
   },
-  recommendations: (runId: string) => httpClient<readonly AnalysisRecommendation[]>(`${base}/runs/${encodeURIComponent(runId)}/recommendations`),
+  recommendations: (runId: string, legalEntityId: string) => httpClient<readonly AnalysisRecommendation[]>(`${base}/runs/${encodeURIComponent(runId)}/recommendations`, options(legalEntityId)),
   review: (id: string, decision: "Accepted" | "Rejected" | "Deferred", expectedVersion: number, note?: string) =>
     httpClient(`${base}/recommendations/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify({ decision, expectedVersion, note }), idempotencyKey: generateKey() })
 };

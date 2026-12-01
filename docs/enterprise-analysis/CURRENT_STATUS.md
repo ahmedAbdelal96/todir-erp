@@ -1,8 +1,8 @@
 # Current status
 
 **Status:** `READY_FOR_FINANCE_OWNER_APPROVAL`; engineering verification is complete, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
-**As of:** 2026-11-30  
-**Branch / commit:** `dev` / baseline `3b5df554420c7308c332a2090fc2418fb574df9b` (final delivery SHA is recorded in the delivery report)
+**As of:** 2026-12-02  
+**Branch / commit:** `dev` / baseline `b7967afc1a7fd2c030b5e0d68021137344c02847` (final delivery SHA is recorded in the delivery report)
 
 ## What is true now
 
@@ -15,6 +15,7 @@
 - Multi-page extraction now uses one bounded PostgreSQL `RepeatableRead`, read-only snapshot across every `(due_date,id)` page. Directory identity is read afterward through its owner capability and is explicitly not claimed to be atomically consistent with Subledger.
 - Party labels come from a tenant/legal-entity-visible Directory capability. Evidence and recommendations retain party/source provenance and rule metadata. Recommendations remain advisory and do not create collections, payment, ledger, or dunning actions.
 - Cash collection KPIs, bank-reconciled balances, historical knowledge-time reconstruction, and branch-scoped extraction are not claimed: no approved owner capability exists for cash proof, source state is current-only, and the existing branch contract rejects unsupported scope.
+- The closure correction keeps run-status authorization separate from result, evidence and recommendation authorization; history access no longer grants access to protected result resources. Completed evidence and recommendation explanations now carry Arabic and English variants, while the normal UI shows business freshness (`publishedAt`) instead of the internal source watermark.
 
 ## Stable statuses
 
@@ -37,6 +38,7 @@ The Product Owner authorization approved Collections Hygiene, the formal Analysi
 
 - Authorized scope: close the Collections Pilot business and verification gaps only; no P1 restart, no Decision Recommendation module, no Quality reopening, and no P4.
 - Completed: current source extraction without due-date truncation, definition v3 gross/signed financial formulas, bounded RepeatableRead snapshot across pages, visible party identity capability, stable evidence identity, persisted evidence/recommendation provenance, explicit unsupported-cash/current-source warnings, failed-run handling, recommendation rejection UI, i18n parity, fresh canonical migration/seed, Analysis/Directory/Subledger/security tests, diagnostic smoke, and two successful 100-sample controlled-load repetitions.
+- Closure correction: protected result/evidence/recommendation endpoints require their own permissions; frontend run/review actions are permission-gated, selected run state is cleared on legal-entity changes, query keys and requests retain legal-entity scope, technical watermarks are hidden from business presentation, and completed evidence/recommendation explanations are localized for English as well as Arabic.
 - Fresh environment: disposable PostgreSQL 18.6 database `todir_p3_final_corrections_20261129`; `289` ordered scripts from `28` manifests; Development Seed Ready `2026-10-10`; no `-PreMigrationSql`.
 - Performance: diagnostic `210/210` successful requests with p95/p99 correctly insufficient; controlled repetitions each completed `6,600/6,600` requests with zero errors and zero maximum lock waits at concurrency `1,4,8`. Full p50/p95/p99 ranges and resources are in the final correction evidence.
 - Remaining: finance/domain owner approval, production-scale/capacity certification, historical and branch-capable source contracts, and approved payment/bank read capabilities for cash KPIs.

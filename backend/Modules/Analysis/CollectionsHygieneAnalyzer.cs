@@ -122,7 +122,8 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 1,
                 "High",
                 dataQuality,
-                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)]));
+                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)],
+                $"Overdue balance of {item.OpenBaseAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)} {item.BaseCurrency} exceeded the review threshold; review the source document before taking a collection action."));
         }
 
         foreach (var item in facts.Where(x => x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0)
@@ -143,7 +144,8 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 1,
                 "High",
                 dataQuality,
-                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)]));
+                [CollectionsAnalysisEvidenceIdentity.For(item.SourceType, item.SourceItemId)],
+                $"A remaining balance of {item.OpenBaseAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)} {item.BaseCurrency} remains after a partial settlement; review the settlement activity and source document."));
         }
 
         var result = new AnalysisResultDto(claim.RunId, "collections-hygiene", DefinitionVersion, cutoff, metrics, parties, warnings.Distinct().ToArray(), watermark, DateTimeOffset.UtcNow);
@@ -193,8 +195,13 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
             : isOverdue
                 ? "ذمة مدينة مفتوحة تجاوزت تاريخ الاستحقاق وتحتاج إلى مراجعة تحصيلية."
                 : "ذمة مدينة مفتوحة ضمن نطاق التحليل الحالي.";
+        var explanationEn = isCredit
+            ? "Open credit balance; it is not confirmed cash collection and is not automatically applied to a specific document."
+            : isOverdue
+                ? "Open receivable past its due date and requiring collection review."
+                : "Open receivable within the current analysis scope.";
         return new(type, fact.SourceDisplayNumber ?? fact.SourceReference, fact.DueDate, fact.BaseCurrency, isCredit ? fact.OpenBaseAmount : SignedAmount(fact), explanation,
             fact.PartyId, fact.PartyDisplayName, fact.SourceItemId, fact.SourceType, fact.Polarity, fact.SourceVersion,
-            fact.OpenTransactionAmount, fact.TransactionCurrency);
+            fact.OpenTransactionAmount, fact.TransactionCurrency, explanationEn);
     }
 }

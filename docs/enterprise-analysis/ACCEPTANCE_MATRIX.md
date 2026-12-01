@@ -53,4 +53,12 @@ P2 delivery status is `P2_COMPLETE`; it is not a production-capacity certificati
 | P3-G09 controlled benchmark repeatability | PASS WITH LOCAL LIMITS | Two fresh disposable repetitions, 6,600 requests each, 100 samples/result row, concurrency 1/4/8, two API instances, sustained writes; 13,200/13,200 successful, zero maximum lock waits, measured p50/p95/p99. |
 | P3-G10 documentation and delivery integrity | PASS | Current acceptance Markdown/JSON, manifest and checksum set are synchronized after verification. |
 
+## Closure correction — 2026-12-02
+
+| Check | Result | Evidence / limitation |
+|---|---|---|
+| Protected result-resource authorization | PASS in code review; runtime matrix pending disposable-stack rerun | `AnalysisModule.CanAccessRun` allows history/own fallback only for run-status reads. Result, evidence and recommendation reads require their declared permissions; this preserves the documented distinction between history, result, evidence and recommendation access. |
+| Scope-switch stale-run protection | PASS in frontend typecheck/code review | Analysis status/result/evidence/recommendation query keys and requests include legal-entity scope; changing the active entity clears the selected run from the URL. |
+| Business-facing freshness and localization | PASS in focused verification | Internal source watermark is no longer rendered in the normal page. Published timestamp is shown through the shared date component, and evidence/recommendation explanations have Arabic and English payloads with an analyzer fixture assertion. |
+
 P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_APPROVAL`. Production-capacity certification, historical/branch source contracts and cash KPI ownership remain deferred.

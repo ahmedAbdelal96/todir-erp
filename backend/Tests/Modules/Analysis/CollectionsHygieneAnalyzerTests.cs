@@ -44,7 +44,9 @@ public sealed class CollectionsHygieneAnalyzerTests
         Assert.DoesNotContain(result.Recommendations, item => item.PartyLabel == "شركة النور");
         Assert.Contains(result.Recommendations, item => item.RuleCode == "OVERDUE_HIGH_BALANCE" && item.PartyLabel == "شركة الهلال");
         Assert.Contains(result.Recommendations, item => item.RuleCode == "PARTIAL_SETTLEMENT_FOLLOW_UP" && item.PartyLabel == "شركة الهلال");
-        Assert.Contains(result.Evidence, evidence => evidence.EvidenceType == "available_credit" && evidence.OpenAmount == 1000m && evidence.Polarity == "Credit");
+        var creditEvidence = Assert.Single(result.Evidence, evidence => evidence.EvidenceType == "available_credit" && evidence.OpenAmount == 1000m && evidence.Polarity == "Credit");
+        Assert.Equal("Open credit balance; it is not confirmed cash collection and is not automatically applied to a specific document.", creditEvidence.ExplanationEn);
+        Assert.All(result.Recommendations, recommendation => Assert.False(string.IsNullOrWhiteSpace(recommendation.ExplanationEn)));
     }
 
     [Fact]

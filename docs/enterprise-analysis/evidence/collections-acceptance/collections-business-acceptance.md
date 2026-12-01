@@ -2,9 +2,9 @@
 
 **Phase gate:** `READY_FOR_FINANCE_OWNER_APPROVAL`  
 **Engineering delivery status:** `COMPLETE`  
-**Verification date:** 2026-11-30  
+**Verification date:** 2026-12-02  
 **Branch:** `dev`  
-**Starting baseline:** `3b5df554420c7308c332a2090fc2418fb574df9b`  
+**Starting baseline:** `b7967afc1a7fd2c030b5e0d68021137344c02847`  
 **Scope:** Collections Hygiene only; no P1 restart, Decision Recommendation module, P4, Quality changes, or production-capacity certification.
 
 ## Truth and ownership
@@ -15,6 +15,8 @@
 | Party display identity and legal-entity visibility | Directory | `ReadVisiblePartyDisplayNamesAsync` capability | Stable names are used only when visible under tenant/entity scope |
 | Payment movement and bank reconciliation | Payments / Banking | No approved P3 analytical read capability was added | Cash collection is explicitly unsupported; no cash claim is emitted |
 | Analysis result, evidence, recommendation and review state | Analysis | Definition v3, immutable publication, stable evidence identity, provenance columns and review API | Recommendations remain advisory and human-reviewed |
+
+The closure correction also verifies that history/own-run access is not used as a fallback for result, evidence or recommendation resources. The frontend preserves legal-entity scope in these reads and clears a selected run on scope change. Internal source watermarks remain stored for provenance but are not shown as ordinary business copy; the page shows the localized publication time instead. Evidence and recommendation explanations are persisted with Arabic and English variants.
 
 ## Financial semantics proven
 
@@ -48,6 +50,7 @@ The source capability now owns a bounded PostgreSQL `RepeatableRead`, read-only 
 | Subledger authorization + snapshot consistency | `dotnet test backend/Tests/Modules/Subledger/SubledgerTests.csproj -c Release --filter 'FullyQualifiedName~SubledgerAuthorizationTests|FullyQualifiedName~SubledgerCollectionsAnalysisConsistencyTests'` | PASS, 3/3 authorization plus 1/1 real PostgreSQL snapshot test |
 | Runtime tenant/security boundary | `dotnet test backend/Tests/Security/SecurityTests.csproj --no-restore -c Release` against disposable DB | PASS, 7/7 |
 | Frontend type/language/API/architecture | `pnpm run typecheck`; `pnpm run localization:verify`; `pnpm run api:drift`; `pnpm run architecture:frontend` | PASS |
+| Closure correction focused verification | `dotnet build backend/Modules/Analysis/Analysis.csproj -c Release --no-restore`; focused analyzer tests; `pnpm --dir frontend exec tsc --noEmit --project tsconfig.json`; `git diff --check` | PASS: Analysis build 0 warnings/0 errors; analyzer tests 4/4; frontend typecheck and diff check PASS |
 | Hardened diagnostic workload | `platform-performance-benchmark.ps1 -Mode diagnostic ... -ArtifactDirectory artifacts/performance/p3-final-corrections-diagnostic` | PASS; 210/210 requests, zero errors; p95/p99 correctly `INSUFFICIENT_SAMPLES` |
 | Hardened controlled workload A | `platform-performance-benchmark.ps1 -Mode load -RequestsPerEndpoint 100 -Concurrency 1,4,8 ...` | PASS; 6,600/6,600, zero errors, zero maximum lock waits; p50/p95/p99 measured |
 | Hardened controlled workload B | same command with a fresh generated disposable database | PASS; 6,600/6,600, zero errors, zero maximum lock waits; p50/p95/p99 measured |

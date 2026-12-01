@@ -37,7 +37,8 @@ public sealed record AnalysisEvidenceDto(
     string? Polarity = null,
     long SourceVersion = 0,
     decimal? TransactionAmount = null,
-    string? TransactionCurrency = null);
+    string? TransactionCurrency = null,
+    string? ExplanationEn = null);
 public sealed record AnalysisEvidencePage(IReadOnlyList<AnalysisEvidenceDto> Items, string? NextCursor);
 public sealed record AnalysisRecommendationDto(
     Guid Id,
@@ -54,7 +55,8 @@ public sealed record AnalysisRecommendationDto(
     int RuleVersion = 1,
     string Confidence = "High",
     string DataQuality = "Complete",
-    IReadOnlyList<string>? EvidenceReferences = null);
+    IReadOnlyList<string>? EvidenceReferences = null,
+    string? ExplanationEn = null);
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);
