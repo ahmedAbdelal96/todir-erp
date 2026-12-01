@@ -328,6 +328,8 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
             if (!string.IsNullOrWhiteSpace(request.SupportExternalReference))
+                await ExecuteScalarAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token, $"sales-return:{tenant.Value:D}:{request.SupportExternalReference.Trim()}");
+            if (!string.IsNullOrWhiteSpace(request.SupportExternalReference))
             {
                 var existing = await ExecuteScalarAsync(context, "select id from business_sales.sales_return_request where tenant_id=$1 and support_external_reference=$2", token, tenant.Value, request.SupportExternalReference.Trim());
                 if (existing is Guid existingId) return existingId;

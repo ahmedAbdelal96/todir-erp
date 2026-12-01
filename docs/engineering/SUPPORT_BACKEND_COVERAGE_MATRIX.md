@@ -16,7 +16,7 @@ Evidence rule: compilation or registration alone is never marked PASS. PASS requ
 | HD17–HD18 | Policy resolution and escalation lifecycle | Authenticated Support API acceptance with persisted escalation and SLA policy result | PASS |
 | HD19–HD20 | Required routing foundation, queues, preview/commit, queue worklist, atomic assign-next, presence/capacity | Support API acceptance; advanced skill optimization is not required Build Now scope | PASS for required foundation |
 | HD21–HD22 | Support-to-Service and Support-to-Quality owner handoff contracts, replay-safe execution, owner-side persisted objects | Support API acceptance exercises both owner results and replay | PASS |
-| HD23 | Sales return, Payments refund review, and CRM referral contracts, validation, owner persistence, replay identity and no direct Support-table ownership | `CrossOwnerAcceptanceTests.SupportOwnerHandoffsCreateOnlyAuthoritativeSalesPaymentsAndCrmObjects`: authenticated API creates a fulfilled Sales source and verifies SalesReturn, Requested RefundReview with zero refund rows, and Support-sourced CRM Lead; replay and invalid scope/source paths pass | PASS |
+| HD23 | Sales return, Payments refund review, and CRM referral contracts, validation, owner persistence, replay identity and no direct Support-table ownership | `CrossOwnerAcceptanceTests` (2/2): authenticated concurrent Sales/Payments/CRM execution, deterministic owner-commit recovery, duplicate handoff replay, product/UOM/quantity/context rejection, and PostgreSQL owner-effect assertions | PASS |
 | HD24–HD26 | Knowledge lifecycle/search, customer/public visibility, reply templates/macros | Support API acceptance and seeded Arabic/English articles/templates | PASS |
 | HD27–HD29 | Portal authorization, CSAT replay safety, known issues and portal privacy controls | Authenticated portal acceptance covers scope, knowledge, CSAT replay, hold/export/redaction | PASS |
 | HD30 | SLA and Communication Worker automation, RabbitMQ Inbox/outbox replay and recovery state | Communication broker acceptance 2/2 and SLA monitor evidence | PASS |
@@ -29,14 +29,14 @@ Evidence rule: compilation or registration alone is never marked PASS. PASS requ
 | HD38 | Runbook and recovery documentation | Checkpoint and frontend handoff updated; enterprise-scale recovery certification remains separate | PASS for assigned backend documentation |
 | HD39–HD43 | Backend portions of agent, manager, portal, omnichannel, and Service/Quality acceptance are covered by API, persistence, broker, portal, SLA and handoff tests | Existing authenticated API/Communication/portal evidence; frontend and Product Owner acceptance are separate | BACKEND PASS; frontend/product gate pending |
 | HD44 | Privacy red-team backend boundaries | Tenant/RLS, portal scope, internal-note exclusion, legal-hold and redaction assertions | PASS |
-| HD45 | Cross-module reconciliation boundaries | Three-owner authenticated API/PostgreSQL acceptance verifies authoritative owner references, tenant/entity/customer/source ownership, replay identity, concurrent CRM convergence, fabricated completion rejection, and no refund/ledger mutation | PASS |
+| HD45 | Cross-module reconciliation boundaries | Three-owner authenticated API/PostgreSQL acceptance verifies authoritative owner references, tenant/entity/customer/source ownership, replay identity, concurrent convergence, owner-commit recovery, fabricated completion rejection, and no refund/ledger mutation | PASS |
 | HD46 | Backend release gate | 311-script migration/seed, solution build, focused cross-owner and Support/Sales regressions, OpenAPI/architecture baseline and diff checks | PASS for backend scope; frontend/Product acceptance remains separate |
 | HD-B01–HD-B27 | Backend-specific case, lifecycle, identity, queue, SLA, handoff, Knowledge, portal, privacy and analytics requirements | Covered by the corresponding HD rows and named acceptance tests above | PASS |
 | HD-B28–HD-B30 | Shared Communication account management, capabilities, webhooks, delivery, outbound Worker, replay, retry, account enable/disable, and tenant isolation | Provider adapter 3/3 + persistence/provider acceptance 1/1 + broker acceptance 2/2; credential references only | PASS for backend implementation; live activation deferred |
 
 ### Explicit gate separation
 
-- Backend acceptance: all rows marked PASS above, plus the remaining HD23/HD45 focused owner acceptance before final closure.
+- Backend acceptance: all rows marked PASS above, including the focused HD23/HD45 owner-integrity and recovery acceptance.
 - Frontend acceptance: Arabic RTL screens, forms, list/detail UX, responsive behavior, and browser journeys.
 - Product Owner acceptance: business wording, role workflow fit, and final human approval.
 - External provider activation: Meta/Twilio/Email credentials and tenant policy; intentionally not claimed.

@@ -33,8 +33,9 @@ public sealed partial class SalesRepository
                 var sourceUom = reader.IsDBNull(2) ? (Guid?)null : reader.GetGuid(2);
                 var sourceParty = reader.GetGuid(3);
                 var sourceWarehouse = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4);
-                if (sourceParty != request.PartyId || available < line.Quantity || line.ProductVariantId != sourceProduct || line.UnitOfMeasureId != sourceUom || line.WarehouseId is { } requestedWarehouse && requestedWarehouse != sourceWarehouse)
+                if (sourceParty != request.PartyId || line.ProductVariantId != sourceProduct || line.UnitOfMeasureId != sourceUom || line.WarehouseId is { } requestedWarehouse && requestedWarehouse != sourceWarehouse)
                     throw new SalesException("sales.return_source_mismatch");
+                if (available < line.Quantity) throw new SalesException("sales.return_quantity_exceeded");
             }
         }
     }

@@ -129,7 +129,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var handoffBody = await handoff.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("Requested", handoffBody.GetProperty("state").GetString());
             var handoffId = handoffBody.GetProperty("id").GetGuid();
-            var handoffAccepted = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId}/status", new { State = "Accepted", LinkedObjectType = "QualityIssue", LinkedObjectId = (Guid?)null });
+            var handoffAccepted = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId}/status", new { State = "Accepted", LinkedObjectType = (string?)null, LinkedObjectId = (Guid?)null });
             Assert.Equal(HttpStatusCode.OK, handoffAccepted.StatusCode);
             Assert.Equal("Accepted", (await handoffAccepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
             var qualityExecution = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId}/execute", new { });
