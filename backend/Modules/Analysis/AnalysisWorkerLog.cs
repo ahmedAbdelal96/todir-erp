@@ -18,4 +18,6 @@ internal static partial class AnalysisWorkerLog
     public static partial void LeaseRenewalFailed(ILogger logger, Exception exception, Guid jobId);
     [LoggerMessage(7, LogLevel.Error, "Analysis job {JobId} cancellation monitor failed.")]
     public static partial void CancellationMonitorFailed(ILogger logger, Exception exception, Guid jobId);
+    [LoggerMessage(8, LogLevel.Error, "Analysis worker shutdown drain failed.")]
+    public static partial void ShutdownDrainFailed(ILogger logger, Exception exception);
 }

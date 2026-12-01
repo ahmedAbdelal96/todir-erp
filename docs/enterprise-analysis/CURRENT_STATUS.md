@@ -2,7 +2,7 @@
 
 **Status:** `READY_FOR_FINANCE_OWNER_APPROVAL`; engineering verification is complete, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
 **As of:** 2026-12-02  
-**Branch / commit:** `dev` / baseline `b7967afc1a7fd2c030b5e0d68021137344c02847` (final delivery SHA is recorded in the delivery report)
+**Branch / commit:** `dev` / backend-closure baseline `f231ddd493863c89d88bc6059cfb39ce17425768` (final delivery SHA is recorded in the delivery report)
 
 ## What is true now
 
@@ -16,6 +16,12 @@
 - Party labels come from a tenant/legal-entity-visible Directory capability. Evidence and recommendations retain party/source provenance and rule metadata. Recommendations remain advisory and do not create collections, payment, ledger, or dunning actions.
 - Cash collection KPIs, bank-reconciled balances, historical knowledge-time reconstruction, and branch-scoped extraction are not claimed: no approved owner capability exists for cash proof, source state is current-only, and the existing branch contract rejects unsupported scope.
 - The closure correction keeps run-status authorization separate from result, evidence and recommendation authorization; history access no longer grants access to protected result resources. Completed evidence and recommendation explanations now carry Arabic and English variants, while the normal UI shows business freshness (`publishedAt`) instead of the internal source watermark.
+
+## Backend truth/reliability closure — 2026-12-02
+
+The backend-only closure is verified in [backend-truth-closure.md](evidence/collections-acceptance/backend-truth-closure.md). On a fresh canonical disposable database, the API and AnalysisWorker completed the same run with persisted `Completed` status, 39 evidence rows, 35 recommendation rows, six definition-v3 metrics, and successful HTTP reads for all published resources. The closure also covers own-run authorization, fail-closed recommendation evidence, source completeness, hard evidence bounds, durable queued cancellation, worker shutdown draining, and real database/schema readiness.
+
+The remaining “no recommendations / queued history” observation is handed to the frontend as stale/error/empty-state handling; it is not supported by the persisted or HTTP backend truth. Finance/domain approval, historical/branch source contracts, cash KPIs, and production-capacity certification remain open or deferred as already recorded.
 
 ## Stable statuses
 

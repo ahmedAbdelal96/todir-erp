@@ -86,6 +86,29 @@ public sealed class CollectionsHygieneAnalyzerTests
         Assert.Empty(result.Recommendations);
     }
 
+    [Fact]
+    public async Task RecommendationEvidenceRemainsBoundedAndContainsEveryRecommendationSource()
+    {
+        var party = Guid.CreateVersion7();
+        var facts = Enumerable.Range(1, 700)
+            .Select(index => Fact(party, "Invoice", $"INV-{index}", new(2026, 1, 1), 2000 + index, "Debit", "شركة النور", status: index % 2 == 0 ? "PartiallySettled" : "Open"))
+            .ToArray();
+
+        var result = await Analyze(new StubSource(facts), new(2026, 2, 1));
+
+        Assert.True(result.Evidence.Count <= 500);
+        var evidenceIdentities = result.Evidence.Select(evidence => $"{evidence.SourceType}|{evidence.SourceItemId}").ToHashSet();
+        Assert.All(result.Recommendations, recommendation => Assert.Contains(Assert.Single(recommendation.EvidenceReferences!), evidenceIdentities));
+    }
+
+    [Fact]
+    public async Task IncompleteSourceCannotProduceAResult()
+    {
+        var exception = await Assert.ThrowsAsync<AnalysisException>(() => Analyze(new StubSource([Fact(Guid.CreateVersion7(), "Invoice", "INV-INCOMPLETE", new(2026, 1, 1), 2000, "Debit", "شركة النور")], complete: false), new(2026, 2, 1)));
+
+        Assert.Equal("analysis.source_incomplete", exception.Code);
+    }
+
     private static async Task<AnalysisWorkResult> Analyze(StubSource source, DateOnly cutoff)
         => await new CollectionsHygieneAnalyzer(source).AnalyzeAsync(
             new(Guid.NewGuid()),
@@ -104,13 +127,13 @@ public sealed class CollectionsHygieneAnalyzerTests
         Assert.Equal(count, metric.Count);
     }
 
-    private sealed class StubSource(IReadOnlyList<CollectionsAnalysisFact> facts) : ICollectionsAnalysisReadCapability
+    private sealed class StubSource(IReadOnlyList<CollectionsAnalysisFact> facts, bool complete = true) : ICollectionsAnalysisReadCapability
     {
         public Task<ICollectionsAnalysisReadSession> BeginReadSessionAsync(TenantId tenantId, CollectionsAnalysisQuery query, CancellationToken cancellationToken = default)
-            => Task.FromResult<ICollectionsAnalysisReadSession>(new StubSession(facts));
+            => Task.FromResult<ICollectionsAnalysisReadSession>(new StubSession(facts, complete));
     }
 
-    private sealed class StubSession(IReadOnlyList<CollectionsAnalysisFact> facts) : ICollectionsAnalysisReadSession
+    private sealed class StubSession(IReadOnlyList<CollectionsAnalysisFact> facts, bool complete) : ICollectionsAnalysisReadSession
     {
         private bool returned;
         public string SourceSnapshotId => "test-snapshot";
@@ -120,7 +143,7 @@ public sealed class CollectionsHygieneAnalyzerTests
         {
             if (returned) return Task.FromResult(new CollectionsAnalysisPage([], null, true, [], SourceWatermark));
             returned = true;
-            return Task.FromResult(new CollectionsAnalysisPage(facts, null, true, [], SourceWatermark));
+            return Task.FromResult(new CollectionsAnalysisPage(facts, null, complete, [], SourceWatermark));
         }
 
         public Task<CollectionsAnalysisPartyIdentityRead> ReadVisiblePartyDisplayNamesAsync(IReadOnlyCollection<Guid> partyIds, CancellationToken cancellationToken = default)

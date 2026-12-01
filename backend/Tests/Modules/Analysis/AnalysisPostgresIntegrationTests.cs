@@ -143,6 +143,31 @@ public sealed class AnalysisPostgresIntegrationTests
         await DeleteRunAsync(admin, runId);
     }
 
+    [Fact]
+    public async Task RecommendationWithoutPersistedEvidenceCannotBePublished()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var claim = await repository.ClaimNextJobAsync("analysis-test-evidence-fence", TimeSpan.FromSeconds(30), default);
+        Assert.NotNull(claim);
+        var recommendation = new AnalysisRecommendationDto(
+            Guid.CreateVersion7(), "OVERDUE_HIGH_BALANCE", "Open", "High", "شركة النور", "اختبار", 1,
+            Guid.CreateVersion7(), "INV-MISSING", "EGP", 2000, 1, "High", "Complete", ["Invoice|missing"], "Test");
+        var work = new AnalysisWorkResult(
+            new(runId, "collections-hygiene", 3, DateOnly.FromDateTime(DateTime.UtcNow), [], [], [], "test", DateTimeOffset.UtcNow),
+            [], [recommendation]);
+
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => repository.SaveWorkAsync(Tenant, claim!, work, "test", default));
+
+        Assert.Equal("analysis.recommendation_evidence_missing", error.Code);
+        Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, runId));
+        Assert.Equal("Running", await StringScalarAsync(dataSource, "select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", Tenant.Value, runId));
+        await DeleteRunAsync(admin, runId);
+    }
+
     private static NpgsqlDataSource CreateRuntimeDataSource()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_ANALYSIS_TEST_CONNECTION");

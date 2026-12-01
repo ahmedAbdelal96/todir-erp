@@ -5,6 +5,7 @@ using Modules.Directory;
 using Modules.FinanceBase;
 using Modules.Subledger;
 using Shared.BuildingBlocks.Observability;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddRepositoryConfiguration(builder.Environment.ContentRootPath, builder.Environment.EnvironmentName);
@@ -19,6 +20,12 @@ builder.Services.AddAnalysisModule();
 builder.Services.AddHostedService<AnalysisBackgroundWorker>();
 
 var app = builder.Build();
+var connectionString = builder.Configuration.GetRuntimeConnectionString() ?? throw new InvalidOperationException("analysis.database_connection_required");
+await AnalysisWorkerDatabaseReadiness.WaitForSchemaAsync(connectionString, CancellationToken.None);
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
-app.MapGet("/health/ready", (IServiceProvider services) => services.GetService<Npgsql.NpgsqlDataSource>() is null ? Results.StatusCode(503) : Results.Ok(new { status = "ready" }));
+app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken ct) =>
+{
+    var dataSource = services.GetService<NpgsqlDataSource>();
+    return dataSource is not null && await AnalysisWorkerDatabaseReadiness.IsReadyAsync(dataSource, ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503);
+});
 await app.RunAsync();

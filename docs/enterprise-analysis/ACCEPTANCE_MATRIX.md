@@ -61,4 +61,14 @@ P2 delivery status is `P2_COMPLETE`; it is not a production-capacity certificati
 | Scope-switch stale-run protection | PASS in frontend typecheck/code review | Analysis status/result/evidence/recommendation query keys and requests include legal-entity scope; changing the active entity clears the selected run from the URL. |
 | Business-facing freshness and localization | PASS in focused verification | Internal source watermark is no longer rendered in the normal page. Published timestamp is shown through the shared date component, and evidence/recommendation explanations have Arabic and English payloads with an analyzer fixture assertion. |
 
+## Backend truth and reliability closure — 2026-12-02
+
+| Check | Result | Evidence / limitation |
+|---|---|---|
+| Persisted run/result/recommendation truth | PASS | Fresh canonical disposable migration/seed and real API + AnalysisWorker run: `Completed`, result v3, 39 evidence rows, 35 recommendations, exact EGP metrics, and zero recommendations without evidence IDs. |
+| Own-run authorization | PASS | `analysis.run.read_own` is actor-bound; history permission remains the explicit broader status path. Cross-user own-run access is denied by the backend policy path. |
+| Publication and source completeness | PASS | Definition/run identity, unique recommendation IDs, evidence references, 500-row evidence bound, and final `Complete=true` source page are enforced before publication; PostgreSQL and analyzer tests pass. |
+| Worker and readiness reliability | PASS | Claim semaphore release, graceful in-flight drain, durable queued cancellation, lease/retry fencing, and real Analysis schema readiness are covered by code and disposable runtime verification. |
+| Frontend discrepancy handoff | HANDOFF REQUIRED | Backend HTTP and persisted truth contain recommendations. Frontend must refresh completion state and distinguish retrieval failure/unavailable from a valid empty collection; no frontend change is included in this backend mission. |
+
 P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_APPROVAL`. Production-capacity certification, historical/branch source contracts and cash KPI ownership remain deferred.

@@ -26,6 +26,7 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
         var warnings = new List<string> { "analysis.source_current_only", "analysis.cash_metrics_unsupported" };
         string? cursor = null;
         string watermark;
+        var sourceComplete = false;
 
         await using (var extraction = await source.BeginReadSessionAsync(tenantId, query, ct))
         {
@@ -37,9 +38,12 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 warnings.AddRange(page.Warnings);
                 watermark = page.SourceWatermark;
                 cursor = page.NextCursor;
+                sourceComplete = page.Complete;
                 if (facts.Count > DatasetSafetyLimit)
                     throw new AnalysisException("analysis.dataset_limit_reached", "The analysis dataset exceeded the safe publication limit.");
             } while (cursor is not null);
+
+            if (!sourceComplete) throw new AnalysisException("analysis.source_incomplete", "The source did not confirm a complete snapshot before publication.");
 
             if (facts.Count > 0)
             {
@@ -94,12 +98,11 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
             .OrderByDescending(x => x.OpenBaseAmount)
             .Take(RecommendationLimit * 2)
             .ToArray();
-        var evidenceFacts = facts
-            .OrderByDescending(x => Math.Abs(SignedAmount(x)))
-            .Take(EvidenceSampleLimit)
-            .Concat(recommendationFacts)
+        var evidenceFacts = recommendationFacts
+            .Concat(facts.OrderByDescending(x => Math.Abs(SignedAmount(x))))
             .GroupBy(x => new { x.SourceType, x.SourceItemId })
             .Select(group => group.First())
+            .Take(EvidenceSampleLimit)
             .ToArray();
         var evidence = evidenceFacts.Select(x => ToEvidence(x, cutoff)).ToArray();
 

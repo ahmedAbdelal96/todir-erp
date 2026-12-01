@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.4-p3-2026-12-02",
+  "version": "1.5-backend-closure-2026-12-02",
   "created_on": "2026-11-22",
   "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "b7967afc1a7fd2c030b5e0d68021137344c02847",
+  "pinned_sha": "f231ddd493863c89d88bc6059cfb39ce17425768",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -52,7 +52,8 @@
       "evidence/collections-acceptance/collections-business-acceptance.md",
       "evidence/collections-acceptance/collections-business-acceptance.json",
       "evidence/collections-acceptance/collections-financial-consistency-correction.md",
-      "evidence/collections-acceptance/collections-financial-consistency-correction.json"
+      "evidence/collections-acceptance/collections-financial-consistency-correction.json",
+      "evidence/collections-acceptance/backend-truth-closure.md"
     ],
     "definition_version": 3,
     "fresh_database": "todir_p3_final_corrections_20261129",

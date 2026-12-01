@@ -1,8 +1,9 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
-using Npgsql;
 using System.Net.Sockets;
+using System.Collections.Concurrent;
+using System.Data.Common;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
@@ -17,19 +18,40 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         var interval = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_POLL_SECONDS", 2), 1, 60));
         var lease = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_LEASE_SECONDS", 120), 30, 900));
         using var gate = new SemaphoreSlim(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_MAX_CONCURRENCY", 1), 1, 4));
-        while (!stoppingToken.IsCancellationRequested)
+        var running = new ConcurrentDictionary<Guid, Task>();
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                if (await gate.WaitAsync(0, stoppingToken))
+                try
                 {
-                    var claim = await repository.ClaimNextJobAsync(workerId, lease, stoppingToken);
-                    if (claim is null) gate.Release(); else _ = ProcessAsync(claim, gate, stoppingToken);
+                    if (await gate.WaitAsync(0, stoppingToken))
+                    {
+                        AnalysisJobClaim? claim;
+                        try { claim = await repository.ClaimNextJobAsync(workerId, lease, stoppingToken); }
+                        catch { gate.Release(); throw; }
+                        if (claim is null) gate.Release();
+                        else
+                        {
+                            var jobId = claim.JobId;
+                            var task = ProcessAsync(claim, gate, stoppingToken);
+                            running[jobId] = task;
+                            _ = task.ContinueWith(completed => { running.TryRemove(jobId, out var removed); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                        }
+                    }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception exception) { AnalysisWorkerLog.ClaimFailed(logger, exception); }
+                await Task.Delay(interval, stoppingToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception) { AnalysisWorkerLog.ClaimFailed(logger, exception); }
-            await Task.Delay(interval, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            try { await Task.WhenAll(running.Values); }
+            catch (Exception exception) { AnalysisWorkerLog.ShutdownDrainFailed(logger, exception); }
         }
     }
 
@@ -134,7 +156,7 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
     private static bool IsRetryable(Exception exception) => exception switch
     {
         TimeoutException or IOException or SocketException => true,
-        NpgsqlException npgsql => npgsql.SqlState is not null && npgsql.SqlState.StartsWith("08", StringComparison.Ordinal),
+        DbException databaseException => databaseException.InnerException is IOException,
         _ => false
     };
 }

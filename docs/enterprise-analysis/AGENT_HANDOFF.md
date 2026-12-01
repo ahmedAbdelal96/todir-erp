@@ -1,5 +1,11 @@
 # Future-agent handoff
 
+## Backend truth/reliability closure — 2026-12-02
+
+The backend closure is recorded in [backend-truth-closure.md](evidence/collections-acceptance/backend-truth-closure.md). A fresh disposable migration/seed plus real API and AnalysisWorker run proved one persisted Completed run with result version 3, 39 evidence rows, 35 recommendation rows, exact EGP metrics, and `200` responses for run/result/evidence/recommendations. The backend fixes now enforce actor identity for `analysis.run.read_own`, fail-closed recommendation evidence linkage, hard evidence limits, source completeness, durable queued cancellation, worker permit/shutdown handling, and database/schema readiness.
+
+The earlier UI observation of a queued history row and no recommendations is not reproduced by backend truth: it is a frontend stale/error/empty-state handoff. The frontend owner must refresh the selected run after completion, preserve legal-entity scope, and distinguish failed retrieval from a valid empty result. This remains a backend-to-frontend handoff; no frontend source was changed in this backend mission. Finance/domain owner approval remains outstanding.
+
 ## Current P3 checkpoint — 2026-11-30
 
 P2 foundation remains accepted, and the authorized P3 Collections Pilot business validation is engineering-complete on `dev`, with phase status `READY_FOR_FINANCE_OWNER_APPROVAL`. A fresh disposable PostgreSQL 18.6 database `todir_p3_final_corrections_20261129` completed 289 migrations and Development Seed without compatibility SQL. Analysis reliability passed 10/10, Directory passed 11/11, Subledger authorization compatibility passed 3/3 plus the real PostgreSQL snapshot test 1/1, and security passed 7/7. Definition v3 separates gross debit, open credit and signed positions. The Subledger source now holds one bounded RepeatableRead read-only snapshot across all pages; Directory identity is explicitly a separate read. The hardened platform harness completed diagnostic `210/210` and two controlled repetitions of `6,600/6,600` with zero errors and zero maximum lock waits. See `evidence/collections-acceptance/collections-business-acceptance.md`, `collections-financial-consistency-correction.md` and their JSON records, plus retained P0/P2 evidence.
