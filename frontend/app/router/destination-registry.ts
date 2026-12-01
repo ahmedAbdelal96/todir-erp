@@ -1412,6 +1412,109 @@ export const PLANNING_DESTINATIONS: readonly NavDestination[] = [
   }
 ];
 
+export const SUPPORT_DESTINATIONS: readonly NavDestination[] = [
+  {
+    id: "support-overview",
+    category: "sales",
+    moduleId: "support",
+    path: "/support",
+    labelKey: "tabs.overview",
+    fallbackLabel: "مركز الدعم الفني",
+    icon: "service",
+    permission: {
+      anyOf: [
+        "support.case.read",
+        "support.case.create",
+        "support.analytics.read",
+        "support.reports.read",
+        "support.settings.manage"
+      ]
+    },
+    order: 10,
+    isPrimary: true,
+    mode: "read",
+    keywords: ["دعم", "تذاكر", "خدمة عملاء", "support", "helpdesk", "overview"]
+  },
+  {
+    id: "support-inbox",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/inbox",
+    labelKey: "tabs.inbox",
+    fallbackLabel: "صندوق الحالات والعمل اليومي",
+    icon: "service",
+    permission: { anyOf: ["support.case.read", "support.case.create", "support.case.reply"] },
+    order: 20,
+    mode: "mixed",
+    keywords: ["صندوق", "حالات", "تذاكر", "inbox", "cases", "tickets"]
+  },
+  {
+    id: "support-queues",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/queues",
+    labelKey: "tabs.queues",
+    fallbackLabel: "صفوف الانتظار والتوجيه",
+    icon: "service",
+    permission: { anyOf: ["support.case.read", "support.case.assign"] },
+    order: 30,
+    mode: "mixed",
+    keywords: ["صفوف", "توجيه", "queues", "routing"]
+  },
+  {
+    id: "support-sla",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/sla",
+    labelKey: "tabs.sla",
+    fallbackLabel: "اتفاقيات مستوى الخدمة والتصعيد",
+    icon: "service",
+    permission: { anyOf: ["support.analytics.read", "support.sla.monitor", "support.sla.override"] },
+    order: 40,
+    mode: "mixed",
+    keywords: ["sla", "تصعيد", "escalations", "breach"]
+  },
+  {
+    id: "support-knowledge",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/knowledge",
+    labelKey: "tabs.knowledge",
+    fallbackLabel: "قاعدة المعرفة والمشكلات المعروفة",
+    icon: "service",
+    permission: { anyOf: ["support.case.read", "support.settings.manage"] },
+    order: 50,
+    mode: "mixed",
+    keywords: ["معرفة", "مقالات", "قوالب", "knowledge", "known issues"]
+  },
+  {
+    id: "support-reports",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/reports",
+    labelKey: "tabs.reports",
+    fallbackLabel: "التقارير وتحليل الأداء",
+    icon: "service",
+    permission: { anyOf: ["support.reports.read"] },
+    order: 60,
+    mode: "read",
+    keywords: ["تقارير", "تحليلات", "csat", "reports", "analytics"]
+  },
+  {
+    id: "support-admin",
+    category: "sales",
+    moduleId: "support",
+    path: "/support/admin",
+    labelKey: "tabs.admin",
+    fallbackLabel: "إدارة الدعم والخصوصية والاستيراد",
+    icon: "settings",
+    permission: { anyOf: ["support.settings.manage", "support.privacy.manage", "support.import"] },
+    order: 70,
+    mode: "mixed",
+    keywords: ["خصوصية", "استيراد", "بوابة", "privacy", "import", "portal scopes"]
+  }
+];
+
 export function isDestinationPermitted(
   dest: NavDestination,
   access: EffectiveAccess | null | undefined

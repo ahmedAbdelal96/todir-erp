@@ -41,17 +41,17 @@ public sealed class SupportAnalyticsRepository(NpgsqlDataSource dataSource)
             )
             select
                 count(*)::int,
-                sum(case when coalesce(c.resolved_at,c.closed_at) >= $2 and coalesce(c.resolved_at,c.closed_at) < $3 then 1 else 0 end)::int,
-                sum(case when c.status in ('New','Open') then 1 else 0 end)::int,
+                coalesce(sum(case when coalesce(c.resolved_at,c.closed_at) >= $2 and coalesce(c.resolved_at,c.closed_at) < $3 then 1 else 0 end),0)::int,
+                coalesce(sum(case when c.status in ('New','Open') then 1 else 0 end),0)::int,
                 coalesce(avg(case when s.first_response_at is not null then extract(epoch from (s.first_response_at - c.created_at)) end)::numeric,0),
                 coalesce(avg(case when coalesce(c.resolved_at,c.closed_at) is not null then extract(epoch from (coalesce(c.resolved_at,c.closed_at) - c.created_at)) end)::numeric,0),
                 coalesce((100.0 * sum(case when s.first_response_due_at is not null and s.first_response_at is not null and not s.first_response_breached then 1 else 0 end)
                     / nullif(sum(case when s.first_response_due_at is not null then 1 else 0 end),0))::numeric,0),
                 coalesce((100.0 * sum(case when s.resolution_due_at is not null and coalesce(c.resolved_at,c.closed_at) is not null and not s.resolution_breached then 1 else 0 end)
                     / nullif(sum(case when s.resolution_due_at is not null then 1 else 0 end),0))::numeric,0),
-                sum(case when s.first_response_breached then 1 else 0 end)::int,
-                sum(case when s.resolution_breached then 1 else 0 end)::int,
-                sum(case when s.id is null then 1 else 0 end)::int,
+                coalesce(sum(case when s.first_response_breached then 1 else 0 end),0)::int,
+                coalesce(sum(case when s.resolution_breached then 1 else 0 end),0)::int,
+                coalesce(sum(case when s.id is null then 1 else 0 end),0)::int,
                 coalesce(avg(csat.score)::numeric,0),
                 coalesce((100.0 * sum(case when exists (
                     select 1 from business_support.support_case_state_history h

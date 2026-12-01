@@ -92,8 +92,32 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
     public async Task<SupportCaseDetails?> GetAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var caseCommand = new NpgsqlCommand("select id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); caseCommand.Parameters.AddWithValue(tenantId.Value); caseCommand.Parameters.AddWithValue(caseId); await using var caseReader = await caseCommand.ExecuteReaderAsync(ct); if (!await caseReader.ReadAsync(ct)) return null; var summary = ReadSummary(caseReader); await caseReader.CloseAsync();
-        await using var messageCommand = new NpgsqlCommand("select id,visibility,author_type,author_id,text_body,created_at from business_support.support_message where tenant_id=$1 and case_id=$2 order by created_at,id", connection, transaction); messageCommand.Parameters.AddWithValue(tenantId.Value); messageCommand.Parameters.AddWithValue(caseId); await using var messageReader = await messageCommand.ExecuteReaderAsync(ct); var messages = new List<SupportMessageView>(); while (await messageReader.ReadAsync(ct)) messages.Add(new(messageReader.GetGuid(0), Enum.Parse<SupportMessageVisibility>(messageReader.GetString(1)), messageReader.GetString(2), messageReader.IsDBNull(3) ? null : messageReader.GetGuid(3), messageReader.GetString(4), messageReader.GetFieldValue<DateTimeOffset>(5))); await messageReader.CloseAsync(); await transaction.CommitAsync(ct); return new(summary, messages);
+        await using var caseCommand = new NpgsqlCommand("select id,case_number,customer_party_id,subject,status,priority,severity,channel,assigned_agent_id,created_at,updated_at,legal_entity_id,requester_contact_id,category_id,waiting_on,resolution_code,resolution_notes,public_resolution,assigned_queue_id,site_id,requester_external_identity_id from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); caseCommand.Parameters.AddWithValue(tenantId.Value); caseCommand.Parameters.AddWithValue(caseId); await using var caseReader = await caseCommand.ExecuteReaderAsync(ct); if (!await caseReader.ReadAsync(ct)) return null; var summary = ReadSummary(caseReader);
+        var metadata = new SupportCaseMetadata(
+            caseReader.GetGuid(11),
+            caseReader.IsDBNull(12) ? null : caseReader.GetGuid(12),
+            caseReader.IsDBNull(13) ? null : caseReader.GetGuid(13),
+            caseReader.IsDBNull(14) ? null : caseReader.GetString(14),
+            caseReader.IsDBNull(15) ? null : caseReader.GetString(15),
+            caseReader.IsDBNull(16) ? null : caseReader.GetString(16),
+            caseReader.IsDBNull(17) ? null : caseReader.GetString(17),
+            caseReader.IsDBNull(18) ? null : caseReader.GetGuid(18),
+            caseReader.IsDBNull(19) ? null : caseReader.GetGuid(19),
+            caseReader.IsDBNull(20) ? null : caseReader.GetGuid(20));
+        await caseReader.CloseAsync();
+        await using var messageCommand = new NpgsqlCommand("select id,visibility,author_type,author_id,text_body,created_at from business_support.support_message where tenant_id=$1 and case_id=$2 order by created_at,id", connection, transaction); messageCommand.Parameters.AddWithValue(tenantId.Value); messageCommand.Parameters.AddWithValue(caseId); await using var messageReader = await messageCommand.ExecuteReaderAsync(ct); var messages = new List<SupportMessageView>(); while (await messageReader.ReadAsync(ct)) messages.Add(new(messageReader.GetGuid(0), Enum.Parse<SupportMessageVisibility>(messageReader.GetString(1)), messageReader.GetString(2), messageReader.IsDBNull(3) ? null : messageReader.GetGuid(3), messageReader.GetString(4), messageReader.GetFieldValue<DateTimeOffset>(5))); await messageReader.CloseAsync(); await transaction.CommitAsync(ct); return new(summary, messages, metadata);
+    }
+
+    public async Task<IReadOnlyCollection<SupportStateHistoryView>> ListHistoryAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,from_status,to_status,reason,actor_id,occurred_at from business_support.support_case_state_history where tenant_id=$1 and case_id=$2 order by occurred_at desc,id desc limit 100", connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(caseId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<SupportStateHistoryView>();
+        while (await reader.ReadAsync(ct))
+            result.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetFieldValue<DateTimeOffset>(5)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
     public async Task<SupportMessageView> AddMessageAsync(TenantId tenantId, Guid actorId, Guid caseId, SupportMessageVisibility visibility, string text, string idempotencyKey, CancellationToken ct)

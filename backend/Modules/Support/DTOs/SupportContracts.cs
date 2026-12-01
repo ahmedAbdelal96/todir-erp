@@ -10,7 +10,23 @@ public sealed record PreviewSupportRoutingRequest(Guid CaseId, Guid? QueueId);
 public sealed record AssignSupportCaseRequest(Guid? AgentId, string? Reason);
 public sealed record SupportCaseSummary(Guid Id, string Number, Guid? CustomerPartyId, string Subject, SupportCaseStatus Status, SupportPriority Priority, SupportSeverity Severity, SupportChannel Channel, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 public sealed record SupportMessageView(Guid Id, SupportMessageVisibility Visibility, string AuthorType, Guid? AuthorId, string Text, DateTimeOffset CreatedAt);
-public sealed record SupportCaseDetails(SupportCaseSummary Case, IReadOnlyCollection<SupportMessageView> Messages);
+public sealed record SupportCaseMetadata(
+    Guid LegalEntityId,
+    Guid? RequesterContactId,
+    Guid? CategoryId,
+    string? WaitingOn,
+    string? ResolutionCode,
+    string? ResolutionNotes,
+    string? PublicResolution,
+    Guid? AssignedQueueId,
+    Guid? SiteId,
+    Guid? RequesterExternalIdentityId);
+public sealed record SupportCaseDetails(SupportCaseSummary Case, IReadOnlyCollection<SupportMessageView> Messages, SupportCaseMetadata? Metadata = null);
+public sealed record SupportCategoryView(Guid Id, string Code, string NameAr, string NameEn);
+public sealed record SupportStateHistoryView(Guid Id, string? FromStatus, string ToStatus, string? Reason, Guid? ActorId, DateTimeOffset OccurredAt);
+public sealed record SupportSlaPolicyView(Guid Id, string Name, string? Priority, string? Severity, string? Channel, int? FirstResponseTargetSeconds, int ResolutionTargetSeconds, string PausePolicy, string Status);
+public sealed record SupportRoutingRuleView(Guid Id, string Name, int Priority, Guid? TargetQueueId, string AssignmentMode, string Status);
+public sealed record SupportAiAssistRequest(string? TargetLanguage = null, string? TargetCapability = null, string? DraftInput = null);
 public sealed record AddCaseReferenceRequest(string SourceModule, string SourceType, Guid SourceId, string? ReferenceLabel);
 public sealed record CaseReferenceView(Guid Id, string SourceModule, string SourceType, Guid SourceId, string? ReferenceLabel, DateTimeOffset CreatedAt);
 public sealed record AddPhoneInteractionRequest(string Direction, string PhoneNumber, DateTimeOffset StartedAt, int? DurationSeconds, string? Outcome, string? RecordingReference, string? Notes);

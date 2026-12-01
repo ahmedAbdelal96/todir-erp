@@ -53,6 +53,8 @@ import { ar as qualityAr } from "../modules/quality/i18n/ar.ts";
 import { en as qualityEn } from "../modules/quality/i18n/en.ts";
 import { ar as planningAr } from "../modules/planning/i18n/ar.ts";
 import { en as planningEn } from "../modules/planning/i18n/en.ts";
+import { ar as supportAr } from "../modules/support/i18n/ar.ts";
+import { en as supportEn } from "../modules/support/i18n/en.ts";
 
 const resources = {
   ar: {
@@ -82,6 +84,7 @@ const resources = {
     manufacturing: manufacturingAr,
     quality: qualityAr,
     planning: planningAr,
+    support: supportAr,
     settings: settingsAr
   },
   en: {
@@ -111,6 +114,7 @@ const resources = {
     manufacturing: manufacturingEn,
     quality: qualityEn,
     planning: planningEn,
+    support: supportEn,
     settings: settingsEn
   }
 } as const;

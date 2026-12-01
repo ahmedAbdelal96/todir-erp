@@ -387,6 +387,168 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         await transaction.CommitAsync(ct); return new(relationId, newCaseId, sourceCaseId, "SplitFrom", request.Reason, createdAt);
     }
 
+    public async Task<IReadOnlyCollection<CaseReferenceView>> ListReferencesAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,source_module,source_type,source_id,reference_label,created_at from business_support.support_case_reference where tenant_id=$1 and case_id=$2 order by created_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<CaseReferenceView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<PhoneInteractionView>> ListPhoneInteractionsAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,direction,phone_number,started_at,duration_seconds,outcome,notes,created_at from business_support.support_phone_interaction where tenant_id=$1 and case_id=$2 order by started_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<PhoneInteractionView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetInt32(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetFieldValue<DateTimeOffset>(7)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<HandoffView>> ListHandoffsAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at from business_support.support_handoff where tenant_id=$1 and case_id=$2 order by created_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<HandoffView>();
+        while (await reader.ReadAsync(ct)) result.Add(ReadHandoff(reader));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<EscalationView>> ListEscalationsAsync(TenantId tenantId, Guid? caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        var sql = caseId is null
+            ? "select id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at from business_support.support_escalation where tenant_id=$1 order by created_at desc,id desc limit 100"
+            : "select id,case_id,escalation_type,reason,trigger,owner_agent_id,status,created_by,created_at,resolved_at from business_support.support_escalation where tenant_id=$1 and case_id=$2 order by created_at desc,id desc limit 100";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        if (caseId is null) Add(command, tenantId.Value); else Add(command, tenantId.Value, caseId.Value);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<EscalationView>();
+        while (await reader.ReadAsync(ct)) result.Add(ReadEscalation(reader));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<SupportCaseRelationView>> ListRelationsAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,source_case_id,target_case_id,relation_type,reason,created_at from business_support.support_case_relation where tenant_id=$1 and (source_case_id=$2 or target_case_id=$2) order by created_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<SupportCaseRelationView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<CsatView?> GetCsatAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,score,comment,channel,submitted_at from business_support.support_case_csat where tenant_id=$1 and case_id=$2", connection, transaction);
+        Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
+        CsatView? result = await reader.ReadAsync(ct) ? new(reader.GetGuid(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetFieldValue<DateTimeOffset>(4)) : null;
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<SupportCategoryView>> ListCategoriesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,code,name_ar,name_en from business_support.support_category where tenant_id=$1 order by name_ar,id limit 100", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<SupportCategoryView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<ReplyTemplateView>> ListReplyTemplatesAsync(TenantId tenantId, string? locale, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,code,locale,name,body,status,updated_at from business_support.support_reply_template where tenant_id=$1 and ($2='' or locale=$2) order by name,id limit 100", connection, transaction);
+        Add(command, tenantId.Value, locale?.Trim() ?? ""); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<ReplyTemplateView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetFieldValue<DateTimeOffset>(6)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<KnownIssueView>> ListKnownIssuesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,code,title,description,status,workaround,knowledge_article_id,updated_at from business_support.support_known_issue where tenant_id=$1 order by updated_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<KnownIssueView>();
+        while (await reader.ReadAsync(ct)) result.Add(ReadKnownIssue(reader));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<KnowledgeArticleAdminView>> ListKnowledgeArticlesAdminAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,slug,title,locale,status,category_id,updated_at from business_support.support_knowledge_article where tenant_id=$1 order by updated_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<KnowledgeArticleAdminView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<KnowledgeVersionView>> ListKnowledgeVersionsAsync(TenantId tenantId, Guid articleId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,article_id,version_number,title,body,locale,status,created_by,created_at,reviewed_by,reviewed_at,published_at from business_support.support_knowledge_article_version where tenant_id=$1 and article_id=$2 order by version_number desc,id desc limit 50", connection, transaction);
+        Add(command, tenantId.Value, articleId); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<KnowledgeVersionView>();
+        while (await reader.ReadAsync(ct)) result.Add(ReadKnowledgeVersion(reader));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<SupportPresenceView?> GetPresenceAsync(TenantId tenantId, Guid agentId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select agent_id,presence,capacity_override,changed_at from business_support.support_agent_presence where tenant_id=$1 and agent_id=$2", connection, transaction);
+        Add(command, tenantId.Value, agentId); await using var reader = await command.ExecuteReaderAsync(ct);
+        SupportPresenceView? result = await reader.ReadAsync(ct) ? new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.GetFieldValue<DateTimeOffset>(3)) : null;
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<ExternalIdentityView>> ListExternalIdentitiesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,channel,normalized_address,display_name,verification_state,linked_contact_id,linked_party_id,created_at from business_support.support_external_identity where tenant_id=$1 order by created_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<ExternalIdentityView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.IsDBNull(6) ? null : reader.GetGuid(6), reader.GetFieldValue<DateTimeOffset>(7)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<PortalAccessScopeView>> ListPortalAccessScopesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,external_identity_id,party_id,role,site_id,active,granted_at from business_support.support_portal_access_scope where tenant_id=$1 order by granted_at desc,id desc limit 100", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<PortalAccessScopeView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.GetBoolean(5), reader.GetFieldValue<DateTimeOffset>(6)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<SupportSlaPolicyView>> ListSlaPoliciesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,name,priority,severity,channel,first_response_target_seconds,resolution_target_seconds,pause_policy,status from business_support.support_sla_policy_version where tenant_id=$1 order by effective_from desc,id desc limit 50", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<SupportSlaPolicyView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.GetInt32(6), reader.GetString(7), reader.GetString(8)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
+    public async Task<IReadOnlyCollection<SupportRoutingRuleView>> ListRoutingRulesAsync(TenantId tenantId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,name,priority,target_queue_id,assignment_mode,status from business_support.support_routing_rule_version where tenant_id=$1 order by priority,effective_from desc limit 50", connection, transaction);
+        Add(command, tenantId.Value); await using var reader = await command.ExecuteReaderAsync(ct);
+        var result = new List<SupportRoutingRuleView>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.GetString(4), reader.GetString(5)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+    }
+
     private static string Normalize(string channel, string address) => channel.Equals("Email", StringComparison.OrdinalIgnoreCase) ? address.Trim().ToLowerInvariant() : new string(address.Where(char.IsLetterOrDigit).ToArray());
     private static T DeserializeContext<T>(string contextJson, Guid? customerPartyId, Guid legalEntityId, string title)
     {

@@ -30,6 +30,7 @@ import { settingsRoutes } from "@modules/settings/public.ts";
 import { manufacturingRoutes } from "@modules/manufacturing/public.ts";
 import { qualityRoutes } from "@modules/quality/public.ts";
 import { planningRoutes } from "@modules/planning/public.ts";
+import { supportRoutes } from "@modules/support/public.ts";
 import { useTranslation } from "react-i18next";
 
 import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
@@ -120,6 +121,7 @@ const workspaceRoutes: RouteObject = {
     ...protectModuleRoutes(manufacturingRoutes),
     ...protectModuleRoutes(qualityRoutes),
     ...protectModuleRoutes(planningRoutes),
+    ...protectModuleRoutes(supportRoutes),
     ...protectModuleRoutes(salesRoutes),
     ...protectModuleRoutes(purchasingRoutes),
     ...protectModuleRoutes(hrRoutes),
@@ -139,6 +141,10 @@ const workspaceRoutes: RouteObject = {
 
 const publicRoutes: RouteObject[] = [
   ...(paymentsRoutes.publicRoutes ?? []).map((route) => ({
+    ...route,
+    errorElement: <RouteErrorView />
+  })),
+  ...(supportRoutes.publicRoutes ?? []).map((route) => ({
     ...route,
     errorElement: <RouteErrorView />
   }))

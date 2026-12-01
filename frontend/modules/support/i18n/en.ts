@@ -1,0 +1,346 @@
+export const en = {
+  moduleName: "Helpdesk & Customer Support",
+  tabs: {
+    overview: "Support Overview",
+    inbox: "Agent Inbox & Cases",
+    queues: "Queues & Routing",
+    sla: "SLA & Escalations",
+    knowledge: "Knowledge & Known Issues",
+    reports: "Reports & Analytics",
+    admin: "Support Admin, Privacy & Import"
+  },
+  statuses: {
+    New: "New",
+    Open: "Open",
+    Resolved: "Resolved",
+    Closed: "Closed",
+    Cancelled: "Cancelled",
+    Merged: "Merged"
+  },
+  waitingOn: {
+    None: "Not Waiting",
+    Customer: "Waiting on Customer",
+    InternalTeam: "Waiting on Internal Team",
+    ThirdParty: "Waiting on Third Party"
+  },
+  priorities: {
+    Low: "Low",
+    Normal: "Normal",
+    High: "High",
+    Urgent: "Urgent"
+  },
+  severities: {
+    Minor: "Minor",
+    Normal: "Normal",
+    Major: "Major",
+    Critical: "Critical"
+  },
+  channels: {
+    Manual: "Manual",
+    Email: "Email",
+    WhatsApp: "WhatsApp",
+    Phone: "Phone",
+    Portal: "Customer Portal",
+    Chat: "Live Chat"
+  },
+  presence: {
+    Available: "Available",
+    Busy: "Busy",
+    Away: "Away",
+    Offline: "Offline"
+  },
+  handoffStates: {
+    Requested: "Referral Requested",
+    Accepted: "Accepted by Owner",
+    InProgress: "In Progress at Owner",
+    Completed: "Owner Record Created",
+    Rejected: "Rejected",
+    Cancelled: "Cancelled"
+  },
+  handoffCapabilities: {
+    service: "Field Service & Maintenance",
+    quality: "Quality Management",
+    returns: "Sales Returns",
+    refunds: "Payments Refund Review",
+    crm: "CRM Commercial Referral"
+  },
+  knowledgeStatuses: {
+    Draft: "Draft",
+    InReview: "In Review",
+    Published: "Published",
+    Retired: "Retired"
+  },
+  knownIssueStatuses: {
+    Open: "Open",
+    Mitigated: "Mitigated (Workaround Available)",
+    Resolved: "Resolved",
+    Retired: "Retired"
+  },
+  actions: {
+    newCase: "Create Support Case",
+    claim: "Claim Case",
+    assign: "Assign Agent",
+    assignNext: "Assign Next from Queue",
+    replyCustomer: "Send Customer Reply",
+    addInternalNote: "Add Internal Note",
+    saveTriage: "Save Triage",
+    resolveCase: "Mark Resolved",
+    closeCase: "Close Case",
+    reopenCase: "Reopen Case",
+    cancelCase: "Cancel Case",
+    setWaiting: "Update Waiting On",
+    mergeCase: "Merge Into Case",
+    splitCase: "Split Case",
+    logPhone: "Log Phone Call",
+    addReference: "Link Business Reference",
+    createHandoff: "Create Business Handoff",
+    executeHandoff: "Execute at Owner",
+    escalate: "Escalate Case",
+    ensureSla: "Apply SLA Policy",
+    overrideSla: "Audited SLA Override",
+    monitorSla: "Run SLA Monitor",
+    previewRouting: "Preview Routing",
+    commitRouting: "Commit Routing",
+    useTemplate: "Insert Reply Template",
+    insertKnowledge: "Insert Knowledge Answer",
+    aiSummarize: "Summarize Case",
+    aiClassify: "Suggest Classification",
+    aiDraftReply: "Draft Reply",
+    aiTranslate: "Suggest Translation",
+    aiDuplicates: "Check Duplicates",
+    aiKnownIssues: "Match Known Issues",
+    aiHandoffSummary: "Handoff Summary",
+    backToInbox: "Back to Inbox",
+    retry: "Retry",
+    cancel: "Cancel",
+    save: "Save",
+    submit: "Confirm",
+    refresh: "Refresh",
+    openCase: "Open Case",
+    exportPrivacy: "Export Privacy Package",
+    toggleLegalHold: "Update Legal Hold",
+    redactCase: "Redact Sensitive Data",
+    grantPortalScope: "Grant Portal Scope",
+    resolveIdentity: "Resolve External Identity",
+    linkIdentity: "Link Identity to Customer"
+  },
+  perspectives: {
+    all: "All Cases",
+    mine: "My Cases",
+    unassigned: "Unassigned",
+    open: "Open",
+    resolved: "Resolved",
+    closed: "Closed",
+    critical: "Critical & Urgent",
+    waitingCustomer: "Waiting Customer",
+    waitingInternal: "Waiting Internal"
+  },
+  labels: {
+    caseNumber: "Case Number",
+    subject: "Subject",
+    description: "Description",
+    customer: "Customer Account",
+    requesterContact: "Requester / Contact",
+    channel: "Channel",
+    status: "Status",
+    priority: "Priority (Work Order)",
+    severity: "Severity (Impact)",
+    waitingOn: "Waiting On",
+    assignedAgent: "Assigned Agent",
+    queue: "Queue",
+    category: "Category",
+    createdAt: "Created At",
+    updatedAt: "Updated At",
+    timeline: "Conversation & History",
+    customerVisibleBadge: "Customer Visible",
+    internalOnlyBadge: "Internal Note (Team Only)",
+    replyPlaceholder: "Write your customer-facing reply...",
+    internalNotePlaceholder: "Write an internal note for your team (never visible to customer)...",
+    resolutionCode: "Resolution Code",
+    resolutionNotes: "Internal Resolution Notes",
+    publicResolution: "Customer-Facing Resolution Summary",
+    reason: "Reason",
+    slaFirstResponse: "First Response Due",
+    slaResolution: "Resolution Due",
+    slaBreached: "Breached",
+    slaOnTrack: "On Track",
+    slaPausedSeconds: "Paused Seconds",
+    noData: "No matching records found",
+    noPermission: "You do not have permission to view this section.",
+    loading: "Loading data...",
+    errorGeneric: "Unable to load data. Please try again.",
+    unknownCustomer: "Unknown requester (not linked to customer)",
+    aiDisclaimer: "AI Suggestion — Requires agent review and approval before sending or executing.",
+    handoffDisclaimer: "Handoff completion means only that the owner record was created, not that a refund was paid, a return was received, or a field visit finished.",
+    legalHoldActive: "Legal Hold Active — Redaction and deletion blocked",
+    phoneDirection: "Call Direction",
+    phoneNumber: "Phone Number",
+    phoneDuration: "Duration (Seconds)",
+    phoneOutcome: "Call Outcome",
+    sourceModule: "Source Module",
+    sourceType: "Document Type",
+    sourceId: "Source ID",
+    referenceLabel: "Reference Label",
+    targetCapability: "Target Capability",
+    requestType: "Request Type",
+    salesOrderId: "Sales Order ID",
+    salesLineId: "Sales Order Line ID",
+    returnQuantity: "Return Quantity",
+    refundAmount: "Requested Refund Amount",
+    currencyCode: "Currency",
+    paymentId: "Original Payment ID",
+    portalTitle: "Customer Support Portal",
+    portalSubtitle: "Ask for help, track your authorized cases, and search public knowledge",
+    csatScore: "Service Rating (1 to 5)",
+    csatComment: "Feedback on resolution",
+    csatSubmit: "Submit Rating",
+    knowledgeSearchPlaceholder: "Search support articles and guidance...",
+    slug: "Slug",
+    title: "Title",
+    locale: "Locale",
+    body: "Body",
+    code: "Code",
+    workaround: "Approved Workaround",
+    targetCaseId: "Target Case ID",
+    escalationType: "Escalation Type",
+    trigger: "Escalation Trigger",
+    dateFrom: "From Date",
+    dateTo: "To Date",
+    batchReference: "Batch Reference",
+    sourceSystem: "Source System",
+    legacyPayload: "Legacy Cases Payload (JSON)"
+  },
+  overview: {
+    kpiOpenBacklog: "Open Backlog",
+    kpiAtRisk: "SLA At-Risk / Breached",
+    kpiCsat: "Average CSAT",
+    quickActions: "Quick Actions",
+    overloadedQueues: "Active Support Queues",
+    atRiskCases: "Cases Requiring SLA Attention",
+    recurringIssues: "Recurring Known Issues",
+    openCasesCount: "open cases"
+  },
+  messages: {
+    caseCreated: "Support case created successfully.",
+    replySent: "Customer reply sent successfully.",
+    noteAdded: "Internal note saved.",
+    statusUpdated: "Case status updated successfully.",
+    triageSaved: "Triage classification, priority, and severity saved.",
+    claimed: "Case claimed and assigned to you.",
+    assigned: "Case assigned successfully.",
+    handoffCreated: "Business handoff created successfully.",
+    handoffExecuted: "Business handoff executed at owner module.",
+    slaEnsured: "SLA policy applied to case.",
+    slaOverridden: "Audited SLA override recorded.",
+    csatSubmitted: "Thank you! Your rating has been recorded.",
+    identityLinked: "External identity linked to customer record.",
+    legalHoldUpdated: "Legal hold status updated.",
+    redacted: "Sensitive case data redacted."
+  },
+  errors: {
+    "support.idempotency_required": "An idempotency key is required for this operation.",
+    "support.invalid_case_transition": "This case status transition is not allowed.",
+    "support.waiting_on_required": "Please specify the waiting reason.",
+    "support.case_not_found": "Support case not found.",
+    "support.case_claim_conflict": "This case was already claimed by another agent.",
+    "support.portal_scope_denied": "You do not have portal access to this case.",
+    "support.privacy_legal_hold_active": "Legal hold is active and blocks redaction.",
+    "support.queue_empty": "No unassigned cases are currently in this queue.",
+    "support.sla_policy_not_found": "No matching SLA policy was found for this case.",
+    "support.handoff_context_scope_invalid": "Handoff legal entity or customer does not match the case."
+  },
+  help: {
+    overview: {
+      summary: "Customer Support command center for tracking open backlog, SLA commitments, and recurring issues.",
+      workflowSteps: [
+        "Review open backlog and SLA at-risk indicators.",
+        "Select any case or queue to jump directly into resolution.",
+        "Use Create Support Case for immediate phone or manual intake."
+      ],
+      keyConcepts: [
+        { term: "Support Case", definition: "One coherent record for a customer problem across all channels and handoffs." },
+        { term: "Waiting On", definition: "An operational pause reason on an Open case, separate from lifecycle status." }
+      ],
+      proTips: ["Use the Agent Inbox for continuous daily work without losing context."],
+      faqs: [{ question: "Do we need routing rules before handling cases?", answer: "No, small teams can create, assign, reply, and resolve immediately with safe defaults." }]
+    },
+    inbox: {
+      summary: "Daily agent workspace for filtering cases by perspective, claiming work, and resolving issues.",
+      workflowSteps: [
+        "Choose a work perspective (My Cases, Unassigned, Critical, Open).",
+        "Claim a case or open it to view the full omnichannel timeline.",
+        "Create a new case directly during a customer call."
+      ],
+      keyConcepts: [
+        { term: "Priority vs Severity", definition: "Priority drives work order; Severity measures business impact." }
+      ],
+      proTips: ["Click any row to open the full Case Resolution Workspace."],
+      faqs: [{ question: "What is the difference between Reply and Internal Note?", answer: "Customer Replies are sent to the customer channel; Internal Notes stay strictly internal." }]
+    },
+    queues: {
+      summary: "Manage support queues, agent operational presence, and deterministic routing.",
+      workflowSteps: [
+        "Set your presence (Available, Busy, Away) for routing capacity.",
+        "Select a queue to inspect waiting cases.",
+        "Use Assign Next to atomically claim the highest-priority case."
+      ],
+      keyConcepts: [
+        { term: "Operational Presence", definition: "Controls support routing capacity only and is never HR attendance." }
+      ],
+      proTips: ["Preview routing before committing to verify rule explainability."],
+      faqs: [{ question: "What happens if two agents click Assign Next simultaneously?", answer: "Database row locking ensures each case is assigned to only one agent." }]
+    },
+    sla: {
+      summary: "Monitor SLA commitments, breaches, audited overrides, and escalations.",
+      workflowSteps: [
+        "Inspect cases approaching or past first-response and resolution targets.",
+        "Run SLA Monitor to persist breach evidence.",
+        "Record an audited SLA override with a mandatory reason when justified."
+      ],
+      keyConcepts: [
+        { term: "Historical Truth", definition: "Policy changes or overrides never rewrite historical breach evidence." }
+      ],
+      proTips: ["Only Waiting on Customer pauses the SLA clock when configured by policy."],
+      faqs: [{ question: "Does internal waiting stop the customer clock?", answer: "No, SLA measures the commitment to the customer." }]
+    },
+    knowledge: {
+      summary: "Manage Arabic/English Knowledge articles, reply templates, and known issues.",
+      workflowSteps: [
+        "Search published Knowledge articles for quick insertion into replies.",
+        "Create draft versions, submit for review, and publish.",
+        "Track known issues with approved workarounds."
+      ],
+      keyConcepts: [
+        { term: "Customer Visibility", definition: "Only published public/portal articles appear in the Customer Portal." }
+      ],
+      proTips: ["Use reply templates with safe placeholders for consistent responses."],
+      faqs: [{ question: "Are raw tickets published automatically?", answer: "No, Knowledge requires explicit review and publication." }]
+    },
+    reports: {
+      summary: "Authoritative Support KPIs with documented definitions and drill-through to underlying cases.",
+      workflowSteps: [
+        "Select date range and optional queue or status filters.",
+        "Review metric definitions and values.",
+        "Click any metric to drill through to the underlying cases."
+      ],
+      keyConcepts: [
+        { term: "Imported History", definition: "Legacy cases without historical SLA evidence remain explicitly Unknown." }
+      ],
+      proTips: ["Every metric links directly to actionable underlying cases without routine Excel exports."],
+      faqs: [{ question: "Is agent online time used as employee performance?", answer: "No, reports measure resolution outcomes, SLA, and CSAT only." }]
+    },
+    admin: {
+      summary: "Manage external identities, portal access scopes, privacy controls, and legacy imports.",
+      workflowSteps: [
+        "Resolve external identities and link them to Directory customers/contacts.",
+        "Grant explicit portal scopes (Requester or site-scoped AccountAdmin).",
+        "Manage legal hold, privacy export, redaction, and legacy import reconciliation."
+      ],
+      keyConcepts: [
+        { term: "Legal Hold", definition: "Blocks redaction and retention mutation while active." }
+      ],
+      proTips: ["Communication channel accounts (WhatsApp/Email) are managed centrally in Platform Settings."],
+      faqs: [{ question: "Does linking a phone number expose all company cases?", answer: "No, portal visibility requires explicit access scope." }]
+    }
+  }
+} as const;

@@ -25,6 +25,7 @@ import { settingsRoutes } from "../../modules/settings/public.ts";
 import { manufacturingRoutes } from "../../modules/manufacturing/public.ts";
 import { qualityRoutes } from "../../modules/quality/public.ts";
 import { planningRoutes } from "../../modules/planning/public.ts";
+import { supportRoutes } from "../../modules/support/public.ts";
 import type { ModuleNavigationRegistration, NavigationCategory } from "./route-contract.ts";
 import type { EffectiveAccess } from "../../core/runtime/effective-access.ts";
 import { isModulePermitted } from "./destination-registry.ts";
@@ -54,6 +55,7 @@ const MODULE_CATEGORIES: Record<string, NavigationCategory> = {
   fixedAssets: "finance",
   "fixed-assets": "finance",
   planning: "finance",
+  support: "sales",
   hr: "hr",
   payroll: "hr",
   identity: "admin",
@@ -93,6 +95,7 @@ const rawRegistry: readonly ModuleNavigationRegistration[] = [
   manufacturingRoutes.navigation,
   qualityRoutes.navigation,
   planningRoutes.navigation,
+  supportRoutes.navigation,
   salesRoutes.navigation,
   purchasingRoutes.navigation,
   hrRoutes.navigation,
