@@ -346,6 +346,15 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
         }, ct);
     }
 
+    public async Task<Guid?> FindReturnBySupportExternalReferenceAsync(TenantId tenant, string externalReference, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id from business_sales.sales_return_request where tenant_id=$1 and support_external_reference=$2", connection);
+        Add(command, tenant.Value, externalReference.Trim());
+        var value = await command.ExecuteScalarAsync(ct);
+        return value is Guid id ? id : null;
+    }
+
     public async Task<SalesReturnView?> GetReturnAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)
     {
         await using var connection = await OpenAsync(tenant, ct); await using var command = new NpgsqlCommand("select party_id,state,source_document_type,source_document_id,reason,version from business_sales.sales_return_request where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection); Add(command, tenant.Value, legalEntityId, id); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var partyId = reader.GetGuid(0); var state = reader.GetString(1); var sourceType = reader.GetString(2); Guid? sourceId = reader.IsDBNull(3) ? null : reader.GetGuid(3); var reason = reader.GetString(4); var version = reader.GetInt64(5); await reader.CloseAsync();

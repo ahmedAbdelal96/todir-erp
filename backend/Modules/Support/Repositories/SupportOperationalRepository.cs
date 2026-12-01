@@ -46,7 +46,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
 
     public async Task<HandoffView> UpdateHandoffAsync(TenantId tenantId, Guid handoffId, UpdateSupportHandoffRequest request, CancellationToken ct)
     {
-        if (request.State is not ("Accepted" or "InProgress" or "Completed" or "Rejected" or "Cancelled")) throw new SupportException("support.handoff_state_invalid");
+        if (request.State is not ("Accepted" or "InProgress" or "Rejected" or "Cancelled")) throw new SupportException("support.handoff_state_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         await using var currentCommand = new NpgsqlCommand("select state from business_support.support_handoff where tenant_id=$1 and id=$2 for update", connection, transaction); Add(currentCommand, tenantId.Value, handoffId); var current = await currentCommand.ExecuteScalarAsync(ct) as string ?? throw new SupportException("support.handoff_not_found"); if (!IsValidHandoffTransition(current, request.State)) throw new SupportException("support.handoff_state_transition");
         await using var command = new NpgsqlCommand("update business_support.support_handoff set state=$1,linked_object_type=$2,linked_object_id=$3,updated_at=now() where tenant_id=$4 and id=$5 returning id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at", connection, transaction); Add(command, request.State, (object?)request.LinkedObjectType ?? DBNull.Value, (object?)request.LinkedObjectId ?? DBNull.Value, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = new HandoffView(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
@@ -64,7 +64,6 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         try
         {
             var request = new SupportHandoffOwnerRequest(handoffId, legalEntityId, customerPartyId, title, description, $"support-handoff:{handoffId:D}", contextJson);
-            if (target is "returns" or "refunds" or "crm") EnsureContextScope(contextJson, legalEntityId, customerPartyId);
             var owner = target switch
             {
                 "service" => serviceHandoff is null ? throw new SupportException("support.service_handoff_unavailable") : await serviceHandoff.CreateFromSupportAsync(tenantId, actorId, request, ct),
@@ -388,35 +387,28 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
     {
         try
         {
-            var value = JsonSerializer.Deserialize<T>(contextJson, HandoffJsonOptions);
-            if (value is not null) return value;
-        }
-        catch (JsonException) { }
-        throw new SupportException("support.handoff_context_required");
-    }
-    private static void EnsureContextScope(string contextJson, Guid legalEntityId, Guid? customerPartyId)
-    {
-        try
-        {
             using var document = JsonDocument.Parse(contextJson);
-            var root = document.RootElement;
-            var requestedEntity = root.EnumerateObject().FirstOrDefault(property => property.Name.Equals("legalEntityId", StringComparison.OrdinalIgnoreCase)).Value;
-            var requestedCustomer = root.EnumerateObject().FirstOrDefault(property => property.Name.Equals("customerPartyId", StringComparison.OrdinalIgnoreCase)).Value;
-            if (requestedEntity.ValueKind != JsonValueKind.String || !requestedEntity.TryGetGuid(out var entity) ||
-                requestedCustomer.ValueKind != JsonValueKind.String || !requestedCustomer.TryGetGuid(out var customer) ||
-                customerPartyId is not { } authoritativeCustomer || entity != legalEntityId || customer != authoritativeCustomer)
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in document.RootElement.EnumerateObject())
+                if (!names.Add(property.Name)) throw new SupportException("support.handoff_context_ambiguous");
+            var value = JsonSerializer.Deserialize<T>(contextJson, HandoffJsonOptions);
+            if (value is null) throw new SupportException("support.handoff_context_required");
+            var entity = (Guid?)typeof(T).GetProperty("LegalEntityId")?.GetValue(value);
+            var customer = (Guid?)typeof(T).GetProperty("CustomerPartyId")?.GetValue(value);
+            if (entity != legalEntityId || customerPartyId is not { } authoritativeCustomer || customer != authoritativeCustomer)
                 throw new SupportException("support.handoff_context_scope_invalid");
+            return value;
         }
         catch (JsonException)
         {
-            throw new SupportException("support.handoff_context_scope_invalid");
+            throw new SupportException("support.handoff_context_required");
         }
     }
     private static async Task EnsureCaseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid caseId, CancellationToken ct) { await using var command = new NpgsqlCommand("select 1 from business_support.support_case where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, caseId); if (await command.ExecuteScalarAsync(ct) is null) throw new SupportException("support.case_not_found"); }
     private async Task<HandoffView> CompleteHandoffAsync(TenantId tenantId, Guid handoffId, SupportHandoffOwnerResult owner, CancellationToken ct)
-    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Completed',linked_object_type=$1,linked_object_id=$2,last_error=null,updated_at=now() where tenant_id=$3 and id=$4 returning id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at", connection, transaction); Add(command, owner.OwnerObjectType, owner.OwnerObjectId, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.handoff_not_found"); var result = ReadHandoff(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result; }
+    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Completed',linked_object_type=coalesce(linked_object_type,$1),linked_object_id=coalesce(linked_object_id,$2),last_error=null,updated_at=now() where tenant_id=$3 and id=$4 and state <> 'Completed' returning id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at", connection, transaction); Add(command, owner.OwnerObjectType, owner.OwnerObjectId, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) { await reader.CloseAsync(); var existing = await ReadHandoffAsync(connection, transaction, tenantId, handoffId, ct); await transaction.CommitAsync(ct); return existing; } var result = ReadHandoff(reader); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result; }
     private async Task FailHandoffAsync(TenantId tenantId, Guid handoffId, string error, CancellationToken ct)
-    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Requested',last_error=$1,updated_at=now() where tenant_id=$2 and id=$3", connection, transaction); Add(command, error, tenantId.Value, handoffId); await command.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); }
+    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Requested',last_error=$1,updated_at=now() where tenant_id=$2 and id=$3 and state <> 'Completed'", connection, transaction); Add(command, error, tenantId.Value, handoffId); await command.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); }
     private static async Task<HandoffView> ReadHandoffAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid handoffId, CancellationToken ct)
     { await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at from business_support.support_handoff where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = ReadHandoff(reader); await reader.CloseAsync(); return result; }
     private static HandoffView ReadHandoff(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6));

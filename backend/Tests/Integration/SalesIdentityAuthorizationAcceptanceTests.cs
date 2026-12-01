@@ -19,22 +19,22 @@ public sealed class SalesIdentityAuthorizationAcceptanceTests
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         using var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         await using var identityDb = new NpgsqlConnection(adminCs); await identityDb.OpenAsync();
-        await using var identityCmd = new NpgsqlCommand("select email,status,must_change_password from platform.identity where email='sales@atlas.com'", identityDb);
+        await using var identityCmd = new NpgsqlCommand("select email,status,must_change_password from platform.identity where email='sales@delta.com'", identityDb);
         await using var identityReader = await identityCmd.ExecuteReaderAsync();
-        Assert.True(await identityReader.ReadAsync(), "sales@atlas.com is missing from the disposable seed");
+        Assert.True(await identityReader.ReadAsync(), "sales@delta.com is missing from the disposable seed");
         Assert.True(identityReader.GetString(1) == "Active" && !identityReader.GetBoolean(2), $"sales identity status={identityReader.GetString(1)} mustChange={identityReader.GetBoolean(2)}");
-        await LoginAsync(client, "sales@atlas.com");
-        await LoginAsync(adminClient, "admin@atlas.com");
+        await LoginAsync(client, "sales@delta.com");
+        await LoginAsync(adminClient, "admin@delta.com");
         await using var db = new NpgsqlConnection(adminCs); await db.OpenAsync();
-        await using var cmd = new NpgsqlCommand("select id from platform.legal_entity where tenant_id=(select id from platform.tenant where slug='atlas-trading') order by id limit 1", db);
+        await using var cmd = new NpgsqlCommand("select le.id from platform.legal_entity le where le.tenant_id=(select id from platform.tenant where slug='delta-supplies') and exists (select 1 from business_inventory.stock_balance sb where sb.tenant_id=le.tenant_id and sb.legal_entity_id=le.id and sb.on_hand_base_quantity-sb.reserved_base_quantity>1) order by le.id limit 1", db);
         var entity = (Guid)(await cmd.ExecuteScalarAsync())!;
         await using var fixtureDb = new NpgsqlConnection(adminCs); await fixtureDb.OpenAsync();
-        await using var fixtureCmd = new NpgsqlCommand("select sb.product_variant_id,sb.warehouse_id,sb.location_id,pp.default_warehouse_id from business_inventory.stock_balance sb join business_inventory.product_inventory_profile pp on pp.tenant_id=sb.tenant_id and pp.legal_entity_id=sb.legal_entity_id and pp.product_variant_id=sb.product_variant_id where sb.tenant_id=(select id from platform.tenant where slug='atlas-trading') and sb.legal_entity_id=$1 and sb.on_hand_base_quantity-sb.reserved_base_quantity > 1 order by sb.product_variant_id limit 1", fixtureDb);
+        await using var fixtureCmd = new NpgsqlCommand("select sb.product_variant_id,sb.warehouse_id,sb.location_id,pp.default_warehouse_id from business_inventory.stock_balance sb join business_inventory.product_inventory_profile pp on pp.tenant_id=sb.tenant_id and pp.legal_entity_id=sb.legal_entity_id and pp.product_variant_id=sb.product_variant_id where sb.tenant_id=(select id from platform.tenant where slug='delta-supplies') and sb.legal_entity_id=$1 and sb.on_hand_base_quantity-sb.reserved_base_quantity > 1 order by sb.product_variant_id limit 1", fixtureDb);
         fixtureCmd.Parameters.AddWithValue(entity);
         await using var fixtureReader = await fixtureCmd.ExecuteReaderAsync();
         Assert.True(await fixtureReader.ReadAsync(), "No usable seeded inventory balance exists for the isolated Sales fixture.");
         var variantId = fixtureReader.GetGuid(0); var warehouseId = fixtureReader.GetGuid(1); var locationId = fixtureReader.GetGuid(2); await fixtureReader.CloseAsync();
-        await using var uomCmd = new NpgsqlCommand("select uom_id from foundation_catalog.product_uom where tenant_id=(select id from platform.tenant where slug='atlas-trading') and variant_id=$1 and is_base and status='Active' order by effective_from desc limit 1", fixtureDb);
+        await using var uomCmd = new NpgsqlCommand("select uom_id from foundation_catalog.product_uom where tenant_id=(select id from platform.tenant where slug='delta-supplies') and variant_id=$1 and is_base and status='Active' order by effective_from desc limit 1", fixtureDb);
         uomCmd.Parameters.AddWithValue(variantId);
         var uomId = (Guid)(await uomCmd.ExecuteScalarAsync())!;
         var createdOrder = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/sales/legal-entities/{entity:D}/orders", new { LegalEntityId = entity, BranchId = (Guid?)null, PartyId = SeedParty(fixtureDb, entity), CurrencyCode = "EGP", OrderDate = DateOnly.FromDateTime(DateTime.UtcNow), QuotationId = (Guid?)null, WarehouseId = warehouseId, Lines = new[] { new { ProductVariantId = variantId, UnitOfMeasureId = uomId, Description = "Isolated Module 29 return fixture", Quantity = 1m, UnitPrice = 100m, DiscountAmount = 0m, UomCode = "EA" } } }, adminClient);
@@ -52,7 +52,7 @@ public sealed class SalesIdentityAuthorizationAcceptanceTests
 
     private static Guid SeedParty(NpgsqlConnection db, Guid entity)
     {
-        using var cmd = new NpgsqlCommand("select party_id from business_sales.sales_order where tenant_id=(select id from platform.tenant where slug='atlas-trading') and legal_entity_id=$1 order by id limit 1", db); cmd.Parameters.AddWithValue(entity); return (Guid)cmd.ExecuteScalar()!;
+        using var cmd = new NpgsqlCommand("select party_id from business_sales.sales_order where tenant_id=(select id from platform.tenant where slug='delta-supplies') and legal_entity_id=$1 order by id limit 1", db); cmd.Parameters.AddWithValue(entity); return (Guid)cmd.ExecuteScalar()!;
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object body, HttpClient csrfClient)

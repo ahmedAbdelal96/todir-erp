@@ -201,6 +201,19 @@ public sealed partial class SalesService(
         var sourceType = request.SourceDocumentType.Trim();
         if (!sourceType.Equals("SalesOrder", StringComparison.OrdinalIgnoreCase) && !sourceType.Equals("Invoice", StringComparison.OrdinalIgnoreCase)) throw new SalesException("sales.return_source_invalid");
         if (request.SourceDocumentId is null) throw new SalesException("sales.return_source_required");
+        if (!string.IsNullOrWhiteSpace(request.SupportExternalReference) && await repository.FindReturnBySupportExternalReferenceAsync(tenant, request.SupportExternalReference, ct) is { } existingReturnId)
+        {
+            var existing = await repository.GetReturnAsync(tenant, request.LegalEntityId, existingReturnId, ct);
+            var normalizedSourceType = sourceType.Equals("Invoice", StringComparison.OrdinalIgnoreCase) ? "Invoice" : "SalesOrder";
+            var matches = existing is not null && existing.PartyId == request.PartyId &&
+                string.Equals(existing.SourceDocumentType, normalizedSourceType, StringComparison.OrdinalIgnoreCase) &&
+                existing.SourceDocumentId == request.SourceDocumentId &&
+                string.Equals(existing.Reason, request.Reason.Trim(), StringComparison.Ordinal) &&
+                existing.Lines.Count == request.Lines.Count &&
+                existing.Lines.Zip(request.Lines).All(pair => pair.First == pair.Second);
+            if (!matches) throw new SalesException("sales.idempotency_conflict");
+            return existingReturnId;
+        }
         if (!await directory.IsActivePartyAsync(tenant, request.PartyId, request.LegalEntityId, ct)) throw new SalesException("sales.customer_not_found");
         await repository.ValidateReturnableQuantitiesAsync(tenant, request, ct);
         return await repository.CreateReturnAsync(tenant, actor, request with { SourceDocumentType = sourceType.Equals("Invoice", StringComparison.OrdinalIgnoreCase) ? "Invoice" : "SalesOrder" }, ct);

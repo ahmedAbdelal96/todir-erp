@@ -24,10 +24,17 @@ public sealed partial class SalesRepository
             foreach (var line in request.Lines)
             {
                 if (line.SourceLineId is null) throw new SalesException("sales.return_source_line_required");
-                await using var command = new NpgsqlCommand("select l.fulfilled_quantity-coalesce((select sum(rl.quantity) from business_sales.sales_return_request_line rl join business_sales.sales_return_request rr on rr.tenant_id=rl.tenant_id and rr.legal_entity_id=rl.legal_entity_id and rr.id=rl.return_id where rl.tenant_id=$1 and rl.legal_entity_id=$2 and rl.source_line_id=$3 and rr.state not in ('Rejected','Cancelled')),0) from business_sales.sales_order_line l where l.tenant_id=$1 and l.legal_entity_id=$2 and l.order_id=$4 and l.id=$3", connection);
+                await using var command = new NpgsqlCommand("select l.fulfilled_quantity-coalesce((select sum(rl.quantity) from business_sales.sales_order_line sl join business_sales.sales_return_request_line rl on rl.tenant_id=sl.tenant_id and rl.source_line_id=sl.id join business_sales.sales_return_request rr on rr.tenant_id=rl.tenant_id and rr.legal_entity_id=rl.legal_entity_id and rr.id=rl.return_id where sl.tenant_id=$1 and sl.legal_entity_id=$2 and sl.id=$3 and rr.state not in ('Rejected','Cancelled')),0),l.product_variant_id,l.unit_of_measure_id,o.party_id,o.warehouse_id from business_sales.sales_order_line l join business_sales.sales_order o on o.tenant_id=l.tenant_id and o.legal_entity_id=l.legal_entity_id and o.id=l.order_id where l.tenant_id=$1 and l.legal_entity_id=$2 and l.order_id=$4 and l.id=$3", connection);
                 Add(command, tenant.Value, request.LegalEntityId, line.SourceLineId.Value, request.SourceDocumentId ?? Guid.Empty);
-                var remaining = await command.ExecuteScalarAsync(ct);
-                if (remaining is not decimal available || available < line.Quantity) throw new SalesException("sales.return_quantity_exceeded");
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                if (!await reader.ReadAsync(ct)) throw new SalesException("sales.return_source_invalid");
+                var available = reader.GetDecimal(0);
+                var sourceProduct = reader.IsDBNull(1) ? (Guid?)null : reader.GetGuid(1);
+                var sourceUom = reader.IsDBNull(2) ? (Guid?)null : reader.GetGuid(2);
+                var sourceParty = reader.GetGuid(3);
+                var sourceWarehouse = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4);
+                if (sourceParty != request.PartyId || available < line.Quantity || line.ProductVariantId != sourceProduct || line.UnitOfMeasureId != sourceUom || line.WarehouseId is { } requestedWarehouse && requestedWarehouse != sourceWarehouse)
+                    throw new SalesException("sales.return_source_mismatch");
             }
         }
     }

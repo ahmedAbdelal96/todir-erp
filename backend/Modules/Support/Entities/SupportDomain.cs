@@ -11,7 +11,7 @@ public static class SupportCaseRules
     public static bool CanTransition(SupportCaseStatus from, SupportCaseStatus to) => (from, to) switch
     {
         (SupportCaseStatus.New, SupportCaseStatus.Open or SupportCaseStatus.Cancelled) => true,
-        (SupportCaseStatus.Open, SupportCaseStatus.Open or SupportCaseStatus.Resolved or SupportCaseStatus.Closed or SupportCaseStatus.Cancelled or SupportCaseStatus.Merged) => true,
+        (SupportCaseStatus.Open, SupportCaseStatus.Open or SupportCaseStatus.Resolved or SupportCaseStatus.Cancelled or SupportCaseStatus.Merged) => true,
         (SupportCaseStatus.Resolved, SupportCaseStatus.Open or SupportCaseStatus.Closed) => true,
         (SupportCaseStatus.Closed, SupportCaseStatus.Open) => true,
         _ => false
