@@ -17,6 +17,7 @@ import {
   useAddInternalNote,
   useChangeCaseStatus,
   useClaimSupportCase,
+  useKnowledgeArticles,
   useReplyTemplates,
   useReplyToSupportCase,
   useSupportCase,
@@ -25,6 +26,7 @@ import {
   useTriageCase
 } from "../hooks/use-support-queries.ts";
 import { supportApi } from "../services/support-api.ts";
+import { Customer360Panel } from "../features/customer-360-panel.tsx";
 import {
   CaseReferenceDialog,
   HandoffDialog,
@@ -70,6 +72,7 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
   const sub = useSupportCaseSubData(caseId);
   const categoriesQuery = useSupportCategories();
   const templatesQuery = useReplyTemplates(i18n.language);
+  const knowledgeQuery = useKnowledgeArticles();
 
   const partyQuery = usePartyRecord(caseQuery.data?.case.customerPartyId ?? "");
 
@@ -80,14 +83,42 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
   const triageMutation = useTriageCase(caseId);
 
   const [composerMode, setComposerMode] = useState<"reply" | "note">("reply");
-  const [replyText, setReplyText] = useState("");
-  const [noteText, setNoteText] = useState("");
+  const [replyText, setReplyText] = useState(() => {
+    try { return sessionStorage.getItem(`support:draft:${caseId}:reply`) ?? ""; } catch { return ""; }
+  });
+  const [noteText, setNoteText] = useState(() => {
+    try { return sessionStorage.getItem(`support:draft:${caseId}:note`) ?? ""; } catch { return ""; }
+  });
   const [triageCategoryId, setTriageCategoryId] = useState<string>("");
   const [triagePriority, setTriagePriority] = useState<SupportPriority>("Normal");
   const [triageSeverity, setTriageSeverity] = useState<SupportSeverity>("Normal");
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  const [aiOutput, setAiOutput] = useState<{ tool: string; text: string; warnings: readonly string[] } | null>(null);
+  const [aiOutput, setAiOutput] = useState<{ tool: string; text: string; insertable?: string | undefined; warnings: readonly string[] } | null>(null);
   const [aiPending, setAiPending] = useState(false);
+
+  useEffect(() => {
+    try {
+      setReplyText(sessionStorage.getItem(`support:draft:${caseId}:reply`) ?? "");
+      setNoteText(sessionStorage.getItem(`support:draft:${caseId}:note`) ?? "");
+    } catch {
+      setReplyText("");
+      setNoteText("");
+    }
+  }, [caseId]);
+
+  useEffect(() => {
+    try {
+      if (replyText) sessionStorage.setItem(`support:draft:${caseId}:reply`, replyText);
+      else sessionStorage.removeItem(`support:draft:${caseId}:reply`);
+    } catch { /* ignore storage quota */ }
+  }, [caseId, replyText]);
+
+  useEffect(() => {
+    try {
+      if (noteText) sessionStorage.setItem(`support:draft:${caseId}:note`, noteText);
+      else sessionStorage.removeItem(`support:draft:${caseId}:note`);
+    } catch { /* ignore storage quota */ }
+  }, [caseId, noteText]);
 
   const [resolveOpen, setResolveOpen] = useState(false);
   const [waitingOpen, setWaitingOpen] = useState(false);
@@ -196,20 +227,28 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
       });
       const val = res.value;
       let text: string = t("labels.noData");
+      let insertable: string | undefined;
       if (val) {
-        if (typeof val.text === "string") text = val.text;
-        else if (typeof val.translatedText === "string") text = val.translatedText;
-        else if (typeof val.category === "string") {
-          text = `${String(val.category)} / ${String(val.priority ?? "")} / ${String(val.severity ?? "")}`;
+        if (typeof val.text === "string") {
+          text = val.text;
+          if (tool === "draft-reply") insertable = val.text;
+        } else if (typeof val.translatedText === "string") {
+          text = val.translatedText;
+          insertable = val.translatedText;
+        } else if (typeof val.category === "string") {
+          text = `${t("labels.category")}: ${String(val.category)}\n${t("labels.priority")}: ${String(val.priority ?? "—")}\n${t("labels.severity")}: ${String(val.severity ?? "—")}`;
+        } else if (Array.isArray(val.suggestions)) {
+          text = (val.suggestions as Array<Record<string, unknown>>)
+            .map((s) => `• ${String(s.title ?? s.subject ?? s.code ?? "")}`)
+            .join("\n") || t("labels.noData");
         } else {
-          text = JSON.stringify(val);
+          text = Object.entries(val)
+            .filter(([, v]) => v !== null && v !== undefined && typeof v !== "object")
+            .map(([, v]) => String(v))
+            .join(" — ") || t("labels.noData");
         }
       }
-      setAiOutput({ tool, text, warnings: res.metadata.warnings });
-      if (tool === "draft-reply" && val && typeof val.text === "string") {
-        setComposerMode("reply");
-        setReplyText(val.text);
-      }
+      setAiOutput({ tool, text, insertable, warnings: res.metadata.warnings });
     } catch (err) {
       setFeedback({ tone: "danger", text: mapSupportError(err, t) });
     } finally {
@@ -408,6 +447,21 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
                       }))}
                     />
                   )}
+                  {(knowledgeQuery.data ?? []).filter((a) => a.status === "Published").length > 0 && (
+                    <Select
+                      label={t("extraLabels.knowledgeQuickInsert")}
+                      selectedKey=""
+                      onSelectionChange={(k) => {
+                        const art = (knowledgeQuery.data ?? []).find((item) => item.id === String(k));
+                        if (art) {
+                          setReplyText((prev) => (prev ? `${prev}\n${art.title}` : art.title));
+                        }
+                      }}
+                      options={(knowledgeQuery.data ?? [])
+                        .filter((a) => a.status === "Published")
+                        .map((a) => ({ id: a.id, label: a.title }))}
+                    />
+                  )}
                   <TextArea
                     label={t("actions.replyCustomer")}
                     value={replyText}
@@ -482,6 +536,12 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <Customer360Panel
+            currentCaseId={caseId}
+            legalEntityId={effectiveEntityId}
+            customerPartyId={c.customerPartyId ?? null}
+            party={partyQuery.data ?? null}
+          />
           <Surface title={t("actions.saveTriage")}>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <Select
@@ -680,10 +740,27 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
                     border: "1px solid #bae6fd",
                     borderRadius: "var(--radius-md, 8px)",
                     fontSize: "0.875rem",
-                    whiteSpace: "pre-wrap"
+                    whiteSpace: "pre-wrap",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.5rem"
                   }}
                 >
-                  {aiOutput.text}
+                  <div>{aiOutput.text}</div>
+                  {aiOutput.insertable && canReply && (
+                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                      <Button
+                        size="small"
+                        variant="secondary"
+                        onPress={() => {
+                          setComposerMode("reply");
+                          setReplyText((prev) => (prev ? `${prev}\n${aiOutput.insertable}` : aiOutput.insertable ?? ""));
+                        }}
+                      >
+                        {t("extraLabels.appendDraft")}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -716,10 +793,18 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
         caseId={caseId}
         legalEntityId={effectiveEntityId}
         customerPartyId={c.customerPartyId ?? null}
+        party={partyQuery.data ?? null}
         onSuccess={refreshAll}
       />
       <PhoneInteractionDialog isOpen={phoneOpen} onClose={() => setPhoneOpen(false)} caseId={caseId} onSuccess={refreshAll} />
-      <CaseReferenceDialog isOpen={refOpen} onClose={() => setRefOpen(false)} caseId={caseId} onSuccess={refreshAll} />
+      <CaseReferenceDialog
+        isOpen={refOpen}
+        onClose={() => setRefOpen(false)}
+        caseId={caseId}
+        legalEntityId={effectiveEntityId}
+        customerPartyId={c.customerPartyId ?? null}
+        onSuccess={refreshAll}
+      />
       {mergeSplitMode && (
         <MergeSplitDialog
           isOpen

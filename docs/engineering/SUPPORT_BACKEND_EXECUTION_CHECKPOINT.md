@@ -17,6 +17,8 @@ Authorized scope: Module 29 backend/database implementation, approved shared Com
 - Support handoff references are now owner-write-only: the generic status endpoint rejects linked-object input, completion writes the verified owner result directly, conflicting completed references fail explicitly, and rejected/cancelled states cannot be completed or reopened by a late owner failure. Frontend/Product acceptance and HD39–HD46 UX gates remain outside this backend mission; backend HD23/HD45 evidence is complete.
 - Architecture remains expected at 22/23 because of the pre-existing repository-structure violation in `backend/Modules/Analysis/AnalysisBackgroundWorker.cs` and `AnalysisRepository.cs`; those unrelated files remain untouched.
 - Persistent `todir` is untouched. Its pre-existing checksum mismatch for `expenses-forward-fix-runtime-audit-privileges.sql` remains outside this mission.
+- Fresh empty PostgreSQL initialization (`DbMigrator -- --seed development`) is now verified end-to-end with zero manual SQL intervention after adding deterministic `MigrationPriority` entries in `backend/DbMigrator/Program.cs` for `platform-kernel-forward-fix-communication-*.sql`, `support-forward-fix-operational-foundations.sql`, `support-forward-fix-sla-routing.sql`, `support-forward-fix-handoff-execution.sql`, and `support-forward-fix-sla-monitor.sql`.
+- Added `/api/v1/support/portal/context`, authenticated portal principal resolution (`PortalIdentityAsync`), `GET /cases` `customerPartyId`/`search` filters, `caseNumber`/`subject` on `SupportSlaRiskView`, and canonical Support & Portal seed roles/users in `IdentitySeed.cs` / `SupportSeed.cs`.
 
 ## Next executable action
 

@@ -249,6 +249,66 @@ export const en = {
     "support.sla_policy_not_found": "No matching SLA policy was found for this case.",
     "support.handoff_context_scope_invalid": "Handoff legal entity or customer does not match the case."
   },
+  customer360: {
+    title: "Customer 360 Context",
+    unknownCustomerHint: "This case is not yet linked to a customer record. Link the requester identity to load full history.",
+    permissionHidden: "You do not have permission to view this section.",
+    equipment: "Installed Equipment",
+    tabs: {
+      cases: "Previous Cases",
+      orders: "Sales Orders",
+      invoices: "Invoices",
+      payments: "Payments",
+      service: "Service & Equipment",
+      quality: "Quality"
+    }
+  },
+  handoff: {
+    selectOrder: "Select delivered Sales Order",
+    deliveredQty: "Delivered",
+    requestedQty: "Return Qty",
+    returnReason: "Please enter a return reason.",
+    lineRequired: "Select at least one eligible order line.",
+    invalidQty: "Requested quantity or amount is invalid or exceeds available limit.",
+    selectPayment: "Select original customer payment",
+    refundReviewNotice: "This submits a Refund Review request to Payments; no payout is executed here.",
+    crmContactReuse: "Existing customer contact details are reused automatically without duplicating customer records.",
+    qualityNotNcrNotice: "A customer complaint opens a Quality Issue for review and does not automatically create an NCR.",
+    createAndExecute: "Submit & Execute Handoff"
+  },
+  phoneDirections: {
+    Inbound: "Inbound Call",
+    Outbound: "Outbound Call"
+  },
+  portal: {
+    unauthenticated: "Please sign in with your Customer Portal account to view or submit support requests.",
+    signIn: "Sign in to Portal",
+    accountScope: "Customer Account",
+    siteScope: "Site",
+    noScope: "Your account does not currently have an active portal access scope."
+  },
+  extraLabels: {
+    selectOrder: "Sales Order",
+    selectInvoice: "Customer Invoice",
+    selectProduct: "Product",
+    selectServiceRequest: "Service Request",
+    searchRecord: "Select Record",
+    selectRecordRequired: "Please select a business record before saving.",
+    selectTargetCase: "Select Target Case to Merge Into",
+    insertDraft: "Insert into Reply Draft",
+    appendDraft: "Append to Draft",
+    knowledgeQuickInsert: "Insert from Knowledge Base",
+    escalationType: "Escalation Type",
+    createEscalation: "Escalate Case",
+    grantScopeTitle: "Grant Portal Access Scope",
+    portalRole: "Portal Role",
+    externalIdentity: "Portal Identity",
+    loadSampleImport: "Load Sample Import",
+    createTemplate: "Create Reply Template",
+    templateCode: "Template Code",
+    templateName: "Template Name",
+    templateBody: "Template Body"
+  },
   help: {
     overview: {
       summary: "Customer Support command center for tracking open backlog, SLA commitments, and recurring issues.",

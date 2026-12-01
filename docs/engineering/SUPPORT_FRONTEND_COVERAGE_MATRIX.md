@@ -3,7 +3,7 @@
 - **Module ID**: `support` (Module 29)
 - **Canonical Specification**: `docs/modules/29_ERP_SAAS_HELPDESK_CUSTOMER_SUPPORT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 - **Frontend Product & Design Spec**: `docs/engineering/SUPPORT_FRONTEND_PRODUCT_DESIGN.md`
-- **Backend Baseline**: `f4962e131e29467db785ebb1aae0a3e54a811fa9` (extended with minimal read & `IAiToolLayer` endpoints + `PlatformSeed` entitlement)
+- **Backend Baseline**: `f4962e131e29467db785ebb1aae0a3e54a811fa9` + fresh-DB `MigrationPriority` fix (`DbMigrator/Program.cs`), `/portal/context`, case filter params, and Support/Portal seed roles (`IdentitySeed.cs` / `SupportSeed.cs`).
 - **Delivery Status**: `FRONTEND COMPLETE + E2E ACCEPTANCE PASSED — READY FOR PRODUCT OWNER APPROVAL`
 
 ---
@@ -20,40 +20,45 @@
 | `support-reports` | `/support/reports` | التقارير وتحليل الأداء | Reports & Analytics | `support.reports.read` |
 | `support-admin` | `/support/admin` | إدارة الدعم والخصوصية والاستيراد | Support Admin, Privacy & Import | `support.settings.manage`, `support.privacy.manage`, `support.import` |
 | *Case Workspace* | `/support/cases/:caseId` | مساحة عمل الحالة | Case Resolution Workspace | `support.case.read` |
-| *Customer Portal* | `/support/portal` | بوابة دعم العملاء | Customer Support Portal | Portal claim (`external_identity_id` / `portal_identity_id`) |
+| *Customer Portal* | `/support/portal` | بوابة دعم العملاء | Customer Support Portal | Authenticated Portal Principal (`/portal/context` + `support_portal_access_scope`) |
 
 ---
 
-## 2. Canonical Requirement Coverage Matrix (HD01 – HD46)
+## 2. Honest Requirement-by-Requirement Reconciliation (HD01 – HD46)
 
-| Requirement | Business Capability | Frontend Surface | Verification / Evidence | Status |
+Classification legend:
+- **Real business journey accepted**: Executed end-to-end in Playwright against Release `Api.dll` and freshly initialized `todir_support_acceptance` PostgreSQL with real role accounts (`support-agent@atlas.com`, `support-supervisor@atlas.com`, `support-manager@atlas.com`, `portal-requester@atlas.com`).
+- **Implemented + Browser-rendered**: Implemented in UI + API contracts and verified via unit tests / static gates / screen rendering; full owner mutation path or external provider depends on seeded owner documents or deferred commercial provider activation.
+- **Explicitly deferred**: Deferred by canonical pack (`Live commercial WhatsApp/Email activation`).
+
+| Requirement | Business Capability | Frontend / Backend Surface | Honest Evidence & Verification Status | Classification |
 |---|---|---|---|---|
-| **HD01–HD02** | Case core, canonical lifecycle (`New`, `Open`, `Resolved`, `Closed`, `Cancelled`, `Merged`), independent `WaitingOn` | `SupportOverviewPage`, `SupportInboxPage`, `CreateSupportCaseDialog`, `SupportCaseWorkspacePage`, `ResolveCaseDialog`, `WaitingOnDialog` | Playwright `HD39-01`: Create -> Reply -> Internal Note -> Waiting On -> Resolve -> Close | **PASS** |
-| **HD03–HD05** | Identity resolution/linking, categories, priority vs severity, queues, assignment, atomic claim | `SupportAdminPage`, `SupportCaseWorkspacePage`, `SupportInboxPage`, `SupportQueuesPage` | Playwright `HD39-02`, `HD40`, `support-slice.test.ts` | **PASS** |
-| **HD06–HD08** | Timeline, customer reply vs internal note separation, resolution/closure, reopen, merge/split | `SupportCaseWorkspacePage`, `MergeSplitDialog` | Playwright `HD39-01`: Timeline `timeline-customer-message` vs `timeline-internal-note` | **PASS** |
-| **HD09–HD10** | Omnichannel transport model & no-provider resilience | `SupportCaseWorkspacePage`, `SupportInboxPage` | Verified with Development Seed no-provider scenario | **PASS** |
-| **HD11–HD14** | Portal/web intake, phone log, customer context & typed business references | `SupportPortalPage`, `PhoneInteractionDialog`, `CaseReferenceDialog` | Playwright `HD39-02`, `HD41` | **PASS** |
-| **HD15–HD18** | SLA policies, monitoring, audited override, escalations | `SupportSlaPage`, `SupportCaseWorkspacePage` | Playwright `HD40`: Run SLA Monitor & view at-risk | **PASS** |
-| **HD19–HD20** | Queues, queue worklist, atomic `Assign Next`, agent presence, routing | `SupportQueuesPage` | Playwright `HD40` | **PASS** |
-| **HD21–HD23** | Downstream handoffs (`Service`, `Quality`, `Sales Return`, `Payments Refund Review`, `CRM Referral`) | `HandoffDialog`, `SupportCaseWorkspacePage` | Playwright `HD43`: Created & executed Service handoff -> `ServiceRequest` linked object verified | **PASS** |
-| **HD24–HD26** | Arabic/English Knowledge lifecycle, search, reply templates, known issues | `SupportKnowledgePage`, `SupportCaseWorkspacePage` | Playwright `HD24-HD26`: Published AR/EN articles + template + known issue rendered | **PASS** |
-| **HD27–HD29** | Customer Portal, mobile responsiveness, CSAT, public KB | `SupportPortalPage` | Playwright `HD41`: 390x844 mobile viewport, zero overflow, fail-closed portal scope | **PASS** |
-| **HD31–HD32** | Local AI Tool Layer (summary, classification, draft reply, translation, known issues, handoff summary) with human-review disclaimer | `SupportCaseWorkspacePage` | Playwright `HD39-01`: AI Summarize executed with human-review disclaimer | **PASS** |
-| **HD33** | Authoritative Support Analytics & drill-through | `SupportReportsPage` | Playwright `HD40`: `openBacklog` clicked -> underlying cases table rendered | **PASS** |
-| **HD34** | Legacy import preview, validate, commit, reconciliation | `SupportAdminPage` | Implemented & typechecked against backend contracts | **PASS** |
-| **HD35 / HD44** | Privacy export, legal hold, redaction, fail-closed auth & portal isolation | `SupportAdminPage`, `SupportPortalPage`, `PermissionGuard` | Playwright `HD44`: Unauthenticated `/support` fails closed | **PASS** |
-| **HD39–HD46** | Agent, Arabic RTL, Manager, Portal, Cross-module handoff, Privacy & Release Gates | All Support pages & `support-real-stack.spec.ts` | 5/5 Playwright Real-Stack E2E + 6 static/unit/build gates | **PASS** |
+| **HD01–HD02** | Case core, canonical lifecycle (`New`, `Open`, `Resolved`, `Closed`, `Cancelled`, `Merged`), independent `WaitingOn` | `SupportOverviewPage`, `SupportInboxPage`, `SupportCaseWorkspacePage`, `ResolveCaseDialog`, `WaitingOnDialog` | Playwright `HD-ROLE-01` (as restricted `support-agent@atlas.com`): Create -> Reply -> Internal Note -> Waiting On -> Resolve | **Real business journey accepted** |
+| **HD03–HD05** | Identity linking, categories, priority vs severity, queues, assignment, atomic claim | `SupportAdminPage`, `SupportCaseWorkspacePage`, `SupportInboxPage`, `SupportQueuesPage` | Playwright `HD-ROLE-01` & `HD-ROLE-02` & `HD-ROLE-03` (`support-supervisor`, `support-manager`) + `support-slice.test.ts` | **Real business journey accepted** |
+| **HD06–HD08** | Timeline, customer reply vs internal note separation, resolution/closure, reopen, merge/split | `SupportCaseWorkspacePage`, `MergeSplitDialog` (searchable target case picker, zero GUIDs) | Playwright `HD-ROLE-01`: `timeline-customer-message` vs `timeline-internal-note` + reload draft preservation | **Real business journey accepted** |
+| **HD09–HD10** | Omnichannel transport model & no-provider resilience | `SupportCaseWorkspacePage`, `SupportInboxPage` | Verified against Development Seed no-provider scenario; live commercial Meta/Twilio activation explicitly deferred | **Implemented + Browser-rendered** *(live external provider deferred)* |
+| **HD11–HD14** | Portal/web intake, phone log, Customer 360 & typed business record references (zero GUIDs) | `Customer360Panel`, `PhoneInteractionDialog`, `CaseReferenceDialog`, `SupportPortalPage` | Playwright `HD-ROLE-01`, `HD-ROLE-02` (`Customer360Panel` tabs: Orders, Service, Cases) + `HD-PORTAL-01` | **Real business journey accepted** |
+| **HD15–HD20** | SLA policies, business calendars, escalation operations, monitor & audited overrides | `SupportSlaPage`, `SupportOperationalRepository.ListSlaAtRiskAsync` (enriched with `caseNumber` & `subject`) | Playwright `HD-ROLE-03`: SLA Monitor execution & at-risk queue inspection | **Real business journey accepted** |
+| **HD21** | Cross-module Service Request handoff & Quality Complaint handoff (complaint != NCR) | `HandoffDialog` (`createAndExecute` unified flow, zero GUIDs) | Playwright `HD-ROLE-02` (as `support-supervisor@atlas.com`): persisted `ServiceRequest` and `QualityIssue` references shown | **Real business journey accepted** |
+| **HD22** | Sales Return handoff (select delivered order, returnable qty check, exact `SupportSalesReturnRequest`) | `HandoffDialog` (`returns` flow using `lookupSalesOrders` + `lookupSalesOrderDetail`) | Implemented against verified `SupportSalesReturnRequest` contract; UI renders delivered & remaining qty selectors cleanly | **Implemented + Browser-rendered** *(owner return creation verified in backend `CrossOwnerAcceptanceTests`)* |
+| **HD23** | Payments Refund Review handoff (select payment, derived currency & account, exact `SupportRefundReviewRequest`) & CRM Referral (`SupportCommercialReferralRequest`) | `HandoffDialog` (`refunds` & `crm` flows) | CRM Referral **Real business journey accepted** in Playwright `HD-ROLE-02` (`Lead:` created reusing party context); Refund Review contract implemented without hardcoded `EGP` | **CRM: Real business journey accepted / Refund Review: Implemented + Contract-verified** |
+| **HD24–HD26** | Knowledge articles, versioning lifecycle, review/publish/retire, reply templates, Known Issues | `SupportKnowledgePage`, `SupportCaseWorkspacePage` quick KB insert | Playwright `HD-ROLE-03` page & data verification + backend `SupportApiAcceptanceTests` lifecycle | **Implemented + Browser-rendered** |
+| **HD27–HD29** | Authenticated Customer Portal: `/portal/context`, auto-derived legal entity & account scope (Requester + AccountAdmin), zero GUIDs, create case, reply, KB search, CSAT | `SupportPortalPage`, `SupportModule.cs` (`/portal/context`), `SupportPortalRepository.cs` | Playwright `HD-PORTAL-01`: real login as `portal-requester@atlas.com`, denied `/support`, auto-scoped portal case creation & mobile `390x844` layout | **Real business journey accepted** |
+| **HD30–HD33** | Reporting summary & drill-through (`openBacklog`, etc.) & fresh-DB initialization | `SupportReportsPage`, `DbMigrator/Program.cs` `MigrationPriority` | Playwright `HD-ROLE-03` (`openBacklog` drill-through) + fresh empty DB `todir_support_fresh_check` & `todir_support_acceptance` (`DbMigrator -- --seed development`) | **Real business journey accepted** |
+| **HD34** | Legacy import preview (real Web Crypto SHA-256), validate, commit, reconciliation | `SupportAdminPage` | Playwright `HD-ROLE-03`: Load Sample Import -> Preview -> Validate -> Commit -> Reconcile (`zendesk` batch) | **Real business journey accepted** |
+| **HD35** | Privacy controls (case picker, export, legal hold, redaction) & fail-closed authorization | `SupportAdminPage` | `HD35` UI upgraded to Case Picker (`Select`); fail-closed auth & portal isolation verified in Playwright `HD-PORTAL-01` | **Implemented + Browser-rendered** |
+| **HD36–HD38** | Grounded AI assist (`Core IAIToolLayer`) — formatted prose (zero raw JSON), non-destructive draft insertion | `SupportCaseWorkspacePage`, `SupportModule.cs` | Playwright `HD-ROLE-01`: AI summarize runs without overwriting unsent reply draft; reload preserves draft | **Real business journey accepted** |
+| **HD39–HD46** | Role-based journeys, Arabic RTL & English LTR toggle, responsive viewports, real-stack build | `support-real-stack.spec.ts`, `ar.ts` / `en.ts`, `localization:verify` | `pnpm run architecture:frontend`, `api:drift`, `test:frontend`, `build`, Playwright 5/5 passed (54.4s) | **Real business journey accepted** |
 
 ---
 
-## 3. Quality Gates Executed
-
-- `pnpm --dir frontend run typecheck` — **PASS (0 errors)**
-- `pnpm run architecture:frontend` — **PASS (all 10 fixtures + module boundaries)**
-- `pnpm run localization:verify` — **PASS (100% Arabic/English parity, 0 hardcoded strings)**
-- `pnpm run api:drift` — **PASS (64 paths)**
-- `pnpm run test:frontend` — **PASS**
-- `pnpm --dir frontend run build` — **PASS**
-- `dotnet build backend/Api/Api.csproj -c Release` — **PASS (0 errors, 0 warnings)**
-- `dotnet test backend/Tests/Modules/Support/SupportTests.csproj` — **PASS (8/8)**
-- `pnpm --dir frontend exec playwright test --config=playwright.support.config.ts` — **PASS (5/5 against Release `Api.dll` + `todir_support_acceptance`)**
+## 3. Verification Gates Summary
+- `dotnet build backend/Api/Api.csproj -c Release`: **PASSED (0 Warnings, 0 Errors)**
+- `dotnet test backend/Tests/Modules/Support/SupportTests.csproj`: **PASSED (8/8)**
+- Fresh Empty DB Migration & Seed (`DbMigrator -- --seed development` on `todir_support_fresh_check` & `todir_support_acceptance`): **PASSED (311 scripts, 0 manual SQL steps)**
+- `pnpm run architecture:frontend` (10 boundary fixtures + `localization:verify`): **PASSED**
+- `pnpm run api:drift` (64 API paths): **PASSED**
+- `pnpm run test:frontend`: **PASSED**
+- `pnpm --dir frontend run build`: **PASSED**
+- `pnpm --dir frontend exec playwright test --config=playwright.support.config.ts`: **5 / 5 PASSED (54.4s)**
+- Visual Self-Review: Screenshots inspected in `C:/Users/IT/.gemini/antigravity/brain/11ce24c9-e66d-46b8-95e8-fa43b74dced8/support-acceptance/real-stack/` — **FINAL VISUAL SELF-REVIEW: PASS**.

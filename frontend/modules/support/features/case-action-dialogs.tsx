@@ -1,14 +1,32 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { TextArea } from "../../../components/primitives/text-area.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
+import { Checkbox } from "../../../components/primitives/checkbox.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
+import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { supportApi } from "../services/support-api.ts";
 import { mapSupportError } from "../utils.ts";
-import type { SupportChannel } from "../types.ts";
+import type {
+  LookupSalesOrderDetail,
+  PartyContextInfo,
+  SupportChannel
+} from "../types.ts";
+
+function uniqueOptions(items: readonly { id: string; label: string }[]): { id: string; label: string }[] {
+  const seen = new Set<string>();
+  const out: { id: string; label: string }[] = [];
+  for (const item of items) {
+    if (!item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
 
 interface BaseModalProps {
   readonly isOpen: boolean;
@@ -131,45 +149,217 @@ export function HandoffDialog({
   caseId,
   legalEntityId,
   customerPartyId,
+  party,
   onSuccess
-}: BaseModalProps & { readonly legalEntityId: string; readonly customerPartyId?: string | null }): React.JSX.Element | null {
+}: BaseModalProps & {
+  readonly legalEntityId: string;
+  readonly customerPartyId?: string | null;
+  readonly party?: PartyContextInfo | null;
+}): React.JSX.Element | null {
   const { t } = useTranslation("support");
-  const [capability, setCapability] = useState("service");
-  const [requestType, setRequestType] = useState("field_service");
-  const [salesOrderId, setSalesOrderId] = useState("");
-  const [salesLineId, setSalesLineId] = useState("");
-  const [returnQuantity, setReturnQuantity] = useState("1");
-  const [paymentId, setPaymentId] = useState("");
+  const [capability, setCapability] = useState<"service" | "quality" | "returns" | "refunds" | "crm">("service");
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [orderDetail, setOrderDetail] = useState<LookupSalesOrderDetail | null>(null);
+  const [selectedLines, setSelectedLines] = useState<Record<string, string>>({});
+  const [selectedPaymentId, setSelectedPaymentId] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
-  const [currencyCode, setCurrencyCode] = useState("EGP");
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [crmName, setCrmName] = useState("");
+  const [crmEmail, setCrmEmail] = useState("");
+  const [crmPhone, setCrmPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen && party) {
+      setCrmName(party.displayName);
+      setCrmEmail(party.email ?? "");
+      setCrmPhone(party.phone ?? "");
+    }
+  }, [isOpen, party]);
+
+  const ordersQuery = useQuery({
+    queryKey: ["support", "handoff-orders", legalEntityId, customerPartyId],
+    queryFn: async () => {
+      const orders = await supportApi.lookupSalesOrders(legalEntityId);
+      return customerPartyId ? orders.filter((o) => o.partyId === customerPartyId) : orders;
+    },
+    enabled: isOpen && capability === "returns" && Boolean(legalEntityId),
+    retry: false
+  });
+
+  const paymentsQuery = useQuery({
+    queryKey: ["support", "handoff-payments", legalEntityId, customerPartyId],
+    queryFn: async () => {
+      const payments = await supportApi.lookupCustomerPayments(legalEntityId);
+      return customerPartyId
+        ? payments.filter((p) => (p.partyId ?? p.customerPartyId) === customerPartyId || !p.partyId)
+        : payments;
+    },
+    enabled: isOpen && capability === "refunds" && Boolean(legalEntityId),
+    retry: false
+  });
+
+  const equipmentQuery = useQuery({
+    queryKey: ["support", "handoff-equipment", legalEntityId, customerPartyId],
+    queryFn: () => supportApi.lookupInstalledBase(legalEntityId, customerPartyId!),
+    enabled: isOpen && capability === "service" && Boolean(legalEntityId && customerPartyId),
+    retry: false
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ["support", "handoff-products"],
+    queryFn: () => supportApi.lookupProducts(),
+    enabled: isOpen && capability === "quality",
+    retry: false
+  });
+
+  useEffect(() => {
+    if (!selectedOrderId || capability !== "returns") {
+      setOrderDetail(null);
+      setSelectedLines({});
+      return;
+    }
+    let cancelled = false;
+    void supportApi.lookupSalesOrderDetail(legalEntityId, selectedOrderId).then((detail) => {
+      if (!cancelled) {
+        setOrderDetail(detail);
+        setSelectedLines({});
+      }
+    }).catch(() => {
+      if (!cancelled) setOrderDetail(null);
+    });
+    return () => { cancelled = true; };
+  }, [selectedOrderId, capability, legalEntityId]);
+
+  const selectedPayment = (paymentsQuery.data ?? []).find((p) => p.id === selectedPaymentId);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPending(true);
     setErr(null);
-    try {
-      const contextObj: Record<string, unknown> = {
-        legalEntityId,
-        customerPartyId: customerPartyId ?? undefined,
-        reason: notes.trim() || requestType
+
+    if (!customerPartyId && (capability === "returns" || capability === "refunds" || capability === "crm")) {
+      setErr(t("customer360.unknownCustomerHint"));
+      return;
+    }
+
+    const opKey = crypto.randomUUID();
+    let requestType = "field_service";
+    let contextObj: Record<string, unknown> = {
+      legalEntityId,
+      customerPartyId: customerPartyId ?? undefined,
+      reason: notes.trim()
+    };
+
+    if (capability === "service") {
+      requestType = "field_service";
+      contextObj = {
+        ...contextObj,
+        installedBaseId: selectedEquipmentId || undefined
       };
-      if (capability === "returns") {
-        contextObj.salesOrderId = salesOrderId.trim();
-        contextObj.salesOrderLineId = salesLineId.trim();
-        contextObj.quantity = Number(returnQuantity) || 1;
-      } else if (capability === "refunds") {
-        contextObj.paymentId = paymentId.trim();
-        contextObj.amount = Number(refundAmount) || 0;
-        contextObj.currencyCode = currencyCode.trim() || "EGP";
+    } else if (capability === "quality") {
+      requestType = "customer_complaint";
+      contextObj = {
+        ...contextObj,
+        productId: selectedProductId || undefined
+      };
+    } else if (capability === "returns") {
+      requestType = "sales_return";
+      if (!orderDetail) {
+        setErr(t("handoff.selectOrder"));
+        return;
       }
-      await supportApi.createHandoff(caseId, {
+      const chosenLines = orderDetail.lines
+        .filter((l) => selectedLines[l.id] !== undefined)
+        .map((l) => {
+          const qty = Number(selectedLines[l.id]);
+          return { line: l, qty };
+        });
+      if (chosenLines.length === 0) {
+        setErr(t("handoff.lineRequired"));
+        return;
+      }
+      for (const item of chosenLines) {
+        if (!Number.isFinite(item.qty) || item.qty <= 0 || item.qty > item.line.fulfilledQuantity) {
+          setErr(t("handoff.invalidQty"));
+          return;
+        }
+      }
+      if (!notes.trim()) {
+        setErr(t("handoff.returnReason"));
+        return;
+      }
+      contextObj = {
+        legalEntityId: orderDetail.legalEntityId,
+        branchId: orderDetail.branchId ?? null,
+        customerPartyId: orderDetail.partyId,
+        sourceDocumentId: orderDetail.id,
+        sourceDocumentType: "SalesOrder",
+        lines: chosenLines.map((item) => ({
+          sourceLineId: item.line.id,
+          productVariantId: item.line.productVariantId ?? null,
+          quantity: item.qty,
+          description: item.line.description,
+          unitOfMeasureId: item.line.unitOfMeasureId ?? null,
+          warehouseId: orderDetail.warehouseId ?? null
+        })),
+        reason: notes.trim(),
+        idempotencyKey: opKey
+      };
+    } else if (capability === "refunds") {
+      requestType = "refund_review";
+      if (!selectedPayment) {
+        setErr(t("handoff.selectPayment"));
+        return;
+      }
+      const parsedAmount = Number(refundAmount);
+      const maxAmount = Number(selectedPayment.amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > maxAmount) {
+        setErr(t("handoff.invalidQty"));
+        return;
+      }
+      if (!notes.trim()) {
+        setErr(t("labels.reason"));
+        return;
+      }
+      contextObj = {
+        legalEntityId,
+        customerPartyId,
+        originalPaymentId: selectedPayment.id,
+        paymentAccountId: selectedPayment.paymentAccountId,
+        amount: refundAmount.trim(),
+        reasonCode: notes.trim().slice(0, 64),
+        requestedDate: new Date().toISOString().slice(0, 10),
+        idempotencyKey: opKey
+      };
+    } else if (capability === "crm") {
+      requestType = "commercial_referral";
+      if (!crmName.trim() || (!crmEmail.trim() && !crmPhone.trim()) || !notes.trim()) {
+        setErr(t("labels.reason"));
+        return;
+      }
+      contextObj = {
+        legalEntityId,
+        customerPartyId,
+        displayName: crmName.trim(),
+        email: crmEmail.trim() || null,
+        phone: crmPhone.trim() || null,
+        reason: notes.trim(),
+        idempotencyKey: opKey
+      };
+    }
+
+    setPending(true);
+    try {
+      const created = await supportApi.createHandoff(caseId, {
         targetCapability: capability,
-        requestType: requestType.trim() || capability,
-        contextJson: JSON.stringify(contextObj)
+        requestType,
+        contextJson: JSON.stringify(contextObj),
+        idempotencyKey: opKey
       });
+      await supportApi.executeHandoff(created.id);
       onSuccess();
       onClose();
     } catch (error) {
@@ -187,31 +377,23 @@ export function HandoffDialog({
       footer={
         <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
           <Button variant="secondary" onPress={onClose} isDisabled={pending}>{t("actions.cancel")}</Button>
-          <Button variant="primary" type="submit" form="handoff-form" isLoading={pending}>{t("actions.createHandoff")}</Button>
+          <Button variant="primary" type="submit" form="handoff-form" isLoading={pending}>
+            {t("handoff.createAndExecute")}
+          </Button>
         </div>
       }
     >
       <form id="handoff-form" onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
         {err && <Alert variant="danger">{err}</Alert>}
         <Alert variant="info">{t("labels.handoffDisclaimer")}</Alert>
+
         <Select
           label={t("labels.targetCapability")}
           selectedKey={capability}
           onSelectionChange={(k) => {
             if (!k) return;
-            const val = String(k);
-            setCapability(val);
-            setRequestType(
-              val === "service"
-                ? "field_service"
-                : val === "quality"
-                  ? "customer_complaint"
-                  : val === "returns"
-                    ? "sales_return"
-                    : val === "refunds"
-                      ? "refund_review"
-                      : "commercial_referral"
-            );
+            setCapability(String(k) as typeof capability);
+            setErr(null);
           }}
           options={[
             { id: "service", label: t("handoffCapabilities.service") },
@@ -221,24 +403,143 @@ export function HandoffDialog({
             { id: "crm", label: t("handoffCapabilities.crm") }
           ]}
         />
-        <TextField label={t("labels.requestType")} value={requestType} onChange={setRequestType} isRequired />
+
+        {capability === "quality" && (
+          <>
+            <Alert variant="warning">{t("handoff.qualityNotNcrNotice")}</Alert>
+            {(productsQuery.data?.length ?? 0) > 0 && (
+              <Select
+                label={t("extraLabels.selectProduct")}
+                selectedKey={selectedProductId}
+                onSelectionChange={(k) => setSelectedProductId(k ? String(k) : "")}
+                options={uniqueOptions(
+                  (productsQuery.data ?? []).map((p) => ({
+                    id: p.id,
+                    label: p.sku ? `${p.name} (${p.sku})` : p.name
+                  }))
+                )}
+              />
+            )}
+          </>
+        )}
+
+        {capability === "service" && (equipmentQuery.data?.length ?? 0) > 0 && (
+          <Select
+            label={t("customer360.equipment")}
+            selectedKey={selectedEquipmentId}
+            onSelectionChange={(k) => setSelectedEquipmentId(k ? String(k) : "")}
+            options={uniqueOptions(
+              (equipmentQuery.data ?? []).map((eq) => ({
+                id: eq.id,
+                label: `${eq.productName ?? t("customer360.equipment")} (${eq.serialNumber ?? "—"})`
+              }))
+            )}
+          />
+        )}
+
         {capability === "returns" && (
-          <>
-            <TextField label={t("labels.salesOrderId")} value={salesOrderId} onChange={setSalesOrderId} isRequired />
-            <TextField label={t("labels.salesLineId")} value={salesLineId} onChange={setSalesLineId} isRequired />
-            <TextField label={t("labels.returnQuantity")} value={returnQuantity} onChange={setReturnQuantity} type="number" isRequired />
-          </>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <Select
+              label={t("handoff.selectOrder")}
+              selectedKey={selectedOrderId}
+              onSelectionChange={(k) => setSelectedOrderId(k ? String(k) : "")}
+              options={uniqueOptions(
+                (ordersQuery.data ?? []).map((o) => ({
+                  id: o.id,
+                  label: `${o.number} — ${o.fulfillmentState} (${o.orderDate})`
+                }))
+              )}
+            />
+            {orderDetail && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "0.75rem" }}>
+                {orderDetail.lines.map((line) => {
+                  const eligible = line.fulfilledQuantity > 0;
+                  const checked = selectedLines[line.id] !== undefined;
+                  return (
+                    <div key={line.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <Checkbox
+                        isSelected={checked}
+                        isDisabled={!eligible}
+                        onChange={(isSel) => {
+                          setSelectedLines((prev) => {
+                            const next = { ...prev };
+                            if (isSel) next[line.id] = "";
+                            else delete next[line.id];
+                            return next;
+                          });
+                        }}
+                      >
+                        {line.description} ({t("handoff.deliveredQty")}: {line.fulfilledQuantity})
+                      </Checkbox>
+                      {checked && (
+                        <div style={{ width: "120px" }}>
+                          <TextField
+                            aria-label={t("handoff.requestedQty")}
+                            placeholder={t("handoff.requestedQty")}
+                            type="number"
+                            value={selectedLines[line.id] ?? ""}
+                            onChange={(val) => setSelectedLines((prev) => ({ ...prev, [line.id]: val }))}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
+
         {capability === "refunds" && (
-          <>
-            <TextField label={t("labels.paymentId")} value={paymentId} onChange={setPaymentId} isRequired />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 120px", gap: "0.75rem" }}>
-              <TextField label={t("labels.refundAmount")} value={refundAmount} onChange={setRefundAmount} type="number" isRequired />
-              <TextField label={t("labels.currencyCode")} value={currencyCode} onChange={setCurrencyCode} isRequired />
-            </div>
-          </>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <Alert variant="warning">{t("handoff.refundReviewNotice")}</Alert>
+            <Select
+              label={t("handoff.selectPayment")}
+              selectedKey={selectedPaymentId}
+              onSelectionChange={(k) => {
+                const key = k ? String(k) : "";
+                setSelectedPaymentId(key);
+                const found = (paymentsQuery.data ?? []).find((p) => p.id === key);
+                if (found) setRefundAmount(String(found.amount));
+              }}
+              options={uniqueOptions(
+                (paymentsQuery.data ?? []).map((p) => ({
+                  id: p.id,
+                  label: `${p.number ?? p.reference ?? p.id.slice(0, 8)} — ${p.amount} ${p.currencyCode} (${p.paymentDate ?? p.valueDate ?? ""})`
+                }))
+              )}
+            />
+            {selectedPayment && (
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <div style={{ flex: 1 }}>
+                  <TextField
+                    label={t("labels.refundAmount")}
+                    type="number"
+                    value={refundAmount}
+                    onChange={setRefundAmount}
+                    isRequired
+                  />
+                </div>
+                <div style={{ paddingTop: "1.4rem", fontWeight: 700 }}>
+                  <BidiText>{selectedPayment.currencyCode}</BidiText>
+                </div>
+              </div>
+            )}
+          </div>
         )}
-        <TextArea label={t("labels.reason")} value={notes} onChange={setNotes} rows={2} />
+
+        {capability === "crm" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            <Alert variant="info">{t("handoff.crmContactReuse")}</Alert>
+            <TextField label={t("labels.customer")} value={crmName} onChange={setCrmName} isRequired />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.65rem" }}>
+              <TextField label={t("channels.Email")} value={crmEmail} onChange={setCrmEmail} inputDir="ltr" />
+              <TextField label={t("labels.phoneNumber")} value={crmPhone} onChange={setCrmPhone} inputDir="ltr" />
+            </div>
+          </div>
+        )}
+
+        <TextArea label={t("labels.reason")} value={notes} onChange={setNotes} rows={2} isRequired />
       </form>
     </Dialog>
   );
@@ -295,8 +596,8 @@ export function PhoneInteractionDialog({ isOpen, onClose, caseId, onSuccess }: B
           selectedKey={direction}
           onSelectionChange={(k) => k && setDirection(String(k))}
           options={[
-            { id: "Inbound", label: "Inbound" },
-            { id: "Outbound", label: "Outbound" }
+            { id: "Inbound", label: t("phoneDirections.Inbound") },
+            { id: "Outbound", label: t("phoneDirections.Outbound") }
           ]}
         />
         <TextField label={t("labels.phoneNumber")} value={phoneNumber} onChange={setPhoneNumber} inputDir="ltr" isRequired />
@@ -310,25 +611,80 @@ export function PhoneInteractionDialog({ isOpen, onClose, caseId, onSuccess }: B
   );
 }
 
-export function CaseReferenceDialog({ isOpen, onClose, caseId, onSuccess }: BaseModalProps): React.JSX.Element | null {
+export function CaseReferenceDialog({
+  isOpen,
+  onClose,
+  caseId,
+  legalEntityId,
+  customerPartyId,
+  onSuccess
+}: BaseModalProps & { readonly legalEntityId: string; readonly customerPartyId?: string | null }): React.JSX.Element | null {
   const { t } = useTranslation("support");
-  const [sourceModule, setSourceModule] = useState("sales");
-  const [sourceType, setSourceType] = useState("SalesOrder");
-  const [sourceId, setSourceId] = useState("");
-  const [referenceLabel, setReferenceLabel] = useState("");
+  const [recordKind, setRecordKind] = useState<"SalesOrder" | "CustomerInvoice" | "Product" | "ServiceRequest">("SalesOrder");
+  const [selectedId, setSelectedId] = useState("");
+  const [selectedLabel, setSelectedLabel] = useState("");
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const ordersQuery = useQuery({
+    queryKey: ["support", "ref-orders", legalEntityId],
+    queryFn: () => supportApi.lookupSalesOrders(legalEntityId),
+    enabled: isOpen && recordKind === "SalesOrder" && Boolean(legalEntityId),
+    retry: false
+  });
+
+  const invoicesQuery = useQuery({
+    queryKey: ["support", "ref-invoices", legalEntityId, customerPartyId],
+    queryFn: () => supportApi.lookupCustomerInvoices(legalEntityId, customerPartyId!),
+    enabled: isOpen && recordKind === "CustomerInvoice" && Boolean(legalEntityId && customerPartyId),
+    retry: false
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ["support", "ref-products"],
+    queryFn: () => supportApi.lookupProducts(),
+    enabled: isOpen && recordKind === "Product",
+    retry: false
+  });
+
+  const serviceQuery = useQuery({
+    queryKey: ["support", "ref-service", legalEntityId],
+    queryFn: () => supportApi.lookupServiceRequests(legalEntityId),
+    enabled: isOpen && recordKind === "ServiceRequest" && Boolean(legalEntityId),
+    retry: false
+  });
+
+  const options: { id: string; label: string }[] =
+    recordKind === "SalesOrder"
+      ? (ordersQuery.data ?? []).map((o) => ({ id: o.id, label: `${o.number} (${o.orderDate})` }))
+      : recordKind === "CustomerInvoice"
+        ? (invoicesQuery.data ?? []).map((i) => ({ id: i.id, label: `${i.number ?? i.invoiceNumber ?? i.id.slice(0, 8)}` }))
+        : recordKind === "Product"
+          ? (productsQuery.data ?? []).map((p) => ({ id: p.id, label: p.sku ? `${p.name} (${p.sku})` : p.name }))
+          : (serviceQuery.data ?? []).map((s) => ({ id: s.id, label: `${s.requestNumber} — ${s.title}` }));
+
+  const moduleMap: Record<typeof recordKind, string> = {
+    SalesOrder: "sales",
+    CustomerInvoice: "invoicing",
+    Product: "inventory",
+    ServiceRequest: "service"
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedId) {
+      setErr(t("extraLabels.selectRecordRequired"));
+      return;
+    }
     setPending(true);
     setErr(null);
     try {
+      const label = selectedLabel || options.find((o) => o.id === selectedId)?.label;
       await supportApi.addReference(caseId, {
-        sourceModule,
-        sourceType: sourceType.trim(),
-        sourceId: sourceId.trim(),
-        ...(referenceLabel.trim() ? { referenceLabel: referenceLabel.trim() } : {})
+        sourceModule: moduleMap[recordKind],
+        sourceType: recordKind,
+        sourceId: selectedId,
+        ...(label ? { referenceLabel: label } : {})
       });
       onSuccess();
       onClose();
@@ -354,22 +710,33 @@ export function CaseReferenceDialog({ isOpen, onClose, caseId, onSuccess }: Base
       <form id="case-ref-form" onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
         {err && <Alert variant="danger">{err}</Alert>}
         <Select
-          label={t("labels.sourceModule")}
-          selectedKey={sourceModule}
-          onSelectionChange={(k) => k && setSourceModule(String(k))}
+          label={t("labels.sourceType")}
+          selectedKey={recordKind}
+          onSelectionChange={(k) => {
+            if (!k) return;
+            setRecordKind(String(k) as typeof recordKind);
+            setSelectedId("");
+            setSelectedLabel("");
+          }}
           options={[
-            { id: "sales", label: "Sales" },
-            { id: "invoicing", label: "Invoicing" },
-            { id: "inventory", label: "Inventory" },
-            { id: "service", label: "Service" },
-            { id: "quality", label: "Quality" },
-            { id: "payments", label: "Payments" },
-            { id: "crm", label: "CRM" }
+            { id: "SalesOrder", label: t("extraLabels.selectOrder") },
+            { id: "CustomerInvoice", label: t("extraLabels.selectInvoice") },
+            { id: "Product", label: t("extraLabels.selectProduct") },
+            { id: "ServiceRequest", label: t("extraLabels.selectServiceRequest") }
           ]}
         />
-        <TextField label={t("labels.sourceType")} value={sourceType} onChange={setSourceType} isRequired />
-        <TextField label={t("labels.sourceId")} value={sourceId} onChange={setSourceId} inputDir="ltr" isRequired />
-        <TextField label={t("labels.referenceLabel")} value={referenceLabel} onChange={setReferenceLabel} />
+        <Select
+          label={t("extraLabels.searchRecord")}
+          selectedKey={selectedId}
+          onSelectionChange={(k) => {
+            const key = k ? String(k) : "";
+            setSelectedId(key);
+            const opt = options.find((o) => o.id === key);
+            if (opt) setSelectedLabel(opt.label);
+          }}
+          options={options}
+        />
+        <TextField label={t("labels.referenceLabel")} value={selectedLabel} onChange={setSelectedLabel} />
       </form>
     </Dialog>
   );
@@ -391,13 +758,25 @@ export function MergeSplitDialog({
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const casesQuery = useQuery({
+    queryKey: ["support", "merge-candidates", caseId],
+    queryFn: () => supportApi.listCases(undefined, 1, 50),
+    enabled: isOpen && mode === "merge"
+  });
+
+  const candidates = (casesQuery.data ?? []).filter((c) => c.id !== caseId && c.status !== "Merged");
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === "merge" && !targetCaseId) {
+      setErr(t("extraLabels.selectTargetCase"));
+      return;
+    }
     setPending(true);
     setErr(null);
     try {
       if (mode === "merge") {
-        await supportApi.mergeCase(caseId, targetCaseId.trim(), reason.trim());
+        await supportApi.mergeCase(caseId, targetCaseId, reason.trim());
       } else {
         await supportApi.splitCase(caseId, {
           subject: subject.trim(),
@@ -430,7 +809,15 @@ export function MergeSplitDialog({
       <form id="merge-split-form" onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
         {err && <Alert variant="danger">{err}</Alert>}
         {mode === "merge" ? (
-          <TextField label={t("labels.targetCaseId")} value={targetCaseId} onChange={setTargetCaseId} inputDir="ltr" isRequired />
+          <Select
+            label={t("extraLabels.selectTargetCase")}
+            selectedKey={targetCaseId}
+            onSelectionChange={(k) => setTargetCaseId(k ? String(k) : "")}
+            options={candidates.map((c) => ({
+              id: c.id,
+              label: `${c.number} — ${c.subject}`
+            }))}
+          />
         ) : (
           <>
             <TextField label={t("labels.subject")} value={subject} onChange={setSubject} isRequired />

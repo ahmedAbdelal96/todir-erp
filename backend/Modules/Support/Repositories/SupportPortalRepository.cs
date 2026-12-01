@@ -16,6 +16,51 @@ public sealed class SupportPortalRepository(
     IPlatformFileReferenceCapability files,
     TimeProvider clock)
 {
+    public async Task<Guid?> ResolvePortalIdentityAsync(TenantId tenantId, Guid? actorId, string? email, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("""
+            select id from business_support.support_external_identity
+            where tenant_id=$1 and channel='Portal' and verification_state='Verified'
+              and (($2::text is not null and provider_identity_ref=$2)
+                or ($3::text is not null and lower(normalized_address)=lower($3)))
+            order by created_at asc limit 1
+            """, connection, transaction);
+        Add(command, tenantId.Value, actorId is { } id && id != Guid.Empty ? id.ToString("D") : null, string.IsNullOrWhiteSpace(email) ? null : email.Trim());
+        var found = await command.ExecuteScalarAsync(ct);
+        await transaction.CommitAsync(ct);
+        return found is Guid resolved ? resolved : null;
+    }
+
+    public async Task<PortalSessionContextView> GetPortalContextAsync(TenantId tenantId, Guid externalIdentityId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await EnsurePrincipalAsync(connection, transaction, tenantId, externalIdentityId, ct);
+        var displayName = await ScalarStringAsync(connection, transaction, "select coalesce(display_name, normalized_address) from business_support.support_external_identity where tenant_id=$1 and id=$2", ct, tenantId.Value, externalIdentityId) ?? "Customer";
+        var defaultLegalEntityId = await ScalarGuidAsync(connection, transaction, "select id from platform.legal_entity where tenant_id=$1 and status='Active' order by id asc limit 1", ct, tenantId.Value) ?? throw new SupportException("support.legal_entity_not_found");
+        await using var scopesCommand = new NpgsqlCommand("""
+            select s.id,s.party_id,coalesce(p.display_name,s.party_id::text),s.role,s.site_id
+            from business_support.support_portal_access_scope s
+            left join foundation_directory.party p on p.tenant_id=s.tenant_id and p.id=s.party_id
+            where s.tenant_id=$1 and s.external_identity_id=$2 and s.active=true
+            order by s.granted_at asc, s.id asc
+            """, connection, transaction);
+        Add(scopesCommand, tenantId.Value, externalIdentityId);
+        var scopes = new List<PortalScopeContextView>();
+        await using var reader = await scopesCommand.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            scopes.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetGuid(4)));
+        }
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return new(externalIdentityId, displayName, defaultLegalEntityId, scopes);
+    }
+
     public async Task<PortalCaseSummary[]> ListCasesAsync(TenantId tenantId, Guid externalIdentityId, int page, int pageSize, CancellationToken ct)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
@@ -68,7 +113,10 @@ public sealed class SupportPortalRepository(
         await SetTenantAsync(connection, transaction, tenantId, ct);
         await EnsurePrincipalAsync(connection, transaction, tenantId, externalIdentityId, ct);
         var partyId = await ResolvePartyAsync(connection, transaction, tenantId, externalIdentityId, request.CustomerPartyId, request.SiteId, ct);
-        await EnsureLegalEntityAsync(connection, transaction, tenantId, request.LegalEntityId, ct);
+        var effectiveEntityId = request.LegalEntityId == Guid.Empty
+            ? await ScalarGuidAsync(connection, transaction, "select id from platform.legal_entity where tenant_id=$1 and status='Active' order by id asc limit 1", ct, tenantId.Value) ?? throw new SupportException("support.legal_entity_not_found")
+            : request.LegalEntityId;
+        await EnsureLegalEntityAsync(connection, transaction, tenantId, effectiveEntityId, ct);
         var existing = await ScalarGuidAsync(connection, transaction, "select id from business_support.support_case where tenant_id=$1 and creation_idempotency_key=$2", ct, tenantId.Value, $"portal:{externalIdentityId:D}:{idempotencyKey.Trim()}");
         if (existing is { } duplicate)
         {
@@ -80,7 +128,7 @@ public sealed class SupportPortalRepository(
         }
         var caseId = Guid.CreateVersion7(); var conversationId = Guid.CreateVersion7(); var messageId = Guid.CreateVersion7(); var now = clock.GetUtcNow(); var number = $"SUP-{caseId.ToString("N")[..12].ToUpperInvariant()}";
         await using (var insert = new NpgsqlCommand("insert into business_support.support_case(tenant_id,id,legal_entity_id,case_number,customer_party_id,subject,status,priority,severity,channel,creation_idempotency_key,created_by,created_at,updated_at,site_id,requester_external_identity_id) values($1,$2,$3,$4,$5,$6,'Open','Normal','Normal','Portal',$7,$8,$9,$9,$10,$11)", connection, transaction))
-        { Add(insert, tenantId.Value, caseId, request.LegalEntityId, number, partyId, request.Subject.Trim(), $"portal:{externalIdentityId:D}:{idempotencyKey.Trim()}", externalIdentityId, now, (object?)request.SiteId ?? DBNull.Value, externalIdentityId); await insert.ExecuteNonQueryAsync(ct); }
+        { Add(insert, tenantId.Value, caseId, effectiveEntityId, number, partyId, request.Subject.Trim(), $"portal:{externalIdentityId:D}:{idempotencyKey.Trim()}", externalIdentityId, now, (object?)request.SiteId ?? DBNull.Value, externalIdentityId); await insert.ExecuteNonQueryAsync(ct); }
         await using (var conversation = new NpgsqlCommand("insert into business_support.support_conversation(tenant_id,id,case_id,channel,external_thread_key,created_at,last_activity_at) values($1,$2,$3,'Portal',$4,$5,$5)", connection, transaction)) { Add(conversation, tenantId.Value, conversationId, caseId, $"portal:{externalIdentityId:D}:{caseId:D}", now); await conversation.ExecuteNonQueryAsync(ct); }
         await using (var message = new NpgsqlCommand("insert into business_support.support_message(tenant_id,id,conversation_id,case_id,visibility,author_type,author_id,text_body,idempotency_key,created_at,channel) values($1,$2,$3,$4,'Customer','Customer',null,$5,$6,$7,'Portal')", connection, transaction)) { Add(message, tenantId.Value, messageId, conversationId, caseId, request.Description.Trim(), $"portal-case:{externalIdentityId:D}:{idempotencyKey.Trim()}", now); await message.ExecuteNonQueryAsync(ct); }
         await using (var history = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,null,'Open','portal_created',$4,$5)", connection, transaction)) { Add(history, tenantId.Value, Guid.CreateVersion7(), caseId, externalIdentityId, now); await history.ExecuteNonQueryAsync(ct); }
@@ -218,6 +266,7 @@ public sealed class SupportPortalRepository(
     private static async Task EnsureLegalEntityAsync(NpgsqlConnection c, NpgsqlTransaction t, TenantId tenant, Guid id, CancellationToken ct) { await using var cmd = new NpgsqlCommand("select 1 from platform.legal_entity where tenant_id=$1 and id=$2 and status='Active'", c, t); Add(cmd, tenant.Value, id); if (await cmd.ExecuteScalarAsync(ct) is null) throw new SupportException("support.legal_entity_not_found"); }
     private static async Task EnsureCaseExistsAsync(NpgsqlConnection c, NpgsqlTransaction t, TenantId tenant, Guid id, CancellationToken ct) { await using var cmd = new NpgsqlCommand("select 1 from business_support.support_case where tenant_id=$1 and id=$2", c, t); Add(cmd, tenant.Value, id); if (await cmd.ExecuteScalarAsync(ct) is null) throw new SupportException("support.case_not_found"); }
     private static async Task<Guid?> ScalarGuidAsync(NpgsqlConnection c, NpgsqlTransaction t, string sql, CancellationToken ct, params object?[] values) { await using var cmd = new NpgsqlCommand(sql, c, t); Add(cmd, values); var value = await cmd.ExecuteScalarAsync(ct); return value is Guid id ? id : null; }
+    private static async Task<string?> ScalarStringAsync(NpgsqlConnection c, NpgsqlTransaction t, string sql, CancellationToken ct, params object?[] values) { await using var cmd = new NpgsqlCommand(sql, c, t); Add(cmd, values); var value = await cmd.ExecuteScalarAsync(ct); return value is string s ? s : null; }
     private static PortalCaseSummary ReadSummary(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), Enum.Parse<SupportCaseStatus>(r.GetString(5)), r.GetFieldValue<DateTimeOffset>(6), r.GetFieldValue<DateTimeOffset>(7));
     private static void ValidateText(string? value, int max, string code) { if (string.IsNullOrWhiteSpace(value) || value.Length > max) throw new SupportException(code); }
     private static async Task SetTenantAsync(NpgsqlConnection c, NpgsqlTransaction t, TenantId tenant, CancellationToken ct) { await using var cmd = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", c, t); Add(cmd, tenant.Value.ToString("D")); await cmd.ExecuteNonQueryAsync(ct); }

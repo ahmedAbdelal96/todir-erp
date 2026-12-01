@@ -249,6 +249,66 @@ export const ar = {
     "support.sla_policy_not_found": "لا توجد سياسة مستوى خدمة مطابقة لهذه الحالة.",
     "support.handoff_context_scope_invalid": "نطاق الشركة أو العميل في الإحالة لا يطابق بيانات الحالة."
   },
+  customer360: {
+    title: "سجل العميل المتكامل (Customer 360)",
+    unknownCustomerHint: "هذه الحالة غير مرتبطة بملف عميل محدد بعد. يمكنك ربط الهوية أو مراجعة البيانات المتاحة.",
+    permissionHidden: "لا تملك صلاحية عرض هذا القسم من بيانات العميل.",
+    equipment: "المعدة / الأصل المسجل",
+    tabs: {
+      cases: "الحالات السابقة",
+      orders: "طلبات المبيعات",
+      invoices: "الفواتير",
+      payments: "المدفوعات",
+      service: "الصيانة والمعدات",
+      quality: "الجودة"
+    }
+  },
+  handoff: {
+    selectOrder: "اختر طلب المبيعات المسلّم",
+    deliveredQty: "المسلّم",
+    requestedQty: "الكمية المطلوب إرجاعها",
+    returnReason: "يرجى إدخال سبب الإرجاع.",
+    lineRequired: "اختر بنداً واحداً على الأقل من طلب المبيعات.",
+    invalidQty: "الكمية أو المبلغ المطلوب غير صالح أو يتجاوز الحد المتاح.",
+    selectPayment: "اختر عملية الدفع الأصلية",
+    refundReviewNotice: "هذا الإجراء يرسل طلب مراجعة استرداد مالي إلى قسم المدفوعات ولا يصرف المبلغ تلقائياً.",
+    crmContactReuse: "يتم استخدام بيانات العميل المسجلة تلقائياً دون تكرار إنشاء سجل عميل جديد.",
+    qualityNotNcrNotice: "شكوى العميل تفتح بلاغ جودة أولي للمراجعة ولا تُنشئ تلقائياً تقرير عدم مطابقة (NCR).",
+    createAndExecute: "إرسال وتنفيذ الإحالة"
+  },
+  phoneDirections: {
+    Inbound: "مكالمة واردة",
+    Outbound: "مكالمة صادرة"
+  },
+  portal: {
+    unauthenticated: "يرجى تسجيل الدخول بحساب بوابة العملاء لاستعراض طلباتك أو إرسال طلب جديد.",
+    signIn: "تسجيل الدخول للبوابة",
+    accountScope: "الحساب / العميل",
+    siteScope: "الموقع",
+    noScope: "حسابك غير مرتبط بصلاحية بوابة فعالة حالياً."
+  },
+  extraLabels: {
+    selectOrder: "طلب مبيعات",
+    selectInvoice: "فاتورة عميل",
+    selectProduct: "منتج",
+    selectServiceRequest: "طلب صيانة",
+    searchRecord: "اختر السجل",
+    selectRecordRequired: "يرجى اختيار سجل قبل الحفظ.",
+    selectTargetCase: "اختر الحالة المدمج إليها",
+    insertDraft: "إدراج في مسودة الرد",
+    appendDraft: "إضافة إلى المسودة",
+    knowledgeQuickInsert: "إدراج من قاعدة المعرفة",
+    escalationType: "نوع التصعيد",
+    createEscalation: "تصعيد الحالة",
+    grantScopeTitle: "منح صلاحية بوابة عملاء",
+    portalRole: "دور البوابة",
+    externalIdentity: "هوية البوابة",
+    loadSampleImport: "تعبئة نموذج استيراد جاهز",
+    createTemplate: "إنشاء قالب رد",
+    templateCode: "رمز القالب",
+    templateName: "اسم القالب",
+    templateBody: "نص القالب"
+  },
   help: {
     overview: {
       summary: "مركز قيادة خدمة العملاء والدعم الفني لمتابعة الحالات المفتوحة، التزامات مستوى الخدمة (SLA)، والمشكلات المتكررة.",

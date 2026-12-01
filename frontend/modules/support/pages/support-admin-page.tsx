@@ -35,6 +35,12 @@ export function SupportAdminPage(): React.JSX.Element {
     queryFn: () => supportApi.listExternalIdentities()
   });
 
+  const casesQuery = useQuery({
+    queryKey: ["support", "admin-cases"],
+    queryFn: () => supportApi.listCases(undefined, 1, 50),
+    enabled: canManagePrivacy
+  });
+
   const scopesQuery = useQuery({
     queryKey: SUPPORT_QUERY_KEYS.portalScopes(),
     queryFn: () => supportApi.listPortalAccessScopes(),
@@ -47,6 +53,11 @@ export function SupportAdminPage(): React.JSX.Element {
   const [linkIdentityId, setLinkIdentityId] = useState("");
   const [linkPartyId, setLinkPartyId] = useState("");
   const [linkReason, setLinkReason] = useState("");
+
+  const [scopeIdentityId, setScopeIdentityId] = useState("");
+  const [scopePartyId, setScopePartyId] = useState("");
+  const [scopeRole, setScopeRole] = useState<"Requester" | "AccountAdmin">("Requester");
+  const [scopeReason, setScopeReason] = useState("");
 
   const [privacyCaseId, setPrivacyCaseId] = useState("");
   const [privacyReason, setPrivacyReason] = useState("");
@@ -102,6 +113,28 @@ export function SupportAdminPage(): React.JSX.Element {
     }
   };
 
+  const handleGrantScope = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scopeIdentityId || !scopePartyId || !scopeReason.trim()) return;
+    setPending(true);
+    setFeedback(null);
+    try {
+      await supportApi.grantPortalAccessScope({
+        externalIdentityId: scopeIdentityId,
+        partyId: scopePartyId,
+        role: scopeRole,
+        reason: scopeReason.trim()
+      });
+      setScopeReason("");
+      void scopesQuery.refetch();
+      setFeedback({ tone: "success", text: t("messages.statusUpdated") });
+    } catch (err) {
+      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+    } finally {
+      setPending(false);
+    }
+  };
+
   const handleLegalHold = async () => {
     if (!privacyCaseId.trim() || !privacyReason.trim()) return;
     setPending(true);
@@ -135,11 +168,15 @@ export function SupportAdminPage(): React.JSX.Element {
     setFeedback(null);
     try {
       const rows = JSON.parse(legacyRowsJson);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(legacyRowsJson));
+      const fileSha256 = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
       const batch = await supportApi.previewLegacyImport({
         legalEntityId,
         sourceSystem: sourceSystem.trim(),
         batchReference: batchRef.trim(),
-        fileSha256: "frontend-preview-sha256",
+        fileSha256,
         rows
       });
       setImportBatch(batch);
@@ -196,6 +233,29 @@ export function SupportAdminPage(): React.JSX.Element {
 
       {canManageSettings && (
         <Surface title={t("actions.grantPortalScope")}>
+          <form onSubmit={(e) => void handleGrantScope(e)} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem", marginBottom: "1rem", alignItems: "end" }}>
+            <Select
+              label={t("extraLabels.externalIdentity")}
+              selectedKey={scopeIdentityId}
+              onSelectionChange={(k) => k && setScopeIdentityId(String(k))}
+              options={(identitiesQuery.data ?? []).map((id) => ({
+                id: id.id,
+                label: `${id.channel}: ${id.displayName ?? id.normalizedAddress}`
+              }))}
+            />
+            <PartyPicker label={t("labels.customer")} value={scopePartyId} onChange={(id) => setScopePartyId(id ?? "")} />
+            <Select
+              label={t("extraLabels.portalRole")}
+              selectedKey={scopeRole}
+              onSelectionChange={(k) => k && setScopeRole(String(k) as "Requester" | "AccountAdmin")}
+              options={[
+                { id: "Requester", label: "Requester" },
+                { id: "AccountAdmin", label: "AccountAdmin" }
+              ]}
+            />
+            <TextField label={t("labels.reason")} value={scopeReason} onChange={setScopeReason} isRequired />
+            <Button variant="primary" type="submit" isLoading={pending}>{t("actions.grantPortalScope")}</Button>
+          </form>
           {(scopesQuery.data ?? []).length === 0 ? (
             <EmptyState title={t("labels.noData")} />
           ) : (
@@ -226,7 +286,15 @@ export function SupportAdminPage(): React.JSX.Element {
       {canManagePrivacy && (
         <Surface title={t("actions.toggleLegalHold")}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem", marginBottom: "0.75rem" }}>
-            <TextField label={t("labels.caseNumber")} value={privacyCaseId} onChange={setPrivacyCaseId} inputDir="ltr" />
+            <Select
+              label={t("labels.caseNumber")}
+              selectedKey={privacyCaseId}
+              onSelectionChange={(k) => setPrivacyCaseId(k ? String(k) : "")}
+              options={(casesQuery.data ?? []).map((c) => ({
+                id: c.id,
+                label: `${c.number} — ${c.subject}`
+              }))}
+            />
             <Select
               label={t("actions.toggleLegalHold")}
               selectedKey={legalHoldEnabled}
@@ -257,6 +325,31 @@ export function SupportAdminPage(): React.JSX.Element {
           </div>
           <TextArea label={t("labels.legacyPayload")} value={legacyRowsJson} onChange={setLegacyRowsJson} rows={3} />
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap" }}>
+            <Button
+              variant="secondary"
+              onPress={() => {
+                const stamp = Date.now();
+                setBatchRef(`BATCH-${stamp}`);
+                setLegacyRowsJson(
+                  JSON.stringify([
+                    {
+                      rowReference: "ROW-001",
+                      externalCaseId: `LEGACY-${stamp}`,
+                      subject: "Imported legacy support inquiry",
+                      description: "Imported from legacy ticketing system",
+                      state: "Open",
+                      priority: "Normal",
+                      severity: "Normal",
+                      channel: "Email",
+                      originalCreatedAt: new Date().toISOString(),
+                      messages: []
+                    }
+                  ])
+                );
+              }}
+            >
+              {t("extraLabels.loadSampleImport")}
+            </Button>
             <Button variant="primary" isLoading={pending} onPress={() => void handlePreviewImport()}>
               {t("actions.previewRouting")}
             </Button>
@@ -265,6 +358,7 @@ export function SupportAdminPage(): React.JSX.Element {
                 <Button
                   variant="secondary"
                   isLoading={pending}
+                  data-testid="legacy-validate-btn"
                   onPress={async () => setImportBatch(await supportApi.validateLegacyImport(importBatch.batchId))}
                 >
                   {t("actions.submit")}
@@ -272,6 +366,7 @@ export function SupportAdminPage(): React.JSX.Element {
                 <Button
                   variant="primary"
                   isLoading={pending}
+                  data-testid="legacy-commit-btn"
                   onPress={async () => setImportBatch(await supportApi.commitLegacyImport(importBatch.batchId))}
                 >
                   {t("actions.save")}
@@ -279,6 +374,7 @@ export function SupportAdminPage(): React.JSX.Element {
                 <Button
                   variant="secondary"
                   isLoading={pending}
+                  data-testid="legacy-reconcile-btn"
                   onPress={async () => setImportReconciliation(await supportApi.reconcileLegacyImport(importBatch.batchId))}
                 >
                   {t("tabs.reports")}

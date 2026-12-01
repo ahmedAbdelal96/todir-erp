@@ -113,9 +113,14 @@ export function SupportSlaPage(): React.JSX.Element {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(atRiskQuery.data ?? []).map((item) => (
+                {(atRiskQuery.data ?? []).map((item) => (
                 <TableRow key={item.slaId}>
-                  <TableCell><BidiText>{item.caseId.slice(0, 8)}</BidiText></TableCell>
+                  <TableCell>
+                    <div>
+                      <strong><BidiText>{item.caseNumber ?? item.caseId.slice(0, 8)}</BidiText></strong>
+                      {item.subject && <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{item.subject}</div>}
+                    </div>
+                  </TableCell>
                   <TableCell><BidiText>{formatShortDateTime(item.firstResponseDueAt, i18n.language)}</BidiText></TableCell>
                   <TableCell><BidiText>{formatShortDateTime(item.resolutionDueAt, i18n.language)}</BidiText></TableCell>
                   <TableCell>

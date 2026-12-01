@@ -699,6 +699,16 @@ static int MigrationPriority(string fileName) => fileName switch
     // transfer, settlement, and FX evidence fixes. Keep the foundation first
     // during a fresh bootstrap as well as on an upgrade.
     _ when fileName.Equals("banking-forward-fix-workflow-foundations.sql", StringComparison.Ordinal) => 4,
+    // Communication inbound media, template language, and worker scripts alter
+    // tables introduced in platform-kernel-forward-fix-communication.sql (priority 5),
+    // whose name sorts later alphabetically ('-' < '.'). Support operational-foundations
+    // and sla-routing create base tables depended on by classification, identity-history,
+    // knowledge-versions, handoff-execution, and sla-monitor during a fresh bootstrap.
+    _ when fileName.StartsWith("platform-kernel-forward-fix-communication-", StringComparison.Ordinal) => 6,
+    _ when fileName.Equals("support-forward-fix-operational-foundations.sql", StringComparison.Ordinal) => 4,
+    _ when fileName.Equals("support-forward-fix-sla-routing.sql", StringComparison.Ordinal) => 4,
+    _ when fileName.Equals("support-forward-fix-handoff-execution.sql", StringComparison.Ordinal) => 6,
+    _ when fileName.Equals("support-forward-fix-sla-monitor.sql", StringComparison.Ordinal) => 6,
     _ => 5
 };
 

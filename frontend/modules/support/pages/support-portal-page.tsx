@@ -1,7 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
+import { Select } from "../../../components/primitives/select.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { TextArea } from "../../../components/primitives/text-area.tsx";
 import { SearchField } from "../../../components/primitives/search-field.tsx";
@@ -16,12 +19,21 @@ import { caseStatusIntent, formatShortDateTime, mapSupportError, translateStatus
 
 export function SupportPortalPage(): React.JSX.Element {
   const { t, i18n } = useTranslation("support");
+  const navigate = useNavigate();
+
+  const contextQuery = useQuery({
+    queryKey: ["support", "portal", "context"],
+    queryFn: () => supportApi.portalGetContext(),
+    retry: false
+  });
+
+  const isAuthorizedPortalUser = Boolean(contextQuery.data && contextQuery.data.scopes.length > 0);
   const casesQuery = usePortalCases(1, 25);
   const [selectedCaseId, setSelectedCaseId] = useState("");
-  const caseDetailQuery = usePortalCase(selectedCaseId, Boolean(selectedCaseId));
+  const caseDetailQuery = usePortalCase(selectedCaseId, Boolean(selectedCaseId) && isAuthorizedPortalUser);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [legalEntityId, setLegalEntityId] = useState("");
+  const [selectedScopeId, setSelectedScopeId] = useState("");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -32,15 +44,25 @@ export function SupportPortalPage(): React.JSX.Element {
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
+  useEffect(() => {
+    const firstScope = contextQuery.data?.scopes[0];
+    if (firstScope && !selectedScopeId) {
+      setSelectedScopeId(firstScope.id);
+    }
+  }, [contextQuery.data, selectedScopeId]);
+
+  const activeScope = contextQuery.data?.scopes.find((s) => s.id === selectedScopeId) ?? contextQuery.data?.scopes[0];
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject.trim() || !description.trim()) return;
+    if (!subject.trim() || !description.trim() || !contextQuery.data || !activeScope) return;
     setPending(true);
     setFeedback(null);
     try {
-      const entityId = legalEntityId.trim() || (casesQuery.data?.[0]?.customerPartyId ? undefined : "");
       const created = await supportApi.portalCreateCase({
-        legalEntityId: entityId || "00000000-0000-0000-0000-000000000000",
+        legalEntityId: contextQuery.data.defaultLegalEntityId,
+        customerPartyId: activeScope.partyId,
+        siteId: activeScope.siteId ?? null,
         subject: subject.trim(),
         description: description.trim()
       });
@@ -120,129 +142,172 @@ export function SupportPortalPage(): React.JSX.Element {
         >
           <div>
             <h1 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 800 }}>{t("labels.portalTitle")}</h1>
-            <p style={{ margin: "0.25rem 0 0", opacity: 0.85, fontSize: "0.875rem" }}>{t("labels.portalSubtitle")}</p>
+            <p style={{ margin: "0.25rem 0 0", opacity: 0.85, fontSize: "0.875rem" }}>
+              {contextQuery.data ? `${contextQuery.data.displayName} — ${t("labels.portalSubtitle")}` : t("labels.portalSubtitle")}
+            </p>
           </div>
-          <Button variant="primary" onPress={() => setShowCreate((v) => !v)}>
-            {t("actions.newCase")}
-          </Button>
+          {isAuthorizedPortalUser ? (
+            <Button variant="primary" onPress={() => setShowCreate((v) => !v)} data-testid="portal-new-case-btn">
+              {t("actions.newCase")}
+            </Button>
+          ) : (
+            <Button variant="primary" onPress={() => navigate("/login?redirect=/support/portal")} data-testid="portal-signin-btn">
+              {t("portal.signIn")}
+            </Button>
+          )}
         </div>
 
-        {feedback && <Alert variant={feedback.tone}>{feedback.text}</Alert>}
-
-        {showCreate && (
-          <Surface title={t("actions.newCase")}>
-            <form onSubmit={(e) => void handleCreate(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-              <TextField label={t("labels.subject")} value={subject} onChange={setSubject} isRequired />
-              <TextArea label={t("labels.description")} value={description} onChange={setDescription} rows={3} isRequired />
-              <TextField label={t("labels.sourceId")} value={legalEntityId} onChange={setLegalEntityId} inputDir="ltr" />
-              <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-                <Button variant="secondary" onPress={() => setShowCreate(false)}>{t("actions.cancel")}</Button>
-                <Button variant="primary" type="submit" isLoading={pending}>{t("actions.newCase")}</Button>
-              </div>
-            </form>
-          </Surface>
-        )}
-
-        <Surface title={t("tabs.knowledge")}>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <div style={{ flex: 1, minWidth: "220px" }}>
-              <SearchField
-                ariaLabel={t("labels.knowledgeSearchPlaceholder")}
-                placeholder={t("labels.knowledgeSearchPlaceholder")}
-                value={kbQuery}
-                onChange={setKbQuery}
-                onSearch={() => void handleKbSearch()}
-              />
-            </div>
-            <Button variant="secondary" onPress={() => void handleKbSearch()}>{t("actions.refresh")}</Button>
-          </div>
-          {kbResults.length > 0 && (
-            <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-              {kbResults.map((a) => (
-                <div key={a.id} style={{ padding: "0.5rem 0.75rem", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
-                  <strong>{a.title}</strong>
-                </div>
-              ))}
-            </div>
-          )}
-        </Surface>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem", alignItems: "start" }}>
-          <Surface title={t("tabs.inbox")}>
-            {casesQuery.isLoading ? (
-              <LoadingState message={t("labels.loading")} />
-            ) : casesQuery.isError ? (
-              <Alert variant="warning">{t("errors.support.portal_scope_denied")}</Alert>
-            ) : (casesQuery.data ?? []).length === 0 ? (
-              <EmptyState title={t("labels.noData")} />
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {(casesQuery.data ?? []).map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedCaseId(item.id)}
-                    style={{
-                      padding: "0.75rem",
-                      borderRadius: "var(--radius-md, 8px)",
-                      border: selectedCaseId === item.id ? "2px solid #102a43" : "1px solid #cbd5e1",
-                      cursor: "pointer"
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong><BidiText>{item.number}</BidiText></strong>
-                      <StatusBadge size="small" intent={caseStatusIntent(item.status)} label={translateStatus(t, item.status)} />
-                    </div>
-                    <div style={{ marginTop: "0.25rem" }}>{item.subject}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Surface>
-
-          {selectedCaseId && caseDetailQuery.data && (
-            <Surface title={caseDetailQuery.data.case.subject}>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                {caseDetailQuery.data.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    style={{
-                      padding: "0.65rem",
-                      backgroundColor: "#f8fafc",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "6px"
-                    }}
-                  >
-                    <div>{m.text}</div>
-                    <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>
-                      <BidiText>{formatShortDateTime(m.createdAt, i18n.language)}</BidiText>
-                    </div>
-                  </div>
-                ))}
-
-                <TextArea
-                  label={t("actions.replyCustomer")}
-                  value={replyText}
-                  onChange={setReplyText}
-                  rows={3}
-                  placeholder={t("labels.replyPlaceholder")}
-                />
-                <Button variant="primary" isLoading={pending} onPress={() => void handleReply()}>
-                  {t("actions.replyCustomer")}
+        {contextQuery.isLoading ? (
+          <LoadingState message={t("labels.loading")} />
+        ) : contextQuery.isError ? (
+          <Surface title={t("labels.portalTitle")}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+              <Alert variant="warning">{t("portal.unauthenticated")}</Alert>
+              <div>
+                <Button variant="primary" onPress={() => navigate("/login?redirect=/support/portal")}>
+                  {t("portal.signIn")}
                 </Button>
+              </div>
+            </div>
+          </Surface>
+        ) : !isAuthorizedPortalUser ? (
+          <Alert variant="warning">{t("portal.noScope")}</Alert>
+        ) : (
+          <>
+            {feedback && <Alert variant={feedback.tone}>{feedback.text}</Alert>}
 
-                {(caseDetailQuery.data.case.status === "Resolved" || caseDetailQuery.data.case.status === "Closed") && (
-                  <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                    <TextField label={t("labels.csatScore")} type="number" value={csatScore} onChange={setCsatScore} />
-                    <TextField label={t("labels.csatComment")} value={csatComment} onChange={setCsatComment} />
-                    <Button variant="secondary" isLoading={pending} onPress={() => void handleCsat()}>
-                      {t("labels.csatSubmit")}
+            {showCreate && (
+              <Surface title={t("actions.newCase")}>
+                <form onSubmit={(e) => void handleCreate(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                  {(contextQuery.data?.scopes.length ?? 0) > 1 ? (
+                    <Select
+                      label={t("portal.accountScope")}
+                      selectedKey={selectedScopeId}
+                      onSelectionChange={(k) => k && setSelectedScopeId(String(k))}
+                      options={(contextQuery.data?.scopes ?? []).map((s) => ({
+                        id: s.id,
+                        label: `${s.partyName} (${s.role})`
+                      }))}
+                    />
+                  ) : activeScope ? (
+                    <div style={{ fontSize: "0.875rem", color: "#334e68" }}>
+                      <strong>{t("portal.accountScope")}:</strong> {activeScope.partyName}
+                    </div>
+                  ) : null}
+                  <TextField label={t("labels.subject")} value={subject} onChange={setSubject} isRequired />
+                  <TextArea label={t("labels.description")} value={description} onChange={setDescription} rows={3} isRequired />
+                  <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
+                    <Button variant="secondary" onPress={() => setShowCreate(false)}>{t("actions.cancel")}</Button>
+                    <Button variant="primary" type="submit" isLoading={pending} data-testid="portal-submit-case-btn">
+                      {t("actions.newCase")}
                     </Button>
                   </div>
-                )}
+                </form>
+              </Surface>
+            )}
+
+            <Surface title={t("tabs.knowledge")}>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: "220px" }}>
+                  <SearchField
+                    ariaLabel={t("labels.knowledgeSearchPlaceholder")}
+                    placeholder={t("labels.knowledgeSearchPlaceholder")}
+                    value={kbQuery}
+                    onChange={setKbQuery}
+                    onSearch={() => void handleKbSearch()}
+                  />
+                </div>
+                <Button variant="secondary" onPress={() => void handleKbSearch()}>{t("actions.refresh")}</Button>
               </div>
+              {kbResults.length > 0 && (
+                <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                  {kbResults.map((a) => (
+                    <div key={a.id} style={{ padding: "0.5rem 0.75rem", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
+                      <strong>{a.title}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Surface>
-          )}
-        </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem", alignItems: "start" }}>
+              <Surface title={t("tabs.inbox")}>
+                {casesQuery.isLoading ? (
+                  <LoadingState message={t("labels.loading")} />
+                ) : casesQuery.isError ? (
+                  <Alert variant="warning">{t("errors.support.portal_scope_denied")}</Alert>
+                ) : (casesQuery.data ?? []).length === 0 ? (
+                  <EmptyState title={t("labels.noData")} />
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    {(casesQuery.data ?? []).map((item) => (
+                      <div
+                        key={item.id}
+                        onClick={() => setSelectedCaseId(item.id)}
+                        style={{
+                          padding: "0.75rem",
+                          borderRadius: "var(--radius-md, 8px)",
+                          border: selectedCaseId === item.id ? "2px solid #102a43" : "1px solid #cbd5e1",
+                          cursor: "pointer"
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <strong><BidiText>{item.number}</BidiText></strong>
+                          <StatusBadge size="small" intent={caseStatusIntent(item.status)} label={translateStatus(t, item.status)} />
+                        </div>
+                        <div style={{ marginTop: "0.25rem" }}>{item.subject}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Surface>
+
+              {selectedCaseId && caseDetailQuery.data && (
+                <Surface title={caseDetailQuery.data.case.subject}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                    {caseDetailQuery.data.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        style={{
+                          padding: "0.65rem",
+                          backgroundColor: "#f8fafc",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "6px"
+                        }}
+                      >
+                        <div>{m.text}</div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>
+                          <BidiText>{formatShortDateTime(m.createdAt, i18n.language)}</BidiText>
+                        </div>
+                      </div>
+                    ))}
+
+                    <TextArea
+                      label={t("actions.replyCustomer")}
+                      value={replyText}
+                      onChange={setReplyText}
+                      rows={3}
+                      placeholder={t("labels.replyPlaceholder")}
+                    />
+                    <Button variant="primary" isLoading={pending} onPress={() => void handleReply()}>
+                      {t("actions.replyCustomer")}
+                    </Button>
+
+                    {(caseDetailQuery.data.case.status === "Resolved" || caseDetailQuery.data.case.status === "Closed") && (
+                      <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                        <TextField label={t("labels.csatScore")} type="number" value={csatScore} onChange={setCsatScore} />
+                        <TextField label={t("labels.csatComment")} value={csatComment} onChange={setCsatComment} />
+                        <Button variant="secondary" isLoading={pending} onPress={() => void handleCsat()}>
+                          {t("labels.csatSubmit")}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </Surface>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

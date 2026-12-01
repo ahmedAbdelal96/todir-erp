@@ -196,6 +196,8 @@ export interface SupportSlaRiskView {
   readonly resolutionDueAt: string;
   readonly firstResponseBreached: boolean;
   readonly resolutionBreached: boolean;
+  readonly caseNumber?: string | null;
+  readonly subject?: string | null;
 }
 
 export interface SupportSlaMonitorView {
@@ -454,4 +456,125 @@ export interface AiResultMetadata {
 export interface AiToolResult<T> {
   readonly value: T | null;
   readonly metadata: AiResultMetadata;
+}
+
+export interface PartyContextInfo {
+  readonly displayName: string;
+  readonly email?: string | null;
+  readonly phone?: string | null;
+}
+
+export interface PortalScopeContextView {
+  readonly id: string;
+  readonly partyId: string;
+  readonly partyName: string;
+  readonly role: string;
+  readonly siteId?: string | null;
+}
+
+export interface PortalSessionContextView {
+  readonly externalIdentityId: string;
+  readonly displayName: string;
+  readonly defaultLegalEntityId: string;
+  readonly scopes: readonly PortalScopeContextView[];
+}
+
+export interface LookupSalesOrderSummary {
+  readonly id: string;
+  readonly number: string;
+  readonly partyId: string;
+  readonly customerName?: string | null;
+  readonly orderDate: string;
+  readonly currencyCode: string;
+  readonly totalAmount?: string | number | null;
+  readonly commercialState: string;
+  readonly fulfillmentState: string;
+}
+
+export interface LookupSalesOrderLine {
+  readonly id: string;
+  readonly sequence: number;
+  readonly productVariantId?: string | null;
+  readonly unitOfMeasureId?: string | null;
+  readonly description: string;
+  readonly orderedQuantity: number;
+  readonly fulfilledQuantity: number;
+  readonly cancelledQuantity: number;
+  readonly invoicedQuantity: number;
+  readonly remainingQuantity: number;
+  readonly unitPrice: number;
+}
+
+export interface LookupSalesOrderDetail {
+  readonly id: string;
+  readonly legalEntityId: string;
+  readonly branchId?: string | null;
+  readonly number: string;
+  readonly partyId: string;
+  readonly orderDate: string;
+  readonly currencyCode: string;
+  readonly warehouseId?: string | null;
+  readonly commercialState: string;
+  readonly fulfillmentState: string;
+  readonly lines: readonly LookupSalesOrderLine[];
+}
+
+export interface LookupPaymentSummary {
+  readonly id: string;
+  readonly number?: string | null;
+  readonly reference?: string | null;
+  readonly partyId?: string | null;
+  readonly customerPartyId?: string | null;
+  readonly paymentAccountId: string;
+  readonly paymentAccountName?: string | null;
+  readonly direction: string;
+  readonly amount: number | string;
+  readonly currencyCode: string;
+  readonly paymentDate?: string | null;
+  readonly valueDate?: string | null;
+  readonly businessState?: string | null;
+}
+
+export interface LookupInvoiceSummary {
+  readonly id: string;
+  readonly number?: string | null;
+  readonly invoiceNumber?: string | null;
+  readonly partyId?: string | null;
+  readonly invoiceDate?: string | null;
+  readonly issueDate?: string | null;
+  readonly currencyCode?: string | null;
+  readonly totalAmount?: number | string | null;
+  readonly status?: string | null;
+}
+
+export interface LookupProductSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly sku?: string | null;
+  readonly code?: string | null;
+}
+
+export interface LookupServiceRequestSummary {
+  readonly id: string;
+  readonly requestNumber: string;
+  readonly title: string;
+  readonly state: string;
+  readonly customerPartyId?: string | null;
+  readonly requestedAt: string;
+}
+
+export interface LookupInstalledBaseSummary {
+  readonly id: string;
+  readonly serialNumber?: string | null;
+  readonly productName?: string | null;
+  readonly customerPartyId?: string | null;
+  readonly status?: string | null;
+}
+
+export interface LookupQualityIssueSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly severity: string;
+  readonly state?: string | null;
+  readonly customerPartyId?: string | null;
 }

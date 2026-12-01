@@ -12,6 +12,14 @@ import type {
   KnowledgeArticleView,
   KnowledgeVersionView,
   KnownIssueView,
+  LookupInvoiceSummary,
+  LookupInstalledBaseSummary,
+  LookupPaymentSummary,
+  LookupProductSummary,
+  LookupQualityIssueSummary,
+  LookupSalesOrderDetail,
+  LookupSalesOrderSummary,
+  LookupServiceRequestSummary,
   PhoneInteractionView,
   PortalAccessScopeView,
   PortalAttachmentView,
@@ -20,6 +28,7 @@ import type {
   PortalCaseSummary,
   PortalCsatView,
   PortalMessageView,
+  PortalSessionContextView,
   ReplyTemplateView,
   SupportCaseDetails,
   SupportCaseRelationView,
@@ -69,9 +78,9 @@ function postJson<T>(url: string, body?: unknown, idempotencyKey?: string): Prom
 
 export const supportApi = {
   // Cases
-  listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25) =>
+  listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25, customerPartyId?: string, search?: string) =>
     getJson<SupportCaseSummary[]>(
-      `/api/v1/support/cases${buildQuery({ status, page, pageSize })}`
+      `/api/v1/support/cases${buildQuery({ status, page, pageSize, customerPartyId, search })}`
     ),
   getCase: (caseId: string) =>
     getJson<SupportCaseDetails>(`/api/v1/support/cases/${caseId}`),
@@ -350,6 +359,8 @@ export const supportApi = {
     ),
 
   // Customer Portal
+  portalGetContext: () =>
+    getJson<PortalSessionContextView>("/api/v1/support/portal/context"),
   portalListCases: (page = 1, pageSize = 25) =>
     getJson<PortalCaseSummary[]>(`/api/v1/support/portal/cases${buildQuery({ page, pageSize })}`),
   portalGetCase: (caseId: string) =>
@@ -367,5 +378,51 @@ export const supportApi = {
   portalSearchKnowledge: (query: string, locale?: string) =>
     getJson<KnowledgeArticleView[]>(
       `/api/v1/support/portal/knowledge/search${buildQuery({ query, locale })}`
-    )
+    ),
+
+  // Authorized cross-module business lookups (read-only)
+  lookupSalesOrders: async (legalEntityId: string, search?: string): Promise<readonly LookupSalesOrderSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupSalesOrderSummary[] } | readonly LookupSalesOrderSummary[]>(
+      `/api/v1/sales/legal-entities/${legalEntityId}/orders${buildQuery({ search, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupSalesOrderSummary[] }).items ?? []);
+  },
+  lookupSalesOrderDetail: (legalEntityId: string, orderId: string) =>
+    getJson<LookupSalesOrderDetail>(`/api/v1/sales/legal-entities/${legalEntityId}/orders/${orderId}`),
+  lookupCustomerPayments: async (legalEntityId: string, search?: string): Promise<readonly LookupPaymentSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupPaymentSummary[] } | readonly LookupPaymentSummary[]>(
+      `/api/v1/payments/legal-entities/${legalEntityId}${buildQuery({ direction: "Inbound", search, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupPaymentSummary[] }).items ?? []);
+  },
+  lookupCustomerInvoices: async (legalEntityId: string, partyId: string): Promise<readonly LookupInvoiceSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupInvoiceSummary[] } | readonly LookupInvoiceSummary[]>(
+      `/api/v1/invoicing/invoices${buildQuery({ legalEntityId, partyId, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupInvoiceSummary[] }).items ?? []);
+  },
+  lookupProducts: async (search?: string): Promise<readonly LookupProductSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupProductSummary[] } | readonly LookupProductSummary[]>(
+      `/api/v1/catalog/products${buildQuery({ search, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupProductSummary[] }).items ?? []);
+  },
+  lookupServiceRequests: async (legalEntityId: string, search?: string): Promise<readonly LookupServiceRequestSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupServiceRequestSummary[] } | readonly LookupServiceRequestSummary[]>(
+      `/api/v1/service/requests${buildQuery({ legalEntityId, search, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupServiceRequestSummary[] }).items ?? []);
+  },
+  lookupInstalledBase: async (legalEntityId: string, customerPartyId: string): Promise<readonly LookupInstalledBaseSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupInstalledBaseSummary[] } | readonly LookupInstalledBaseSummary[]>(
+      `/api/v1/service/installed-base${buildQuery({ legalEntityId, customerPartyId, page: 1, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupInstalledBaseSummary[] }).items ?? []);
+  },
+  lookupQualityIssues: async (legalEntityId: string): Promise<readonly LookupQualityIssueSummary[]> => {
+    const res = await getJson<{ readonly items?: readonly LookupQualityIssueSummary[] } | readonly LookupQualityIssueSummary[]>(
+      `/api/v1/quality/issues${buildQuery({ legalEntityId, pageSize: 25 })}`
+    );
+    return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupQualityIssueSummary[] }).items ?? []);
+  }
 };

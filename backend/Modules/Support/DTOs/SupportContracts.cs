@@ -60,10 +60,12 @@ public sealed record SupportQueueView(Guid Id, string Name, Guid? TeamId, string
 public sealed record SetSupportPresenceRequest(string Presence, int? CapacityOverride);
 public sealed record SupportPresenceView(Guid AgentId, string Presence, int? CapacityOverride, DateTimeOffset ChangedAt);
 public sealed record SupportCaseSlaView(Guid Id, Guid CaseId, Guid PolicyVersionId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset ResolutionDueAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolutionAt, bool FirstResponseBreached, bool ResolutionBreached, long PausedSeconds);
-public sealed record SupportSlaRiskView(Guid CaseId, Guid SlaId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset ResolutionDueAt, bool FirstResponseBreached, bool ResolutionBreached);
+public sealed record SupportSlaRiskView(Guid CaseId, Guid SlaId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset ResolutionDueAt, bool FirstResponseBreached, bool ResolutionBreached, string? CaseNumber = null, string? Subject = null);
 public sealed record SupportSlaMonitorView(int FirstResponseBreaches, int ResolutionBreaches);
 public sealed record SupportSlaOverrideRequest(DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset? ResolutionDueAt, string Reason);
 public sealed record CreatePortalCaseRequest(Guid LegalEntityId, Guid? CustomerPartyId, Guid? SiteId, string Subject, string Description);
+public sealed record PortalScopeContextView(Guid Id, Guid PartyId, string PartyName, string Role, Guid? SiteId);
+public sealed record PortalSessionContextView(Guid ExternalIdentityId, string DisplayName, Guid DefaultLegalEntityId, IReadOnlyCollection<PortalScopeContextView> Scopes);
 public sealed record PortalCaseSummary(Guid Id, string Number, Guid CustomerPartyId, Guid? SiteId, string Subject, SupportCaseStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 public sealed record PortalMessageView(Guid Id, string Text, DateTimeOffset CreatedAt);
 public sealed record PortalAttachmentView(Guid FileId, string OriginalName, string ContentType, long SizeBytes, string Classification, DateTimeOffset CreatedAt, string? DownloadUrl, DateTimeOffset? DownloadExpiresAt);
