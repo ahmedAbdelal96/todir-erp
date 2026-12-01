@@ -32,6 +32,8 @@ public sealed class CrossOwnerAcceptanceTests
         var key = $"support-recovery-{Guid.CreateVersion7():N}";
         var context = new { LegalEntityId = facts.EntityId, CustomerPartyId = facts.CustomerPartyId, DisplayName = "Recovery referral", Email = $"recovery-{Guid.CreateVersion7():N}@example.com", Phone = "+201000000001", Reason = "Recovery", IdempotencyKey = key };
         var handoff = await CreateHandoffAsync(client, supportCase, "crm", "CommercialReferral", context, key);
+        var conflictingCreate = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/cases/{supportCase:D}/handoffs", new { TargetCapability = "crm", RequestType = "CommercialReferral", ContextJson = JsonSerializer.Serialize(context with { DisplayName = "Conflicting referral" }), IdempotencyKey = key });
+        Assert.Contains(conflictingCreate.StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.Conflict });
         var first = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/handoffs/{handoff:D}/execute", new { });
         Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
         Assert.Equal("Requested", await ScalarAsync<string>(adminConnection, "select state from business_support.support_handoff where id=$1", handoff));
