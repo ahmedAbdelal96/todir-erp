@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## P4-C frontend experience, resilience & integration closure — 2026-12-02
+
+Against accepted backend baseline `a15646a59145cebbbeac6c8686877ff787cb371f` and fresh canonical disposable PostgreSQL `todir_ea_p4c_final_20261202`, P4-C frontend acceptance is closed in [p4-c-frontend-acceptance.md](evidence/collections-acceptance/p4-c-frontend-acceptance.md):
+
+- Integrated `AnalysisRun.failureCode` and all P4 problem codes (`analysis.processing_paused`, `analysis.admission_capacity`, `analysis.idempotency_conflict`, `analysis.cursor_invalid`, `analysis.dataset_limit_reached`, `analysis.module_unavailable`) into plain localized business guidance and supported recovery actions.
+- Added actor/membership/tenant/entity/cutoff-scoped `sessionStorage` uncertain-submission recovery preserving the exact `idempotencyKey` across reloads and paused-service recovery, cooperative cancellation pending/race-completion tracking, `cursor_invalid` reset recovery, legacy evidence full-population ambiguity fail-closed check, cross-page history/evidence deduplication, and `409` review note retention.
+- Verified with `typecheck`, `architecture:frontend`, `localization:verify`, `api:drift`, `test:frontend` (310/310), production Vite build, real-stack + simulated Playwright (`4/4` in `analysis-p4c-acceptance.spec.ts`), and 8 inspected screenshots (`artifacts/analysis-acceptance/p4-c/`). Finance Owner approval, Product Owner acceptance, and P4 production-capacity certification remain open.
+
 ## P4-A backend performance handoff — 2026-12-02
 
 The backend correction is intentionally narrow and backward-compatible. Analysis requests still return durable acknowledgement, statuses remain `Queued`, `Running`, `Completed`, `Failed` and `Cancelled`, cancellation remains cooperative, and idempotency/lease fencing/atomic publication remain unchanged. The claim scheduler now prevents a noisy tenant from consuming every available slot when another tenant has queued work; this is an engineering safety control, not a customer quota. Frontend code must not expose scheduler internals. The new evidence index affects only owner-side source-page planning and does not alter source truth.

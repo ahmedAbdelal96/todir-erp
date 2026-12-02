@@ -245,18 +245,30 @@ export function CollectionsRecommendationReviewDialog({
             </div>
           </>
         ) : (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "flex-end",
-              paddingTop: "0.5rem",
-              borderTop: "1px solid var(--color-border-subtle, #e2e8f0)"
-            }}
-          >
-            <Button variant="secondary" onPress={onClose}>
-              {t("collectionsAnalysis.close")}
-            </Button>
-          </div>
+          <>
+            {conflictError && note.trim().length > 0 && (
+              <TextArea
+                label={t("collectionsAnalysis.reviewNoteLabel")}
+                placeholder={t("collectionsAnalysis.reviewNotePlaceholder")}
+                value={note}
+                onChange={() => {}}
+                rows={3}
+                isReadOnly
+              />
+            )}
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                paddingTop: "0.5rem",
+                borderTop: "1px solid var(--color-border-subtle, #e2e8f0)"
+              }}
+            >
+              <Button variant="secondary" onPress={onClose}>
+                {t("collectionsAnalysis.close")}
+              </Button>
+            </div>
+          </>
         )}
       </div>
     </Dialog>

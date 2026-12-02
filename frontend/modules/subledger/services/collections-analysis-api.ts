@@ -16,6 +16,7 @@ export interface AnalysisRun {
   readonly requestedAt: string;
   readonly completedAt?: string | null;
   readonly warnings: readonly string[];
+  readonly failureCode?: string | null;
 }
 
 export interface AnalysisRunPage {

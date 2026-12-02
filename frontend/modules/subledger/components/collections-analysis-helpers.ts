@@ -42,12 +42,14 @@ export interface EvidenceResolutionResult {
  * Resolves supporting evidence for a recommendation with fail-closed canonical matching:
  * - When `evidenceReferences` are present, matches strictly by `sourceType|sourceItemId`.
  *   Never falls back to party name or display reference.
- * - Legacy fallback by `sourceReference` is used ONLY when `evidenceReferences` are absent
- *   and the match is unambiguous.
+ * - Legacy fallback by `sourceReference` is used ONLY when `evidenceReferences` are absent,
+ *   the complete bounded population has been examined (`isCompletePopulation === true`),
+ *   and the match is unambiguous (exactly 1 candidate).
  */
 export function resolveEvidenceForRecommendation(
   recommendation: AnalysisRecommendation,
-  evidenceList: readonly AnalysisEvidence[]
+  evidenceList: readonly AnalysisEvidence[],
+  isCompletePopulation = true
 ): EvidenceResolutionResult {
   const refs = recommendation.evidenceReferences;
   if (refs && refs.length > 0) {
@@ -79,7 +81,8 @@ export function resolveEvidenceForRecommendation(
   }
 
   // Legacy snapshot without explicit evidenceReferences: allow unambiguous match only
-  if (recommendation.sourceReference) {
+  // after the complete bounded evidence population has been examined.
+  if (recommendation.sourceReference && isCompletePopulation) {
     const candidates = evidenceList.filter((ev) => {
       if (ev.sourceReference !== recommendation.sourceReference) return false;
       if (recommendation.partyId && ev.partyId) {
@@ -221,16 +224,87 @@ export function resolveAnalysisPermissions(
   return { ...flags, fingerprint };
 }
 
-export function classifyApiError(
-  error: unknown
-): "unauthorized" | "unavailable" | "conflict" | "network" | "none" {
+export type AnalysisErrorKind =
+  | "none"
+  | "unauthorized"
+  | "unavailable"
+  | "conflict"
+  | "idempotency_conflict"
+  | "processing_paused"
+  | "admission_capacity"
+  | "cursor_invalid"
+  | "dataset_limit_reached"
+  | "module_unavailable"
+  | "service_unavailable"
+  | "network";
+
+export function classifyAnalysisApiError(error: unknown): AnalysisErrorKind {
   if (!error) return "none";
   if (error instanceof ApiError) {
+    const code = error.problemDetails?.code;
+    if (code === "analysis.processing_paused") return "processing_paused";
+    if (code === "analysis.admission_capacity") return "admission_capacity";
+    if (code === "analysis.idempotency_conflict") return "idempotency_conflict";
+    if (code === "analysis.cursor_invalid") return "cursor_invalid";
+    if (code === "analysis.dataset_limit_reached") return "dataset_limit_reached";
+    if (code === "analysis.module_unavailable" || code === "module.lifecycle_unavailable") {
+      return "module_unavailable";
+    }
     if (error.status === 401 || error.status === 403) return "unauthorized";
     if (error.status === 404) return "unavailable";
     if (error.status === 409) return "conflict";
+    if (error.status === 503) return "service_unavailable";
   }
   return "network";
+}
+
+export function classifyApiError(
+  error: unknown
+): "unauthorized" | "unavailable" | "conflict" | "network" | "none" {
+  const kind = classifyAnalysisApiError(error);
+  if (kind === "none") return "none";
+  if (kind === "unauthorized") return "unauthorized";
+  if (kind === "unavailable") return "unavailable";
+  if (kind === "conflict" || kind === "idempotency_conflict") return "conflict";
+  return "network";
+}
+
+export type RunFailureReasonKey =
+  | "dataset_limit_reached"
+  | "source_unavailable"
+  | "processing_paused"
+  | "module_unavailable"
+  | "generic";
+
+export function classifyRunFailureCode(failureCode?: string | null): RunFailureReasonKey {
+  switch (failureCode) {
+    case "analysis.dataset_limit_reached":
+      return "dataset_limit_reached";
+    case "analysis.source_unavailable":
+      return "source_unavailable";
+    case "analysis.processing_paused":
+      return "processing_paused";
+    case "analysis.module_unavailable":
+      return "module_unavailable";
+    default:
+      return "generic";
+  }
+}
+
+export function deduplicateByStableKey<T>(
+  items: readonly T[],
+  getKey: (item: T, index: number) => string
+): readonly T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!;
+    const key = getKey(item, i);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
 }
 
 export function findMetric(
@@ -272,7 +346,75 @@ export function groupMetricsByCurrency(
 export function buildRunRequestSignature(
   tenantId: string,
   legalEntityId: string,
-  dueBefore: string
+  dueBefore: string,
+  actorId = "anon",
+  membershipId = "nomem"
 ): string {
-  return `${tenantId}|${legalEntityId}|${dueBefore}`;
+  return `${actorId}|${membershipId}|${tenantId}|${legalEntityId}|${dueBefore}`;
+}
+
+export interface PendingRunSubmission {
+  readonly signature: string;
+  readonly idempotencyKey: string;
+  readonly state: "submitting" | "uncertain";
+  readonly submittedAt: number;
+}
+
+const PENDING_RUN_STORAGE_PREFIX = "todir.analysis.pendingRun:";
+
+function getSafeSessionStorage(): Storage | null {
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      return window.sessionStorage;
+    }
+  } catch {
+    // Ignore storage access failures in restricted environments
+  }
+  return null;
+}
+
+export function readPendingRunSubmission(signature: string): PendingRunSubmission | null {
+  const storage = getSafeSessionStorage();
+  if (!storage || !signature) return null;
+  try {
+    const raw = storage.getItem(`${PENDING_RUN_STORAGE_PREFIX}${signature}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingRunSubmission>;
+    if (
+      parsed.signature === signature &&
+      typeof parsed.idempotencyKey === "string" &&
+      parsed.idempotencyKey.length > 0 &&
+      (parsed.state === "submitting" || parsed.state === "uncertain")
+    ) {
+      return {
+        signature: parsed.signature,
+        idempotencyKey: parsed.idempotencyKey,
+        state: parsed.state,
+        submittedAt: typeof parsed.submittedAt === "number" ? parsed.submittedAt : Date.now()
+      };
+    }
+  } catch {
+    // Ignore malformed storage entry
+  }
+  return null;
+}
+
+export function savePendingRunSubmission(entry: PendingRunSubmission): void {
+  const storage = getSafeSessionStorage();
+  if (!storage || !entry.signature) return;
+  try {
+    storage.setItem(`${PENDING_RUN_STORAGE_PREFIX}${entry.signature}`, JSON.stringify(entry));
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+export function clearPendingRunSubmission(signature: string): void {
+  const storage = getSafeSessionStorage();
+  if (!storage || !signature) return;
+  try {
+    storage.removeItem(`${PENDING_RUN_STORAGE_PREFIX}${signature}`);
+  } catch {
+    // Ignore storage errors
+  }
 }

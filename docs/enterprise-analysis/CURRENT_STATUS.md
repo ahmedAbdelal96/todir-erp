@@ -35,6 +35,15 @@ The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/c
 - **Permanent skill reinforcement**: Updated `.agents/skills/erp-frontend-architect/references/erp-domain-safety.md` Section 5.
 - **Remaining**: Finance/domain owner approval, Product Owner acceptance, full Analysis module completion, and production-capacity certification remain open.
 
+## P4-C frontend experience, resilience & integration gate — 2026-12-02
+
+The P4-C frontend integration and resilience acceptance is `COMPLETE` for its authorized frontend scope against accepted backend baseline `a15646a59145cebbbeac6c8686877ff787cb371f` and fresh canonical disposable PostgreSQL `todir_ea_p4c_final_20261202` (314 ordered scripts from 29 manifests, Development Seed `2026-10-10`), recorded in [p4-c-frontend-acceptance.md](evidence/collections-acceptance/p4-c-frontend-acceptance.md):
+
+- **P4 backend contract & resilience integration**: Added `failureCode` support to `AnalysisRun`, distinct problem-code classification (`analysis.processing_paused`, `analysis.admission_capacity`, `analysis.idempotency_conflict`, `analysis.cursor_invalid`, `analysis.dataset_limit_reached`, `analysis.module_unavailable`), scoped `sessionStorage` pending-submission recovery (`actorId|membershipId|tenantId|legalEntityId|dueBefore`) preserving the exact `idempotencyKey` across reloads and paused-service recovery, cooperative cancellation pending/race-completion handling, and `cursor_invalid` list recovery.
+- **Evidence, history & 409 integrity**: Legacy evidence fallback without `evidenceReferences` now fails closed unless the complete bounded population has been examined unambiguously; history and evidence lists deduplicate by stable ID across pages; `CollectionsRecommendationReviewDialog` retains user-entered notes in read-only mode on `409` conflict.
+- **Real-stack & simulated verification**: `pnpm run typecheck`, `pnpm run architecture:frontend`, `pnpm run localization:verify`, `pnpm run api:drift`, `pnpm run test:frontend` (310/310), production Vite build, and Playwright `analysis-p4c-acceptance.spec.ts` (`4/4` covering real-stack 6-metric reconciliation `622,815.00 / 30,550.00 / 592,265.00 EGP`, `35` recommendations / `31` customers, reopen without POST, `409` note retention, 390px mobile RTL interactive review, real cancellation, `SECONDARY` empty entity, `sales@atlas.com` `403`, and classified fault simulations).
+- **Remaining**: Finance Owner approval, Product Owner acceptance, full P4 backend production-capacity certification, and `MODULE COMPLETE` remain open.
+
 ## Stable statuses
 
 `USER_LOCKED`, `ENGINEERING_RECOMMENDED`, `APPROVED`, `NEEDS_OWNER_APPROVAL`, `BLOCKED`, `DEFERRED`, and `SUPERSEDED` are used throughout this package. “Recommended” is not “approved”.

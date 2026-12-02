@@ -104,3 +104,16 @@ P4-A backend acceptance is complete for this authorized engineering gate. It is 
 | P4B-G10 final gates | PASS WITH LOCAL LIMITS | Security 7/7; Architecture 23/23; Release solution 0 warnings/0 errors. Redis invalidation was unavailable on the local operational Worker host; PostgreSQL remained authoritative. |
 
 P4-B-R delivery status remains `NOT COMPLETE` because mandatory production-scale and operational acceptance items are not fully proven outside the bounded local environment. P4-C and P5 were not started.
+
+## P4-C frontend experience, resilience & integration snapshot
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| P4C-G01 P4 error & failureCode integration | PASS | Distinct handling for `processing_paused`, `admission_capacity`, `idempotency_conflict`, `cursor_invalid`, `dataset_limit_reached`, `module_unavailable`, and `AnalysisRun.failureCode`; unit + Playwright `SIMULATED-3`/`SIMULATED-4`. |
+| P4C-G02 uncertain-submission recovery | PASS (SIMULATED FAULT) | Scoped `sessionStorage` (`actor|membership|tenant|entity|dueBefore`) preserves exact `X-Idempotency-Key` across reload and `503 analysis.processing_paused` without falsely claiming rejection (`SIMULATED-3`). |
+| P4C-G03 cancellation & race handling | PASS | Tracks `CancellationRequested` pending state, confirmed `Cancelled`, completion winning the race, and unauthorized/unavailable cancel errors (`REAL-2` + code). |
+| P4C-G04 legacy evidence & history deduplication | PASS | Legacy fallback fails closed unless complete bounded population is examined (`subledger-slice.test.ts`); cross-page history/evidence deduplication (`SIMULATED-4`). |
+| P4C-G05 real-stack financial oracle & 409 note retention | PASS | Fresh disposable DB `todir_ea_p4c_final_20261202` (314 scripts, Dev Seed `2026-10-10`): `622,815.00 / 30,550.00 / 592,265.00 EGP`, `35` recs / `31` customers, reopen without POST, `409` retains user note (`REAL-1`). |
+| P4C-G06 accessibility, English LTR & 390px mobile review | PASS | `aria-live="polite"` status updates, EN LTR (`SIMULATED-4`), and 390x844 RTL interactive inspection, evidence drawer, and `Defer` submission with zero horizontal overflow (`REAL-1`). |
+
+P4-C frontend acceptance is `COMPLETE` for its authorized frontend scope; Finance Owner approval, Product Owner acceptance, full P4 production-capacity certification, and `MODULE COMPLETE` remain open.

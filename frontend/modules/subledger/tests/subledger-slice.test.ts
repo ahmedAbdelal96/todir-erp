@@ -11,7 +11,10 @@ import type {
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
   buildRunRequestSignature,
+  classifyAnalysisApiError,
   classifyApiError,
+  classifyRunFailureCode,
+  deduplicateByStableKey,
   getLocalIsoDate,
   getStableEvidenceIdentity,
   groupMetricsByCurrency,
@@ -326,8 +329,62 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
     assert.equal(classifyApiError(new ApiError(409, "conflict")), "conflict");
     assert.equal(classifyApiError(new Error("network")), "network");
 
-    assert.equal(buildRunRequestSignature("t1", "e1", "2026-12-02"), "t1|e1|2026-12-02");
+    assert.equal(
+      buildRunRequestSignature("t1", "e1", "2026-12-02", "u1", "m1"),
+      "u1|m1|t1|e1|2026-12-02"
+    );
     assert.match(getLocalIsoDate(new Date(2026, 10, 5)), /^2026-11-05$/);
+
+    // P4-C: Distinct problem code & failureCode classification
+    assert.equal(
+      classifyAnalysisApiError(new ApiError(503, "paused", { code: "analysis.processing_paused" })),
+      "processing_paused"
+    );
+    assert.equal(
+      classifyAnalysisApiError(new ApiError(503, "cap", { code: "analysis.admission_capacity" })),
+      "admission_capacity"
+    );
+    assert.equal(
+      classifyAnalysisApiError(new ApiError(409, "idem", { code: "analysis.idempotency_conflict" })),
+      "idempotency_conflict"
+    );
+    assert.equal(
+      classifyAnalysisApiError(new ApiError(400, "cur", { code: "analysis.cursor_invalid" })),
+      "cursor_invalid"
+    );
+    assert.equal(
+      classifyAnalysisApiError(new ApiError(503, "unavail", { code: "analysis.module_unavailable" })),
+      "module_unavailable"
+    );
+    assert.equal(classifyAnalysisApiError(new ApiError(503, "generic")), "service_unavailable");
+    assert.equal(classifyRunFailureCode("analysis.dataset_limit_reached"), "dataset_limit_reached");
+    assert.equal(classifyRunFailureCode("unknown_code"), "generic");
+
+    // P4-C: Legacy evidence matching must fail closed if population is incomplete or ambiguous
+    const legacyRec = {
+      id: "rec-legacy",
+      ruleCode: "OVERDUE_HIGH_BALANCE",
+      status: "Open" as const,
+      priority: "High" as const,
+      partyId: "p-1",
+      partyLabel: "Customer",
+      sourceReference: "INV-100",
+      explanation: "legacy",
+      version: 1
+    };
+    const legacyIncomplete = resolveEvidenceForRecommendation(legacyRec, [evidence[0]!], false);
+    assert.equal(legacyIncomplete.status, "incomplete");
+    const legacyAmbiguous = resolveEvidenceForRecommendation(legacyRec, evidence, true);
+    assert.equal(legacyAmbiguous.status, "incomplete");
+    const legacyUnique = resolveEvidenceForRecommendation(legacyRec, [evidence[0]!], true);
+    assert.equal(legacyUnique.status, "resolved");
+
+    // P4-C: Cross-page deduplication by stable identity
+    const deduped = deduplicateByStableKey(
+      [{ id: "r1" }, { id: "r2" }, { id: "r1" }],
+      (r) => r.id
+    );
+    assert.deepEqual(deduped, [{ id: "r1" }, { id: "r2" }]);
 
     // Multi-currency grouping without omission or cross-currency aggregation
     const multiCurrency = groupMetricsByCurrency([

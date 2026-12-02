@@ -8,7 +8,11 @@ import {
   type AnalysisRequest,
   type RecommendationDecision
 } from "../services/collections-analysis-api.ts";
-import { resolveEvidenceForRecommendation } from "../components/collections-analysis-helpers.ts";
+import {
+  deduplicateByStableKey,
+  getStableEvidenceIdentity,
+  resolveEvidenceForRecommendation
+} from "../components/collections-analysis-helpers.ts";
 
 export const collectionsAnalysisKeys = {
   all: ["subledger", "collections-analysis"] as const,
@@ -44,7 +48,10 @@ export const collectionsAnalysisKeys = {
 };
 
 function shouldRetryAnalysisRead(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+  if (
+    error instanceof ApiError &&
+    (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404)
+  ) {
     return false;
   }
   return failureCount < 2;
@@ -177,32 +184,52 @@ export function useLinkedRecommendationEvidence(
         };
       }
 
-      const firstPass = resolveEvidenceForRecommendation(recommendation, loadedEvidence);
-      if (firstPass.status === "resolved") {
-        return firstPass;
+      const hasExplicitRefs = Boolean(recommendation.evidenceReferences && recommendation.evidenceReferences.length > 0);
+      const isAlreadyComplete = loadedEvidence.length > 0 && nextCursor === null;
+
+      if (hasExplicitRefs || isAlreadyComplete) {
+        const firstPass = resolveEvidenceForRecommendation(
+          recommendation,
+          loadedEvidence,
+          isAlreadyComplete
+        );
+        if (firstPass.status === "resolved" || isAlreadyComplete) {
+          return firstPass;
+        }
       }
 
-      if (loadedEvidence.length > 0 && nextCursor === null) {
-        // All pages are already loaded and no more pages exist
-        return firstPass;
-      }
-
-      // Bounded scan up to 500 evidence rows (5 pages x 100)
+      // Bounded scan up to 500 evidence rows (5 pages x 100) with stable deduplication.
+      // Legacy recommendations without explicit references must examine the full bounded population
+      // before accepting a single display-reference match as unambiguous.
       const collected: AnalysisEvidence[] = [...loadedEvidence];
       let cursor: string | undefined = loadedEvidence.length > 0 ? (nextCursor ?? undefined) : undefined;
+      let exhausted: boolean = isAlreadyComplete;
       for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
         if (signal.aborted) break;
         const page = await collectionsAnalysisApi.evidence(runId, legalEntityId, cursor, 100, signal);
         collected.push(...page.items);
-        const attempt = resolveEvidenceForRecommendation(recommendation, collected);
-        if (attempt.status === "resolved") {
-          return attempt;
+        if (!page.nextCursor) {
+          exhausted = true;
+        }
+        const deduped = deduplicateByStableKey(
+          collected,
+          (ev, idx) => getStableEvidenceIdentity(ev) ?? `${ev.sourceReference}|${ev.dueDate ?? ""}|${ev.openAmount}|${idx}`
+        );
+        if (hasExplicitRefs) {
+          const attempt = resolveEvidenceForRecommendation(recommendation, deduped, exhausted);
+          if (attempt.status === "resolved") {
+            return attempt;
+          }
         }
         if (!page.nextCursor) break;
         cursor = page.nextCursor;
       }
 
-      return resolveEvidenceForRecommendation(recommendation, collected);
+      const finalDeduped = deduplicateByStableKey(
+        collected,
+        (ev, idx) => getStableEvidenceIdentity(ev) ?? `${ev.sourceReference}|${ev.dueDate ?? ""}|${ev.openAmount}|${idx}`
+      );
+      return resolveEvidenceForRecommendation(recommendation, finalDeduped, exhausted);
     }
   });
 }

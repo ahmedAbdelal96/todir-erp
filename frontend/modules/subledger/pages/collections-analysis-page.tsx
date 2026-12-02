@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { ListPage, Surface, type PageHelpContent } from "../../../components/pages/index.ts";
 import {
@@ -36,10 +37,12 @@ import {
   useOptionalCapabilities,
   useOptionalLegalEntityContext,
   useOptionalPermissions,
-  useOptionalTenantContext
+  useOptionalTenantContext,
+  useOptionalUserContext
 } from "../../../core/runtime/runtime-provider.tsx";
 import { useSubledgerScope } from "../hooks/subledger-queries.ts";
 import {
+  collectionsAnalysisKeys,
   useCancelCollectionsAnalysis,
   useCollectionsAnalysisEvidence,
   useCollectionsAnalysisRecommendations,
@@ -58,13 +61,21 @@ import type {
 } from "../services/collections-analysis-api.ts";
 import {
   buildRunRequestSignature,
+  classifyAnalysisApiError,
   classifyApiError,
+  classifyRunFailureCode,
+  clearPendingRunSubmission,
+  deduplicateByStableKey,
   findMetric,
   getLocalIsoDate,
+  getStableEvidenceIdentity,
   groupMetricsByCurrency,
   isModuleReadOnly,
+  readPendingRunSubmission,
   resolveAnalysisPermissions,
-  summarizeRecommendationCustomers
+  savePendingRunSubmission,
+  summarizeRecommendationCustomers,
+  type PendingRunSubmission
 } from "../components/collections-analysis-helpers.ts";
 import { RecommendationExplanation } from "../components/recommendation-explanation.tsx";
 import { CollectionsRecommendationReviewDialog } from "../features/collections-recommendation-review-dialog.tsx";
@@ -100,7 +111,9 @@ function getRunStatusIntent(
 export function CollectionsAnalysisPage(): React.JSX.Element {
   const { t, i18n } = useTranslation("subledger");
   const isArabic = i18n.language.startsWith("ar");
+  const queryClient = useQueryClient();
   const tenant = useOptionalTenantContext();
+  const userContext = useOptionalUserContext();
   const subledgerScope = useSubledgerScope();
   const legalEntity = useOptionalLegalEntityContext();
   const permissions = useOptionalPermissions();
@@ -109,6 +122,8 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const effectiveAccess = outletCtx?.effectiveAccess;
   const tenantId = effectiveAccess?.tenantId || tenant?.tenantId || subledgerScope.tenantId || "";
   const legalEntityId = effectiveAccess?.legalEntityId || subledgerScope.legalEntityId || "";
+  const actorId = userContext?.userId || "anon";
+  const membershipId = effectiveAccess?.membershipId || "nomem";
   const [params, setParams] = useSearchParams();
 
   const selectedRunId = params.get("runId") ?? undefined;
@@ -121,6 +136,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   );
   const readOnlyLifecycle = isModuleReadOnly(capabilities, effectiveAccess);
 
+  const requestSignature = useMemo(
+    () => buildRunRequestSignature(tenantId, legalEntityId, dueBefore, actorId, membershipId),
+    [actorId, dueBefore, legalEntityId, membershipId, tenantId]
+  );
+
   const [recStatusFilter, setRecStatusFilter] = useState<"ALL" | AnalysisRecommendation["status"]>("ALL");
   const [recPriorityFilter, setRecPriorityFilter] = useState<"ALL" | AnalysisRecommendation["priority"]>("ALL");
   const [drawerSelection, setDrawerSelection] = useState<CollectionsDrawerSelection>(null);
@@ -128,11 +148,17 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const [reviewConflict, setReviewConflict] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [uncertainSubmission, setUncertainSubmission] = useState<PendingRunSubmission | null>(() =>
+    readPendingRunSubmission(requestSignature)
+  );
+  const [slowAck, setSlowAck] = useState(false);
+  const [existingRunNotice, setExistingRunNotice] = useState<{ runId: string; status: string } | null>(null);
+  const [cancellationPendingRunId, setCancellationPendingRunId] = useState<string | null>(null);
+  const [cancelRaceCompletedNotice, setCancelRaceCompletedNotice] = useState(false);
 
   // Scope guard for late async callbacks + idempotency key preservation across uncertain retries
   const activeScopeRef = useRef({ tenantId, legalEntityId, permKey: perm.fingerprint });
   activeScopeRef.current = { tenantId, legalEntityId, permKey: perm.fingerprint };
-  const pendingRunIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const lastStableScopeRef = useRef<string | undefined>(undefined);
 
   const runs = useCollectionsAnalysisRuns(
@@ -190,7 +216,9 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       setReviewTarget(null);
       setReviewConflict(false);
       setReviewError(null);
-      pendingRunIdempotencyRef.current = null;
+      setExistingRunNotice(null);
+      setCancellationPendingRunId(null);
+      setCancelRaceCompletedNotice(false);
       resetMutationsRef.current.resetStart();
       resetMutationsRef.current.resetCancel();
       setParams(
@@ -205,22 +233,59 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     lastStableScopeRef.current = scopeKey;
   }, [legalEntityId, setParams, tenantId]);
 
+  // Synchronize pending uncertain submission from scoped sessionStorage
+  useEffect(() => {
+    setUncertainSubmission(readPendingRunSubmission(requestSignature));
+  }, [requestSignature]);
+
+  // Surface slow acknowledgement notice if POST /runs takes > 3s
+  useEffect(() => {
+    if (!start.isPending) {
+      setSlowAck(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowAck(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [start.isPending]);
+
+  // Track cancellation race outcome when run reaches terminal state
+  useEffect(() => {
+    if (!selectedRunId || !status.data?.status) return;
+    if (cancellationPendingRunId === selectedRunId) {
+      if (status.data.status === "Completed") {
+        setCancellationPendingRunId(null);
+        setCancelRaceCompletedNotice(true);
+      } else if (status.data.status === "Cancelled" || status.data.status === "Failed") {
+        setCancellationPendingRunId(null);
+      }
+    }
+  }, [cancellationPendingRunId, selectedRunId, status.data?.status]);
+
   // Clear stale modal/drawer/mutation state when permissions or selected run change
   useEffect(() => {
     setDrawerSelection(null);
     setReviewTarget(null);
     setReviewConflict(false);
     setReviewError(null);
+    setCancelRaceCompletedNotice(false);
     resetMutationsRef.current.resetCancel();
   }, [selectedRunId, perm.fingerprint]);
 
   const historyItems = useMemo(
-    () => runs.data?.pages.flatMap((page) => page.items) ?? [],
+    () =>
+      deduplicateByStableKey(
+        runs.data?.pages.flatMap((page) => page.items) ?? [],
+        (run) => run.id
+      ),
     [runs.data]
   );
 
   const evidenceItems = useMemo(
-    () => evidence.data?.pages.flatMap((page) => page.items) ?? [],
+    () =>
+      deduplicateByStableKey(
+        evidence.data?.pages.flatMap((page) => page.items) ?? [],
+        (ev, idx) => getStableEvidenceIdentity(ev) ?? `${ev.sourceReference}|${ev.dueDate ?? ""}|${ev.openAmount}|${idx}`
+      ),
     [evidence.data]
   );
 
@@ -228,38 +293,104 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     ? (evidence.data.pages[evidence.data.pages.length - 1]?.nextCursor ?? null)
     : undefined;
 
-  const handleStartAnalysis = () => {
+  const handleStartAnalysis = (mode: "new" | "recover" | "forceNew" = "new") => {
     if (!tenantId || !legalEntityId || !perm.canCreateRun || readOnlyLifecycle || start.isPending) return;
 
-    const requestSignature = buildRunRequestSignature(tenantId, legalEntityId, dueBefore);
-    const idempotencyKey =
-      pendingRunIdempotencyRef.current?.signature === requestSignature
-        ? pendingRunIdempotencyRef.current.key
-        : generateKey();
-    pendingRunIdempotencyRef.current = { signature: requestSignature, key: idempotencyKey };
+    const existingPending = mode === "forceNew" ? null : readPendingRunSubmission(requestSignature);
+    if (mode === "forceNew") {
+      clearPendingRunSubmission(requestSignature);
+      setUncertainSubmission(null);
+    }
 
-    const capturedScope = { tenantId, legalEntityId };
+    const idempotencyKey =
+      existingPending && (mode === "recover" || existingPending.state === "uncertain")
+        ? existingPending.idempotencyKey
+        : generateKey();
+
+    const submittingEntry: PendingRunSubmission = {
+      signature: requestSignature,
+      idempotencyKey,
+      state: existingPending?.state === "uncertain" ? "uncertain" : "submitting",
+      submittedAt: existingPending?.submittedAt ?? Date.now()
+    };
+    savePendingRunSubmission(submittingEntry);
+    setExistingRunNotice(null);
+    setCancelRaceCompletedNotice(false);
+
+    const capturedScope = { tenantId, legalEntityId, permKey: perm.fingerprint, signature: requestSignature };
 
     start.mutate(
       { request: { dueBefore, pageSize: 200 }, idempotencyKey },
       {
         onSuccess: (created) => {
-          pendingRunIdempotencyRef.current = null;
-          // Ignore late callback if user switched tenant or legal entity while request was in flight
+          clearPendingRunSubmission(capturedScope.signature);
+          // Ignore late callback if user switched tenant, legal entity, or permissions while in flight
           if (
             activeScopeRef.current.tenantId !== capturedScope.tenantId ||
-            activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId
+            activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
+            activeScopeRef.current.permKey !== capturedScope.permKey
           ) {
             return;
+          }
+          setUncertainSubmission(null);
+          if (created.existing) {
+            setExistingRunNotice({ runId: created.runId, status: created.status });
           }
           setParams((current) => {
             const next = new URLSearchParams(current);
             next.set("runId", created.runId);
             return next;
           });
+        },
+        onError: (err) => {
+          if (
+            activeScopeRef.current.tenantId !== capturedScope.tenantId ||
+            activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
+            activeScopeRef.current.permKey !== capturedScope.permKey
+          ) {
+            return;
+          }
+          const kind = classifyAnalysisApiError(err);
+          if (kind === "idempotency_conflict") {
+            clearPendingRunSubmission(capturedScope.signature);
+            setUncertainSubmission(null);
+            return;
+          }
+          if (
+            kind === "processing_paused" ||
+            kind === "admission_capacity" ||
+            kind === "module_unavailable" ||
+            kind === "unauthorized"
+          ) {
+            // If recovering an already-uncertain submission while paused/at-capacity, preserve the uncertain identity
+            if (submittingEntry.state === "uncertain") {
+              const preserved: PendingRunSubmission = { ...submittingEntry, state: "uncertain" };
+              savePendingRunSubmission(preserved);
+              setUncertainSubmission(preserved);
+            } else {
+              clearPendingRunSubmission(capturedScope.signature);
+              setUncertainSubmission(null);
+            }
+            return;
+          }
+          // Network interruption or transient 5xx: preserve exact idempotency key for safe recovery
+          const uncertain: PendingRunSubmission = {
+            signature: capturedScope.signature,
+            idempotencyKey: submittingEntry.idempotencyKey,
+            state: "uncertain",
+            submittedAt: submittingEntry.submittedAt
+          };
+          savePendingRunSubmission(uncertain);
+          setUncertainSubmission(uncertain);
         }
       }
     );
+  };
+
+  const handleDiscardUncertainSubmission = () => {
+    clearPendingRunSubmission(requestSignature);
+    setUncertainSubmission(null);
+    start.reset();
   };
 
   const handleSelectRun = (runId: string) => {
@@ -276,21 +407,23 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     expectedVersion: number;
     note?: string | undefined;
   }) => {
-    const capturedScope = { tenantId, legalEntityId, runId: completedRunId };
+    const capturedScope = { tenantId, legalEntityId, permKey: perm.fingerprint, runId: completedRunId };
     setReviewConflict(false);
     setReviewError(null);
     try {
       await review.mutateAsync(input);
       if (
         activeScopeRef.current.tenantId === capturedScope.tenantId &&
-        activeScopeRef.current.legalEntityId === capturedScope.legalEntityId
+        activeScopeRef.current.legalEntityId === capturedScope.legalEntityId &&
+        activeScopeRef.current.permKey === capturedScope.permKey
       ) {
         setReviewTarget(null);
       }
     } catch (err) {
       if (
         activeScopeRef.current.tenantId !== capturedScope.tenantId ||
-        activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId
+        activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
+        activeScopeRef.current.permKey !== capturedScope.permKey
       ) {
         return;
       }
@@ -379,7 +512,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const resultErrorKind = classifyApiError(result.error);
   const recsErrorKind = classifyApiError(recommendations.error);
   const evidenceErrorKind = classifyApiError(evidence.error);
+  const evidenceDetailedErrorKind = classifyAnalysisApiError(evidence.error);
   const runsErrorKind = classifyApiError(runs.error);
+  const runsDetailedErrorKind = classifyAnalysisApiError(runs.error);
+  const startErrorKind = classifyAnalysisApiError(start.error);
+  const cancelErrorKind = classifyAnalysisApiError(cancel.error);
 
   const isWaitingOrRunning =
     status.data?.status === "Queued" || status.data?.status === "Running";
@@ -610,7 +747,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         perm.canCreateRun && !readOnlyLifecycle
           ? {
               label: t("collectionsAnalysis.start"),
-              onPress: handleStartAnalysis,
+              onPress: () => handleStartAnalysis("new"),
               isLoading: start.isPending,
               isDisabled: start.isPending
             }
@@ -671,7 +808,6 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                 type="date"
                 value={dueBefore}
                 onChange={(event) => {
-                  pendingRunIdempotencyRef.current = null;
                   setParams((current) => {
                     const next = new URLSearchParams(current);
                     next.set("dueBefore", event.target.value);
@@ -736,11 +872,122 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         </div>
       </Surface>
 
-      {start.isError && (
-        <Alert variant="danger" title={t("collectionsAnalysis.runErrorTitle")}>
-          {t("collectionsAnalysis.runError")}
+      {slowAck && start.isPending && (
+        <div role="status" aria-live="polite">
+          <Alert variant="info" title={t("collectionsAnalysis.waitingTitle")}>
+            {t("collectionsAnalysis.slowAckNotice")}
+          </Alert>
+        </div>
+      )}
+
+      {existingRunNotice && (
+        <div role="status" aria-live="polite">
+          <Alert variant="info" title={t("collectionsAnalysis.existingRunReusedTitle")}>
+            {t("collectionsAnalysis.existingRunReusedMessage")}
+          </Alert>
+        </div>
+      )}
+
+      {cancelRaceCompletedNotice && (
+        <div role="status" aria-live="polite">
+          <Alert variant="info" title={t("collectionsAnalysis.cancelRaceCompletedTitle")}>
+            {t("collectionsAnalysis.cancelRaceCompletedMessage")}
+          </Alert>
+        </div>
+      )}
+
+      {start.isError && startErrorKind === "processing_paused" && (
+        <div role="status" aria-live="polite">
+          <Alert variant="warning" title={t("collectionsAnalysis.processingPausedTitle")}>
+            {uncertainSubmission?.state === "uncertain"
+              ? t("collectionsAnalysis.processingPausedWithUncertain")
+              : t("collectionsAnalysis.processingPausedMessage")}
+          </Alert>
+        </div>
+      )}
+
+      {start.isError && startErrorKind === "admission_capacity" && (
+        <div role="status" aria-live="polite">
+          <Alert variant="warning" title={t("collectionsAnalysis.admissionCapacityTitle")}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <span>{t("collectionsAnalysis.admissionCapacityMessage")}</span>
+              {perm.canCreateRun && !readOnlyLifecycle && (
+                <div>
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    isLoading={start.isPending}
+                    onPress={() => handleStartAnalysis(uncertainSubmission ? "recover" : "new")}
+                  >
+                    {t("collectionsAnalysis.startNewRunAfterFailure")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </Alert>
+        </div>
+      )}
+
+      {start.isError && startErrorKind === "idempotency_conflict" && (
+        <Alert variant="warning" title={t("collectionsAnalysis.idempotencyConflictTitle")}>
+          {t("collectionsAnalysis.idempotencyConflictMessage")}
         </Alert>
       )}
+
+      {start.isError && startErrorKind === "module_unavailable" && (
+        <Alert variant="warning" title={t("collectionsAnalysis.moduleUnavailableTitle")}>
+          {t("collectionsAnalysis.moduleUnavailableMessage")}
+        </Alert>
+      )}
+
+      {uncertainSubmission?.state === "uncertain" && startErrorKind !== "processing_paused" && (
+        <div role="status" aria-live="polite">
+          <Alert variant="warning" title={t("collectionsAnalysis.uncertainSubmissionTitle")}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <span>{t("collectionsAnalysis.uncertainSubmissionMessage")}</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                {perm.canCreateRun && !readOnlyLifecycle && (
+                  <Button
+                    size="compact"
+                    variant="primary"
+                    isLoading={start.isPending}
+                    onPress={() => handleStartAnalysis("recover")}
+                  >
+                    {t("collectionsAnalysis.recoverSubmission")}
+                  </Button>
+                )}
+                {perm.canReadHistory && (
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    onPress={() => void runs.refetch()}
+                  >
+                    {t("collectionsAnalysis.checkSavedHistory")}
+                  </Button>
+                )}
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onPress={handleDiscardUncertainSubmission}
+                >
+                  {t("collectionsAnalysis.discardAndStartFresh")}
+                </Button>
+              </div>
+            </div>
+          </Alert>
+        </div>
+      )}
+
+      {start.isError &&
+        startErrorKind !== "processing_paused" &&
+        startErrorKind !== "admission_capacity" &&
+        startErrorKind !== "idempotency_conflict" &&
+        startErrorKind !== "module_unavailable" &&
+        uncertainSubmission?.state !== "uncertain" && (
+          <Alert variant="danger" title={t("collectionsAnalysis.runErrorTitle")}>
+            {t("collectionsAnalysis.runError")}
+          </Alert>
+        )}
 
       {/* State 1: Not requested / no selected run (no redundant primary button) */}
       {!selectedRunId && (
@@ -783,72 +1030,146 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
 
       {/* State 2 & 3: Waiting (Queued) / Processing (Running) */}
       {selectedRunId && isWaitingOrRunning && status.data && (
-        <Surface padding="normal">
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "1rem"
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
-              <Spinner size="medium" />
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <strong style={{ fontSize: "1rem", color: "var(--color-content-primary, #0f172a)" }}>
-                    {status.data.status === "Queued"
-                      ? t("collectionsAnalysis.waitingTitle")
-                      : t("collectionsAnalysis.processingTitle")}
-                  </strong>
-                  <StatusBadge
-                    size="small"
-                    intent="info"
-                    label={t(`collectionsAnalysis.statuses.${status.data.status}`)}
-                  />
+        <div role="status" aria-live="polite">
+          <Surface padding="normal">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "1rem"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
+                <Spinner size="medium" />
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <strong style={{ fontSize: "1rem", color: "var(--color-content-primary, #0f172a)" }}>
+                      {cancellationPendingRunId === selectedRunId
+                        ? t("collectionsAnalysis.cancellationPendingTitle")
+                        : status.data.status === "Queued"
+                          ? t("collectionsAnalysis.waitingTitle")
+                          : t("collectionsAnalysis.processingTitle")}
+                    </strong>
+                    <StatusBadge
+                      size="small"
+                      intent={cancellationPendingRunId === selectedRunId ? "warning" : "info"}
+                      label={t(`collectionsAnalysis.statuses.${status.data.status}`)}
+                    />
+                  </div>
+                  <p style={{ margin: "0.25rem 0 0", fontSize: "0.875rem", color: "var(--color-content-muted, #64748b)" }}>
+                    {cancellationPendingRunId === selectedRunId
+                      ? t("collectionsAnalysis.cancellationPendingMessage")
+                      : t("collectionsAnalysis.inProgress")}
+                  </p>
                 </div>
-                <p style={{ margin: "0.25rem 0 0", fontSize: "0.875rem", color: "var(--color-content-muted, #64748b)" }}>
-                  {t("collectionsAnalysis.inProgress")}
-                </p>
               </div>
-            </div>
 
-            {perm.canCancel && !readOnlyLifecycle && (
-              <Button
-                variant="danger"
-                size="compact"
-                isLoading={cancel.isPending}
-                onPress={() => cancel.mutate(selectedRunId)}
-              >
-                {t("collectionsAnalysis.cancelRun")}
-              </Button>
-            )}
-          </div>
-          {cancel.isError && (
-            <div style={{ marginTop: "0.75rem" }}>
-              <Alert variant="danger" title={t("collectionsAnalysis.cancelErrorTitle")}>
-                {t("collectionsAnalysis.cancelErrorMessage")}
-              </Alert>
+              {perm.canCancel && !readOnlyLifecycle && cancellationPendingRunId !== selectedRunId && (
+                <Button
+                  variant="danger"
+                  size="compact"
+                  isLoading={cancel.isPending}
+                  isDisabled={cancel.isPending}
+                  onPress={() =>
+                    cancel.mutate(selectedRunId, {
+                      onSuccess: () => {
+                        setCancellationPendingRunId(selectedRunId);
+                      }
+                    })
+                  }
+                >
+                  {t("collectionsAnalysis.cancelRun")}
+                </Button>
+              )}
             </div>
-          )}
-        </Surface>
+            {cancel.isError && (
+              <div style={{ marginTop: "0.75rem" }}>
+                <Alert variant="danger" title={t("collectionsAnalysis.cancelErrorTitle")}>
+                  {cancelErrorKind === "unauthorized"
+                    ? t("collectionsAnalysis.cancelUnauthorizedMessage")
+                    : cancelErrorKind === "unavailable"
+                      ? t("collectionsAnalysis.cancelUnavailableMessage")
+                      : t("collectionsAnalysis.cancelErrorMessage")}
+                </Alert>
+              </div>
+            )}
+          </Surface>
+        </div>
       )}
 
       {/* State 7: Failed Analysis */}
-      {selectedRunId && status.data?.status === "Failed" && (
-        <ErrorState
-          title={t("collectionsAnalysis.failedTitle")}
-          message={t("collectionsAnalysis.failedDescription")}
-          onRetry={() => void status.refetch()}
-        />
-      )}
+      {selectedRunId && status.data?.status === "Failed" && (() => {
+        const failureReason = classifyRunFailureCode(status.data.failureCode);
+        const failTitle =
+          failureReason === "dataset_limit_reached"
+            ? t("collectionsAnalysis.failedDatasetLimitTitle")
+            : failureReason === "source_unavailable"
+              ? t("collectionsAnalysis.failedSourceUnavailableTitle")
+              : failureReason === "processing_paused"
+                ? t("collectionsAnalysis.failedPausedTitle")
+                : t("collectionsAnalysis.failedTitle");
+        const failDesc =
+          failureReason === "dataset_limit_reached"
+            ? t("collectionsAnalysis.failedDatasetLimitDescription")
+            : failureReason === "source_unavailable"
+              ? t("collectionsAnalysis.failedSourceUnavailableDescription")
+              : failureReason === "processing_paused"
+                ? t("collectionsAnalysis.failedPausedDescription")
+                : t("collectionsAnalysis.failedDescription");
+
+        return (
+          <div role="status" aria-live="polite">
+            <Alert variant="danger" title={failTitle}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                <span>{failDesc}</span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                  {perm.canCreateRun && !readOnlyLifecycle && (
+                    <Button
+                      size="compact"
+                      variant="primary"
+                      isLoading={start.isPending}
+                      onPress={() => handleStartAnalysis("forceNew")}
+                    >
+                      {t("collectionsAnalysis.startNewRunAfterFailure")}
+                    </Button>
+                  )}
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    onPress={() => void status.refetch()}
+                  >
+                    {t("collectionsAnalysis.refreshStatus")}
+                  </Button>
+                </div>
+              </div>
+            </Alert>
+          </div>
+        );
+      })()}
 
       {/* State 11: Cancelled Analysis */}
       {selectedRunId && status.data?.status === "Cancelled" && (
-        <Alert variant="warning" title={t("collectionsAnalysis.cancelledTitle")}>
-          {t("collectionsAnalysis.cancelledDescription")}
-        </Alert>
+        <div role="status" aria-live="polite">
+          <Alert variant="warning" title={t("collectionsAnalysis.cancelledTitle")}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <span>{t("collectionsAnalysis.cancelledDescription")}</span>
+              {perm.canCreateRun && !readOnlyLifecycle && (
+                <div>
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    isLoading={start.isPending}
+                    onPress={() => handleStartAnalysis("forceNew")}
+                  >
+                    {t("collectionsAnalysis.startNewRunAfterFailure")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </Alert>
+        </div>
       )}
 
       {/* Completed Run: Result, Metrics, Warnings, and Decision Tabs */}
@@ -1194,6 +1515,30 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                         <Alert variant="warning" title={t("collectionsAnalysis.unavailableResultTitle")}>
                           {t("collectionsAnalysis.unavailableResultMessage")}
                         </Alert>
+                      ) : evidenceDetailedErrorKind === "cursor_invalid" ? (
+                        <Alert variant="warning" title={t("collectionsAnalysis.cursorInvalidTitle")}>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                            <span>{t("collectionsAnalysis.cursorInvalidMessage")}</span>
+                            <div>
+                              <Button
+                                size="compact"
+                                variant="secondary"
+                                onPress={() =>
+                                  void queryClient.resetQueries({
+                                    queryKey: collectionsAnalysisKeys.evidence(
+                                      completedRunId ?? "",
+                                      tenantId,
+                                      legalEntityId,
+                                      perm.fingerprint
+                                    )
+                                  })
+                                }
+                              >
+                                {t("collectionsAnalysis.reloadFromStart")}
+                              </Button>
+                            </div>
+                          </div>
+                        </Alert>
                       ) : (
                         <ErrorState
                           title={t("collectionsAnalysis.evidenceErrorTitle")}
@@ -1333,6 +1678,25 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
           runsErrorKind === "unauthorized" ? (
             <Alert variant="info" title={t("collectionsAnalysis.noHistoryPermissionTitle")}>
               {t("collectionsAnalysis.noHistoryPermissionMessage")}
+            </Alert>
+          ) : runsDetailedErrorKind === "cursor_invalid" ? (
+            <Alert variant="warning" title={t("collectionsAnalysis.cursorInvalidTitle")}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                <span>{t("collectionsAnalysis.cursorInvalidMessage")}</span>
+                <div>
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    onPress={() =>
+                      void queryClient.resetQueries({
+                        queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, perm.fingerprint)
+                      })
+                    }
+                  >
+                    {t("collectionsAnalysis.reloadFromStart")}
+                  </Button>
+                </div>
+              </div>
             </Alert>
           ) : (
             <ErrorState
