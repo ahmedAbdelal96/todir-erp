@@ -48,3 +48,19 @@ This proves that the prior “queued history / no recommendations” observation
 ## Remaining handoff
 
 Frontend must correct the stale/error/empty rendering and completion refresh behavior without changing backend financial truth. Finance/domain owner approval remains required for signed display semantics and the cash-metric deferral. Historical knowledge-time reconstruction, branch-capable source reads, and cash KPIs remain explicitly deferred.
+
+## Final backend integrity gate — recommendation evidence selection — 2026-12-02
+
+The independently reviewed baseline still selected one combined top-200 recommendation pool before applying the two independent top-100 rules. That could omit lower-value partially settled items from persisted evidence when the overdue population was highly skewed. The correction keeps the approved rules and limits unchanged, but selects each rule independently, reserves evidence for the exact selected recommendation facts by canonical `sourceType|sourceItemId`, removes overlapping duplicate evidence identities, and fills the remaining evidence budget using the existing absolute signed-amount sampling order. The hard 500-row bound and fail-closed publication validation remain intact.
+
+The deterministic regression fixture contains 603 high-value overdue items, including three items that also qualify for partial-settlement follow-up, and nine smaller future-due partially settled items. It emitted 100 overdue recommendations and 12 partial-settlement recommendations; 109 distinct mandatory evidence identities were reserved, the sample was filled to 500 unique evidence identities, every recommendation resolved to persisted evidence, and two identical runs produced identical recommendation/evidence ordering. The fixture therefore covers skew, overlapping rules, stable identity, source completeness and a bounded population above 500.
+
+Post-correction verification:
+
+- `dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj --configuration Release --no-restore` — `14/14` passed, including the `7/7` PostgreSQL-backed Analysis integration tests.
+- `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --configuration Release --no-restore` — `23/23` passed.
+- Release builds for Analysis, AnalysisWorker, DbMigrator, API and `backend/Backend.sln` — `0` warnings, `0` errors.
+- Fresh disposable database `todir_backend_integrity_20261202`: `311` ordered scripts from `29` manifests and Development Seed `2026-10-10`; final run `01a235c2-5bf7-7085-885e-dd71db68e7f5` completed through the real API and AnalysisWorker. PostgreSQL persisted `Completed/Completed`, `39` evidence rows, `35` recommendations and `0` recommendations with empty evidence IDs; HTTP run/result/evidence/recommendation resources returned `200`, and worker readiness returned `200`.
+- The final seeded reconciliation remained `622,815 EGP` gross open/due/overdue debit, `30,550 EGP` open credit, `592,265 EGP` signed net open/due, `39` evidence rows and `35` recommendations. The disposable database was dropped after verification.
+
+No financial formula, threshold, historical result, public API contract, frontend source or P4 capability changed. The remaining owner approval and current-source/cash/branch limitations above are unchanged.

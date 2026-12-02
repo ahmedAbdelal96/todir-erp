@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.5-backend-closure-2026-12-02",
+  "version": "1.6-backend-integrity-gate-2026-12-02",
   "created_on": "2026-11-22",
   "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "f231ddd493863c89d88bc6059cfb39ce17425768",
+  "pinned_sha": "2319d53d4dec5009ba4310b6c409b6d874b7f0a4",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -56,9 +56,19 @@
       "evidence/collections-acceptance/backend-truth-closure.md"
     ],
     "definition_version": 3,
-    "fresh_database": "todir_p3_final_corrections_20261129",
-    "migration_scripts": 289,
+    "fresh_database": "todir_backend_integrity_20261202",
+    "migration_scripts": 311,
     "benchmark": "diagnostic_plus_two_successful_100_sample_controlled_runs",
+    "recommendation_evidence_integrity_gate": {
+      "status": "PASS",
+      "fixture": "603 high-value overdue, 3 overlapping, 9 smaller partial-settlement items",
+      "selection": "100 overdue + 12 partial recommendations",
+      "mandatory_evidence_identities": 109,
+      "persisted_evidence_limit": 500,
+      "all_recommendations_have_evidence": true,
+      "deterministic_repeat": true,
+      "verification": "Analysis 14/14; PostgreSQL 7/7; Architecture 23/23"
+    },
     "limitations": [
       "current-source state only",
       "historical and branch-capable source contracts not available",

@@ -92,23 +92,33 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
             .OrderByDescending(x => Math.Abs(x.SignedNetOpenAmount))
             .ToArray();
 
-        var recommendationFacts = facts
-            .Where(x => (x.Polarity == "Debit" && x.DueDate < cutoff && x.OpenBaseAmount >= HighOverdueBalanceThreshold)
-                     || (x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0))
-            .OrderByDescending(x => x.OpenBaseAmount)
-            .Take(RecommendationLimit * 2)
+        var overdueRecommendationFacts = SelectRecommendations(facts.Where(x =>
+            x.Polarity == "Debit" && x.DueDate < cutoff && x.OpenBaseAmount >= HighOverdueBalanceThreshold));
+        var partialRecommendationFacts = SelectRecommendations(facts.Where(x =>
+            x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0));
+        var recommendationFacts = overdueRecommendationFacts.Concat(partialRecommendationFacts).ToArray();
+
+        // Recommendation selection is rule-local. Reserving evidence from this exact selection prevents a
+        // skewed high-value rule from displacing lower-value items selected by another approved rule.
+        var mandatoryEvidence = recommendationFacts
+            .Select(fact => (Fact: fact, Identity: CollectionsAnalysisEvidenceIdentity.For(fact.SourceType, fact.SourceItemId)))
+            .GroupBy(item => item.Identity, StringComparer.Ordinal)
+            .Select(group => group.First().Fact)
             .ToArray();
-        var evidenceFacts = recommendationFacts
-            .Concat(facts.OrderByDescending(x => Math.Abs(SignedAmount(x))))
-            .GroupBy(x => new { x.SourceType, x.SourceItemId })
-            .Select(group => group.First())
-            .Take(EvidenceSampleLimit)
-            .ToArray();
+        var usedEvidenceKeys = mandatoryEvidence
+            .Select(EvidenceKey)
+            .ToHashSet(StringComparer.Ordinal);
+        var sampledEvidence = new List<CollectionsAnalysisFact>(Math.Max(0, EvidenceSampleLimit - mandatoryEvidence.Length));
+        foreach (var fact in facts.OrderByDescending(x => Math.Abs(SignedAmount(x))).ThenBy(EvidenceKey, StringComparer.Ordinal))
+        {
+            if (sampledEvidence.Count >= EvidenceSampleLimit - mandatoryEvidence.Length) break;
+            if (usedEvidenceKeys.Add(EvidenceKey(fact))) sampledEvidence.Add(fact);
+        }
+        var evidenceFacts = mandatoryEvidence.Concat(sampledEvidence).Take(EvidenceSampleLimit).ToArray();
         var evidence = evidenceFacts.Select(x => ToEvidence(x, cutoff)).ToArray();
 
         var recommendations = new List<AnalysisRecommendationDto>();
-        foreach (var item in facts.Where(x => x.Polarity == "Debit" && x.DueDate < cutoff && x.OpenBaseAmount >= HighOverdueBalanceThreshold)
-                     .OrderByDescending(x => x.OpenBaseAmount).Take(RecommendationLimit))
+        foreach (var item in overdueRecommendationFacts)
         {
             recommendations.Add(new(
                 Guid.CreateVersion7(),
@@ -129,8 +139,7 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
                 $"Overdue balance of {item.OpenBaseAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)} {item.BaseCurrency} exceeded the review threshold; review the source document before taking a collection action."));
         }
 
-        foreach (var item in facts.Where(x => x.Polarity == "Debit" && x.Status == "PartiallySettled" && x.OpenBaseAmount > 0)
-                     .OrderByDescending(x => x.OpenBaseAmount).Take(RecommendationLimit))
+        foreach (var item in partialRecommendationFacts)
         {
             recommendations.Add(new(
                 Guid.CreateVersion7(),
@@ -155,6 +164,17 @@ public sealed class CollectionsHygieneAnalyzer(ICollectionsAnalysisReadCapabilit
         AnalysisPerformanceLog.Phase(perfLogger, "calculation-completed", claim.RunId, DateTimeOffset.UtcNow);
         return new(result, evidence, recommendations);
     }
+
+    private static CollectionsAnalysisFact[] SelectRecommendations(IEnumerable<CollectionsAnalysisFact> candidates)
+        => candidates
+            .OrderByDescending(x => x.OpenBaseAmount)
+            .ThenBy(x => x.SourceType, StringComparer.Ordinal)
+            .ThenBy(x => x.SourceItemId)
+            .Take(RecommendationLimit)
+            .ToArray();
+
+    private static string EvidenceKey(CollectionsAnalysisFact fact)
+        => CollectionsAnalysisEvidenceIdentity.For(fact.SourceType, fact.SourceItemId);
 
     private static List<AnalysisMetricDto> BuildMetrics(IReadOnlyList<CollectionsAnalysisFact> facts, DateOnly cutoff)
     {

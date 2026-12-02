@@ -102,6 +102,42 @@ public sealed class CollectionsHygieneAnalyzerTests
     }
 
     [Fact]
+    public async Task RuleLocalRecommendationSelectionReservesEvidenceUnderSkewAndIsDeterministic()
+    {
+        var party = StableId(9000);
+        var facts = Enumerable.Range(1, 600)
+            .Select(index => Fact(party, "Invoice", $"OVERDUE-{index}", new(2026, 1, 1), 100_000m - index, "Debit", "شركة النور", sourceItemId: StableId(index)))
+            .Concat(Enumerable.Range(1, 3)
+                .Select(index => Fact(party, "Invoice", $"OVERLAP-{index}", new(2026, 1, 1), 200_000m - index, "Debit", "شركة النور", status: "PartiallySettled", sourceItemId: StableId(10_000 + index))))
+            .Concat(Enumerable.Range(1, 9)
+                .Select(index => Fact(party, "Invoice", $"PARTIAL-{index}", new(2026, 3, 1), 900m - index, "Debit", "شركة النور", status: "PartiallySettled", sourceItemId: StableId(20_000 + index))))
+            .ToArray();
+
+        var first = await Analyze(new StubSource(facts), new(2026, 2, 1));
+        var second = await Analyze(new StubSource(facts), new(2026, 2, 1));
+
+        Assert.Equal(100, first.Recommendations.Count(item => item.RuleCode == "OVERDUE_HIGH_BALANCE"));
+        Assert.Equal(12, first.Recommendations.Count(item => item.RuleCode == "PARTIAL_SETTLEMENT_FOLLOW_UP"));
+        Assert.Equal(112, first.Recommendations.Count);
+        Assert.True(first.Evidence.Count <= 500);
+
+        var evidenceIdentities = first.Evidence
+            .Select(evidence => $"{evidence.SourceType}|{evidence.SourceItemId:D}")
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.All(first.Recommendations, recommendation =>
+            Assert.Contains(Assert.Single(recommendation.EvidenceReferences!), evidenceIdentities));
+        Assert.Equal(500, evidenceIdentities.Count);
+        Assert.Equal(109, first.Recommendations.SelectMany(item => item.EvidenceReferences!).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(
+            first.Recommendations.Select(item => $"{item.RuleCode}|{item.SourceReference}").ToArray(),
+            second.Recommendations.Select(item => $"{item.RuleCode}|{item.SourceReference}").ToArray());
+        Assert.Equal(
+            first.Evidence.Select(item => $"{item.SourceType}|{item.SourceItemId:D}").ToArray(),
+            second.Evidence.Select(item => $"{item.SourceType}|{item.SourceItemId:D}").ToArray());
+        Assert.Contains(first.Recommendations, item => item.SourceReference == "PARTIAL-9");
+    }
+
+    [Fact]
     public async Task IncompleteSourceCannotProduceAResult()
     {
         var exception = await Assert.ThrowsAsync<AnalysisException>(() => Analyze(new StubSource([Fact(Guid.CreateVersion7(), "Invoice", "INV-INCOMPLETE", new(2026, 1, 1), 2000, "Debit", "شركة النور")], complete: false), new(2026, 2, 1)));
@@ -116,9 +152,11 @@ public sealed class CollectionsHygieneAnalyzerTests
             new(Guid.NewGuid(), null, null, new(2026, 2, 1), cutoff, 50),
             CancellationToken.None);
 
-    private static CollectionsAnalysisFact Fact(Guid party, string sourceType, string reference, DateOnly dueDate, decimal amount, string polarity, string name, string currency = "EGP", string status = "Open")
-        => new(Guid.NewGuid(), party, Guid.CreateVersion7(), sourceType, reference, reference, dueDate.AddDays(-30), dueDate.AddDays(-30), dueDate,
+    private static CollectionsAnalysisFact Fact(Guid party, string sourceType, string reference, DateOnly dueDate, decimal amount, string polarity, string name, string currency = "EGP", string status = "Open", Guid? sourceItemId = null)
+        => new(Guid.NewGuid(), party, sourceItemId ?? Guid.CreateVersion7(), sourceType, reference, reference, dueDate.AddDays(-30), dueDate.AddDays(-30), dueDate,
             currency, amount, 0, amount, currency, amount, 0, amount, status, 1, polarity, name);
+
+    private static Guid StableId(int value) => Guid.Parse($"00000000-0000-0000-0000-{value:000000000000}");
 
     private static void AssertMetric(AnalysisWorkResult result, string code, string currency, decimal amount, long count)
     {

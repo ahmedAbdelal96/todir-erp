@@ -2,7 +2,7 @@
 
 **Status:** `READY_FOR_FINANCE_OWNER_APPROVAL`; engineering verification is complete, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
 **As of:** 2026-12-02  
-**Branch / commit:** `dev` / backend-closure baseline `f231ddd493863c89d88bc6059cfb39ce17425768` (final delivery SHA is recorded in the delivery report)
+**Branch / commit:** `dev` / integrity-gate baseline `2319d53d4dec5009ba4310b6c409b6d874b7f0a4` (final delivery SHA is recorded in the delivery report)
 
 ## What is true now
 
@@ -20,6 +20,8 @@
 ## Backend truth/reliability closure — 2026-12-02
 
 The backend-only closure is verified in [backend-truth-closure.md](evidence/collections-acceptance/backend-truth-closure.md). On a fresh canonical disposable database, the API and AnalysisWorker completed the same run with persisted `Completed` status, 39 evidence rows, 35 recommendation rows, six definition-v3 metrics, and successful HTTP reads for all published resources. The closure also covers own-run authorization, fail-closed recommendation evidence, source completeness, hard evidence bounds, durable queued cancellation, worker shutdown draining, and real database/schema readiness.
+
+The final backend integrity gate additionally closes the recommendation-evidence selection regression: independent top-100 selection per approved rule now reserves every selected recommendation identity before filling the remaining sample budget. The deterministic skew fixture covered 603 high-value overdue items, three overlapping rule matches and nine smaller partial-settlement candidates; it produced 100 overdue and 12 partial recommendations, 109 distinct mandatory identities, 500 bounded evidence rows, deterministic ordering and zero unresolved recommendation evidence references. Focused Analysis tests passed 14/14, PostgreSQL publication tests 7/7, and ArchitectureTests 23/23 after the correction.
 
 The remaining “no recommendations / queued history” observation is handed to the frontend as stale/error/empty-state handling; it is not supported by the persisted or HTTP backend truth. Finance/domain approval, historical/branch source contracts, cash KPIs, and production-capacity certification remain open or deferred as already recorded.
 
