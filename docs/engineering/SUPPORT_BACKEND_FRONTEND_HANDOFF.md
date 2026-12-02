@@ -12,7 +12,7 @@ This handoff is the verified backend contract for frontend implementation. It do
 
 ## Support case contracts
 
-- `GET /api/v1/support/cases?status=&page=&pageSize=` returns bounded tenant-visible case summaries.
+- `GET /api/v1/support/cases?status=&customerPartyId=&search=&page=&pageSize=` returns `{ items, total }`: bounded, server-filtered tenant-visible case summaries and the authoritative matching count for pagination.
 - `GET /api/v1/support/cases/{caseId}` returns the case and ordered timeline; message visibility is `Customer` or `Internal`.
 - `POST /api/v1/support/cases` requires `Idempotency-Key` and creates the case, conversation, first customer message, and immutable creation history in one transaction.
 - `POST /api/v1/support/cases/{caseId}/reply` and `/internal-notes` require `Idempotency-Key` and keep customer/internal content separate.
@@ -32,7 +32,7 @@ This handoff is the verified backend contract for frontend implementation. It do
 ## Knowledge, templates, portal, CSAT, privacy, analytics, and import
 
 - Knowledge uses `/api/v1/support/knowledge/search`, `/knowledge/articles`, `/knowledge/articles/{articleId}/versions`, and version review/publish/retire endpoints. Templates use `/knowledge/templates`; known issues use `/known-issues` and `/known-issues/{issueId}/status`.
-- Portal uses `/api/v1/support/portal/cases`, portal reply, ready-file attachment, attachment download, CSAT, and `/portal/knowledge/search`. Portal access is claim-based plus tenant/party/site scope; internal notes never enter portal responses.
+- Portal uses `/api/v1/support/portal/cases`, portal reply, ready-file attachment, attachment download, CSAT, and `/portal/knowledge/search`. Portal messages include an author type for clear customer/Support attribution. Portal access is claim-based plus tenant/party/site scope; internal notes never enter portal responses.
 - Privacy uses `/api/v1/support/cases/{caseId}/privacy/export`, `/privacy/legal-hold`, and `/privacy/redact`. Legal hold blocks redaction and retention mutation; export records audit evidence and reflects redaction.
 - Analytics uses `/api/v1/support/reports/summary` and `/api/v1/support/reports/{metricCode}/cases`. Import uses `/api/v1/support/imports/legacy/preview`, validate, commit, replay, and reconciliation endpoints with source hashes, provenance, idempotency, and explicit unknown historical SLA.
 

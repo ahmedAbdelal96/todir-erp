@@ -33,6 +33,7 @@ import type {
   PortalSessionContextView,
   ReplyTemplateView,
   SupportCaseDetails,
+  SupportCaseListView,
   SupportCaseRelationView,
   SupportCaseSlaView,
   SupportCaseStatus,
@@ -81,7 +82,7 @@ function postJson<T>(url: string, body?: unknown, idempotencyKey?: string): Prom
 export const supportApi = {
   // Cases
   listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25, customerPartyId?: string, search?: string) =>
-    getJson<SupportCaseSummary[]>(
+    getJson<SupportCaseListView>(
       `/api/v1/support/cases${buildQuery({ status, page, pageSize, customerPartyId, search })}`
     ),
   getCase: (caseId: string) =>

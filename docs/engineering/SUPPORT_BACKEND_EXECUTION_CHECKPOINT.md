@@ -22,4 +22,6 @@ Authorized scope: Module 29 backend/database implementation, approved shared Com
 
 ## Next executable action
 
-Rerun the affected module regressions and final backend gates after the last source change, inspect persisted owner outcomes, then commit/push. Keep frontend/Product acceptance and the unrelated Analysis architecture baseline explicitly separate.
+Latest Product Owner correction pass: Support inbox search now uses the authoritative API search and total count; reports localize metric names/units and distinguish unavailable observations; Knowledge/admin/portal wording and import/privacy flows were corrected; portal messages expose author type; the case-list contract is `{ items, total }`. Support slice, localization, frontend architecture, API drift, frontend build, and backend API build pass. Full TypeScript remains blocked by unrelated pre-existing Subledger errors, and real-stack rerun is blocked by the local Docker PostgreSQL guard timing out; no Product Owner approval is claimed until those gates are rerun and fresh screenshots are inspected.
+
+The independent CrossOwner fixture now accepts a canonical seeded returnable Sales order as a valid source when available stock has already been consumed, rather than depending on a leftover stock-balance row. Rerun it against the canonical disposable database with the repository's PostgreSQL admin connection, then commit/push. Keep frontend/Product acceptance and the unrelated Analysis architecture baseline explicitly separate.

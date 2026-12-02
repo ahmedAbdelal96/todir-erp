@@ -237,6 +237,28 @@ export function translateKnownIssueStatus(t: TFunction<"support">, status: strin
   }
 }
 
+export function translateReportMetric(t: TFunction<"support">, code: string): string {
+  const key = `reports.metrics.${code}`;
+  return (t as unknown as (k: string, o?: { defaultValue?: string }) => string)(key, { defaultValue: code });
+}
+
+export function formatReportMetric(
+  t: TFunction<"support">,
+  value: number,
+  unit: string,
+  count?: number | null
+): string {
+  if ((unit === "percent" || unit === "seconds") && count === 0) return t("labels.metricUnavailable");
+  if (unit === "count") return new Intl.NumberFormat("en-US").format(value);
+  if (unit === "percent") return `${value.toFixed(1)}%`;
+  if (unit === "seconds") {
+    if (value >= 3600) return `${(value / 3600).toFixed(1)} ${t("reports.units.hours")}`;
+    if (value >= 60) return `${(value / 60).toFixed(1)} ${t("reports.units.minutes")}`;
+    return `${value.toFixed(1)} ${t("reports.units.seconds")}`;
+  }
+  return `${value}`;
+}
+
 export function formatVersionTag(versionNumber: number): string {
   return `v${versionNumber}`;
 }

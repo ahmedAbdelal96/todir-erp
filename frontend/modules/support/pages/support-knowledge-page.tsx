@@ -154,7 +154,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
         primaryAction={
           canManageSettings
             ? {
-                label: t("actions.save"),
+                label: t("actions.createArticle"),
                 onClick: () => setArticleModalOpen(true)
               }
             : undefined
@@ -220,7 +220,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
                 <TableHead>{t("labels.slug")}</TableHead>
                 <TableHead>{t("labels.locale")}</TableHead>
                 <TableHead>{t("labels.status")}</TableHead>
-                <TableHead>{t("actions.openCase")}</TableHead>
+                <TableHead>{t("actions.openArticle")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -239,7 +239,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
                   <TableCell>
                     {canManageSettings ? (
                       <Button size="small" variant="secondary" onPress={() => void openVersions(a.id)}>
-                        {t("actions.openCase")}
+                        {t("actions.openArticle")}
                       </Button>
                     ) : (
                       "—"

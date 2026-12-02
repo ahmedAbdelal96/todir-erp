@@ -10,8 +10,8 @@ import type {
 
 export const SUPPORT_QUERY_KEYS = {
   all: ["support"] as const,
-  cases: (status?: SupportCaseStatus, page = 1, pageSize = 25) =>
-    [...SUPPORT_QUERY_KEYS.all, "cases", status ?? "ALL", page, pageSize] as const,
+  cases: (status?: SupportCaseStatus, page = 1, pageSize = 25, search = "") =>
+    [...SUPPORT_QUERY_KEYS.all, "cases", status ?? "ALL", page, pageSize, search] as const,
   caseDetail: (caseId: string) => [...SUPPORT_QUERY_KEYS.all, "case", caseId] as const,
   caseHistory: (caseId: string) => [...SUPPORT_QUERY_KEYS.all, "case", caseId, "history"] as const,
   caseRelations: (caseId: string) => [...SUPPORT_QUERY_KEYS.all, "case", caseId, "relations"] as const,
@@ -49,10 +49,10 @@ export const SUPPORT_QUERY_KEYS = {
     [...SUPPORT_QUERY_KEYS.all, "portal-knowledge", query, locale ?? ""] as const
 };
 
-export function useSupportCases(status?: SupportCaseStatus, page = 1, pageSize = 25, enabled = true) {
+export function useSupportCases(status?: SupportCaseStatus, page = 1, pageSize = 25, enabled = true, search = "") {
   return useQuery({
-    queryKey: SUPPORT_QUERY_KEYS.cases(status, page, pageSize),
-    queryFn: () => supportApi.listCases(status, page, pageSize),
+    queryKey: SUPPORT_QUERY_KEYS.cases(status, page, pageSize, search),
+    queryFn: () => supportApi.listCases(status, page, pageSize, undefined, search),
     enabled
   });
 }

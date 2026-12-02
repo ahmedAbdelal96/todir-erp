@@ -33,7 +33,7 @@ export function Customer360Panel({
 
   const casesQuery = useQuery({
     queryKey: ["support", "c360", "cases", customerPartyId],
-    queryFn: () => supportApi.listCases(undefined, 1, 10, customerPartyId ?? undefined),
+      queryFn: async () => (await supportApi.listCases(undefined, 1, 10, customerPartyId ?? undefined)).items,
     enabled: Boolean(customerPartyId) && activeTab === "cases",
     retry: false
   });

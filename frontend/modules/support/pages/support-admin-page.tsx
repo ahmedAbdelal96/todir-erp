@@ -37,7 +37,7 @@ export function SupportAdminPage(): React.JSX.Element {
 
   const casesQuery = useQuery({
     queryKey: ["support", "admin-cases"],
-    queryFn: () => supportApi.listCases(undefined, 1, 50),
+    queryFn: async () => (await supportApi.listCases(undefined, 1, 50)).items,
     enabled: canManagePrivacy
   });
 
@@ -66,6 +66,8 @@ export function SupportAdminPage(): React.JSX.Element {
   const [sourceSystem, setSourceSystem] = useState("zendesk");
   const [batchRef, setBatchRef] = useState("BATCH-001");
   const [legacyRowsJson, setLegacyRowsJson] = useState("[]");
+  const [importFileName, setImportFileName] = useState("");
+  const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
   const [importBatch, setImportBatch] = useState<SupportLegacyImportBatchView | null>(null);
   const [importReconciliation, setImportReconciliation] = useState<SupportLegacyImportReconciliationView | null>(null);
 
@@ -290,7 +292,7 @@ export function SupportAdminPage(): React.JSX.Element {
               label={t("labels.caseNumber")}
               selectedKey={privacyCaseId}
               onSelectionChange={(k) => setPrivacyCaseId(k ? String(k) : "")}
-              options={(casesQuery.data ?? []).map((c) => ({
+                options={(casesQuery.data ?? []).map((c) => ({
                 id: c.id,
                 label: `${c.number} — ${c.subject}`
               }))}
@@ -300,8 +302,8 @@ export function SupportAdminPage(): React.JSX.Element {
               selectedKey={legalHoldEnabled}
               onSelectionChange={(k) => k && setLegalHoldEnabled(String(k))}
               options={[
-                { id: "true", label: t("labels.legalHoldActive") },
-                { id: "false", label: t("waitingOn.None") }
+                { id: "true", label: t("labels.legalHoldActiveOption") },
+                { id: "false", label: t("labels.legalHoldRelease") }
               ]}
             />
             <TextField label={t("labels.reason")} value={privacyReason} onChange={setPrivacyReason} />
@@ -319,39 +321,33 @@ export function SupportAdminPage(): React.JSX.Element {
 
       {canImport && (
         <Surface title={t("labels.sourceSystem")}>
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+            <strong>{t("labels.importStepSource")}</strong>
+            <span style={{ color: "#486581" }}>{t("labels.uploadImportFile")}</span>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem", marginBottom: "0.75rem" }}>
             <TextField label={t("labels.sourceSystem")} value={sourceSystem} onChange={setSourceSystem} inputDir="ltr" />
             <TextField label={t("labels.batchReference")} value={batchRef} onChange={setBatchRef} inputDir="ltr" />
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.35rem", fontWeight: 700 }}>
+              <span>{t("labels.uploadImportFile")}</span>
+              <input type="file" accept=".json,.ndjson,.csv" onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setImportFileName(file.name);
+                void file.text().then((text) => setLegacyRowsJson(text));
+              }} />
+              {importFileName && <small style={{ color: "#486581" }}>{importFileName}</small>}
+            </label>
           </div>
-          <TextArea label={t("labels.legacyPayload")} value={legacyRowsJson} onChange={setLegacyRowsJson} rows={3} />
+          <details open={advancedImportOpen} onToggle={(e) => setAdvancedImportOpen(e.currentTarget.open)}>
+            <summary style={{ cursor: "pointer", fontWeight: 700 }}>{t("labels.advancedImport")}</summary>
+            <div style={{ marginTop: "0.75rem" }}>
+              <TextArea label={t("labels.legacyPayload")} value={legacyRowsJson} onChange={setLegacyRowsJson} rows={3} />
+            </div>
+          </details>
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap" }}>
-            <Button
-              variant="secondary"
-              onPress={() => {
-                const stamp = Date.now();
-                setBatchRef(`BATCH-${stamp}`);
-                setLegacyRowsJson(
-                  JSON.stringify([
-                    {
-                      rowReference: "ROW-001",
-                      externalCaseId: `LEGACY-${stamp}`,
-                      subject: "Imported legacy support inquiry",
-                      description: "Imported from legacy ticketing system",
-                      state: "Open",
-                      priority: "Normal",
-                      severity: "Normal",
-                      channel: "Email",
-                      originalCreatedAt: new Date().toISOString(),
-                      messages: []
-                    }
-                  ])
-                );
-              }}
-            >
-              {t("extraLabels.loadSampleImport")}
-            </Button>
             <Button variant="primary" isLoading={pending} onPress={() => void handlePreviewImport()}>
-              {t("actions.previewRouting")}
+              {t("labels.importStepReview")}
             </Button>
             {importBatch && (
               <>
@@ -361,7 +357,7 @@ export function SupportAdminPage(): React.JSX.Element {
                   data-testid="legacy-validate-btn"
                   onPress={async () => setImportBatch(await supportApi.validateLegacyImport(importBatch.batchId))}
                 >
-                  {t("actions.submit")}
+                  {t("labels.validateImport")}
                 </Button>
                 <Button
                   variant="primary"
@@ -369,7 +365,7 @@ export function SupportAdminPage(): React.JSX.Element {
                   data-testid="legacy-commit-btn"
                   onPress={async () => setImportBatch(await supportApi.commitLegacyImport(importBatch.batchId))}
                 >
-                  {t("actions.save")}
+                  {t("labels.commitImport")}
                 </Button>
                 <Button
                   variant="secondary"
@@ -377,7 +373,7 @@ export function SupportAdminPage(): React.JSX.Element {
                   data-testid="legacy-reconcile-btn"
                   onPress={async () => setImportReconciliation(await supportApi.reconcileLegacyImport(importBatch.batchId))}
                 >
-                  {t("tabs.reports")}
+                  {t("labels.reconcileImport")}
                 </Button>
               </>
             )}

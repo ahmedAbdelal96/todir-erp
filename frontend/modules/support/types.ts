@@ -18,6 +18,11 @@ export interface SupportCaseSummary {
   readonly updatedAt: string;
 }
 
+export interface SupportCaseListView {
+  readonly items: readonly SupportCaseSummary[];
+  readonly total: number;
+}
+
 export interface SupportMessageView {
   readonly id: string;
   readonly visibility: SupportMessageVisibility;
@@ -318,6 +323,7 @@ export interface PortalCaseSummary {
 export interface PortalMessageView {
   readonly id: string;
   readonly text: string;
+  readonly authorType: string;
   readonly createdAt: string;
 }
 

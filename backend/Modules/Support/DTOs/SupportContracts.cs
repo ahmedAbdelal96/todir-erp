@@ -9,6 +9,7 @@ public sealed record TriageSupportCaseRequest(Guid? CategoryId, SupportPriority 
 public sealed record PreviewSupportRoutingRequest(Guid CaseId, Guid? QueueId);
 public sealed record AssignSupportCaseRequest(Guid? AgentId, string? Reason);
 public sealed record SupportCaseSummary(Guid Id, string Number, Guid? CustomerPartyId, string Subject, SupportCaseStatus Status, SupportPriority Priority, SupportSeverity Severity, SupportChannel Channel, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record SupportCaseListView(IReadOnlyCollection<SupportCaseSummary> Items, int Total);
 public sealed record SupportMessageView(Guid Id, SupportMessageVisibility Visibility, string AuthorType, Guid? AuthorId, string Text, DateTimeOffset CreatedAt);
 public sealed record SupportCaseMetadata(
     Guid LegalEntityId,
@@ -67,7 +68,7 @@ public sealed record CreatePortalCaseRequest(Guid LegalEntityId, Guid? CustomerP
 public sealed record PortalScopeContextView(Guid Id, Guid PartyId, string PartyName, string Role, Guid? SiteId);
 public sealed record PortalSessionContextView(Guid ExternalIdentityId, string DisplayName, Guid DefaultLegalEntityId, IReadOnlyCollection<PortalScopeContextView> Scopes);
 public sealed record PortalCaseSummary(Guid Id, string Number, Guid CustomerPartyId, Guid? SiteId, string Subject, SupportCaseStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
-public sealed record PortalMessageView(Guid Id, string Text, DateTimeOffset CreatedAt);
+public sealed record PortalMessageView(Guid Id, string Text, string AuthorType, DateTimeOffset CreatedAt);
 public sealed record PortalAttachmentView(Guid FileId, string OriginalName, string ContentType, long SizeBytes, string Classification, DateTimeOffset CreatedAt, string? DownloadUrl, DateTimeOffset? DownloadExpiresAt);
 public sealed record PortalCaseDetails(PortalCaseSummary Case, IReadOnlyCollection<PortalMessageView> Messages, IReadOnlyCollection<PortalAttachmentView> Attachments);
 public sealed record PortalCsatRequest(int Score, string? Comment);

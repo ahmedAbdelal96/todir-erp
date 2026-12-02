@@ -114,11 +114,14 @@ export const ar = {
     retry: "إعادة المحاولة",
     cancel: "إلغاء",
     save: "حفظ",
+    createArticle: "إنشاء مقال معرفة",
+    openArticle: "فتح المقال",
+    portalReply: "إرسال رد إلى فريق الدعم",
     submit: "تنفيذ الإجراء",
     refresh: "تحديث البيانات",
     openCase: "فتح الحالة",
     exportPrivacy: "تصدير ملف الخصوصية",
-    toggleLegalHold: "تحديث الحجز القانوني",
+    toggleLegalHold: "إدارة الحجز القانوني",
     redactCase: "تنقيح البيانات الحساسة",
     grantPortalScope: "منح صلاحية بوابة العميل",
     resolveIdentity: "تسجيل أو مطابقة هوية خارجية",
@@ -208,7 +211,20 @@ export const ar = {
     dateTo: "إلى تاريخ",
     batchReference: "مرجع الدفعة",
     sourceSystem: "النظام السابق",
-    legacyPayload: "بيانات الحالات (JSON)"
+    legacyPayload: "ملف الحالات السابق",
+    uploadImportFile: "رفع ملف الاستيراد",
+    advancedImport: "خيارات استيراد متقدمة",
+    validateImport: "مراجعة الأخطاء والتكرار",
+    commitImport: "تأكيد الاستيراد",
+    reconcileImport: "عرض المطابقة النهائية",
+    legalHoldRelease: "رفع الحجز القانوني",
+    legalHoldActiveOption: "الحجز القانوني مفعل",
+    importStepSource: "1. مصدر البيانات",
+    importStepReview: "2. مراجعة التحقق",
+    importStepConfirm: "3. تأكيد الاستيراد",
+    customerMessage: "رسالة منك",
+    supportMessage: "رد من فريق الدعم",
+    metricUnavailable: "لا توجد قياسات مؤهلة في الفترة المحددة"
   },
   overview: {
     kpiOpenBacklog: "الحالات المفتوحة حالياً",
@@ -219,6 +235,25 @@ export const ar = {
     atRiskCases: "حالات تتطلب تدخل SLA",
     recurringIssues: "المشكلات المعروفة المتكررة",
     openCasesCount: "حالة مفتوحة"
+  },
+  reports: {
+    scope: "الفترة ونطاق التقرير",
+    freshness: "آخر تحديث من البيانات المعتمدة",
+    metricDefinition: "طريقة القياس",
+    units: { hours: "ساعة", minutes: "دقيقة", seconds: "ثانية" },
+    metrics: {
+      casesCreated: "الحالات المنشأة",
+      casesResolved: "الحالات المحلولة",
+      openBacklog: "الرصيد المفتوح من الحالات",
+      firstResponseAverageSeconds: "متوسط زمن أول استجابة",
+      resolutionAverageSeconds: "متوسط زمن الحل",
+      firstResponseSlaMetPercent: "نسبة الالتزام بأول استجابة",
+      resolutionSlaMetPercent: "نسبة الالتزام بزمن الحل",
+      firstResponseBreaches: "تجاوزات أول استجابة",
+      resolutionBreaches: "تجاوزات زمن الحل",
+      reopenRatePercent: "نسبة إعادة الفتح",
+      csatAverage: "متوسط رضا العملاء"
+    }
   },
   messages: {
     caseCreated: "تم إنشاء حالة الدعم بنجاح.",

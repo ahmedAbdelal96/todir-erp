@@ -450,8 +450,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       headers: { "X-CSRF-TOKEN": adminCsrf },
       data: { email: "admin@atlas.com", password: process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!" }
     });
-    const allCases = (await (await adminCtx.request.get("/api/v1/support/cases?pageSize=25")).json()) as Array<{ id: string; number: string }>;
-    const otherCustomerCase = allCases.find((c) => c.number === "SUP-SEED-02");
+    const allCases = (await (await adminCtx.request.get("/api/v1/support/cases?pageSize=25")).json()) as { items: Array<{ id: string; number: string }>; total: number };
+    const otherCustomerCase = allCases.items.find((c) => c.number === "SUP-SEED-02");
     expect(otherCustomerCase?.id).toBeTruthy();
     await adminCtx.close();
 

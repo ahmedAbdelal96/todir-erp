@@ -149,7 +149,7 @@ public sealed class SupportPortalRepository(
         var key = $"portal-reply:{externalIdentityId:D}:{idempotencyKey.Trim()}";
         await using var duplicate = new NpgsqlCommand("select id,text_body,created_at from business_support.support_message where tenant_id=$1 and idempotency_key=$2", connection, transaction); Add(duplicate, tenantId.Value, key);
         await using var duplicateReader = await duplicate.ExecuteReaderAsync(ct);
-        if (await duplicateReader.ReadAsync(ct)) { var result = new PortalMessageView(duplicateReader.GetGuid(0), duplicateReader.GetString(1), duplicateReader.GetFieldValue<DateTimeOffset>(2)); await duplicateReader.CloseAsync(); await transaction.CommitAsync(ct); return result; }
+        if (await duplicateReader.ReadAsync(ct)) { var result = new PortalMessageView(duplicateReader.GetGuid(0), duplicateReader.GetString(1), "Customer", duplicateReader.GetFieldValue<DateTimeOffset>(2)); await duplicateReader.CloseAsync(); await transaction.CommitAsync(ct); return result; }
         await duplicateReader.CloseAsync();
         var conversationId = await ScalarGuidAsync(connection, transaction, "select id from business_support.support_conversation where tenant_id=$1 and case_id=$2 order by last_activity_at desc,id desc limit 1", ct, tenantId.Value, caseId) ?? throw new SupportException("support.portal_case_not_found");
         var messageId = Guid.CreateVersion7(); var now = clock.GetUtcNow();
@@ -157,7 +157,7 @@ public sealed class SupportPortalRepository(
         await using (var touch = new NpgsqlCommand("update business_support.support_case set status=case when status in ('Resolved','Closed') then 'Open' else status end,updated_at=$1 where tenant_id=$2 and id=$3", connection, transaction)) { Add(touch, now, tenantId.Value, caseId); await touch.ExecuteNonQueryAsync(ct); }
         await using (var conversation = new NpgsqlCommand("update business_support.support_conversation set last_activity_at=$1 where tenant_id=$2 and id=$3", connection, transaction)) { Add(conversation, now, tenantId.Value, conversationId); await conversation.ExecuteNonQueryAsync(ct); }
         await transaction.CommitAsync(ct);
-        return new(messageId, text.Trim(), now);
+        return new(messageId, text.Trim(), "Customer", now);
     }
 
     public async Task<PortalAttachmentView> AttachReadyFileAsync(TenantId tenantId, Guid externalIdentityId, Guid caseId, AttachPortalFileRequest request, CancellationToken ct)
@@ -295,7 +295,7 @@ public sealed class SupportPortalRepository(
     }
 
     private static async Task<IReadOnlyCollection<PortalMessageView>> ReadMessagesAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid caseId, CancellationToken ct)
-    { await using var command = new NpgsqlCommand("select id,text_body,created_at from business_support.support_message where tenant_id=$1 and case_id=$2 and visibility='Customer' order by created_at,id limit 500", connection, transaction); Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<PortalMessageView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2))); await reader.CloseAsync(); return result; }
+    { await using var command = new NpgsqlCommand("select id,text_body,author_type,created_at from business_support.support_message where tenant_id=$1 and case_id=$2 and visibility='Customer' order by created_at,id limit 500", connection, transaction); Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<PortalMessageView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetFieldValue<DateTimeOffset>(3))); await reader.CloseAsync(); return result; }
 
     private static async Task<IReadOnlyCollection<PortalAttachmentView>> ReadAttachmentsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid caseId, CancellationToken ct)
     { await using var command = new NpgsqlCommand("select a.file_id,f.original_name,f.content_type,f.size,f.classification,a.created_at from business_support.support_case_attachment a join platform.file_record f on f.tenant_id=a.tenant_id and f.id=a.file_id left join business_support.support_message m on m.tenant_id=a.tenant_id and m.id=a.message_id where a.tenant_id=$1 and a.case_id=$2 and a.visibility='Customer' and (a.message_id is null or m.visibility='Customer') and f.owner_module='support' and f.owner_entity_type='case' and f.owner_entity_id=$2 and f.status='Ready' order by a.created_at,a.id limit 100", connection, transaction); Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<PortalAttachmentView>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5), null, null)); await reader.CloseAsync(); return result; }

@@ -19,7 +19,7 @@ import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { useSupportReportSummary } from "../hooks/use-support-queries.ts";
 import { supportApi } from "../services/support-api.ts";
-import { buildSupportHelp, caseStatusIntent, formatShortDateTime, translateChannel, translateStatus } from "../utils.ts";
+import { buildSupportHelp, caseStatusIntent, formatReportMetric, formatShortDateTime, translateChannel, translateReportMetric, translateStatus } from "../utils.ts";
 import type { SupportReportDrillThroughView } from "../types.ts";
 
 export function SupportReportsPage(): React.JSX.Element {
@@ -54,6 +54,12 @@ export function SupportReportsPage(): React.JSX.Element {
       />
 
       <Surface title={t("tabs.reports")}>
+        {summaryQuery.data && (
+          <div style={{ marginBottom: "1rem", padding: "0.75rem 1rem", background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
+            <strong>{t("reports.scope")}:</strong> <BidiText>{`${summaryQuery.data.from} — ${summaryQuery.data.to}`}</BidiText>
+            <span style={{ marginInlineStart: "1rem", color: "#486581" }}>{t("reports.freshness")}</span>
+          </div>
+        )}
         {summaryQuery.isLoading ? (
           <LoadingState message={t("labels.loading")} />
         ) : summaryQuery.isError || !summaryQuery.data ? (
@@ -73,13 +79,13 @@ export function SupportReportsPage(): React.JSX.Element {
                 }}
               >
                 <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--color-text-muted, #64748b)" }}>
-                  <BidiText>{m.code}</BidiText>
+                  {translateReportMetric(t, m.code)}
                 </div>
                 <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#102a43", margin: "0.25rem 0" }}>
-                  <BidiText>{`${m.value.toFixed(m.unit === "count" ? 0 : 1)} ${m.unit}`}</BidiText>
+                  <BidiText>{formatReportMetric(t, m.value, m.unit, m.count)}</BidiText>
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary, #334155)" }}>
-                  {m.definition}
+                  <span>{t("reports.metricDefinition")}: {m.definition}</span>
                 </div>
               </div>
             ))}
@@ -90,7 +96,7 @@ export function SupportReportsPage(): React.JSX.Element {
       {drillLoading && <LoadingState message={t("labels.loading")} />}
 
       {drill && (
-        <Surface title={drill.metricCode}>
+        <Surface title={translateReportMetric(t, drill.metricCode)}>
           {drill.items.length === 0 ? (
             <EmptyState title={t("labels.noData")} />
           ) : (

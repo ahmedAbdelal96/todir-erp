@@ -114,11 +114,14 @@ export const en = {
     retry: "Retry",
     cancel: "Cancel",
     save: "Save",
+    createArticle: "Create Knowledge Article",
+    openArticle: "Open Article",
+    portalReply: "Send Reply to Support",
     submit: "Confirm",
     refresh: "Refresh",
     openCase: "Open Case",
     exportPrivacy: "Export Privacy Package",
-    toggleLegalHold: "Update Legal Hold",
+    toggleLegalHold: "Manage Legal Hold",
     redactCase: "Redact Sensitive Data",
     grantPortalScope: "Grant Portal Scope",
     resolveIdentity: "Resolve External Identity",
@@ -208,7 +211,20 @@ export const en = {
     dateTo: "To Date",
     batchReference: "Batch Reference",
     sourceSystem: "Source System",
-    legacyPayload: "Legacy Cases Payload (JSON)"
+    legacyPayload: "Legacy source file",
+    uploadImportFile: "Upload import file",
+    advancedImport: "Advanced import options",
+    validateImport: "Review errors and duplicates",
+    commitImport: "Confirm import",
+    reconcileImport: "View final reconciliation",
+    legalHoldRelease: "Release legal hold",
+    legalHoldActiveOption: "Legal hold active",
+    importStepSource: "1. Source data",
+    importStepReview: "2. Review validation",
+    importStepConfirm: "3. Confirm import",
+    customerMessage: "Message from you",
+    supportMessage: "Reply from Support",
+    metricUnavailable: "No eligible measurements in this period"
   },
   overview: {
     kpiOpenBacklog: "Open Backlog",
@@ -219,6 +235,25 @@ export const en = {
     atRiskCases: "Cases Requiring SLA Attention",
     recurringIssues: "Recurring Known Issues",
     openCasesCount: "open cases"
+  },
+  reports: {
+    scope: "Report period and scope",
+    freshness: "Latest refresh from authoritative data",
+    metricDefinition: "Measurement definition",
+    units: { hours: "hours", minutes: "minutes", seconds: "seconds" },
+    metrics: {
+      casesCreated: "Cases created",
+      casesResolved: "Cases resolved",
+      openBacklog: "Open case backlog",
+      firstResponseAverageSeconds: "Average first-response time",
+      resolutionAverageSeconds: "Average resolution time",
+      firstResponseSlaMetPercent: "First-response SLA met",
+      resolutionSlaMetPercent: "Resolution SLA met",
+      firstResponseBreaches: "First-response breaches",
+      resolutionBreaches: "Resolution breaches",
+      reopenRatePercent: "Reopen rate",
+      csatAverage: "Average customer satisfaction"
+    }
   },
   messages: {
     caseCreated: "Support case created successfully.",

@@ -61,23 +61,15 @@ export function SupportInboxPage(): React.JSX.Element {
           ? "Closed"
           : undefined;
 
-  const casesQuery = useSupportCases(apiStatus, page, 25);
+  const casesQuery = useSupportCases(apiStatus, page, 25, true, searchTerm);
   const claimMutation = useClaimSupportCase();
 
   const filteredCases = useMemo(() => {
-    const raw = casesQuery.data ?? [];
+    const raw = casesQuery.data?.items ?? [];
     return raw.filter((c) => {
       if (perspective === "mine" && c.assignedAgentId !== userId) return false;
       if (perspective === "unassigned" && c.assignedAgentId) return false;
       if (perspective === "critical" && c.severity !== "Critical" && c.priority !== "Urgent") return false;
-      if (searchTerm.trim()) {
-        const q = searchTerm.trim().toLowerCase();
-        return (
-          c.number.toLowerCase().includes(q) ||
-          c.subject.toLowerCase().includes(q) ||
-          c.channel.toLowerCase().includes(q)
-        );
-      }
       return true;
     });
   }, [casesQuery.data, perspective, userId, searchTerm]);
@@ -254,7 +246,7 @@ export function SupportInboxPage(): React.JSX.Element {
               <Pagination
                 page={page}
                 pageSize={25}
-                totalItems={filteredCases.length === 25 ? page * 25 + 1 : (page - 1) * 25 + filteredCases.length}
+                totalItems={casesQuery.data?.total ?? 0}
                 onPageChange={(nextPage) => {
                   const sp = new URLSearchParams(searchParams);
                   sp.set("page", String(nextPage));

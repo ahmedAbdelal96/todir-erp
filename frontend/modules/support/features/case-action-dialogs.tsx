@@ -921,7 +921,7 @@ export function MergeSplitDialog({
 
   const casesQuery = useQuery({
     queryKey: ["support", "merge-candidates", caseId],
-    queryFn: () => supportApi.listCases(undefined, 1, 50),
+    queryFn: async () => (await supportApi.listCases(undefined, 1, 50)).items,
     enabled: isOpen && mode === "merge"
   });
 

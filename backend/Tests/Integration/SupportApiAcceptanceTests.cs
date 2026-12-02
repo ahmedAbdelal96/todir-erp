@@ -47,7 +47,8 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var initialListBody = await initialListResponse.Content.ReadAsStringAsync();
             Assert.True(initialListResponse.IsSuccessStatusCode, $"Support list failed with {(int)initialListResponse.StatusCode}: {initialListBody}");
             var initialList = JsonSerializer.Deserialize<JsonElement>(initialListBody);
-            Assert.True(initialList.GetArrayLength() >= 5);
+            Assert.True(initialList.GetProperty("items").GetArrayLength() >= 5);
+            Assert.True(initialList.GetProperty("total").GetInt32() >= 5);
 
             var create = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/cases", new
             {

@@ -42,7 +42,7 @@ export function SupportOverviewPage(): React.JSX.Element {
   const knownIssuesQuery = useKnownIssues(canRead);
   const reportsQuery = useSupportReportSummary(undefined, canReadReports);
 
-  const cases = casesQuery.data ?? [];
+  const cases = casesQuery.data?.items ?? [];
   const queues = queuesQuery.data ?? [];
   const atRisk = atRiskQuery.data ?? [];
   const knownIssues = knownIssuesQuery.data ?? [];

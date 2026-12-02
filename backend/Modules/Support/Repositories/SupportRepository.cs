@@ -80,7 +80,7 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         await transaction.CommitAsync(ct); return await GetAsync(tenantId, caseId, ct) ?? throw new SupportException("support.case_not_found");
     }
 
-    public async Task<IReadOnlyCollection<SupportCaseSummary>> ListAsync(TenantId tenantId, SupportCaseStatus? status, int page, int pageSize, CancellationToken ct, Guid? customerPartyId = null, string? search = null)
+    public async Task<SupportCaseListView> ListAsync(TenantId tenantId, SupportCaseStatus? status, int page, int pageSize, CancellationToken ct, Guid? customerPartyId = null, string? search = null)
     {
         page = Math.Max(page, 1); pageSize = Math.Clamp(pageSize, 1, 100); await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         const string sql = """
@@ -92,6 +92,13 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
               and ($4::text is null or case_number ilike '%'||$4||'%' or subject ilike '%'||$4||'%')
             order by updated_at desc,id desc offset $5 limit $6
             """;
+        await using var countCommand = new NpgsqlCommand("select count(*) from business_support.support_case where tenant_id=$1 and ($2::text is null or status=$2) and ($3::uuid is null or customer_party_id=$3) and ($4::text is null or case_number ilike '%'||$4||'%' or subject ilike '%'||$4||'%')", connection, transaction);
+        countCommand.Parameters.AddWithValue(tenantId.Value);
+        countCommand.Parameters.AddWithValue(status is null ? DBNull.Value : status.Value.ToString());
+        countCommand.Parameters.AddWithValue(customerPartyId is null ? DBNull.Value : customerPartyId.Value);
+        countCommand.Parameters.AddWithValue(string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+        var countValue = await countCommand.ExecuteScalarAsync(ct);
+        var total = countValue is long count ? checked((int)count) : 0;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value);
         command.Parameters.AddWithValue(status is null ? DBNull.Value : status.Value.ToString());
@@ -99,7 +106,7 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         command.Parameters.AddWithValue(string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
         command.Parameters.AddWithValue((page - 1) * pageSize);
         command.Parameters.AddWithValue(pageSize);
-        await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportCaseSummary>(); while (await reader.ReadAsync(ct)) result.Add(ReadSummary(reader)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportCaseSummary>(); while (await reader.ReadAsync(ct)) result.Add(ReadSummary(reader)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return new(result, total);
     }
 
     public async Task<SupportCaseDetails?> GetAsync(TenantId tenantId, Guid caseId, CancellationToken ct)

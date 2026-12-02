@@ -305,6 +305,9 @@ export function SupportPortalPage(): React.JSX.Element {
                           borderRadius: "6px"
                         }}
                       >
+                        <div style={{ fontWeight: 700, marginBottom: "0.25rem" }}>
+                          {m.authorType === "Customer" ? t("labels.customerMessage") : t("labels.supportMessage")}
+                        </div>
                         <div>{m.text}</div>
                         <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>
                           <BidiText>{formatShortDateTime(m.createdAt, i18n.language)}</BidiText>
@@ -313,14 +316,14 @@ export function SupportPortalPage(): React.JSX.Element {
                     ))}
 
                     <TextArea
-                      label={t("actions.replyCustomer")}
+                      label={t("actions.portalReply")}
                       value={replyText}
                       onChange={setReplyText}
                       rows={3}
                       placeholder={t("labels.replyPlaceholder")}
                     />
                     <Button variant="primary" isLoading={pending} onPress={() => void handleReply()}>
-                      {t("actions.replyCustomer")}
+                      {t("actions.portalReply")}
                     </Button>
 
                     <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
