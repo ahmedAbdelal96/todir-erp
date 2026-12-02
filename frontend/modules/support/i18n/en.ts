@@ -133,6 +133,8 @@ export const en = {
     exportPrivacy: "Export Privacy Package",
     toggleLegalHold: "Manage Legal Hold",
     redactCase: "Redact Sensitive Data",
+    redactConfirmTitle: "Confirm sensitive-data redaction",
+    redactConfirmDescription: "This will redact sensitive data in the selected case and record the action in the audit trail. Redaction cannot be undone.",
     grantPortalScope: "Grant Portal Scope",
     resolveIdentity: "Resolve External Identity",
     linkIdentity: "Link Identity to Customer"

@@ -133,6 +133,8 @@ export const ar = {
     exportPrivacy: "تصدير ملف الخصوصية",
     toggleLegalHold: "إدارة الحجز القانوني",
     redactCase: "تنقيح البيانات الحساسة",
+    redactConfirmTitle: "تأكيد تنقيح البيانات الحساسة",
+    redactConfirmDescription: "سيؤدي هذا الإجراء إلى تنقيح البيانات الحساسة في الحالة المحددة وتسجيل العملية في سجل التدقيق. لا يمكن التراجع عن التنقيح.",
     grantPortalScope: "منح صلاحية بوابة العميل",
     resolveIdentity: "تسجيل أو مطابقة هوية خارجية",
     linkIdentity: "ربط الهوية بسجل العميل"

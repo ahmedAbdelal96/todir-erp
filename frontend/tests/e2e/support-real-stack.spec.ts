@@ -449,29 +449,39 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     console.log("[ADMIN DIAGNOSTIC] resources=", await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => (entry as PerformanceResourceTiming).name).slice(-40)));
     await expect(page.getByTestId("support-admin-page")).toBeVisible({ timeout: 20_000 });
 
-    const privacySurface = page.locator(".ui-surface").filter({ has: page.getByRole("heading", { name: /تحديث الحجز القانوني|Legal Hold/i }) });
+    const privacySurface = page.locator(".ui-surface").filter({ has: page.getByRole("heading", { name: /إدارة الحجز القانوني|Manage Legal Hold/i }) });
     await privacySurface.locator('button[aria-haspopup="listbox"]').first().click();
-    await page.getByRole("option", { name: /SUP-SEED-04|SUP-SEED-03/i }).first().click();
+    await page.getByRole("option", { name: /SUP-SEED-04/i }).click({ timeout: 5_000 });
+    await page.getByRole("option", { name: /SUP-SEED-04/i }).click({ timeout: 5_000 });
     const caseList = (await (await page.request.get("/api/v1/support/cases?pageSize=100")).json()) as { items: Array<{ id: string; number: string }> };
     const privacyCase = caseList.items.find((item) => item.number === "SUP-SEED-04");
     expect(privacyCase?.id).toBeTruthy();
     await privacySurface.getByLabel(/السبب|Reason/i).fill("تدقيق خصوصية وامتثال قانوني");
-    await privacySurface.locator("button.ui-button", { hasText: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click();
+    await privacySurface.getByRole("button", { name: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
     const heldExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
     expect(heldExport.ok()).toBeTruthy();
     expect((await heldExport.json()).legalHold).toBe(true);
 
     await privacySurface.getByRole("button", { name: /تنقيح البيانات الحساسة|Redact PII/i }).click();
+    const redactDialog = page.getByRole("dialog");
+    await expect(redactDialog.getByRole("heading", { name: /تأكيد تنقيح البيانات الحساسة|Confirm sensitive-data redaction/i })).toBeVisible();
+    await redactDialog.getByRole("button", { name: /إلغاء|Cancel/i }).click();
+    const heldAfterCancel = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
+    expect((await heldAfterCancel.json()).redacted).toBe(false);
+
+    await privacySurface.getByRole("button", { name: /تنقيح البيانات الحساسة|Redact PII/i }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /تنقيح البيانات الحساسة|Redact Sensitive Data/i }).click();
     await expect(page.getByText(/حجز قانوني يمنع التنقيح|legal hold/i)).toBeVisible({ timeout: 10_000 });
 
     await privacySurface.locator('button[aria-haspopup="listbox"]').nth(1).click();
     await page.getByRole("option", { name: /رفع الحجز القانوني|Release legal hold/i }).click();
-    await privacySurface.locator("button.ui-button", { hasText: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click();
+    await privacySurface.getByRole("button", { name: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
     const releasedExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
     expect((await releasedExport.json()).legalHold).toBe(false);
     await privacySurface.getByRole("button", { name: /تنقيح البيانات الحساسة|Redact PII/i }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /تنقيح البيانات الحساسة|Redact Sensitive Data/i }).click();
     await expect(page.getByText(/تم تنقيح البيانات الحساسة|Redacted/i)).toBeVisible({ timeout: 10_000 });
     const redactedExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
     const redactedBody = await redactedExport.json();

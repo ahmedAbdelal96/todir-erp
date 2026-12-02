@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../../../components/pages/page-header.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
+import { ConfirmDialog } from "../../../components/primitives/confirm-dialog.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { TextArea } from "../../../components/primitives/text-area.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
@@ -115,6 +116,7 @@ export function SupportAdminPage(): React.JSX.Element {
   const [privacyCaseId, setPrivacyCaseId] = useState("");
   const [privacyReason, setPrivacyReason] = useState("");
   const [legalHoldEnabled, setLegalHoldEnabled] = useState("true");
+  const [redactConfirmOpen, setRedactConfirmOpen] = useState(false);
 
   const [sourceSystem, setSourceSystem] = useState("zendesk");
   const [batchRef, setBatchRef] = useState("BATCH-001");
@@ -211,6 +213,7 @@ export function SupportAdminPage(): React.JSX.Element {
     try {
       await supportApi.redactCase(privacyCaseId.trim(), privacyReason.trim());
       setFeedback({ tone: "success", text: t("messages.redacted") });
+      setRedactConfirmOpen(false);
     } catch (err) {
       setFeedback({ tone: "danger", text: mapSupportError(err, t) });
     } finally {
@@ -365,7 +368,12 @@ export function SupportAdminPage(): React.JSX.Element {
             <Button variant="secondary" isLoading={pending} onPress={() => void handleLegalHold()}>
               {t("actions.toggleLegalHold")}
             </Button>
-            <Button variant="danger" isLoading={pending} onPress={() => void handleRedact()}>
+            <Button
+              variant="danger"
+              isLoading={pending}
+              onPress={() => setRedactConfirmOpen(true)}
+              isDisabled={!privacyCaseId.trim() || !privacyReason.trim()}
+            >
               {t("actions.redactCase")}
             </Button>
           </div>
@@ -464,6 +472,17 @@ export function SupportAdminPage(): React.JSX.Element {
           )}
         </Surface>
       )}
+
+      <ConfirmDialog
+        isOpen={redactConfirmOpen}
+        onOpenChange={setRedactConfirmOpen}
+        title={t("actions.redactConfirmTitle")}
+        description={t("actions.redactConfirmDescription")}
+        confirmLabel={t("actions.redactCase")}
+        cancelLabel={t("cancel")}
+        onConfirm={handleRedact}
+        isPending={pending}
+      />
     </div>
   );
 }
