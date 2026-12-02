@@ -46,6 +46,23 @@ public static class SalesSeed
             DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(60), context.AdministratorId, context.AsOf);
         await context.ExecuteAsync("insert into business_sales.sales_order_line(tenant_id,id,legal_entity_id,order_id,sequence,product_variant_id,unit_of_measure_id,description,ordered_quantity,fulfilled_quantity,cancelled_quantity,invoiced_quantity,unit_price) values($1,$2,$3,$4,1,$5,$6,'Manufacturing acceptance finished product',600,0,0,0,100) on conflict(tenant_id,id) do update set product_variant_id=excluded.product_variant_id,unit_of_measure_id=excluded.unit_of_measure_id,ordered_quantity=excluded.ordered_quantity,fulfilled_quantity=0,cancelled_quantity=0", cancellationToken,
             context.Tenant.Id, manufacturingLineId, context.EntityId, manufacturingOrderId, manufacturingProduct, SeedIds.Uom(context.Tenant.Id, "PACK"));
+
+        // Fulfilled order with an existing partial return so Support return eligibility proves remaining-returnable arithmetic (10 delivered - 3 returned = 7).
+        var supportOrderId = SeedIds.Child(context.Tenant.Id, "sales-order-support-return", 1);
+        var supportLineId = SeedIds.Child(context.Tenant.Id, "sales-order-line-support-return", 1);
+        var partialReturnId = SeedIds.Child(context.Tenant.Id, "sales-return-support-partial", 1);
+        var partialReturnLineId = SeedIds.Child(context.Tenant.Id, "sales-return-line-support-partial", 1);
+        var mainWarehouseId = SeedIds.Stable($"{context.Tenant.Id:D}:inventory:warehouse-main");
+        await context.ExecuteAsync("insert into business_sales.sales_order(tenant_id,id,legal_entity_id,branch_id,number,quotation_id,quotation_revision,party_id,order_date,currency_code,warehouse_id,commercial_state,fulfillment_state,invoicing_state,credit_state,customer_reference,requested_delivery_date,version,created_by,created_at,updated_at) values($1,$2,$3,$4,'SO-SUP-RET-01',null,null,$5,$6,$7,$8,'Confirmed','Fulfilled','Invoiced','Approved','support_return_seed',$9,1,$10,$11,$11) on conflict(tenant_id,id) do update set commercial_state='Confirmed',fulfillment_state='Fulfilled',updated_at=excluded.updated_at", cancellationToken,
+            context.Tenant.Id, supportOrderId, context.EntityId, context.BranchId, manufacturingParty,
+            DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(-5), context.Tenant.BaseCurrency, mainWarehouseId,
+            DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(-1), context.AdministratorId, context.AsOf);
+        await context.ExecuteAsync("insert into business_sales.sales_order_line(tenant_id,id,legal_entity_id,order_id,sequence,product_variant_id,unit_of_measure_id,description,ordered_quantity,fulfilled_quantity,cancelled_quantity,invoiced_quantity,unit_price) values($1,$2,$3,$4,1,$5,$6,'وحدة تبريد صناعية قياسية',10,10,0,10,250) on conflict(tenant_id,id) do update set product_variant_id=excluded.product_variant_id,unit_of_measure_id=excluded.unit_of_measure_id,ordered_quantity=10,fulfilled_quantity=10,cancelled_quantity=0", cancellationToken,
+            context.Tenant.Id, supportLineId, context.EntityId, supportOrderId, manufacturingProduct, SeedIds.Uom(context.Tenant.Id, "PACK"));
+        await context.ExecuteAsync("insert into business_sales.sales_return_request(tenant_id,id,legal_entity_id,branch_id,party_id,source_document_type,source_document_id,state,reason,created_by,created_at,updated_at,support_external_reference) values($1,$2,$3,$4,$5,'SalesOrder',$6,'Requested','Partial prior return seed',$7,$8,$8,'seed-partial-return-1') on conflict(tenant_id,id) do nothing", cancellationToken,
+            context.Tenant.Id, partialReturnId, context.EntityId, context.BranchId, manufacturingParty, supportOrderId, context.AdministratorId, context.AsOf);
+        await context.ExecuteAsync("insert into business_sales.sales_return_request_line(tenant_id,id,legal_entity_id,return_id,source_line_id,product_variant_id,description,quantity,unit_of_measure_id,warehouse_id,stock_status) values($1,$2,$3,$4,$5,$6,'وحدة تبريد صناعية قياسية',3,$7,$8,'Available') on conflict(tenant_id,id) do nothing", cancellationToken,
+            context.Tenant.Id, partialReturnLineId, context.EntityId, partialReturnId, supportLineId, manufacturingProduct, SeedIds.Uom(context.Tenant.Id, "PACK"), mainWarehouseId);
         return new(QuoteCount, draft, open, accepted);
     }
 

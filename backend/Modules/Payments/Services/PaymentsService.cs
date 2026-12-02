@@ -428,6 +428,7 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
     public Task<PaymentPage> ListAsync(TenantId tenant, PaymentListQuery query, CancellationToken ct) => repository.ListAsync(tenant, query, ct);
     public Task<Shared.Contracts.Payments.ChequeInTransitPage> ListChequeInTransitAsync(TenantId tenantId, Guid legalEntityId, int page, int pageSize, CancellationToken cancellationToken) => repository.ListChequeInTransitAsync(tenantId, legalEntityId, page, pageSize, cancellationToken);
     public Task<PaymentRecord?> GetAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, Guid id, CancellationToken ct) => repository.GetAsync(tenant, legalEntityId, branchId, id, ct);
+    public Task<PaymentRefundEligibilityView?> GetRefundEligibilityAsync(TenantId tenant, Guid legalEntityId, Guid paymentId, CancellationToken ct) => repository.GetRefundEligibilityAsync(tenant, legalEntityId, paymentId, ct);
     public Task<IReadOnlyList<PaymentFeeResult>> ListFeesAsync(TenantId tenant, Guid legalEntityId, Guid paymentId, CancellationToken ct) =>
         repository.ListFeesAsync(tenant, legalEntityId, paymentId, ct);
     public Task<PaymentRequestDetails?> GetPaymentRequestDetailsAsync(TenantId tenant, Guid legalEntityId, Guid requestId, CancellationToken ct) =>

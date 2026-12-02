@@ -274,7 +274,19 @@ export const en = {
     refundReviewNotice: "This submits a Refund Review request to Payments; no payout is executed here.",
     crmContactReuse: "Existing customer contact details are reused automatically without duplicating customer records.",
     qualityNotNcrNotice: "A customer complaint opens a Quality Issue for review and does not automatically create an NCR.",
-    createAndExecute: "Submit & Execute Handoff"
+    createAndExecute: "Submit & Execute Handoff",
+    alreadyReturnedQty: "Prior Return Req",
+    remainingReturnableQty: "Remaining Returnable",
+    refundableAmount: "Remaining Refundable",
+    alreadyRefundedQty: "Prior Refund Req",
+    paymentNotEligible: "This payment is not completed or has no remaining refundable balance.",
+    ownerTypes: {
+      SalesReturn: "Sales Return Request",
+      RefundReview: "Payments Refund Review",
+      ServiceRequest: "Field Service Request",
+      QualityIssue: "Quality Issue",
+      Lead: "CRM Lead"
+    }
   },
   phoneDirections: {
     Inbound: "Inbound Call",

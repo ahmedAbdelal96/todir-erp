@@ -669,7 +669,14 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
                     </div>
                     {h.linkedObjectType && h.linkedObjectId && (
                       <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted, #64748b)" }}>
-                        <BidiText>{`${h.linkedObjectType}: ${h.linkedObjectId}`}</BidiText>
+                        <BidiText>
+                          {`${t(`handoff.ownerTypes.${h.linkedObjectType}`, { defaultValue: h.linkedObjectType })}: #${h.linkedObjectId.slice(0, 8).toUpperCase()}`}
+                        </BidiText>
+                      </div>
+                    )}
+                    {h.lastError && h.state !== "Completed" && (
+                      <div style={{ fontSize: "0.75rem", color: "#b91c1c" }}>
+                        {t(`errors.${h.lastError}`, { defaultValue: h.lastError })}
                       </div>
                     )}
                     {canEdit && (h.state === "Requested" || h.state === "Accepted") && (

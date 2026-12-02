@@ -78,6 +78,14 @@ public static class PaymentsModuleExtensions
             if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
             var payment = await service.GetAsync(access.Tenant, entityId, branchId, paymentId, ct); return payment is null ? Results.NotFound() : Results.Ok(payment);
         });
+        group.MapGet("/legal-entities/{entityId:guid}/{paymentId:guid}/refund-eligibility", async (Guid entityId, Guid paymentId,
+            HttpContext http, PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http, subjects, authorizer, "payments.read", entityId, null, ct);
+            if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
+            var eligibility = await service.GetRefundEligibilityAsync(access.Tenant, entityId, paymentId, ct);
+            return eligibility is null ? Results.NotFound() : Results.Ok(eligibility);
+        });
         group.MapPost("/legal-entities/{entityId:guid}/{paymentId:guid}/complete", async (Guid entityId, Guid paymentId, Guid? branchId,
             HttpContext http, PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

@@ -72,6 +72,22 @@ public static class PaymentsSeed
                 """, cancellationToken, context.Tenant.Id, entity, attemptId, requestId, providerId, operationId.ToString("D"), idempotencyKey, context.AsOf);
             requestCount++;
         }
+
+        // Seed one completed incoming customer payment for Support refund-review acceptance.
+        var supportPayId = SeedIds.Child(context.Tenant.Id, "payment-support-refund", 1);
+        var mainBankAccountId = SeedIds.Child(context.Tenant.Id, $"payment-account:{context.EntityId:N}:main", 1);
+        var payDate = DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(-3);
+        await context.ExecuteAsync("""
+            insert into finance_payments.payment(tenant_id,legal_entity_id,id,payment_number,branch_id,direction,payment_type,party_id,amount,currency_code,method,payment_account_id,payment_date,posting_date,value_date,source_type,source_reference,business_state,completed_at,completed_by,row_version,created_at,updated_at)
+            values($1,$2,$3,'PAY-SUP-REF-01',$4,'Incoming','CustomerReceipt',$5,1500.00,'EGP','BankTransfer',$6,$7,$7,$7,'DevelopmentSeed','support-refund-seed','Completed',$8,$9,1,$8,$8)
+            on conflict(tenant_id,legal_entity_id,id) do update set business_state='Completed',amount=1500.00,updated_at=excluded.updated_at
+            """, cancellationToken, context.Tenant.Id, context.EntityId, supportPayId, context.BranchId, SeedIds.Party(context.Tenant.Id, 1), mainBankAccountId, payDate, context.AsOf, context.AdministratorId);
+        await context.ExecuteAsync("""
+            insert into finance_payments.payment_list_projection(tenant_id,legal_entity_id,payment_id,payment_number,account_name,amount,currency_code,direction,method,business_state,normalized_search,updated_at)
+            values($1,$2,$3,'PAY-SUP-REF-01','',1500.00,'EGP','Incoming','BankTransfer','Completed','pay-sup-ref-01',$4)
+            on conflict(tenant_id,payment_id) do update set business_state='Completed',updated_at=excluded.updated_at
+            """, cancellationToken, context.Tenant.Id, context.EntityId, supportPayId, context.AsOf);
+
         return new(accountIds.Count, accountIds.Count, requestCount);
     }
 

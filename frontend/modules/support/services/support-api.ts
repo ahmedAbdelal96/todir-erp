@@ -14,10 +14,12 @@ import type {
   KnownIssueView,
   LookupInvoiceSummary,
   LookupInstalledBaseSummary,
+  LookupPaymentRefundEligibility,
   LookupPaymentSummary,
   LookupProductSummary,
   LookupQualityIssueSummary,
   LookupSalesOrderDetail,
+  LookupSalesOrderReturnEligibility,
   LookupSalesOrderSummary,
   LookupServiceRequestSummary,
   PhoneInteractionView,
@@ -389,12 +391,16 @@ export const supportApi = {
   },
   lookupSalesOrderDetail: (legalEntityId: string, orderId: string) =>
     getJson<LookupSalesOrderDetail>(`/api/v1/sales/legal-entities/${legalEntityId}/orders/${orderId}`),
+  lookupSalesOrderReturnEligibility: (legalEntityId: string, orderId: string) =>
+    getJson<LookupSalesOrderReturnEligibility>(`/api/v1/sales/legal-entities/${legalEntityId}/orders/${orderId}/return-eligibility`),
   lookupCustomerPayments: async (legalEntityId: string, search?: string): Promise<readonly LookupPaymentSummary[]> => {
     const res = await getJson<{ readonly items?: readonly LookupPaymentSummary[] } | readonly LookupPaymentSummary[]>(
-      `/api/v1/payments/legal-entities/${legalEntityId}${buildQuery({ direction: "Inbound", search, page: 1, pageSize: 25 })}`
+      `/api/v1/payments/legal-entities/${legalEntityId}${buildQuery({ direction: "Incoming", search, page: 1, pageSize: 25 })}`
     );
     return Array.isArray(res) ? res : ((res as { readonly items?: readonly LookupPaymentSummary[] }).items ?? []);
   },
+  lookupPaymentRefundEligibility: (legalEntityId: string, paymentId: string) =>
+    getJson<LookupPaymentRefundEligibility>(`/api/v1/payments/legal-entities/${legalEntityId}/${paymentId}/refund-eligibility`),
   lookupCustomerInvoices: async (legalEntityId: string, partyId: string): Promise<readonly LookupInvoiceSummary[]> => {
     const res = await getJson<{ readonly items?: readonly LookupInvoiceSummary[] } | readonly LookupInvoiceSummary[]>(
       `/api/v1/invoicing/invoices${buildQuery({ legalEntityId, partyId, page: 1, pageSize: 25 })}`

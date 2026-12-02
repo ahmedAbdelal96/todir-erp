@@ -1602,6 +1602,34 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
 
     private static PaymentRecord ReadPayment(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), GuidValue(reader, 3), Enum.Parse<PaymentDirection>(reader.GetString(4)), Enum.Parse<PaymentType>(reader.GetString(5)), GuidValue(reader, 6), reader.GetDecimal(7), reader.GetString(8).Trim(), Enum.Parse<PaymentMethod>(reader.GetString(9)), reader.GetGuid(10), DateOnly.FromDateTime(reader.GetDateTime(11)), DateOnly.FromDateTime(reader.GetDateTime(12)), reader.IsDBNull(13) ? null : DateOnly.FromDateTime(reader.GetDateTime(13)), StringValue(reader, 14), StringValue(reader, 15), StringValue(reader, 16), StringValue(reader, 17), StringValue(reader, 18), Enum.Parse<PaymentBusinessState>(reader.GetString(19)), reader.IsDBNull(20) ? null : reader.GetFieldValue<DateTimeOffset>(20), reader.GetInt64(21));
     private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions)))).ToLowerInvariant();
+    public async Task<PaymentRefundEligibilityView?> GetRefundEligibilityAsync(TenantId tenant, Guid legalEntityId, Guid paymentId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using (var cfg = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            cfg.Parameters.AddWithValue(tenant.Value.ToString("D"));
+            await cfg.ExecuteNonQueryAsync(ct);
+        }
+        const string sql = """
+            select p.id,p.payment_number,p.legal_entity_id,p.party_id,p.payment_account_id,p.currency_code,p.amount,p.direction,p.business_state,p.payment_date,
+                   coalesce((select sum(r.amount) from finance_payments.payment_refund_review r where r.tenant_id=$1 and r.legal_entity_id=$2 and r.original_payment_id=p.id and r.state not in ('Rejected','Cancelled')),0) as review_used,
+                   coalesce((select sum(rf.amount) from finance_payments.payment_refund rf where rf.tenant_id=$1 and rf.legal_entity_id=$2 and rf.original_payment_id=p.id and rf.status not in ('Failed','Cancelled','Rejected')),0) as refund_used
+            from finance_payments.payment p
+            where p.tenant_id=$1 and p.legal_entity_id=$2 and p.id=$3
+            """;
+        await using var cmd = new NpgsqlCommand(sql, connection);
+        Add(cmd, tenant.Value, legalEntityId, paymentId);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var amount = reader.GetDecimal(6);
+        var direction = reader.GetString(7);
+        var state = reader.GetString(8);
+        var used = reader.GetDecimal(10) + reader.GetDecimal(11);
+        var remaining = Math.Max(0m, amount - used);
+        var eligible = direction == "Incoming" && state == "Completed" && remaining > 0m;
+        return new(reader.GetGuid(0), reader.GetString(1), reader.GetGuid(2), GuidValue(reader, 3), reader.GetGuid(4), reader.GetString(5).Trim(), amount, used, remaining, eligible, reader.GetFieldValue<DateOnly>(9), state);
+    }
+
     private static decimal ParseRequired(string value) => decimal.Parse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static string? NormalizeReference(string? value) => string.IsNullOrWhiteSpace(value) ? null : string.Concat(value.Where(char.IsLetterOrDigit)).ToUpperInvariant();

@@ -397,6 +397,45 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
     private static async Task<(Guid id, long version, string state)?> ReadOrderHeaderAsync(ITransactionContext context, Guid tenant, Guid entity, Guid id, CancellationToken ct) { await using var command = new NpgsqlCommand("select id,version,commercial_state from business_sales.sales_order where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction); Add(command, tenant, entity, id); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; return (reader.GetGuid(0), reader.GetInt64(1), reader.GetString(2)); }
     private static Task<(Guid id, long version, string state)?> ReadOrderHeaderForUpdateAsync(ITransactionContext context, Guid tenant, Guid entity, Guid id, CancellationToken ct) => ReadOrderHeaderAsync(context, tenant, entity, id, ct);
     private static async Task<IReadOnlyList<SalesOrderLineView>> ReadOrderLinesAsync(NpgsqlConnection connection, Guid tenant, Guid entity, Guid order, CancellationToken ct) { await using var command = new NpgsqlCommand("select id,sequence,product_variant_id,unit_of_measure_id,description,ordered_quantity,fulfilled_quantity,cancelled_quantity,invoiced_quantity,unit_price from business_sales.sales_order_line where tenant_id=$1 and legal_entity_id=$2 and order_id=$3 order by sequence", connection); Add(command, tenant, entity, order); await using var reader = await command.ExecuteReaderAsync(ct); var list = new List<SalesOrderLineView>(); while (await reader.ReadAsync(ct)) { var ordered = reader.GetDecimal(5); var fulfilled = reader.GetDecimal(6); var cancelled = reader.GetDecimal(7); list.Add(new(reader.GetGuid(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.GetString(4), ordered, fulfilled, cancelled, reader.GetDecimal(8), ordered - fulfilled - cancelled, reader.GetDecimal(9))); } return list; }
+
+    public async Task<SalesOrderReturnEligibilityView?> GetReturnEligibilityAsync(TenantId tenant, Guid entity, Guid orderId, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(tenant, ct);
+        await using var headerCmd = new NpgsqlCommand("select id,legal_entity_id,branch_id,party_id,warehouse_id,number,commercial_state,fulfillment_state from business_sales.sales_order where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(headerCmd, tenant.Value, entity, orderId);
+        await using var hr = await headerCmd.ExecuteReaderAsync(ct);
+        if (!await hr.ReadAsync(ct)) return null;
+        var branchId = hr.IsDBNull(2) ? (Guid?)null : hr.GetGuid(2);
+        var partyId = hr.GetGuid(3);
+        var warehouseId = hr.IsDBNull(4) ? (Guid?)null : hr.GetGuid(4);
+        var number = hr.GetString(5);
+        var commercialState = hr.GetString(6);
+        var fulfillmentState = hr.GetString(7);
+        await hr.CloseAsync();
+
+        const string linesSql = """
+            select l.id,l.sequence,l.product_variant_id,l.unit_of_measure_id,l.description,l.ordered_quantity,l.fulfilled_quantity,
+                   coalesce((select sum(rl.quantity) from business_sales.sales_return_request_line rl
+                             join business_sales.sales_return_request rr on rr.tenant_id=rl.tenant_id and rr.legal_entity_id=rl.legal_entity_id and rr.id=rl.return_id
+                             where rl.tenant_id=$1 and rl.legal_entity_id=$2 and rl.source_line_id=l.id and rr.state not in ('Rejected','Cancelled')),0) as already_returned
+            from business_sales.sales_order_line l
+            where l.tenant_id=$1 and l.legal_entity_id=$2 and l.order_id=$3
+            order by l.sequence
+            """;
+        await using var linesCmd = new NpgsqlCommand(linesSql, connection);
+        Add(linesCmd, tenant.Value, entity, orderId);
+        var lines = new List<SalesOrderReturnLineEligibilityView>();
+        await using var lr = await linesCmd.ExecuteReaderAsync(ct);
+        while (await lr.ReadAsync(ct))
+        {
+            var delivered = lr.GetDecimal(6);
+            var alreadyReturned = lr.GetDecimal(7);
+            var remaining = Math.Max(0m, delivered - alreadyReturned);
+            var eligible = commercialState == "Confirmed" && remaining > 0m;
+            lines.Add(new(lr.GetGuid(0), lr.GetInt32(1), lr.IsDBNull(2) ? null : lr.GetGuid(2), lr.IsDBNull(3) ? null : lr.GetGuid(3), lr.GetString(4), lr.GetDecimal(5), delivered, alreadyReturned, remaining, eligible));
+        }
+        return new(orderId, entity, branchId, partyId, warehouseId, number, commercialState, fulfillmentState, lines);
+    }
     private async Task<(Guid targetId, string key, string hash)?> ReadConversionAsync(TenantId tenant, Guid entity, Guid source, int revision, string key, string payloadHash, CancellationToken ct) { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var tenantCommand = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection); tenantCommand.Parameters.AddWithValue(tenant.Value.ToString("D")); await tenantCommand.ExecuteNonQueryAsync(ct); await using var command = new NpgsqlCommand("select target_id,idempotency_key,payload_hash from business_sales.sales_conversion_link where tenant_id=$1 and legal_entity_id=$2 and source_type='Quotation' and source_id=$3 and source_revision=$4 and purpose='DirectInvoice'", connection); Add(command, tenant.Value, entity, source, revision); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; if (reader.GetString(1) != key.Trim() || reader.GetString(2) != payloadHash) throw new SalesException("sales.idempotency_conflict"); return (reader.GetGuid(0), reader.GetString(1), reader.GetString(2)); }
     private static async Task<(Guid targetId, string key, string hash)?> ReadConversionAsync(ITransactionContext context, Guid tenant, Guid entity, Guid source, int revision, CancellationToken ct) { await using var command = new NpgsqlCommand("select target_id,idempotency_key,payload_hash from business_sales.sales_conversion_link where tenant_id=$1 and legal_entity_id=$2 and source_type='Quotation' and source_id=$3 and source_revision=$4 and purpose='DirectInvoice' for update", context.Connection, context.Transaction); Add(command, tenant, entity, source, revision); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; return (reader.GetGuid(0), reader.GetString(1), reader.GetString(2)); }
     private async Task<(Guid targetId, string key, string hash)?> ReadOrderConversionAsync(TenantId tenant, Guid entity, Guid source, string key, string payloadHash, CancellationToken ct) { await using var connection = await OpenAsync(tenant, ct); await using var command = new NpgsqlCommand("select target_id,idempotency_key,payload_hash from business_sales.sales_conversion_link where tenant_id=$1 and legal_entity_id=$2 and source_type='SalesOrder' and source_id=$3 and purpose='OrderInvoice'", connection); Add(command, tenant.Value, entity, source); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; if (reader.GetString(1) != key.Trim() || reader.GetString(2) != payloadHash) throw new SalesException("sales.idempotency_conflict"); return (reader.GetGuid(0), reader.GetString(1), reader.GetString(2)); }

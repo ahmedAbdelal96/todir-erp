@@ -98,6 +98,7 @@ public sealed partial class SalesService(
     }
 
     public Task<SalesOrderDetail?> GetOrderAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) => repository.GetOrderAsync(tenant, entity, id, ct);
+    public Task<SalesOrderReturnEligibilityView?> GetReturnEligibilityAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) => repository.GetReturnEligibilityAsync(tenant, entity, id, ct);
     public Task<SalesPage<SalesOrderListItem>> ListOrdersAsync(TenantId tenant, Guid entity, int page, int pageSize, CancellationToken ct, string? search = null) => repository.ListOrdersAsync(tenant, entity, page, pageSize, ct, search);
 
     public Task<Guid> ConvertQuotationToOrderAsync(TenantId tenant, Guid actor, Guid entity, Guid id, ConvertQuotationToOrderRequest request, CancellationToken ct)

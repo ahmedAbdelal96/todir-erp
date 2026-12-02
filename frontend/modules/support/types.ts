@@ -117,6 +117,7 @@ export interface HandoffView {
   readonly linkedObjectType?: string | null;
   readonly linkedObjectId?: string | null;
   readonly createdAt: string;
+  readonly lastError?: string | null;
 }
 
 export interface EscalationView {
@@ -569,6 +570,46 @@ export interface LookupInstalledBaseSummary {
   readonly productName?: string | null;
   readonly customerPartyId?: string | null;
   readonly status?: string | null;
+}
+
+export interface LookupSalesOrderReturnLineEligibility {
+  readonly lineId: string;
+  readonly sequence: number;
+  readonly productVariantId?: string | null;
+  readonly unitOfMeasureId?: string | null;
+  readonly description: string;
+  readonly orderedQuantity: number;
+  readonly deliveredQuantity: number;
+  readonly alreadyReturnedOrRequestedQuantity: number;
+  readonly remainingReturnableQuantity: number;
+  readonly eligible: boolean;
+}
+
+export interface LookupSalesOrderReturnEligibility {
+  readonly orderId: string;
+  readonly legalEntityId: string;
+  readonly branchId?: string | null;
+  readonly partyId: string;
+  readonly warehouseId?: string | null;
+  readonly number: string;
+  readonly commercialState: string;
+  readonly fulfillmentState: string;
+  readonly lines: readonly LookupSalesOrderReturnLineEligibility[];
+}
+
+export interface LookupPaymentRefundEligibility {
+  readonly paymentId: string;
+  readonly number: string;
+  readonly legalEntityId: string;
+  readonly partyId?: string | null;
+  readonly paymentAccountId: string;
+  readonly currencyCode: string;
+  readonly originalAmount: number;
+  readonly alreadyRequestedOrRefundedAmount: number;
+  readonly remainingRefundableAmount: number;
+  readonly eligible: boolean;
+  readonly paymentDate: string;
+  readonly businessState: string;
 }
 
 export interface LookupQualityIssueSummary {

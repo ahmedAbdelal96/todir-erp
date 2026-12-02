@@ -27,6 +27,7 @@ public sealed record PaymentRequestDetails(PaymentIntentResult Request, IReadOnl
     DateTimeOffset? ExpiresAt);
 public sealed record PaymentRequestListQuery(Guid LegalEntityId, int Page, int PageSize, string? Search, string? State);
 public sealed record PaymentRequestPage(IReadOnlyList<PaymentIntentResult> Items, int Page, int PageSize, bool HasMore, int TotalCount = 0);
+public sealed record PaymentRefundEligibilityView(Guid PaymentId, string Number, Guid LegalEntityId, Guid? PartyId, Guid PaymentAccountId, string CurrencyCode, decimal OriginalAmount, decimal AlreadyRequestedOrRefundedAmount, decimal RemainingRefundableAmount, bool Eligible, DateOnly PaymentDate, string BusinessState);
 
 public sealed record ProviderPaymentOperation(Guid OperationId, Guid RequestId, Guid AttemptId, Guid LegalEntityId, Guid? BranchId,
     Guid? PartyId, Guid PaymentAccountId, Guid CreatedBy, Guid? CreatedByMembershipId, decimal Amount, string CurrencyCode,

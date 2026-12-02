@@ -410,7 +410,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
     public async Task<IReadOnlyCollection<HandoffView>> ListHandoffsAsync(TenantId tenantId, Guid caseId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at from business_support.support_handoff where tenant_id=$1 and case_id=$2 order by created_at desc,id desc limit 100", connection, transaction);
+        await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at,last_error from business_support.support_handoff where tenant_id=$1 and case_id=$2 order by created_at desc,id desc limit 100", connection, transaction);
         Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
         var result = new List<HandoffView>();
         while (await reader.ReadAsync(ct)) result.Add(ReadHandoff(reader));

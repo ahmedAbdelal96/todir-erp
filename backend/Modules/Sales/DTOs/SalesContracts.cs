@@ -41,3 +41,5 @@ public sealed record SalesFulfillmentResult(Guid FulfillmentId, IReadOnlyList<Sa
 public sealed record SalesInventoryFulfillmentLine(Guid OrderLineId, decimal RequestedQuantity, decimal FulfilledQuantity, Guid? InventoryOperationId);
 public sealed record SalesReturnView(Guid Id, Guid LegalEntityId, Guid PartyId, string State, string SourceDocumentType, Guid? SourceDocumentId, string Reason, long Version, IReadOnlyList<ReturnLineRequest> Lines);
 public sealed record SalesReturnExecutionResult(Guid ReturnId, string State, Guid? InventoryReceiptId, Guid? CreditNoteId, long Version);
+public sealed record SalesOrderReturnLineEligibilityView(Guid LineId, int Sequence, Guid? ProductVariantId, Guid? UnitOfMeasureId, string Description, decimal OrderedQuantity, decimal DeliveredQuantity, decimal AlreadyReturnedOrRequestedQuantity, decimal RemainingReturnableQuantity, bool Eligible);
+public sealed record SalesOrderReturnEligibilityView(Guid OrderId, Guid LegalEntityId, Guid? BranchId, Guid PartyId, Guid? WarehouseId, string Number, string CommercialState, string FulfillmentState, IReadOnlyList<SalesOrderReturnLineEligibilityView> Lines);

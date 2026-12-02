@@ -274,7 +274,19 @@ export const ar = {
     refundReviewNotice: "هذا الإجراء يرسل طلب مراجعة استرداد مالي إلى قسم المدفوعات ولا يصرف المبلغ تلقائياً.",
     crmContactReuse: "يتم استخدام بيانات العميل المسجلة تلقائياً دون تكرار إنشاء سجل عميل جديد.",
     qualityNotNcrNotice: "شكوى العميل تفتح بلاغ جودة أولي للمراجعة ولا تُنشئ تلقائياً تقرير عدم مطابقة (NCR).",
-    createAndExecute: "إرسال وتنفيذ الإحالة"
+    createAndExecute: "إرسال وتنفيذ الإحالة",
+    alreadyReturnedQty: "مرتجع سابق",
+    remainingReturnableQty: "المتاح للإرجاع",
+    refundableAmount: "المتاح للاسترداد",
+    alreadyRefundedQty: "مطلوب استرداده سابقاً",
+    paymentNotEligible: "عملية الدفع غير مكتملة أو غير مؤهلة للاسترداد.",
+    ownerTypes: {
+      SalesReturn: "طلب مرتجع مبيعات",
+      RefundReview: "طلب مراجعة استرداد مالي",
+      ServiceRequest: "طلب خدمة ميدانية",
+      QualityIssue: "بلاغ جودة",
+      Lead: "عميل محتمل (CRM)"
+    }
   },
   phoneDirections: {
     Inbound: "مكالمة واردة",

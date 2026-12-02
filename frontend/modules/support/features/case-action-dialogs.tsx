@@ -12,7 +12,8 @@ import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { supportApi } from "../services/support-api.ts";
 import { mapSupportError } from "../utils.ts";
 import type {
-  LookupSalesOrderDetail,
+  LookupPaymentRefundEligibility,
+  LookupSalesOrderReturnEligibility,
   PartyContextInfo,
   SupportChannel
 } from "../types.ts";
@@ -159,9 +160,10 @@ export function HandoffDialog({
   const { t } = useTranslation("support");
   const [capability, setCapability] = useState<"service" | "quality" | "returns" | "refunds" | "crm">("service");
   const [selectedOrderId, setSelectedOrderId] = useState("");
-  const [orderDetail, setOrderDetail] = useState<LookupSalesOrderDetail | null>(null);
+  const [orderEligibility, setOrderEligibility] = useState<LookupSalesOrderReturnEligibility | null>(null);
   const [selectedLines, setSelectedLines] = useState<Record<string, string>>({});
   const [selectedPaymentId, setSelectedPaymentId] = useState("");
+  const [paymentEligibility, setPaymentEligibility] = useState<LookupPaymentRefundEligibility | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
   const [selectedEquipmentId, setSelectedEquipmentId] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -169,8 +171,26 @@ export function HandoffDialog({
   const [crmEmail, setCrmEmail] = useState("");
   const [crmPhone, setCrmPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [pendingHandoffId, setPendingHandoffId] = useState<string | null>(null);
+  const [pendingOpKey, setPendingOpKey] = useState<string>(() => crypto.randomUUID());
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCapability("service");
+      setPendingHandoffId(null);
+      setPendingOpKey(crypto.randomUUID());
+      setSelectedOrderId("");
+      setOrderEligibility(null);
+      setSelectedLines({});
+      setSelectedPaymentId("");
+      setPaymentEligibility(null);
+      setRefundAmount("");
+      setNotes("");
+      setErr(null);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen && party) {
@@ -218,23 +238,38 @@ export function HandoffDialog({
 
   useEffect(() => {
     if (!selectedOrderId || capability !== "returns") {
-      setOrderDetail(null);
+      setOrderEligibility(null);
       setSelectedLines({});
       return;
     }
     let cancelled = false;
-    void supportApi.lookupSalesOrderDetail(legalEntityId, selectedOrderId).then((detail) => {
+    void supportApi.lookupSalesOrderReturnEligibility(legalEntityId, selectedOrderId).then((elig) => {
       if (!cancelled) {
-        setOrderDetail(detail);
+        setOrderEligibility(elig);
         setSelectedLines({});
       }
     }).catch(() => {
-      if (!cancelled) setOrderDetail(null);
+      if (!cancelled) setOrderEligibility(null);
     });
     return () => { cancelled = true; };
   }, [selectedOrderId, capability, legalEntityId]);
 
-  const selectedPayment = (paymentsQuery.data ?? []).find((p) => p.id === selectedPaymentId);
+  useEffect(() => {
+    if (!selectedPaymentId || capability !== "refunds") {
+      setPaymentEligibility(null);
+      return;
+    }
+    let cancelled = false;
+    void supportApi.lookupPaymentRefundEligibility(legalEntityId, selectedPaymentId).then((elig) => {
+      if (!cancelled) {
+        setPaymentEligibility(elig);
+        if (elig.eligible) setRefundAmount(String(elig.remainingRefundableAmount));
+      }
+    }).catch(() => {
+      if (!cancelled) setPaymentEligibility(null);
+    });
+    return () => { cancelled = true; };
+  }, [selectedPaymentId, capability, legalEntityId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +280,7 @@ export function HandoffDialog({
       return;
     }
 
-    const opKey = crypto.randomUUID();
+    const opKey = pendingOpKey;
     let requestType = "field_service";
     let contextObj: Record<string, unknown> = {
       legalEntityId,
@@ -267,14 +302,14 @@ export function HandoffDialog({
       };
     } else if (capability === "returns") {
       requestType = "sales_return";
-      if (!orderDetail) {
+      if (!orderEligibility) {
         setErr(t("handoff.selectOrder"));
         return;
       }
-      const chosenLines = orderDetail.lines
-        .filter((l) => selectedLines[l.id] !== undefined)
+      const chosenLines = orderEligibility.lines
+        .filter((l) => selectedLines[l.lineId] !== undefined)
         .map((l) => {
-          const qty = Number(selectedLines[l.id]);
+          const qty = Number(selectedLines[l.lineId]);
           return { line: l, qty };
         });
       if (chosenLines.length === 0) {
@@ -282,7 +317,7 @@ export function HandoffDialog({
         return;
       }
       for (const item of chosenLines) {
-        if (!Number.isFinite(item.qty) || item.qty <= 0 || item.qty > item.line.fulfilledQuantity) {
+        if (!item.line.eligible || !Number.isFinite(item.qty) || item.qty <= 0 || item.qty > item.line.remainingReturnableQuantity) {
           setErr(t("handoff.invalidQty"));
           return;
         }
@@ -292,31 +327,34 @@ export function HandoffDialog({
         return;
       }
       contextObj = {
-        legalEntityId: orderDetail.legalEntityId,
-        branchId: orderDetail.branchId ?? null,
-        customerPartyId: orderDetail.partyId,
-        sourceDocumentId: orderDetail.id,
+        legalEntityId: orderEligibility.legalEntityId,
+        branchId: orderEligibility.branchId ?? null,
+        customerPartyId: orderEligibility.partyId,
+        sourceDocumentId: orderEligibility.orderId,
         sourceDocumentType: "SalesOrder",
         lines: chosenLines.map((item) => ({
-          sourceLineId: item.line.id,
+          sourceLineId: item.line.lineId,
           productVariantId: item.line.productVariantId ?? null,
           quantity: item.qty,
           description: item.line.description,
           unitOfMeasureId: item.line.unitOfMeasureId ?? null,
-          warehouseId: orderDetail.warehouseId ?? null
+          warehouseId: orderEligibility.warehouseId ?? null
         })),
         reason: notes.trim(),
         idempotencyKey: opKey
       };
     } else if (capability === "refunds") {
       requestType = "refund_review";
-      if (!selectedPayment) {
+      if (!paymentEligibility) {
         setErr(t("handoff.selectPayment"));
         return;
       }
+      if (!paymentEligibility.eligible) {
+        setErr(t("handoff.paymentNotEligible"));
+        return;
+      }
       const parsedAmount = Number(refundAmount);
-      const maxAmount = Number(selectedPayment.amount);
-      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > maxAmount) {
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > paymentEligibility.remainingRefundableAmount) {
         setErr(t("handoff.invalidQty"));
         return;
       }
@@ -325,10 +363,10 @@ export function HandoffDialog({
         return;
       }
       contextObj = {
-        legalEntityId,
-        customerPartyId,
-        originalPaymentId: selectedPayment.id,
-        paymentAccountId: selectedPayment.paymentAccountId,
+        legalEntityId: paymentEligibility.legalEntityId,
+        customerPartyId: paymentEligibility.partyId ?? customerPartyId,
+        originalPaymentId: paymentEligibility.paymentId,
+        paymentAccountId: paymentEligibility.paymentAccountId,
         amount: refundAmount.trim(),
         reasonCode: notes.trim().slice(0, 64),
         requestedDate: new Date().toISOString().slice(0, 10),
@@ -353,13 +391,18 @@ export function HandoffDialog({
 
     setPending(true);
     try {
-      const created = await supportApi.createHandoff(caseId, {
-        targetCapability: capability,
-        requestType,
-        contextJson: JSON.stringify(contextObj),
-        idempotencyKey: opKey
-      });
-      await supportApi.executeHandoff(created.id);
+      const handoffId =
+        pendingHandoffId ??
+        (
+          await supportApi.createHandoff(caseId, {
+            targetCapability: capability,
+            requestType,
+            contextJson: JSON.stringify(contextObj),
+            idempotencyKey: opKey
+          })
+        ).id;
+      setPendingHandoffId(handoffId);
+      await supportApi.executeHandoff(handoffId);
       onSuccess();
       onClose();
     } catch (error) {
@@ -446,30 +489,30 @@ export function HandoffDialog({
               options={uniqueOptions(
                 (ordersQuery.data ?? []).map((o) => ({
                   id: o.id,
-                  label: `${o.number} — ${o.fulfillmentState} (${o.orderDate})`
+                  label: o.orderDate ? `${o.number} — ${o.fulfillmentState} (${o.orderDate})` : `${o.number} — ${o.fulfillmentState}`
                 }))
               )}
             />
-            {orderDetail && (
+            {orderEligibility && (
               <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "0.75rem" }}>
-                {orderDetail.lines.map((line) => {
-                  const eligible = line.fulfilledQuantity > 0;
-                  const checked = selectedLines[line.id] !== undefined;
+                {orderEligibility.lines.map((line) => {
+                  const checked = selectedLines[line.lineId] !== undefined;
                   return (
-                    <div key={line.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <div key={line.lineId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                       <Checkbox
                         isSelected={checked}
-                        isDisabled={!eligible}
+                        isDisabled={!line.eligible}
                         onChange={(isSel) => {
                           setSelectedLines((prev) => {
                             const next = { ...prev };
-                            if (isSel) next[line.id] = "";
-                            else delete next[line.id];
+                            if (isSel) next[line.lineId] = "";
+                            else delete next[line.lineId];
                             return next;
                           });
                         }}
                       >
-                        {line.description} ({t("handoff.deliveredQty")}: {line.fulfilledQuantity})
+                        {line.description} · {t("handoff.deliveredQty")}: {line.deliveredQuantity} · {t("handoff.alreadyReturnedQty")}: {line.alreadyReturnedOrRequestedQuantity} ·{" "}
+                        <strong>{t("handoff.remainingReturnableQty")}: {line.remainingReturnableQuantity}</strong>
                       </Checkbox>
                       {checked && (
                         <div style={{ width: "120px" }}>
@@ -477,8 +520,8 @@ export function HandoffDialog({
                             aria-label={t("handoff.requestedQty")}
                             placeholder={t("handoff.requestedQty")}
                             type="number"
-                            value={selectedLines[line.id] ?? ""}
-                            onChange={(val) => setSelectedLines((prev) => ({ ...prev, [line.id]: val }))}
+                            value={selectedLines[line.lineId] ?? ""}
+                            onChange={(val) => setSelectedLines((prev) => ({ ...prev, [line.lineId]: val }))}
                           />
                         </div>
                       )}
@@ -499,8 +542,6 @@ export function HandoffDialog({
               onSelectionChange={(k) => {
                 const key = k ? String(k) : "";
                 setSelectedPaymentId(key);
-                const found = (paymentsQuery.data ?? []).find((p) => p.id === key);
-                if (found) setRefundAmount(String(found.amount));
               }}
               options={uniqueOptions(
                 (paymentsQuery.data ?? []).map((p) => ({
@@ -509,20 +550,30 @@ export function HandoffDialog({
                 }))
               )}
             />
-            {selectedPayment && (
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <div style={{ flex: 1 }}>
-                  <TextField
-                    label={t("labels.refundAmount")}
-                    type="number"
-                    value={refundAmount}
-                    onChange={setRefundAmount}
-                    isRequired
-                  />
+            {paymentEligibility && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                <div style={{ fontSize: "0.8125rem", color: "#334e68" }}>
+                  {t("handoff.alreadyRefundedQty")}: <BidiText>{`${paymentEligibility.alreadyRequestedOrRefundedAmount} ${paymentEligibility.currencyCode}`}</BidiText> ·{" "}
+                  <strong>{t("handoff.refundableAmount")}: <BidiText>{`${paymentEligibility.remainingRefundableAmount} ${paymentEligibility.currencyCode}`}</BidiText></strong>
                 </div>
-                <div style={{ paddingTop: "1.4rem", fontWeight: 700 }}>
-                  <BidiText>{selectedPayment.currencyCode}</BidiText>
-                </div>
+                {!paymentEligibility.eligible ? (
+                  <Alert variant="danger">{t("handoff.paymentNotEligible")}</Alert>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <div style={{ flex: 1 }}>
+                      <TextField
+                        label={t("labels.refundAmount")}
+                        type="number"
+                        value={refundAmount}
+                        onChange={setRefundAmount}
+                        isRequired
+                      />
+                    </div>
+                    <div style={{ paddingTop: "1.4rem", fontWeight: 700 }}>
+                      <BidiText>{paymentEligibility.currencyCode}</BidiText>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
