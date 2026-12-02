@@ -169,6 +169,7 @@ export function SupportInboxPage(): React.JSX.Element {
           />
         ) : (
           <div>
+            <div style={{ overflowX: "auto", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
             <Table aria-label={t("tabs.inbox")} density="compact" style={{ minWidth: "1080px" }}>
               <TableHeader>
                 <TableRow>
@@ -194,7 +195,7 @@ export function SupportInboxPage(): React.JSX.Element {
                     <TableCell>{item.customerDisplayName ?? t("labels.unknownCustomer")}</TableCell>
                     <TableCell>{item.subject}</TableCell>
                     <TableCell>{translateChannel(t, item.channel)}</TableCell>
-                    <TableCell>
+                    <TableCell style={{ position: "sticky", insetInlineEnd: 0, zIndex: 1, backgroundColor: "#ffffff", boxShadow: "-4px 0 8px rgba(15,23,42,0.08)" }}>
                       <StatusBadge
                         intent={priorityIntent(item.priority)}
                         label={translatePriority(t, item.priority)}
@@ -239,6 +240,7 @@ export function SupportInboxPage(): React.JSX.Element {
                 ))}
               </TableBody>
             </Table>
+            </div>
             <div style={{ marginTop: "1rem", display: "flex", justifyContent: "flex-end" }}>
               <Pagination
                 page={page}

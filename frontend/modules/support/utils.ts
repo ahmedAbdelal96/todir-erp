@@ -105,7 +105,10 @@ export function formatShortDateTime(iso: string | null | undefined, locale: stri
 export function formatReportPeriod(from: string | null | undefined, to: string | null | undefined, locale: string): string {
   const formatDate = (value: string | null | undefined): string => {
     if (!value) return "—";
-    const date = new Date(value);
+    // Report boundaries are calendar dates. Formatting the UTC end-of-day instant
+    // in a local timezone can move the displayed end date into the next day.
+    const dateOnly = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+    const date = new Date(dateOnly ? `${dateOnly}T12:00:00Z` : value);
     if (Number.isNaN(date.getTime())) return "—";
     return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
       year: "numeric",
@@ -251,6 +254,17 @@ export function translateKnowledgeStatus(t: TFunction<"support">, status: string
     case "Retired": return t("knowledgeStatuses.Retired");
     default: return status;
   }
+}
+
+export function translateKnowledgeLocale(t: TFunction<"support">, locale: string): string {
+  if (locale.toLowerCase() === "ar") return t("locales.ar");
+  if (locale.toLowerCase() === "en") return t("locales.en");
+  return locale;
+}
+
+export function translateQueueName(t: TFunction<"support">, name: string): string {
+  if (name === "New / Unassigned") return t("queues.default");
+  return name;
 }
 
 export function translateKnownIssueStatus(t: TFunction<"support">, status: string): string {

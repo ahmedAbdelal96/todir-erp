@@ -47,7 +47,13 @@ function parseLegacyFile(text: string, fileName: string): unknown[] {
   if (fileName.toLowerCase().endsWith(".csv")) {
     const lines = trimmed.split(/\r?\n/).filter(Boolean);
     const headers = parseDelimitedLine(lines[0] ?? "");
-    return lines.slice(1).map((line) => Object.fromEntries(parseDelimitedLine(line).map((value, index) => [headers[index] ?? `column_${index + 1}`, value])));
+    return lines.slice(1).map((line) => {
+      const row = Object.fromEntries(parseDelimitedLine(line).map((value, index) => [headers[index] ?? `column_${index + 1}`, value]));
+      for (const key of ["Messages", "messages"]) {
+        if (typeof row[key] === "string" && row[key].trim()) row[key] = JSON.parse(row[key]);
+      }
+      return row;
+    });
   }
   if (fileName.toLowerCase().endsWith(".ndjson")) return trimmed.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
   const parsed = JSON.parse(trimmed) as unknown;
@@ -55,6 +61,23 @@ function parseLegacyFile(text: string, fileName: string): unknown[] {
   if (parsed && typeof parsed === "object" && Array.isArray((parsed as { rows?: unknown[] }).rows)) return (parsed as { rows: unknown[] }).rows;
   throw new Error("support.import_payload_invalid");
 }
+
+const importIssueLabels: Record<string, string> = {
+  "support.import_row_reference_invalid": "labels.importIssues.rowReferenceInvalid",
+  "support.import_external_case_id_invalid": "labels.importIssues.externalCaseIdInvalid",
+  "support.import_subject_invalid": "labels.importIssues.subjectInvalid",
+  "support.import_state_invalid": "labels.importIssues.stateInvalid",
+  "support.import_priority_invalid": "labels.importIssues.priorityInvalid",
+  "support.import_severity_invalid": "labels.importIssues.severityInvalid",
+  "support.import_channel_invalid": "labels.importIssues.channelInvalid",
+  "support.import_created_at_invalid": "labels.importIssues.createdAtInvalid",
+  "support.import_waiting_on_requires_open_state": "labels.importIssues.waitingOnRequiresOpen",
+  "support.import_message_count_invalid": "labels.importIssues.messageCountInvalid",
+  "support.import_message_reference_invalid": "labels.importIssues.messageReferenceInvalid",
+  "support.import_message_text_invalid": "labels.importIssues.messageTextInvalid",
+  "support.import_message_visibility_invalid": "labels.importIssues.messageVisibilityInvalid",
+  "support.import_message_created_at_invalid": "labels.importIssues.messageCreatedAtInvalid"
+};
 
 export function SupportAdminPage(): React.JSX.Element {
   const { t } = useTranslation("support");
@@ -381,6 +404,32 @@ export function SupportAdminPage(): React.JSX.Element {
             </Button>
             {importBatch && (
               <>
+                <div data-testid="legacy-import-preview" style={{ overflowX: "auto", marginTop: "0.75rem", width: "100%" }}>
+                  <Table aria-label={t("labels.importStepReview")}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("labels.rowReference")}</TableHead>
+                        <TableHead>{t("labels.externalCaseId")}</TableHead>
+                        <TableHead>{t("labels.status")}</TableHead>
+                        <TableHead>{t("labels.validationIssues")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {importBatch.rows.map((row) => (
+                        <TableRow key={row.rowReference} data-testid={`legacy-import-row-${row.rowReference}`}>
+                          <TableCell><BidiText>{row.rowReference}</BidiText></TableCell>
+                          <TableCell><BidiText>{row.externalCaseId}</BidiText></TableCell>
+                          <TableCell>{row.status}</TableCell>
+                          <TableCell>
+                            {row.issues.length === 0
+                              ? t("labels.noValidationIssues")
+                              : row.issues.map((issue) => t(importIssueLabels[issue] ?? "labels.importValidationIssue")).join("، ")}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
                 <Button
                   variant="secondary"
                   isLoading={pending}

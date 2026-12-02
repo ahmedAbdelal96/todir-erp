@@ -42,6 +42,7 @@ export function SupportPortalPage(): React.JSX.Element {
   const [kbQuery, setKbQuery] = useState("");
   const [kbResults, setKbResults] = useState<readonly { id: string; title: string; slug: string }[]>([]);
   const [pending, setPending] = useState(false);
+  const [selectedFileName, setSelectedFileName] = useState("");
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   useEffect(() => {
@@ -99,6 +100,7 @@ export function SupportPortalPage(): React.JSX.Element {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!selectedCaseId || !file) return;
+    setSelectedFileName(file.name);
     setPending(true);
     setFeedback(null);
     try {
@@ -347,15 +349,24 @@ export function SupportPortalPage(): React.JSX.Element {
                           ))}
                         </div>
                       )}
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem", fontWeight: 600 }}>
-                        <span>{t("portal.uploadAttachment")}</span>
-                        <input
-                          type="file"
-                          data-testid="portal-file-input"
-                          onChange={(e) => void handleUploadAttachment(e)}
-                          disabled={pending}
-                        />
-                      </label>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                        <label
+                          htmlFor="portal-file-input"
+                          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: "2.5rem", paddingInline: "1rem", border: "1px solid #94a3b8", borderRadius: "6px", background: "#ffffff", fontWeight: 600, cursor: pending ? "not-allowed" : "pointer", opacity: pending ? 0.6 : 1 }}
+                        >
+                          {t("portal.uploadAttachment")}
+                          <input
+                            id="portal-file-input"
+                            type="file"
+                            data-testid="portal-file-input"
+                            aria-label={t("portal.uploadAttachment")}
+                            onChange={(e) => void handleUploadAttachment(e)}
+                            disabled={pending}
+                            style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}
+                          />
+                        </label>
+                        <span style={{ fontSize: "0.875rem", color: "#475569" }}>{selectedFileName || t("portal.noFileSelected")}</span>
+                      </div>
                     </div>
 
                     {(caseDetailQuery.data.case.status === "Resolved" || caseDetailQuery.data.case.status === "Closed") && (

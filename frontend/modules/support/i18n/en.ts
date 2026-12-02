@@ -17,6 +17,8 @@ export const en = {
     Cancelled: "Cancelled",
     Merged: "Merged"
   },
+  locales: { ar: "Arabic", en: "English" },
+  queues: { default: "New / Unassigned" },
   waitingOn: {
     None: "Not Waiting",
     Customer: "Waiting on Customer",
@@ -232,6 +234,27 @@ export const en = {
     importStepSource: "1. Source data",
     importStepReview: "2. Review validation",
     importStepConfirm: "3. Confirm import",
+    rowReference: "Row reference",
+    externalCaseId: "Legacy case ID",
+    validationIssues: "Validation notes",
+    noValidationIssues: "Ready to import",
+    importValidationIssue: "This data needs correction",
+    importIssues: {
+      rowReferenceInvalid: "Row reference is duplicated or invalid",
+      externalCaseIdInvalid: "Legacy case ID is duplicated or invalid",
+      subjectInvalid: "Case subject is invalid",
+      stateInvalid: "Case state is not supported",
+      priorityInvalid: "Priority is not supported",
+      severityInvalid: "Impact severity is not supported",
+      channelInvalid: "Communication channel is not supported",
+      createdAtInvalid: "Creation date is invalid",
+      waitingOnRequiresOpen: "Waiting reason requires an open case",
+      messageCountInvalid: "Message count is invalid",
+      messageReferenceInvalid: "Message reference is duplicated or invalid",
+      messageTextInvalid: "Message text is invalid",
+      messageVisibilityInvalid: "Message visibility is not supported",
+      messageCreatedAtInvalid: "Message creation date is invalid"
+    },
     customerMessage: "Message from you",
     supportMessage: "Reply from Support",
     metricUnavailable: "No eligible measurements in this period"
@@ -385,7 +408,8 @@ export const en = {
     siteScope: "Site",
     noScope: "Your account does not currently have an active portal access scope.",
     attachments: "Attachments",
-    uploadAttachment: "Upload Attachment",
+    uploadAttachment: "Upload attachment",
+    noFileSelected: "No file selected",
     downloadAttachment: "Download",
     attachmentUploaded: "Attachment uploaded and linked to the case."
   },

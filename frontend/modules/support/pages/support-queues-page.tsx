@@ -31,6 +31,7 @@ import {
   mapSupportError,
   priorityIntent,
   translatePriority,
+  translateQueueName,
   translateStatus
 } from "../utils.ts";
 
@@ -149,7 +150,7 @@ export function SupportQueuesPage(): React.JSX.Element {
                       cursor: "pointer"
                     }}
                   >
-                    <span style={{ fontWeight: 700 }}>{q.name}</span>
+                    <span style={{ fontWeight: 700 }}>{translateQueueName(t, q.name)}</span>
                     <StatusBadge intent={q.openWorkCount > 5 ? "warning" : "info"} label={<BidiText>{String(q.openWorkCount)}</BidiText>} size="small" />
                   </div>
                 );

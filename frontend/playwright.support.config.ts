@@ -40,8 +40,8 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: "http://127.0.0.1:5181",
-    trace: "off",
-    screenshot: "off"
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure"
   },
   projects: [
     {

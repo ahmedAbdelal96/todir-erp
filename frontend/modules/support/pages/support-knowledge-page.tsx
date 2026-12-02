@@ -29,6 +29,7 @@ import {
   formatVersionTag,
   mapSupportError,
   translateKnowledgeStatus,
+  translateKnowledgeLocale,
   translateKnownIssueStatus
 } from "../utils.ts";
 import type { KnowledgeVersionView } from "../types.ts";
@@ -201,7 +202,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
                     borderRadius: "var(--radius-md, 8px)"
                   }}
                 >
-                  <strong>{r.title}</strong> · <BidiText>{r.slug}</BidiText> ({r.locale})
+                  <strong>{r.title}</strong> · <BidiText>{r.slug}</BidiText> ({translateKnowledgeLocale(t, r.locale)})
                 </div>
               ))
             )}
@@ -228,7 +229,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
                 <TableRow key={a.id}>
                   <TableCell>{a.title}</TableCell>
                   <TableCell><BidiText>{a.slug}</BidiText></TableCell>
-                  <TableCell>{a.locale}</TableCell>
+                  <TableCell>{translateKnowledgeLocale(t, a.locale)}</TableCell>
                   <TableCell>
                     <StatusBadge
                       size="small"
@@ -301,7 +302,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
                     borderRadius: "var(--radius-md, 8px)"
                   }}
                 >
-                  <div style={{ fontWeight: 700 }}>{tpl.name} ({tpl.locale})</div>
+                  <div style={{ fontWeight: 700 }}>{tpl.name} ({translateKnowledgeLocale(t, tpl.locale)})</div>
                   <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted, #64748b)" }}>{tpl.body}</div>
                 </div>
               ))}
@@ -329,8 +330,8 @@ export function SupportKnowledgePage(): React.JSX.Element {
             selectedKey={locale}
             onSelectionChange={(k) => k && setLocale(String(k))}
             options={[
-              { id: "ar", label: "العربية (ar)" },
-              { id: "en", label: "English (en)" }
+              { id: "ar", label: t("locales.ar") },
+              { id: "en", label: t("locales.en") }
             ]}
           />
           <TextArea label={t("labels.body")} value={body} onChange={setBody} rows={4} isRequired />

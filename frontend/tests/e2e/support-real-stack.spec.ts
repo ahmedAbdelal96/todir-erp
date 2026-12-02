@@ -67,6 +67,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     page.on("console", (msg) => {
       if (msg.type() === "error") console.log("[BROWSER ERROR]:", msg.text());
     });
+    page.on("pageerror", (error) => console.log("[BROWSER PAGE ERROR]:", error.message));
+    page.on("requestfailed", (request) => console.log("[BROWSER REQUEST FAILED]:", request.url(), request.failure()?.errorText));
     await assertApiDatabaseContext("http://127.0.0.1:5091");
     await page.context().clearCookies();
     let loginOk = false;
@@ -186,9 +188,17 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await loginUser(page, "support-supervisor@atlas.com");
     await page.goto("/support/inbox");
     await expect(page.getByTestId("support-inbox-page")).toBeVisible({ timeout: 20_000 });
+    const sessionContext = await page.request.get("/api/v1/session/context");
+    expect(sessionContext.ok()).toBeTruthy();
+    const authenticatedAgentId = ((await sessionContext.json()) as { identityId?: string }).identityId;
+    expect(authenticatedAgentId).toBeTruthy();
     const allPayload = await assertInboxPerspective(page, "all", true);
     for (const perspective of ["mine", "unassigned", "open", "critical", "resolved", "closed"] as const) {
-      await assertInboxPerspective(page, perspective);
+      const payload = await assertInboxPerspective(page, perspective);
+      if (perspective === "mine") {
+        expect(payload.items.length).toBeGreaterThan(0);
+        for (const item of payload.items) expect(item.assignedAgentId).toBe(authenticatedAgentId);
+      }
     }
     const allAgain = await assertInboxPerspective(page, "all");
     expect(allAgain.total).toBe(allPayload.total);
@@ -207,11 +217,16 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     expect(searched.total).toBeGreaterThan(0);
     await expect(allRows).toHaveCount(searched.items.length);
     for (const item of searched.items) await expect(allRows.filter({ hasText: item.number })).toHaveCount(1);
-    const pageTwo = await page.request.get("/api/v1/support/cases?perspective=all&page=2&pageSize=25");
+    const pageOneSmall = await page.request.get("/api/v1/support/cases?perspective=all&page=1&pageSize=2");
+    const pageOneSmallPayload = (await pageOneSmall.json()) as { items: InboxItem[]; total: number };
+    expect(pageOneSmall.ok()).toBeTruthy();
+    expect(pageOneSmallPayload.total).toBeGreaterThan(pageOneSmallPayload.items.length);
+    const pageTwo = await page.request.get("/api/v1/support/cases?perspective=all&page=2&pageSize=2");
     expect(pageTwo.ok()).toBeTruthy();
     const pageTwoPayload = (await pageTwo.json()) as { items: InboxItem[]; total: number };
     expect(pageTwoPayload.total).toBe(allPayload.total);
-    expect(pageTwoPayload.items.some((item) => item.number === searchableNumber)).toBe(false);
+    expect(pageTwoPayload.items.length).toBeGreaterThan(0);
+    expect(pageTwoPayload.items.some((item) => item.number === pageOneSmallPayload.items[0]?.number)).toBe(false);
     await page.getByRole("textbox", { name: /موضوع المشكلة|Subject/i }).fill("");
     await page.waitForTimeout(400);
     const clearedResult = await page.evaluate(async () => {
@@ -376,7 +391,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await page.unroute("**/api/v1/support/handoffs/*/execute");
   });
 
-  test("HD-ROLE-03: Manager Queues, SLA Monitor, Reports Drill-Through, Knowledge Publishing, Privacy & Legacy Import", async ({ page }) => {
+  test("HD-ROLE-03A: Manager Queues, SLA Monitor & Reports Drill-Through", async ({ page }) => {
     await loginUser(page, "support-manager@atlas.com");
 
     await page.goto("/support/queues");
@@ -402,7 +417,10 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await expect(page.locator("table")).toBeVisible({ timeout: 10_000 });
     await saveArtifact(page, "08-support-reports-drillthrough.png");
 
-    // Knowledge Creation -> Review -> Publish -> Retire
+  });
+
+  test("HD-ROLE-03B: Knowledge Article Review, Publish & Retire", async ({ page }) => {
+    await loginUser(page, "support-manager@atlas.com");
     await page.goto("/support/knowledge");
     await expect(page.getByTestId("support-knowledge-page")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: /إنشاء مقال معرفة|Create Knowledge Article|حفظ|Save/i }).first().click();
@@ -422,39 +440,116 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await expect(verDialog.getByText(/متوقفة|Retired/i).first()).toBeVisible({ timeout: 10_000 });
     await verDialog.getByRole("button", { name: /إغلاق|Close/i }).first().click();
     await saveArtifact(page, "09-support-knowledge.png");
+  });
 
-    // Admin: Privacy Legal Hold -> Blocked Redact -> Release Hold -> Redact + Legacy Import
-    await page.goto("/support/admin");
+  test("HD-ROLE-03C: Administration Privacy, File Import & Reconciliation", async ({ page }) => {
+    await loginUser(page, "support-manager@atlas.com");
+    await page.goto("/support/admin", { waitUntil: "domcontentloaded", timeout: 30_000 });
     await expect(page.getByTestId("support-admin-page")).toBeVisible({ timeout: 20_000 });
 
     const privacySurface = page.locator(".ui-surface").filter({ has: page.getByRole("heading", { name: /تحديث الحجز القانوني|Legal Hold/i }) });
     await privacySurface.locator('button[aria-haspopup="listbox"]').first().click();
     await page.getByRole("option", { name: /SUP-SEED-04|SUP-SEED-03/i }).first().click();
+    const caseList = (await (await page.request.get("/api/v1/support/cases?pageSize=100")).json()) as { items: Array<{ id: string; number: string }> };
+    const privacyCase = caseList.items.find((item) => item.number === "SUP-SEED-04");
+    expect(privacyCase?.id).toBeTruthy();
     await privacySurface.getByLabel(/السبب|Reason/i).fill("تدقيق خصوصية وامتثال قانوني");
     await privacySurface.locator("button.ui-button", { hasText: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click();
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
+    const heldExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
+    expect(heldExport.ok()).toBeTruthy();
+    expect((await heldExport.json()).legalHold).toBe(true);
 
-    // Redact while Legal Hold is active -> must fail closed
     await privacySurface.getByRole("button", { name: /تنقيح البيانات الحساسة|Redact PII/i }).click();
     await expect(page.getByText(/حجز قانوني يمنع التنقيح|legal hold/i)).toBeVisible({ timeout: 10_000 });
 
-    // Release Legal Hold -> Redact succeeds
     await privacySurface.locator('button[aria-haspopup="listbox"]').nth(1).click();
-    await page.getByRole("option", { name: /بدون انتظار|None/i }).click();
+    await page.getByRole("option", { name: /رفع الحجز القانوني|Release legal hold/i }).click();
     await privacySurface.locator("button.ui-button", { hasText: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click();
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
+    const releasedExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
+    expect((await releasedExport.json()).legalHold).toBe(false);
     await privacySurface.getByRole("button", { name: /تنقيح البيانات الحساسة|Redact PII/i }).click();
     await expect(page.getByText(/تم تنقيح البيانات الحساسة|Redacted/i)).toBeVisible({ timeout: 10_000 });
+    const redactedExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
+    const redactedBody = await redactedExport.json();
+    expect(redactedBody.redacted).toBe(true);
+    expect(redactedBody.case.messages.every((message: { text: string }) => message.text.includes("redacted") || message.text.includes("منقحة"))).toBe(true);
 
-    // Legacy Import Preview -> Validate -> Commit -> Reconcile
-    await page.getByRole("button", { name: /تعبئة نموذج استيراد جاهز|Load Sample Import/i }).click();
-    await page.getByRole("button", { name: /معاينة التوجيه|Preview Routing/i }).click();
-    await expect(page.getByTestId("legacy-validate-btn")).toBeVisible({ timeout: 10_000 });
-    await page.getByTestId("legacy-validate-btn").click();
-    await page.getByTestId("legacy-commit-btn").click();
-    await page.getByTestId("legacy-reconcile-btn").click();
-    await expect(page.getByText(/zendesk/i)).toBeVisible({ timeout: 10_000 });
+    const suffix = Date.now();
+    const createdAt = new Date(Date.now() - 86_400_000).toISOString();
+    const rows = [{
+      RowReference: `row-${suffix}`,
+      ExternalCaseId: `ticket-${suffix}`,
+      Subject: `Imported delivery issue ${suffix}`,
+      Description: "Imported from the customer support legacy system.",
+      State: "Open",
+      Priority: "High",
+      Severity: "Normal",
+      Channel: "Email",
+      RequesterAddress: "",
+      RequesterDisplayName: "Unknown legacy requester",
+      ExternalAgentReference: "",
+      WaitingOn: "",
+      OriginalCreatedAt: createdAt,
+      OriginalUpdatedAt: createdAt,
+      OriginalResolvedAt: null,
+      OriginalClosedAt: null,
+      Messages: [{ MessageReference: `message-${suffix}`, Text: "Imported customer message", Visibility: "Customer", Channel: "Email", SenderExternalReference: null, OriginalCreatedAt: createdAt }]
+    }];
+    const formats = [
+      { name: "json", content: JSON.stringify(rows), mimeType: "application/json" },
+      { name: "ndjson", content: rows.map((row) => JSON.stringify(row)).join("\n"), mimeType: "application/x-ndjson" },
+      { name: "csv", content: `RowReference,ExternalCaseId,Subject,Description,State,Priority,Severity,Channel,RequesterAddress,RequesterDisplayName,ExternalAgentReference,WaitingOn,OriginalCreatedAt,OriginalUpdatedAt,OriginalResolvedAt,OriginalClosedAt,Messages\n${rows[0].RowReference},${rows[0].ExternalCaseId},\"${rows[0].Subject}\",\"${rows[0].Description}\",Open,High,Normal,Email,,\"Unknown legacy requester\",,,${createdAt},${createdAt},,,\"${JSON.stringify(rows[0].Messages).replaceAll('"', '""')}\"`, mimeType: "text/csv" }
+    ] as const;
+    for (const format of formats) {
+      await page.getByLabel(/النظام السابق|Source System/i).fill(`legacy-ui-${format.name}-${suffix}`);
+      await page.getByLabel(/مرجع الدفعة|Batch Reference/i).fill(`batch-${format.name}-${suffix}`);
+      await page.locator('input[type="file"]').setInputFiles({ name: `support-import-${format.name}.${format.name}`, mimeType: format.mimeType, buffer: Buffer.from(format.content, "utf8") });
+      await page.getByRole("button", { name: /مراجعة التحقق|Review validation/i }).click();
+      await expect(page.getByTestId("legacy-import-preview")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText(/جاهز للاستيراد|Ready to import/i).first()).toBeVisible();
+      await page.getByTestId("legacy-validate-btn").click();
+      await expect(page.getByText(/تم التحقق|Validated|جاهز للاستيراد|Ready to import/i).first()).toBeVisible();
+      await page.getByTestId("legacy-commit-btn").click();
+      await expect(page.getByText(/Imported|تم الاستيراد/i).first()).toBeVisible();
+      await page.getByTestId("legacy-reconcile-btn").click();
+      await expect(page.getByText(new RegExp(`legacy-ui-${format.name}-${suffix}`))).toBeVisible();
+    }
     await saveArtifact(page, "10-support-admin.png");
+  });
+
+  test("HD-RESOURCE-01: Sequential Support Navigation Keeps Requests Bounded", async ({ page }) => {
+    await loginUser(page, "support-manager@atlas.com");
+    const counts = new Map<string, number>();
+    const failures: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+    });
+    page.on("requestfailed", (request) => failures.push(`${request.url()} :: ${request.failure()?.errorText ?? "failed"}`));
+    page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    const routes = ["/support/queues", "/support/sla", "/support/reports", "/support/knowledge", "/support/admin"];
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      for (const route of routes) {
+        await page.goto(route, { waitUntil: "domcontentloaded" });
+        await expect(page.locator('[data-testid$="-page"]').first()).toBeVisible({ timeout: 20_000 });
+      }
+    }
+    const heap = await page.evaluate(() => {
+      const memory = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+      return memory ? { usedJSHeapSize: memory.usedJSHeapSize, jsHeapSizeLimit: memory.jsHeapSizeLimit } : null;
+    });
+    await test.info().attach("support-resource-evidence.json", {
+      body: Buffer.from(JSON.stringify({ routes, cycles: 3, requestCounts: Object.fromEntries(counts), failures, consoleErrors, heap }, null, 2), "utf8"),
+      contentType: "application/json"
+    });
+    expect(failures.filter((failure) => /ERR_INSUFFICIENT_RESOURCES|ERR_CONNECTION|ERR_FAILED/i.test(failure))).toEqual([]);
+    expect(consoleErrors.filter((error) => /ERR_INSUFFICIENT_RESOURCES|Failed to load resource/i.test(error))).toEqual([]);
+    expect(counts.get("/api/v1/support/knowledge/search") ?? 0).toBeLessThanOrEqual(8);
+    expect(counts.get("/api/v1/support/portal/knowledge/search") ?? 0).toBe(0);
+    expect(heap === null || heap.usedJSHeapSize < heap.jsHeapSizeLimit * 0.85).toBe(true);
   });
 
   test("HD-PORTAL-01: Fail-Closed Auth, Authenticated Customer Portal Reply, Knowledge, CSAT & Internal-Note Privacy", async ({ page }) => {

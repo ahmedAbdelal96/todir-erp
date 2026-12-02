@@ -17,6 +17,8 @@ export const ar = {
     Cancelled: "ملغاة",
     Merged: "مدمجة"
   },
+  locales: { ar: "العربية", en: "الإنجليزية" },
+  queues: { default: "جديدة / غير معينة" },
   waitingOn: {
     None: "بدون انتظار",
     Customer: "بانتظار العميل",
@@ -232,6 +234,27 @@ export const ar = {
     importStepSource: "1. مصدر البيانات",
     importStepReview: "2. مراجعة التحقق",
     importStepConfirm: "3. تأكيد الاستيراد",
+    rowReference: "مرجع الصف",
+    externalCaseId: "معرف الحالة السابق",
+    validationIssues: "ملاحظات التحقق",
+    noValidationIssues: "جاهز للاستيراد",
+    importValidationIssue: "تحتاج هذه البيانات إلى تصحيح",
+    importIssues: {
+      rowReferenceInvalid: "مرجع الصف مكرر أو غير صالح",
+      externalCaseIdInvalid: "معرف الحالة السابق مكرر أو غير صالح",
+      subjectInvalid: "موضوع الحالة غير صالح",
+      stateInvalid: "حالة الحالة غير مدعومة",
+      priorityInvalid: "الأولوية غير مدعومة",
+      severityInvalid: "درجة الأثر غير مدعومة",
+      channelInvalid: "قناة التواصل غير مدعومة",
+      createdAtInvalid: "تاريخ الإنشاء غير صالح",
+      waitingOnRequiresOpen: "سبب الانتظار يتطلب حالة مفتوحة",
+      messageCountInvalid: "عدد الرسائل غير صالح",
+      messageReferenceInvalid: "مرجع الرسالة مكرر أو غير صالح",
+      messageTextInvalid: "نص الرسالة غير صالح",
+      messageVisibilityInvalid: "نوع ظهور الرسالة غير مدعوم",
+      messageCreatedAtInvalid: "تاريخ إنشاء الرسالة غير صالح"
+    },
     customerMessage: "رسالة منك",
     supportMessage: "رد من فريق الدعم",
     metricUnavailable: "لا توجد قياسات مؤهلة في الفترة المحددة"
@@ -386,6 +409,7 @@ export const ar = {
     noScope: "حسابك غير مرتبط بصلاحية بوابة فعالة حالياً.",
     attachments: "المرفقات",
     uploadAttachment: "رفع مرفق",
+    noFileSelected: "لم يتم اختيار ملف",
     downloadAttachment: "تنزيل",
     attachmentUploaded: "تم رفع المرفق وإرفاقه بالحالة بنجاح."
   },
