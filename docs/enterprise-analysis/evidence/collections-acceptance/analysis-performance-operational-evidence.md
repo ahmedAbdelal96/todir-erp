@@ -1,7 +1,7 @@
 # Analysis performance and operational evidence
 
 Date: 2026-12-02  
-Source baseline: `6c1f53393088009b3c655405bf34dab32126cfdf`  
+Source baseline: `fb59267814bc67c5b7fe48048d81455d37afb081`  
 Scope: backend-only P4-A engineering gate; local disposable PostgreSQL/API/AnalysisWorker evidence, not production-capacity certification.
 
 ## User-outcome contract
@@ -19,6 +19,8 @@ The correction adds:
 - a forward-only running-tenant lease index;
 - a forward-only `(tenant_id, legal_entity_id, due_date, id)` partial index for open Receivable analysis pages;
 - a PostgreSQL integration regression proving two concurrent claimers give Atlas one slot and Delta the next;
+- a deterministic, lazy-prepared disposable benchmark matrix so only one large clone is live at a time;
+- per-scenario source-fact, publication, unresolved-evidence, phase-timing and resource summaries;
 - no public API, financial formula, threshold, evidence limit, or result contract change.
 
 ## Matched 20k mixed workload
@@ -35,9 +37,22 @@ The post-change C result is a shared-host outlier, not claimed as an improvement
 
 ## Dataset calibration
 
-The 1k and 10k A–E runs completed with zero operational errors and completed analysis runs. The 20k run is the matched historical comparison above. The 50k run was stopped by a local PostgreSQL/Docker server-process crash during disposable-database preparation; no result was accepted from that run. 100k and beyond-boundary runtime calibration could not be completed after the local PostgreSQL service became unavailable. The existing analyzer safety boundary remains 100,000 source facts and still fails closed with `analysis.dataset_limit_reached` when exceeded; no limit was raised.
+The retained 1k, 10k and 20k A–E runs remain valid and completed with zero operational errors and completed analysis runs. The recovered environment then completed the full matrix with one disposable clone prepared and dropped per scenario:
 
-These missing 50k/100k/beyond-boundary runtime observations are an explicit remaining environment gate, not a capacity claim.
+| Source population | Operational result | Analysis result | Evidence/publication proof |
+|---:|---|---|---|
+| 1,039 (1k synthetic) | A–E completed; zero HTTP errors in the retained clean run | Completed | retained report under `artifacts/performance/analysis-mixed-load/p4-a-scale-1k/` |
+| 10,039 (10k synthetic) | A–E completed; zero HTTP errors | Completed | retained report under `artifacts/performance/analysis-mixed-load/p4-a-scale-10k/` |
+| 20,039 (20k synthetic) | matched A–E comparison; zero HTTP errors and zero sampled lock waits | Completed | query-plan and mixed-load evidence above |
+| 50,039 (50k synthetic) | 5 × 120/120 operational requests; zero errors | C 1/1, D 4/4, E 1/1 completed | each published run had 500 evidence rows, zero unresolved references; source facts 50,039 |
+| 100,000 total (99,961 synthetic) | 5 × 120/120 operational requests; zero errors | C 1/1, D 4/4, E 1/1 completed | each published run had 500 evidence rows, zero unresolved references; source facts exactly 100,000 |
+| 100,040 total (100,001 synthetic) | 5 × 120/120 operational requests; zero errors | C 1/1, D 4/4, E 1/1 failed closed | every analysis failure was `analysis.dataset_limit_reached`; zero result/evidence/recommendation rows |
+
+The 50k and 100k-total runs also exercised overlapping operational load, varying worker duration, four-worker concurrency in scenario D, expired-lease recovery in scenario E, idle capacity in A, and no sampled PostgreSQL lock waits. The harness records source facts, result/evidence/recommendation counts, unresolved evidence references, claim/extraction/calculation/publication timestamps, process resources, Docker samples, connections, active sessions, lock waits and maximum transaction age. These are local engineering budgets and observations, not production SLOs or capacity certification.
+
+The existing analyzer safety boundary remains 100,000 source facts and was not raised. The >100k run proves fail-closed behavior and no partial publication.
+
+The prior crash was recovered without volume reset. `todir-postgres-1` had exited with code `255`, `OOMKilled=false`, no restart policy and no PostgreSQL `PANIC`/OOM record. On restart PostgreSQL completed WAL recovery and became ready; the logs show a 916,727 kB end-of-recovery checkpoint with 9.381 s sync time. At the failure window the host had approximately 2.95 GB free on C: and 4.00 GB on D:, while the container had no explicit memory limit. The original harness held five large clones concurrently and generated repeated immediate checkpoints; the harness now prepares one named disposable clone per scenario and removes it immediately after collecting evidence. This reduces preparation I/O and disk pressure without changing the workload or business rules.
 
 ## Financial and reliability invariants
 
@@ -45,6 +60,6 @@ The existing Development Seed reconciliation remains the acceptance oracle: gros
 
 ## Commands and limitations
 
-Executed: matched A–E benchmark runs before and after the correction; disposable `EXPLAIN (ANALYZE, BUFFERS)` with 20,000 rows; `dotnet test` Analysis PostgreSQL integration `8/8`; `dotnet test` Subledger snapshot compatibility `1/1`; focused Release builds. The canonical DbMigrator could not be rerun against the shared template because that local template contains a pre-existing checksum mismatch in `planning-schema.sql`; the two forward-fix SQL bodies were applied equivalently to the disposable/template runtime for verification. A later 50k preparation crashed the local Docker/PostgreSQL service, preventing the remaining large-matrix and final real-runtime gates.
+Executed: `dotnet run --configuration Release --no-restore --project backend/DbMigrator/DbMigrator.csproj -- --seed development` against fresh disposable `todir_p4ar_final_20261202` from `template0` (313 ordered scripts from 29 manifests; Development Seed Ready `2026-10-10`); real API and AnalysisWorker health `200`; real API run `01a2363a-f77b-7166-ad25-864e92f30df1`; Analysis unit tests `7/7`; PostgreSQL publication tests `8/8`; ArchitectureTests `23/23`; Subledger source compatibility `1/1`; matched A–E runs at 1k/10k/20k/50k/100k-total/>100k; and Release builds with zero warnings/errors. The shared historical template still records `planning-schema.sql` checksum `362540bd...` while the current repository hash is `41423B...`; DbMigrator correctly rejects that edited-applied baseline with “create a forward-fix migration instead.” No checksum or planning SQL was changed, and final acceptance used the fresh canonical database instead.
 
 Production SLOs, autoscaling, cross-region behavior, P4-B disaster recovery and P4-C frontend acceptance remain outside this evidence.

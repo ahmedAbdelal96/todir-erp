@@ -325,14 +325,14 @@ function Get-AnalysisWindows([string]$database, [string[]]$runIds) {
     if ($runIds.Count -eq 0) { return @() }
     $quoted = ($runIds | ForEach-Object { "'$_'::uuid" }) -join ','
     $sql = @"
-select id::text || '|' || status || '|' || coalesce(to_char(requested_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(started_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(completed_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'')
+select id::text || '|' || status || '|' || coalesce(to_char(requested_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(started_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(to_char(completed_at at time zone 'UTC','YYYY-MM-DD""T""HH24:MI:SS.MS""Z""'),'') || '|' || coalesce(failure_code,'')
 from business_analysis.analysis_run where id in ($quoted) order by requested_at,id
 "@
     $raw = Invoke-Sql $database $sql
     $rows = @($raw -split "`r?`n" | Where-Object { $_ })
     @($rows | Where-Object { $_ } | ForEach-Object {
         $parts = $_ -split '\|'
-        [pscustomobject]@{ RunId = $parts[0]; Status = $parts[1]; RequestedAtUtc = $parts[2]; StartedAtUtc = if ($parts[3] -eq '') { $null } else { $parts[3] }; CompletedAtUtc = if ($parts[4] -eq '') { $null } else { $parts[4] } }
+        [pscustomobject]@{ RunId = $parts[0]; Status = $parts[1]; RequestedAtUtc = $parts[2]; StartedAtUtc = if ($parts[3] -eq '') { $null } else { $parts[3] }; CompletedAtUtc = if ($parts[4] -eq '') { $null } else { $parts[4] }; FailureCode = if ($parts.Count -lt 6 -or $parts[5] -eq '') { $null } else { $parts[5] } }
     })
 }
 
@@ -347,6 +347,26 @@ function Get-AnalysisTimeline([string]$database, [string[]]$runIds) {
         }
     }
     @($events)
+}
+
+function Get-AnalysisPublicationSummary([string]$database, [string[]]$runIds) {
+    $sourceFacts = [int64](Invoke-Sql $database "select count(*) from finance_subledger.party_open_item where tenant_id='$($ids.Tenant)' and legal_entity_id='$($ids.Entity)' and is_open and direction='Receivable'")
+    if (@($runIds).Count -eq 0) {
+        return [pscustomobject]@{ SourceFacts = $sourceFacts; ResultRows = 0; EvidenceRows = 0; RecommendationRows = 0; UnresolvedEvidenceReferences = 0 }
+    }
+    $quoted = (($runIds | ForEach-Object { "'$_'::uuid" }) -join ',')
+    $resultRows = [int64](Invoke-Sql $database "select count(*) from business_analysis.analysis_result where run_id in ($quoted)")
+    $evidenceRows = [int64](Invoke-Sql $database "select count(*) from business_analysis.analysis_evidence e join business_analysis.analysis_result r on r.id=e.result_id where r.run_id in ($quoted)")
+    $recommendationRows = [int64](Invoke-Sql $database "select count(*) from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id in ($quoted)")
+    $unresolved = [int64](Invoke-Sql $database @"
+select count(*)
+from business_analysis.analysis_recommendation n
+join business_analysis.analysis_result r on r.id=n.result_id
+cross join lateral jsonb_array_elements_text(coalesce(n.evidence_ids, '[]'::jsonb)) evidence_id
+where r.run_id in ($quoted)
+  and not exists (select 1 from business_analysis.analysis_evidence e where e.id=evidence_id::uuid and e.result_id=n.result_id)
+"@)
+    return [pscustomobject]@{ SourceFacts = $sourceFacts; ResultRows = $resultRows; EvidenceRows = $evidenceRows; RecommendationRows = $recommendationRows; UnresolvedEvidenceReferences = $unresolved }
 }
 
 function Add-Overlap([object]$operational, [object[]]$windows) {
@@ -438,12 +458,13 @@ function Run-Scenario([string]$name, [bool]$startWorker, [int]$workerConcurrency
     $analysisTimeline = Get-AnalysisTimeline $database $runIds
     $overlap = Add-Overlap $operational $analysisWindows
     $db = Get-DbSummary $database
+    $publication = Get-AnalysisPublicationSummary $database $runIds
     Stop-Samplers
     Stop-Child $workerProcess
     Stop-Child $apiProcess
     $script:workerProcess = $null
     $script:apiProcess = $null
-    [pscustomobject]@{ Scenario = $name; Operational = $operational; Warmup = $warmup; AnalysisRuns = $runIds.Count; AnalysisStatuses = @($analysisStatuses); AnalysisWindows = $analysisWindows; AnalysisTimeline = $analysisTimeline; Overlap = $overlap; Database = $database; DatabaseSnapshot = $db; Api = Get-ResourceSummary $database 'api'; Worker = Get-ResourceSummary $database 'worker'; WorkerRecovery = Get-ResourceSummary $database 'worker-recovery'; LoadGenerator = Get-ResourceSummary $database 'loadgen'; DockerSamples = @(Import-Csv (Join-Path $artifactRoot "docker-$database.csv")) }
+    [pscustomobject]@{ Scenario = $name; Operational = $operational; Warmup = $warmup; AnalysisRuns = $runIds.Count; AnalysisStatuses = @($analysisStatuses); AnalysisWindows = $analysisWindows; AnalysisTimeline = $analysisTimeline; Overlap = $overlap; Database = $database; DatabaseSnapshot = $db; Publication = $publication; Api = Get-ResourceSummary $database 'api'; Worker = Get-ResourceSummary $database 'worker'; WorkerRecovery = Get-ResourceSummary $database 'worker-recovery'; LoadGenerator = Get-ResourceSummary $database 'loadgen'; DockerSamples = @(Import-Csv (Join-Path $artifactRoot "docker-$database.csv")) }
 }
 
 try {
@@ -457,22 +478,27 @@ try {
     if ($previewParts.Count -eq 5) { $ids.PreviewParty = $previewParts[0]; $ids.PreviewDebit = $previewParts[1]; $ids.PreviewCredit = $previewParts[2]; $ids.PreviewDebitVersion = $previewParts[3]; $ids.PreviewCreditVersion = $previewParts[4] }
     if ($ids.Tenant -eq '' -or $ids.Entity -eq '' -or $ids.Party -eq '' -or $ids.PreviewDebit -eq '' -or $ids.PreviewCredit -eq '') { throw 'Template database does not contain the required Atlas scope and preview pair.' }
     $preview = [pscustomobject]@{ PartyId = $ids.PreviewParty; DebitId = $ids.PreviewDebit; CreditId = $ids.PreviewCredit; DebitVersion = [long]$ids.PreviewDebitVersion; CreditVersion = [long]$ids.PreviewCreditVersion }
-    foreach ($database in $databases) {
-        Assert-DatabaseName $database
-        Invoke-AdminSql "create database $database template $TemplateDatabase" | Out-Null
-        $createdDatabases += $database
-        Add-SyntheticItems $database $SyntheticOpenItems $ids.Tenant $ids.Entity $ids.Party
-    }
     $entityId = $ids.Entity
     $partyId = $ids.Party
     $scenarios = @()
     foreach ($scenario in $scenarioOrderValues) {
-        $scenarios += switch ($scenario) {
-            'a' { Run-Scenario 'a' $false 0 $false 0 $false; break }
-            'b' { Run-Scenario 'b' $true 1 $false 0 $false; break }
-            'c' { Run-Scenario 'c' $true 1 $true 1 $false; break }
-            'd' { Run-Scenario 'd' $true $AnalysisConcurrency $true $AnalysisConcurrency $false; break }
-            'e' { Run-Scenario 'e' $true 1 $true 1 $true; break }
+        $database = "$databasePrefix`_$scenario"
+        Assert-DatabaseName $database
+        Invoke-AdminSql "create database $database template $TemplateDatabase" | Out-Null
+        $createdDatabases += $database
+        Add-SyntheticItems $database $SyntheticOpenItems $ids.Tenant $ids.Entity $ids.Party
+        try {
+            $scenarios += switch ($scenario) {
+                'a' { Run-Scenario 'a' $false 0 $false 0 $false; break }
+                'b' { Run-Scenario 'b' $true 1 $false 0 $false; break }
+                'c' { Run-Scenario 'c' $true 1 $true 1 $false; break }
+                'd' { Run-Scenario 'd' $true $AnalysisConcurrency $true $AnalysisConcurrency $false; break }
+                'e' { Run-Scenario 'e' $true 1 $true 1 $true; break }
+            }
+        }
+        finally {
+            Invoke-AdminSql "drop database if exists $database with (force)" | Out-Null
+            $createdDatabases = @($createdDatabases | Where-Object { $_ -ne $database })
         }
     }
     $report = [pscustomobject]@{

@@ -25,18 +25,20 @@ public sealed class AnalysisPostgresIntegrationTests
         var atlasFirst = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"{prefix}-atlas-1", 3);
         var atlasSecond = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"{prefix}-atlas-2", 3);
         var deltaFirst = await CreateQueuedRunAsync(dataSource, OtherTenant, OtherLegalEntityId, $"{prefix}-delta-1", 3);
+        var atlasFirstJobId = await GetJobIdAsync(dataSource, Tenant, atlasFirst);
+        var deltaFirstJobId = await GetJobIdAsync(dataSource, OtherTenant, deltaFirst);
         var repository = new AnalysisRepository(dataSource);
 
         var claims = await Task.WhenAll(
             repository.ClaimNextJobAsync("analysis-test-fairness-a", TimeSpan.FromMinutes(2), default),
             repository.ClaimNextJobAsync("analysis-test-fairness-b", TimeSpan.FromMinutes(2), default));
-        var first = claims[0];
-        var second = claims[1];
-
-        Assert.NotNull(first);
-        Assert.NotNull(second);
-        Assert.Equal(Tenant.Value, first!.TenantId);
-        Assert.Equal(OtherTenant.Value, second!.TenantId);
+        Assert.All(claims, Assert.NotNull);
+        Assert.Equal(
+            new[] { OtherTenant.Value, Tenant.Value },
+            claims.Select(claim => claim!.TenantId).OrderBy(tenantId => tenantId).ToArray());
+        Assert.Equal(
+            new[] { atlasFirstJobId, deltaFirstJobId },
+            claims.Select(claim => claim!.JobId).OrderBy(jobId => jobId).ToArray());
 
         await DeleteRunAsync(admin, Tenant, atlasFirst);
         await DeleteRunAsync(admin, Tenant, atlasSecond);
@@ -226,6 +228,18 @@ public sealed class AnalysisPostgresIntegrationTests
         await using (var job = new NpgsqlCommand("insert into business_analysis.analysis_job(tenant_id,legal_entity_id,id,run_id,max_attempts,next_attempt_at,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$6,$6)", connection, transaction)) { Add(job, tenant.Value, legalEntityId, jobId, runId, maxAttempts, now); await job.ExecuteNonQueryAsync(); }
         await transaction.CommitAsync();
         return runId;
+    }
+
+    private static async Task<Guid> GetJobIdAsync(NpgsqlDataSource dataSource, TenantId tenant, Guid runId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using var command = new NpgsqlCommand("select id from business_analysis.analysis_job where tenant_id=$1 and run_id=$2", connection, transaction);
+        Add(command, tenant.Value, runId);
+        var value = await command.ExecuteScalarAsync();
+        await transaction.CommitAsync();
+        return (Guid)value!;
     }
 
     private static async Task ExpireLeaseAsync(NpgsqlDataSource dataSource, Guid jobId)

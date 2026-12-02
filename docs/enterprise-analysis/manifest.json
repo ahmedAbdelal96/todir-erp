@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.7-frontend-integration-acceptance-2026-12-02",
+  "version": "1.8-p4a-backend-integrity-acceptance-2026-12-02",
   "created_on": "2026-11-22",
   "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "94d4e9ab22caf76257b8abf81e4b9b807a88d5d4",
+  "pinned_sha": "fb59267814bc67c5b7fe48048d81455d37afb081",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -82,10 +82,10 @@
     ]
   },
   "p4a_evidence": {
-    "status": "NOT_COMPLETE_LOCAL_RUNTIME_GATE",
+    "status": "BACKEND_COMPLETE_WITH_LOCAL_LIMITS",
     "engineering_scope": "backend-performance-and-operational-protection",
     "path": "evidence/collections-acceptance/analysis-performance-operational-evidence.md",
-    "source_baseline": "6c1f53393088009b3c655405bf34dab32126cfdf",
+    "source_baseline": "fb59267814bc67c5b7fe48048d81455d37afb081",
     "forward_fixes": [
       "backend/DbMigrator/Database/bootstrap/analysis-forward-fix-zzz-tenant-fair-claim.sql",
       "backend/DbMigrator/Database/bootstrap/subledger-forward-fix-analysis-due-pagination.sql"
@@ -94,16 +94,30 @@
       "1000": "PASS",
       "10000": "PASS",
       "20000": "PASS_WITH_LOCAL_VARIANCE",
-      "50000": "BLOCKED_LOCAL_POSTGRESQL_CRASH",
-      "100000": "PENDING",
-      "beyond_boundary": "PENDING"
+      "50000": "PASS_WITH_LOCAL_LIMITS",
+      "100000": "PASS_WITH_LOCAL_LIMITS",
+      "beyond_boundary": "PASS_FAIL_CLOSED_DATASET_LIMIT"
     },
     "limitations": [
-      "local PostgreSQL/Docker service crashed during 50k disposable preparation",
-      "100k and beyond-boundary runtime proof remains open",
+      "single local PostgreSQL/Docker host with recovered disk/I/O pressure",
+      "historical planning template retains a correctly rejected planning-schema.sql checksum mismatch",
       "not production-capacity certification",
       "P4-B disaster recovery and P4-C frontend acceptance are deferred"
-    ]
+    ],
+    "canonical_runtime": {
+      "database": "todir_p4ar_final_20261202",
+      "migration_scripts": 313,
+      "seed": "Development Seed Ready 2026-10-10",
+      "api_health": 200,
+      "analysis_worker_health": 200,
+      "run_id": "01a2363a-f77b-7166-ad25-864e92f30df1",
+      "gross_open_due_overdue_debit_egp": 622815,
+      "open_credit_egp": 30550,
+      "signed_net_open_due_egp": 592265,
+      "evidence_rows": 39,
+      "recommendation_rows": 35,
+      "unresolved_evidence_references": 0
+    }
   },
   "user_locked": [
     "MANUAL_USER_TRIGGER_ONLY",

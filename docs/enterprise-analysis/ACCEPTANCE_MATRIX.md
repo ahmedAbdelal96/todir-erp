@@ -82,7 +82,8 @@ P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_
 | P4A-G02 tenant fairness | PASS | Concurrent PostgreSQL Atlas/Delta regression passed; tenant-fair claim ordering and short admission lock are forward-only. |
 | P4A-G03 source query plan | PASS | Disposable 20k plan improved from 17.423 ms seq-scan/top-N to 0.761 ms index scan for 501-row page. |
 | P4A-G04 matched 20k workload | PASS WITH LOCAL VARIANCE | Before/after A–E runs had zero HTTP errors and zero sampled lock waits; one after-run C outlier requires a quieter repeat. |
-| P4A-G05 dataset matrix | NOT COMPLETE | 1k/10k/20k ran; 50k preparation crashed local PostgreSQL/Docker; 100k and explicit beyond-boundary runtime checks remain open. |
-| P4A-G06 backend regression | PASS | Analysis PostgreSQL integration 8/8; Subledger source snapshot compatibility 1/1; no frontend source changed. |
+| P4A-G05 dataset matrix | PASS WITH LOCAL LIMITS | Retained 1k/10k/20k evidence plus fresh 50,039-source-fact and exactly-100,000-source-fact A–E matrices. All operational requests succeeded; analysis publication completed with 500 evidence rows and zero unresolved references. A 100,040-source-fact matrix failed closed with `analysis.dataset_limit_reached` and no result/evidence/recommendation rows. |
+| P4A-G06 environment recovery and canonical migration | PASS WITH HISTORICAL TEMPLATE LIMIT | PostgreSQL recovered from exit `255` without volume reset; fresh template0 DbMigrator/Development Seed completed 313 ordered scripts from 29 manifests. The old shared template’s `planning-schema.sql` checksum mismatch remains correctly rejected; no checksum edit was made. |
+| P4A-G07 backend regression and runtime oracle | PASS | Analysis unit 7/7, PostgreSQL integration 8/8, Subledger source compatibility 1/1, Architecture 23/23, Release builds zero warnings/errors, and real API + AnalysisWorker seed oracle matched 622,815 / 30,550 / 592,265 EGP, 39 evidence and 35 recommendations. No frontend source changed. |
 
-P4-A is not a full P4 completion, production-capacity certification, finance-owner approval, or full Analysis module completion.
+P4-A backend acceptance is complete for this authorized engineering gate. It is not full P4 completion, production-capacity certification, finance-owner approval, or full Analysis module completion.

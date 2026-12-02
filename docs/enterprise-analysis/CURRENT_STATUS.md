@@ -2,7 +2,7 @@
 
 **Status:** `READY_FOR_FINANCE_OWNER_APPROVAL`; engineering verification is complete, while financial-owner sign-off for the P3 acceptance record remains outstanding.  
 **As of:** 2026-12-02  
-**Branch / commit:** `dev` / integrity-gate baseline `2319d53d4dec5009ba4310b6c409b6d874b7f0a4` (final delivery SHA is recorded in the delivery report)
+**Branch / commit:** `dev` / backend integrity baseline `fb59267814bc67c5b7fe48048d81455d37afb081` (final delivery SHA is recorded in the delivery report)
 
 ## What is true now
 
@@ -41,7 +41,7 @@ The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/c
 
 ## P4-A performance and operational protection checkpoint — 2026-12-02
 
-P4-A backend work is `NOT COMPLETE` pending recovery of the local PostgreSQL/Docker service and fresh 50k, 100k-boundary and beyond-boundary runtime evidence. The implemented, focused correction is recorded in [analysis-performance-operational-evidence.md](evidence/collections-acceptance/analysis-performance-operational-evidence.md): tenant-fair job admission with a short claim-decision advisory lock, a running-tenant lease index, and a due-date pagination index. No frontend code, public API, financial formula, recommendation rule, evidence bound, or historical result was changed. The 1k/10k/20k local runs and the 20k query-plan comparison are recorded; the 50k preparation crashed the local PostgreSQL server process, so no production-capacity or full P4 claim is made.
+P4-A backend acceptance is `COMPLETE` for its authorized local integrity/performance gate, while this is not full P4 completion or production-capacity certification. The recovered PostgreSQL environment completed fresh 50k, exactly-100k-total, and beyond-boundary runtime evidence using one disposable clone per scenario. The 100k-total runs completed; the 100,040-source-fact runs failed closed with `analysis.dataset_limit_reached` and no partial publication. The implemented correction is recorded in [analysis-performance-operational-evidence.md](evidence/collections-acceptance/analysis-performance-operational-evidence.md): tenant-fair job admission with a short claim-decision advisory lock, a running-tenant lease index, a due-date pagination index, and bounded benchmark preparation/telemetry. No frontend code, public API, financial formula, recommendation rule, evidence bound, or historical result was changed.
 
 ## Completed P1 work
 
