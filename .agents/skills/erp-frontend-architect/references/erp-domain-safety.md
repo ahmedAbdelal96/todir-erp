@@ -69,3 +69,20 @@ This manual codifies the non-negotiable domain rules derived from `/PRODUCT_ENGI
 3. **Optimistic Concurrency**:
    - Documents carrying a `version` or `rowVersion` field must send it back on update.
    - On concurrency conflict (`409 Conflict`), display a clear Arabic message: `تم تحديث هذا السجل بواسطة مستخدم آخر. يرجى تحديث البيانات.` without losing unsaved form inputs if possible.
+
+## 5. Analytical Decision Workspaces (Enterprise Analysis Standard)
+
+Every analytical or decision-support screen in TODIR ERP must enforce these invariants:
+
+1. **Decision-First Hierarchy**: Surface prioritized recommendations and actionable decisions above raw supporting tables. Never bury recommendations beneath multi-hundred-row evidence grids.
+2. **Self-Explanatory Business Language**: Never expose internal technical concepts (`sourceWatermark`, `ruleCode`, `snapshotId`, `algorithm`, `UTC` cutoffs). Map rule codes and warning codes to plain Arabic and English business explanations.
+3. **Rule of Three & Progressive Disclosure**: Show at most 3 headline financial indicators at first glance, placing secondary metrics in a compact supporting strip and detailed breakdowns in tabs/drawers.
+4. **Explicit 12-State Separation**: Never collapse failed requests, unauthorized resources (`403`), unavailable resources (`404`), queued/processing runs, cancelled runs, or sampled evidence into a misleading "No recommendations" empty state. Only a `200 OK` completed response with an empty array may show a genuine empty state.
+5. **Lifecycle & Scoped Cache Safety**:
+   - Query published resources (`result`, `evidence`, `recommendations`) ONLY after run status is `Completed` AND the user holds the specific resource permission.
+   - Invalidate scoped history when a run transitions to a terminal state (`Completed`, `Failed`, `Cancelled`).
+   - Scope all query keys by `legalEntityId` and clear selected run state and cursor page maps on legal-entity transitions.
+   - Store paginated cursor results in cursor-keyed maps rather than blindly appending arrays on refetch.
+6. **Financial Precision & Missing-vs-Zero**: Distinguish gross debit, due/overdue debit, open credit, and signed net positions; never convert missing values to `0.00` or perform JavaScript float math.
+7. **Evidence-Linked & Human-Reviewed**: Match recommendations to evidence via stable source identities (`sourceType:sourceItemId`) rather than display reference alone. Count distinct affected customers separately from recommendation count. Explicitly disclose that recommendation review is advisory and never executes financial, collection, or messaging commands.
+8. **Bilingual Result Acceptance**: Verify completed analytical results—including localized explanations and legacy-result fallback notices—in both Arabic (RTL) and English (LTR).

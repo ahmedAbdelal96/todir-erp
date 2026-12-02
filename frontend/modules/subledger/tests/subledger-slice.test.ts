@@ -8,6 +8,15 @@ import type {
   ReconciliationResult,
   OpeningSubledgerBatchResult
 } from "../types.ts";
+import { ApiError } from "../../../core/api/http-client.ts";
+import {
+  classifyApiError,
+  countDistinctRecommendationCustomers,
+  findEvidenceForRecommendation,
+  getLocalIsoDate,
+  getStableEvidenceIdentity,
+  mergeCursorPages
+} from "../components/collections-analysis-helpers.ts";
 
 describe("Subledger Vertical Slice Contracts & Invariants", () => {
   it("F14 / Exact Decimal Safety — preserves all financial balances and transaction amounts as invariant strings without floating-point conversion", () => {
@@ -195,5 +204,76 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
 
     const isEditable = finalizedBatch.status !== "Finalized" && !finalizedBatch.alreadyCompleted;
     assert.equal(isEditable, false);
+  });
+
+  it("Collections Analysis Helpers — prevents duplicate pagination rows, counts distinct customers, and matches stable evidence", () => {
+    const pages = new Map([
+      ["first", [{ id: "r1" }, { id: "r2" }]],
+      ["c2", [{ id: "r3" }]]
+    ]);
+    // Refetching "first" replaces page 1 without duplicating rows
+    pages.set("first", [{ id: "r1" }, { id: "r2-updated" }]);
+    const merged = mergeCursorPages(pages, ["first", "c2"]);
+    assert.deepEqual(merged, [{ id: "r1" }, { id: "r2-updated" }, { id: "r3" }]);
+
+    const recs = [
+      {
+        id: "rec-1",
+        ruleCode: "OVERDUE_HIGH_BALANCE",
+        status: "Open" as const,
+        priority: "High" as const,
+        partyId: "p-1",
+        partyLabel: "Customer A",
+        explanation: "e1",
+        version: 1,
+        evidenceReferences: ["OpenItem:item-1"]
+      },
+      {
+        id: "rec-2",
+        ruleCode: "PARTIAL_SETTLEMENT_FOLLOW_UP",
+        status: "Open" as const,
+        priority: "Medium" as const,
+        partyId: "p-1",
+        partyLabel: "Customer A",
+        explanation: "e2",
+        version: 1,
+        evidenceReferences: ["OpenItem:item-1"]
+      }
+    ];
+    assert.equal(countDistinctRecommendationCustomers(recs), 1);
+
+    const evidence = [
+      {
+        evidenceType: "overdue_receivable",
+        sourceReference: "INV-100",
+        currency: "EGP",
+        openAmount: "5000",
+        explanation: "exp",
+        partyId: "p-1",
+        sourceType: "OpenItem",
+        sourceItemId: "item-1"
+      },
+      {
+        evidenceType: "overdue_receivable",
+        sourceReference: "INV-100",
+        currency: "EGP",
+        openAmount: "1000",
+        explanation: "exp2",
+        partyId: "p-2",
+        sourceType: "OpenItem",
+        sourceItemId: "item-2"
+      }
+    ];
+    assert.equal(getStableEvidenceIdentity(evidence[0]!), "OpenItem:item-1");
+    const matched = findEvidenceForRecommendation(recs[0]!, evidence);
+    assert.equal(matched.length, 1);
+    assert.equal(matched[0]?.sourceItemId, "item-1");
+
+    assert.equal(classifyApiError(new ApiError(403, "forbidden")), "unauthorized");
+    assert.equal(classifyApiError(new ApiError(404, "not found")), "unavailable");
+    assert.equal(classifyApiError(new ApiError(409, "conflict")), "conflict");
+    assert.equal(classifyApiError(new Error("network")), "network");
+
+    assert.match(getLocalIsoDate(new Date(2026, 10, 5)), /^2026-11-05$/);
   });
 });

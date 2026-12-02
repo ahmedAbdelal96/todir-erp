@@ -23,6 +23,16 @@ The backend-only closure is verified in [backend-truth-closure.md](evidence/coll
 
 The remaining “no recommendations / queued history” observation is handed to the frontend as stale/error/empty-state handling; it is not supported by the persisted or HTTP backend truth. Finance/domain approval, historical/branch source contracts, cash KPIs, and production-capacity certification remain open or deferred as already recorded.
 
+## Frontend decision-workspace closure — 2026-12-02
+
+The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/collections-analysis-page.tsx`) and supporting hooks/features have been redesigned and verified against the real API, PostgreSQL (`todir_p3_final_corrections_20261129`), AnalysisWorker, and Development Seed:
+
+- **Integration root causes resolved**: recommendations, result, and evidence queries are now gated on `status === "Completed"` and their individual permissions; terminal status transitions invalidate scoped run history; all query keys and pagination maps are scoped by `legalEntityId` and cursor key to prevent stale cross-entity data or duplicate rows.
+- **12-state distinction**: Not requested, Waiting (`Queued`), Processing (`Running`), Loading published resources, Genuine empty recommendations, Nonempty recommendations, Failed analysis, Network error, Unauthorized (`403`), Unavailable (`404`), Cancelled (`Cancelled`), and Sampled evidence are each rendered distinctly without false empty states.
+- **Decision-oriented UX**: Reconciled title (`أولويات متابعة التحصيل` / `Receivables Collection Priorities`), 3-headline KPI ribbon + supporting financial strip, recommendations-first tabbed workspace, customer/evidence `QuickPeekDrawer`, focused `Review` dialog with advisory disclaimer and `409` conflict recovery, local business date default, compact history, and `PageHelpModal`.
+- **Permanent skill reinforcement**: Added Analytical Decision Workspaces invariants to `.agents/skills/erp-frontend-architect/references/erp-domain-safety.md`.
+- **Verification**: `typecheck`, `architecture:frontend`, `localization:verify`, `api:drift`, `test:frontend`, production Vite build, and real-stack Playwright E2E (`3/3` passed with inspected Arabic/English/mobile/error screenshots) all passed. Finance/domain owner approval and full Analysis module completion remain open.
+
 ## Stable statuses
 
 `USER_LOCKED`, `ENGINEERING_RECOMMENDED`, `APPROVED`, `NEEDS_OWNER_APPROVAL`, `BLOCKED`, `DEFERRED`, and `SUPERSEDED` are used throughout this package. “Recommended” is not “approved”.
