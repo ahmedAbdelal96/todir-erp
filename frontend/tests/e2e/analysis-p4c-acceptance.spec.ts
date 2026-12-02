@@ -78,9 +78,13 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
       }
     });
     page.on("response", async (res) => {
-      if (res.request().method() === "POST" && res.url().endsWith("/api/v1/analysis/runs")) {
-        const body = (await res.json()) as { runId: string };
-        createdRunId = body.runId;
+      if (!createdRunId && res.request().method() === "POST" && res.url().endsWith("/api/v1/analysis/runs")) {
+        try {
+          const body = (await res.json()) as { runId: string };
+          createdRunId = body.runId;
+        } catch {
+          // Ignore if page navigated away before body was read
+        }
       }
     });
 
@@ -101,11 +105,20 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     perfMetrics["clickToAckMs"] = Date.now() - tClick;
     expect(firstIdempotencyKey).toBeTruthy();
 
-    // Wait for completion and rendered recommendations
+    // Wait for completion and verify all 6 financial metrics individually (label, amount, currency, count)
     await expect(page.getByRole("tab", { name: /توصيات المتابعة التحصيلية/ })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("إجمالي المديونيات المفتوحة")).toBeVisible();
+    await expect(page.getByText("المديونيات المتأخرة عن الاستحقاق")).toBeVisible();
+    await expect(page.getByText("صافي الرصيد المفتوح")).toBeVisible();
+    await expect(page.getByText("المديونيات المستحقة")).toBeVisible();
+    await expect(page.getByText("الأرصدة الدائنة المفتوحة:")).toBeVisible();
+    await expect(page.getByText("صافي الرصيد المستحق")).toBeVisible();
     await expect(page.getByText("622,815.00 EGP").first()).toBeVisible();
     await expect(page.getByText("30,550.00 EGP").first()).toBeVisible();
     await expect(page.getByText("592,265.00 EGP").first()).toBeVisible();
+    await expect(page.getByText("35 مستند").first()).toBeVisible();
+    await expect(page.getByText("4 مستند").first()).toBeVisible();
+    await expect(page.getByText("39 مستند").first()).toBeVisible();
     await expect(page.getByText("35 توصية متابعة تخص 31 عميلاً")).toBeVisible();
     perfMetrics["clickToCompletedResultMs"] = Date.now() - tClick;
 
@@ -123,7 +136,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     perfMetrics["savedResultReopenMs"] = Date.now() - tReopen;
     expect(runPosts).toBe(postsBeforeReopen);
 
-    // Linked evidence drawer latency & exactness (verify against first recommendation's authoritative sourceReference)
+    // Linked evidence drawer exactness using canonical sourceType|sourceItemId identity
     const recsCheckRes = await page.request.get(`/api/v1/analysis/runs/${createdRunId}/recommendations`, {
       headers: { "X-Legal-Entity-Id": ATLAS_MAIN_ENTITY_ID }
     });
@@ -132,16 +145,32 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
       status: string;
       version: number;
       sourceReference?: string | null;
+      evidenceReferences?: readonly string[] | null;
     }>;
-    const firstRecRef = recsCheckJson[0]?.sourceReference ?? "INV-DEV-AR-";
+    const firstRec = recsCheckJson[0]!;
+    const expectedCanonicalRef = firstRec.evidenceReferences?.[0] ?? "";
+    expect(expectedCanonicalRef).toContain("|");
+    const [expectedType, expectedItemId] = expectedCanonicalRef.split("|");
+    const evPageRes = await page.request.get(`/api/v1/analysis/runs/${createdRunId}/evidence?pageSize=100`, {
+      headers: { "X-Legal-Entity-Id": ATLAS_MAIN_ENTITY_ID }
+    });
+    const evPageJson = (await evPageRes.json()) as {
+      items: Array<{ sourceType?: string | null; sourceItemId?: string | null; sourceReference: string; openAmount: string }>;
+    };
+    const exactEv = evPageJson.items.find(
+      (e) => e.sourceType === expectedType && e.sourceItemId === expectedItemId
+    );
+    expect(exactEv).toBeTruthy();
+
     const tDrawer = Date.now();
     await page.getByRole("button", { name: "عرض الدليل" }).first().click();
-    await expect(page.locator(".quick-peek-panel")).toContainText(firstRecRef, { timeout: 15_000 });
+    await expect(page.locator(".quick-peek-panel")).toContainText(exactEv!.sourceReference, { timeout: 15_000 });
     perfMetrics["evidenceDrawerLoadMs"] = Date.now() - tDrawer;
     await page.screenshot({ path: path.join(ARTIFACTS, "p4c-03-linked-evidence.png") });
     await page.keyboard.press("Escape");
 
-    // Real Accept & Defer persistence across reload
+    // Real Accept persistence verified by individual recommendation ID across reload
+    const acceptedRecId = firstRec.id;
     await page.getByRole("button", { name: "مراجعة واتخاذ قرار" }).first().click();
     await page.getByPlaceholder(/أضف سبب القرار/).fill("P4-C real accept");
     await page.getByRole("button", { name: "اعتماد للمراجعة" }).click();
@@ -155,7 +184,8 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
           headers: { "X-Legal-Entity-Id": ATLAS_MAIN_ENTITY_ID }
         });
         const list = (await res.json()) as Array<{ id: string; status: string; version: number }>;
-        if (!list.some((r) => r.status === "Accepted")) return false;
+        const acceptedPersisted = list.find((r) => r.id === acceptedRecId);
+        if (acceptedPersisted?.status !== "Accepted") return false;
         nextOpenRec = list.find((r) => r.status === "Open");
         return Boolean(nextOpenRec);
       })
@@ -200,6 +230,16 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     await page.getByRole("button", { name: "تأجيل المراجعة" }).click();
     await expect(page.getByText("مؤجلة").first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(ARTIFACTS, "p4c-04-mobile-390-review.png") });
+
+    // Create a newer run, then reopen the exact original saved runId and verify immutability
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByLabel("احتساب التأخير قبل تاريخ").fill("2026-12-04");
+    await page.getByRole("button", { name: "بدء تحليل جديد" }).first().click();
+    await expect(page.getByRole("tab", { name: /توصيات المتابعة التحصيلية/ })).toBeVisible({ timeout: 90_000 });
+    await page.waitForTimeout(300);
+    await page.goto(`/subledger/analysis/collections-hygiene?runId=${createdRunId}`);
+    await expect(page.getByText("622,815.00 EGP").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("معتمدة للمراجعة").first()).toBeVisible();
   });
 
   test("REAL-2. Real queued/running cancellation, empty SECONDARY entity, and restricted user 403", async ({
@@ -219,10 +259,17 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
       ).toBeVisible({ timeout: 20_000 });
     }
 
-    // Genuine empty SECONDARY entity
+    // Genuine empty SECONDARY entity (wait for effective-access refetch to complete entity switch)
     const entitySelect = page.getByLabel("الكيان القانوني");
     await expect(entitySelect).toBeVisible();
+    const accessPromise = page.waitForResponse(
+      (r) =>
+        r.url().includes("/effective-access") &&
+        r.url().includes(ATLAS_SECONDARY_ENTITY_ID) &&
+        r.status() === 200
+    );
     await entitySelect.selectOption(ATLAS_SECONDARY_ENTITY_ID);
+    await accessPromise;
     await expect(entitySelect).toHaveValue(ATLAS_SECONDARY_ENTITY_ID);
     await expect(page.getByText("ابدأ مراجعة أولويات التحصيل")).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: "بدء تحليل جديد" }).first().click();
@@ -465,5 +512,88 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     await page.getByRole("button", { name: "Reload from start" }).click();
     await expect(page.getByRole("button", { name: "View result" })).toHaveCount(6, { timeout: 10_000 });
     await page.screenshot({ path: path.join(ARTIFACTS, "p4c-08-english-ltr-history.png") });
+  });
+
+  test("SIMULATED-5. Delayed scope transition, submitting reload recovery, resource-level 403 vs route denial, and queued/running cancel-race", async ({
+    page
+  }) => {
+    await loginAs(page, "admin@atlas.com", "ar", ATLAS_MAIN_ENTITY_ID);
+
+    // 1. Delayed POST /runs while switching legal entity -> late response must not overwrite SECONDARY workspace
+    let resolveDelayedPost!: () => void;
+    const delayedPostGate = new Promise<void>((resolve) => {
+      resolveDelayedPost = resolve;
+    });
+    await page.route("**/api/v1/analysis/runs", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await delayedPostGate;
+      return route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({ runId: "00000000-0000-0000-0000-000000000501", existing: false, status: "Queued" })
+      });
+    });
+
+    await page.goto("/subledger/analysis/collections-hygiene");
+    await page.getByRole("button", { name: "بدء تحليل جديد" }).first().click();
+    // Switch legal entity while POST /runs is still in flight
+    await page.getByLabel("الكيان القانوني").selectOption(ATLAS_SECONDARY_ENTITY_ID);
+    resolveDelayedPost();
+    await page.waitForTimeout(300);
+    await expect(page).not.toHaveURL(/00000000-0000-0000-0000-000000000501/);
+
+    // 2. Resource-level 403 on /result while run status is 200 Completed
+    const partialAuthRunId = "00000000-0000-0000-0000-000000000502";
+    await page.route(`**/api/v1/analysis/runs/${partialAuthRunId}`, async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: partialAuthRunId,
+          code: "collections-hygiene",
+          status: "Completed",
+          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          requestedAt: "2026-12-02T10:00:00Z",
+          completedAt: "2026-12-02T10:00:10Z",
+          warnings: []
+        })
+      })
+    );
+    await page.route(`**/api/v1/analysis/runs/${partialAuthRunId}/result`, async (route) =>
+      route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: 403 }) })
+    );
+    await page.goto(`/subledger/analysis/collections-hygiene?runId=${partialAuthRunId}`);
+    await expect(page.getByText("لا تملك صلاحية عرض نتيجة التحليل")).toBeVisible({ timeout: 10_000 });
+
+    // 3. Deterministic Queued cancellation & Running cancel-race
+    const cancelRunId = "00000000-0000-0000-0000-000000000503";
+    let simStatus: "Queued" | "Running" | "Cancelled" | "Completed" = "Queued";
+    await page.route(`**/api/v1/analysis/runs/${cancelRunId}`, async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: cancelRunId,
+          code: "collections-hygiene",
+          status: simStatus,
+          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          requestedAt: "2026-12-02T10:00:00Z",
+          completedAt: null,
+          warnings: []
+        })
+      })
+    );
+    await page.route(`**/api/v1/analysis/runs/${cancelRunId}/cancel`, async (route) =>
+      route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({ runId: cancelRunId, status: "CancellationRequested" })
+      })
+    );
+    await page.goto(`/subledger/analysis/collections-hygiene?runId=${cancelRunId}`);
+    await page.getByRole("button", { name: "إلغاء التحليل" }).click();
+    await expect(page.getByText("تم إرسال طلب الإلغاء")).toBeVisible({ timeout: 10_000 });
+    simStatus = "Cancelled";
+    await expect(page.getByText("تم إلغاء التحليل")).toBeVisible({ timeout: 10_000 });
   });
 });

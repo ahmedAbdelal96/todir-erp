@@ -404,7 +404,7 @@
     "backend_baseline": "a15646a59145cebbbeac6c8686877ff787cb371f",
     "fresh_database": "todir_ea_p4c_final_20261202",
     "migration_scripts": 314,
-    "playwright_p4c": "4/4 PASS (REAL-1, REAL-2, SIMULATED-3, SIMULATED-4)",
+    "playwright_p4c": "5/5 PASS (REAL-1, REAL-2, SIMULATED-3, SIMULATED-4, SIMULATED-5)",
     "open_gates": [
       "finance_owner_approval",
       "product_owner_acceptance",

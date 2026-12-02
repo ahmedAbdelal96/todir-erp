@@ -121,7 +121,8 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
   const effectiveAccess = outletCtx?.effectiveAccess;
   const tenantId = effectiveAccess?.tenantId || tenant?.tenantId || subledgerScope.tenantId || "";
-  const legalEntityId = effectiveAccess?.legalEntityId || subledgerScope.legalEntityId || "";
+  const legalEntityId =
+    effectiveAccess?.legalEntityId || legalEntity?.legalEntityId || subledgerScope.legalEntityId || "";
   const actorId = userContext?.userId || "anon";
   const membershipId = effectiveAccess?.membershipId || "nomem";
   const [params, setParams] = useSearchParams();
@@ -134,6 +135,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     () => resolveAnalysisPermissions(permissions, effectiveAccess),
     [effectiveAccess, permissions]
   );
+  const scopedPermKey = `${actorId}|${membershipId}|${perm.fingerprint}`;
   const readOnlyLifecycle = isModuleReadOnly(capabilities, effectiveAccess);
 
   const requestSignature = useMemo(
@@ -148,30 +150,48 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const [reviewConflict, setReviewConflict] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
-  const [uncertainSubmission, setUncertainSubmission] = useState<PendingRunSubmission | null>(() =>
-    readPendingRunSubmission(requestSignature)
-  );
+  const [uncertainSubmission, setUncertainSubmission] = useState<PendingRunSubmission | null>(() => {
+    const existing = readPendingRunSubmission(requestSignature);
+    // If a persisted "submitting" entry exists at initial mount/reload, it was interrupted before acknowledgement
+    return existing ? { ...existing, state: "uncertain" } : null;
+  });
   const [slowAck, setSlowAck] = useState(false);
   const [existingRunNotice, setExistingRunNotice] = useState<{ runId: string; status: string } | null>(null);
   const [cancellationPendingRunId, setCancellationPendingRunId] = useState<string | null>(null);
   const [cancelRaceCompletedNotice, setCancelRaceCompletedNotice] = useState(false);
 
-  // Scope guard for late async callbacks + idempotency key preservation across uncertain retries
-  const activeScopeRef = useRef({ tenantId, legalEntityId, permKey: perm.fingerprint });
-  activeScopeRef.current = { tenantId, legalEntityId, permKey: perm.fingerprint };
+  // Complete asynchronous identity guard across actor, membership, tenant, entity, permissions, run, and review dialog
+  const activeScopeRef = useRef({
+    tenantId,
+    legalEntityId,
+    actorId,
+    membershipId,
+    permKey: scopedPermKey,
+    selectedRunId,
+    reviewTargetId: reviewTarget?.id
+  });
+  activeScopeRef.current = {
+    tenantId,
+    legalEntityId,
+    actorId,
+    membershipId,
+    permKey: scopedPermKey,
+    selectedRunId,
+    reviewTargetId: reviewTarget?.id
+  };
   const lastStableScopeRef = useRef<string | undefined>(undefined);
 
   const runs = useCollectionsAnalysisRuns(
     tenantId,
     legalEntityId,
-    perm.fingerprint,
+    scopedPermKey,
     perm.canReadHistory
   );
   const status = useCollectionsAnalysisStatus(
     selectedRunId,
     tenantId,
     legalEntityId,
-    perm.fingerprint,
+    scopedPermKey,
     Boolean(selectedRunId && (perm.canReadHistory || perm.canReadOwn))
   );
 
@@ -182,27 +202,27 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     completedRunId,
     tenantId,
     legalEntityId,
-    perm.fingerprint,
+    scopedPermKey,
     Boolean(completedRunId && perm.canReadResult)
   );
   const evidence = useCollectionsAnalysisEvidence(
     completedRunId,
     tenantId,
     legalEntityId,
-    perm.fingerprint,
+    scopedPermKey,
     Boolean(completedRunId && perm.canReadEvidence)
   );
   const recommendations = useCollectionsAnalysisRecommendations(
     completedRunId,
     tenantId,
     legalEntityId,
-    perm.fingerprint,
+    scopedPermKey,
     Boolean(completedRunId && perm.canReadRecommendations)
   );
 
-  const start = useStartCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
-  const cancel = useCancelCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
-  const review = useReviewCollectionsRecommendation(completedRunId, tenantId, legalEntityId, perm.fingerprint);
+  const start = useStartCollectionsAnalysis(tenantId, legalEntityId, scopedPermKey);
+  const cancel = useCancelCollectionsAnalysis(tenantId, legalEntityId, scopedPermKey);
+  const review = useReviewCollectionsRecommendation(completedRunId, tenantId, legalEntityId, scopedPermKey);
 
   const resetMutationsRef = useRef({ resetStart: start.reset, resetCancel: cancel.reset });
   resetMutationsRef.current = { resetStart: start.reset, resetCancel: cancel.reset };
@@ -233,10 +253,17 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     lastStableScopeRef.current = scopeKey;
   }, [legalEntityId, setParams, tenantId]);
 
-  // Synchronize pending uncertain submission from scoped sessionStorage
+  // Synchronize pending uncertain submission from scoped sessionStorage (promoting interrupted submitting -> uncertain)
   useEffect(() => {
-    setUncertainSubmission(readPendingRunSubmission(requestSignature));
-  }, [requestSignature]);
+    const existing = readPendingRunSubmission(requestSignature);
+    if (existing && existing.state === "submitting" && !start.isPending) {
+      const promoted: PendingRunSubmission = { ...existing, state: "uncertain" };
+      savePendingRunSubmission(promoted);
+      setUncertainSubmission(promoted);
+      return;
+    }
+    setUncertainSubmission(existing);
+  }, [requestSignature, start.isPending]);
 
   // Surface slow acknowledgement notice if POST /runs takes > 3s
   useEffect(() => {
@@ -261,7 +288,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     }
   }, [cancellationPendingRunId, selectedRunId, status.data?.status]);
 
-  // Clear stale modal/drawer/mutation state when permissions or selected run change
+  // Clear stale modal/drawer/mutation state when permissions, actor, membership, or selected run change
   useEffect(() => {
     setDrawerSelection(null);
     setReviewTarget(null);
@@ -269,7 +296,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     setReviewError(null);
     setCancelRaceCompletedNotice(false);
     resetMutationsRef.current.resetCancel();
-  }, [selectedRunId, perm.fingerprint]);
+  }, [selectedRunId, scopedPermKey]);
 
   const historyItems = useMemo(
     () =>
@@ -317,17 +344,26 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     setExistingRunNotice(null);
     setCancelRaceCompletedNotice(false);
 
-    const capturedScope = { tenantId, legalEntityId, permKey: perm.fingerprint, signature: requestSignature };
+    const capturedScope = {
+      tenantId,
+      legalEntityId,
+      actorId,
+      membershipId,
+      permKey: scopedPermKey,
+      signature: requestSignature
+    };
 
     start.mutate(
       { request: { dueBefore, pageSize: 200 }, idempotencyKey },
       {
         onSuccess: (created) => {
           clearPendingRunSubmission(capturedScope.signature);
-          // Ignore late callback if user switched tenant, legal entity, or permissions while in flight
+          // Ignore late callback if user switched tenant, legal entity, actor, membership, or permissions while in flight
           if (
             activeScopeRef.current.tenantId !== capturedScope.tenantId ||
             activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
+            activeScopeRef.current.actorId !== capturedScope.actorId ||
+            activeScopeRef.current.membershipId !== capturedScope.membershipId ||
             activeScopeRef.current.permKey !== capturedScope.permKey
           ) {
             return;
@@ -346,6 +382,8 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
           if (
             activeScopeRef.current.tenantId !== capturedScope.tenantId ||
             activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
+            activeScopeRef.current.actorId !== capturedScope.actorId ||
+            activeScopeRef.current.membershipId !== capturedScope.membershipId ||
             activeScopeRef.current.permKey !== capturedScope.permKey
           ) {
             return;
@@ -407,7 +445,15 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     expectedVersion: number;
     note?: string | undefined;
   }) => {
-    const capturedScope = { tenantId, legalEntityId, permKey: perm.fingerprint, runId: completedRunId };
+    const capturedScope = {
+      tenantId,
+      legalEntityId,
+      actorId,
+      membershipId,
+      permKey: scopedPermKey,
+      runId: completedRunId,
+      recommendationId: input.id
+    };
     setReviewConflict(false);
     setReviewError(null);
     try {
@@ -415,7 +461,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       if (
         activeScopeRef.current.tenantId === capturedScope.tenantId &&
         activeScopeRef.current.legalEntityId === capturedScope.legalEntityId &&
-        activeScopeRef.current.permKey === capturedScope.permKey
+        activeScopeRef.current.actorId === capturedScope.actorId &&
+        activeScopeRef.current.membershipId === capturedScope.membershipId &&
+        activeScopeRef.current.permKey === capturedScope.permKey &&
+        activeScopeRef.current.selectedRunId === capturedScope.runId &&
+        activeScopeRef.current.reviewTargetId === capturedScope.recommendationId
       ) {
         setReviewTarget(null);
       }
@@ -423,7 +473,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       if (
         activeScopeRef.current.tenantId !== capturedScope.tenantId ||
         activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId ||
-        activeScopeRef.current.permKey !== capturedScope.permKey
+        activeScopeRef.current.actorId !== capturedScope.actorId ||
+        activeScopeRef.current.membershipId !== capturedScope.membershipId ||
+        activeScopeRef.current.permKey !== capturedScope.permKey ||
+        activeScopeRef.current.selectedRunId !== capturedScope.runId ||
+        activeScopeRef.current.reviewTargetId !== capturedScope.recommendationId
       ) {
         return;
       }
@@ -1529,7 +1583,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                                       completedRunId ?? "",
                                       tenantId,
                                       legalEntityId,
-                                      perm.fingerprint
+                                      scopedPermKey
                                     )
                                   })
                                 }
@@ -1689,7 +1743,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                     variant="secondary"
                     onPress={() =>
                       void queryClient.resetQueries({
-                        queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, perm.fingerprint)
+                        queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, scopedPermKey)
                       })
                     }
                   >
@@ -1793,7 +1847,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         runId={completedRunId}
         tenantId={tenantId}
         legalEntityId={legalEntityId}
-        permKey={perm.fingerprint}
+        permKey={scopedPermKey}
         evidenceItems={evidenceItems}
         evidenceNextCursor={latestEvidenceNextCursor}
         recommendations={recommendations.data ?? []}

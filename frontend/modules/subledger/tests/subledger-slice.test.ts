@@ -23,6 +23,10 @@ import {
   resolveEvidenceForRecommendation,
   summarizeRecommendationCustomers
 } from "../components/collections-analysis-helpers.ts";
+import {
+  fetchBoundedLinkedEvidence,
+  MAX_BOUNDED_EVIDENCE_ROWS
+} from "../hooks/collections-analysis-queries.ts";
 
 describe("Subledger Vertical Slice Contracts & Invariants", () => {
   it("F14 / Exact Decimal Safety — preserves all financial balances and transaction amounts as invariant strings without floating-point conversion", () => {
@@ -398,5 +402,175 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
     assert.equal(multiCurrency[0]?.metrics.length, 2);
     assert.equal(multiCurrency[1]?.currency, "USD");
     assert.equal(multiCurrency[1]?.metrics[0]?.amount, "500.00");
+
+    // EA-P4-C-F: Stable customer identity (never deduplicate by display name!)
+    assert.deepEqual(
+      summarizeRecommendationCustomers([
+        {
+          id: "r-same-name-1",
+          ruleCode: "OVERDUE_HIGH_BALANCE",
+          status: "Open",
+          priority: "High",
+          partyId: "p-1",
+          partyLabel: "شركة النور",
+          explanation: "e1",
+          version: 1
+        },
+        {
+          id: "r-same-name-2",
+          ruleCode: "OVERDUE_HIGH_BALANCE",
+          status: "Open",
+          priority: "High",
+          partyId: "p-2",
+          partyLabel: "شركة النور",
+          explanation: "e2",
+          version: 1
+        },
+        {
+          id: "r-repeat-p1",
+          ruleCode: "PARTIAL_SETTLEMENT_FOLLOW_UP",
+          status: "Open",
+          priority: "Medium",
+          partyId: "p-1",
+          partyLabel: "شركة النور",
+          explanation: "e3",
+          version: 1
+        },
+        {
+          id: "r-missing-id-1",
+          ruleCode: "OVERDUE_HIGH_BALANCE",
+          status: "Open",
+          priority: "High",
+          partyId: null,
+          partyLabel: "اسم متكرر بدون معرّف",
+          explanation: "e4",
+          version: 1
+        },
+        {
+          id: "r-missing-id-2",
+          ruleCode: "OVERDUE_HIGH_BALANCE",
+          status: "Open",
+          priority: "High",
+          partyId: undefined,
+          partyLabel: "اسم متكرر بدون معرّف",
+          explanation: "e5",
+          version: 1
+        }
+      ]),
+      { knownCount: 2, unidentifiedCount: 2 }
+    );
+  });
+
+  it("EA-P4-C-F / Bounded Evidence Scan — detects cross-page legacy ambiguity, repeated cursors, and enforces 500-row total budget", async () => {
+    const legacyRec = {
+      id: "rec-legacy-cross-page",
+      ruleCode: "OVERDUE_HIGH_BALANCE",
+      status: "Open" as const,
+      priority: "High" as const,
+      partyId: "p-1",
+      partyLabel: "Customer",
+      sourceReference: "INV-CROSS-100",
+      explanation: "legacy",
+      version: 1
+    };
+
+    // 1. Ambiguous legacy reference distributed across page 1 and page 2 must fail closed
+    const crossPageAmbiguous = await fetchBoundedLinkedEvidence({
+      recommendation: legacyRec,
+      loadedEvidence: [
+        {
+          evidenceType: "overdue_receivable",
+          sourceReference: "INV-CROSS-100",
+          currency: "EGP",
+          openAmount: "1000.00",
+          explanation: "p1",
+          partyId: "p-1",
+          sourceType: "OpenItem",
+          sourceItemId: "item-a"
+        }
+      ],
+      nextCursor: "page-2",
+      fetchPage: async () => ({
+        items: [
+          {
+            evidenceType: "overdue_receivable",
+            sourceReference: "INV-CROSS-100",
+            currency: "EGP",
+            openAmount: "2000.00",
+            explanation: "p2",
+            partyId: "p-1",
+            sourceType: "OpenItem",
+            sourceItemId: "item-b"
+          }
+        ],
+        nextCursor: null
+      })
+    });
+    assert.equal(crossPageAmbiguous.status, "incomplete");
+
+    // 2. Repeated cursor must stop cleanly and fail closed for legacy
+    let repeatCalls = 0;
+    const repeatedCursorRes = await fetchBoundedLinkedEvidence({
+      recommendation: legacyRec,
+      loadedEvidence: [],
+      nextCursor: undefined,
+      fetchPage: async () => {
+        repeatCalls += 1;
+        return {
+          items: [
+            {
+              evidenceType: "overdue_receivable",
+              sourceReference: "INV-CROSS-100",
+              currency: "EGP",
+              openAmount: "1000.00",
+              explanation: "p1",
+              partyId: "p-1",
+              sourceType: "OpenItem",
+              sourceItemId: `item-rep-${repeatCalls}`
+            }
+          ],
+          nextCursor: "stuck-cursor"
+        };
+      }
+    });
+    assert.equal(repeatCalls, 2);
+    assert.equal(repeatedCursorRes.status, "incomplete");
+
+    // 3. Total examined population respects 500-row cap including loadedEvidence
+    const preloaded = Array.from({ length: 450 }, (_, idx) => ({
+      evidenceType: "open_receivable",
+      sourceReference: `INV-PRE-${idx}`,
+      currency: "EGP",
+      openAmount: "10.00",
+      explanation: "pre",
+      partyId: "p-other",
+      sourceType: "OpenItem",
+      sourceItemId: `pre-${idx}`
+    }));
+    const requestedPageSizes: number[] = [];
+    const cappedRes = await fetchBoundedLinkedEvidence({
+      recommendation: legacyRec,
+      loadedEvidence: preloaded,
+      nextCursor: "c-next",
+      fetchPage: async (_cursor, pageSize) => {
+        requestedPageSizes.push(pageSize);
+        return {
+          items: Array.from({ length: pageSize }, (_, idx) => ({
+            evidenceType: "open_receivable",
+            sourceReference: idx === 0 ? "INV-CROSS-100" : `INV-EXTRA-${idx}`,
+            currency: "EGP",
+            openAmount: "10.00",
+            explanation: "extra",
+            partyId: "p-1",
+            sourceType: "OpenItem",
+            sourceItemId: `extra-${idx}`
+          })),
+          nextCursor: "more-beyond-500"
+        };
+      }
+    });
+    assert.equal(MAX_BOUNDED_EVIDENCE_ROWS, 500);
+    assert.deepEqual(requestedPageSizes, [50]);
+    assert.equal(cappedRes.status, "incomplete");
   });
 });

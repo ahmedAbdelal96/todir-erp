@@ -114,27 +114,27 @@ export interface CustomerSummaryCount {
 }
 
 /**
- * Counts distinct affected customers without collapsing unidentified customers into one
- * or equating recommendation count with customer count.
+ * Counts distinct affected customers strictly by authoritative `partyId`.
+ * Display names (`partyLabel`) are never treated as stable customer identities.
+ * Recommendations without a stable `partyId` are counted separately as unidentified.
  */
 export function summarizeRecommendationCustomers(
   recommendations: readonly AnalysisRecommendation[]
 ): CustomerSummaryCount {
-  const seen = new Set<string>();
+  const seenPartyIds = new Set<string>();
   let unidentifiedCount = 0;
 
   for (const item of recommendations) {
-    if (item.partyId) {
-      seen.add(`id:${item.partyId}`);
-    } else if (item.partyLabel && item.partyLabel.trim().length > 0) {
-      seen.add(`label:${item.partyLabel.trim()}`);
+    const partyId = item.partyId?.trim();
+    if (partyId) {
+      seenPartyIds.add(partyId);
     } else {
       unidentifiedCount += 1;
     }
   }
 
   return {
-    knownCount: seen.size,
+    knownCount: seenPartyIds.size,
     unidentifiedCount
   };
 }
@@ -361,6 +361,7 @@ export interface PendingRunSubmission {
 }
 
 const PENDING_RUN_STORAGE_PREFIX = "todir.analysis.pendingRun:";
+const inMemoryPendingRunStore = new Map<string, PendingRunSubmission>();
 
 function getSafeSessionStorage(): Storage | null {
   try {
@@ -374,11 +375,14 @@ function getSafeSessionStorage(): Storage | null {
 }
 
 export function readPendingRunSubmission(signature: string): PendingRunSubmission | null {
+  if (!signature) return null;
   const storage = getSafeSessionStorage();
-  if (!storage || !signature) return null;
+  if (!storage) {
+    return inMemoryPendingRunStore.get(signature) ?? null;
+  }
   try {
     const raw = storage.getItem(`${PENDING_RUN_STORAGE_PREFIX}${signature}`);
-    if (!raw) return null;
+    if (!raw) return inMemoryPendingRunStore.get(signature) ?? null;
     const parsed = JSON.parse(raw) as Partial<PendingRunSubmission>;
     if (
       parsed.signature === signature &&
@@ -394,24 +398,29 @@ export function readPendingRunSubmission(signature: string): PendingRunSubmissio
       };
     }
   } catch {
-    // Ignore malformed storage entry
+    // Fallback to in-memory store if storage read/parse fails
+    return inMemoryPendingRunStore.get(signature) ?? null;
   }
   return null;
 }
 
 export function savePendingRunSubmission(entry: PendingRunSubmission): void {
+  if (!entry.signature) return;
+  inMemoryPendingRunStore.set(entry.signature, entry);
   const storage = getSafeSessionStorage();
-  if (!storage || !entry.signature) return;
+  if (!storage) return;
   try {
     storage.setItem(`${PENDING_RUN_STORAGE_PREFIX}${entry.signature}`, JSON.stringify(entry));
   } catch {
-    // Ignore quota/storage errors
+    // In-memory store retains the key when sessionStorage is unavailable or full
   }
 }
 
 export function clearPendingRunSubmission(signature: string): void {
+  if (!signature) return;
+  inMemoryPendingRunStore.delete(signature);
   const storage = getSafeSessionStorage();
-  if (!storage || !signature) return;
+  if (!storage) return;
   try {
     storage.removeItem(`${PENDING_RUN_STORAGE_PREFIX}${signature}`);
   } catch {

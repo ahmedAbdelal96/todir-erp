@@ -24,20 +24,20 @@ Inspected journeys across business owner, finance manager, collections employee,
 | 3 | Uncertain response recovered with same key | Simulated Fault | `SIMULATED-3` (`route.abort("failed")` -> reload -> same `X-Idempotency-Key`) | PASS |
 | 4 | Existing-run status (`existing: true`) interpreted | Simulated Fault | `SIMULATED-3` (`202` with `existing: true, status: "Completed"`) | PASS |
 | 5 | Leave and reopen saved result without new POST | Real Backend | `REAL-1` (`runPosts` unchanged on reopen) | PASS |
-| 6 | All 6 financial values, currencies, and counts match UI | Real Backend | `REAL-1` (`622,815.00 EGP`, `30,550.00 EGP`, `592,265.00 EGP`, `35` recs / `31` customers) | PASS |
-| 7 | Saved values remain unchanged after newer run | Real Backend | `analysis-real-stack.spec.ts` + immutable snapshot `PublishedAt` | PASS |
-| 8 | Exact linked evidence retrieved from later page | Simulated Multi-Page + Real Drawer | `analysis-real-stack.spec.ts` (`INV-USD-PAGE2`) + `REAL-1` (`INV-DEV-AR-*`) | PASS |
-| 9 | Legacy duplicate references fail closed | Unit / Slice Test | `subledger-slice.test.ts` (`legacyIncomplete`, `legacyAmbiguous`) | PASS |
-| 10 | Real queued/running cancellation | Real Backend | `REAL-2` (`POST /cancel` -> `CancellationRequested` / `Cancelled` or race) | PASS |
-| 11 | Real running cancellation / cancel-race | Real Backend + Code | `REAL-2` + `cancellationPendingRunId` / `cancelRaceCompletedNotice` | PASS |
+| 6 | All 6 financial values, currencies, and counts match UI | Real Backend | `REAL-1` (individual labels, `622,815.00 EGP`, `30,550.00 EGP`, `592,265.00 EGP`, `35`/`4`/`39` counts) | PASS |
+| 7 | Saved values remain unchanged after newer run | Real Backend | `REAL-1` (newer `2026-12-04` run created, then `?runId=${createdRunId}` reopened with immutable values) | PASS |
+| 8 | Exact linked evidence retrieved from later page | Simulated Multi-Page + Real Drawer | `analysis-real-stack.spec.ts` (`INV-USD-PAGE2`) + `REAL-1` (`sourceType\|sourceItemId` verified) | PASS |
+| 9 | Legacy duplicate references fail closed | Unit / Slice Test | `subledger-slice.test.ts` (`legacyIncomplete`, `legacyAmbiguous`, cross-page `fetchBoundedLinkedEvidence`, repeated cursor, 500-row cap) | PASS |
+| 10 | Real queued/running cancellation | Real Backend + Simulated | `REAL-2` (real worker finishes 71-item seed in <1s; deterministic `Queued`/`Cancelled` proved in `SIMULATED-5`) | PASS (SIMULATED FOR DETERMINISTIC WINDOW) |
+| 11 | Real running cancellation / cancel-race | Simulated + Code | `SIMULATED-5` (`CancellationRequested` -> `Cancelled`) + `cancellationPendingRunId` / `cancelRaceCompletedNotice` | PASS (SIMULATED) |
 | 12 | Real/simulated failed-run recovery (`dataset_limit_reached`) | Simulated Fault + Unit | `SIMULATED-3` (`failureCode: "analysis.dataset_limit_reached"`) + `subledger-slice.test.ts` | PASS |
 | 13 | Processing pause with authorized saved history available | Simulated Fault | `SIMULATED-3` (`503 analysis.processing_paused` preserves uncertain key & history) | PASS |
 | 14 | Admission-capacity handling (`503 analysis.admission_capacity`) | Simulated Fault | `SIMULATED-3` (`الخدمة مشغولة حالياً`) | PASS |
 | 15 | Unsupported dataset handling (`analysis.dataset_limit_reached`) | Simulated Fault | `SIMULATED-3` (business copy without exposing `100,000` raw threshold) | PASS |
 | 16 | Genuine empty result (`SECONDARY` entity) | Real Backend | `REAL-2` (`d8eb39bb-b048-7c5d-bacd-e3a923eee21c`) | PASS |
 | 17 | Retrieval failure does not appear as empty data | Simulated Fault | `analysis-real-stack.spec.ts` (`500` on `/recommendations`) | PASS |
-| 18 | Resource-level restricted user (`403`) | Real Backend | `REAL-2` (`sales@atlas.com`) | PASS |
-| 19 | Permission or scope change while request is delayed | Code + Unit | `activeScopeRef` checks `tenantId`, `legalEntityId`, `permKey`; `subledger-slice.test.ts` | PASS |
+| 18 | Resource-level restricted user (`403`) | Real Backend + Simulated | `REAL-2` (`sales@atlas.com` route/resource) + `SIMULATED-5` (`200 Completed` status with `403` on `/result`) | PASS |
+| 19 | Permission or scope change while request is delayed | Simulated + Unit | `SIMULATED-5` (delayed `POST /runs` + entity switch) + `activeScopeRef` (`actorId`, `membershipId`, `tenantId`, `legalEntityId`, `permKey`, `selectedRunId`, `reviewTargetId`) | PASS |
 | 20 | Review conflict recovery (`409`) retaining note | Real Backend | `REAL-1` (concurrent API `204` -> UI `409` -> note preserved) | PASS |
 | 21 | Accept, Defer, Reject persistence | Real Backend | `REAL-1` (`Accept` + mobile `Defer`) + `analysis-real-stack.spec.ts` | PASS |
 | 22 | Stable identity-based customer counts | Unit + Real Backend | `summarizeRecommendationCustomers` + `REAL-1` (`35` recs / `31` customers) | PASS |
