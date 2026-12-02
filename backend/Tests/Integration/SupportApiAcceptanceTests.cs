@@ -413,10 +413,242 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         }
     }
 
+    [Fact]
+    public async Task PortalAttachmentsEnforceMalwareScanningRestartPersistenceAndCustomerIsolation()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the support attachment acceptance gate.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the support attachment acceptance gate.");
+        var endpoint = Environment.GetEnvironmentVariable("TODIR_FILES_PUBLIC_ENDPOINT") ?? "http://127.0.0.1:19000";
+        var accessKey = Environment.GetEnvironmentVariable("TODIR_FILES_ACCESS_KEY") ?? "todir";
+        var secretKey = Environment.GetEnvironmentVariable("TODIR_FILES_SECRET_KEY") ?? "LocalObject-2026-Module28!";
+        var scannerHost = Environment.GetEnvironmentVariable("TODIR_FILES_SCANNER_HOST") ?? "127.0.0.1";
+        var scannerPort = Environment.GetEnvironmentVariable("TODIR_FILES_SCANNER_PORT") ?? "3310";
+        var previousBucket = Environment.GetEnvironmentVariable("TODIR_FILES_BUCKET");
+        var bucket = $"support-proof-{Guid.CreateVersion7().ToString("N")[..12]}";
+        Environment.SetEnvironmentVariable("TODIR_FILES_BUCKET", bucket);
+
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        var portal = await ReadPortalFactsAsync(adminConnectionString, tenant.TenantId);
+        var password = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? "TodirDev2026!";
+        var scannerState = new ControlledPortalScannerState();
+        Guid? caseAId = null;
+        Guid? caseBId = null;
+        Guid? uploadedFileRef = null;
+        var internalFileId = Guid.CreateVersion7();
+        var otherFileId = Guid.CreateVersion7();
+        var uploadBytes = System.Text.Encoding.UTF8.GetBytes("Authorized Portal attachment persistence proof 2026");
+
+        try
+        {
+            using var factory1 = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString);
+                builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+                builder.UseSetting("TODIR_FILES_BUCKET", bucket);
+                builder.UseSetting("TODIR_FILES_PUBLIC_ENDPOINT", endpoint);
+                builder.UseSetting("TODIR_FILES_ACCESS_KEY", accessKey);
+                builder.UseSetting("TODIR_FILES_SECRET_KEY", secretKey);
+                builder.UseSetting("TODIR_FILES_SCANNER_HOST", scannerHost);
+                builder.UseSetting("TODIR_FILES_SCANNER_PORT", scannerPort);
+                builder.ConfigureTestServices(services =>
+                    services.AddSingleton<Core.Services.IPlatformFileMalwareScanner>(
+                        new ControlledPortalMalwareScanner(scannerState)));
+            });
+
+            var portalClient = factory1.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+            await LoginAsync(portalClient, "portal-requester@atlas.com", password);
+
+            var createA = await SendAsync(portalClient, HttpMethod.Post, "/api/v1/support/portal/cases", new
+            {
+                LegalEntityId = tenant.LegalEntityId,
+                CustomerPartyId = portal.PartyId,
+                SiteId = (Guid?)null,
+                Subject = "Portal attachment security proof",
+                Description = "Testing S3 upload, malware scanning, restart, and isolation."
+            }, ("Idempotency-Key", $"att-case-a-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, createA.StatusCode);
+            caseAId = (await createA.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid();
+
+            // Seed an Internal attachment & internal note on caseA + another customer's caseB with its own attachment.
+            await using (var admin = new NpgsqlConnection(adminConnectionString))
+            {
+                await admin.OpenAsync();
+                await using var tx = await admin.BeginTransactionAsync();
+                await using (var intMsg = new NpgsqlCommand("insert into business_support.support_message(tenant_id,id,case_id,conversation_id,author_type,visibility,channel,text_body,idempotency_key,created_at) select $1,$2,$3,id,'Agent','Internal','Manual','INTERNAL-ONLY-NOTE-HIDDEN',$4,now() from business_support.support_conversation where tenant_id=$1 and case_id=$3 limit 1", admin, tx))
+                {
+                    intMsg.Parameters.AddWithValue(tenant.TenantId); intMsg.Parameters.AddWithValue(Guid.CreateVersion7()); intMsg.Parameters.AddWithValue(caseAId.Value); intMsg.Parameters.AddWithValue($"int-note-{Guid.CreateVersion7():N}");
+                    await intMsg.ExecuteNonQueryAsync();
+                }
+                await using (var intFile = new NpgsqlCommand("insert into platform.file_record(id,tenant_id,owner_module,owner_entity_type,owner_entity_id,object_key,original_name,content_type,size,sha256,status,classification,created_by,created_at) values($1,$2,'support','case',$3,$4,'internal-secret.txt','text/plain',12,$5,'Ready','internal',$6,now())", admin, tx))
+                {
+                    intFile.Parameters.AddWithValue(internalFileId); intFile.Parameters.AddWithValue(tenant.TenantId); intFile.Parameters.AddWithValue(caseAId.Value);
+                    intFile.Parameters.AddWithValue($"tenant/{tenant.TenantId:D}/support/case/{caseAId.Value:D}/{internalFileId:D}");
+                    intFile.Parameters.AddWithValue(new string('a', 64)); intFile.Parameters.AddWithValue(tenant.AdminIdentityId);
+                    await intFile.ExecuteNonQueryAsync();
+                }
+                await using (var intAtt = new NpgsqlCommand("insert into business_support.support_case_attachment(tenant_id,id,case_id,file_id,visibility,created_by) values($1,$2,$3,$4,'Internal',$5)", admin, tx))
+                {
+                    intAtt.Parameters.AddWithValue(tenant.TenantId); intAtt.Parameters.AddWithValue(Guid.CreateVersion7()); intAtt.Parameters.AddWithValue(caseAId.Value);
+                    intAtt.Parameters.AddWithValue(internalFileId); intAtt.Parameters.AddWithValue(tenant.AdminIdentityId);
+                    await intAtt.ExecuteNonQueryAsync();
+                }
+
+                // Other customer caseB
+                var otherPartyId = Guid.CreateVersion7();
+                var otherExtId = Guid.CreateVersion7();
+                await using (var otherParty = new NpgsqlCommand("select id from foundation_directory.party where tenant_id=$1 and id<>$2 order by id limit 1", admin, tx))
+                {
+                    otherParty.Parameters.AddWithValue(tenant.TenantId); otherParty.Parameters.AddWithValue(portal.PartyId);
+                    otherPartyId = (Guid)(await otherParty.ExecuteScalarAsync() ?? throw new InvalidOperationException("Second party required."));
+                }
+                await using (var insExt = new NpgsqlCommand("insert into business_support.support_external_identity(tenant_id,id,channel,normalized_address,display_name,verification_state,linked_party_id) values($1,$2,'Portal',$3,'Other Customer','Verified',$4)", admin, tx))
+                {
+                    var addr = $"other-{otherExtId:N}@atlas.com".ToUpperInvariant();
+                    insExt.Parameters.AddWithValue(tenant.TenantId); insExt.Parameters.AddWithValue(otherExtId); insExt.Parameters.AddWithValue(addr);
+                    insExt.Parameters.AddWithValue(otherPartyId);
+                    await insExt.ExecuteNonQueryAsync();
+                }
+                caseBId = Guid.CreateVersion7();
+                await using (var insCaseB = new NpgsqlCommand("insert into business_support.support_case(tenant_id,id,legal_entity_id,case_number,customer_party_id,requester_external_identity_id,subject,channel,status,priority,severity,created_by,creation_idempotency_key) values($1,$2,$3,$4,$5,$6,'Other Customer Private Case','Portal','Open','Normal','Normal',$7,$8)", admin, tx))
+                {
+                    insCaseB.Parameters.AddWithValue(tenant.TenantId); insCaseB.Parameters.AddWithValue(caseBId.Value); insCaseB.Parameters.AddWithValue(tenant.LegalEntityId);
+                    insCaseB.Parameters.AddWithValue($"SUP-OTHER-{caseBId.Value.ToString("N")[^8..].ToUpperInvariant()}");
+                    insCaseB.Parameters.AddWithValue(otherPartyId); insCaseB.Parameters.AddWithValue(otherExtId); insCaseB.Parameters.AddWithValue(tenant.AdminIdentityId); insCaseB.Parameters.AddWithValue($"case-b-{Guid.CreateVersion7():N}");
+                    await insCaseB.ExecuteNonQueryAsync();
+                }
+                await using (var otherFile = new NpgsqlCommand("insert into platform.file_record(id,tenant_id,owner_module,owner_entity_type,owner_entity_id,object_key,original_name,content_type,size,sha256,status,classification,created_by,created_at) values($1,$2,'support','case',$3,$4,'other-customer.txt','text/plain',10,$5,'Ready','internal',$6,now())", admin, tx))
+                {
+                    otherFile.Parameters.AddWithValue(otherFileId); otherFile.Parameters.AddWithValue(tenant.TenantId); otherFile.Parameters.AddWithValue(caseBId.Value);
+                    otherFile.Parameters.AddWithValue($"tenant/{tenant.TenantId:D}/support/case/{caseBId.Value:D}/{otherFileId:D}");
+                    otherFile.Parameters.AddWithValue(new string('b', 64)); otherFile.Parameters.AddWithValue(tenant.AdminIdentityId);
+                    await otherFile.ExecuteNonQueryAsync();
+                }
+                await using (var otherAtt = new NpgsqlCommand("insert into business_support.support_case_attachment(tenant_id,id,case_id,file_id,visibility,created_by) values($1,$2,$3,$4,'Customer',$5)", admin, tx))
+                {
+                    otherAtt.Parameters.AddWithValue(tenant.TenantId); otherAtt.Parameters.AddWithValue(Guid.CreateVersion7()); otherAtt.Parameters.AddWithValue(caseBId.Value);
+                    otherAtt.Parameters.AddWithValue(otherFileId); otherAtt.Parameters.AddWithValue(tenant.AdminIdentityId);
+                    await otherAtt.ExecuteNonQueryAsync();
+                }
+                await tx.CommitAsync();
+            }
+
+            // 1. Clean upload intent -> MinIO presigned POST -> transient scanner failure (503) -> retry succeeds (Ready)
+            using var s3Client = new HttpClient();
+            var intentRes = await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseAId:D}/attachments/upload-intents", new
+            {
+                fileName = "portal-proof.txt",
+                contentType = "text/plain",
+                sizeBytes = uploadBytes.Length
+            });
+            Assert.Equal(HttpStatusCode.Created, intentRes.StatusCode);
+            var intentJson = await intentRes.Content.ReadFromJsonAsync<JsonElement>();
+            uploadedFileRef = intentJson.GetProperty("fileRef").GetGuid();
+            using (var form = new MultipartFormDataContent())
+            {
+                foreach (var field in intentJson.GetProperty("fields").EnumerateObject()) form.Add(new StringContent(field.Value.GetString()!), field.Name);
+                form.Add(new ByteArrayContent(uploadBytes), "file", "portal-proof.txt");
+                using var putRes = await s3Client.PostAsync(intentJson.GetProperty("url").GetString(), form);
+                Assert.True(putRes.IsSuccessStatusCode, await putRes.Content.ReadAsStringAsync());
+            }
+
+            // Interrupted/unavailable scanner -> 503, file NOT Ready/downloadable yet
+            var firstComplete = await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseAId:D}/attachments/uploads/{uploadedFileRef:D}/complete", new { });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, firstComplete.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseAId:D}/attachments/{uploadedFileRef:D}")).StatusCode);
+
+            // Retry succeeds
+            var retryComplete = await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseAId:D}/attachments/uploads/{uploadedFileRef:D}/complete", new { });
+            Assert.Equal(HttpStatusCode.OK, retryComplete.StatusCode);
+            Assert.True((await retryComplete.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ready").GetBoolean());
+
+            // 2. Malware upload -> rejected -> cannot be downloaded
+            var eicar = System.Text.Encoding.ASCII.GetBytes("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*");
+            var badIntentRes = await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseAId:D}/attachments/upload-intents", new
+            {
+                fileName = "eicar.txt",
+                contentType = "text/plain",
+                sizeBytes = eicar.Length
+            });
+            Assert.Equal(HttpStatusCode.Created, badIntentRes.StatusCode);
+            var badIntent = await badIntentRes.Content.ReadFromJsonAsync<JsonElement>();
+            var badFileRef = badIntent.GetProperty("fileRef").GetGuid();
+            using (var badForm = new MultipartFormDataContent())
+            {
+                foreach (var field in badIntent.GetProperty("fields").EnumerateObject()) badForm.Add(new StringContent(field.Value.GetString()!), field.Name);
+                badForm.Add(new ByteArrayContent(eicar), "file", "eicar.txt");
+                using var badPut = await s3Client.PostAsync(badIntent.GetProperty("url").GetString(), badForm);
+                Assert.True(badPut.IsSuccessStatusCode);
+            }
+            var badComplete = await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseAId:D}/attachments/uploads/{badFileRef:D}/complete", new { });
+            Assert.Equal(HttpStatusCode.OK, badComplete.StatusCode);
+            var badJson = await badComplete.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(badJson.GetProperty("rejected").GetBoolean());
+            Assert.Equal("files.malware_detected", badJson.GetProperty("reasonCode").GetString());
+            Assert.Equal(HttpStatusCode.NotFound, (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseAId:D}/attachments/{badFileRef:D}")).StatusCode);
+
+            // 3. Internal attachment & internal note hidden from portal customer
+            var caseADetail = await (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseAId:D}")).Content.ReadFromJsonAsync<JsonElement>();
+            Assert.DoesNotContain("INTERNAL-ONLY-NOTE-HIDDEN", caseADetail.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain(internalFileId.ToString("D"), caseADetail.GetProperty("attachments").GetRawText(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(HttpStatusCode.NotFound, (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseAId:D}/attachments/{internalFileId:D}")).StatusCode);
+
+            // 4. Real cross-customer isolation against persisted caseB and attachment
+            var listJson = await (await portalClient.GetAsync("/api/v1/support/portal/cases")).Content.ReadFromJsonAsync<JsonElement>();
+            Assert.DoesNotContain(caseBId.Value.ToString("D"), listJson.GetRawText(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(HttpStatusCode.NotFound, (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseBId:D}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseBId:D}/reply", new { text = "Unauthorized reply" }, ("Idempotency-Key", Guid.NewGuid().ToString()))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(portalClient, HttpMethod.Post, $"/api/v1/support/portal/cases/{caseBId:D}/attachments/upload-intents", new { fileName = "x.txt", contentType = "text/plain", sizeBytes = 1 })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await portalClient.GetAsync($"/api/v1/support/portal/cases/{caseBId:D}/attachments/{otherFileId:D}")).StatusCode);
+
+            // 5. Independent API instance / API restart persistence verification
+            using var factory2 = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString);
+                builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+                builder.UseSetting("TODIR_FILES_BUCKET", bucket);
+                builder.UseSetting("TODIR_FILES_PUBLIC_ENDPOINT", endpoint);
+                builder.UseSetting("TODIR_FILES_ACCESS_KEY", accessKey);
+                builder.UseSetting("TODIR_FILES_SECRET_KEY", secretKey);
+                builder.UseSetting("TODIR_FILES_SCANNER_HOST", scannerHost);
+                builder.UseSetting("TODIR_FILES_SCANNER_PORT", scannerPort);
+            });
+            var portalClient2 = factory2.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+            await LoginAsync(portalClient2, "portal-requester@atlas.com", password);
+            var dlRes = await portalClient2.GetAsync($"/api/v1/support/portal/cases/{caseAId:D}/attachments/{uploadedFileRef:D}");
+            Assert.Equal(HttpStatusCode.OK, dlRes.StatusCode);
+            var dlUrl = (await dlRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("downloadUrl").GetString();
+            Assert.Contains("X-Amz-Signature=", dlUrl, StringComparison.Ordinal);
+            var downloaded = await s3Client.GetByteArrayAsync(dlUrl);
+            Assert.Equal(uploadBytes, downloaded);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TODIR_FILES_BUCKET", previousBucket);
+            if (caseAId is { } aId) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, aId);
+            if (caseBId is { } bId) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, bId);
+        }
+    }
+
+    private sealed class ControlledPortalScannerState { public int Calls; }
+    private sealed class ControlledPortalMalwareScanner(ControlledPortalScannerState state) : Core.Services.IPlatformFileMalwareScanner
+    {
+        public Task<bool> IsCleanAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref state.Calls);
+            if (call == 1) throw new Shared.Contracts.Platform.PlatformFileStorageUnavailableException();
+            var text = System.Text.Encoding.ASCII.GetString(content.Span);
+            return Task.FromResult(!text.Contains("EICAR-STANDARD-ANTIVIRUS-TEST-FILE", StringComparison.Ordinal));
+        }
+    }
+
     private static async Task LoginAsync(HttpClient client, string email, string password)
     {
         var response = await SendAsync(client, HttpMethod.Post, "/api/v1/auth/login", new { email, password });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object body, params (string Name, string Value)[] headers)

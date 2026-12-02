@@ -176,7 +176,14 @@ public sealed class SupportPortalRepository(
         return new(file.FileRef, string.Empty, file.ContentType, file.SizeBytes, file.Classification, clock.GetUtcNow(), null, null);
     }
 
-    public async Task<PortalAttachmentView> UploadAttachmentAsync(TenantId tenantId, Guid externalIdentityId, Guid caseId, string originalName, string contentType, byte[] content, CancellationToken ct)
+    public async Task<SignedPlatformFileUpload> CreateAttachmentUploadIntentAsync(
+        TenantId tenantId,
+        Guid actorId,
+        Guid membershipId,
+        Guid externalIdentityId,
+        Guid caseId,
+        CreatePortalAttachmentUploadIntentRequest request,
+        CancellationToken ct)
     {
         if (fileUploads is null) throw new SupportException("support.portal_attachment_unavailable");
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -185,28 +192,36 @@ public sealed class SupportPortalRepository(
         await EnsurePrincipalAsync(connection, transaction, tenantId, externalIdentityId, ct);
         var authorizedCase = await ReadAuthorizedCaseAsync(connection, transaction, tenantId, externalIdentityId, caseId, ct);
         if (authorizedCase is null) throw new SupportException("support.portal_case_not_found");
-        var uploaded = await fileUploads.UploadDirectAsync(tenantId, externalIdentityId, externalIdentityId, "support", "case", caseId, originalName, contentType, content, "internal", ct);
-        await using var insert = new NpgsqlCommand("insert into business_support.support_case_attachment(tenant_id,id,case_id,file_id,visibility,created_by) values($1,$2,$3,$4,'Customer',$5) on conflict(tenant_id,file_id) do nothing", connection, transaction);
-        Add(insert, tenantId.Value, Guid.CreateVersion7(), caseId, uploaded.FileRef, externalIdentityId);
-        await insert.ExecuteNonQueryAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(uploaded.FileRef, originalName, uploaded.ContentType, uploaded.SizeBytes, uploaded.Classification, clock.GetUtcNow(), null, null);
+        return await fileUploads.CreateUploadIntentAsync(tenantId, actorId, membershipId, "support", "case", caseId, request.FileName, request.ContentType, request.SizeBytes, "internal", ct)
+            ?? throw new SupportException("support.portal_attachment_unavailable");
     }
 
-    public async Task<(byte[] Content, string ContentType, string OriginalName)?> DownloadAttachmentAsync(TenantId tenantId, Guid externalIdentityId, Guid caseId, Guid fileId, CancellationToken ct)
+    public async Task<PlatformFileUploadCompletion> CompleteAttachmentUploadAsync(
+        TenantId tenantId,
+        Guid actorId,
+        Guid membershipId,
+        Guid externalIdentityId,
+        Guid caseId,
+        Guid fileRef,
+        CancellationToken ct)
     {
+        if (fileUploads is null) throw new SupportException("support.portal_attachment_unavailable");
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
         await EnsurePrincipalAsync(connection, transaction, tenantId, externalIdentityId, ct);
         var authorizedCase = await ReadAuthorizedCaseAsync(connection, transaction, tenantId, externalIdentityId, caseId, ct);
         if (authorizedCase is null) throw new SupportException("support.portal_case_not_found");
-        await using var check = new NpgsqlCommand("select 1 from business_support.support_case_attachment a left join business_support.support_message m on m.tenant_id=a.tenant_id and m.id=a.message_id where a.tenant_id=$1 and a.case_id=$2 and a.file_id=$3 and a.visibility='Customer' and (a.message_id is null or m.visibility='Customer')", connection, transaction);
-        Add(check, tenantId.Value, caseId, fileId);
-        var exists = await check.ExecuteScalarAsync(ct) is not null;
         await transaction.CommitAsync(ct);
-        if (!exists) return null;
-        return await files.ReadReadyContentAsync(tenantId, fileId, "support", "case", caseId, ct);
+
+        var completion = await fileUploads.CompleteUploadAsync(tenantId, actorId, membershipId, "support", "case", caseId, fileRef, ct)
+            ?? throw new SupportException("support.portal_attachment_not_found");
+        if (completion.Ready)
+        {
+            await AttachReadyFileAsync(tenantId, externalIdentityId, caseId, new(fileRef), ct);
+        }
+        return completion;
     }
 
     public async Task<IReadOnlyCollection<KnowledgeArticleView>> SearchPublicKnowledgeAsync(TenantId tenantId, string query, string? locale, CancellationToken ct)

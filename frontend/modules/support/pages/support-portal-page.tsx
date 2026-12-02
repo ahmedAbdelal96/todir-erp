@@ -112,6 +112,19 @@ export function SupportPortalPage(): React.JSX.Element {
     }
   };
 
+  const handleDownloadAttachment = async (fileId: string) => {
+    if (!selectedCaseId) return;
+    setFeedback(null);
+    try {
+      const att = await supportApi.portalGetAttachment(selectedCaseId, fileId);
+      if (att.downloadUrl) {
+        window.open(att.downloadUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+    }
+  };
+
   const handleCsat = async () => {
     if (!selectedCaseId) return;
     setPending(true);
@@ -320,13 +333,13 @@ export function SupportPortalPage(): React.JSX.Element {
                               style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", padding: "0.45rem 0.65rem", border: "1px solid #e2e8f0", borderRadius: "6px" }}
                             >
                               <BidiText>{att.originalName || att.fileId}</BidiText>
-                              <a
-                                href={supportApi.portalDownloadAttachmentUrl(selectedCaseId, att.fileId)}
-                                download={att.originalName || undefined}
-                                style={{ color: "#102a43", fontWeight: 600, fontSize: "0.8125rem", textDecoration: "underline" }}
+                              <Button
+                                size="small"
+                                variant="secondary"
+                                onPress={() => void handleDownloadAttachment(att.fileId)}
                               >
                                 {t("portal.downloadAttachment")}
-                              </a>
+                              </Button>
                             </div>
                           ))}
                         </div>

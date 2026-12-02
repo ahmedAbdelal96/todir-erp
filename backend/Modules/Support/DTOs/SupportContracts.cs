@@ -73,6 +73,7 @@ public sealed record PortalCaseDetails(PortalCaseSummary Case, IReadOnlyCollecti
 public sealed record PortalCsatRequest(int Score, string? Comment);
 public sealed record PortalCsatView(Guid Id, int Score, string? Comment, DateTimeOffset SubmittedAt);
 public sealed record AttachPortalFileRequest(Guid FileId);
+public sealed record CreatePortalAttachmentUploadIntentRequest(string FileName, string ContentType, long SizeBytes);
 public sealed record GrantPortalAccessScopeRequest(Guid ExternalIdentityId, Guid PartyId, string Role, Guid? SiteId, string Reason);
 public sealed record PortalAccessScopeView(Guid Id, Guid ExternalIdentityId, Guid PartyId, string Role, Guid? SiteId, bool Active, DateTimeOffset GrantedAt);
 public sealed record PortalCaseExport(PortalCaseDetails Case, DateTimeOffset ExportedAt, bool Redacted, bool LegalHold);

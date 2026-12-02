@@ -375,27 +375,54 @@ export const supportApi = {
     postJson<PortalMessageView>(`/api/v1/support/portal/cases/${caseId}/reply`, { text }, idempotencyKey),
   portalAttachFile: (caseId: string, fileId: string) =>
     postJson<PortalAttachmentView>(`/api/v1/support/portal/cases/${caseId}/attachments`, { fileId }),
-  portalUploadAttachment: async (caseId: string, file: File): Promise<PortalAttachmentView> => {
-    const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
-    const csrfJson = (await csrfRes.json().catch(() => ({}))) as { token?: string };
-    const form = new FormData();
-    form.append("file", file);
-    const headers = new Headers();
-    if (csrfJson.token) headers.set("X-CSRF-TOKEN", csrfJson.token);
-    const res = await fetch(`/api/v1/support/portal/cases/${caseId}/attachments/upload`, {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: form
+  portalCreateAttachmentUploadIntent: (
+    caseId: string,
+    payload: { fileName: string; contentType: string; sizeBytes: number }
+  ) =>
+    postJson<{
+      fileRef: string;
+      url: string;
+      fields: Record<string, string>;
+      contentType: string;
+      sizeBytes: number;
+      expiresAt: string;
+    }>(`/api/v1/support/portal/cases/${caseId}/attachments/upload-intents`, payload),
+  portalCompleteAttachmentUpload: (caseId: string, fileRef: string) =>
+    postJson<{ ready: boolean; rejected: boolean; reasonCode?: string | null }>(
+      `/api/v1/support/portal/cases/${caseId}/attachments/uploads/${fileRef}/complete`,
+      {}
+    ),
+  portalGetAttachment: (caseId: string, fileId: string) =>
+    getJson<PortalAttachmentView>(`/api/v1/support/portal/cases/${caseId}/attachments/${fileId}`),
+  portalUploadAttachment: async (caseId: string, file: File) => {
+    const contentType = file.type || "application/octet-stream";
+    const intent = await postJson<{
+      fileRef: string;
+      url: string;
+      fields: Record<string, string>;
+    }>(`/api/v1/support/portal/cases/${caseId}/attachments/upload-intents`, {
+      fileName: file.name,
+      contentType,
+      sizeBytes: file.size
     });
-    if (!res.ok) {
-      const payload = await res.json().catch(() => ({}));
-      throw payload;
+    const form = new FormData();
+    for (const [key, value] of Object.entries(intent.fields)) {
+      form.append(key, value);
     }
-    return (await res.json()) as PortalAttachmentView;
+    form.append("file", file);
+    const uploadRes = await fetch(intent.url, { method: "POST", body: form });
+    if (!uploadRes.ok) {
+      throw { code: "platform.files_storage_unavailable" };
+    }
+    const completion = await postJson<{ ready: boolean; rejected: boolean; reasonCode?: string | null }>(
+      `/api/v1/support/portal/cases/${caseId}/attachments/uploads/${intent.fileRef}/complete`,
+      {}
+    );
+    if (completion.rejected || !completion.ready) {
+      throw { code: completion.reasonCode ?? "files.content_validation_failed" };
+    }
+    return intent.fileRef;
   },
-  portalDownloadAttachmentUrl: (caseId: string, fileId: string) =>
-    `/api/v1/support/portal/cases/${caseId}/attachments/${fileId}/content`,
   portalSubmitCsat: (caseId: string, score: number, comment: string | null) =>
     postJson<PortalCsatView>(`/api/v1/support/portal/cases/${caseId}/csat`, { score, comment }),
   portalSearchKnowledge: (query: string, locale?: string) =>

@@ -25,34 +25,47 @@ public static class SupportModuleExtensions
         group.MapPost("/portal/cases", async (CreatePortalCaseRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.CreateCaseAsync(Tenant(http), id, request, Idempotency(http), ct), false, StatusCodes.Status201Created));
         group.MapPost("/portal/cases/{caseId:guid}/reply", async (Guid caseId, AddSupportMessageRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.ReplyAsync(Tenant(http), id, caseId, request.Text, Idempotency(http), ct), false, StatusCodes.Status201Created));
         group.MapPost("/portal/cases/{caseId:guid}/attachments", async (Guid caseId, AttachPortalFileRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.AttachReadyFileAsync(Tenant(http), id, caseId, request, ct), false, StatusCodes.Status201Created));
-        group.MapPost("/portal/cases/{caseId:guid}/attachments/upload", async (Guid caseId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
+        group.MapPost("/portal/cases/{caseId:guid}/attachments/upload-intents", async (Guid caseId, CreatePortalAttachmentUploadIntentRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
         {
             var identityId = await PortalIdentityAsync(http, repo, ct);
-            if (identityId is null) return Results.Forbid();
-            if (!http.Request.HasFormContentType) return Results.BadRequest(new { code = "support.portal_attachment_missing" });
-            var form = await http.Request.ReadFormAsync(ct);
-            var file = form.Files.Count > 0 ? form.Files[0] : null;
-            if (file is null || file.Length <= 0 || file.Length > 10 * 1024 * 1024)
-                return Results.BadRequest(new { code = "support.portal_attachment_invalid" });
-            await using var ms = new MemoryStream();
-            await file.CopyToAsync(ms, ct);
-            return await PortalExecute(http, identityId, id => repo.UploadAttachmentAsync(Tenant(http), id, caseId, file.FileName, string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ms.ToArray(), ct), false, StatusCodes.Status201Created);
-        });
-        group.MapGet("/portal/cases/{caseId:guid}/attachments/{fileId:guid}", async (Guid caseId, Guid fileId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.GetAttachmentAsync(Tenant(http), id, caseId, fileId, ct), true));
-        group.MapGet("/portal/cases/{caseId:guid}/attachments/{fileId:guid}/content", async (Guid caseId, Guid fileId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
-        {
-            var identityId = await PortalIdentityAsync(http, repo, ct);
-            if (identityId is null) return Results.Forbid();
+            if (identityId is null || !TryActorAndMembership(http, out var actorId, out var membershipId)) return Results.Forbid();
             try
             {
-                var content = await repo.DownloadAttachmentAsync(Tenant(http), identityId.Value, caseId, fileId, ct);
-                return content is null ? Results.NotFound() : Results.File(content.Value.Content, content.Value.ContentType, content.Value.OriginalName);
+                var intent = await repo.CreateAttachmentUploadIntentAsync(Tenant(http), actorId, membershipId, identityId.Value, caseId, request, ct);
+                return Results.Created(http.Request.Path, intent);
+            }
+            catch (Shared.Contracts.Platform.PlatformFileStorageUnavailableException)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "platform.files_storage_unavailable");
+            }
+            catch (Core.Services.PlatformFileContentRejectedException ex)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: ex.ReasonCode, extensions: new Dictionary<string, object?> { ["code"] = ex.ReasonCode });
             }
             catch (SupportException ex)
             {
-                return ex.Code.Contains("not_found", StringComparison.Ordinal) ? Results.NotFound() : Results.Forbid();
+                return PortalSupportError(ex);
             }
         });
+        group.MapPost("/portal/cases/{caseId:guid}/attachments/uploads/{fileRef:guid}/complete", async (Guid caseId, Guid fileRef, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
+        {
+            var identityId = await PortalIdentityAsync(http, repo, ct);
+            if (identityId is null || !TryActorAndMembership(http, out var actorId, out var membershipId)) return Results.Forbid();
+            try
+            {
+                var completion = await repo.CompleteAttachmentUploadAsync(Tenant(http), actorId, membershipId, identityId.Value, caseId, fileRef, ct);
+                return Results.Ok(completion);
+            }
+            catch (Shared.Contracts.Platform.PlatformFileStorageUnavailableException)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "platform.files_storage_unavailable");
+            }
+            catch (SupportException ex)
+            {
+                return PortalSupportError(ex);
+            }
+        });
+        group.MapGet("/portal/cases/{caseId:guid}/attachments/{fileId:guid}", async (Guid caseId, Guid fileId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.GetAttachmentAsync(Tenant(http), id, caseId, fileId, ct), true));
         group.MapPost("/portal/cases/{caseId:guid}/csat", async (Guid caseId, PortalCsatRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.SubmitCsatAsync(Tenant(http), id, caseId, request, ct), false, StatusCodes.Status201Created));
         group.MapGet("/portal/knowledge/search", async (string? query, string? locale, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), _ => repo.SearchPublicKnowledgeAsync(Tenant(http), query ?? string.Empty, locale, ct)));
         group.MapPost("/portal/access-scopes", async (GrantPortalAccessScopeRequest request, HttpContext http, SupportPortalRepository repo, IAuthorizationSubjectStore subjects, IPermissionAuthorizer auth, CancellationToken ct) => await Execute(http, await AccessAsync(http, subjects, auth, "support.settings.manage", ct), () => repo.GrantAccessScopeAsync(Tenant(http), Actor(http), request, ct), false, StatusCodes.Status201Created));
@@ -185,6 +198,20 @@ public static class SupportModuleExtensions
     {
         var direct = http.Request.Headers["Idempotency-Key"].ToString();
         return string.IsNullOrWhiteSpace(direct) ? http.Request.Headers["X-Idempotency-Key"].ToString() : direct;
+    }
+    private static IResult PortalSupportError(SupportException ex)
+    {
+        var statusCode = ex.Code.Contains("not_found", StringComparison.Ordinal) ? 404 : ex.Code.Contains("conflict", StringComparison.Ordinal) || ex.Code.Contains("transition", StringComparison.Ordinal) ? 409 : ex.Code.Contains("denied", StringComparison.Ordinal) || ex.Code.Contains("unauthorized", StringComparison.Ordinal) ? 403 : 400;
+        return Results.Problem(statusCode: statusCode, title: ex.Code, extensions: new Dictionary<string, object?> { ["code"] = ex.Code });
+    }
+    private static bool TryActorAndMembership(HttpContext http, out Guid actorId, out Guid membershipId)
+    {
+        actorId = Guid.Empty;
+        membershipId = Guid.Empty;
+        return Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out actorId)
+            && Guid.TryParse(http.User.FindFirstValue("membership_id"), out membershipId)
+            && actorId != Guid.Empty
+            && membershipId != Guid.Empty;
     }
     private static TenantId Tenant(HttpContext http) => new(Guid.Parse(http.User.FindFirstValue("tenant_id")!));
     private static Guid Actor(HttpContext http) => Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);

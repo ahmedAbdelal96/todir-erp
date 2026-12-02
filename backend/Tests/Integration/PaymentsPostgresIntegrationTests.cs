@@ -1183,6 +1183,21 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
             Assert.Single(results, r => r is null);
             var rejected = Assert.Single(results, r => r is not null);
             Assert.Equal("payments.refund_amount_exceeds_remaining", Assert.IsType<PaymentException>(rejected).Code);
+
+            // Concurrent replay of the SAME logical refund review consuming the entire remaining 100.00: must converge on the same review.
+            var sameReq = new Shared.Contracts.Support.SupportRefundReviewRequest(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.PaymentAccountId, "100.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-same");
+            var sameOwnerReq = new Shared.Contracts.Support.SupportHandoffOwnerRequest(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Same key concurrent", $"{keyPrefix}-same", "{}");
+            var s1 = payments.CreateRefundReviewFromSupportAsync(tenant, fixture.ActorId, sameOwnerReq, sameReq, CancellationToken.None);
+            var s2 = payments.CreateRefundReviewFromSupportAsync(tenant, fixture.ActorId, sameOwnerReq, sameReq, CancellationToken.None);
+            var sameResults = await Task.WhenAll(s1, s2);
+            Assert.Equal(sameResults[0].OwnerObjectId, sameResults[1].OwnerObjectId);
+            Assert.Contains(sameResults, r => !r.IdempotentReplay);
+            Assert.Contains(sameResults, r => r.IdempotentReplay);
+
+            // Conflicting payload with the same idempotency key must be rejected.
+            var conflictEx = await Assert.ThrowsAsync<PaymentException>(() => payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId, sameOwnerReq, sameReq with { Amount = "50.00" }, CancellationToken.None));
+            Assert.Equal("payments.idempotency_conflict", conflictEx.Code);
         }
         finally
         {

@@ -425,24 +425,56 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await page.getByRole("button", { name: /إرسال رد للعميل|Reply/i }).click();
     await expect(page.getByText("يرجى تأكيد موعد الوصول المتوقع للشحنة.").first()).toBeVisible({ timeout: 15_000 });
 
-    // Upload & download authorized attachment
+    // Upload & download authorized attachment via approved S3 presigned URL + ClamAV scan
     await page.getByTestId("portal-file-input").setInputFiles({
       name: "portal-evidence.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("TODIR Portal Attachment Evidence 2026", "utf8")
     });
-    await expect(page.getByText("portal-evidence.txt").first()).toBeVisible({ timeout: 15_000 });
-    const downloadHref = await page.getByRole("link", { name: /تنزيل|Download/i }).first().getAttribute("href");
-    expect(downloadHref).toBeTruthy();
-    const downloadRes = await page.request.get(downloadHref!);
+    await expect(page.getByText("portal-evidence.txt").first()).toBeVisible({ timeout: 20_000 });
+    const [attMetaRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/v1/support/portal/cases/") && r.url().includes("/attachments/") && r.request().method() === "GET"),
+      page.getByRole("button", { name: /تنزيل|Download/i }).first().click()
+    ]);
+    expect(attMetaRes.status()).toBe(200);
+    const attMeta = (await attMetaRes.json()) as { downloadUrl?: string };
+    expect(attMeta.downloadUrl).toContain("X-Amz-Signature=");
+    const downloadRes = await page.request.get(attMeta.downloadUrl!);
     expect(downloadRes.status()).toBe(200);
     expect(await downloadRes.text()).toBe("TODIR Portal Attachment Evidence 2026");
 
-    // Cross-customer isolation: accessing an unauthorized case or attachment must fail closed
-    const unauthorizedCaseRes = await page.request.get("/api/v1/support/portal/cases/00000000-0000-0000-0000-000000000999");
-    expect([403, 404]).toContain(unauthorizedCaseRes.status());
-    const unauthorizedAttRes = await page.request.get("/api/v1/support/portal/cases/00000000-0000-0000-0000-000000000999/attachments/00000000-0000-0000-0000-000000000999/content");
-    expect([403, 404]).toContain(unauthorizedAttRes.status());
+    // Real cross-customer isolation using an actual persisted case belonging to another customer (SUP-SEED-02)
+    const adminCtx = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin });
+    const adminCsrf = ((await (await adminCtx.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+    await adminCtx.request.post("/api/v1/auth/login", {
+      headers: { "X-CSRF-TOKEN": adminCsrf },
+      data: { email: "admin@atlas.com", password: process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!" }
+    });
+    const allCases = (await (await adminCtx.request.get("/api/v1/support/cases?pageSize=25")).json()) as Array<{ id: string; number: string }>;
+    const otherCustomerCase = allCases.find((c) => c.number === "SUP-SEED-02");
+    expect(otherCustomerCase?.id).toBeTruthy();
+    await adminCtx.close();
+
+    const portalList = (await (await page.request.get("/api/v1/support/portal/cases")).json()) as Array<{ id: string }>;
+    expect(portalList.some((c) => c.id === otherCustomerCase!.id)).toBe(false);
+    expect([403, 404]).toContain((await page.request.get(`/api/v1/support/portal/cases/${otherCustomerCase!.id}`)).status());
+    const portalCsrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+    expect([403, 404]).toContain(
+      (
+        await page.request.post(`/api/v1/support/portal/cases/${otherCustomerCase!.id}/reply`, {
+          headers: { "X-CSRF-TOKEN": portalCsrf, "Idempotency-Key": `iso-reply-${Date.now()}` },
+          data: { text: "Unauthorized cross-customer reply" }
+        })
+      ).status()
+    );
+    expect([403, 404]).toContain(
+      (
+        await page.request.post(`/api/v1/support/portal/cases/${otherCustomerCase!.id}/attachments/upload-intents`, {
+          headers: { "X-CSRF-TOKEN": portalCsrf },
+          data: { fileName: "x.txt", contentType: "text/plain", sizeBytes: 5 }
+        })
+      ).status()
+    );
 
     const portalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
     expect(portalOverflow).toBe(false);

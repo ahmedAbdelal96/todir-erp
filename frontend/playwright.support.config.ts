@@ -77,7 +77,13 @@ export default defineConfig({
         TODIR_CORS_ORIGINS: "http://127.0.0.1:5181,http://localhost:5181",
         ASPNETCORE_ENVIRONMENT: "Development",
         TODIR_ENABLE_ACCEPTANCE_DIAGNOSTICS: "true",
-        TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: diagnosticToken
+        TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: diagnosticToken,
+        TODIR_FILES_BUCKET: process.env["TODIR_FILES_BUCKET"] || "support-acceptance-files",
+        TODIR_FILES_PUBLIC_ENDPOINT: process.env["TODIR_FILES_PUBLIC_ENDPOINT"] || "http://127.0.0.1:19000",
+        TODIR_FILES_ACCESS_KEY: process.env["TODIR_FILES_ACCESS_KEY"] || "todir",
+        TODIR_FILES_SECRET_KEY: process.env["TODIR_FILES_SECRET_KEY"] || "LocalObject-2026-Module28!",
+        TODIR_FILES_SCANNER_HOST: process.env["TODIR_FILES_SCANNER_HOST"] || "127.0.0.1",
+        TODIR_FILES_SCANNER_PORT: process.env["TODIR_FILES_SCANNER_PORT"] || "3310"
       }
     },
     {
