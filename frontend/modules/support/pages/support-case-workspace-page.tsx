@@ -667,11 +667,35 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
                         label={translateHandoffState(t, h.state)}
                       />
                     </div>
-                    {h.linkedObjectType && h.linkedObjectId && (
-                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted, #64748b)" }}>
-                        <BidiText>
-                          {`${t(`handoff.ownerTypes.${h.linkedObjectType}`, { defaultValue: h.linkedObjectType })}: #${h.linkedObjectId.slice(0, 8).toUpperCase()}`}
-                        </BidiText>
+                    {h.linkedObjectType && (
+                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted, #64748b)", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                        <div>
+                          <BidiText>
+                            {h.ownerReference
+                              ? `${t(`handoff.ownerTypes.${h.linkedObjectType}`, { defaultValue: h.linkedObjectType })}: ${h.ownerReference}`
+                              : t(`handoff.ownerTypes.${h.linkedObjectType}`, { defaultValue: h.linkedObjectType })}
+                          </BidiText>
+                        </div>
+                        {h.ownerStatus && (
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                            <span>{t("handoff.ownerProgress")}:</span>
+                            <StatusBadge
+                              size="small"
+                              intent={
+                                h.ownerStatus === "Resolved" ||
+                                h.ownerStatus === "Closed" ||
+                                h.ownerStatus === "Approved" ||
+                                h.ownerStatus === "Converted" ||
+                                h.ownerStatus === "Received"
+                                  ? "success"
+                                  : h.ownerStatus === "Rejected" || h.ownerStatus === "Cancelled"
+                                    ? "danger"
+                                    : "info"
+                              }
+                              label={t(`handoff.ownerStatuses.${h.ownerStatus}`, { defaultValue: h.ownerStatus })}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {h.lastError && h.state !== "Completed" && (
@@ -679,9 +703,9 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
                         {t(`errors.${h.lastError}`, { defaultValue: h.lastError })}
                       </div>
                     )}
-                    {canEdit && (h.state === "Requested" || h.state === "Accepted") && (
+                    {canEdit && (h.state === "Requested" || h.state === "Accepted" || h.state === "InProgress") && (
                       <Button size="small" variant="secondary" onPress={() => void handleExecuteHandoff(h.id)}>
-                        {t("actions.executeHandoff")}
+                        {t("handoff.resumePending")}
                       </Button>
                     )}
                   </div>

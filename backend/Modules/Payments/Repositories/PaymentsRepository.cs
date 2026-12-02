@@ -28,17 +28,75 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
     {
         if (string.IsNullOrWhiteSpace(refundRequest.Amount) || string.IsNullOrWhiteSpace(refundRequest.ReasonCode))
             throw new PaymentException("payments.refund_request_invalid", "Refund review details are incomplete.");
+        if (!decimal.TryParse(refundRequest.Amount.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var requestedAmount) || requestedAmount <= 0m)
+            throw new PaymentException("payments.refund_amount_invalid", "Refund review amount must be greater than zero.");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var config = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
         { config.Parameters.AddWithValue(tenantId.Value.ToString("D")); await config.ExecuteNonQueryAsync(cancellationToken); }
         await using (var existing = new NpgsqlCommand("select id,legal_entity_id,customer_party_id,original_payment_id,payment_account_id,amount,reason_code,requested_date,state from finance_payments.payment_refund_review where tenant_id=$1 and support_external_reference=$2 for update", connection, transaction))
-        { existing.Parameters.AddWithValue(tenantId.Value); existing.Parameters.AddWithValue(request.IdempotencyKey); await using var existingReader = await existing.ExecuteReaderAsync(cancellationToken); if (await existingReader.ReadAsync(cancellationToken)) { var same = existingReader.GetGuid(1) == refundRequest.LegalEntityId && existingReader.GetGuid(2) == refundRequest.CustomerPartyId && existingReader.GetGuid(3) == refundRequest.OriginalPaymentId && existingReader.GetGuid(4) == refundRequest.PaymentAccountId && existingReader.GetDecimal(5) == decimal.Parse(refundRequest.Amount.Trim(), System.Globalization.CultureInfo.InvariantCulture) && string.Equals(existingReader.GetString(6), refundRequest.ReasonCode.Trim(), StringComparison.Ordinal) && existingReader.GetFieldValue<DateOnly>(7) == refundRequest.RequestedDate; var existingId = existingReader.GetGuid(0); var existingState = existingReader.GetString(8); await existingReader.CloseAsync(); if (!same) throw new PaymentException("payments.idempotency_conflict", "The refund review idempotency payload conflicts with the existing request."); await transaction.CommitAsync(cancellationToken); return new(existingId, "RefundReview", existingState, true); } }
+        { existing.Parameters.AddWithValue(tenantId.Value); existing.Parameters.AddWithValue(request.IdempotencyKey); await using var existingReader = await existing.ExecuteReaderAsync(cancellationToken); if (await existingReader.ReadAsync(cancellationToken)) { var same = existingReader.GetGuid(1) == refundRequest.LegalEntityId && existingReader.GetGuid(2) == refundRequest.CustomerPartyId && existingReader.GetGuid(3) == refundRequest.OriginalPaymentId && existingReader.GetGuid(4) == refundRequest.PaymentAccountId && existingReader.GetDecimal(5) == requestedAmount && string.Equals(existingReader.GetString(6), refundRequest.ReasonCode.Trim(), StringComparison.Ordinal) && existingReader.GetFieldValue<DateOnly>(7) == refundRequest.RequestedDate; var existingId = existingReader.GetGuid(0); var existingState = existingReader.GetString(8); await existingReader.CloseAsync(); if (!same) throw new PaymentException("payments.idempotency_conflict", "The refund review idempotency payload conflicts with the existing request."); await transaction.CommitAsync(cancellationToken); return new(existingId, "RefundReview", existingState, true); } }
+
+        decimal paymentAmount;
+        await using (var paymentCmd = new NpgsqlCommand("select party_id,payment_account_id,currency_code,amount,direction,business_state from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", connection, transaction))
+        {
+            Add(paymentCmd, tenantId.Value, refundRequest.LegalEntityId, refundRequest.OriginalPaymentId);
+            await using var pReader = await paymentCmd.ExecuteReaderAsync(cancellationToken);
+            if (!await pReader.ReadAsync(cancellationToken))
+                throw new PaymentException("payments.payment_not_found", "Original payment was not found for this legal entity.");
+            var paymentPartyId = pReader.IsDBNull(0) ? (Guid?)null : pReader.GetGuid(0);
+            var paymentAccountId = pReader.GetGuid(1);
+            var paymentCurrency = pReader.GetString(2).Trim();
+            paymentAmount = pReader.GetDecimal(3);
+            var direction = pReader.GetString(4);
+            var state = pReader.GetString(5);
+            await pReader.CloseAsync();
+            if (direction != "Incoming" || state != "Completed")
+                throw new PaymentException("payments.refund_payment_not_eligible", "Only completed incoming payments are eligible for refund review.");
+            if (paymentPartyId is Guid pid && pid != refundRequest.CustomerPartyId)
+                throw new PaymentException("payments.refund_customer_mismatch", "Refund review customer does not match the original payment.");
+            if (paymentAccountId != refundRequest.PaymentAccountId)
+                throw new PaymentException("payments.refund_account_mismatch", "Refund review payment account does not match the original payment.");
+            if (string.IsNullOrWhiteSpace(paymentCurrency))
+                throw new PaymentException("payments.currency_required", "Original payment currency is missing.");
+        }
+
+        await using (var usedCmd = new NpgsqlCommand("""
+            select coalesce((select sum(r.amount) from finance_payments.payment_refund_review r where r.tenant_id=$1 and r.legal_entity_id=$2 and r.original_payment_id=$3 and r.state in ('Requested','UnderReview','Approved')),0)
+                 + coalesce((select sum(rf.amount) from finance_payments.payment_refund rf where rf.tenant_id=$1 and rf.legal_entity_id=$2 and rf.original_payment_id=$3 and rf.status not in ('Failed','Cancelled','Rejected')),0)
+            """, connection, transaction))
+        {
+            Add(usedCmd, tenantId.Value, refundRequest.LegalEntityId, refundRequest.OriginalPaymentId);
+            var used = Convert.ToDecimal(await usedCmd.ExecuteScalarAsync(cancellationToken) ?? 0m, System.Globalization.CultureInfo.InvariantCulture);
+            var remaining = Math.Max(0m, paymentAmount - used);
+            if (requestedAmount > remaining)
+                throw new PaymentException("payments.refund_amount_exceeds_remaining", "Requested refund amount exceeds the remaining refundable balance.");
+        }
+
         var reviewId = Guid.CreateVersion7();
         await using var command = new NpgsqlCommand("insert into finance_payments.payment_refund_review(tenant_id,legal_entity_id,id,customer_party_id,original_payment_id,payment_account_id,amount,reason_code,requested_date,state,support_external_reference,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,'Requested',$10,$11,now()) on conflict(tenant_id,support_external_reference) do update set updated_at=now() returning id,state", connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(refundRequest.LegalEntityId); command.Parameters.AddWithValue(reviewId); command.Parameters.AddWithValue(refundRequest.CustomerPartyId); command.Parameters.AddWithValue(refundRequest.OriginalPaymentId); command.Parameters.AddWithValue(refundRequest.PaymentAccountId); command.Parameters.AddWithValue(refundRequest.Amount.Trim()); command.Parameters.AddWithValue(refundRequest.ReasonCode.Trim()); command.Parameters.AddWithValue(refundRequest.RequestedDate); command.Parameters.AddWithValue(request.IdempotencyKey); command.Parameters.AddWithValue(actorId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken); if (!await reader.ReadAsync(cancellationToken)) throw new PaymentException("payments.refund_review_failed", "The refund review could not be created."); var persistedId = reader.GetGuid(0); var state = reader.GetString(1); await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken);
-        return new(persistedId, "RefundReview", state, persistedId != reviewId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken); if (!await reader.ReadAsync(cancellationToken)) throw new PaymentException("payments.refund_review_failed", "The refund review could not be created."); var persistedId = reader.GetGuid(0); var persistedState = reader.GetString(1); await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken);
+        return new(persistedId, "RefundReview", persistedState, persistedId != reviewId);
+    }
+
+    public async Task<Shared.Contracts.Support.SupportHandoffOwnerStatus?> GetRefundReviewSupportStatusAsync(TenantId tenantId, Guid reviewId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using (var config = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        { config.Parameters.AddWithValue(tenantId.Value.ToString("D")); await config.ExecuteNonQueryAsync(cancellationToken); }
+        const string sql = """
+            select p.payment_number, r.amount, p.currency_code, r.state
+            from finance_payments.payment_refund_review r
+            join finance_payments.payment p on p.tenant_id = r.tenant_id and p.legal_entity_id = r.legal_entity_id and p.id = r.original_payment_id
+            where r.tenant_id = $1 and r.id = $2
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, tenantId.Value, reviewId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return null;
+        var reference = $"{reader.GetString(0)} · {reader.GetDecimal(1):0.##} {reader.GetString(2).Trim()}";
+        return new Shared.Contracts.Support.SupportHandoffOwnerStatus(reference, reader.GetString(3));
     }
 
     public static async Task<PaymentReconciliationMovement?> GetForReconciliationAsync(ITransactionContext context, TenantId tenant,
@@ -1612,7 +1670,7 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
         }
         const string sql = """
             select p.id,p.payment_number,p.legal_entity_id,p.party_id,p.payment_account_id,p.currency_code,p.amount,p.direction,p.business_state,p.payment_date,
-                   coalesce((select sum(r.amount) from finance_payments.payment_refund_review r where r.tenant_id=$1 and r.legal_entity_id=$2 and r.original_payment_id=p.id and r.state not in ('Rejected','Cancelled')),0) as review_used,
+                   coalesce((select sum(r.amount) from finance_payments.payment_refund_review r where r.tenant_id=$1 and r.legal_entity_id=$2 and r.original_payment_id=p.id and r.state in ('Requested','UnderReview','Approved')),0) as review_used,
                    coalesce((select sum(rf.amount) from finance_payments.payment_refund rf where rf.tenant_id=$1 and rf.legal_entity_id=$2 and rf.original_payment_id=p.id and rf.status not in ('Failed','Cancelled','Rejected')),0) as refund_used
             from finance_payments.payment p
             where p.tenant_id=$1 and p.legal_entity_id=$2 and p.id=$3

@@ -357,6 +357,23 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
         return value is Guid id ? id : null;
     }
 
+    public async Task<Shared.Contracts.Support.SupportHandoffOwnerStatus?> GetReturnSupportStatusAsync(TenantId tenant, Guid returnId, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(tenant, ct);
+        const string sql = """
+            select coalesce(so.number, rr.reason), rr.state
+            from business_sales.sales_return_request rr
+            left join business_sales.sales_order so on so.tenant_id = rr.tenant_id and so.legal_entity_id = rr.legal_entity_id and so.id = rr.source_document_id and rr.source_document_type = 'SalesOrder'
+            where rr.tenant_id = $1 and rr.id = $2
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, tenant.Value, returnId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct)
+            ? new Shared.Contracts.Support.SupportHandoffOwnerStatus(reader.GetString(0), reader.GetString(1))
+            : null;
+    }
+
     public async Task<SalesReturnView?> GetReturnAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)
     {
         await using var connection = await OpenAsync(tenant, ct); await using var command = new NpgsqlCommand("select party_id,state,source_document_type,source_document_id,reason,version from business_sales.sales_return_request where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection); Add(command, tenant.Value, legalEntityId, id); await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var partyId = reader.GetGuid(0); var state = reader.GetString(1); var sourceType = reader.GetString(2); Guid? sourceId = reader.IsDBNull(3) ? null : reader.GetGuid(3); var reason = reader.GetString(4); var version = reader.GetInt64(5); await reader.CloseAsync();

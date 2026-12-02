@@ -19,16 +19,19 @@ public interface ISalesSupportHandoffCapability
 {
     Task<SupportHandoffOwnerResult> CreateReturnFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportSalesReturnRequest salesRequest, CancellationToken cancellationToken = default);
+    Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default);
 }
 
 public interface IPaymentsSupportHandoffCapability
 {
     Task<SupportHandoffOwnerResult> CreateRefundReviewFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportRefundReviewRequest refundRequest, CancellationToken cancellationToken = default);
+    Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default);
 }
 
 public interface ICrmSupportHandoffCapability
 {
     Task<SupportHandoffOwnerResult> CreateReferralFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportCommercialReferralRequest referralRequest, CancellationToken cancellationToken = default);
+    Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default);
 }

@@ -118,6 +118,8 @@ export interface HandoffView {
   readonly linkedObjectId?: string | null;
   readonly createdAt: string;
   readonly lastError?: string | null;
+  readonly ownerReference?: string | null;
+  readonly ownerStatus?: string | null;
 }
 
 export interface EscalationView {

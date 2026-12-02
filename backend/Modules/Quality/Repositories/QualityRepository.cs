@@ -1364,6 +1364,15 @@ public sealed class QualityRepository(ITransactionCoordinator coordinator, Share
         return new SupportHandoffOwnerResult(id, "QualityIssue", "Open", false);
     }, cancellationToken);
 
+    public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(tenantId, async (context, token) =>
+    {
+        await using var command = Command(context, "select title,state from business_quality.quality_issue where tenant_id=$1 and id=$2", tenantId.Value, ownerObjectId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token)
+            ? new SupportHandoffOwnerStatus(reader.GetString(0), reader.GetString(1))
+            : null;
+    }, cancellationToken);
+
     public Task<QualityNcrView> CreateNcrAsync(TenantId tenant, Guid actor, Guid legalEntityId, CreateNcrRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         var id = Guid.CreateVersion7(); var number = $"NCR-{id.ToString("N")[..12].ToUpperInvariant()}";

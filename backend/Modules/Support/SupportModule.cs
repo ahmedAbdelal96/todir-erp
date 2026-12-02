@@ -25,7 +25,34 @@ public static class SupportModuleExtensions
         group.MapPost("/portal/cases", async (CreatePortalCaseRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.CreateCaseAsync(Tenant(http), id, request, Idempotency(http), ct), false, StatusCodes.Status201Created));
         group.MapPost("/portal/cases/{caseId:guid}/reply", async (Guid caseId, AddSupportMessageRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.ReplyAsync(Tenant(http), id, caseId, request.Text, Idempotency(http), ct), false, StatusCodes.Status201Created));
         group.MapPost("/portal/cases/{caseId:guid}/attachments", async (Guid caseId, AttachPortalFileRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.AttachReadyFileAsync(Tenant(http), id, caseId, request, ct), false, StatusCodes.Status201Created));
+        group.MapPost("/portal/cases/{caseId:guid}/attachments/upload", async (Guid caseId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
+        {
+            var identityId = await PortalIdentityAsync(http, repo, ct);
+            if (identityId is null) return Results.Forbid();
+            if (!http.Request.HasFormContentType) return Results.BadRequest(new { code = "support.portal_attachment_missing" });
+            var form = await http.Request.ReadFormAsync(ct);
+            var file = form.Files.Count > 0 ? form.Files[0] : null;
+            if (file is null || file.Length <= 0 || file.Length > 10 * 1024 * 1024)
+                return Results.BadRequest(new { code = "support.portal_attachment_invalid" });
+            await using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+            return await PortalExecute(http, identityId, id => repo.UploadAttachmentAsync(Tenant(http), id, caseId, file.FileName, string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ms.ToArray(), ct), false, StatusCodes.Status201Created);
+        });
         group.MapGet("/portal/cases/{caseId:guid}/attachments/{fileId:guid}", async (Guid caseId, Guid fileId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.GetAttachmentAsync(Tenant(http), id, caseId, fileId, ct), true));
+        group.MapGet("/portal/cases/{caseId:guid}/attachments/{fileId:guid}/content", async (Guid caseId, Guid fileId, HttpContext http, SupportPortalRepository repo, CancellationToken ct) =>
+        {
+            var identityId = await PortalIdentityAsync(http, repo, ct);
+            if (identityId is null) return Results.Forbid();
+            try
+            {
+                var content = await repo.DownloadAttachmentAsync(Tenant(http), identityId.Value, caseId, fileId, ct);
+                return content is null ? Results.NotFound() : Results.File(content.Value.Content, content.Value.ContentType, content.Value.OriginalName);
+            }
+            catch (SupportException ex)
+            {
+                return ex.Code.Contains("not_found", StringComparison.Ordinal) ? Results.NotFound() : Results.Forbid();
+            }
+        });
         group.MapPost("/portal/cases/{caseId:guid}/csat", async (Guid caseId, PortalCsatRequest request, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), id => repo.SubmitCsatAsync(Tenant(http), id, caseId, request, ct), false, StatusCodes.Status201Created));
         group.MapGet("/portal/knowledge/search", async (string? query, string? locale, HttpContext http, SupportPortalRepository repo, CancellationToken ct) => await PortalExecute(http, await PortalIdentityAsync(http, repo, ct), _ => repo.SearchPublicKnowledgeAsync(Tenant(http), query ?? string.Empty, locale, ct)));
         group.MapPost("/portal/access-scopes", async (GrantPortalAccessScopeRequest request, HttpContext http, SupportPortalRepository repo, IAuthorizationSubjectStore subjects, IPermissionAuthorizer auth, CancellationToken ct) => await Execute(http, await AccessAsync(http, subjects, auth, "support.settings.manage", ct), () => repo.GrantAccessScopeAsync(Tenant(http), Actor(http), request, ct), false, StatusCodes.Status201Created));

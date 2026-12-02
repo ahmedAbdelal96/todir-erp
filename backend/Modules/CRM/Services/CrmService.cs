@@ -20,6 +20,9 @@ public sealed class CrmService(CrmRepository repository, IDirectoryCapabilities 
             request.IdempotencyKey, manager: true, cancellationToken);
         return new(lead.Id, "Lead", lead.Status, false);
     }
+
+    public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default)
+        => repository.GetLeadSupportStatusAsync(tenantId, ownerObjectId, cancellationToken);
     public Task<CrmPage<LeadDto>> ListLeadsAsync(TenantId tenant, Guid entity, Guid? actor, string? status, string? search, int page, int size, string? scope, CancellationToken ct) => repository.ListLeadsAsync(tenant, entity, actor, status, search, page, size, scope, ct);
     public async Task<LeadDto?> GetLeadAsync(TenantId tenant, Guid entity, Guid id, Guid actor, bool manager, CancellationToken ct) { var lead = await repository.GetLeadAsync(tenant, entity, id, ct); if (lead is not null) await EnsureVisibleAsync(tenant, entity, lead.OwnerId, lead.TeamId, actor, manager, ct); return lead; }
     public async Task<LeadDto> CreateLeadAsync(TenantId tenant, Guid actor, CreateLeadRequest request, string key, bool manager, CancellationToken ct) { if (!manager && request.OwnerId is Guid owner && owner != actor) throw new CrmException("crm.record_forbidden"); var result = await repository.CreateLeadAsync(tenant, actor, request with { OwnerId = request.OwnerId ?? actor }, key, ct); await AuditAsync(tenant, actor, request.LegalEntityId, "lead.created", "Lead", result.Id, null, result); return result; }

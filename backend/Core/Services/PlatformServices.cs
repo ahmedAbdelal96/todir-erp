@@ -296,6 +296,32 @@ public sealed class NpgsqlPlatformFileReferenceCapability(NpgsqlDataSource dataS
         if (!objectKey.StartsWith($"tenant/{tenantId.Value:D}/{ownerModule}/{ownerEntityType}/{ownerEntityId:D}/", StringComparison.Ordinal)) return null;
         return await downloadUrls.CreateAsync(objectKey, lifetime, clock, originalName, contentType, cancellationToken);
     }
+
+    public async Task<(byte[] Content, string ContentType, string OriginalName)?> ReadReadyContentAsync(TenantId tenantId, Guid fileRef, string ownerModule, string ownerEntityType, Guid ownerEntityId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
+        {
+            scope.Parameters.AddWithValue(tenantId.Value.ToString("D")); await scope.ExecuteNonQueryAsync(cancellationToken);
+        }
+        string? objectKey; string? originalName; string? contentType;
+        await using (var command = new NpgsqlCommand("select object_key,original_name,content_type from platform.file_record where tenant_id=$1 and id=$2 and owner_module=$3 and owner_entity_type=$4 and owner_entity_id=$5 and status='Ready'", connection, transaction))
+        {
+            command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(fileRef); command.Parameters.AddWithValue(ownerModule); command.Parameters.AddWithValue(ownerEntityType); command.Parameters.AddWithValue(ownerEntityId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) { await reader.CloseAsync(); await transaction.CommitAsync(cancellationToken); return null; }
+            objectKey = reader.GetString(0);
+            originalName = reader.GetString(1);
+            contentType = reader.GetString(2);
+            await reader.CloseAsync();
+        }
+        await transaction.CommitAsync(cancellationToken);
+        if (!objectKey.StartsWith($"tenant/{tenantId.Value:D}/{ownerModule}/{ownerEntityType}/{ownerEntityId:D}/", StringComparison.Ordinal)) return null;
+        var localPath = Path.Combine(Path.GetTempPath(), "todir-platform-files", objectKey.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(localPath)) return null;
+        return (await File.ReadAllBytesAsync(localPath, cancellationToken), contentType, originalName);
+    }
 }
 public sealed class NullPlatformFileReferenceCapability : Shared.Contracts.Platform.IPlatformFileReferenceCapability
 {

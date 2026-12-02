@@ -280,6 +280,30 @@ export const ar = {
     refundableAmount: "المتاح للاسترداد",
     alreadyRefundedQty: "مطلوب استرداده سابقاً",
     paymentNotEligible: "عملية الدفع غير مكتملة أو غير مؤهلة للاسترداد.",
+    referralDelivery: "حالة تسليم الإحالة",
+    ownerProgress: "تقدم الجهة المالكة",
+    resumePending: "استئناف الإحالة المعلقة",
+    pendingLockedNotice: "يوجد طلب إحالة غير مكتمل بنفس المعرف المنطقي. يمكنك استئناف التنفيذ الأصلي دون تعديل أو تجاهل المسودة لبدء طلب جديد.",
+    discardAndNew: "تجاهل المسودة وبدء طلب جديد",
+    ownerStatuses: {
+      New: "جديد",
+      Triaged: "تم الفرز",
+      InProgress: "قيد التنفيذ",
+      Open: "مفتوح",
+      NcrOpened: "تم فتح تقرير عدم مطابقة",
+      Requested: "مطلوب",
+      UnderReview: "قيد المراجعة",
+      Approved: "معتمد",
+      Rejected: "مرفوض",
+      Cancelled: "ملغي",
+      Converted: "تم التحويل لصرف",
+      Received: "مستلم",
+      Resolved: "محلول",
+      Closed: "مغلق",
+      Working: "قيد المتابعة",
+      Qualified: "مؤهل",
+      Disqualified: "غير مؤهل"
+    },
     ownerTypes: {
       SalesReturn: "طلب مرتجع مبيعات",
       RefundReview: "طلب مراجعة استرداد مالي",
@@ -297,7 +321,11 @@ export const ar = {
     signIn: "تسجيل الدخول للبوابة",
     accountScope: "الحساب / العميل",
     siteScope: "الموقع",
-    noScope: "حسابك غير مرتبط بصلاحية بوابة فعالة حالياً."
+    noScope: "حسابك غير مرتبط بصلاحية بوابة فعالة حالياً.",
+    attachments: "المرفقات",
+    uploadAttachment: "رفع مرفق",
+    downloadAttachment: "تنزيل",
+    attachmentUploaded: "تم رفع المرفق وإرفاقه بالحالة بنجاح."
   },
   extraLabels: {
     selectOrder: "طلب مبيعات",

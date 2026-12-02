@@ -17,12 +17,18 @@ public sealed record SupportHandoffOwnerResult(
     string OwnerState,
     bool IdempotentReplay);
 
+public sealed record SupportHandoffOwnerStatus(
+    string? OwnerReference,
+    string? OwnerStatus);
+
 public interface IServiceSupportHandoffCapability
 {
     Task<SupportHandoffOwnerResult> CreateFromSupportAsync(TenantId tenantId, Guid actorId, SupportHandoffOwnerRequest request, CancellationToken cancellationToken = default);
+    Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default);
 }
 
 public interface IQualitySupportHandoffCapability
 {
     Task<SupportHandoffOwnerResult> CreateFromSupportAsync(TenantId tenantId, Guid actorId, SupportHandoffOwnerRequest request, CancellationToken cancellationToken = default);
+    Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default);
 }

@@ -24,6 +24,9 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
     public Task<SupportHandoffOwnerResult> CreateRefundReviewFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportRefundReviewRequest refundRequest, CancellationToken cancellationToken = default)
         => repository.CreateRefundReviewFromSupportAsync(tenantId, actorId, request, refundRequest, cancellationToken);
+
+    public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default)
+        => repository.GetRefundReviewSupportStatusAsync(tenantId, ownerObjectId, cancellationToken);
     public Task<PaymentReconciliationMovement?> GetForReconciliationAsync(ITransactionContext context, TenantId tenantId, Guid legalEntityId, Guid paymentId, CancellationToken cancellationToken = default)
         => PaymentsRepository.GetForReconciliationAsync(context, tenantId, legalEntityId, paymentId, cancellationToken);
     public Task CreateCompatibilityInTransactionAsync(ITransactionContext context, TenantId tenantId, Guid legalEntityId, Guid accountId, Guid? branchId, string code, string name, string accountType, string currencyPolicy, string? currencyCode, string? bankName, string? accountHolder, string? maskedIdentifier, string? secretRef, string status, DateTimeOffset now, CancellationToken cancellationToken = default)

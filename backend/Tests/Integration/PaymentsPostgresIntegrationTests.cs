@@ -1047,6 +1047,152 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         return (Guid)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("The isolated active employee fixture is unavailable."));
     }
 
+    [Fact]
+    public async Task SupportRefundEligibilityPreventsDoubleCountingConvertedReviewsAndEnforcesMutationInvariants()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for payment integration tests.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for payment integration tests.");
+        var fixture = await ReadFixtureAsync(adminConnectionString);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString);
+            builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+        });
+        var payments = factory.Services.GetRequiredService<PaymentsService>();
+        var tenant = new TenantId(fixture.TenantId);
+        var paymentId = Guid.CreateVersion7();
+        var refundPaymentId = Guid.CreateVersion7();
+        var refundId = Guid.CreateVersion7();
+        var keyPrefix = $"sup-ref-reg-{Guid.CreateVersion7():N}";
+
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await using (var insert = new NpgsqlCommand("""
+            insert into finance_payments.payment(tenant_id,legal_entity_id,id,payment_number,party_id,direction,payment_type,payment_account_id,amount,currency_code,method,source_type,payment_date,posting_date,business_state,completed_at,created_at,updated_at)
+            values($1,$2,$3,$4,$5,'Incoming','CustomerReceipt',$6,500.00,'EGP','BankTransfer','Manual',current_date,current_date,'Completed',now(),now(),now())
+            """, admin))
+        {
+            insert.Parameters.AddWithValue(fixture.TenantId);
+            insert.Parameters.AddWithValue(fixture.LegalEntityId);
+            insert.Parameters.AddWithValue(paymentId);
+            insert.Parameters.AddWithValue($"PAY-REG-{paymentId.ToString("N")[^12..].ToUpperInvariant()}");
+            insert.Parameters.AddWithValue(fixture.PartyId);
+            insert.Parameters.AddWithValue(fixture.PaymentAccountId);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            var initial = await payments.GetRefundEligibilityAsync(tenant, fixture.LegalEntityId, paymentId, CancellationToken.None);
+            Assert.NotNull(initial);
+            Assert.True(initial!.Eligible);
+            Assert.Equal(500m, initial.RemainingRefundableAmount);
+
+            var review = await payments.CreateRefundReviewFromSupportAsync(
+                tenant,
+                fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Support refund", $"{keyPrefix}-1", "{}"),
+                new(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.PaymentAccountId, "200.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-1"),
+                CancellationToken.None);
+            Assert.Equal("Requested", review.OwnerState);
+
+            var afterReview = await payments.GetRefundEligibilityAsync(tenant, fixture.LegalEntityId, paymentId, CancellationToken.None);
+            Assert.NotNull(afterReview);
+            Assert.Equal(200m, afterReview!.AlreadyRequestedOrRefundedAmount);
+            Assert.Equal(300m, afterReview.RemainingRefundableAmount);
+
+            // Simulate review converted into an actual refund: must NOT double-count (used stays 200, remaining stays 300).
+            await using (var updateReview = new NpgsqlCommand("update finance_payments.payment_refund_review set state='Converted',updated_at=now() where tenant_id=$1 and id=$2", admin))
+            {
+                updateReview.Parameters.AddWithValue(fixture.TenantId);
+                updateReview.Parameters.AddWithValue(review.OwnerObjectId);
+                await updateReview.ExecuteNonQueryAsync();
+            }
+            await using (var insertRefundPayment = new NpgsqlCommand("""
+                insert into finance_payments.payment(tenant_id,legal_entity_id,id,payment_number,party_id,direction,payment_type,payment_account_id,amount,currency_code,method,source_type,payment_date,posting_date,business_state,completed_at,created_at,updated_at)
+                values($1,$2,$3,$4,$5,'Outgoing','CustomerRefund',$6,200.00,'EGP','BankTransfer','Refund',current_date,current_date,'Completed',now(),now(),now())
+                """, admin))
+            {
+                insertRefundPayment.Parameters.AddWithValue(fixture.TenantId);
+                insertRefundPayment.Parameters.AddWithValue(fixture.LegalEntityId);
+                insertRefundPayment.Parameters.AddWithValue(refundPaymentId);
+                insertRefundPayment.Parameters.AddWithValue($"PAY-RFD-{refundPaymentId.ToString("N")[^12..].ToUpperInvariant()}");
+                insertRefundPayment.Parameters.AddWithValue(fixture.PartyId);
+                insertRefundPayment.Parameters.AddWithValue(fixture.PaymentAccountId);
+                await insertRefundPayment.ExecuteNonQueryAsync();
+            }
+            await using (var insertRefund = new NpgsqlCommand("""
+                insert into finance_payments.payment_refund(tenant_id,legal_entity_id,id,original_payment_id,refund_payment_id,amount,currency_code,reason_code,status,idempotency_key,created_by,completed_at,created_at)
+                values($1,$2,$3,$4,$5,200.00,'EGP','SupportRefund','Completed',$6,$7,now(),now())
+                """, admin))
+            {
+                insertRefund.Parameters.AddWithValue(fixture.TenantId);
+                insertRefund.Parameters.AddWithValue(fixture.LegalEntityId);
+                insertRefund.Parameters.AddWithValue(refundId);
+                insertRefund.Parameters.AddWithValue(paymentId);
+                insertRefund.Parameters.AddWithValue(refundPaymentId);
+                insertRefund.Parameters.AddWithValue($"{keyPrefix}-rfd");
+                insertRefund.Parameters.AddWithValue(fixture.ActorId);
+                await insertRefund.ExecuteNonQueryAsync();
+            }
+
+            var afterConvert = await payments.GetRefundEligibilityAsync(tenant, fixture.LegalEntityId, paymentId, CancellationToken.None);
+            Assert.NotNull(afterConvert);
+            Assert.Equal(200m, afterConvert!.AlreadyRequestedOrRefundedAmount);
+            Assert.Equal(300m, afterConvert.RemainingRefundableAmount);
+
+            // Authoritative owner mutation invariants: wrong party, wrong account, and over-limit must fail.
+            var wrongPartyEx = await Assert.ThrowsAsync<PaymentException>(() => payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, Guid.CreateVersion7(), "Refund", "Wrong customer", $"{keyPrefix}-wp", "{}"),
+                new(fixture.LegalEntityId, Guid.CreateVersion7(), paymentId, fixture.PaymentAccountId, "50.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-wp"),
+                CancellationToken.None));
+            Assert.Equal("payments.refund_customer_mismatch", wrongPartyEx.Code);
+
+            var wrongAccountEx = await Assert.ThrowsAsync<PaymentException>(() => payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Wrong account", $"{keyPrefix}-wa", "{}"),
+                new(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.UsdPaymentAccountId, "50.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-wa"),
+                CancellationToken.None));
+            Assert.Equal("payments.refund_account_mismatch", wrongAccountEx.Code);
+
+            var overLimitEx = await Assert.ThrowsAsync<PaymentException>(() => payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Over limit", $"{keyPrefix}-ol", "{}"),
+                new(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.PaymentAccountId, "350.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-ol"),
+                CancellationToken.None));
+            Assert.Equal("payments.refund_amount_exceeds_remaining", overLimitEx.Code);
+
+            // Concurrent requests each asking for 200 against 300 remaining: exactly 1 succeeds, 1 is rejected.
+            var t1 = payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Conc 1", $"{keyPrefix}-c1", "{}"),
+                new(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.PaymentAccountId, "200.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-c1"),
+                CancellationToken.None);
+            var t2 = payments.CreateRefundReviewFromSupportAsync(
+                tenant, fixture.ActorId,
+                new(Guid.CreateVersion7(), fixture.LegalEntityId, fixture.PartyId, "Refund", "Conc 2", $"{keyPrefix}-c2", "{}"),
+                new(fixture.LegalEntityId, fixture.PartyId, paymentId, fixture.PaymentAccountId, "200.00", "SupportRefundReview", DateOnly.FromDateTime(DateTime.UtcNow), $"{keyPrefix}-c2"),
+                CancellationToken.None);
+            var results = await Task.WhenAll(
+                t1.ContinueWith(t => t.IsFaulted ? t.Exception!.InnerException : null),
+                t2.ContinueWith(t => t.IsFaulted ? t.Exception!.InnerException : null));
+            Assert.Single(results, r => r is null);
+            var rejected = Assert.Single(results, r => r is not null);
+            Assert.Equal("payments.refund_amount_exceeds_remaining", Assert.IsType<PaymentException>(rejected).Code);
+        }
+        finally
+        {
+            await using var delReview = new NpgsqlCommand("delete from finance_payments.payment_refund_review where tenant_id=$1 and original_payment_id=$2", admin);
+            delReview.Parameters.AddWithValue(fixture.TenantId);
+            delReview.Parameters.AddWithValue(paymentId);
+            await delReview.ExecuteNonQueryAsync();
+        }
+    }
+
     private static async Task<long> ScalarCountAsync(NpgsqlConnection connection, string sql)
     {
         await using var command = new NpgsqlCommand(sql, connection);

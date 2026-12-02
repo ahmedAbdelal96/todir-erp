@@ -161,9 +161,9 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     // Customer 360 source authorization tabs
     await expect(page.getByTestId("customer-360-panel")).toBeVisible();
     await page.getByTestId("c360-tab-orders").click();
-    await expect(page.getByText("SO-SUP-RET-01")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("SO-SUP-RET-01").first()).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("c360-tab-payments").click();
-    await expect(page.getByText("PAY-SUP-REF-01")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("PAY-SUP-REF-01").first()).toBeVisible({ timeout: 10_000 });
 
     // 1. REAL SALES RETURN HANDOFF (authoritative eligibility: remaining < delivered; request 1 -> verify remaining decreases by 1)
     await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
@@ -240,7 +240,62 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await cDialog.getByLabel(/السبب|Reason/i).fill("العميل مهتم بترقية عقد الصيانة السنوي");
     await cDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
     await expect(page.getByText(/عميل محتمل|CRM Lead/i).first()).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(300);
+
+    // Verify authoritative owner references (zero shortened UUIDs) and live owner progress
+    await expect(page.getByText(/SO-SUP-RET-01/).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/PAY-SUP-REF-01/).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/REQ-/).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/تقدم الجهة المالكة|Owner Progress/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("text=/#[0-9A-F]{8}/")).toHaveCount(0);
+
+    // Transition ServiceRequest on owner side (New -> Triaged) and verify Support reflects live owner progress on reload
+    const handoffListRes = await page.request.get(`${page.url().replace(/\/support\/cases\//, "/api/v1/support/cases/")}/handoffs`);
+    const handoffsJson = (await handoffListRes.json()) as Array<{ targetCapability: string; linkedObjectId?: string }>;
+    const svcHandoff = handoffsJson.find((h) => h.targetCapability === "service" && h.linkedObjectId);
+    expect(svcHandoff?.linkedObjectId).toBeTruthy();
+    const ownerCtx = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin });
+    const ownerCsrfRes = await ownerCtx.request.get("/api/v1/auth/csrf");
+    const ownerCsrf = ((await ownerCsrfRes.json()) as { token: string }).token;
+    const ownerLoginRes = await ownerCtx.request.post("/api/v1/auth/login", {
+      headers: { "X-CSRF-TOKEN": ownerCsrf },
+      data: { email: "admin@atlas.com", password: process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!" }
+    });
+    expect(ownerLoginRes.ok()).toBeTruthy();
+    const ownerCsrf2 = ((await (await ownerCtx.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+    const triageRes = await ownerCtx.request.post(`/api/v1/service/requests/${svcHandoff!.linkedObjectId}/triage`, {
+      headers: { "X-CSRF-TOKEN": ownerCsrf2 }
+    });
+    expect(triageRes.ok()).toBeTruthy();
+    await ownerCtx.close();
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.getByText(/تم الفرز|Triaged/i).first()).toBeVisible({ timeout: 15_000 });
     await saveArtifact(page, "05-case-handoff-executed.png");
+
+    // 4. Handoff Recovery: simulate interrupted execution -> close dialog -> reload -> resume without duplicate
+    let interceptedOnce = false;
+    await page.route("**/api/v1/support/handoffs/*/execute", async (route) => {
+      if (!interceptedOnce) {
+        interceptedOnce = true;
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
+    const recDialog = page.getByRole("dialog");
+    await recDialog.getByLabel(/السبب|Reason/i).fill("اختبار استئناف الإحالة المتقطعة");
+    await recDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
+    await expect(recDialog.locator('[role="alert"]').first()).toBeVisible({ timeout: 10_000 });
+    await recDialog.getByRole("button", { name: /إلغاء|Cancel/i }).click();
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
+    const resumedDialog = page.getByRole("dialog");
+    await expect(resumedDialog.getByText(/يوجد طلب إحالة غير مكتمل|An unfinished handoff/i)).toBeVisible({ timeout: 10_000 });
+    await expect(resumedDialog.getByRole("button", { name: /تجاهل المسودة|Discard Draft/i })).toBeVisible();
+    await resumedDialog.getByRole("button", { name: /استئناف الإحالة المعلقة|Resume Pending Handoff/i }).click();
+    await expect(resumedDialog).toHaveCount(0, { timeout: 15_000 });
+    await page.unroute("**/api/v1/support/handoffs/*/execute");
   });
 
   test("HD-ROLE-03: Manager Queues, SLA Monitor, Reports Drill-Through, Knowledge Publishing, Privacy & Legacy Import", async ({ page }) => {
@@ -344,22 +399,50 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await expect(page.getByTestId("support-portal-page")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("portal-new-case-btn")).toBeVisible({ timeout: 15_000 });
 
-    // Search Public Knowledge from Portal
+    // Search Public Knowledge from Portal (published visible, retired excluded)
     await page.getByPlaceholder(/ابحث في مقالات الدعم|Search Knowledge/i).fill("التسليم");
     await page.getByRole("button", { name: /تحديث|Refresh/i }).click();
+    await expect(page.getByText(/إرشادات تأخر التسليم/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/دليل فحص الصيانة/i)).toHaveCount(0);
 
-    // Open Closed seeded portal case (SUP-SEED-05) and submit CSAT
+    // Open Closed seeded portal case (SUP-SEED-05), verify internal-note exclusion, submit CSAT & verify persisted
     await expect(page.getByText("SUP-SEED-05")).toBeVisible({ timeout: 10_000 });
     await page.getByText("SUP-SEED-05").click();
     await expect(page.getByText(/SECRET-INTERNAL-NOTE/i)).toHaveCount(0);
+    await page.getByLabel(/ملاحظاتك حول الحل|Comment/i).fill("خدمة ممتازة وحل سريع");
     await page.getByRole("button", { name: /إرسال التقييم|Submit Rating/i }).click();
+    await expect(page.getByText(/شكراً لك|recorded/i)).toBeVisible({ timeout: 10_000 });
 
-    // Create new case from Portal and reply
+    // Create new case from Portal, reply, upload & download attachment, and verify persistence
     await page.getByTestId("portal-new-case-btn").click();
     await page.getByLabel(/موضوع المشكلة|Subject/i).fill("طلب متابعة شحنة من البوابة");
     await page.getByLabel(/تفاصيل المشكلة|Description/i).fill("يرجى تزويدي برقم التتبع المحدث للشحنة.");
     await page.getByTestId("portal-submit-case-btn").click();
     await expect(page.getByText("طلب متابعة شحنة من البوابة").first()).toBeVisible({ timeout: 15_000 });
+
+    // Reply to existing authorized case
+    await page.getByLabel(/إرسال رد للعميل|Reply/i).fill("يرجى تأكيد موعد الوصول المتوقع للشحنة.");
+    await page.getByRole("button", { name: /إرسال رد للعميل|Reply/i }).click();
+    await expect(page.getByText("يرجى تأكيد موعد الوصول المتوقع للشحنة.").first()).toBeVisible({ timeout: 15_000 });
+
+    // Upload & download authorized attachment
+    await page.getByTestId("portal-file-input").setInputFiles({
+      name: "portal-evidence.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("TODIR Portal Attachment Evidence 2026", "utf8")
+    });
+    await expect(page.getByText("portal-evidence.txt").first()).toBeVisible({ timeout: 15_000 });
+    const downloadHref = await page.getByRole("link", { name: /تنزيل|Download/i }).first().getAttribute("href");
+    expect(downloadHref).toBeTruthy();
+    const downloadRes = await page.request.get(downloadHref!);
+    expect(downloadRes.status()).toBe(200);
+    expect(await downloadRes.text()).toBe("TODIR Portal Attachment Evidence 2026");
+
+    // Cross-customer isolation: accessing an unauthorized case or attachment must fail closed
+    const unauthorizedCaseRes = await page.request.get("/api/v1/support/portal/cases/00000000-0000-0000-0000-000000000999");
+    expect([403, 404]).toContain(unauthorizedCaseRes.status());
+    const unauthorizedAttRes = await page.request.get("/api/v1/support/portal/cases/00000000-0000-0000-0000-000000000999/attachments/00000000-0000-0000-0000-000000000999/content");
+    expect([403, 404]).toContain(unauthorizedAttRes.status());
 
     const portalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
     expect(portalOverflow).toBe(false);

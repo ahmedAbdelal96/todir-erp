@@ -31,6 +31,18 @@ public sealed class CrmRepository(NpgsqlDataSource dataSource)
     public async Task<LeadDto?> GetLeadAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct)
     { await using var s = await OpenAsync(tenant, ct); await using var c = new NpgsqlCommand("select id,legal_entity_id,display_name,company_name,email,phone,source,status,owner_id,team_id,priority,score,party_id,opportunity_id,next_action_at,version,created_at from business_crm.lead where tenant_id=$1 and legal_entity_id=$2 and id=$3", s.Connection, s.Transaction); Add(c, tenant.Value, entity, id); await using var r = await c.ExecuteReaderAsync(ct); if (!await r.ReadAsync(ct)) { await r.CloseAsync(); await CommitAsync(s); return null; } var lead = ReadLead(r); await r.CloseAsync(); await CommitAsync(s); return lead; }
 
+    public async Task<Shared.Contracts.Support.SupportHandoffOwnerStatus?> GetLeadSupportStatusAsync(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        await using var s = await OpenAsync(tenant, ct);
+        await using var c = new NpgsqlCommand("select display_name,status from business_crm.lead where tenant_id=$1 and id=$2", s.Connection, s.Transaction);
+        Add(c, tenant.Value, id);
+        await using var r = await c.ExecuteReaderAsync(ct);
+        var result = await r.ReadAsync(ct) ? new Shared.Contracts.Support.SupportHandoffOwnerStatus(r.GetString(0), r.GetString(1)) : null;
+        await r.CloseAsync();
+        await CommitAsync(s);
+        return result;
+    }
+
     public async Task<LeadDto> CreateLeadAsync(TenantId tenant, Guid actor, CreateLeadRequest request, string idempotencyKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new CrmException("crm.idempotency_required");

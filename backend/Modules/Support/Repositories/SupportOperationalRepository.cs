@@ -414,7 +414,25 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         Add(command, tenantId.Value, caseId); await using var reader = await command.ExecuteReaderAsync(ct);
         var result = new List<HandoffView>();
         while (await reader.ReadAsync(ct)) result.Add(ReadHandoff(reader));
-        await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await reader.CloseAsync(); await transaction.CommitAsync(ct);
+
+        for (var i = 0; i < result.Count; i++)
+        {
+            var item = result[i];
+            if (item.LinkedObjectId is not { } ownerId) continue;
+            var ownerStatus = item.TargetCapability switch
+            {
+                "service" when serviceHandoff is not null => await serviceHandoff.GetStatusFromSupportAsync(tenantId, ownerId, ct),
+                "quality" when qualityHandoff is not null => await qualityHandoff.GetStatusFromSupportAsync(tenantId, ownerId, ct),
+                "returns" when salesHandoff is not null => await salesHandoff.GetStatusFromSupportAsync(tenantId, ownerId, ct),
+                "refunds" when paymentsHandoff is not null => await paymentsHandoff.GetStatusFromSupportAsync(tenantId, ownerId, ct),
+                "crm" when crmHandoff is not null => await crmHandoff.GetStatusFromSupportAsync(tenantId, ownerId, ct),
+                _ => null
+            };
+            if (ownerStatus is not null)
+                result[i] = item with { OwnerReference = ownerStatus.OwnerReference, OwnerStatus = ownerStatus.OwnerStatus };
+        }
+        return result;
     }
 
     public async Task<IReadOnlyCollection<EscalationView>> ListEscalationsAsync(TenantId tenantId, Guid? caseId, CancellationToken ct)
@@ -583,7 +601,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
     { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("update business_support.support_handoff set state='Requested',last_error=$1,updated_at=now() where tenant_id=$2 and id=$3 and state not in ('Completed','Cancelled','Rejected')", connection, transaction); Add(command, error, tenantId.Value, handoffId); await command.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); }
     private static async Task<HandoffView> ReadHandoffAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, Guid handoffId, CancellationToken ct)
     { await using var command = new NpgsqlCommand("select id,target_capability,request_type,state,linked_object_type,linked_object_id,created_at from business_support.support_handoff where tenant_id=$1 and id=$2", connection, transaction); Add(command, tenantId.Value, handoffId); await using var reader = await command.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); var result = ReadHandoff(reader); await reader.CloseAsync(); return result; }
-    private static HandoffView ReadHandoff(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6));
+    private static HandoffView ReadHandoff(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6), reader.FieldCount > 7 && !reader.IsDBNull(7) ? reader.GetString(7) : null);
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void Add(NpgsqlCommand command, params object?[] values) { foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); }
 }

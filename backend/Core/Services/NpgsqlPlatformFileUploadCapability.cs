@@ -202,4 +202,48 @@ public sealed class NpgsqlPlatformFileUploadCapability(
 
     private sealed record UploadRecord(Guid Id, TenantId TenantId, string OwnerModule, string OwnerEntityType, Guid OwnerEntityId, string ObjectKey, string UploadObjectKey,
         string OriginalName, string ContentType, long Size, string Sha256, string Status, string Classification, Guid CreatedBy, DateTimeOffset CreatedAt);
+
+    public async Task<VerifiedPlatformFileReference> UploadDirectAsync(
+        TenantId tenantId,
+        Guid actorId,
+        Guid membershipId,
+        string ownerModule,
+        string ownerEntityType,
+        Guid ownerEntityId,
+        string originalName,
+        string contentType,
+        byte[] content,
+        string classification,
+        CancellationToken cancellationToken = default)
+    {
+        if (actorId == Guid.Empty || membershipId == Guid.Empty) throw new PlatformFileContentRejectedException("files.actor_invalid");
+        var metadata = PlatformFileUploadPolicy.ValidateRequest(ownerModule, ownerEntityType, ownerEntityId, originalName, contentType, content.LongLength, classification);
+        if (!PlatformFileUploadPolicy.ContentMatches(metadata.OriginalName, metadata.ContentType, content))
+            throw new PlatformFileContentRejectedException("files.content_validation_failed");
+        var fileId = Guid.CreateVersion7();
+        var now = clock.GetUtcNow();
+        var objectKey = $"tenant/{tenantId.Value:D}/{metadata.OwnerModule}/{metadata.OwnerEntityType}/{ownerEntityId:D}/{fileId:D}";
+        var sha256 = FileObjectKeys.Hash(content);
+        var localPath = Path.Combine(Path.GetTempPath(), "todir-platform-files", objectKey.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllBytesAsync(localPath, content, cancellationToken);
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        await using (var insert = new NpgsqlCommand("insert into platform.file_record(id,tenant_id,owner_module,owner_entity_type,owner_entity_id,object_key,upload_object_key,original_name,content_type,size,sha256,status,classification,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'Ready',$12,$13,$14)", connection, transaction))
+        {
+            insert.Parameters.AddWithValue(fileId); insert.Parameters.AddWithValue(tenantId.Value); insert.Parameters.AddWithValue(metadata.OwnerModule);
+            insert.Parameters.AddWithValue(metadata.OwnerEntityType); insert.Parameters.AddWithValue(ownerEntityId); insert.Parameters.AddWithValue(objectKey);
+            insert.Parameters.AddWithValue(DBNull.Value); insert.Parameters.AddWithValue(metadata.OriginalName); insert.Parameters.AddWithValue(metadata.ContentType);
+            insert.Parameters.AddWithValue(content.LongLength); insert.Parameters.AddWithValue(sha256); insert.Parameters.AddWithValue(metadata.Classification);
+            insert.Parameters.AddWithValue(actorId); insert.Parameters.AddWithValue(now);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+        var file = new UploadRecord(fileId, tenantId, metadata.OwnerModule, metadata.OwnerEntityType, ownerEntityId, objectKey, string.Empty,
+            metadata.OriginalName, metadata.ContentType, content.LongLength, sha256, "Ready", metadata.Classification, actorId, now);
+        await WriteAuditAsync(connection, transaction, file, membershipId, "platform.file.status.ready", null, cancellationToken, actorId);
+        await transaction.CommitAsync(cancellationToken);
+        return new VerifiedPlatformFileReference(tenantId, fileId, sha256, metadata.ContentType, content.LongLength, metadata.Classification);
+    }
 }

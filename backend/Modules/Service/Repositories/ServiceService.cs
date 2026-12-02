@@ -72,6 +72,15 @@ public sealed class ServiceService(
         return new SupportHandoffOwnerResult(actual, "ServiceRequest", "New", actual != id);
     }, cancellationToken);
 
+    public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(tenantId, async (context, token) =>
+    {
+        await using var command = Command(context, "select request_number,state from business_service.service_request where tenant_id=$1 and id=$2", tenantId.Value, ownerObjectId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token)
+            ? new SupportHandoffOwnerStatus(reader.GetString(0), reader.GetString(1))
+            : null;
+    }, cancellationToken);
+
     public Task<PagedResult<ServiceRequestView>> ListRequestsAsync(TenantId tenant, Guid? legalEntityId, string? state, string? search, int page, int pageSize, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         (page, pageSize) = Page(page, pageSize);

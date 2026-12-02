@@ -280,6 +280,30 @@ export const en = {
     refundableAmount: "Remaining Refundable",
     alreadyRefundedQty: "Prior Refund Req",
     paymentNotEligible: "This payment is not completed or has no remaining refundable balance.",
+    referralDelivery: "Referral Delivery",
+    ownerProgress: "Owner Progress",
+    resumePending: "Resume Pending Handoff",
+    pendingLockedNotice: "An unfinished handoff with the same logical operation exists. Resume the original execution or discard this draft to start a new request.",
+    discardAndNew: "Discard Draft & Start New",
+    ownerStatuses: {
+      New: "New",
+      Triaged: "Triaged",
+      InProgress: "In Progress",
+      Open: "Open",
+      NcrOpened: "NCR Opened",
+      Requested: "Requested",
+      UnderReview: "Under Review",
+      Approved: "Approved",
+      Rejected: "Rejected",
+      Cancelled: "Cancelled",
+      Converted: "Converted",
+      Received: "Received",
+      Resolved: "Resolved",
+      Closed: "Closed",
+      Working: "Working",
+      Qualified: "Qualified",
+      Disqualified: "Disqualified"
+    },
     ownerTypes: {
       SalesReturn: "Sales Return Request",
       RefundReview: "Payments Refund Review",
@@ -297,7 +321,11 @@ export const en = {
     signIn: "Sign in to Portal",
     accountScope: "Customer Account",
     siteScope: "Site",
-    noScope: "Your account does not currently have an active portal access scope."
+    noScope: "Your account does not currently have an active portal access scope.",
+    attachments: "Attachments",
+    uploadAttachment: "Upload Attachment",
+    downloadAttachment: "Download",
+    attachmentUploaded: "Attachment uploaded and linked to the case."
   },
   extraLabels: {
     selectOrder: "Sales Order",

@@ -95,6 +95,23 @@ export function SupportPortalPage(): React.JSX.Element {
     }
   };
 
+  const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!selectedCaseId || !file) return;
+    setPending(true);
+    setFeedback(null);
+    try {
+      await supportApi.portalUploadAttachment(selectedCaseId, file);
+      void caseDetailQuery.refetch();
+      setFeedback({ tone: "success", text: t("portal.attachmentUploaded") });
+    } catch (err) {
+      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+    } finally {
+      setPending(false);
+    }
+  };
+
   const handleCsat = async () => {
     if (!selectedCaseId) return;
     setPending(true);
@@ -292,6 +309,38 @@ export function SupportPortalPage(): React.JSX.Element {
                     <Button variant="primary" isLoading={pending} onPress={() => void handleReply()}>
                       {t("actions.replyCustomer")}
                     </Button>
+
+                    <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                      <strong>{t("portal.attachments")}</strong>
+                      {caseDetailQuery.data.attachments.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                          {caseDetailQuery.data.attachments.map((att) => (
+                            <div
+                              key={att.fileId}
+                              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", padding: "0.45rem 0.65rem", border: "1px solid #e2e8f0", borderRadius: "6px" }}
+                            >
+                              <BidiText>{att.originalName || att.fileId}</BidiText>
+                              <a
+                                href={supportApi.portalDownloadAttachmentUrl(selectedCaseId, att.fileId)}
+                                download={att.originalName || undefined}
+                                style={{ color: "#102a43", fontWeight: 600, fontSize: "0.8125rem", textDecoration: "underline" }}
+                              >
+                                {t("portal.downloadAttachment")}
+                              </a>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem", fontWeight: 600 }}>
+                        <span>{t("portal.uploadAttachment")}</span>
+                        <input
+                          type="file"
+                          data-testid="portal-file-input"
+                          onChange={(e) => void handleUploadAttachment(e)}
+                          disabled={pending}
+                        />
+                      </label>
+                    </div>
 
                     {(caseDetailQuery.data.case.status === "Resolved" || caseDetailQuery.data.case.status === "Closed") && (
                       <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>

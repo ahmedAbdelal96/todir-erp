@@ -375,6 +375,27 @@ export const supportApi = {
     postJson<PortalMessageView>(`/api/v1/support/portal/cases/${caseId}/reply`, { text }, idempotencyKey),
   portalAttachFile: (caseId: string, fileId: string) =>
     postJson<PortalAttachmentView>(`/api/v1/support/portal/cases/${caseId}/attachments`, { fileId }),
+  portalUploadAttachment: async (caseId: string, file: File): Promise<PortalAttachmentView> => {
+    const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+    const csrfJson = (await csrfRes.json().catch(() => ({}))) as { token?: string };
+    const form = new FormData();
+    form.append("file", file);
+    const headers = new Headers();
+    if (csrfJson.token) headers.set("X-CSRF-TOKEN", csrfJson.token);
+    const res = await fetch(`/api/v1/support/portal/cases/${caseId}/attachments/upload`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: form
+    });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      throw payload;
+    }
+    return (await res.json()) as PortalAttachmentView;
+  },
+  portalDownloadAttachmentUrl: (caseId: string, fileId: string) =>
+    `/api/v1/support/portal/cases/${caseId}/attachments/${fileId}/content`,
   portalSubmitCsat: (caseId: string, score: number, comment: string | null) =>
     postJson<PortalCsatView>(`/api/v1/support/portal/cases/${caseId}/csat`, { score, comment }),
   portalSearchKnowledge: (query: string, locale?: string) =>

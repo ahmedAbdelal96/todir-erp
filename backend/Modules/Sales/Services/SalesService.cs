@@ -42,6 +42,9 @@ public sealed partial class SalesService(
             salesRequest.Reason, request.IdempotencyKey), cancellationToken);
         return new(id, "SalesReturn", "Requested", false);
     }
+
+    public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default)
+        => repository.GetReturnSupportStatusAsync(tenantId, ownerObjectId, cancellationToken);
     public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, CancellationToken ct)
     {
         ValidateHeader(request.LegalEntityId, request.CurrencyCode);

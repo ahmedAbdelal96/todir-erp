@@ -176,21 +176,115 @@ export function HandoffDialog({
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      setCapability("service");
-      setPendingHandoffId(null);
-      setPendingOpKey(crypto.randomUUID());
-      setSelectedOrderId("");
-      setOrderEligibility(null);
-      setSelectedLines({});
-      setSelectedPaymentId("");
-      setPaymentEligibility(null);
-      setRefundAmount("");
-      setNotes("");
-      setErr(null);
+  const draftStorageKey = `todir:support:handoff-draft:${caseId}`;
+  const isLockedToPending = Boolean(pendingHandoffId);
+
+  const clearDraft = () => {
+    try {
+      sessionStorage.removeItem(draftStorageKey);
+    } catch {
+      // ignore storage failure
     }
-  }, [isOpen]);
+    setPendingHandoffId(null);
+    setPendingOpKey(crypto.randomUUID());
+    setErr(null);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setErr(null);
+    try {
+      const raw = sessionStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          capability?: "service" | "quality" | "returns" | "refunds" | "crm";
+          pendingHandoffId?: string | null;
+          pendingOpKey?: string;
+          selectedOrderId?: string;
+          selectedLines?: Record<string, string>;
+          selectedPaymentId?: string;
+          refundAmount?: string;
+          selectedEquipmentId?: string;
+          selectedProductId?: string;
+          crmName?: string;
+          crmEmail?: string;
+          crmPhone?: string;
+          notes?: string;
+        };
+        if (parsed.pendingOpKey) {
+          if (parsed.capability) setCapability(parsed.capability);
+          setPendingHandoffId(parsed.pendingHandoffId ?? null);
+          setPendingOpKey(parsed.pendingOpKey);
+          setSelectedOrderId(parsed.selectedOrderId ?? "");
+          setSelectedLines(parsed.selectedLines ?? {});
+          setSelectedPaymentId(parsed.selectedPaymentId ?? "");
+          setRefundAmount(parsed.refundAmount ?? "");
+          setSelectedEquipmentId(parsed.selectedEquipmentId ?? "");
+          setSelectedProductId(parsed.selectedProductId ?? "");
+          if (parsed.crmName !== undefined) setCrmName(parsed.crmName);
+          if (parsed.crmEmail !== undefined) setCrmEmail(parsed.crmEmail);
+          if (parsed.crmPhone !== undefined) setCrmPhone(parsed.crmPhone);
+          setNotes(parsed.notes ?? "");
+          return;
+        }
+      }
+    } catch {
+      // ignore corrupt draft
+    }
+    setCapability("service");
+    setPendingHandoffId(null);
+    setPendingOpKey(crypto.randomUUID());
+    setSelectedOrderId("");
+    setOrderEligibility(null);
+    setSelectedLines({});
+    setSelectedPaymentId("");
+    setPaymentEligibility(null);
+    setRefundAmount("");
+    setNotes("");
+  }, [isOpen, draftStorageKey]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!pendingHandoffId && !notes && !selectedOrderId && !selectedPaymentId && !refundAmount) return;
+    try {
+      sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          capability,
+          pendingHandoffId,
+          pendingOpKey,
+          selectedOrderId,
+          selectedLines,
+          selectedPaymentId,
+          refundAmount,
+          selectedEquipmentId,
+          selectedProductId,
+          crmName,
+          crmEmail,
+          crmPhone,
+          notes
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    isOpen,
+    draftStorageKey,
+    capability,
+    pendingHandoffId,
+    pendingOpKey,
+    selectedOrderId,
+    selectedLines,
+    selectedPaymentId,
+    refundAmount,
+    selectedEquipmentId,
+    selectedProductId,
+    crmName,
+    crmEmail,
+    crmPhone,
+    notes
+  ]);
 
   useEffect(() => {
     if (isOpen && party) {
@@ -391,18 +485,25 @@ export function HandoffDialog({
 
     setPending(true);
     try {
-      const handoffId =
-        pendingHandoffId ??
-        (
-          await supportApi.createHandoff(caseId, {
-            targetCapability: capability,
-            requestType,
-            contextJson: JSON.stringify(contextObj),
-            idempotencyKey: opKey
-          })
-        ).id;
-      setPendingHandoffId(handoffId);
-      await supportApi.executeHandoff(handoffId);
+      if (pendingHandoffId) {
+        await supportApi.executeHandoff(pendingHandoffId);
+      } else {
+        const created = await supportApi.createHandoff(caseId, {
+          targetCapability: capability,
+          requestType,
+          contextJson: JSON.stringify(contextObj),
+          idempotencyKey: opKey
+        });
+        setPendingHandoffId(created.id);
+        await supportApi.executeHandoff(created.id);
+      }
+      try {
+        sessionStorage.removeItem(draftStorageKey);
+      } catch {
+        // ignore storage failure
+      }
+      setPendingHandoffId(null);
+      setPendingOpKey(crypto.randomUUID());
       onSuccess();
       onClose();
     } catch (error) {
@@ -418,23 +519,31 @@ export function HandoffDialog({
       onClose={onClose}
       title={t("actions.createHandoff")}
       footer={
-        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", flexWrap: "wrap" }}>
           <Button variant="secondary" onPress={onClose} isDisabled={pending}>{t("actions.cancel")}</Button>
+          {isLockedToPending && (
+            <Button variant="secondary" onPress={clearDraft} isDisabled={pending}>
+              {t("handoff.discardAndNew")}
+            </Button>
+          )}
           <Button variant="primary" type="submit" form="handoff-form" isLoading={pending}>
-            {t("handoff.createAndExecute")}
+            {isLockedToPending ? t("handoff.resumePending") : t("handoff.createAndExecute")}
           </Button>
         </div>
       }
     >
       <form id="handoff-form" onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
         {err && <Alert variant="danger">{err}</Alert>}
+        {isLockedToPending && <Alert variant="warning">{t("handoff.pendingLockedNotice")}</Alert>}
         <Alert variant="info">{t("labels.handoffDisclaimer")}</Alert>
+        <fieldset disabled={isLockedToPending} style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.85rem" }}>
 
         <Select
           label={t("labels.targetCapability")}
           selectedKey={capability}
+          isDisabled={isLockedToPending}
           onSelectionChange={(k) => {
-            if (!k) return;
+            if (!k || isLockedToPending) return;
             setCapability(String(k) as typeof capability);
             setErr(null);
           }}
@@ -591,6 +700,7 @@ export function HandoffDialog({
         )}
 
         <TextArea label={t("labels.reason")} value={notes} onChange={setNotes} rows={2} isRequired />
+        </fieldset>
       </form>
     </Dialog>
   );
