@@ -61,8 +61,8 @@ import {
   classifyApiError,
   findMetric,
   getLocalIsoDate,
+  groupMetricsByCurrency,
   isModuleReadOnly,
-  mergeCursorPages,
   resolveAnalysisPermissions,
   summarizeRecommendationCustomers
 } from "../components/collections-analysis-helpers.ts";
@@ -121,15 +121,6 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   );
   const readOnlyLifecycle = isModuleReadOnly(capabilities, effectiveAccess);
 
-  // Cursor-keyed page maps prevent duplicate rows when pages refetch
-  const [historyCursor, setHistoryCursor] = useState<string | undefined>();
-  const [historyPages, setHistoryPages] = useState<Map<string, readonly AnalysisRun[]>>(() => new Map());
-  const [historyCursorOrder, setHistoryCursorOrder] = useState<string[]>(["first"]);
-
-  const [evidenceCursor, setEvidenceCursor] = useState<string | undefined>();
-  const [evidencePages, setEvidencePages] = useState<Map<string, readonly AnalysisEvidence[]>>(() => new Map());
-  const [evidenceCursorOrder, setEvidenceCursorOrder] = useState<string[]>(["first"]);
-
   const [recStatusFilter, setRecStatusFilter] = useState<"ALL" | AnalysisRecommendation["status"]>("ALL");
   const [recPriorityFilter, setRecPriorityFilter] = useState<"ALL" | AnalysisRecommendation["priority"]>("ALL");
   const [drawerSelection, setDrawerSelection] = useState<CollectionsDrawerSelection>(null);
@@ -144,50 +135,10 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const pendingRunIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const lastStableScopeRef = useRef<string | undefined>(undefined);
 
-  // Clear all entity/tenant/permission-scoped local state and URL runId on scope transitions
-  useEffect(() => {
-    const scopeKey = `${tenantId}|${legalEntityId}`;
-    if (!legalEntityId) return;
-    if (lastStableScopeRef.current && lastStableScopeRef.current !== scopeKey) {
-      setHistoryCursor(undefined);
-      setHistoryPages(new Map());
-      setHistoryCursorOrder(["first"]);
-      setEvidenceCursor(undefined);
-      setEvidencePages(new Map());
-      setEvidenceCursorOrder(["first"]);
-      setDrawerSelection(null);
-      setReviewTarget(null);
-      setReviewConflict(false);
-      setReviewError(null);
-      pendingRunIdempotencyRef.current = null;
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.delete("runId");
-          return next;
-        },
-        { replace: true }
-      );
-    }
-    lastStableScopeRef.current = scopeKey;
-  }, [legalEntityId, setParams, tenantId]);
-
-  // Clear stale modal/drawer state when permissions or selected run change
-  useEffect(() => {
-    setEvidenceCursor(undefined);
-    setEvidencePages(new Map());
-    setEvidenceCursorOrder(["first"]);
-    setDrawerSelection(null);
-    setReviewTarget(null);
-    setReviewConflict(false);
-    setReviewError(null);
-  }, [selectedRunId, perm.fingerprint]);
-
   const runs = useCollectionsAnalysisRuns(
     tenantId,
     legalEntityId,
     perm.fingerprint,
-    historyCursor,
     perm.canReadHistory
   );
   const status = useCollectionsAnalysisStatus(
@@ -213,7 +164,6 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     tenantId,
     legalEntityId,
     perm.fingerprint,
-    evidenceCursor,
     Boolean(completedRunId && perm.canReadEvidence)
   );
   const recommendations = useCollectionsAnalysisRecommendations(
@@ -224,43 +174,59 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     Boolean(completedRunId && perm.canReadRecommendations)
   );
 
-  // Merge history pages without duplicates
-  useEffect(() => {
-    if (!runs.data) return;
-    const key = historyCursor ?? "first";
-    setHistoryPages((prev) => {
-      const next = new Map(prev);
-      next.set(key, runs.data.items);
-      return next;
-    });
-    setHistoryCursorOrder((prev) => (prev.includes(key) ? prev : [...prev, key]));
-  }, [historyCursor, runs.data]);
-
-  // Merge evidence pages without duplicates
-  useEffect(() => {
-    if (!evidence.data) return;
-    const key = evidenceCursor ?? "first";
-    setEvidencePages((prev) => {
-      const next = new Map(prev);
-      next.set(key, evidence.data.items);
-      return next;
-    });
-    setEvidenceCursorOrder((prev) => (prev.includes(key) ? prev : [...prev, key]));
-  }, [evidence.data, evidenceCursor]);
-
-  const historyItems = useMemo(
-    () => mergeCursorPages(historyPages, historyCursorOrder),
-    [historyPages, historyCursorOrder]
-  );
-
-  const evidenceItems = useMemo(
-    () => mergeCursorPages(evidencePages, evidenceCursorOrder),
-    [evidencePages, evidenceCursorOrder]
-  );
-
   const start = useStartCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
   const cancel = useCancelCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
   const review = useReviewCollectionsRecommendation(completedRunId, tenantId, legalEntityId, perm.fingerprint);
+
+  const resetMutationsRef = useRef({ resetStart: start.reset, resetCancel: cancel.reset });
+  resetMutationsRef.current = { resetStart: start.reset, resetCancel: cancel.reset };
+
+  // Clear all entity/tenant-scoped local state and URL runId on scope transitions
+  useEffect(() => {
+    const scopeKey = `${tenantId}|${legalEntityId}`;
+    if (!legalEntityId) return;
+    if (lastStableScopeRef.current && lastStableScopeRef.current !== scopeKey) {
+      setDrawerSelection(null);
+      setReviewTarget(null);
+      setReviewConflict(false);
+      setReviewError(null);
+      pendingRunIdempotencyRef.current = null;
+      resetMutationsRef.current.resetStart();
+      resetMutationsRef.current.resetCancel();
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("runId");
+          return next;
+        },
+        { replace: true }
+      );
+    }
+    lastStableScopeRef.current = scopeKey;
+  }, [legalEntityId, setParams, tenantId]);
+
+  // Clear stale modal/drawer/mutation state when permissions or selected run change
+  useEffect(() => {
+    setDrawerSelection(null);
+    setReviewTarget(null);
+    setReviewConflict(false);
+    setReviewError(null);
+    resetMutationsRef.current.resetCancel();
+  }, [selectedRunId, perm.fingerprint]);
+
+  const historyItems = useMemo(
+    () => runs.data?.pages.flatMap((page) => page.items) ?? [],
+    [runs.data]
+  );
+
+  const evidenceItems = useMemo(
+    () => evidence.data?.pages.flatMap((page) => page.items) ?? [],
+    [evidence.data]
+  );
+
+  const latestEvidenceNextCursor = evidence.data?.pages.length
+    ? (evidence.data.pages[evidence.data.pages.length - 1]?.nextCursor ?? null)
+    : undefined;
 
   const handleStartAnalysis = () => {
     if (!tenantId || !legalEntityId || !perm.canCreateRun || readOnlyLifecycle || start.isPending) return;
@@ -422,189 +388,212 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     metric ? t("collectionsAnalysis.itemsCount", { count: metric.count }) : t("collectionsAnalysis.notAvailable");
 
   const renderHeadlineMetrics = (metrics: readonly AnalysisMetric[], version: number) => {
-    const primaryCurrency = metrics[0]?.currency ?? legalEntity?.baseCurrencyCode ?? "";
-    const grossOpen = findMetric(metrics, "gross_open_debit");
-    const grossOverdue = findMetric(metrics, "gross_overdue_debit");
-    const signedNetOpen = findMetric(metrics, "signed_net_open_position");
-
-    const grossDue = findMetric(metrics, "gross_due_debit");
-    const openCredit = findMetric(metrics, "open_credit_balance");
-    const signedNetDue = findMetric(metrics, "signed_net_due_position");
-
-    if (version < 3 || (!grossOpen && !grossOverdue && !signedNetOpen)) {
-      return (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: "0.875rem"
-          }}
-        >
-          {metrics.slice(0, 3).map((metric) => (
-            <div
-              key={`${metric.code}-${metric.currency}`}
-              style={{
-                backgroundColor: "var(--color-surface-card, #ffffff)",
-                border: "1px solid var(--color-border-default, #cbd5e1)",
-                borderRadius: "var(--radius-lg, 0.75rem)",
-                boxShadow: "var(--shadow-sm)",
-                padding: "1rem 1.25rem"
-              }}
-            >
-              <div style={{ fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)", fontWeight: 600 }}>
-                {t(`collectionsAnalysis.metricLabels.${metric.code}`, { defaultValue: metric.labelAr })}
-              </div>
-              <div style={{ marginTop: "0.35rem", fontSize: "1.25rem", fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
-                {money(metric.amount, metric.currency)}
-              </div>
-              <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
-                {formatMetricCount(metric)}
-              </div>
-            </div>
-          ))}
-        </div>
-      );
+    const currencyGroups = groupMetricsByCurrency(metrics);
+    if (currencyGroups.length === 0) {
+      return null;
     }
 
-    // Neutral financial iconography & colors — signed net position is never colored green/red as success/failure
-    const headlines = [
-      {
-        key: "gross_open_debit",
-        label: t("collectionsAnalysis.grossOpenDebit"),
-        metric: grossOpen,
-        helper: formatMetricCount(grossOpen),
-        icon: <FileTextIcon size={20} />,
-        iconBg: "#f0f9ff",
-        iconBorder: "#bae6fd",
-        iconColor: "#0284c7"
-      },
-      {
-        key: "gross_overdue_debit",
-        label: t("collectionsAnalysis.grossOverdueDebit"),
-        metric: grossOverdue,
-        helper: formatMetricCount(grossOverdue),
-        icon: <ClockIcon size={20} />,
-        iconBg: "#fef2f2",
-        iconBorder: "#fecaca",
-        iconColor: "#dc2626"
-      },
-      {
-        key: "signed_net_open_position",
-        label: t("collectionsAnalysis.signedNetOpen"),
-        metric: signedNetOpen,
-        helper: formatMetricCount(signedNetOpen),
-        icon: <SubledgerIcon size={20} />,
-        iconBg: "#f1f5f9",
-        iconBorder: "#cbd5e1",
-        iconColor: "#334155"
-      }
-    ];
+    const showCurrencyHeader = currencyGroups.length > 1;
 
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: "0.875rem"
-          }}
-        >
-          {headlines.map((card) => (
-            <div
-              key={card.key}
-              style={{
-                backgroundColor: "var(--color-surface-card, #ffffff)",
-                border: "1px solid var(--color-border-default, #cbd5e1)",
-                borderRadius: "var(--radius-lg, 0.75rem)",
-                boxShadow: "var(--shadow-sm)",
-                padding: "1rem 1.25rem",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "0.75rem"
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-content-secondary, #334155)" }}>
-                  {card.label}
-                </div>
-                <div style={{ marginTop: "0.3rem", fontSize: "1.35rem", fontWeight: 800, color: "var(--color-content-primary, #0f172a)" }}>
-                  {card.metric ? money(card.metric.amount, card.metric.currency) : "—"}
-                </div>
-                <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
-                  {card.helper}
+      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        {currencyGroups.map((group) => {
+          const groupMetrics = group.metrics;
+          const grossOpen = findMetric(groupMetrics, "gross_open_debit");
+          const grossOverdue = findMetric(groupMetrics, "gross_overdue_debit");
+          const signedNetOpen = findMetric(groupMetrics, "signed_net_open_position");
+
+          const grossDue = findMetric(groupMetrics, "gross_due_debit");
+          const openCredit = findMetric(groupMetrics, "open_credit_balance");
+          const signedNetDue = findMetric(groupMetrics, "signed_net_due_position");
+
+          if (version < 3 || (!grossOpen && !grossOverdue && !signedNetOpen)) {
+            return (
+              <div key={group.currency} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                {showCurrencyHeader && (
+                  <div style={{ fontSize: "0.875rem", fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
+                    {group.currency}
+                  </div>
+                )}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                    gap: "0.875rem"
+                  }}
+                >
+                  {groupMetrics.slice(0, 3).map((metric) => (
+                    <div
+                      key={`${metric.code}-${metric.currency}`}
+                      style={{
+                        backgroundColor: "var(--color-surface-card, #ffffff)",
+                        border: "1px solid var(--color-border-default, #cbd5e1)",
+                        borderRadius: "var(--radius-lg, 0.75rem)",
+                        boxShadow: "var(--shadow-sm)",
+                        padding: "1rem 1.25rem"
+                      }}
+                    >
+                      <div style={{ fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)", fontWeight: 600 }}>
+                        {t(`collectionsAnalysis.metricLabels.${metric.code}`, { defaultValue: metric.labelAr })}
+                      </div>
+                      <div style={{ marginTop: "0.35rem", fontSize: "1.25rem", fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
+                        {money(metric.amount, metric.currency)}
+                      </div>
+                      <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
+                        {formatMetricCount(metric)}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
+            );
+          }
+
+          // Neutral financial iconography & colors — signed net position is never colored green/red as success/failure
+          const headlines = [
+            {
+              key: "gross_open_debit",
+              label: t("collectionsAnalysis.grossOpenDebit"),
+              metric: grossOpen,
+              helper: formatMetricCount(grossOpen),
+              icon: <FileTextIcon size={20} />,
+              iconBg: "#f0f9ff",
+              iconBorder: "#bae6fd",
+              iconColor: "#0284c7"
+            },
+            {
+              key: "gross_overdue_debit",
+              label: t("collectionsAnalysis.grossOverdueDebit"),
+              metric: grossOverdue,
+              helper: formatMetricCount(grossOverdue),
+              icon: <ClockIcon size={20} />,
+              iconBg: "#fef2f2",
+              iconBorder: "#fecaca",
+              iconColor: "#dc2626"
+            },
+            {
+              key: "signed_net_open_position",
+              label: t("collectionsAnalysis.signedNetOpen"),
+              metric: signedNetOpen,
+              helper: formatMetricCount(signedNetOpen),
+              icon: <SubledgerIcon size={20} />,
+              iconBg: "#f1f5f9",
+              iconBorder: "#cbd5e1",
+              iconColor: "#334155"
+            }
+          ];
+
+          return (
+            <div key={group.currency} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              {showCurrencyHeader && (
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <StatusBadge intent="neutral" label={group.currency} size="small" />
+                </div>
+              )}
               <div
                 style={{
-                  width: "42px",
-                  height: "42px",
-                  flexShrink: 0,
-                  borderRadius: "var(--radius-lg, 0.75rem)",
-                  backgroundColor: card.iconBg,
-                  border: `1px solid ${card.iconBorder}`,
-                  color: card.iconColor,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center"
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                  gap: "0.875rem"
                 }}
               >
-                {card.icon}
+                {headlines.map((card) => (
+                  <div
+                    key={`${group.currency}-${card.key}`}
+                    style={{
+                      backgroundColor: "var(--color-surface-card, #ffffff)",
+                      border: "1px solid var(--color-border-default, #cbd5e1)",
+                      borderRadius: "var(--radius-lg, 0.75rem)",
+                      boxShadow: "var(--shadow-sm)",
+                      padding: "1rem 1.25rem",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.75rem"
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-content-secondary, #334155)" }}>
+                        {card.label}
+                      </div>
+                      <div style={{ marginTop: "0.3rem", fontSize: "1.35rem", fontWeight: 800, color: "var(--color-content-primary, #0f172a)" }}>
+                        {card.metric ? money(card.metric.amount, card.metric.currency) : "—"}
+                      </div>
+                      <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
+                        {card.helper}
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        width: "42px",
+                        height: "42px",
+                        flexShrink: 0,
+                        borderRadius: "var(--radius-lg, 0.75rem)",
+                        backgroundColor: card.iconBg,
+                        border: `1px solid ${card.iconBorder}`,
+                        color: card.iconColor,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center"
+                      }}
+                    >
+                      {card.icon}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Supporting financial metrics strip */}
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "1rem",
+                  padding: "0.75rem 1rem",
+                  backgroundColor: "var(--color-surface-card, #ffffff)",
+                  border: "1px solid var(--color-border-default, #cbd5e1)",
+                  borderRadius: "var(--radius-md, 0.5rem)",
+                  fontSize: "0.8125rem",
+                  alignItems: "center",
+                  justifyContent: "space-between"
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem", alignItems: "center" }}>
+                  <span>
+                    <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
+                      {t("collectionsAnalysis.grossDueDebit")}:
+                    </span>
+                    <strong>{grossDue ? money(grossDue.amount, grossDue.currency) : "—"}</strong>{" "}
+                    <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                      ({formatMetricCount(grossDue)})
+                    </span>
+                  </span>
+                  <span>
+                    <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
+                      {t("collectionsAnalysis.openCredit")}:
+                    </span>
+                    <strong>{openCredit ? money(openCredit.amount, openCredit.currency) : "—"}</strong>{" "}
+                    <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                      ({formatMetricCount(openCredit)})
+                    </span>
+                  </span>
+                  <span>
+                    <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
+                      {t("collectionsAnalysis.signedNetDue")}:
+                    </span>
+                    <strong>{signedNetDue ? money(signedNetDue.amount, signedNetDue.currency) : "—"}</strong>{" "}
+                    <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                      ({formatMetricCount(signedNetDue)})
+                    </span>
+                  </span>
+                </div>
+                <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                  {`${t("collectionsAnalysis.signedPositionNotice")} (${group.currency})`}
+                </span>
               </div>
             </div>
-          ))}
-        </div>
-
-        {/* Supporting financial metrics strip */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "1rem",
-            padding: "0.75rem 1rem",
-            backgroundColor: "var(--color-surface-card, #ffffff)",
-            border: "1px solid var(--color-border-default, #cbd5e1)",
-            borderRadius: "var(--radius-md, 0.5rem)",
-            fontSize: "0.8125rem",
-            alignItems: "center",
-            justifyContent: "space-between"
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem", alignItems: "center" }}>
-            <span>
-              <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
-                {t("collectionsAnalysis.grossDueDebit")}:
-              </span>
-              <strong>{grossDue ? money(grossDue.amount, grossDue.currency) : "—"}</strong>{" "}
-              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
-                ({formatMetricCount(grossDue)})
-              </span>
-            </span>
-            <span>
-              <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
-                {t("collectionsAnalysis.openCredit")}:
-              </span>
-              <strong>{openCredit ? money(openCredit.amount, openCredit.currency) : "—"}</strong>{" "}
-              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
-                ({formatMetricCount(openCredit)})
-              </span>
-            </span>
-            <span>
-              <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
-                {t("collectionsAnalysis.signedNetDue")}:
-              </span>
-              <strong>{signedNetDue ? money(signedNetDue.amount, signedNetDue.currency) : "—"}</strong>{" "}
-              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
-                ({formatMetricCount(signedNetDue)})
-              </span>
-            </span>
-          </div>
-          <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
-            {primaryCurrency
-              ? `${t("collectionsAnalysis.signedPositionNotice")} (${primaryCurrency})`
-              : t("collectionsAnalysis.signedPositionNotice")}
-          </span>
-        </div>
+          );
+        })}
       </div>
     );
   };
@@ -1281,12 +1270,12 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                             </TableBody>
                           </Table>
                         )}
-                        {evidence.data?.nextCursor && (
+                        {evidence.hasNextPage && (
                           <div style={{ display: "flex", justifyContent: "center" }}>
                             <Button
                               variant="secondary"
-                              isDisabled={evidence.isFetching}
-                              onPress={() => setEvidenceCursor(evidence.data?.nextCursor ?? undefined)}
+                              isDisabled={evidence.isFetchingNextPage}
+                              onPress={() => void evidence.fetchNextPage()}
                             >
                               {t("collectionsAnalysis.loadMoreEvidence")}
                             </Button>
@@ -1400,13 +1389,13 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                 ))}
               </TableBody>
             </Table>
-            {historyExpanded && runs.data?.nextCursor && (
+            {historyExpanded && runs.hasNextPage && (
               <div style={{ display: "flex", justifyContent: "center", marginTop: "0.75rem" }}>
                 <Button
                   variant="secondary"
                   size="compact"
-                  isDisabled={runs.isFetching}
-                  onPress={() => setHistoryCursor(runs.data?.nextCursor ?? undefined)}
+                  isDisabled={runs.isFetchingNextPage}
+                  onPress={() => void runs.fetchNextPage()}
                 >
                   {t("collectionsAnalysis.loadMoreHistory")}
                 </Button>
@@ -1442,7 +1431,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         legalEntityId={legalEntityId}
         permKey={perm.fingerprint}
         evidenceItems={evidenceItems}
-        evidenceNextCursor={evidence.data?.nextCursor}
+        evidenceNextCursor={latestEvidenceNextCursor}
         recommendations={recommendations.data ?? []}
         canReadSubledger={perm.canReadSubledger}
         canReadEvidence={perm.canReadEvidence}

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
   collectionsAnalysisApi,
@@ -54,12 +54,13 @@ export function useCollectionsAnalysisRuns(
   tenantId: string,
   legalEntityId: string,
   permKey: string,
-  cursor?: string,
   enabled = true
 ) {
-  return useQuery({
-    queryKey: [...collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey), cursor ?? "first"],
-    queryFn: ({ signal }) => collectionsAnalysisApi.runs(legalEntityId, cursor, signal),
+  return useInfiniteQuery({
+    queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) => collectionsAnalysisApi.runs(legalEntityId, pageParam, signal),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: Boolean(tenantId && legalEntityId && enabled),
     staleTime: 15_000,
     retry: shouldRetryAnalysisRead
@@ -125,12 +126,14 @@ export function useCollectionsAnalysisEvidence(
   tenantId: string,
   legalEntityId: string,
   permKey: string,
-  cursor: string | undefined,
   enabled: boolean
 ) {
-  return useQuery({
-    queryKey: [...collectionsAnalysisKeys.evidence(runId ?? "", tenantId, legalEntityId, permKey), cursor ?? "first"],
-    queryFn: ({ signal }) => collectionsAnalysisApi.evidence(runId ?? "", legalEntityId, cursor, 50, signal),
+  return useInfiniteQuery({
+    queryKey: collectionsAnalysisKeys.evidence(runId ?? "", tenantId, legalEntityId, permKey),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      collectionsAnalysisApi.evidence(runId ?? "", legalEntityId, pageParam, 50, signal),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: Boolean(runId && tenantId && legalEntityId && enabled),
     staleTime: 15_000,
     retry: shouldRetryAnalysisRead
@@ -140,7 +143,8 @@ export function useCollectionsAnalysisEvidence(
 /**
  * Bounded retrieval for a specific recommendation's linked evidence.
  * Resolves from already-loaded pages first; if any referenced canonical ID is missing
- * and more pages exist, scans bounded pages (max 500 rows = 5 pages x 100) with AbortSignal.
+ * and more pages exist (or evidence pages haven't finished loading), scans bounded pages
+ * (max 500 rows = 5 pages x 100) with AbortSignal.
  */
 export function useLinkedRecommendationEvidence(
   runId: string | undefined,
@@ -152,18 +156,6 @@ export function useLinkedRecommendationEvidence(
   nextCursor: string | null | undefined,
   enabled: boolean
 ) {
-  const initialResolution = recommendation
-    ? resolveEvidenceForRecommendation(recommendation, loadedEvidence)
-    : null;
-  const needsRemoteScan = Boolean(
-    enabled &&
-      runId &&
-      recommendation &&
-      initialResolution &&
-      initialResolution.status === "incomplete" &&
-      (nextCursor !== undefined ? Boolean(nextCursor) : true)
-  );
-
   return useQuery({
     queryKey: collectionsAnalysisKeys.linkedEvidence(
       runId ?? "",
@@ -186,13 +178,18 @@ export function useLinkedRecommendationEvidence(
       }
 
       const firstPass = resolveEvidenceForRecommendation(recommendation, loadedEvidence);
-      if (firstPass.status === "resolved" || !needsRemoteScan) {
+      if (firstPass.status === "resolved") {
+        return firstPass;
+      }
+
+      if (loadedEvidence.length > 0 && nextCursor === null) {
+        // All pages are already loaded and no more pages exist
         return firstPass;
       }
 
       // Bounded scan up to 500 evidence rows (5 pages x 100)
       const collected: AnalysisEvidence[] = [...loadedEvidence];
-      let cursor: string | undefined = nextCursor ?? undefined;
+      let cursor: string | undefined = loadedEvidence.length > 0 ? (nextCursor ?? undefined) : undefined;
       for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
         if (signal.aborted) break;
         const page = await collectionsAnalysisApi.evidence(runId, legalEntityId, cursor, 100, signal);

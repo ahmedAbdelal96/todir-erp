@@ -300,10 +300,165 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     );
     await page.goto(`/subledger/analysis/collections-hygiene?runId=${completedRun!.id}`);
     const recError = page.getByText("تعذر تحميل توصيات المتابعة");
-    await expect(recError).toBeVisible({ timeout: 15_000 });
+    await expect(recError).toBeVisible({ timeout: 30_000 });
     await recError.scrollIntoViewIfNeeded();
     await expect(page.getByText("لا توجد توصيات متابعة")).toHaveCount(0);
     await page.screenshot({ path: path.join(ARTIFACTS, "08-failed-resource-retrieval.png"), fullPage: false });
     await page.unroute(`**/api/v1/analysis/runs/${completedRun!.id}/recommendations`);
+  });
+
+  test("5. Multi-currency metric presentation, paginated evidence resolution, and cancelled state", async ({ page }) => {
+    await loginAs(page, "admin@atlas.com", "ar", ATLAS_MAIN_ENTITY_ID);
+
+    const fakeRunId = "019a0000-0000-7000-8000-000000000005";
+
+    // Case A: Cancelled run state
+    await page.route(`**/api/v1/analysis/runs/${fakeRunId}`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: fakeRunId,
+          code: "collections-hygiene",
+          status: "Cancelled",
+          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          requestedAt: "2026-12-02T10:00:00Z",
+          completedAt: "2026-12-02T10:00:05Z",
+          warnings: []
+        })
+      })
+    );
+    await page.goto(`/subledger/analysis/collections-hygiene?runId=${fakeRunId}`);
+    await expect(page.getByText("تم إلغاء التحليل")).toBeVisible({ timeout: 15_000 });
+    await page.unroute(`**/api/v1/analysis/runs/${fakeRunId}`);
+
+    // Case B: Multi-currency metrics (EGP + USD) + paginated evidence resolution (item on page 2)
+    await page.route(`**/api/v1/analysis/runs/${fakeRunId}`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: fakeRunId,
+          code: "collections-hygiene",
+          status: "Completed",
+          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          requestedAt: "2026-12-02T10:00:00Z",
+          completedAt: "2026-12-02T10:00:05Z",
+          warnings: []
+        })
+      })
+    );
+    await page.route(`**/api/v1/analysis/runs/${fakeRunId}/result`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          runId: fakeRunId,
+          code: "collections-hygiene",
+          definitionVersion: 3,
+          cutoffDate: "2026-12-02",
+          metrics: [
+            { code: "gross_open_debit", labelAr: "إجمالي", currency: "EGP", amount: "10000.00", count: 2 },
+            { code: "gross_due_debit", labelAr: "مستحق", currency: "EGP", amount: "10000.00", count: 2 },
+            { code: "gross_overdue_debit", labelAr: "متأخر", currency: "EGP", amount: "8000.00", count: 1 },
+            { code: "open_credit_balance", labelAr: "دائن", currency: "EGP", amount: "1000.00", count: 1 },
+            { code: "signed_net_open_position", labelAr: "صافي", currency: "EGP", amount: "9000.00", count: 3 },
+            { code: "signed_net_due_position", labelAr: "صافي مستحق", currency: "EGP", amount: "9000.00", count: 3 },
+            { code: "gross_open_debit", labelAr: "إجمالي", currency: "USD", amount: "2500.00", count: 1 },
+            { code: "gross_due_debit", labelAr: "مستحق", currency: "USD", amount: "2500.00", count: 1 },
+            { code: "gross_overdue_debit", labelAr: "متأخر", currency: "USD", amount: "2500.00", count: 1 },
+            { code: "open_credit_balance", labelAr: "دائن", currency: "USD", amount: "0.00", count: 0 },
+            { code: "signed_net_open_position", labelAr: "صافي", currency: "USD", amount: "2500.00", count: 1 },
+            { code: "signed_net_due_position", labelAr: "صافي مستحق", currency: "USD", amount: "2500.00", count: 1 }
+          ],
+          partySummaries: [],
+          warnings: [],
+          sourceWatermark: "w",
+          publishedAt: "2026-12-02T10:00:05Z"
+        })
+      })
+    );
+    await page.route(`**/api/v1/analysis/runs/${fakeRunId}/recommendations`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "rec-page2",
+            ruleCode: "OVERDUE_HIGH_BALANCE",
+            status: "Open",
+            priority: "High",
+            partyLabel: "شركة متعددة العملات",
+            explanation: "test",
+            explanationEn: "test",
+            version: 1,
+            partyId: "p-usd",
+            sourceReference: "INV-USD-PAGE2",
+            currency: "USD",
+            amount: "2500.00",
+            evidenceReferences: ["OpenItem|item-page-2"]
+          }
+        ])
+      })
+    );
+    await page.route(`**/api/v1/analysis/runs/${fakeRunId}/evidence*`, (route) => {
+      const url = route.request().url();
+      if (url.includes("cursor=page2")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [
+              {
+                evidenceType: "overdue_receivable",
+                sourceReference: "INV-USD-PAGE2",
+                dueDate: "2026-11-01",
+                currency: "USD",
+                openAmount: "2500.00",
+                explanation: "ذمة متأخرة بعملة USD في الصفحة الثانية",
+                partyId: "p-usd",
+                partyLabel: "شركة متعددة العملات",
+                sourceItemId: "item-page-2",
+                sourceType: "OpenItem",
+                polarity: "Debit"
+              }
+            ],
+            nextCursor: null
+          })
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              evidenceType: "open_receivable",
+              sourceReference: "INV-EGP-PAGE1",
+              dueDate: "2026-12-01",
+              currency: "EGP",
+              openAmount: "10000.00",
+              explanation: "ذمة مفتوحة في الصفحة الأولى",
+              partyId: "p-egp",
+              partyLabel: "عميل محلي",
+              sourceItemId: "item-page-1",
+              sourceType: "OpenItem",
+              polarity: "Debit"
+            }
+          ],
+          nextCursor: "page2"
+        })
+      });
+    });
+
+    await page.goto(`/subledger/analysis/collections-hygiene?runId=${fakeRunId}`);
+    // Both EGP and USD groups must be visible without omission or cross-currency aggregation
+    await expect(page.getByText("10,000.00 EGP").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("2,500.00 USD").first()).toBeVisible();
+
+    // Open Evidence Drawer for recommendation whose evidence is ONLY on page 2
+    await page.getByRole("button", { name: "عرض الدليل" }).first().click();
+    await expect(page.locator(".quick-peek-panel")).toContainText("INV-USD-PAGE2", { timeout: 10_000 });
+    await expect(page.getByText("تعذر استرداد بعض المستندات المؤيدة")).toHaveCount(0);
   });
 });

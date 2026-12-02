@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.6-backend-integrity-gate-2026-12-02",
+  "version": "1.7-frontend-integration-acceptance-2026-12-02",
   "created_on": "2026-11-22",
   "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "2319d53d4dec5009ba4310b6c409b6d874b7f0a4",
+  "pinned_sha": "94d4e9ab22caf76257b8abf81e4b9b807a88d5d4",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,

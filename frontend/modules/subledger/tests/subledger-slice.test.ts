@@ -14,6 +14,7 @@ import {
   classifyApiError,
   getLocalIsoDate,
   getStableEvidenceIdentity,
+  groupMetricsByCurrency,
   mergeCursorPages,
   resolveAnalysisPermissions,
   resolveEvidenceForRecommendation,
@@ -327,5 +328,18 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
 
     assert.equal(buildRunRequestSignature("t1", "e1", "2026-12-02"), "t1|e1|2026-12-02");
     assert.match(getLocalIsoDate(new Date(2026, 10, 5)), /^2026-11-05$/);
+
+    // Multi-currency grouping without omission or cross-currency aggregation
+    const multiCurrency = groupMetricsByCurrency([
+      { code: "gross_open_debit", labelAr: "a", currency: "EGP", amount: "1000.00", count: 2 },
+      { code: "signed_net_open_position", labelAr: "b", currency: "EGP", amount: "900.00", count: 2 },
+      { code: "gross_open_debit", labelAr: "a", currency: "USD", amount: "500.00", count: 1 },
+      { code: "signed_net_open_position", labelAr: "b", currency: "USD", amount: "500.00", count: 1 }
+    ]);
+    assert.equal(multiCurrency.length, 2);
+    assert.equal(multiCurrency[0]?.currency, "EGP");
+    assert.equal(multiCurrency[0]?.metrics.length, 2);
+    assert.equal(multiCurrency[1]?.currency, "USD");
+    assert.equal(multiCurrency[1]?.metrics[0]?.amount, "500.00");
   });
 });

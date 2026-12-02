@@ -240,6 +240,35 @@ export function findMetric(
   return metrics.find((m) => m.code === code);
 }
 
+export interface CurrencyMetricsGroup {
+  readonly currency: string;
+  readonly metrics: readonly AnalysisMetric[];
+}
+
+/**
+ * Groups backend metrics by currency without omission or cross-currency aggregation.
+ */
+export function groupMetricsByCurrency(
+  metrics: readonly AnalysisMetric[]
+): readonly CurrencyMetricsGroup[] {
+  const order: string[] = [];
+  const byCurrency = new Map<string, AnalysisMetric[]>();
+  for (const metric of metrics) {
+    const currency = metric.currency || "—";
+    let list = byCurrency.get(currency);
+    if (!list) {
+      list = [];
+      byCurrency.set(currency, list);
+      order.push(currency);
+    }
+    list.push(metric);
+  }
+  return order.map((currency) => ({
+    currency,
+    metrics: byCurrency.get(currency)!
+  }));
+}
+
 export function buildRunRequestSignature(
   tenantId: string,
   legalEntityId: string,

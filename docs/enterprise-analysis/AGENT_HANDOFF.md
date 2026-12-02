@@ -8,6 +8,15 @@ The final integrity gate reproduced the skew regression with 603 high-value over
 
 The earlier UI observation of a queued history row and no recommendations is not reproduced by backend truth: it is a frontend stale/error/empty-state handoff. The frontend owner must refresh the selected run after completion, preserve legal-entity scope, and distinguish failed retrieval from a valid empty result. This remains a backend-to-frontend handoff; no frontend source was changed in this backend mission. Finance/domain owner approval remains outstanding.
 
+## Frontend final integration closure — 2026-12-02
+
+Against accepted backend baseline `94d4e9ab22caf76257b8abf81e4b9b807a88d5d4` and fresh canonical disposable PostgreSQL `todir_ea_p3_final_20261202`, the frontend integration acceptance gate is closed:
+
+- Multi-currency metrics are grouped by `currency` (`groupMetricsByCurrency`) without omitting secondary currencies or aggregating across currencies.
+- Paginated history and evidence use `useInfiniteQuery` with `tenantId`, `legalEntityId`, and permission-fingerprint query keys, `AbortSignal` cancellation, fail-closed `effectiveAccess` evaluation (`?? false`), and idempotency-key preservation across uncertain retries.
+- Linked recommendation evidence resolves strictly by canonical pipe-separated `sourceType|sourceItemId` across bounded pages (`useLinkedRecommendationEvidence`).
+- All 6 static/unit/build gates (`typecheck`, `architecture:frontend`, `localization:verify`, `api:drift`, `test:frontend`, `build`) and real-stack Playwright `5/5` passed. Finance/domain owner approval and P4 production capacity remain open.
+
 ## Current P3 checkpoint — 2026-11-30
 
 P2 foundation remains accepted, and the authorized P3 Collections Pilot business validation is engineering-complete on `dev`, with phase status `READY_FOR_FINANCE_OWNER_APPROVAL`. A fresh disposable PostgreSQL 18.6 database `todir_p3_final_corrections_20261129` completed 289 migrations and Development Seed without compatibility SQL. Analysis reliability passed 10/10, Directory passed 11/11, Subledger authorization compatibility passed 3/3 plus the real PostgreSQL snapshot test 1/1, and security passed 7/7. Definition v3 separates gross debit, open credit and signed positions. The Subledger source now holds one bounded RepeatableRead read-only snapshot across all pages; Directory identity is explicitly a separate read. The hardened platform harness completed diagnostic `210/210` and two controlled repetitions of `6,600/6,600` with zero errors and zero maximum lock waits. See `evidence/collections-acceptance/collections-business-acceptance.md`, `collections-financial-consistency-correction.md` and their JSON records, plus retained P0/P2 evidence.
