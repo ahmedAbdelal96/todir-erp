@@ -320,7 +320,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
 
     await page.goto("/support/reports");
     await expect(page.getByTestId("support-reports-page")).toBeVisible({ timeout: 20_000 });
-    await page.getByText("casesCreated").click();
+    await page.getByTestId("support-report-metric-casesCreated").click();
     await expect(page.locator("table")).toBeVisible({ timeout: 10_000 });
     await saveArtifact(page, "08-support-reports-drillthrough.png");
 

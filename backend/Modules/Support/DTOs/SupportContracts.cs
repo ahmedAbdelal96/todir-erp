@@ -21,7 +21,9 @@ public sealed record SupportCaseMetadata(
     string? PublicResolution,
     Guid? AssignedQueueId,
     Guid? SiteId,
-    Guid? RequesterExternalIdentityId);
+    Guid? RequesterExternalIdentityId,
+    string? RequesterContactName = null,
+    string? AssignedAgentName = null);
 public sealed record SupportCaseDetails(SupportCaseSummary Case, IReadOnlyCollection<SupportMessageView> Messages, SupportCaseMetadata? Metadata = null);
 public sealed record SupportCategoryView(Guid Id, string Code, string NameAr, string NameEn);
 public sealed record SupportStateHistoryView(Guid Id, string? FromStatus, string ToStatus, string? Reason, Guid? ActorId, DateTimeOffset OccurredAt);

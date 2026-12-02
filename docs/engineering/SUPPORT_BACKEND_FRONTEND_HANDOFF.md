@@ -12,8 +12,8 @@ This handoff is the verified backend contract for frontend implementation. It do
 
 ## Support case contracts
 
-- `GET /api/v1/support/cases?status=&customerPartyId=&search=&perspective=&agentId=&page=&pageSize=` returns `{ items, total }`: bounded, tenant-visible case summaries (including customer display name) and one authoritative matching count for `all`, `mine`, `unassigned`, and `critical` perspectives.
-- `GET /api/v1/support/cases/{caseId}` returns the case and ordered timeline; message visibility is `Customer` or `Internal`.
+- `GET /api/v1/support/cases?status=&customerPartyId=&search=&perspective=&agentId=&page=&pageSize=` returns `{ items, total }`: bounded, tenant-visible case summaries (including customer display name) and one authoritative matching count for `all`, `mine`, `unassigned`, `critical`, `open`, `resolved`, and `closed` perspectives. `mine` is derived from the authenticated actor; caller-supplied `agentId` does not override it.
+- `GET /api/v1/support/cases/{caseId}` returns the case, ordered timeline, and metadata; message visibility is `Customer` or `Internal`. Metadata may include authorized `requesterContactName` and `assignedAgentName`; the frontend must distinguish an unavailable identity from an unassigned case and must never display internal identifiers.
 - `POST /api/v1/support/cases` requires `Idempotency-Key` and creates the case, conversation, first customer message, and immutable creation history in one transaction.
 - `POST /api/v1/support/cases/{caseId}/reply` and `/internal-notes` require `Idempotency-Key` and keep customer/internal content separate.
 - `POST /api/v1/support/cases/{caseId}/status` accepts canonical lifecycle values `New`, `Open`, `Resolved`, `Closed`, `Cancelled`, and `Merged`. `WaitingOn` is not a lifecycle value: it is an independent reason on an `Open` case. Resolution fields are `ResolutionCode`, `ResolutionNotes`, and `PublicResolution`; closure is a later explicit transition.

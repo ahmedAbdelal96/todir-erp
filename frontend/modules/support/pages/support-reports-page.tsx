@@ -82,6 +82,7 @@ export function SupportReportsPage(): React.JSX.Element {
             {summaryQuery.data.metrics.map((m) => (
               <div
                 key={m.code}
+                data-testid={`support-report-metric-${m.code}`}
                 onClick={() => void handleDrill(m.code)}
                 style={{
                   padding: "0.85rem 1rem",

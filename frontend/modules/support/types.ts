@@ -44,6 +44,8 @@ export interface SupportCaseMetadata {
   readonly assignedQueueId?: string | null;
   readonly siteId?: string | null;
   readonly requesterExternalIdentityId?: string | null;
+  readonly requesterContactName?: string | null;
+  readonly assignedAgentName?: string | null;
 }
 
 export interface SupportCaseDetails {

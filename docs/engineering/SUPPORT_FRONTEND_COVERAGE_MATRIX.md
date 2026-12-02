@@ -4,7 +4,9 @@
 - **Canonical Specification**: `docs/modules/29_ERP_SAAS_HELPDESK_CUSTOMER_SUPPORT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 - **Frontend Product & Design Spec**: `docs/engineering/SUPPORT_FRONTEND_PRODUCT_DESIGN.md`
 - **Backend Baseline**: `f4962e131e29467db785ebb1aae0a3e54a811fa9` + fresh-DB `MigrationPriority` fix (`DbMigrator/Program.cs`), `/portal/context`, case filter params, and Support/Portal seed roles (`IdentitySeed.cs` / `SupportSeed.cs`).
-- **Delivery Status**: `FRONTEND COMPLETE + E2E ACCEPTANCE PASSED — READY FOR PRODUCT OWNER APPROVAL`
+- **Delivery Status**: `NOT COMPLETE — latest real-stack acceptance is blocked by browser-resource failure and an unrelated global TypeScript baseline error; Product Owner approval is not claimed`
+- **Evidence note (2026-12-02)**: The PASS classifications below are historical evidence from the prior verified run. They are not fresh evidence for the current correction pass until the canonical disposable database, API, frontend, and screenshots are rerun and inspected successfully.
+- **Current verification**: Backend CrossOwner acceptance passed independently (`5/5`) on a fresh seeded disposable database after the exact-customer Sales fixture correction. Support browser evidence is not green: the first current run reached `2/5`, then failed in the report-to-Knowledge continuation; a focused rerun reached report drill-through but failed later with browser resource errors. Fresh complete-suite proof and Product Owner approval remain outstanding.
 
 ---
 
