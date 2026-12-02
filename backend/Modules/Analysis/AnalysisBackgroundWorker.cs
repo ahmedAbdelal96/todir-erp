@@ -3,11 +3,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using System.Net.Sockets;
 using System.Collections.Concurrent;
+using Core.Modules;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
 
-public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, CollectionsHygieneAnalyzer analyzer, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration) : BackgroundService
+public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, CollectionsHygieneAnalyzer analyzer, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration) : BackgroundService
 {
     private readonly string workerId = $"analysis-{Environment.MachineName}-{Guid.CreateVersion7():N}";
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -69,9 +70,11 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         {
             AnalysisPerformanceLog.Phase(logger, "job-claimed", claim.RunId, DateTimeOffset.UtcNow);
             if (await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { cancelRequested = true; await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
+            await EnsureLifecycleAsync(claim, jobCts.Token);
             var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, jobCts.Token) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
             var work = await analyzer.AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
             if (cancelRequested || await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
+            await EnsureLifecycleAsync(claim, jobCts.Token);
             AnalysisPerformanceLog.Phase(logger, "publication-started", claim.RunId, DateTimeOffset.UtcNow);
             await repository.SaveWorkAsync(new TenantId(claim.TenantId), claim, work, work.Result.SourceWatermark, jobCts.Token);
             AnalysisPerformanceLog.Phase(logger, "publication-completed", claim.RunId, DateTimeOffset.UtcNow);
@@ -153,4 +156,10 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
     }
 
     private static bool IsRetryable(Exception exception) => AnalysisRepository.IsRetryableException(exception);
+
+    private async Task EnsureLifecycleAsync(AnalysisJobClaim claim, CancellationToken ct)
+    {
+        if (!await lifecycle.CanMutateAsync(new TenantId(claim.TenantId), "analysis", claim.LegalEntityId, ct))
+            throw new AnalysisException("analysis.module_unavailable", "Analysis processing is not available for this business scope.");
+    }
 }

@@ -35,6 +35,10 @@ MassTransit/RabbitMQ tuning must preserve publisher confirmation, quorum queues,
 
 External communication transport is a Platform Kernel capability. Business modules consume the provider-neutral contracts under `Shared.Contracts.Communication`; they must not reference Meta, Twilio, SMTP, provider webhook payloads, provider credentials, or provider delivery enums. Account configuration stores secret references only. Provider calls occur after durable operation persistence, use stable idempotency keys, and represent uncertain outcomes explicitly. Platform Notifications remains the authority for notification intent and preferences; Communication owns transport and delivery evidence. Support is a consumer, not the owner, so Communication must remain usable when Support is disabled or not entitled.
 
+### Analysis production-readiness governance
+
+For Analysis job changes, preserve the PostgreSQL durable queue as the authority, tenant-scoped admission and fairness, idempotent acknowledgement, lease fencing, cooperative cancellation, lifecycle/entitlement revalidation before publication, and fail-closed source/evidence completeness. Any new worker role must register every module dependency required by its composition root and expose a readiness result that reflects disabled or unavailable processing. Database functions used by job claim/lease paths must not remain executable by PUBLIC. Additive API fields must be safe by default and must not expose failure detail, stack traces, tenant identifiers, SQL, or secrets. Validate both a fresh template0 database and an existing-schema forward upgrade; never mutate an applied baseline checksum.
+
 ## 1. New module start checklist
 
 Before writing code, record answers to these questions in the work plan or approved module documentation:

@@ -3,6 +3,7 @@ using Core.Authorization;
 using Core.Modules;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shared.Primitives.Identifiers;
 
@@ -22,16 +23,17 @@ public static class AnalysisModuleExtensions
     {
         var group = app.MapGroup("/api/v1/analysis").WithTags("Analysis").RequireAuthorization().RequireRateLimiting("api").AddModuleLifecycleEnforcement();
         group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(new[] { new AnalysisDefinitionDto("collections-hygiene", 3, "تحليل تحصيلات العملاء", "Collections Hygiene", "Active") }) : Results.Forbid());
-        group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, IConfiguration configuration, CancellationToken ct) =>
         {
             var idempotencyKey = ReadIdempotencyKey(h);
             var validation = ValidateRequest(request, idempotencyKey);
             if (validation is not null) return Problem(400, validation);
+            if (!configuration.GetValue("TODIR_ANALYSIS_SUBMISSIONS_ENABLED", true) || !configuration.GetValue("TODIR_ANALYSIS_WORKER_ENABLED", true)) return Problem(503, "analysis.processing_paused");
             if (!await Read(h, s, a, "analysis.run.create", request.LegalEntityId, ct) || !await lifecycle.CanMutateAsync(Tenant(h), "analysis", request.LegalEntityId, ct)) return Results.Forbid();
             var key = idempotencyKey; if (string.IsNullOrWhiteSpace(key)) return Problem(400, "analysis.idempotency_key_required");
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
-            try { var definition = await repository.EnsureDefinitionAsync(Tenant(h), ct); var hash = AnalysisRepository.Hash(request); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = "Queued" }); }
-            catch (AnalysisException ex) { return Problem(ex.Code == "analysis.idempotency_conflict" ? 409 : 400, ex.Code); }
+            try { var definition = await repository.EnsureDefinitionAsync(Tenant(h), ct); var hash = AnalysisRepository.Hash(request); var maxPending = Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_MAX_PENDING_RUNS", 1000), 1, 10_000); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct, maxPending); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = created.Status }); }
+            catch (AnalysisException ex) { return Problem(ex.Code switch { "analysis.idempotency_conflict" => 409, "analysis.admission_capacity" => 503, _ => 400 }, ex.Code); }
         });
         group.MapGet("/runs", async (Guid legalEntityId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.history.read", legalEntityId, ct) ? Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, ct)) : Results.Forbid());
         group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", true, ct) ? (await r.GetRunAsync(Tenant(h), runId, ct) is { } run ? Results.Ok(run) : Results.NotFound()) : Results.Forbid());
@@ -48,17 +50,19 @@ public static class AnalysisModuleExtensions
             var recommendations = await r.ListRecommendationsAsync(Tenant(h), runId, ct);
             return recommendations is null ? Results.NotFound() : Results.Ok(recommendations);
         });
-        group.MapPost("/runs/{runId:guid}/cancel", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
+        group.MapPost("/runs/{runId:guid}/cancel", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var security = await r.GetRunSecurityAsync(Tenant(h), runId, ct);
             if (security is null || !await Read(h, s, a, "analysis.run.cancel", security.Value.LegalEntityId, ct)) return Results.Forbid();
+            if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor != security.Value.RequestedBy && !await Read(h, s, a, "analysis.history.read", security.Value.LegalEntityId, ct)) return Results.Forbid();
             return await r.CancelAsync(Tenant(h), runId, ct) ? Results.Accepted($"/api/v1/analysis/runs/{runId:D}", new { runId, status = "CancellationRequested" }) : Results.NotFound();
         });
-        group.MapPost("/recommendations/{recommendationId:guid}/review", async (Guid recommendationId, ReviewRecommendationRequest request, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
+        group.MapPost("/recommendations/{recommendationId:guid}/review", async (Guid recommendationId, ReviewRecommendationRequest request, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var security = await r.GetRecommendationSecurityAsync(Tenant(h), recommendationId, ct);
             if (security is null || security.Value.RunStatus != "Completed" || !await Read(h, s, a, "analysis.recommendation.review", security.Value.LegalEntityId, ct)) return Results.Forbid();
+            if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
             try { await r.ReviewAsync(Tenant(h), security.Value.LegalEntityId, actor, membership, recommendationId, request, ct); return Results.NoContent(); } catch (AnalysisException ex) { return Problem(409, ex.Code); }
         });

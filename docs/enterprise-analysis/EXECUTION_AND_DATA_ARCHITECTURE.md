@@ -27,3 +27,11 @@ No separate AI ACL, customer database, quota engine or subscription system is pe
 ## P4-A execution protection
 
 The durable PostgreSQL job queue remains authoritative. `claim_next_job` now orders runnable work by the number of active, unexpired leases for the tenant, then by the existing retry/creation/identity order. A transaction-scoped advisory lock covers only claim admission so concurrent worker replicas cannot both observe the same tenant as idle; it does not serialize analysis execution or publication. Expired leases remain reclaimable. A partial `(tenant_id, legal_entity_id, due_date, id)` index supports the Subledger-owned current open Receivable cursor. The source RepeatableRead boundary, exact decimal arithmetic, evidence bound, fail-closed completeness and atomic publication are unchanged.
+
+## P4-B execution and security closure
+
+Admission is tenant-scoped and serialized only for the short decision transaction. A configured pending-run ceiling rejects new non-idempotent submissions with `analysis.admission_capacity`; a retry with the same request identity returns the stored run and its current status, including terminal status. This is an operational fairness guardrail, not a billing or commercial quota.
+
+The API and worker have explicit processing kill switches. Readiness reports unavailable while the worker is disabled. Cancellation, review, and publication revalidate the stored legal entity's Analysis lifecycle and entitlement. Publication fails closed when that capability is unavailable, and the persisted failure surface is a safe code rather than failure detail. Analysis job claim/lease functions are explicitly executable by `erp_app` only; PUBLIC execution is revoked by a forward-only migration.
+
+Both template0 creation and existing-schema upgrade are required migration checks. Applied baseline checksums are immutable; planning idempotency columns belong to the existing planning forward-fix. See the P4-B evidence for command-level results and local RabbitMQ limitation.

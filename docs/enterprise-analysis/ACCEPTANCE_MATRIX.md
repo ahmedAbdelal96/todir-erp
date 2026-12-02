@@ -83,7 +83,20 @@ P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_
 | P4A-G03 source query plan | PASS | Disposable 20k plan improved from 17.423 ms seq-scan/top-N to 0.761 ms index scan for 501-row page. |
 | P4A-G04 matched 20k workload | PASS WITH LOCAL VARIANCE | Before/after A–E runs had zero HTTP errors and zero sampled lock waits; one after-run C outlier requires a quieter repeat. |
 | P4A-G05 dataset matrix | PASS WITH LOCAL LIMITS | Retained 1k/10k/20k evidence plus fresh 50,039-source-fact and exactly-100,000-source-fact A–E matrices. All operational requests succeeded; analysis publication completed with 500 evidence rows and zero unresolved references. A 100,040-source-fact matrix failed closed with `analysis.dataset_limit_reached` and no result/evidence/recommendation rows. |
-| P4A-G06 environment recovery and canonical migration | PASS WITH HISTORICAL TEMPLATE LIMIT | PostgreSQL recovered from exit `255` without volume reset; fresh template0 DbMigrator/Development Seed completed 313 ordered scripts from 29 manifests. The old shared template’s `planning-schema.sql` checksum mismatch remains correctly rejected; no checksum edit was made. |
+| P4A-G06 environment recovery and canonical migration | PASS WITH HISTORICAL TEMPLATE LIMIT | PostgreSQL recovered from exit `255` without volume reset; fresh template0 DbMigrator/Development Seed completed 313 ordered scripts from 29 manifests. The applied planning baseline is restored to its historical checksum and its idempotency columns are carried by the existing forward-fix; an existing-schema upgrade passed without journal mutation. |
 | P4A-G07 backend regression and runtime oracle | PASS | Analysis unit 7/7, PostgreSQL integration 8/8, Subledger source compatibility 1/1, Architecture 23/23, Release builds zero warnings/errors, and real API + AnalysisWorker seed oracle matched 622,815 / 30,550 / 592,265 EGP, 39 evidence and 35 recommendations. No frontend source changed. |
 
 P4-A backend acceptance is complete for this authorized engineering gate. It is not full P4 completion, production-capacity certification, finance-owner approval, or full Analysis module completion.
+
+## P4-B security and reliability snapshot
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| P4B-G01 admission and idempotency | PASS | Tenant-scoped bounded admission; authoritative same-key retry status; PostgreSQL test 17/17. |
+| P4B-G02 worker composition and readiness | PASS | Ledger dependency registered; fresh API/worker readiness 200; disabled worker readiness 503. |
+| P4B-G03 lifecycle and fail-closed publication | PASS | Submission/cancel/review/publication revalidation and safe failure code; no partial publication path added. |
+| P4B-G04 database security | PASS | PUBLIC execution revoked for claim/lease functions; `erp_app` grant retained; real PostgreSQL privilege checks passed. |
+| P4B-G05 migration compatibility | PASS | Fresh template0 and old-schema forward-upgrade both pass; planning baseline checksum preserved. |
+| P4B-G06 recommendation evidence | PASS | Skew fixture: 603 overdue, overlapping rules, 9 partial candidates; 109 mandatory identities, 500 unique evidence rows, all recommendations linked. |
+| P4B-G07 clean Development Seed oracle | PASS | 622,815 EGP debit; 30,550 EGP credit; 592,265 EGP signed net; 39 evidence; 35 recommendations. |
+| P4B-G08 final gates | PASS WITH LOCAL LIMITS | Architecture 23/23; Release solution 0/0; RabbitMQ unavailable, so broker-connected recovery and full DR are deferred. |

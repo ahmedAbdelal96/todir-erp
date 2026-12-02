@@ -43,3 +43,9 @@ The current owning-module route exposes an explicit due-date cutoff, current-sou
 The worker continues to use a separate process and bounded global concurrency. PostgreSQL claim admission now prefers tenants with fewer active, unexpired leases and serializes only the short claim decision; execution remains concurrent. The owner source has a tenant/entity/due-date cursor index. These are engineering protections, not production SLOs or commercial entitlements.
 
 Observed local guidance from the 1k/10k/20k matrix and matched 20k runs is: keep request acknowledgement separate from processing; treat `p95 ≤ 500 ms` for ordinary operational reads under the measured 8-concurrent local mix as a regression budget to investigate, not a customer promise; require zero HTTP errors and zero sampled lock waits; and require source extraction, calculation and publication phase timestamps for every performance run. The 50k/100k/beyond-boundary calibration remains open after local PostgreSQL service failure.
+
+## P4-B backend contract notes
+
+The additive `failureCode` run field is safe for clients and never carries failure detail. Retry responses preserve the authoritative stored `status` rather than assuming `Queued`. Operational failures use stable codes: `analysis.processing_paused` (`503`) and `analysis.admission_capacity` (`503`); idempotency hash conflicts remain `409`. Clients must treat readiness and pause responses as recoverable operational states, not as empty analysis results.
+
+The API contract remains additive and no approved financial formula, threshold, historical result, evidence bound, or public route changed. Worker readiness, lifecycle revalidation, and database privilege evidence are recorded in [p4-b-security-reliability-evidence.md](evidence/collections-acceptance/p4-b-security-reliability-evidence.md).

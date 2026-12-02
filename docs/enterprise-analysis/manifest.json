@@ -1,8 +1,8 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.8-p4a-backend-integrity-acceptance-2026-12-02",
+  "version": "1.9-p4b-backend-security-reliability-2026-12-02",
   "created_on": "2026-11-22",
-  "status": "READY_FOR_FINANCE_OWNER_APPROVAL",
+  "status": "BACKEND_COMPLETE_WITH_LOCAL_LIMITS",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
   "pinned_sha": "fb59267814bc67c5b7fe48048d81455d37afb081",
@@ -100,7 +100,7 @@
     },
     "limitations": [
       "single local PostgreSQL/Docker host with recovered disk/I/O pressure",
-      "historical planning template retains a correctly rejected planning-schema.sql checksum mismatch",
+      "historical planning checksum drift was corrected by restoring the applied baseline and retaining the existing planning forward-fix",
       "not production-capacity certification",
       "P4-B disaster recovery and P4-C frontend acceptance are deferred"
     ],
@@ -118,6 +118,38 @@
       "recommendation_rows": 35,
       "unresolved_evidence_references": 0
     }
+  },
+  "p4b_evidence": {
+    "status": "BACKEND_COMPLETE_WITH_LOCAL_LIMITS",
+    "engineering_scope": "backend-security-reliability-and-production-readiness-gate",
+    "path": "evidence/collections-acceptance/p4-b-security-reliability-evidence.md",
+    "fresh_database": "todir_p4b_final_fresh_20261202",
+    "upgrade_database": "todir_p4b_upgrade_20261202",
+    "migration_scripts": 314,
+    "analysis_tests": "17/17",
+    "architecture_tests": "23/23",
+    "release_build": "0 warnings, 0 errors",
+    "recommendation_evidence": {
+      "skew_fixture": "603 high-value overdue, 3 overlapping matches, 9 smaller partial-settlement items",
+      "recommendations": 112,
+      "mandatory_identities": 109,
+      "persisted_evidence_limit": 500,
+      "deterministic_repeat": true,
+      "all_recommendations_have_evidence": true
+    },
+    "development_seed_oracle": {
+      "gross_open_due_overdue_debit_egp": 622815,
+      "open_credit_egp": 30550,
+      "signed_net_open_due_egp": 592265,
+      "evidence_rows": 39,
+      "recommendation_rows": 35
+    },
+    "limitations": [
+      "RabbitMQ unavailable during final local runtime",
+      "broker-connected recovery and full disaster-restore certification remain open",
+      "not production-capacity certification",
+      "P4-C and P5 not started"
+    ]
   },
   "user_locked": [
     "MANUAL_USER_TRIGGER_ONLY",

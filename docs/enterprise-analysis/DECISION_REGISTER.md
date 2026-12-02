@@ -36,3 +36,13 @@ Any earlier statement that Planning lacks a runtime owner is `SUPERSEDED` by the
 | P4A-001 | Claim ordering is tenant-fair by active leased-job count; a short transaction-scoped advisory lock protects the admission decision across worker replicas. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | Forward fix `analysis-forward-fix-zzz-tenant-fair-claim.sql`; concurrent Atlas/Delta PostgreSQL regression passed. This is not a commercial quota. |
 | P4A-002 | Collections source pages use a partial due-date cursor index scoped by tenant and legal entity. | Engineering / Subledger | `ENGINEERING_RECOMMENDED` | Forward fix `subledger-forward-fix-analysis-due-pagination.sql`; disposable 20k plan improved from 17.423 ms seq-scan/top-N to 0.761 ms index scan. |
 | P4A-003 | The 100,000 source-fact safety boundary remains unchanged until the missing 50k/100k/beyond-boundary runtime evidence is captured on a healthy disposable PostgreSQL service. | Engineering / Product | `USER_LOCKED` | Do not increase the limit from benchmark pressure; remaining matrix is a P4-A completion gate. |
+
+### P4-B security and reliability decisions
+
+| ID | Decision | Owner | Status | Evidence / next action |
+|---|---|---|---|---|
+| P4B-001 | Analysis admission is bounded per tenant and idempotent retries return the authoritative stored status; the cap is an operational guardrail, not a commercial quota. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | PostgreSQL 17/17 suite and `p4-b-security-reliability-evidence.md`; customer-visible quota remains deferred. |
+| P4B-002 | Submissions, readiness, cancellation and publication revalidate worker/module lifecycle; unavailable processing fails closed without publishing partial results. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | Real API/worker pause checks and lifecycle-gated code; retain kill-switch runbook for rollout. |
+| P4B-003 | Analysis job claim/lease functions are not executable by PUBLIC; runtime `erp_app` grants remain explicit and RLS remains authoritative. | Security / Engineering | `APPROVED_FOR_BACKEND_GATE` | Forward-only `analysis-forward-fix-zzzz-security-hardening.sql`; real PostgreSQL privilege test passed. |
+| P4B-004 | The planning baseline keeps its applied historical checksum; idempotency columns are introduced only by the existing forward-fix migration. | Engineering / Operations | `APPROVED_FOR_BACKEND_GATE` | Fresh and existing-schema DbMigrator runs passed without journal mutation. |
+| P4B-005 | Local P4-B completion is limited by unavailable RabbitMQ and is not a broker/DR/production-capacity certification. | Engineering / Product | `DEFERRED` | Re-run broker-connected recovery and backup/restore evidence in an authorized operational environment. |

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Modules.Analysis;
 using Modules.Directory;
 using Modules.FinanceBase;
+using Modules.Ledger;
 using Modules.Subledger;
 using Shared.BuildingBlocks.Observability;
 using Npgsql;
@@ -15,6 +16,7 @@ builder.Services.AddRouting();
 builder.Services.AddCore(builder.Configuration);
 builder.Services.AddDirectoryModule();
 builder.Services.AddFinanceBaseModule();
+builder.Services.AddLedgerModule();
 builder.Services.AddSubledgerModule();
 builder.Services.AddAnalysisModule();
 builder.Services.AddHostedService<AnalysisBackgroundWorker>();
@@ -25,6 +27,8 @@ await AnalysisWorkerDatabaseReadiness.WaitForSchemaAsync(connectionString, Cance
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken ct) =>
 {
+    var configuration = services.GetRequiredService<IConfiguration>();
+    if (!configuration.GetValue("TODIR_ANALYSIS_WORKER_ENABLED", true)) return Results.StatusCode(503);
     var dataSource = services.GetService<NpgsqlDataSource>();
     return dataSource is not null && await AnalysisWorkerDatabaseReadiness.IsReadyAsync(dataSource, ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503);
 });

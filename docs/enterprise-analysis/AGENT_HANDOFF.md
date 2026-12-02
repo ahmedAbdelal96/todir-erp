@@ -18,9 +18,15 @@ The earlier UI observation of a queued history row and no recommendations is not
 
 `todir-postgres-1` was recovered by restart without deleting its persistent volume. Docker inspection showed exit code `255`, `OOMKilled=false`, no restart policy and no explicit container memory limit; PostgreSQL logs showed WAL recovery and a successful ready state, not a database panic. The original five-clone preparation pattern was replaced with lazy one-clone-per-scenario preparation plus bounded source/publication/resource telemetry in `backend/Tests/Performance/analysis-mixed-load-benchmark.ps1`.
 
-Fresh canonical DbMigrator/Development Seed acceptance used `todir_p4ar_final_20261202`, 313 ordered scripts from 29 manifests, and the real API plus AnalysisWorker. The run completed with `622,815 EGP` gross open/due/overdue debit, `30,550 EGP` open credit, `592,265 EGP` signed net open/due, 39 evidence rows, 35 recommendations and zero unresolved evidence references. The planning checksum mismatch remains an intentionally rejected historical-template condition; no checksum or applied baseline was edited.
+Fresh canonical DbMigrator/Development Seed acceptance used `todir_p4ar_final_20261202`, 313 ordered scripts from 29 manifests, and the real API plus AnalysisWorker. The run completed with `622,815 EGP` gross open/due/overdue debit, `30,550 EGP` open credit, `592,265 EGP` signed net open/due, 39 evidence rows, 35 recommendations and zero unresolved evidence references. The planning baseline is restored to its historical applied checksum and the existing idempotency forward-fix remains additive; the P4-B existing-schema upgrade passed without journal mutation.
 
 No frontend source or frontend test was modified. Do not claim full P4, production-scale capacity, finance-owner approval, new analytical capability, P4-B, or P5 from this closure.
+
+## P4-B backend handoff — 2026-12-02
+
+The backend is ready for frontend integration on the additive run DTO/error semantics: retries return the persisted status, pause/capacity are operational `503` codes, and `failureCode` is safe to display through existing error mapping. The worker now registers Ledger, reports disabled readiness as `503`, revalidates lifecycle before publication, and cannot publish when the stored module/legal entity is unavailable. The database forward-fix revokes PUBLIC claim/lease execution. No frontend source or test was changed.
+
+The handoff is not a production sign-off. RabbitMQ was unavailable in the final local runtime; broker-connected recovery, backup/restore certification, customer-scale history, and production capacity require a later authorized operational run. Do not start P4-C or P5 from this handoff.
 
 ## Frontend final integration closure — 2026-12-02
 

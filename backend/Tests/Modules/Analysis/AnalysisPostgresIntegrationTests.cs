@@ -67,6 +67,45 @@ public sealed class AnalysisPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task IdempotentRetryReturnsAuthoritativeStatusAndAdmissionIsBounded()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var definitionId = await repository.EnsureDefinitionAsync(Tenant, default);
+        var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, null, DateOnly.FromDateTime(DateTime.UtcNow), 25);
+        var key = $"integration-capacity-{Guid.NewGuid():N}";
+        var first = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+
+        var queuedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+        Assert.True(queuedRetry.Existing);
+        Assert.Equal(first.RunId, queuedRetry.RunId);
+        Assert.Equal("Queued", queuedRetry.Status);
+
+        var secondRequest = request with { DueBefore = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)) };
+        var capacity = await Assert.ThrowsAsync<AnalysisException>(() => repository.CreateRunAsync(Tenant, secondRequest, $"integration-capacity-second-{Guid.NewGuid():N}", AnalysisRepository.Hash(secondRequest), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1));
+        Assert.Equal("analysis.admission_capacity", capacity.Code);
+
+        await ExecuteAdminAsync(admin, "update business_analysis.analysis_run set status='Completed', completed_at=now() where tenant_id=$1 and id=$2", Tenant.Value, first.RunId);
+        var completedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+        Assert.True(completedRetry.Existing);
+        Assert.Equal("Completed", completedRetry.Status);
+
+        await DeleteRunAsync(admin, first.RunId);
+    }
+
+    [Fact]
+    public async Task RuntimeDatabasePrivilegesDoNotExposeAnalysisJobFunctionsToPublic()
+    {
+        await using var admin = CreateAdminDataSource();
+        Assert.False(await AdminBooleanAsync(admin, "select has_function_privilege('public', 'business_analysis.claim_next_job(text, interval)', 'EXECUTE')"));
+        Assert.False(await AdminBooleanAsync(admin, "select has_function_privilege('public', 'business_analysis.renew_job_lease(uuid, uuid, uuid, interval)', 'EXECUTE')"));
+        Assert.True(await AdminBooleanAsync(admin, "select has_function_privilege('erp_app', 'business_analysis.claim_next_job(text, interval)', 'EXECUTE')"));
+        Assert.False(await AdminBooleanAsync(admin, "select has_schema_privilege('erp_app', 'business_analysis', 'CREATE')"));
+    }
+
+    [Fact]
     public async Task LeaseRenewalAndFencingPreventStalePublication()
     {
         await using var dataSource = CreateRuntimeDataSource();
@@ -266,6 +305,19 @@ public sealed class AnalysisPostgresIntegrationTests
 
     private static async Task<long> CountAsync(NpgsqlDataSource dataSource, string sql, params object[] values) => Convert.ToInt64(await ExecuteScalarAsync(dataSource, sql, values), System.Globalization.CultureInfo.InvariantCulture);
     private static async Task<string?> StringScalarAsync(NpgsqlDataSource dataSource, string sql, params object[] values) => (string?)await ExecuteScalarAsync(dataSource, sql, values);
+    private static async Task<bool> AdminBooleanAsync(NpgsqlDataSource dataSource, string sql)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (bool)(await command.ExecuteScalarAsync() ?? false);
+    }
+    private static async Task ExecuteAdminAsync(NpgsqlDataSource dataSource, string sql, params object[] values)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, values);
+        await command.ExecuteNonQueryAsync();
+    }
     private static async Task<object?> ExecuteScalarAsync(NpgsqlDataSource dataSource, string sql, object[] values)
     {
         await using var connection = await dataSource.OpenConnectionAsync();

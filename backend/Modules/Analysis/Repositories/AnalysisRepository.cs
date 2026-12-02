@@ -36,13 +36,37 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         return id;
     }
 
-    public async Task<(Guid RunId, bool Existing)> CreateRunAsync(TenantId tenantId, CreateAnalysisRunRequest request, string idempotencyKey, string requestHash, Guid definitionId, Guid actorId, Guid membershipId, CancellationToken ct)
+    public async Task<(Guid RunId, bool Existing, string Status)> CreateRunAsync(TenantId tenantId, CreateAnalysisRunRequest request, string idempotencyKey, string requestHash, Guid definitionId, Guid actorId, Guid membershipId, CancellationToken ct, int maxPendingRuns = 1000)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
+        maxPendingRuns = Math.Clamp(maxPendingRuns, 1, 10_000);
+        await using (var admission = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended('todir.analysis.admission.' || $1::text, 0))", connection, transaction))
+        {
+            admission.Parameters.AddWithValue(tenantId.Value);
+            await admission.ExecuteNonQueryAsync(ct);
+        }
         var runIdNew = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
         var snapshot = JsonSerializer.Serialize(request, JsonOptions);
+        await using (var existing = new NpgsqlCommand("select id,request_hash,status from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction))
+        {
+            Add(existing, tenantId.Value, request.LegalEntityId, idempotencyKey);
+            await using var reader = await existing.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2);
+                await reader.CloseAsync();
+                if (!string.Equals(priorHash, requestHash, StringComparison.Ordinal)) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key was already used for a different request.");
+                await transaction.CommitAsync(ct); return (existingRunId, true, status);
+            }
+        }
+        await using (var pending = new NpgsqlCommand("select count(*) from business_analysis.analysis_run where tenant_id=$1 and status in ('Queued','Running')", connection, transaction))
+        {
+            pending.Parameters.AddWithValue(tenantId.Value);
+            var count = Convert.ToInt32(await pending.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+            if (count >= maxPendingRuns) throw new AnalysisException("analysis.admission_capacity", "Analysis processing is temporarily at capacity. Try again later.");
+        }
         Guid? insertedRunId = null;
         await using (var insert = new NpgsqlCommand("insert into business_analysis.analysis_run(tenant_id,legal_entity_id,id,definition_id,requested_by,requested_by_membership,idempotency_key,request_hash,filter_snapshot,status,requested_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'Queued',$10) on conflict (tenant_id,legal_entity_id,idempotency_key) do nothing returning id", connection, transaction))
         {
@@ -51,19 +75,19 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         }
         if (insertedRunId is null)
         {
-            await using var existing = new NpgsqlCommand("select id,request_hash from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
+            await using var existing = new NpgsqlCommand("select id,request_hash,status from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
             Add(existing, tenantId.Value, request.LegalEntityId, idempotencyKey);
             await using var reader = await existing.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) throw new AnalysisException("analysis.idempotency_race", "The idempotency request could not be resolved.");
-            var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); await reader.CloseAsync();
+            var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2); await reader.CloseAsync();
             if (!string.Equals(priorHash, requestHash, StringComparison.Ordinal)) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key was already used for a different request.");
-            await transaction.CommitAsync(ct); return (existingRunId, true);
+            await transaction.CommitAsync(ct); return (existingRunId, true, status);
         }
         await using (var job = new NpgsqlCommand("insert into business_analysis.analysis_job(tenant_id,legal_entity_id,id,run_id,next_attempt_at,created_at,updated_at) values($1,$2,$3,$4,$5,$5,$5)", connection, transaction))
         {
             Add(job, tenantId.Value, request.LegalEntityId, jobId, runIdNew, now); await job.ExecuteNonQueryAsync(ct);
         }
-        await transaction.CommitAsync(ct); return (runIdNew, false);
+        await transaction.CommitAsync(ct); return (runIdNew, false, "Queued");
     }
 
     public async Task<AnalysisRunPage> ListRunsAsync(TenantId tenantId, Guid legalEntityId, int pageSize, string? cursor, CancellationToken ct)
@@ -71,10 +95,10 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         pageSize = Math.Clamp(pageSize, 1, 100);
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         var after = ParseCursor(cursor);
-        const string sql = "select id,definition_id,status,requested_at,completed_at,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and legal_entity_id=$2 and ($3::timestamptz is null or (requested_at,id)<($3,$4::uuid)) order by requested_at desc,id desc limit $5";
+        const string sql = "select id,definition_id,status,requested_at,completed_at,failure_code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and legal_entity_id=$2 and ($3::timestamptz is null or (requested_at,id)<($3,$4::uuid)) order by requested_at desc,id desc limit $5";
         await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, tenantId.Value, legalEntityId, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);
         var items = new List<AnalysisRunDto>(); await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), "collections-hygiene", reader.GetString(2), legalEntityId, reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(5) ? [] : reader.GetFieldValue<string[]>(5)));
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), "collections-hygiene", reader.GetString(2), legalEntityId, reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(6) ? [] : reader.GetFieldValue<string[]>(6), reader.IsDBNull(5) ? null : reader.GetString(5)));
         await reader.CloseAsync(); await transaction.CommitAsync(ct);
         var more = items.Count > pageSize; if (more) items.RemoveAt(items.Count - 1); var next = more && items.Count > 0 ? $"{items[^1].RequestedAt:O}|{items[^1].Id:D}" : null; return new(items, next);
     }
@@ -82,8 +106,8 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     public async Task<AnalysisRunDto?> GetRunAsync(TenantId tenantId, Guid runId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select legal_entity_id,status,requested_at,completed_at,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and id=$2", connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId);
-        await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var result = new AnalysisRunDto(runId, "collections-hygiene", reader.GetString(1), reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? [] : reader.GetFieldValue<string[]>(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await using var command = new NpgsqlCommand("select legal_entity_id,status,requested_at,completed_at,failure_code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and id=$2", connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId);
+        await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var result = new AnalysisRunDto(runId, "collections-hygiene", reader.GetString(1), reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(5) ? [] : reader.GetFieldValue<string[]>(5), reader.IsDBNull(4) ? null : reader.GetString(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
     public async Task<(Guid LegalEntityId, Guid RequestedBy)?> GetRunSecurityAsync(TenantId tenantId, Guid runId, CancellationToken ct)
