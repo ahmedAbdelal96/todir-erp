@@ -92,11 +92,45 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await transaction.CommitAsync(ct); return (runIdNew, false, "Queued");
     }
 
+    public async Task<(Guid RunId, string Status)?> FindExistingRunAsync(TenantId tenantId, CreateAnalysisRunRequest request, string idempotencyKey, string requestHash, Guid actorId, Guid membershipId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select id,request_hash,status,requested_by,requested_by_membership from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
+        Add(command, tenantId.Value, request.LegalEntityId, idempotencyKey);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+        {
+            await reader.CloseAsync();
+            await transaction.CommitAsync(ct);
+            return null;
+        }
+
+        var runId = reader.GetGuid(0);
+        var priorHash = reader.GetString(1);
+        var status = reader.GetString(2);
+        var existingActor = reader.GetGuid(3);
+        var existingMembership = reader.GetGuid(4);
+        await reader.CloseAsync();
+        if (existingActor != actorId || existingMembership != membershipId || !string.Equals(priorHash, requestHash, StringComparison.Ordinal))
+            throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key is already in use.");
+
+        await transaction.CommitAsync(ct);
+        return (runId, status);
+    }
+
     public async Task<AnalysisRunPage> ListRunsAsync(TenantId tenantId, Guid legalEntityId, int pageSize, string? cursor, CancellationToken ct)
     {
         pageSize = Math.Clamp(pageSize, 1, 100);
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         var after = ParseCursor(cursor);
+        if (after is { } runCursor)
+        {
+            await using var cursorScope = new NpgsqlCommand("select exists(select 1 from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and id=$3 and requested_at=$4)", connection, transaction);
+            Add(cursorScope, tenantId.Value, legalEntityId, runCursor.Id, runCursor.At);
+            if (!((bool?)await cursorScope.ExecuteScalarAsync(ct) ?? false)) throw new AnalysisException("analysis.cursor_invalid", "The history cursor is invalid.");
+        }
         const string sql = "select id,definition_id,status,requested_at,completed_at,failure_code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and legal_entity_id=$2 and ($3::timestamptz is null or (requested_at,id)<($3,$4::uuid)) order by requested_at desc,id desc limit $5";
         await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, tenantId.Value, legalEntityId, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);
         var items = new List<AnalysisRunDto>(); await using var reader = await command.ExecuteReaderAsync(ct);
@@ -312,6 +346,12 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
         var after = ParseCursor(cursor);
+        if (after is { } evidenceCursor)
+        {
+            await using var cursorScope = new NpgsqlCommand("select exists(select 1 from business_analysis.analysis_evidence e join business_analysis.analysis_result r on r.tenant_id=e.tenant_id and r.id=e.result_id where e.tenant_id=$1 and r.run_id=$2 and e.id=$3 and e.created_at=$4)", connection, transaction);
+            Add(cursorScope, tenantId.Value, runId, evidenceCursor.Id, evidenceCursor.At);
+            if (!((bool?)await cursorScope.ExecuteScalarAsync(ct) ?? false)) throw new AnalysisException("analysis.cursor_invalid", "The history cursor is invalid.");
+        }
         const string sql = "select e.id,e.created_at,e.evidence_json from business_analysis.analysis_evidence e join business_analysis.analysis_result r on r.tenant_id=e.tenant_id and r.id=e.result_id where e.tenant_id=$1 and r.run_id=$2 and ($3::timestamptz is null or (e.created_at,e.id)>($3,$4::uuid)) order by e.created_at,e.id limit $5";
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         Add(command, tenantId.Value, runId, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);

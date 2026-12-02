@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.11-p4c-frontend-integration-acceptance-2026-12-02",
+  "version": "1.12-p4bf-backend-closure-2026-12-02",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
   "phase": "P4_C_FRONTEND_ACCEPTANCE",
   "pinned_branch": "dev",
-  "pinned_sha": "a15646a59145cebbbeac6c8686877ff787cb371f",
+  "pinned_sha": "ba9fc8ff7e4d458d38be82d5a546ca77ac1078c3",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -120,15 +120,29 @@
     }
   },
   "p4b_evidence": {
-    "status": "NOT_COMPLETE",
+    "status": "BACKEND_ENGINEERING_COMPLETE_WITH_LOCAL_LIMITS",
     "engineering_scope": "backend-security-reliability-and-production-readiness-gate",
     "path": "evidence/collections-acceptance/p4-b-security-reliability-evidence.md",
-    "fresh_database": "todir_p4b_final_fresh_20261202",
-    "upgrade_database": "todir_p4b_upgrade_20261202",
-    "migration_scripts": 314,
-    "analysis_tests": "18/18",
+    "fresh_database": "todir_p4bf_final_20261202",
+    "upgrade_database": "todir_p4br_oracle_20261202",
+    "migration_scripts": 316,
+    "analysis_tests": "19/19",
+    "redis_tests": "12/12",
+    "security_tests": "7/7",
     "architecture_tests": "23/23",
     "release_build": "0 warnings, 0 errors",
+    "final_oracle": {
+      "run_id": "01a23853-bbf3-72bf-a6da-e0508e8b8bf7",
+      "cutoff": "2026-12-02",
+      "gross_open_due_overdue_debit_egp": 622815,
+      "open_credit_egp": 30550,
+      "signed_net_open_due_egp": 592265,
+      "evidence_rows": 39,
+      "recommendation_rows": 35,
+      "unresolved_evidence_references": 0,
+      "api_readiness": 200,
+      "worker_readiness": 200
+    },
     "recovery": {
       "rabbitmq_connected_runtime": true,
       "rabbitmq_interruption_recovery": true,
@@ -153,6 +167,20 @@
       "deterministic_repeat": true,
       "all_recommendations_have_evidence": true
     },
+    "performance": {
+      "artifact": "artifacts/performance/analysis-mixed-load/ea-p4bf-repeat-c/analysis-mixed-load-20261202213907_30352_5a760876.json",
+      "scenario": "c",
+      "measured_requests": 120,
+      "p50_ms": 189.16,
+      "p95_ms": 250.35,
+      "p99_ms": 269.17,
+      "throughput_rps": 40.63,
+      "errors": 0,
+      "sampled_lock_waits": 0,
+      "source_facts": 20427,
+      "historical_p99_ms": [496.76, 774.95, 3304.93],
+      "local_budgets": "p95 <= 500 ms; p99 <= 1000 ms; zero errors; zero sampled lock waits"
+    },
     "development_seed_oracle": {
       "gross_open_due_overdue_debit_egp": 622815,
       "open_credit_egp": 30550,
@@ -162,10 +190,11 @@
     },
     "limitations": [
       "large-history proof is bounded persisted-history/cursor/recovery evidence and does not fabricate result graphs for every synthetic row",
-      "production role/membership recovery matrix, infrastructure rollback exercise and contractual RPO/RTO remain open",
       "Redis invalidation unavailable on the local operational Worker host; PostgreSQL remained authoritative",
       "not production-capacity certification",
-      "P4-C and P5 not started"
+      "production role/membership recovery matrix, infrastructure rollback exercise and contractual RPO/RTO remain open",
+      "P4-C frontend evidence remains against its recorded backend baseline; no frontend code was changed in this backend closure",
+      "P5 not started"
     ]
   },
   "user_locked": [

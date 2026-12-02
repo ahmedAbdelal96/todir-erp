@@ -105,6 +105,21 @@ P4-A backend acceptance is complete for this authorized engineering gate. It is 
 
 P4-B-R delivery status remains `NOT COMPLETE` because mandatory production-scale and operational acceptance items are not fully proven outside the bounded local environment. P4-C and P5 were not started.
 
+## P4-B-F final backend engineering closure
+
+| Gate | Result | Actual post-change proof |
+|---|---|---|
+| Exact admission recovery before pause/capacity | PASS | Same actor/membership/tenant/entity/hash recovered `202 existing=true` while paused; new key returned `503 analysis.processing_paused`; changed `DueBefore` returned `409 analysis.idempotency_conflict`. |
+| Resource authorization and active membership | PASS WITH LOCAL MATRIX | Real seeded API: catalog, history, result, evidence and recommendations were scoped; cross-tenant result returned `403`; active identity/membership joins deny suspended/revoked subjects. Broader production IdP/role recovery remains non-claim. |
+| Worker readiness and recovery | PASS | Disabled worker `/health/ready=503`; enabled worker `/health/ready=200`; queued work was claimed and published once with `Completed/Completed`. API and worker switches remain independent restart-scoped controls. |
+| Cursor/error contract | PASS | Malformed cursor `400`; repeated evidence cursor returned the same scoped page; repository guards reject cross-scope cursors; no internal exception details are public. |
+| Redis/cache recovery | PASS | Redis/PostgreSQL acceptance `12/12`, including monotonic invalidation, stale-fill fencing, tenant/permission isolation, coalescing and rejected cross-tenant/unapproved writes. |
+| Matched Scenario C | PASS WITH LOCAL LIMITS | 120 measured requests, 0 errors, 40.63 RPS, p50/p95/p99 `189.16/250.35/269.17 ms`, 20,427 source facts, 500 evidence and 0 unresolved references. Historic P99s `496.76/774.95/3304.93 ms` remain recorded. |
+| Fresh final financial oracle | PASS | `todir_p4bf_final_20261202`, cutoff `2026-12-02`, run `01a23853-bbf3-72bf-a6da-e0508e8b8bf7`: `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations, zero unresolved references. |
+| Final backend gates | PASS | Analysis `19/19`, Redis `12/12`, Security `7/7`, Architecture `23/23`, serial Release solution build `0` warnings/`0` errors. |
+
+Backend engineering closure is `COMPLETE` for this authorized local gate. Overall enterprise-analysis status remains `NOT COMPLETE` because production certification and owner approvals are separate gates.
+
 ## P4-C frontend experience, resilience & integration snapshot
 
 | Gate | Result | Evidence / limitation |

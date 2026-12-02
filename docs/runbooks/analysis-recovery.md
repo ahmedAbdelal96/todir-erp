@@ -24,3 +24,9 @@ The accepted local drill on 2026-12-02 restored a 51,002-run Analysis history in
 
 Rollback to the previous immutable application release only when the database schema is backward-compatible with that release. Do not roll back migrations by deleting journal rows or restoring over the primary. Stop and preserve evidence for checksum drift, failed readiness, missing/corrupt WAL, invalid encryption key, tenant/RLS failure, duplicate publication, or a result/evidence/recommendation count mismatch. Resume only after a new isolated verification target passes.
 
+## Final backend closure checks
+
+Before reopening Analysis traffic, verify that an exact retry of a known authorized request returns its persisted run even when submissions are paused. Verify that a new idempotency key is rejected while paused, a changed request hash returns a generic conflict, and the worker readiness endpoint is `503` until the enabled worker loop has produced a recent heartbeat. Do not use an API-process configuration value as proof that a separately hosted worker is running.
+
+For the approved Development Seed cutoff `2026-12-02`, the final local oracle is gross open/due/overdue debit `622,815 EGP`, open credit `30,550 EGP`, signed net open/due `592,265 EGP`, 39 evidence rows and 35 recommendations. The final bounded run also requires zero unresolved evidence links. These values are reconciliation gates for the approved fixture, not production capacity or financial approval.
+

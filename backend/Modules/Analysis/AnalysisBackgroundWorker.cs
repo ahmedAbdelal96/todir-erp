@@ -8,12 +8,42 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
 
-public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, CollectionsHygieneAnalyzer analyzer, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration) : BackgroundService
+public sealed class AnalysisWorkerRuntimeState
+{
+    private int started;
+    private int enabled;
+    private int stopping;
+    private long lastHeartbeatUtcTicks;
+
+    public bool IsReady
+    {
+        get
+        {
+            if (Volatile.Read(ref started) != 1 || Volatile.Read(ref enabled) != 1 || Volatile.Read(ref stopping) == 1) return false;
+            var ticks = Volatile.Read(ref lastHeartbeatUtcTicks);
+            return ticks != 0 && DateTime.UtcNow.Ticks - ticks <= TimeSpan.FromMinutes(3).Ticks;
+        }
+    }
+
+    internal void Started(bool isEnabled)
+    {
+        Volatile.Write(ref enabled, isEnabled ? 1 : 0);
+        Volatile.Write(ref stopping, 0);
+        Volatile.Write(ref lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
+        Volatile.Write(ref started, 1);
+    }
+
+    internal void Heartbeat() => Volatile.Write(ref lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
+    internal void Stopping() => Volatile.Write(ref stopping, 1);
+}
+
+public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, CollectionsHygieneAnalyzer analyzer, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration, AnalysisWorkerRuntimeState runtimeState) : BackgroundService
 {
     private readonly string workerId = $"analysis-{Environment.MachineName}-{Guid.CreateVersion7():N}";
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var enabled = configuration.GetValue("TODIR_ANALYSIS_WORKER_ENABLED", true);
+        runtimeState.Started(enabled);
         if (!enabled) { AnalysisWorkerLog.Disabled(logger); return; }
         var interval = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_POLL_SECONDS", 2), 1, 60));
         var lease = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_LEASE_SECONDS", 120), 30, 900));
@@ -23,6 +53,7 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                runtimeState.Heartbeat();
                 try
                 {
                     if (await gate.WaitAsync(0, stoppingToken))
@@ -50,6 +81,7 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
         }
         finally
         {
+            runtimeState.Stopping();
             try { await Task.WhenAll(running.Values); }
             catch (Exception exception) { AnalysisWorkerLog.ShutdownDrainFailed(logger, exception); }
         }

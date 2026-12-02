@@ -49,3 +49,9 @@ Observed local guidance from the 1k/10k/20k matrix and matched 20k runs is: keep
 The additive `failureCode` run field is safe for clients and never carries failure detail. Retry responses preserve the authoritative stored `status` rather than assuming `Queued`. Operational failures use stable codes: `analysis.processing_paused` (`503`) and `analysis.admission_capacity` (`503`); idempotency hash conflicts remain `409`. Clients must treat readiness and pause responses as recoverable operational states, not as empty analysis results.
 
 The API contract remains additive and no approved financial formula, threshold, historical result, evidence bound, or public route changed. Worker readiness, lifecycle revalidation, and database privilege evidence are recorded in [p4-b-security-reliability-evidence.md](evidence/collections-acceptance/p4-b-security-reliability-evidence.md).
+
+## P4-B-F final backend integration notes
+
+Exact idempotent retries are recoverable even while submissions are paused; a new request receives `503`, and a changed request using an existing idempotency key receives `409`. The API does not infer worker health from another process's configuration. Readiness is supplied by the running worker heartbeat and database check. Cursor misuse is a client error (`400`) and cannot broaden a result, evidence or recommendation page.
+
+The fresh local Scenario C repeat (120 measured requests, concurrency 8) recorded p50 189.16 ms, p95 250.35 ms, p99 269.17 ms, 40.63 requests/second, zero HTTP errors, zero sampled lock waits, 20,427 source facts and one complete published result with 500 evidence rows and 85 recommendations. The local engineering budget remains p95 ≤500 ms, p99 ≤1000 ms and zero errors/lock waits; this is not a production SLO or capacity certification. Historical P99 observations (496.76/774.95/3304.93 ms) remain preserved as variance context.

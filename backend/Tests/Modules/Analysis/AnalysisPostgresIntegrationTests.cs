@@ -121,6 +121,30 @@ public sealed class AnalysisPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task ExistingIdempotentRunCanBeRecoveredWithoutAdmissionCheck()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var definitionId = await repository.EnsureDefinitionAsync(Tenant, default);
+        var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, null, DateOnly.FromDateTime(DateTime.UtcNow), 25);
+        var key = $"integration-pause-recovery-{Guid.NewGuid():N}";
+        var hash = AnalysisRepository.Hash(request);
+        var actor = Guid.CreateVersion7();
+        var membership = Guid.CreateVersion7();
+        var created = await repository.CreateRunAsync(Tenant, request, key, hash, definitionId, actor, membership, default, maxPendingRuns: 1);
+
+        var recovered = await repository.FindExistingRunAsync(Tenant, request, key, hash, actor, membership, default);
+
+        Assert.NotNull(recovered);
+        Assert.Equal(created.RunId, recovered.Value.RunId);
+        Assert.Equal("Queued", recovered.Value.Status);
+        await Assert.ThrowsAsync<AnalysisException>(() => repository.FindExistingRunAsync(Tenant, request, key, hash, Guid.CreateVersion7(), membership, default));
+        await DeleteRunAsync(admin, created.RunId);
+    }
+
+    [Fact]
     public async Task RuntimeDatabasePrivilegesDoNotExposeAnalysisJobFunctionsToPublic()
     {
         await using var admin = CreateAdminDataSource();

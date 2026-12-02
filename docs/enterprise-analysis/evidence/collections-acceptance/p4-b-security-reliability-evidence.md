@@ -11,6 +11,20 @@
 - The recommendation evidence correction reserves canonical stable identities for every independently selected recommendation, deduplicates overlapping rule matches, and fills the remaining bounded evidence budget with the existing sampling policy. The hard 500-row limit and fail-closed publication validation remain unchanged.
 - The database forward fix keeps claim/lease functions unavailable to PUBLIC while retaining the explicit runtime grant. Planning's applied baseline checksum remains historical; the existing forward-fix remains additive.
 
+## P4-B-F final closure evidence — post-change
+
+The final local backend engineering gate is `COMPLETE`. The correction resolves exact idempotent work before pause/capacity admission, re-reads active identity/membership authorization, separates API submission pause from external worker enablement, reports worker readiness from runtime heartbeat, binds cursors to scope, and applies the post-HR cache-scope security forward-fix. No frontend source or public API shape was changed.
+
+Fresh final oracle: `todir_p4bf_final_20261202`, 316 ordered scripts from the current repository, Development Seed, cutoff `2026-12-02`, run `01a23853-bbf3-72bf-a6da-e0508e8b8bf7`. PostgreSQL and HTTP both recorded `Completed/Completed`; gross open/due/overdue debit `622,815 EGP`, open credit `30,550 EGP`, signed net open/due `592,265 EGP`, 39 evidence rows, 35 recommendations, and zero unresolved recommendation evidence references. HTTP run/result/evidence/recommendations were `200`; cross-tenant result was `403`; malformed cursor was `400`; and repeated evidence cursor retrieval was stable.
+
+Operational pause proof: with submissions paused and worker disabled, the exact authorized retry returned `202 existing=true` and stored `Queued` status; a new key returned `503 analysis.processing_paused`; the same key with a changed `DueBefore` returned `409 analysis.idempotency_conflict`. Worker readiness was `503` while disabled and `200` after restart with the enabled loop; the queued run then completed exactly once. The API worker flag is therefore not used as a cluster-wide admission signal.
+
+Redis/PostgreSQL acceptance passed `12/12` after applying `hr-forward-fix-cache-scope-security-z.sql`; this includes tenant/permission isolation, stale-fill and out-of-order invalidation behavior, concurrent cold-fill coalescing, loader recovery and rejected cross-tenant/unapproved revision writes. The migration was applied without rewriting existing journals.
+
+Matched performance rerun artifact: `artifacts/performance/analysis-mixed-load/ea-p4bf-repeat-c/analysis-mixed-load-20261202213907_30352_5a760876.json`. Scenario C used 120 measured requests at concurrency 8, 20,427 source facts and a concurrent worker: zero errors, 40.63 RPS, p50/p95/p99 `189.16/250.35/269.17 ms`, zero lock waits, 500 evidence rows and zero unresolved references. Historical P99 values `496.76`, `774.95` and `3304.93 ms` remain preserved; local budgets are p95 ≤500 ms, p99 ≤1000 ms, zero errors and zero sampled lock waits, with no production-capacity claim.
+
+Final post-change gates: Analysis `19/19`; Redis `12/12`; Security `7/7`; Architecture `23/23`; serial `dotnet build backend/Backend.sln -c Release --no-restore -m:1` `0` warnings/`0` errors. The first Analysis rerun after SecurityTests was invalidated by that fixture's temporary `erp_app` password change; resetting the disposable role and rerunning produced the reported `19/19` result.
+
 ## Regression fixture and selection proof
 
 The independent deterministic fixture contained 603 high-value overdue items, three overlapping rule matches, and nine smaller eligible partially settled items. Existing approved rule-local limits selected 100 overdue and 12 partial-settlement recommendations. Their canonical identities produced 109 distinct mandatory evidence identities. Repeated selection was identical, the persisted evidence set was 500 unique rows, and every selected recommendation had persisted evidence. No financial formula, threshold, historical result or public API shape changed.

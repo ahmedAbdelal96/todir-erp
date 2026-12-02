@@ -38,6 +38,16 @@ P4-B-R runtime evidence now includes RabbitMQ-connected startup and interruption
 
 This handoff is not a production sign-off: the large-history graph is bounded to representative persisted history, not fabricated financial results for every row; a complete production role/membership recovery matrix, infrastructure rollback exercise, contractual RPO/RTO and finance-owner approval remain open. Redis invalidation was unavailable locally while PostgreSQL remained authoritative. Do not start P4-C or P5 from this handoff. Frontend must preserve the existing additive contracts and must not compensate for missing production evidence in UI state.
 
+## P4-B-F backend closure handoff — 2026-12-02
+
+Backend closure is complete for the local release-candidate engineering scope. The API resolves same-actor idempotent work before pause/capacity admission, validates actor/membership/tenant/legal-entity/request-hash identity, and returns stable existing status without disclosing another actor's run. The API submission switch and worker enable switch are independent; worker readiness is runtime-heartbeat based. Active identity/membership joins, scoped cursor guards, and the cache ordering forward-fix are included. No frontend source or test was modified.
+
+Fresh final oracle: database `todir_p4bf_final_20261202`, 316 scripts, cutoff `2026-12-02`, run `01a23853-bbf3-72bf-a6da-e0508e8b8bf7`, `Completed/Completed`, `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations, zero unresolved references. Real HTTP returned `200` for run/result/evidence/recommendations; cross-tenant result was `403`, malformed cursor `400`, paused new work `503`, paused existing retry `202`, and changed-hash retry `409`. Redis acceptance was `12/12`; Analysis `19/19`; Security `7/7`; Architecture `23/23`; Release `0` warnings/`0` errors.
+
+Performance handoff: repeat artifact `artifacts/performance/analysis-mixed-load/ea-p4bf-repeat-c/analysis-mixed-load-20261202213907_30352_5a760876.json` records Scenario C `120/120`, zero errors, `p50/p95/p99 189.16/250.35/269.17 ms`, `40.63 RPS`, 20,427 source facts, 500 evidence and zero unresolved references. Preserve historical `496.76`, `774.95` and `3304.93 ms` P99 values; local budgets are a regression investigation aid, not an SLO.
+
+Frontend integration remains additive and unchanged. Production RPO/RTO, external IdP recovery, infrastructure rollback/canary, Finance Owner approval, Product Owner acceptance and full module completion remain separate gates. Do not start P5.
+
 ## Frontend final integration closure — 2026-12-02
 
 Against accepted backend baseline `94d4e9ab22caf76257b8abf81e4b9b807a88d5d4` and fresh canonical disposable PostgreSQL `todir_ea_p3_final_20261202`, the frontend integration acceptance gate is closed:

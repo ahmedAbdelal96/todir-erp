@@ -35,3 +35,11 @@ Admission is tenant-scoped and serialized only for the short decision transactio
 The API and worker have explicit processing kill switches. Readiness reports unavailable while the worker is disabled. Cancellation, review, and publication revalidate the stored legal entity's Analysis lifecycle and entitlement. Publication fails closed when that capability is unavailable, and the persisted failure surface is a safe code rather than failure detail. Analysis job claim/lease functions are explicitly executable by `erp_app` only; PUBLIC execution is revoked by a forward-only migration.
 
 Both template0 creation and existing-schema upgrade are required migration checks. Applied baseline checksums are immutable; planning idempotency columns belong to the existing planning forward-fix. See the P4-B evidence for command-level results and local RabbitMQ limitation.
+
+## P4-B-F final backend reliability contract
+
+An idempotent submission is resolved inside the tenant/legal-entity transaction before pause or capacity admission. The recovery identity includes tenant, legal entity, actor, active membership and request hash; an exact authorized retry returns the persisted run, while a changed request receives a generic conflict without disclosing another request. New work remains subject to the submission kill switch and bounded pending-run ceiling.
+
+Authorization re-reads active identity and membership state, and each run, result, evidence and recommendation read is scoped to the stored tenant/legal entity and actor policy. Cursor tokens are bound to the endpoint, run, tenant, legal entity, row identity and timestamp. Evidence publication remains fail-closed, reserves mandatory evidence for each selected recommendation before sampling, deduplicates by canonical stable identity, and never exceeds 500 rows.
+
+The API process-local submission switch is intentionally separate from the worker process-local enablement switch. Worker readiness requires the worker loop to be enabled and to have emitted a recent heartbeat, in addition to database schema readiness. This is an operational restart contract, not a dynamic cluster-wide configuration claim. The forward-only Redis scope-security migration restores strict tenant/dependency/entity/branch validation after the historical HR script ordering overwrite without rewriting applied journals.

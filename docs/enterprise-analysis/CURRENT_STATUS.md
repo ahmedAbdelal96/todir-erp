@@ -58,6 +58,16 @@ The focused backend correction and fresh evidence are recorded in [p4-b-security
 
 Delivery remains `NOT COMPLETE`, not a production sign-off: the large-history proof is a bounded persisted-history/cursor/recovery proof and does not populate 51,002 financial result graphs; a full production role/membership recovery matrix, infrastructure rollback exercise, contractual RPO/RTO and finance-owner approval remain open. Redis invalidation was unavailable on the local operational Worker host but PostgreSQL remained authoritative. No frontend code or frontend test was modified; P4-C/P5 were not started.
 
+## P4-B-F final backend engineering closure — 2026-12-02
+
+Backend engineering closure is `COMPLETE` for the authorized local release-candidate gate. Exact idempotent recovery is resolved before submission pause/capacity; active identity and membership are re-read for authorization; API admission no longer mistakes the API process worker flag for an external AnalysisWorker; worker readiness reflects a started enabled loop and recent heartbeat; and history/evidence cursors are bound to scope. A forward-only `hr-forward-fix-cache-scope-security-z.sql` keeps the strict Redis revision function authoritative after later HR cache scripts.
+
+Post-change real PostgreSQL proof used fresh `todir_p4bf_final_20261202` (316 ordered scripts, Development Seed) and cutoff `2026-12-02`: run `01a23853-bbf3-72bf-a6da-e0508e8b8bf7` persisted `Completed/Completed`, gross open/due/overdue debit `622,815 EGP`, open credit `30,550 EGP`, signed net open/due `592,265 EGP`, `39` evidence rows, `35` recommendations and zero unresolved evidence references. HTTP reads for all published resources returned `200`; disabled worker readiness returned `503`, enabled readiness `200`; cross-tenant result access returned `403`; malformed cursor returned `400`; repeated cursor retrieval was stable; Redis acceptance passed `12/12`.
+
+The matched mixed-load rerun retained historical Scenario C P99 observations `496.76 ms`, `774.95 ms` and `3304.93 ms`, and recorded fresh Scenario C `p50 189.16`, `p95 250.35`, `p99 269.17 ms`, `40.63 RPS`, zero errors, 20,427 source facts, 500 evidence rows and zero unresolved references. Local budgets are p95 ≤500 ms, p99 ≤1000 ms, zero HTTP errors and zero sampled lock waits; this is local engineering evidence, not production capacity certification.
+
+Production RPO/RTO, external identity-provider recovery, infrastructure rollback/canary capacity, Finance Owner approval and Product Owner acceptance remain separate gates. Frontend source remains untouched; P5 and new analytical capabilities were not started.
+
 ## Completed P1 work
 
 - Current-state reconciliation and ownership map.

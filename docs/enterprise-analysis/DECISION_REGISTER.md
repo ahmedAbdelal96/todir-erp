@@ -49,3 +49,12 @@ Any earlier statement that Planning lacks a runtime owner is `SUPERSEDED` by the
 
 | P4BR-001 | Recovery verification must restore into an ownership-labelled disposable PostgreSQL target, run DbMigrator, then verify role posture, FORCE RLS, tenant counts and Analysis resource counts before runtime health. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | `analysis-recovery.md` and the 2026-12-02 restored `recovery_verify_a4b20261202` evidence. |
 | P4BR-002 | Large-history evidence may prove bounded storage, cursor stability and tenant/entity scope without fabricating financial result graphs for synthetic rows. | Engineering / Product | `ENGINEERING_RECOMMENDED` | 51,002 restored history rows, 39 evidence rows, 35 recommendations, one result and one review; production-scale result-graph certification remains open. |
+
+### P4-B-F final backend decisions
+
+| ID | Decision | Owner | Status | Evidence / next action |
+|---|---|---|---|---|
+| P4BF-001 | Resolve an exact authorized idempotent request before checking submission pause or new-work capacity; new admissions remain paused/capped. | Engineering / Operations | `APPROVED_FOR_BACKEND_CLOSURE` | Real HTTP proof: existing retry `202`, new key `503`, changed request `409`. |
+| P4BF-002 | API worker enablement is process-local; worker readiness represents actual loop startup and recent heartbeat, with controlled restart for changes. | Engineering / Operations | `APPROVED_FOR_BACKEND_CLOSURE` | Disabled `503`, enabled `200`, queued work resumed and published once. No dynamic cluster-wide claim. |
+| P4BF-003 | Strict Redis revision scope validation is restored by a forward-only migration after the HR script ordering overwrite. | Engineering / Security | `APPROVED_FOR_BACKEND_CLOSURE` | `hr-forward-fix-cache-scope-security-z.sql`; Redis acceptance `12/12`; applied journals were not rewritten. |
+| P4BF-004 | Local engineering performance budgets are p95 ≤500 ms, p99 ≤1000 ms, zero errors and zero sampled lock waits for the governed Scenario C mix. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | Fresh repeat passed these budgets; historical P99 variance, shared-host limits and production capacity remain explicitly recorded. |

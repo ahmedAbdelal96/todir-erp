@@ -57,7 +57,7 @@ public sealed class NpgsqlAuthorizationSubjectStore : IAuthorizationSubjectStore
             await context.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        const string sql = "select a.role_id, a.scope_type, a.scope_id, r.code, r.name, r.is_system_template, r.is_active, r.version, p.permission_code, b.legal_entity_id from platform.membership_role_assignment a join platform.role r on r.tenant_id = a.tenant_id and r.id = a.role_id left join platform.role_permission p on p.tenant_id = a.tenant_id and p.role_id = a.role_id left join platform.branch b on b.tenant_id = a.tenant_id and a.scope_type = 'Branch' and b.id = a.scope_id where a.tenant_id = $1 and a.membership_id = $2";
+        const string sql = "select a.role_id, a.scope_type, a.scope_id, r.code, r.name, r.is_system_template, r.is_active, r.version, p.permission_code, b.legal_entity_id from platform.membership_role_assignment a join platform.membership m on m.tenant_id = a.tenant_id and m.id = a.membership_id and m.status = 'Active' join platform.identity i on i.tenant_id = m.tenant_id and i.id = m.identity_id and i.status = 'Active' join platform.role r on r.tenant_id = a.tenant_id and r.id = a.role_id left join platform.role_permission p on p.tenant_id = a.tenant_id and p.role_id = a.role_id left join platform.branch b on b.tenant_id = a.tenant_id and a.scope_type = 'Branch' and b.id = a.scope_id where a.tenant_id = $1 and a.membership_id = $2";
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value);
         command.Parameters.AddWithValue(membershipId);
