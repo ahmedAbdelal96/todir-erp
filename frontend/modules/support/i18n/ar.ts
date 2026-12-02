@@ -155,6 +155,7 @@ export const ar = {
     createdAt: "تاريخ الإنشاء",
     updatedAt: "آخر تحديث",
     timeline: "سجل المحادثة والتاريخ",
+    caseContext: "سياق الحالة والإجراء التالي",
     customerVisibleBadge: "مرئي للعميل",
     internalOnlyBadge: "ملاحظة داخلية للفريق فقط",
     replyPlaceholder: "اكتب ردك الواضح للعميل هنا...",
@@ -253,6 +254,9 @@ export const ar = {
       resolutionBreaches: "تجاوزات زمن الحل",
       reopenRatePercent: "نسبة إعادة الفتح",
       csatAverage: "متوسط رضا العملاء"
+    },
+    definitions: {
+      casesCreated: "الحالات التي أُنشئت خلال الفترة المحددة بتوقيت UTC.", casesResolved: "الحالات التي حُلّت أو أُغلقت خلال الفترة المحددة.", openBacklog: "الحالات الجديدة والمفتوحة ضمن نطاق الإنشاء المحدد.", firstResponseAverageSeconds: "متوسط الزمن حتى أول رد ظاهر للعميل؛ لا تشمل الحالات التي بلا رد.", resolutionAverageSeconds: "متوسط الزمن حتى الحل أو الإغلاق؛ لا تشمل الحالات غير المحلولة.", firstResponseSlaMetPercent: "نسبة الحالات المؤهلة التي التزمت بالموعد المحفوظ لأول استجابة.", resolutionSlaMetPercent: "نسبة الحالات المؤهلة التي التزمت بالموعد المحفوظ للحل.", firstResponseBreaches: "الحالات التي تجاوزت SLA لأول استجابة.", resolutionBreaches: "الحالات التي تجاوزت SLA للحل.", historicalSlaUnknown: "حالات لا تملك دليلاً محفوظاً على SLA؛ لا يتم استنتاج النتيجة.", csatAverage: "متوسط تقييمات العملاء المسجلة.", reopenRatePercent: "الحالات المعاد فتحها مقسومة على الحالات المنشأة ضمن النطاق.", escalationRatePercent: "الحالات التي أُنشئت لها إحالة مقسومة على الحالات المنشأة ضمن النطاق.", firstContactResolutionPercent: "الحالات المحلولة دون إحالة أو إعادة فتح خلال سبعة أيام مقسومة على الحالات المحلولة."
     }
   },
   messages: {

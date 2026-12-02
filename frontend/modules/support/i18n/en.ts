@@ -155,6 +155,7 @@ export const en = {
     createdAt: "Created At",
     updatedAt: "Updated At",
     timeline: "Conversation & History",
+    caseContext: "Case context and next action",
     customerVisibleBadge: "Customer Visible",
     internalOnlyBadge: "Internal Note (Team Only)",
     replyPlaceholder: "Write your customer-facing reply...",
@@ -253,6 +254,9 @@ export const en = {
       resolutionBreaches: "Resolution breaches",
       reopenRatePercent: "Reopen rate",
       csatAverage: "Average customer satisfaction"
+    },
+    definitions: {
+      casesCreated: "Cases created in the selected UTC period.", casesResolved: "Cases resolved or closed in the selected UTC period.", openBacklog: "New and open cases in the selected creation scope.", firstResponseAverageSeconds: "Average time to the first customer-visible agent response; cases without a response are excluded.", resolutionAverageSeconds: "Average time to resolution or closure; unresolved cases are excluded.", firstResponseSlaMetPercent: "Eligible cases with a recorded first-response deadline that met it.", resolutionSlaMetPercent: "Eligible cases with a recorded resolution deadline that met it.", firstResponseBreaches: "Cases with a breached first-response SLA.", resolutionBreaches: "Cases with a breached resolution SLA.", historicalSlaUnknown: "Cases without persisted SLA evidence; no outcome is inferred.", csatAverage: "Average submitted customer rating.", reopenRatePercent: "Reopened cases divided by cases created in scope.", escalationRatePercent: "Cases with an escalation created in scope divided by cases created in scope.", firstContactResolutionPercent: "Resolved cases without a handoff or reopen within seven days, divided by resolved cases."
     }
   },
   messages: {

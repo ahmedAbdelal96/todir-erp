@@ -26,6 +26,36 @@ import { supportApi } from "../services/support-api.ts";
 import { buildSupportHelp, mapSupportError } from "../utils.ts";
 import type { SupportLegacyImportBatchView, SupportLegacyImportReconciliationView } from "../types.ts";
 
+function parseDelimitedLine(line: string): string[] {
+  const values: string[] = [];
+  let value = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (char === '"' && line[i + 1] === '"' && quoted) { value += '"'; i += 1; continue; }
+    if (char === '"') { quoted = !quoted; continue; }
+    if (char === "," && !quoted) { values.push(value.trim()); value = ""; continue; }
+    value += char;
+  }
+  values.push(value.trim());
+  return values;
+}
+
+function parseLegacyFile(text: string, fileName: string): unknown[] {
+  const trimmed = text.trim();
+  if (!trimmed) throw new Error("support.import_file_empty");
+  if (fileName.toLowerCase().endsWith(".csv")) {
+    const lines = trimmed.split(/\r?\n/).filter(Boolean);
+    const headers = parseDelimitedLine(lines[0] ?? "");
+    return lines.slice(1).map((line) => Object.fromEntries(parseDelimitedLine(line).map((value, index) => [headers[index] ?? `column_${index + 1}`, value])));
+  }
+  if (fileName.toLowerCase().endsWith(".ndjson")) return trimmed.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+  const parsed = JSON.parse(trimmed) as unknown;
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === "object" && Array.isArray((parsed as { rows?: unknown[] }).rows)) return (parsed as { rows: unknown[] }).rows;
+  throw new Error("support.import_payload_invalid");
+}
+
 export function SupportAdminPage(): React.JSX.Element {
   const { t } = useTranslation("support");
   const { legalEntityId, canManageSettings, canManagePrivacy, canImport } = useSupportAccess();
@@ -169,7 +199,7 @@ export function SupportAdminPage(): React.JSX.Element {
     setPending(true);
     setFeedback(null);
     try {
-      const rows = JSON.parse(legacyRowsJson);
+      const rows = parseLegacyFile(legacyRowsJson, importFileName || "legacy.json");
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(legacyRowsJson));
       const fileSha256 = Array.from(new Uint8Array(digest))
         .map((b) => b.toString(16).padStart(2, "0"))

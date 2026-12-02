@@ -350,6 +350,16 @@ export function SupportCaseWorkspacePage(): React.JSX.Element {
 
       {feedback && <Alert variant={feedback.tone}>{feedback.text}</Alert>}
 
+      <Surface title={t("labels.caseContext")}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "0.75rem" }}>
+          <div><strong>{t("labels.customer")}:</strong> {partyQuery.data?.displayName ?? t("labels.unknownCustomer")}</div>
+          <div><strong>{t("labels.requesterContact")}:</strong> {meta?.requesterContactId ? t("labels.requesterContact") : t("labels.unknownCustomer")}</div>
+          <div><strong>{t("labels.assignedAgent")}:</strong> {c.assignedAgentId ? t("labels.assignedAgent") : t("perspectives.unassigned")}</div>
+          <div><strong>{t("labels.waitingOn")}:</strong> {meta?.waitingOn ? translateWaitingOn(t, meta.waitingOn) : t("waitingOn.None")}</div>
+          <div><strong>{t("labels.status")}:</strong> {translateStatus(t, c.status)}</div>
+        </div>
+      </Surface>
+
       <div
         style={{
           display: "grid",

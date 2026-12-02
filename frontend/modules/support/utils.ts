@@ -242,6 +242,10 @@ export function translateReportMetric(t: TFunction<"support">, code: string): st
   return (t as unknown as (k: string, o?: { defaultValue?: string }) => string)(key, { defaultValue: code });
 }
 
+export function translateReportDefinition(t: TFunction<"support">, code: string): string {
+  return t(`reports.definitions.${code}`, { defaultValue: code });
+}
+
 export function formatReportMetric(
   t: TFunction<"support">,
   value: number,

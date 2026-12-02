@@ -81,9 +81,9 @@ function postJson<T>(url: string, body?: unknown, idempotencyKey?: string): Prom
 
 export const supportApi = {
   // Cases
-  listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25, customerPartyId?: string, search?: string) =>
+  listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25, customerPartyId?: string, search?: string, perspective?: string, agentId?: string) =>
     getJson<SupportCaseListView>(
-      `/api/v1/support/cases${buildQuery({ status, page, pageSize, customerPartyId, search })}`
+      `/api/v1/support/cases${buildQuery({ status, page, pageSize, customerPartyId, search, perspective, agentId })}`
     ),
   getCase: (caseId: string) =>
     getJson<SupportCaseDetails>(`/api/v1/support/cases/${caseId}`),

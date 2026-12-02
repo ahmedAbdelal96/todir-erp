@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { PageHeader } from "../../../components/pages/page-header.tsx";
@@ -19,21 +19,30 @@ import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { useSupportReportSummary } from "../hooks/use-support-queries.ts";
 import { supportApi } from "../services/support-api.ts";
-import { buildSupportHelp, caseStatusIntent, formatReportMetric, formatShortDateTime, translateChannel, translateReportMetric, translateStatus } from "../utils.ts";
+import { buildSupportHelp, caseStatusIntent, formatReportMetric, formatShortDateTime, translateChannel, translateReportDefinition, translateReportMetric, translateStatus } from "../utils.ts";
 import type { SupportReportDrillThroughView } from "../types.ts";
 
 export function SupportReportsPage(): React.JSX.Element {
   const { t, i18n } = useTranslation("support");
   const navigate = useNavigate();
 
-  const summaryQuery = useSupportReportSummary();
+  const defaults = useMemo(() => {
+    const toDate = new Date();
+    const fromDate = new Date(toDate);
+    fromDate.setDate(fromDate.getDate() - 30);
+    return { from: fromDate.toISOString().slice(0, 10), to: toDate.toISOString().slice(0, 10) };
+  }, []);
+  const [from, setFrom] = useState(defaults.from);
+  const [to, setTo] = useState(defaults.to);
+  const reportParams = { from: `${from}T00:00:00.000Z`, to: `${to}T23:59:59.999Z` };
+  const summaryQuery = useSupportReportSummary(reportParams);
   const [drill, setDrill] = useState<SupportReportDrillThroughView | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
 
   const handleDrill = async (metricCode: string) => {
     setDrillLoading(true);
     try {
-      const res = await supportApi.getReportDrillThrough(metricCode, { page: 1, pageSize: 25 });
+      const res = await supportApi.getReportDrillThrough(metricCode, { ...reportParams, page: 1, pageSize: 25 });
       setDrill(res);
     } finally {
       setDrillLoading(false);
@@ -54,6 +63,10 @@ export function SupportReportsPage(): React.JSX.Element {
       />
 
       <Surface title={t("tabs.reports")}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "end", marginBottom: "1rem" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.35rem", fontWeight: 700 }}>{t("labels.dateFrom")}<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.35rem", fontWeight: 700 }}>{t("labels.dateTo")}<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+        </div>
         {summaryQuery.data && (
           <div style={{ marginBottom: "1rem", padding: "0.75rem 1rem", background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
             <strong>{t("reports.scope")}:</strong> <BidiText>{`${summaryQuery.data.from} — ${summaryQuery.data.to}`}</BidiText>
@@ -85,7 +98,7 @@ export function SupportReportsPage(): React.JSX.Element {
                   <BidiText>{formatReportMetric(t, m.value, m.unit, m.count)}</BidiText>
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary, #334155)" }}>
-                  <span>{t("reports.metricDefinition")}: {m.definition}</span>
+                  <span>{t("reports.metricDefinition")}: {translateReportDefinition(t, m.code)}</span>
                 </div>
               </div>
             ))}

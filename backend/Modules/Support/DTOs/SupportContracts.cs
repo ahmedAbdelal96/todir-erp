@@ -8,7 +8,7 @@ public sealed record ChangeSupportStatusRequest(SupportCaseStatus Status, string
 public sealed record TriageSupportCaseRequest(Guid? CategoryId, SupportPriority Priority, SupportSeverity Severity, string? Reason);
 public sealed record PreviewSupportRoutingRequest(Guid CaseId, Guid? QueueId);
 public sealed record AssignSupportCaseRequest(Guid? AgentId, string? Reason);
-public sealed record SupportCaseSummary(Guid Id, string Number, Guid? CustomerPartyId, string Subject, SupportCaseStatus Status, SupportPriority Priority, SupportSeverity Severity, SupportChannel Channel, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record SupportCaseSummary(Guid Id, string Number, Guid? CustomerPartyId, string Subject, SupportCaseStatus Status, SupportPriority Priority, SupportSeverity Severity, SupportChannel Channel, Guid? AssignedAgentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? CustomerDisplayName = null);
 public sealed record SupportCaseListView(IReadOnlyCollection<SupportCaseSummary> Items, int Total);
 public sealed record SupportMessageView(Guid Id, SupportMessageVisibility Visibility, string AuthorType, Guid? AuthorId, string Text, DateTimeOffset CreatedAt);
 public sealed record SupportCaseMetadata(

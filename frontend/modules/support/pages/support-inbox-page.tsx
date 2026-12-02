@@ -61,18 +61,10 @@ export function SupportInboxPage(): React.JSX.Element {
           ? "Closed"
           : undefined;
 
-  const casesQuery = useSupportCases(apiStatus, page, 25, true, searchTerm);
+  const casesQuery = useSupportCases(apiStatus, page, 25, true, searchTerm, perspective, userId);
   const claimMutation = useClaimSupportCase();
 
-  const filteredCases = useMemo(() => {
-    const raw = casesQuery.data?.items ?? [];
-    return raw.filter((c) => {
-      if (perspective === "mine" && c.assignedAgentId !== userId) return false;
-      if (perspective === "unassigned" && c.assignedAgentId) return false;
-      if (perspective === "critical" && c.severity !== "Critical" && c.priority !== "Urgent") return false;
-      return true;
-    });
-  }, [casesQuery.data, perspective, userId, searchTerm]);
+  const filteredCases = useMemo(() => casesQuery.data?.items ?? [], [casesQuery.data]);
 
   const setPerspective = (next: PerspectiveKey) => {
     const sp = new URLSearchParams(searchParams);
@@ -178,7 +170,8 @@ export function SupportInboxPage(): React.JSX.Element {
               <TableHeader>
                 <TableRow>
                   <TableHead style={{ width: "15%" }}>{t("labels.caseNumber")}</TableHead>
-                  <TableHead style={{ width: "22%" }}>{t("labels.subject")}</TableHead>
+                  <TableHead style={{ width: "18%" }}>{t("labels.customer")}</TableHead>
+                  <TableHead style={{ width: "18%" }}>{t("labels.subject")}</TableHead>
                   <TableHead style={{ width: "10%" }}>{t("labels.channel")}</TableHead>
                   <TableHead style={{ width: "10%" }}>{t("labels.priority")}</TableHead>
                   <TableHead style={{ width: "10%" }}>{t("labels.severity")}</TableHead>
@@ -195,6 +188,7 @@ export function SupportInboxPage(): React.JSX.Element {
                         <BidiText>{item.number}</BidiText>
                       </span>
                     </TableCell>
+                    <TableCell>{item.customerDisplayName ?? t("labels.unknownCustomer")}</TableCell>
                     <TableCell>{item.subject}</TableCell>
                     <TableCell>{translateChannel(t, item.channel)}</TableCell>
                     <TableCell>

@@ -16,6 +16,7 @@ export interface SupportCaseSummary {
   readonly assignedAgentId?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly customerDisplayName?: string | null;
 }
 
 export interface SupportCaseListView {
