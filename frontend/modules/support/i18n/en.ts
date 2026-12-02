@@ -64,6 +64,14 @@ export const en = {
     refunds: "Payments Refund Review",
     crm: "CRM Commercial Referral"
   },
+  fulfillmentStates: {
+    NotRequired: "Not required",
+    Pending: "Pending fulfillment",
+    PartiallyFulfilled: "Partially fulfilled",
+    Fulfilled: "Fully fulfilled",
+    Backordered: "Backordered",
+    unknown: "Not specified"
+  },
   knowledgeStatuses: {
     Draft: "Draft",
     InReview: "In Review",
@@ -139,6 +147,7 @@ export const en = {
     waitingInternal: "Waiting Internal"
   },
   labels: {
+    ready: "Loaded",
     caseNumber: "Case Number",
     subject: "Subject",
     description: "Description",

@@ -131,6 +131,7 @@ export function SupportInboxPage(): React.JSX.Element {
             {perspectives.map((key) => (
               <Button
                 key={key}
+                data-testid={`support-perspective-${key}`}
                 size="small"
                 variant={perspective === key ? "primary" : "secondary"}
                 onPress={() => setPerspective(key)}
@@ -149,6 +150,8 @@ export function SupportInboxPage(): React.JSX.Element {
           </div>
         </div>
 
+        {!casesQuery.isLoading && <span data-testid="support-inbox-ready" aria-hidden="true" style={{ display: "block", width: 1, height: 1, overflow: "hidden" }}>{t("labels.ready")}</span>}
+
         {casesQuery.isLoading ? (
           <LoadingState message={t("labels.loading")} />
         ) : casesQuery.isError ? (
@@ -165,7 +168,7 @@ export function SupportInboxPage(): React.JSX.Element {
             }
           />
         ) : (
-          <>
+          <div>
             <Table aria-label={t("tabs.inbox")}>
               <TableHeader>
                 <TableRow>
@@ -248,7 +251,7 @@ export function SupportInboxPage(): React.JSX.Element {
                 }}
               />
             </div>
-          </>
+          </div>
         )}
       </Surface>
 

@@ -102,6 +102,21 @@ export function formatShortDateTime(iso: string | null | undefined, locale: stri
   }).format(d);
 }
 
+export function formatReportPeriod(from: string | null | undefined, to: string | null | undefined, locale: string): string {
+  const formatDate = (value: string | null | undefined): string => {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      numberingSystem: "latn"
+    }).format(date);
+  };
+  return `${formatDate(from)} — ${formatDate(to)}`;
+}
+
 export function buildSupportHelp(
   t: TFunction<"support">,
   key: "overview" | "inbox" | "queues" | "sla" | "knowledge" | "reports" | "admin"
@@ -217,6 +232,17 @@ export function translateHandoffCapability(t: TFunction<"support">, cap: string)
   }
 }
 
+export function translateFulfillmentState(t: TFunction<"support">, state: string): string {
+  switch (state) {
+    case "NotRequired": return t("fulfillmentStates.NotRequired");
+    case "Pending": return t("fulfillmentStates.Pending");
+    case "PartiallyFulfilled": return t("fulfillmentStates.PartiallyFulfilled");
+    case "Fulfilled": return t("fulfillmentStates.Fulfilled");
+    case "Backordered": return t("fulfillmentStates.Backordered");
+    default: return t("fulfillmentStates.unknown");
+  }
+}
+
 export function translateKnowledgeStatus(t: TFunction<"support">, status: string): string {
   switch (status) {
     case "Draft": return t("knowledgeStatuses.Draft");
@@ -248,11 +274,13 @@ export function translateReportDefinition(t: TFunction<"support">, code: string)
 
 export function formatReportMetric(
   t: TFunction<"support">,
-  value: number,
+  value: number | null | undefined,
   unit: string,
   count?: number | null
 ): string {
-  if ((unit === "percent" || unit === "seconds") && count === 0) return t("labels.metricUnavailable");
+  if (value === null || value === undefined || ((unit === "percent" || unit === "seconds") && (count === 0 || count === null || count === undefined))) {
+    return t("labels.metricUnavailable");
+  }
   if (unit === "count") return new Intl.NumberFormat("en-US").format(value);
   if (unit === "percent") return `${value.toFixed(1)}%`;
   if (unit === "seconds") {

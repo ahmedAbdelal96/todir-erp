@@ -144,6 +144,13 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await loginUser(page, "support-supervisor@atlas.com");
     await page.goto("/support/inbox");
     await expect(page.getByTestId("support-inbox-page")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
+    for (const perspective of ["all", "mine", "unassigned", "open", "critical", "resolved", "closed"] as const) {
+      await page.getByTestId(`support-perspective-${perspective}`).click();
+      await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
+    }
+    await page.getByTestId("support-perspective-all").click();
+    await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
     await saveArtifact(page, "04-support-inbox.png");
 
     // Open seeded case SUP-SEED-02 (linked to customer party)

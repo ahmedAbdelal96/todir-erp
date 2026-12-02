@@ -10,7 +10,7 @@ import { Checkbox } from "../../../components/primitives/checkbox.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { supportApi } from "../services/support-api.ts";
-import { mapSupportError } from "../utils.ts";
+import { mapSupportError, translateFulfillmentState } from "../utils.ts";
 import type {
   LookupPaymentRefundEligibility,
   LookupSalesOrderReturnEligibility,
@@ -598,7 +598,7 @@ export function HandoffDialog({
               options={uniqueOptions(
                 (ordersQuery.data ?? []).map((o) => ({
                   id: o.id,
-                  label: o.orderDate ? `${o.number} — ${o.fulfillmentState} (${o.orderDate})` : `${o.number} — ${o.fulfillmentState}`
+                  label: o.orderDate ? `${o.number} — ${translateFulfillmentState(t, o.fulfillmentState)} (${o.orderDate})` : `${o.number} — ${translateFulfillmentState(t, o.fulfillmentState)}`
                 }))
               )}
             />

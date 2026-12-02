@@ -19,7 +19,7 @@ import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { useSupportReportSummary } from "../hooks/use-support-queries.ts";
 import { supportApi } from "../services/support-api.ts";
-import { buildSupportHelp, caseStatusIntent, formatReportMetric, formatShortDateTime, translateChannel, translateReportDefinition, translateReportMetric, translateStatus } from "../utils.ts";
+import { buildSupportHelp, caseStatusIntent, formatReportMetric, formatReportPeriod, formatShortDateTime, translateChannel, translateReportDefinition, translateReportMetric, translateStatus } from "../utils.ts";
 import type { SupportReportDrillThroughView } from "../types.ts";
 
 export function SupportReportsPage(): React.JSX.Element {
@@ -69,7 +69,7 @@ export function SupportReportsPage(): React.JSX.Element {
         </div>
         {summaryQuery.data && (
           <div style={{ marginBottom: "1rem", padding: "0.75rem 1rem", background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
-            <strong>{t("reports.scope")}:</strong> <BidiText>{`${summaryQuery.data.from} — ${summaryQuery.data.to}`}</BidiText>
+            <strong>{t("reports.scope")}:</strong> <BidiText>{formatReportPeriod(summaryQuery.data.from, summaryQuery.data.to, i18n.language)}</BidiText>
             <span style={{ marginInlineStart: "1rem", color: "#486581" }}>{t("reports.freshness")}</span>
           </div>
         )}

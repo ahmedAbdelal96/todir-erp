@@ -64,6 +64,14 @@ export const ar = {
     refunds: "مراجعة استرداد المدفوعات",
     crm: "إحالة تجارية (CRM)"
   },
+  fulfillmentStates: {
+    NotRequired: "غير مطلوب",
+    Pending: "قيد التجهيز",
+    PartiallyFulfilled: "منفذ جزئياً",
+    Fulfilled: "منفذ بالكامل",
+    Backordered: "مؤجل للتوريد",
+    unknown: "غير محدد"
+  },
   knowledgeStatuses: {
     Draft: "مسودة",
     InReview: "قيد المراجعة",
@@ -139,6 +147,7 @@ export const ar = {
     waitingInternal: "بانتظار الفريق"
   },
   labels: {
+    ready: "تم التحميل",
     caseNumber: "رقم الحالة",
     subject: "موضوع المشكلة",
     description: "تفاصيل المشكلة",
