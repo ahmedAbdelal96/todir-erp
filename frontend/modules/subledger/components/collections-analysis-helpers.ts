@@ -1,4 +1,10 @@
 import type { CapabilitySet } from "../../../core/runtime/capabilities.ts";
+import type { PermissionSet } from "../../../core/runtime/permissions.ts";
+import {
+  evaluateEffectivePermissionCondition,
+  isModuleReadOnly as isEffectiveModuleReadOnly,
+  type EffectiveAccess
+} from "../../../core/runtime/effective-access.ts";
 import { ApiError } from "../../../core/api/http-client.ts";
 import type {
   AnalysisEvidence,
@@ -15,61 +21,119 @@ export function getLocalIsoDate(date: Date = new Date()): string {
 }
 
 /**
- * Computes the stable evidence identity matching the backend's
- * `CollectionsAnalysisEvidenceIdentity.For(sourceType, sourceItemId)` format.
+ * Computes the canonical pipe-separated evidence identity matching the backend's
+ * `CollectionsAnalysisEvidenceIdentity.For(sourceType, sourceItemId)` (`sourceType|sourceItemId`).
  */
-export function getStableEvidenceIdentity(evidence: AnalysisEvidence): string {
+export function getStableEvidenceIdentity(evidence: AnalysisEvidence): string | null {
   if (evidence.sourceType && evidence.sourceItemId) {
-    return `${evidence.sourceType}:${evidence.sourceItemId}`;
+    return `${evidence.sourceType}|${evidence.sourceItemId}`;
   }
-  if (evidence.sourceItemId) {
-    return evidence.sourceItemId;
-  }
-  return `ref:${evidence.sourceReference}`;
+  return null;
+}
+
+export interface EvidenceResolutionResult {
+  readonly status: "resolved" | "incomplete";
+  readonly items: readonly AnalysisEvidence[];
+  readonly missingReferences: readonly string[];
+  readonly isLegacyMatch: boolean;
 }
 
 /**
- * Matches supporting evidence for a recommendation using stable evidence IDs first,
- * falling back to sourceReference only when stable references are absent.
+ * Resolves supporting evidence for a recommendation with fail-closed canonical matching:
+ * - When `evidenceReferences` are present, matches strictly by `sourceType|sourceItemId`.
+ *   Never falls back to party name or display reference.
+ * - Legacy fallback by `sourceReference` is used ONLY when `evidenceReferences` are absent
+ *   and the match is unambiguous.
  */
-export function findEvidenceForRecommendation(
+export function resolveEvidenceForRecommendation(
   recommendation: AnalysisRecommendation,
   evidenceList: readonly AnalysisEvidence[]
-): readonly AnalysisEvidence[] {
+): EvidenceResolutionResult {
   const refs = recommendation.evidenceReferences;
   if (refs && refs.length > 0) {
-    const refSet = new Set(refs);
-    const matched = evidenceList.filter((item) => {
-      const stableId = getStableEvidenceIdentity(item);
-      return refSet.has(stableId) || (item.sourceItemId ? refSet.has(item.sourceItemId) : false);
+    const byCanonicalId = new Map<string, AnalysisEvidence>();
+    for (const ev of evidenceList) {
+      const id = getStableEvidenceIdentity(ev);
+      if (id) {
+        byCanonicalId.set(id, ev);
+      }
+    }
+
+    const matched: AnalysisEvidence[] = [];
+    const missingReferences: string[] = [];
+    for (const ref of refs) {
+      const found = byCanonicalId.get(ref);
+      if (found) {
+        matched.push(found);
+      } else {
+        missingReferences.push(ref);
+      }
+    }
+
+    return {
+      status: missingReferences.length === 0 ? "resolved" : "incomplete",
+      items: matched,
+      missingReferences,
+      isLegacyMatch: false
+    };
+  }
+
+  // Legacy snapshot without explicit evidenceReferences: allow unambiguous match only
+  if (recommendation.sourceReference) {
+    const candidates = evidenceList.filter((ev) => {
+      if (ev.sourceReference !== recommendation.sourceReference) return false;
+      if (recommendation.partyId && ev.partyId) {
+        return ev.partyId === recommendation.partyId;
+      }
+      return true;
     });
-    if (matched.length > 0) return matched;
+    if (candidates.length === 1) {
+      return {
+        status: "resolved",
+        items: candidates,
+        missingReferences: [],
+        isLegacyMatch: true
+      };
+    }
   }
 
-  if (recommendation.partyId) {
-    return evidenceList.filter(
-      (item) =>
-        item.partyId === recommendation.partyId &&
-        (!recommendation.sourceReference || item.sourceReference === recommendation.sourceReference)
-    );
-  }
-
-  return [];
+  return {
+    status: "incomplete",
+    items: [],
+    missingReferences: [],
+    isLegacyMatch: true
+  };
 }
 
-/** Counts distinct affected customers across recommendations without equating rows to customers. */
-export function countDistinctRecommendationCustomers(
+export interface CustomerSummaryCount {
+  readonly knownCount: number;
+  readonly unidentifiedCount: number;
+}
+
+/**
+ * Counts distinct affected customers without collapsing unidentified customers into one
+ * or equating recommendation count with customer count.
+ */
+export function summarizeRecommendationCustomers(
   recommendations: readonly AnalysisRecommendation[]
-): number {
+): CustomerSummaryCount {
   const seen = new Set<string>();
+  let unidentifiedCount = 0;
+
   for (const item of recommendations) {
     if (item.partyId) {
       seen.add(`id:${item.partyId}`);
-    } else if (item.partyLabel) {
-      seen.add(`label:${item.partyLabel}`);
+    } else if (item.partyLabel && item.partyLabel.trim().length > 0) {
+      seen.add(`label:${item.partyLabel.trim()}`);
+    } else {
+      unidentifiedCount += 1;
     }
   }
-  return seen.size;
+
+  return {
+    knownCount: seen.size,
+    unidentifiedCount
+  };
 }
 
 /**
@@ -89,12 +153,77 @@ export function mergeCursorPages<T>(
   return merged;
 }
 
-export function isModuleReadOnly(capabilities: CapabilitySet | undefined): boolean {
+export function isModuleReadOnly(
+  capabilities: CapabilitySet | undefined,
+  effectiveAccess?: EffectiveAccess
+): boolean {
+  if (effectiveAccess) {
+    return (
+      isEffectiveModuleReadOnly(effectiveAccess, "analysis") ||
+      isEffectiveModuleReadOnly(effectiveAccess, "subledger")
+    );
+  }
   if (!capabilities) return false;
   return capabilities.isReadOnly("analysis") || capabilities.isReadOnly("subledger");
 }
 
-export function classifyApiError(error: unknown): "unauthorized" | "unavailable" | "conflict" | "network" | "none" {
+export interface AnalysisPermissionFlags {
+  readonly canCreateRun: boolean;
+  readonly canReadOwn: boolean;
+  readonly canReadHistory: boolean;
+  readonly canReadResult: boolean;
+  readonly canReadEvidence: boolean;
+  readonly canReadRecommendations: boolean;
+  readonly canReview: boolean;
+  readonly canCancel: boolean;
+  readonly canReadSubledger: boolean;
+  readonly fingerprint: string;
+}
+
+/**
+ * Evaluates all Analysis permissions fail-closed (`?? false`) using the authoritative
+ * `effectiveAccess` projection when present, or `PermissionSet` in isolated renders.
+ */
+export function resolveAnalysisPermissions(
+  permissions: PermissionSet | undefined,
+  effectiveAccess?: EffectiveAccess
+): AnalysisPermissionFlags {
+  const has = (code: string): boolean => {
+    if (effectiveAccess) {
+      return evaluateEffectivePermissionCondition(code, effectiveAccess, true);
+    }
+    return permissions?.hasPermission(code) ?? false;
+  };
+  const flags = {
+    canCreateRun: has("analysis.run.create"),
+    canReadOwn: has("analysis.run.read_own"),
+    canReadHistory: has("analysis.history.read"),
+    canReadResult: has("analysis.result.read"),
+    canReadEvidence: has("analysis.evidence.read"),
+    canReadRecommendations: has("analysis.recommendation.read"),
+    canReview: has("analysis.recommendation.review"),
+    canCancel: has("analysis.run.cancel"),
+    canReadSubledger: has("subledger.read")
+  };
+  const fingerprint = [
+    flags.canCreateRun,
+    flags.canReadOwn,
+    flags.canReadHistory,
+    flags.canReadResult,
+    flags.canReadEvidence,
+    flags.canReadRecommendations,
+    flags.canReview,
+    flags.canCancel,
+    flags.canReadSubledger
+  ]
+    .map((v) => (v ? "1" : "0"))
+    .join("");
+  return { ...flags, fingerprint };
+}
+
+export function classifyApiError(
+  error: unknown
+): "unauthorized" | "unavailable" | "conflict" | "network" | "none" {
   if (!error) return "none";
   if (error instanceof ApiError) {
     if (error.status === 401 || error.status === 403) return "unauthorized";
@@ -109,4 +238,12 @@ export function findMetric(
   code: string
 ): AnalysisMetric | undefined {
   return metrics.find((m) => m.code === code);
+}
+
+export function buildRunRequestSignature(
+  tenantId: string,
+  legalEntityId: string,
+  dueBefore: string
+): string {
+  return `${tenantId}|${legalEntityId}|${dueBefore}`;
 }

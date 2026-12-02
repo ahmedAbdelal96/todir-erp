@@ -10,12 +10,14 @@ import type {
 } from "../types.ts";
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
+  buildRunRequestSignature,
   classifyApiError,
-  countDistinctRecommendationCustomers,
-  findEvidenceForRecommendation,
   getLocalIsoDate,
   getStableEvidenceIdentity,
-  mergeCursorPages
+  mergeCursorPages,
+  resolveAnalysisPermissions,
+  resolveEvidenceForRecommendation,
+  summarizeRecommendationCustomers
 } from "../components/collections-analysis-helpers.ts";
 
 describe("Subledger Vertical Slice Contracts & Invariants", () => {
@@ -206,7 +208,7 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
     assert.equal(isEditable, false);
   });
 
-  it("Collections Analysis Helpers — prevents duplicate pagination rows, counts distinct customers, and matches stable evidence", () => {
+  it("Collections Analysis Helpers — enforces pipe-separated canonical evidence identity, fail-closed matching, and permission defaults", () => {
     const pages = new Map([
       ["first", [{ id: "r1" }, { id: "r2" }]],
       ["c2", [{ id: "r3" }]]
@@ -226,7 +228,8 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
         partyLabel: "Customer A",
         explanation: "e1",
         version: 1,
-        evidenceReferences: ["OpenItem:item-1"]
+        sourceReference: "INV-100",
+        evidenceReferences: ["OpenItem|item-1"]
       },
       {
         id: "rec-2",
@@ -237,11 +240,39 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
         partyLabel: "Customer A",
         explanation: "e2",
         version: 1,
-        evidenceReferences: ["OpenItem:item-1"]
+        sourceReference: "INV-100",
+        evidenceReferences: ["OpenItem|item-2"]
+      },
+      {
+        id: "rec-3",
+        ruleCode: "OVERDUE_HIGH_BALANCE",
+        status: "Open" as const,
+        priority: "High" as const,
+        partyId: null,
+        partyLabel: null,
+        explanation: "e3",
+        version: 1,
+        evidenceReferences: ["OpenItem|item-missing"]
+      },
+      {
+        id: "rec-4",
+        ruleCode: "OVERDUE_HIGH_BALANCE",
+        status: "Open" as const,
+        priority: "High" as const,
+        partyId: null,
+        partyLabel: null,
+        explanation: "e4",
+        version: 1,
+        evidenceReferences: ["OpenItem|item-missing-2"]
       }
     ];
-    assert.equal(countDistinctRecommendationCustomers(recs), 1);
+    // Does not collapse unidentified customers into 1
+    assert.deepEqual(summarizeRecommendationCustomers(recs), {
+      knownCount: 1,
+      unidentifiedCount: 2
+    });
 
+    // Same party, duplicate display reference INV-100, different sourceItemIds
     const evidence = [
       {
         evidenceType: "overdue_receivable",
@@ -259,21 +290,42 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
         currency: "EGP",
         openAmount: "1000",
         explanation: "exp2",
-        partyId: "p-2",
+        partyId: "p-1",
         sourceType: "OpenItem",
         sourceItemId: "item-2"
       }
     ];
-    assert.equal(getStableEvidenceIdentity(evidence[0]!), "OpenItem:item-1");
-    const matched = findEvidenceForRecommendation(recs[0]!, evidence);
-    assert.equal(matched.length, 1);
-    assert.equal(matched[0]?.sourceItemId, "item-1");
+    assert.equal(getStableEvidenceIdentity(evidence[0]!), "OpenItem|item-1");
+
+    const resolved1 = resolveEvidenceForRecommendation(recs[0]!, evidence);
+    assert.equal(resolved1.status, "resolved");
+    assert.equal(resolved1.items.length, 1);
+    assert.equal(resolved1.items[0]?.sourceItemId, "item-1");
+
+    const resolved2 = resolveEvidenceForRecommendation(recs[1]!, evidence);
+    assert.equal(resolved2.status, "resolved");
+    assert.equal(resolved2.items.length, 1);
+    assert.equal(resolved2.items[0]?.sourceItemId, "item-2");
+
+    // Missing canonical reference must fail closed as incomplete (never approximate by party/ref)
+    const missing = resolveEvidenceForRecommendation(recs[2]!, evidence);
+    assert.equal(missing.status, "incomplete");
+    assert.equal(missing.items.length, 0);
+    assert.deepEqual(missing.missingReferences, ["OpenItem|item-missing"]);
+
+    // Missing permissions context must fail closed (never ?? true)
+    const deniedPerms = resolveAnalysisPermissions(undefined);
+    assert.equal(deniedPerms.canCreateRun, false);
+    assert.equal(deniedPerms.canReadResult, false);
+    assert.equal(deniedPerms.canReadRecommendations, false);
+    assert.equal(deniedPerms.canReview, false);
 
     assert.equal(classifyApiError(new ApiError(403, "forbidden")), "unauthorized");
     assert.equal(classifyApiError(new ApiError(404, "not found")), "unavailable");
     assert.equal(classifyApiError(new ApiError(409, "conflict")), "conflict");
     assert.equal(classifyApiError(new Error("network")), "network");
 
+    assert.equal(buildRunRequestSignature("t1", "e1", "2026-12-02"), "t1|e1|2026-12-02");
     assert.match(getLocalIsoDate(new Date(2026, 10, 5)), /^2026-11-05$/);
   });
 });

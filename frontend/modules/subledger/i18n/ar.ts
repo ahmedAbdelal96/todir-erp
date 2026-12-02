@@ -341,6 +341,7 @@ export const ar = {
     savedSnapshotBadge: "نتيجة محفوظة",
     resultCutoffLabel: "تاريخ الاحتساب",
     publishedAt: "تاريخ النشر:",
+    definitionVersionLabel: "الإصدار {{version}}",
     customer: "العميل",
     openBalance: "الرصيد المفتوح",
     overdueBalance: "الرصيد المتأخر",
@@ -362,6 +363,7 @@ export const ar = {
     workspaceTabsLabel: "أقسام نتيجة التحليل",
     advisoryNotice: "توصيات استشارية للمراجعة البشرية فقط ولا تنفذ أي تحصيل أو قيد محاسبي.",
     recommendationSummaryCount: "{{count}} توصية متابعة تخص {{customers}} عميلاً",
+    recommendationSummaryWithUnidentified: "{{count}} توصية متابعة ({{customers}} عميلاً معروفاً و {{unidentified}} بدون معرّف عميل)",
     filterAll: "الكل",
     allPriorities: "كل الأولويات",
     filteredEmptyTitle: "لا توجد توصيات مطابقة للتصفية",
@@ -395,6 +397,20 @@ export const ar = {
       OVERDUE_HIGH_BALANCE: "رصيد متأخر مرتفع",
       PARTIAL_SETTLEMENT_FOLLOW_UP: "متابعة تسوية جزئية",
       CONCENTRATION_REVIEW: "تركيز رصيد مرتفع"
+    },
+    ruleProse: {
+      OVERDUE_HIGH_BALANCE: {
+        prefix: "الرصيد المتأخر البالغ",
+        suffix: "تجاوز حد المراجعة المحدد؛ راجع المستند المؤيد قبل اتخاذ إجراء تحصيلي."
+      },
+      PARTIAL_SETTLEMENT_FOLLOW_UP: {
+        prefix: "تبقى رصيد قدره",
+        suffix: "بعد تسوية جزئية؛ راجع حركة التسوية والمستند المؤيد."
+      },
+      CONCENTRATION_REVIEW: {
+        prefix: "تركيز الرصيد البالغ",
+        suffix: "يتجاوز نسبة المراجعة المحددة؛ راجع تعرض العميل قبل المتابعة."
+      }
     },
     defaultRuleLabel: "مراجعة تحصيلية",
     evidenceTypes: { available_credit: "رصيد دائن مفتوح", overdue_receivable: "ذمة متأخرة", open_receivable: "ذمة مفتوحة" },
@@ -433,6 +449,10 @@ export const ar = {
     loadMoreEvidence: "تحميل مزيد من الأدلة",
     loadMoreHistory: "تحميل مزيد من السجل",
     supportingEvidenceHeading: "المستندات المؤيدة المرتبطة",
+    loadingLinkedEvidence: "جاري تحميل المستندات المؤيدة المرتبطة...",
+    incompleteLinkedEvidenceTitle: "تعذر استرداد بعض المستندات المؤيدة",
+    incompleteLinkedEvidenceMessage: "بعض المستندات المشار إليها في هذه التوصية غير متوفرة ضمن الصفحات المحمّلة حالياً.",
+    noLinkedEvidenceFound: "لا توجد مستندات مؤيدة مطابقة لهذه التوصية ضمن النطاق المتاح.",
     evidenceNotInLoadedPage: "لم يُحمّل المستند المؤيد في الصفحة الحالية من الأدلة؛ يمكنك تحميل مزيد من الأدلة من تبويب الأدلة.",
     openCustomerCockpit: "فتح الملف المالي للعميل",
     openInSubledgerItems: "فتح سجل المستندات المفتوحة",

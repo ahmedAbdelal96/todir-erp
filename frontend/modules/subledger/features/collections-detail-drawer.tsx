@@ -5,6 +5,8 @@ import {
   Alert,
   BidiText,
   Button,
+  ErrorState,
+  LoadingState,
   QuickPeekDrawer
 } from "../../../components/primitives/index.ts";
 import {
@@ -17,7 +19,9 @@ import type {
   AnalysisPartySummary,
   AnalysisRecommendation
 } from "../services/collections-analysis-api.ts";
-import { findEvidenceForRecommendation } from "../components/collections-analysis-helpers.ts";
+import { classifyApiError } from "../components/collections-analysis-helpers.ts";
+import { useLinkedRecommendationEvidence } from "../hooks/collections-analysis-queries.ts";
+import { RecommendationExplanation } from "../components/recommendation-explanation.tsx";
 
 export type CollectionsDrawerSelection =
   | { readonly kind: "recommendation"; readonly item: AnalysisRecommendation }
@@ -28,7 +32,12 @@ export type CollectionsDrawerSelection =
 export interface CollectionsDetailDrawerProps {
   readonly selection: CollectionsDrawerSelection;
   readonly onClose: () => void;
+  readonly runId: string | undefined;
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly permKey: string;
   readonly evidenceItems: readonly AnalysisEvidence[];
+  readonly evidenceNextCursor: string | null | undefined;
   readonly recommendations: readonly AnalysisRecommendation[];
   readonly canReadSubledger: boolean;
   readonly canReadEvidence: boolean;
@@ -41,7 +50,12 @@ export interface CollectionsDetailDrawerProps {
 export function CollectionsDetailDrawer({
   selection,
   onClose,
+  runId,
+  tenantId,
+  legalEntityId,
+  permKey,
   evidenceItems,
+  evidenceNextCursor,
   recommendations,
   canReadSubledger,
   canReadEvidence,
@@ -53,6 +67,18 @@ export function CollectionsDetailDrawer({
   const { t, i18n } = useTranslation("subledger");
   const navigate = useNavigate();
   const isArabic = i18n.language.startsWith("ar");
+
+  const activeRec = selection?.kind === "recommendation" ? selection.item : null;
+  const linkedEvidenceQuery = useLinkedRecommendationEvidence(
+    runId,
+    tenantId,
+    legalEntityId,
+    permKey,
+    activeRec,
+    evidenceItems,
+    evidenceNextCursor,
+    Boolean(activeRec && canReadEvidence)
+  );
 
   const getTitle = () => {
     if (!selection) return t("collectionsAnalysis.inspect");
@@ -118,7 +144,15 @@ export function CollectionsDetailDrawer({
           gap: "0.4rem"
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.5rem",
+            flexWrap: "wrap"
+          }}
+        >
           <strong style={{ fontSize: "0.875rem", color: "var(--color-content-primary, #0f172a)" }}>
             <BidiText>{ev.sourceReference}</BidiText>
           </strong>
@@ -130,10 +164,22 @@ export function CollectionsDetailDrawer({
             size="small"
           />
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem", color: "var(--color-content-secondary, #334155)", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            fontSize: "0.8125rem",
+            color: "var(--color-content-secondary, #334155)",
+            flexWrap: "wrap",
+            gap: "0.5rem"
+          }}
+        >
           <span>
             {t("collectionsAnalysis.openBalance")}:{" "}
-            <MoneyDisplay value={{ amount: String(ev.openAmount), currency: ev.currency }} displayCurrencyCode />
+            <MoneyDisplay
+              value={{ amount: String(ev.openAmount), currency: ev.currency }}
+              displayCurrencyCode
+            />
           </span>
           {ev.dueDate && (
             <span>
@@ -141,7 +187,14 @@ export function CollectionsDetailDrawer({
             </span>
           )}
         </div>
-        <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-secondary, #334155)", lineHeight: 1.5 }}>
+        <p
+          style={{
+            margin: 0,
+            fontSize: "0.8125rem",
+            color: "var(--color-content-secondary, #334155)",
+            lineHeight: 1.5
+          }}
+        >
           {evExplanation}
         </p>
       </div>
@@ -164,9 +217,9 @@ export function CollectionsDetailDrawer({
     >
       {selection?.kind === "recommendation" && (() => {
         const rec = selection.item;
-        const linkedEvidence = findEvidenceForRecommendation(rec, evidenceItems);
-        const recText = isArabic ? rec.explanation : rec.explanationEn ?? rec.explanation;
-        const isLegacyMissingEn = !isArabic && !rec.explanationEn;
+        const linkedErrorKind = classifyApiError(linkedEvidenceQuery.error);
+        const resolved = linkedEvidenceQuery.data;
+        const isLegacyMissingEn = !isArabic && !rec.explanationEn && !rec.amount;
 
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -200,7 +253,7 @@ export function CollectionsDetailDrawer({
             )}
 
             <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-content-primary, #0f172a)", lineHeight: 1.6 }}>
-              {recText}
+              <RecommendationExplanation recommendation={rec} />
             </p>
 
             {isLegacyMissingEn && (
@@ -224,22 +277,55 @@ export function CollectionsDetailDrawer({
             )}
 
             <div style={{ borderTop: "1px solid var(--color-border-subtle, #e2e8f0)", paddingTop: "0.875rem" }}>
-              <h4 style={{ margin: "0 0 0.625rem 0", fontSize: "0.875rem", fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
+              <h4
+                style={{
+                  margin: "0 0 0.625rem 0",
+                  fontSize: "0.875rem",
+                  fontWeight: 700,
+                  color: "var(--color-content-primary, #0f172a)"
+                }}
+              >
                 {t("collectionsAnalysis.supportingEvidenceHeading")}
               </h4>
+
               {!canReadEvidence ? (
-                <Alert variant="info" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
+                <Alert variant="warning" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
                   {t("collectionsAnalysis.noEvidencePermissionMessage")}
                 </Alert>
-              ) : linkedEvidence.length > 0 ? (
+              ) : linkedEvidenceQuery.isLoading ? (
+                <LoadingState variant="skeleton" message={t("collectionsAnalysis.loadingLinkedEvidence")} />
+              ) : linkedEvidenceQuery.isError ? (
+                linkedErrorKind === "unauthorized" ? (
+                  <Alert variant="warning" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
+                    {t("collectionsAnalysis.noEvidencePermissionMessage")}
+                  </Alert>
+                ) : linkedErrorKind === "unavailable" ? (
+                  <Alert variant="warning" title={t("collectionsAnalysis.unavailableResultTitle")}>
+                    {t("collectionsAnalysis.unavailableResultMessage")}
+                  </Alert>
+                ) : (
+                  <ErrorState
+                    title={t("collectionsAnalysis.evidenceErrorTitle")}
+                    message={t("collectionsAnalysis.evidenceErrorMessage")}
+                    onRetry={() => void linkedEvidenceQuery.refetch()}
+                  />
+                )
+              ) : resolved ? (
                 <div style={{ display: "grid", gap: "0.625rem" }}>
-                  {linkedEvidence.map((ev, idx) => renderEvidenceCard(ev, idx))}
+                  {resolved.status === "incomplete" && (
+                    <Alert variant="warning" title={t("collectionsAnalysis.incompleteLinkedEvidenceTitle")}>
+                      {t("collectionsAnalysis.incompleteLinkedEvidenceMessage")}
+                    </Alert>
+                  )}
+                  {resolved.items.length > 0 ? (
+                    resolved.items.map((ev, idx) => renderEvidenceCard(ev, idx))
+                  ) : (
+                    <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)" }}>
+                      {t("collectionsAnalysis.noLinkedEvidenceFound")}
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)" }}>
-                  {t("collectionsAnalysis.evidenceNotInLoadedPage")}
-                </p>
-              )}
+              ) : null}
             </div>
           </div>
         );
@@ -317,7 +403,6 @@ export function CollectionsDetailDrawer({
                       <MoneyDisplay
                         value={{ amount: String(party.signedNetOpenAmount ?? 0), currency: party.currency }}
                         displayCurrencyCode
-                        coloredSign
                       />
                     </div>
                   </div>
@@ -352,7 +437,7 @@ export function CollectionsDetailDrawer({
                           })}
                         </div>
                         <div style={{ color: "var(--color-content-secondary, #334155)", marginTop: "0.2rem" }}>
-                          {isArabic ? rec.explanation : rec.explanationEn ?? rec.explanation}
+                          <RecommendationExplanation recommendation={rec} />
                         </div>
                       </div>
                       {rec.status === "Open" && canReview && !isReadOnly && (
@@ -378,7 +463,7 @@ export function CollectionsDetailDrawer({
                 {t("collectionsAnalysis.supportingEvidenceHeading")}
               </h4>
               {!canReadEvidence ? (
-                <Alert variant="info" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
+                <Alert variant="warning" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
                   {t("collectionsAnalysis.noEvidencePermissionMessage")}
                 </Alert>
               ) : partyEvidence.length > 0 ? (
@@ -407,7 +492,9 @@ export function CollectionsDetailDrawer({
                 <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.5rem" }}>
                   {t("collectionsAnalysis.sourceReference")}:
                 </span>
-                <strong><BidiText>{ev.sourceReference}</BidiText></strong>
+                <strong>
+                  <BidiText>{ev.sourceReference}</BidiText>
+                </strong>
               </div>
               <div>
                 <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.5rem" }}>

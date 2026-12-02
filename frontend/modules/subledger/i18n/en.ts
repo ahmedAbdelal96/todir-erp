@@ -341,6 +341,7 @@ export const en = {
     savedSnapshotBadge: "Saved snapshot",
     resultCutoffLabel: "Cutoff date",
     publishedAt: "Published at:",
+    definitionVersionLabel: "Version {{version}}",
     customer: "Customer",
     openBalance: "Open balance",
     overdueBalance: "Overdue balance",
@@ -362,6 +363,7 @@ export const en = {
     workspaceTabsLabel: "Analysis result sections",
     advisoryNotice: "Advisory recommendations for human review only; no collection or accounting action is executed.",
     recommendationSummaryCount: "{{count}} recommendations across {{customers}} customers",
+    recommendationSummaryWithUnidentified: "{{count}} recommendations ({{customers}} identified customers, {{unidentified}} unidentified)",
     filterAll: "All",
     allPriorities: "All priorities",
     filteredEmptyTitle: "No matching recommendations",
@@ -395,6 +397,20 @@ export const en = {
       OVERDUE_HIGH_BALANCE: "High overdue balance",
       PARTIAL_SETTLEMENT_FOLLOW_UP: "Partial settlement follow-up",
       CONCENTRATION_REVIEW: "High balance concentration"
+    },
+    ruleProse: {
+      OVERDUE_HIGH_BALANCE: {
+        prefix: "Overdue balance of",
+        suffix: "exceeded the review threshold; review the supporting document before taking a collection action."
+      },
+      PARTIAL_SETTLEMENT_FOLLOW_UP: {
+        prefix: "A remaining balance of",
+        suffix: "remains after a partial settlement; review the settlement activity and supporting document."
+      },
+      CONCENTRATION_REVIEW: {
+        prefix: "Balance concentration of",
+        suffix: "exceeded the review threshold; review customer exposure before follow-up."
+      }
     },
     defaultRuleLabel: "Collection review",
     evidenceTypes: { available_credit: "Open credit", overdue_receivable: "Overdue receivable", open_receivable: "Open receivable" },
@@ -433,6 +449,10 @@ export const en = {
     loadMoreEvidence: "Load more evidence",
     loadMoreHistory: "Load more history",
     supportingEvidenceHeading: "Linked supporting documents",
+    loadingLinkedEvidence: "Loading linked supporting documents...",
+    incompleteLinkedEvidenceTitle: "Some linked evidence could not be resolved",
+    incompleteLinkedEvidenceMessage: "Some documents referenced by this recommendation are unavailable within the loaded evidence pages.",
+    noLinkedEvidenceFound: "No matching supporting documents were found for this recommendation within the available scope.",
     evidenceNotInLoadedPage: "Linked evidence is not in the currently loaded page; load more pages in the Evidence tab if needed.",
     openCustomerCockpit: "Open customer financial cockpit",
     openInSubledgerItems: "Open Subledger open items",

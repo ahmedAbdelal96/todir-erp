@@ -3,22 +3,44 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
   collectionsAnalysisApi,
+  type AnalysisEvidence,
+  type AnalysisRecommendation,
   type AnalysisRequest,
   type RecommendationDecision
 } from "../services/collections-analysis-api.ts";
+import { resolveEvidenceForRecommendation } from "../components/collections-analysis-helpers.ts";
 
 export const collectionsAnalysisKeys = {
   all: ["subledger", "collections-analysis"] as const,
-  definitions: () => ["subledger", "collections-analysis", "definitions"] as const,
-  runs: (legalEntityId: string) => ["subledger", "collections-analysis", "runs", legalEntityId] as const,
-  status: (runId: string, legalEntityId: string) =>
-    ["subledger", "collections-analysis", "status", legalEntityId, runId] as const,
-  result: (runId: string, legalEntityId: string) =>
-    ["subledger", "collections-analysis", "result", legalEntityId, runId] as const,
-  evidence: (runId: string, legalEntityId: string) =>
-    ["subledger", "collections-analysis", "evidence", legalEntityId, runId] as const,
-  recommendations: (runId: string, legalEntityId: string) =>
-    ["subledger", "collections-analysis", "recommendations", legalEntityId, runId] as const
+  definitions: (tenantId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "definitions", tenantId, permKey] as const,
+  runs: (tenantId: string, legalEntityId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "runs", tenantId, legalEntityId, permKey] as const,
+  status: (runId: string, tenantId: string, legalEntityId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "status", tenantId, legalEntityId, permKey, runId] as const,
+  result: (runId: string, tenantId: string, legalEntityId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "result", tenantId, legalEntityId, permKey, runId] as const,
+  evidence: (runId: string, tenantId: string, legalEntityId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "evidence", tenantId, legalEntityId, permKey, runId] as const,
+  linkedEvidence: (
+    runId: string,
+    tenantId: string,
+    legalEntityId: string,
+    permKey: string,
+    recommendationId: string
+  ) =>
+    [
+      "subledger",
+      "collections-analysis",
+      "linked-evidence",
+      tenantId,
+      legalEntityId,
+      permKey,
+      runId,
+      recommendationId
+    ] as const,
+  recommendations: (runId: string, tenantId: string, legalEntityId: string, permKey: string) =>
+    ["subledger", "collections-analysis", "recommendations", tenantId, legalEntityId, permKey, runId] as const
 };
 
 function shouldRetryAnalysisRead(failureCount: number, error: unknown): boolean {
@@ -28,21 +50,17 @@ function shouldRetryAnalysisRead(failureCount: number, error: unknown): boolean 
   return failureCount < 2;
 }
 
-export function useCollectionsAnalysisDefinitions(enabled = true) {
+export function useCollectionsAnalysisRuns(
+  tenantId: string,
+  legalEntityId: string,
+  permKey: string,
+  cursor?: string,
+  enabled = true
+) {
   return useQuery({
-    queryKey: collectionsAnalysisKeys.definitions(),
-    queryFn: () => collectionsAnalysisApi.definitions(),
-    enabled,
-    staleTime: 60_000,
-    retry: shouldRetryAnalysisRead
-  });
-}
-
-export function useCollectionsAnalysisRuns(legalEntityId: string, cursor?: string, enabled = true) {
-  return useQuery({
-    queryKey: [...collectionsAnalysisKeys.runs(legalEntityId), cursor ?? "first"],
-    queryFn: () => collectionsAnalysisApi.runs(legalEntityId, cursor),
-    enabled: Boolean(legalEntityId && enabled),
+    queryKey: [...collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey), cursor ?? "first"],
+    queryFn: ({ signal }) => collectionsAnalysisApi.runs(legalEntityId, cursor, signal),
+    enabled: Boolean(tenantId && legalEntityId && enabled),
     staleTime: 15_000,
     retry: shouldRetryAnalysisRead
   });
@@ -50,16 +68,18 @@ export function useCollectionsAnalysisRuns(legalEntityId: string, cursor?: strin
 
 export function useCollectionsAnalysisStatus(
   runId: string | undefined,
+  tenantId: string,
   legalEntityId: string,
+  permKey: string,
   enabled = true
 ) {
   const client = useQueryClient();
   const lastTerminalNotifiedRef = useRef<string | undefined>(undefined);
 
   const query = useQuery({
-    queryKey: collectionsAnalysisKeys.status(runId ?? "", legalEntityId),
-    queryFn: () => collectionsAnalysisApi.status(runId ?? "", legalEntityId),
-    enabled: Boolean(runId && legalEntityId && enabled),
+    queryKey: collectionsAnalysisKeys.status(runId ?? "", tenantId, legalEntityId, permKey),
+    queryFn: ({ signal }) => collectionsAnalysisApi.status(runId ?? "", legalEntityId, signal),
+    enabled: Boolean(runId && tenantId && legalEntityId && enabled),
     retry: shouldRetryAnalysisRead,
     refetchInterval: (q) => {
       const status = q.state.data?.status;
@@ -70,83 +90,175 @@ export function useCollectionsAnalysisStatus(
   const currentStatus = query.data?.status;
   const currentRunId = query.data?.id;
   useEffect(() => {
-    if (!legalEntityId || !currentRunId || !currentStatus) return;
+    if (!tenantId || !legalEntityId || !currentRunId || !currentStatus) return;
     if (currentStatus === "Completed" || currentStatus === "Failed" || currentStatus === "Cancelled") {
-      const marker = `${legalEntityId}:${currentRunId}:${currentStatus}`;
+      const marker = `${tenantId}:${legalEntityId}:${currentRunId}:${currentStatus}`;
       if (lastTerminalNotifiedRef.current !== marker) {
         lastTerminalNotifiedRef.current = marker;
-        void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.runs(legalEntityId) });
+        void client.invalidateQueries({
+          queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey)
+        });
       }
     }
-  }, [client, currentRunId, currentStatus, legalEntityId]);
+  }, [client, currentRunId, currentStatus, legalEntityId, permKey, tenantId]);
 
   return query;
 }
 
 export function useCollectionsAnalysisResult(
   runId: string | undefined,
+  tenantId: string,
   legalEntityId: string,
+  permKey: string,
   enabled: boolean
 ) {
   return useQuery({
-    queryKey: collectionsAnalysisKeys.result(runId ?? "", legalEntityId),
-    queryFn: () => collectionsAnalysisApi.result(runId ?? "", legalEntityId),
-    enabled: Boolean(runId && legalEntityId && enabled),
+    queryKey: collectionsAnalysisKeys.result(runId ?? "", tenantId, legalEntityId, permKey),
+    queryFn: ({ signal }) => collectionsAnalysisApi.result(runId ?? "", legalEntityId, signal),
+    enabled: Boolean(runId && tenantId && legalEntityId && enabled),
     retry: shouldRetryAnalysisRead
   });
 }
 
 export function useCollectionsAnalysisEvidence(
   runId: string | undefined,
+  tenantId: string,
   legalEntityId: string,
+  permKey: string,
   cursor: string | undefined,
   enabled: boolean
 ) {
   return useQuery({
-    queryKey: [...collectionsAnalysisKeys.evidence(runId ?? "", legalEntityId), cursor ?? "first"],
-    queryFn: () => collectionsAnalysisApi.evidence(runId ?? "", legalEntityId, cursor),
-    enabled: Boolean(runId && legalEntityId && enabled),
+    queryKey: [...collectionsAnalysisKeys.evidence(runId ?? "", tenantId, legalEntityId, permKey), cursor ?? "first"],
+    queryFn: ({ signal }) => collectionsAnalysisApi.evidence(runId ?? "", legalEntityId, cursor, 50, signal),
+    enabled: Boolean(runId && tenantId && legalEntityId && enabled),
     staleTime: 15_000,
     retry: shouldRetryAnalysisRead
   });
 }
 
+/**
+ * Bounded retrieval for a specific recommendation's linked evidence.
+ * Resolves from already-loaded pages first; if any referenced canonical ID is missing
+ * and more pages exist, scans bounded pages (max 500 rows = 5 pages x 100) with AbortSignal.
+ */
+export function useLinkedRecommendationEvidence(
+  runId: string | undefined,
+  tenantId: string,
+  legalEntityId: string,
+  permKey: string,
+  recommendation: AnalysisRecommendation | null,
+  loadedEvidence: readonly AnalysisEvidence[],
+  nextCursor: string | null | undefined,
+  enabled: boolean
+) {
+  const initialResolution = recommendation
+    ? resolveEvidenceForRecommendation(recommendation, loadedEvidence)
+    : null;
+  const needsRemoteScan = Boolean(
+    enabled &&
+      runId &&
+      recommendation &&
+      initialResolution &&
+      initialResolution.status === "incomplete" &&
+      (nextCursor !== undefined ? Boolean(nextCursor) : true)
+  );
+
+  return useQuery({
+    queryKey: collectionsAnalysisKeys.linkedEvidence(
+      runId ?? "",
+      tenantId,
+      legalEntityId,
+      permKey,
+      recommendation?.id ?? ""
+    ),
+    enabled: Boolean(runId && tenantId && legalEntityId && recommendation && enabled),
+    retry: shouldRetryAnalysisRead,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      if (!recommendation || !runId) {
+        return {
+          status: "incomplete" as const,
+          items: [] as readonly AnalysisEvidence[],
+          missingReferences: [] as readonly string[],
+          isLegacyMatch: false
+        };
+      }
+
+      const firstPass = resolveEvidenceForRecommendation(recommendation, loadedEvidence);
+      if (firstPass.status === "resolved" || !needsRemoteScan) {
+        return firstPass;
+      }
+
+      // Bounded scan up to 500 evidence rows (5 pages x 100)
+      const collected: AnalysisEvidence[] = [...loadedEvidence];
+      let cursor: string | undefined = nextCursor ?? undefined;
+      for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
+        if (signal.aborted) break;
+        const page = await collectionsAnalysisApi.evidence(runId, legalEntityId, cursor, 100, signal);
+        collected.push(...page.items);
+        const attempt = resolveEvidenceForRecommendation(recommendation, collected);
+        if (attempt.status === "resolved") {
+          return attempt;
+        }
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+
+      return resolveEvidenceForRecommendation(recommendation, collected);
+    }
+  });
+}
+
 export function useCollectionsAnalysisRecommendations(
   runId: string | undefined,
+  tenantId: string,
   legalEntityId: string,
+  permKey: string,
   enabled: boolean
 ) {
   return useQuery({
-    queryKey: collectionsAnalysisKeys.recommendations(runId ?? "", legalEntityId),
-    queryFn: () => collectionsAnalysisApi.recommendations(runId ?? "", legalEntityId),
-    enabled: Boolean(runId && legalEntityId && enabled),
+    queryKey: collectionsAnalysisKeys.recommendations(runId ?? "", tenantId, legalEntityId, permKey),
+    queryFn: ({ signal }) => collectionsAnalysisApi.recommendations(runId ?? "", legalEntityId, signal),
+    enabled: Boolean(runId && tenantId && legalEntityId && enabled),
     retry: shouldRetryAnalysisRead
   });
 }
 
-export function useStartCollectionsAnalysis(legalEntityId: string) {
+export function useStartCollectionsAnalysis(tenantId: string, legalEntityId: string, permKey: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: { request: Omit<AnalysisRequest, "legalEntityId">; idempotencyKey?: string }) =>
       collectionsAnalysisApi.run({ ...input.request, legalEntityId }, input.idempotencyKey),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.runs(legalEntityId) });
+      void client.invalidateQueries({
+        queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey)
+      });
     }
   });
 }
 
-export function useCancelCollectionsAnalysis(legalEntityId: string) {
+export function useCancelCollectionsAnalysis(tenantId: string, legalEntityId: string, permKey: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (runId: string) => collectionsAnalysisApi.cancel(runId, legalEntityId),
     onSuccess: (_data, runId) => {
-      void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.status(runId, legalEntityId) });
-      void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.runs(legalEntityId) });
+      void client.invalidateQueries({
+        queryKey: collectionsAnalysisKeys.status(runId, tenantId, legalEntityId, permKey)
+      });
+      void client.invalidateQueries({
+        queryKey: collectionsAnalysisKeys.runs(tenantId, legalEntityId, permKey)
+      });
     }
   });
 }
 
-export function useReviewCollectionsRecommendation(runId: string | undefined, legalEntityId: string) {
+export function useReviewCollectionsRecommendation(
+  runId: string | undefined,
+  tenantId: string,
+  legalEntityId: string,
+  permKey: string
+) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: {
@@ -156,13 +268,17 @@ export function useReviewCollectionsRecommendation(runId: string | undefined, le
       note?: string | undefined;
     }) => collectionsAnalysisApi.review(input.id, input.decision, input.expectedVersion, input.note, legalEntityId),
     onSuccess: () => {
-      if (runId && legalEntityId) {
-        void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.recommendations(runId, legalEntityId) });
+      if (runId && tenantId && legalEntityId) {
+        void client.invalidateQueries({
+          queryKey: collectionsAnalysisKeys.recommendations(runId, tenantId, legalEntityId, permKey)
+        });
       }
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409 && runId && legalEntityId) {
-        void client.invalidateQueries({ queryKey: collectionsAnalysisKeys.recommendations(runId, legalEntityId) });
+      if (error instanceof ApiError && error.status === 409 && runId && tenantId && legalEntityId) {
+        void client.invalidateQueries({
+          queryKey: collectionsAnalysisKeys.recommendations(runId, tenantId, legalEntityId, permKey)
+        });
       }
     }
   });

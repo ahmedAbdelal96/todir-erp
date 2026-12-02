@@ -114,14 +114,23 @@ export interface AnalysisRecommendation {
 export type RecommendationDecision = "Accepted" | "Rejected" | "Deferred";
 
 const base = "/api/v1/analysis";
-const options = (legalEntityId: string, extra: RequestOptions = {}): RequestOptions => ({ legalEntityId, ...extra });
+const options = (
+  legalEntityId: string,
+  extra: RequestOptions = {},
+  signal?: AbortSignal
+): RequestOptions => ({
+  legalEntityId,
+  ...(signal ? { signal } : {}),
+  ...extra
+});
 
 export const collectionsAnalysisApi = {
-  definitions: () => httpClient<readonly AnalysisDefinition[]>(`${base}/definitions`),
-  runs: (legalEntityId: string, cursor?: string) => {
+  definitions: (signal?: AbortSignal) =>
+    httpClient<readonly AnalysisDefinition[]>(`${base}/definitions`, signal ? { signal } : {}),
+  runs: (legalEntityId: string, cursor?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ legalEntityId, pageSize: "10" });
     if (cursor) query.set("cursor", cursor);
-    return httpClient<AnalysisRunPage>(`${base}/runs?${query.toString()}`, options(legalEntityId));
+    return httpClient<AnalysisRunPage>(`${base}/runs?${query.toString()}`, options(legalEntityId, {}, signal));
   },
   run: (
     request: AnalysisRequest,
@@ -133,27 +142,27 @@ export const collectionsAnalysisApi = {
       body: JSON.stringify(request),
       idempotencyKey: idempotencyKey ?? generateKey()
     }),
-  status: (runId: string, legalEntityId: string) =>
-    httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`, options(legalEntityId)),
+  status: (runId: string, legalEntityId: string, signal?: AbortSignal) =>
+    httpClient<AnalysisRun>(`${base}/runs/${encodeURIComponent(runId)}`, options(legalEntityId, {}, signal)),
   cancel: (runId: string, legalEntityId: string): Promise<{ runId: string; status: string }> =>
     httpClient(`${base}/runs/${encodeURIComponent(runId)}/cancel`, {
       ...options(legalEntityId),
       method: "POST"
     }),
-  result: (runId: string, legalEntityId: string) =>
-    httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`, options(legalEntityId)),
-  evidence: (runId: string, legalEntityId: string, cursor?: string) => {
-    const query = new URLSearchParams({ pageSize: "50" });
+  result: (runId: string, legalEntityId: string, signal?: AbortSignal) =>
+    httpClient<AnalysisResult>(`${base}/runs/${encodeURIComponent(runId)}/result`, options(legalEntityId, {}, signal)),
+  evidence: (runId: string, legalEntityId: string, cursor?: string, pageSize = 50, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ pageSize: String(pageSize) });
     if (cursor) query.set("cursor", cursor);
     return httpClient<AnalysisEvidencePage>(
       `${base}/runs/${encodeURIComponent(runId)}/evidence?${query.toString()}`,
-      options(legalEntityId)
+      options(legalEntityId, {}, signal)
     );
   },
-  recommendations: (runId: string, legalEntityId: string) =>
+  recommendations: (runId: string, legalEntityId: string, signal?: AbortSignal) =>
     httpClient<readonly AnalysisRecommendation[]>(
       `${base}/runs/${encodeURIComponent(runId)}/recommendations`,
-      options(legalEntityId)
+      options(legalEntityId, {}, signal)
     ),
   review: (
     id: string,

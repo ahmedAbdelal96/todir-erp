@@ -8,6 +8,7 @@ import {
   TextArea
 } from "../../../components/primitives/index.ts";
 import { MoneyDisplay, StatusBadge } from "../../../components/fields/index.ts";
+import { RecommendationExplanation } from "../components/recommendation-explanation.tsx";
 import type {
   AnalysisRecommendation,
   RecommendationDecision
@@ -53,10 +54,7 @@ export function CollectionsRecommendationReviewDialog({
 
   if (!recommendation) return null;
 
-  const isLegacyMissingEnglish = !isArabic && !recommendation.explanationEn;
-  const explanationText = isArabic
-    ? recommendation.explanation
-    : recommendation.explanationEn ?? recommendation.explanation;
+  const isLegacyMissingEnglish = !isArabic && !recommendation.explanationEn && !recommendation.amount;
 
   const priorityIntent =
     recommendation.priority === "High"
@@ -188,7 +186,7 @@ export function CollectionsRecommendationReviewDialog({
           </div>
 
           <div style={{ fontSize: "0.875rem", color: "var(--color-content-primary, #0f172a)", lineHeight: 1.55 }}>
-            {explanationText}
+            <RecommendationExplanation recommendation={recommendation} />
           </div>
 
           {isLegacyMissingEnglish && (

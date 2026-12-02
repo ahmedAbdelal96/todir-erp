@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { ListPage, Surface, type PageHelpContent } from "../../../components/pages/index.ts";
 import {
   Alert,
@@ -11,24 +12,31 @@ import {
   ErrorState,
   FileTextIcon,
   LoadingState,
-  ShieldCheckIcon,
   Spinner,
+  SubledgerIcon,
   Tab,
   TabList,
   TabPanel,
-  Tabs
+  Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
 } from "../../../components/primitives/index.ts";
-import { DataGrid, type DataGridColumn } from "../../../components/grid/index.ts";
 import {
   DateTimeDisplay,
   LocalDateDisplay,
   MoneyDisplay,
   StatusBadge
 } from "../../../components/fields/index.ts";
+import { generateKey } from "../../../core/api/http-client.ts";
 import {
   useOptionalCapabilities,
   useOptionalLegalEntityContext,
-  useOptionalPermissions
+  useOptionalPermissions,
+  useOptionalTenantContext
 } from "../../../core/runtime/runtime-provider.tsx";
 import { useSubledgerScope } from "../hooks/subledger-queries.ts";
 import {
@@ -44,34 +52,37 @@ import {
 import type {
   AnalysisEvidence,
   AnalysisMetric,
-  AnalysisPartySummary,
   AnalysisRecommendation,
   AnalysisRun,
   RecommendationDecision
 } from "../services/collections-analysis-api.ts";
 import {
+  buildRunRequestSignature,
   classifyApiError,
-  countDistinctRecommendationCustomers,
   findMetric,
   getLocalIsoDate,
   isModuleReadOnly,
-  mergeCursorPages
+  mergeCursorPages,
+  resolveAnalysisPermissions,
+  summarizeRecommendationCustomers
 } from "../components/collections-analysis-helpers.ts";
+import { RecommendationExplanation } from "../components/recommendation-explanation.tsx";
 import { CollectionsRecommendationReviewDialog } from "../features/collections-recommendation-review-dialog.tsx";
 import {
   CollectionsDetailDrawer,
   type CollectionsDrawerSelection
 } from "../features/collections-detail-drawer.tsx";
 
-const money = (amount: string | number | null | undefined, currency: string, coloredSign = false) => (
+const money = (amount: string | number | null | undefined, currency: string) => (
   <MoneyDisplay
     value={amount == null ? null : { amount: String(amount), currency }}
     displayCurrencyCode
-    coloredSign={coloredSign}
   />
 );
 
-function getRunStatusIntent(status: AnalysisRun["status"]): "neutral" | "info" | "success" | "warning" | "danger" {
+function getRunStatusIntent(
+  status: AnalysisRun["status"]
+): "neutral" | "info" | "success" | "warning" | "danger" {
   switch (status) {
     case "Completed":
       return "success";
@@ -89,26 +100,26 @@ function getRunStatusIntent(status: AnalysisRun["status"]): "neutral" | "info" |
 export function CollectionsAnalysisPage(): React.JSX.Element {
   const { t, i18n } = useTranslation("subledger");
   const isArabic = i18n.language.startsWith("ar");
-  const { legalEntityId } = useSubledgerScope();
+  const tenant = useOptionalTenantContext();
+  const subledgerScope = useSubledgerScope();
   const legalEntity = useOptionalLegalEntityContext();
   const permissions = useOptionalPermissions();
   const capabilities = useOptionalCapabilities();
+  const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
+  const effectiveAccess = outletCtx?.effectiveAccess;
+  const tenantId = effectiveAccess?.tenantId || tenant?.tenantId || subledgerScope.tenantId || "";
+  const legalEntityId = effectiveAccess?.legalEntityId || subledgerScope.legalEntityId || "";
   const [params, setParams] = useSearchParams();
 
   const selectedRunId = params.get("runId") ?? undefined;
   const dueBefore = params.get("dueBefore") ?? getLocalIsoDate();
 
-  // Permission evaluation (each capability evaluated independently)
-  const canCreateRun = permissions?.hasPermission("analysis.run.create") ?? true;
-  const canReadOwn = permissions?.hasPermission("analysis.run.read_own") ?? true;
-  const canReadHistory = permissions?.hasPermission("analysis.history.read") ?? true;
-  const canReadResult = permissions?.hasPermission("analysis.result.read") ?? true;
-  const canReadEvidence = permissions?.hasPermission("analysis.evidence.read") ?? true;
-  const canReadRecommendations = permissions?.hasPermission("analysis.recommendation.read") ?? true;
-  const canReview = permissions?.hasPermission("analysis.recommendation.review") ?? true;
-  const canCancel = permissions?.hasPermission("analysis.run.cancel") ?? true;
-  const canReadSubledger = permissions?.hasPermission("subledger.read") ?? true;
-  const readOnlyLifecycle = isModuleReadOnly(capabilities);
+  // Fail-closed permission evaluation against authoritative effective-access projection
+  const perm = useMemo(
+    () => resolveAnalysisPermissions(permissions, effectiveAccess),
+    [effectiveAccess, permissions]
+  );
+  const readOnlyLifecycle = isModuleReadOnly(capabilities, effectiveAccess);
 
   // Cursor-keyed page maps prevent duplicate rows when pages refetch
   const [historyCursor, setHistoryCursor] = useState<string | undefined>();
@@ -127,12 +138,17 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
 
-  const lastStableLegalEntityId = useRef<string | undefined>(undefined);
+  // Scope guard for late async callbacks + idempotency key preservation across uncertain retries
+  const activeScopeRef = useRef({ tenantId, legalEntityId, permKey: perm.fingerprint });
+  activeScopeRef.current = { tenantId, legalEntityId, permKey: perm.fingerprint };
+  const pendingRunIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+  const lastStableScopeRef = useRef<string | undefined>(undefined);
 
-  // Clear all entity-scoped local state and URL runId on legal-entity transition
+  // Clear all entity/tenant/permission-scoped local state and URL runId on scope transitions
   useEffect(() => {
+    const scopeKey = `${tenantId}|${legalEntityId}`;
     if (!legalEntityId) return;
-    if (lastStableLegalEntityId.current && lastStableLegalEntityId.current !== legalEntityId) {
+    if (lastStableScopeRef.current && lastStableScopeRef.current !== scopeKey) {
       setHistoryCursor(undefined);
       setHistoryPages(new Map());
       setHistoryCursorOrder(["first"]);
@@ -141,16 +157,22 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       setEvidenceCursorOrder(["first"]);
       setDrawerSelection(null);
       setReviewTarget(null);
-      setParams((current) => {
-        const next = new URLSearchParams(current);
-        next.delete("runId");
-        return next;
-      }, { replace: true });
+      setReviewConflict(false);
+      setReviewError(null);
+      pendingRunIdempotencyRef.current = null;
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("runId");
+          return next;
+        },
+        { replace: true }
+      );
     }
-    lastStableLegalEntityId.current = legalEntityId;
-  }, [legalEntityId, setParams]);
+    lastStableScopeRef.current = scopeKey;
+  }, [legalEntityId, setParams, tenantId]);
 
-  // Reset evidence & filters when switching selectedRunId
+  // Clear stale modal/drawer state when permissions or selected run change
   useEffect(() => {
     setEvidenceCursor(undefined);
     setEvidencePages(new Map());
@@ -159,29 +181,47 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     setReviewTarget(null);
     setReviewConflict(false);
     setReviewError(null);
-  }, [selectedRunId]);
+  }, [selectedRunId, perm.fingerprint]);
 
-  const runs = useCollectionsAnalysisRuns(legalEntityId, historyCursor, canReadHistory);
+  const runs = useCollectionsAnalysisRuns(
+    tenantId,
+    legalEntityId,
+    perm.fingerprint,
+    historyCursor,
+    perm.canReadHistory
+  );
   const status = useCollectionsAnalysisStatus(
     selectedRunId,
+    tenantId,
     legalEntityId,
-    Boolean(selectedRunId && (canReadHistory || canReadOwn))
+    perm.fingerprint,
+    Boolean(selectedRunId && (perm.canReadHistory || perm.canReadOwn))
   );
 
   const isRunCompleted = status.data?.status === "Completed";
   const completedRunId = isRunCompleted ? selectedRunId : undefined;
 
-  const result = useCollectionsAnalysisResult(completedRunId, legalEntityId, Boolean(completedRunId && canReadResult));
+  const result = useCollectionsAnalysisResult(
+    completedRunId,
+    tenantId,
+    legalEntityId,
+    perm.fingerprint,
+    Boolean(completedRunId && perm.canReadResult)
+  );
   const evidence = useCollectionsAnalysisEvidence(
     completedRunId,
+    tenantId,
     legalEntityId,
+    perm.fingerprint,
     evidenceCursor,
-    Boolean(completedRunId && canReadEvidence)
+    Boolean(completedRunId && perm.canReadEvidence)
   );
   const recommendations = useCollectionsAnalysisRecommendations(
     completedRunId,
+    tenantId,
     legalEntityId,
-    Boolean(completedRunId && canReadRecommendations)
+    perm.fingerprint,
+    Boolean(completedRunId && perm.canReadRecommendations)
   );
 
   // Merge history pages without duplicates
@@ -218,16 +258,34 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     [evidencePages, evidenceCursorOrder]
   );
 
-  const start = useStartCollectionsAnalysis(legalEntityId);
-  const cancel = useCancelCollectionsAnalysis(legalEntityId);
-  const review = useReviewCollectionsRecommendation(completedRunId, legalEntityId);
+  const start = useStartCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
+  const cancel = useCancelCollectionsAnalysis(tenantId, legalEntityId, perm.fingerprint);
+  const review = useReviewCollectionsRecommendation(completedRunId, tenantId, legalEntityId, perm.fingerprint);
 
   const handleStartAnalysis = () => {
-    if (!legalEntityId || !canCreateRun || readOnlyLifecycle || start.isPending) return;
+    if (!tenantId || !legalEntityId || !perm.canCreateRun || readOnlyLifecycle || start.isPending) return;
+
+    const requestSignature = buildRunRequestSignature(tenantId, legalEntityId, dueBefore);
+    const idempotencyKey =
+      pendingRunIdempotencyRef.current?.signature === requestSignature
+        ? pendingRunIdempotencyRef.current.key
+        : generateKey();
+    pendingRunIdempotencyRef.current = { signature: requestSignature, key: idempotencyKey };
+
+    const capturedScope = { tenantId, legalEntityId };
+
     start.mutate(
-      { request: { dueBefore, pageSize: 200 } },
+      { request: { dueBefore, pageSize: 200 }, idempotencyKey },
       {
         onSuccess: (created) => {
+          pendingRunIdempotencyRef.current = null;
+          // Ignore late callback if user switched tenant or legal entity while request was in flight
+          if (
+            activeScopeRef.current.tenantId !== capturedScope.tenantId ||
+            activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId
+          ) {
+            return;
+          }
           setParams((current) => {
             const next = new URLSearchParams(current);
             next.set("runId", created.runId);
@@ -252,12 +310,24 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     expectedVersion: number;
     note?: string | undefined;
   }) => {
+    const capturedScope = { tenantId, legalEntityId, runId: completedRunId };
     setReviewConflict(false);
     setReviewError(null);
     try {
       await review.mutateAsync(input);
-      setReviewTarget(null);
+      if (
+        activeScopeRef.current.tenantId === capturedScope.tenantId &&
+        activeScopeRef.current.legalEntityId === capturedScope.legalEntityId
+      ) {
+        setReviewTarget(null);
+      }
     } catch (err) {
+      if (
+        activeScopeRef.current.tenantId !== capturedScope.tenantId ||
+        activeScopeRef.current.legalEntityId !== capturedScope.legalEntityId
+      ) {
+        return;
+      }
       const kind = classifyApiError(err);
       if (kind === "conflict") {
         setReviewConflict(true);
@@ -278,204 +348,19 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     });
   }, [recommendations.data, recPriorityFilter, recStatusFilter]);
 
-  const distinctCustomerCount = useMemo(
-    () => countDistinctRecommendationCustomers(recommendations.data ?? []),
+  const customerSummaryCount = useMemo(
+    () => summarizeRecommendationCustomers(recommendations.data ?? []),
     [recommendations.data]
   );
 
-  const partyColumns = useMemo<readonly DataGridColumn<AnalysisPartySummary>[]>(() => {
-    if ((result.data?.definitionVersion ?? 2) >= 3) {
-      return [
-        { id: "label", header: t("collectionsAnalysis.customer"), width: 190 },
-        {
-          id: "grossOpenDebitAmount",
-          header: t("collectionsAnalysis.grossOpenDebit"),
-          cellRenderer: ({ row }) => money(row.grossOpenDebitAmount, row.currency),
-          align: "end"
-        },
-        {
-          id: "grossOverdueDebitAmount",
-          header: t("collectionsAnalysis.grossOverdueDebit"),
-          cellRenderer: ({ row }) => money(row.grossOverdueDebitAmount, row.currency),
-          align: "end"
-        },
-        {
-          id: "openCreditAmount",
-          header: t("collectionsAnalysis.openCredit"),
-          cellRenderer: ({ row }) => money(row.openCreditAmount, row.currency),
-          align: "end"
-        },
-        {
-          id: "signedNetOpenAmount",
-          header: t("collectionsAnalysis.signedNetOpen"),
-          cellRenderer: ({ row }) => money(row.signedNetOpenAmount, row.currency, true),
-          align: "end"
-        },
-        { id: "openItemCount", header: t("collectionsAnalysis.openItems"), align: "end" },
-        {
-          id: "partyActions",
-          header: t("collectionsAnalysis.actions"),
-          width: 110,
-          cellRenderer: ({ row }) => (
-            <Button
-              size="compact"
-              variant="secondary"
-              onPress={() => setDrawerSelection({ kind: "party", item: row })}
-            >
-              {t("collectionsAnalysis.inspect")}
-            </Button>
-          )
-        }
-      ];
+  // Keep review dialog synchronized with authoritative refreshed recommendation after 409 conflict
+  useEffect(() => {
+    if (!reviewTarget || !recommendations.data) return;
+    const latest = recommendations.data.find((r) => r.id === reviewTarget.id);
+    if (latest && latest.version !== reviewTarget.version) {
+      setReviewTarget(latest);
     }
-    return [
-      { id: "label", header: t("collectionsAnalysis.customer"), width: 190 },
-      {
-        id: "openAmount",
-        header: t("collectionsAnalysis.openBalance"),
-        cellRenderer: ({ row }) => money(row.openAmount, row.currency),
-        align: "end"
-      },
-      {
-        id: "overdueAmount",
-        header: t("collectionsAnalysis.overdueBalance"),
-        cellRenderer: ({ row }) => money(row.overdueAmount, row.currency),
-        align: "end"
-      },
-      { id: "openItemCount", header: t("collectionsAnalysis.openItems"), align: "end" },
-      {
-        id: "partyActions",
-        header: t("collectionsAnalysis.actions"),
-        width: 110,
-        cellRenderer: ({ row }) => (
-          <Button
-            size="compact"
-            variant="secondary"
-            onPress={() => setDrawerSelection({ kind: "party", item: row })}
-          >
-            {t("collectionsAnalysis.inspect")}
-          </Button>
-        )
-      }
-    ];
-  }, [result.data?.definitionVersion, t]);
-
-  const evidenceColumns = useMemo<readonly DataGridColumn<AnalysisEvidence>[]>(
-    () => [
-      {
-        id: "partyLabel",
-        header: t("collectionsAnalysis.customer"),
-        width: 185,
-        cellRenderer: ({ row }) => row.partyLabel ?? t("collectionsAnalysis.unnamedCustomer")
-      },
-      {
-        id: "sourceReference",
-        header: t("collectionsAnalysis.sourceReference"),
-        width: 175,
-        cellRenderer: ({ row }) => <BidiText>{row.sourceReference}</BidiText>
-      },
-      {
-        id: "evidenceType",
-        header: t("collectionsAnalysis.evidenceType"),
-        width: 145,
-        cellRenderer: ({ row }) => (
-          <StatusBadge
-            size="small"
-            intent={
-              row.evidenceType === "overdue_receivable"
-                ? "danger"
-                : row.evidenceType === "available_credit"
-                  ? "info"
-                  : "neutral"
-            }
-            label={t(`collectionsAnalysis.evidenceTypes.${row.evidenceType}`, {
-              defaultValue: t("collectionsAnalysis.unknownEvidence")
-            })}
-          />
-        )
-      },
-      {
-        id: "dueDate",
-        header: t("collectionsAnalysis.dueDate"),
-        width: 135,
-        cellRenderer: ({ row }) => (row.dueDate ? <LocalDateDisplay value={row.dueDate} /> : "—")
-      },
-      {
-        id: "openAmount",
-        header: t("collectionsAnalysis.openBalance"),
-        width: 170,
-        align: "end",
-        cellRenderer: ({ row }) => money(row.openAmount, row.currency)
-      },
-      {
-        id: "explanation",
-        header: t("collectionsAnalysis.explanation"),
-        width: 260,
-        cellRenderer: ({ row }) =>
-          isArabic ? row.explanation : row.explanationEn ?? row.explanation
-      },
-      {
-        id: "evidenceActions",
-        header: t("collectionsAnalysis.actions"),
-        width: 115,
-        cellRenderer: ({ row }) => (
-          <Button
-            size="compact"
-            variant="secondary"
-            onPress={() => setDrawerSelection({ kind: "evidence", item: row })}
-          >
-            {t("collectionsAnalysis.inspect")}
-          </Button>
-        )
-      }
-    ],
-    [isArabic, t]
-  );
-
-  const runColumns = useMemo<readonly DataGridColumn<AnalysisRun>[]>(
-    () => [
-      {
-        id: "requestedAt",
-        header: t("collectionsAnalysis.requestedAt"),
-        width: 210,
-        cellRenderer: ({ value }) => <DateTimeDisplay value={String(value)} type="datetime" />
-      },
-      {
-        id: "status",
-        header: t("collectionsAnalysis.status"),
-        width: 150,
-        cellRenderer: ({ row }) => (
-          <StatusBadge
-            size="small"
-            intent={getRunStatusIntent(row.status)}
-            label={t(`collectionsAnalysis.statuses.${row.status}`)}
-          />
-        )
-      },
-      {
-        id: "completedAt",
-        header: t("collectionsAnalysis.completedAt"),
-        width: 210,
-        cellRenderer: ({ row }) =>
-          row.completedAt ? <DateTimeDisplay value={row.completedAt} type="datetime" /> : "—"
-      },
-      {
-        id: "id",
-        header: t("collectionsAnalysis.openResult"),
-        width: 140,
-        cellRenderer: ({ row }) => (
-          <Button
-            size="compact"
-            variant={row.id === selectedRunId ? "primary" : "secondary"}
-            onPress={() => handleSelectRun(row.id)}
-          >
-            {row.id === selectedRunId ? t("collectionsAnalysis.viewing") : t("collectionsAnalysis.view")}
-          </Button>
-        )
-      }
-    ],
-    [selectedRunId, t]
-  );
+  }, [recommendations.data, reviewTarget]);
 
   const pageHelp: PageHelpContent = useMemo(
     () => ({
@@ -501,10 +386,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
           explanation: t("collectionsAnalysis.help.conceptSignedNet")
         }
       ],
-      proTips: [
-        t("collectionsAnalysis.help.tip1"),
-        t("collectionsAnalysis.help.tip2")
-      ],
+      proTips: [t("collectionsAnalysis.help.tip1"), t("collectionsAnalysis.help.tip2")],
       faqs: [
         {
           question: t("collectionsAnalysis.help.faq1Q"),
@@ -536,8 +418,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const isWaitingOrRunning =
     status.data?.status === "Queued" || status.data?.status === "Running";
 
+  const formatMetricCount = (metric: AnalysisMetric | undefined): string =>
+    metric ? t("collectionsAnalysis.itemsCount", { count: metric.count }) : t("collectionsAnalysis.notAvailable");
+
   const renderHeadlineMetrics = (metrics: readonly AnalysisMetric[], version: number) => {
-    const primaryCurrency = metrics[0]?.currency ?? "EGP";
+    const primaryCurrency = metrics[0]?.currency ?? legalEntity?.baseCurrencyCode ?? "";
     const grossOpen = findMetric(metrics, "gross_open_debit");
     const grossOverdue = findMetric(metrics, "gross_overdue_debit");
     const signedNetOpen = findMetric(metrics, "signed_net_open_position");
@@ -548,7 +433,13 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
 
     if (version < 3 || (!grossOpen && !grossOverdue && !signedNetOpen)) {
       return (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.875rem" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: "0.875rem"
+          }}
+        >
           {metrics.slice(0, 3).map((metric) => (
             <div
               key={`${metric.code}-${metric.currency}`}
@@ -566,45 +457,46 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               <div style={{ marginTop: "0.35rem", fontSize: "1.25rem", fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
                 {money(metric.amount, metric.currency)}
               </div>
+              <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
+                {formatMetricCount(metric)}
+              </div>
             </div>
           ))}
         </div>
       );
     }
 
+    // Neutral financial iconography & colors — signed net position is never colored green/red as success/failure
     const headlines = [
       {
         key: "gross_open_debit",
         label: t("collectionsAnalysis.grossOpenDebit"),
         metric: grossOpen,
-        helper: t("collectionsAnalysis.itemsCount", { count: grossOpen?.count ?? 0 }),
+        helper: formatMetricCount(grossOpen),
         icon: <FileTextIcon size={20} />,
         iconBg: "#f0f9ff",
         iconBorder: "#bae6fd",
-        iconColor: "#0284c7",
-        coloredSign: false
+        iconColor: "#0284c7"
       },
       {
         key: "gross_overdue_debit",
         label: t("collectionsAnalysis.grossOverdueDebit"),
         metric: grossOverdue,
-        helper: t("collectionsAnalysis.itemsCount", { count: grossOverdue?.count ?? 0 }),
+        helper: formatMetricCount(grossOverdue),
         icon: <ClockIcon size={20} />,
         iconBg: "#fef2f2",
         iconBorder: "#fecaca",
-        iconColor: "#dc2626",
-        coloredSign: false
+        iconColor: "#dc2626"
       },
       {
         key: "signed_net_open_position",
         label: t("collectionsAnalysis.signedNetOpen"),
         metric: signedNetOpen,
-        helper: t("collectionsAnalysis.itemsCount", { count: signedNetOpen?.count ?? 0 }),
-        icon: <ShieldCheckIcon size={20} />,
-        iconBg: "#ecfdf5",
-        iconBorder: "#a7f3d0",
-        iconColor: "#059669",
-        coloredSign: true
+        helper: formatMetricCount(signedNetOpen),
+        icon: <SubledgerIcon size={20} />,
+        iconBg: "#f1f5f9",
+        iconBorder: "#cbd5e1",
+        iconColor: "#334155"
       }
     ];
 
@@ -637,9 +529,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                   {card.label}
                 </div>
                 <div style={{ marginTop: "0.3rem", fontSize: "1.35rem", fontWeight: 800, color: "var(--color-content-primary, #0f172a)" }}>
-                  {card.metric
-                    ? money(card.metric.amount, card.metric.currency, card.coloredSign)
-                    : "—"}
+                  {card.metric ? money(card.metric.amount, card.metric.currency) : "—"}
                 </div>
                 <div style={{ marginTop: "0.2rem", fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
                   {card.helper}
@@ -685,28 +575,42 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
                 {t("collectionsAnalysis.grossDueDebit")}:
               </span>
-              <strong>{grossDue ? money(grossDue.amount, grossDue.currency) : "—"}</strong>
+              <strong>{grossDue ? money(grossDue.amount, grossDue.currency) : "—"}</strong>{" "}
+              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                ({formatMetricCount(grossDue)})
+              </span>
             </span>
             <span>
               <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
                 {t("collectionsAnalysis.openCredit")}:
               </span>
-              <strong>{openCredit ? money(openCredit.amount, openCredit.currency) : "—"}</strong>
+              <strong>{openCredit ? money(openCredit.amount, openCredit.currency) : "—"}</strong>{" "}
+              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                ({formatMetricCount(openCredit)})
+              </span>
             </span>
             <span>
               <span style={{ color: "var(--color-content-muted, #64748b)", marginInlineEnd: "0.35rem" }}>
                 {t("collectionsAnalysis.signedNetDue")}:
               </span>
-              <strong>{signedNetDue ? money(signedNetDue.amount, signedNetDue.currency, true) : "—"}</strong>
+              <strong>{signedNetDue ? money(signedNetDue.amount, signedNetDue.currency) : "—"}</strong>{" "}
+              <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
+                ({formatMetricCount(signedNetDue)})
+              </span>
             </span>
           </div>
           <span style={{ color: "var(--color-content-muted, #64748b)", fontSize: "0.75rem" }}>
-            {t("collectionsAnalysis.signedPositionNotice")} ({primaryCurrency})
+            {primaryCurrency
+              ? `${t("collectionsAnalysis.signedPositionNotice")} (${primaryCurrency})`
+              : t("collectionsAnalysis.signedPositionNotice")}
           </span>
         </div>
       </div>
     );
   };
+
+  const visibleHistoryRows = historyExpanded ? historyItems : historyItems.slice(0, 5);
+  const isV3Result = (result.data?.definitionVersion ?? 2) >= 3;
 
   return (
     <ListPage
@@ -714,7 +618,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       subtitle={t("collectionsAnalysis.subtitle")}
       help={pageHelp}
       primaryAction={
-        canCreateRun && !readOnlyLifecycle
+        perm.canCreateRun && !readOnlyLifecycle
           ? {
               label: t("collectionsAnalysis.start"),
               onPress: handleStartAnalysis,
@@ -724,13 +628,15 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
           : undefined
       }
       secondaryActions={
-        canReadHistory ? (
+        perm.canReadHistory ? (
           <Button
             variant="secondary"
             size="compact"
             onPress={() => setHistoryExpanded((prev) => !prev)}
           >
-            {t("collectionsAnalysis.historyToggle", { count: historyItems.length })}
+            {historyExpanded
+              ? t("collectionsAnalysis.collapseHistory")
+              : t("collectionsAnalysis.expandHistory")}
           </Button>
         ) : undefined
       }
@@ -775,13 +681,14 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                 aria-label={t("collectionsAnalysis.dueBefore")}
                 type="date"
                 value={dueBefore}
-                onChange={(event) =>
+                onChange={(event) => {
+                  pendingRunIdempotencyRef.current = null;
                   setParams((current) => {
                     const next = new URLSearchParams(current);
                     next.set("dueBefore", event.target.value);
                     return next;
-                  })
-                }
+                  });
+                }}
                 style={{
                   minHeight: "2.375rem",
                   border: "1px solid var(--color-border-default, #cbd5e1)",
@@ -792,7 +699,14 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                 }}
               />
             </label>
-            <div style={{ fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)", maxWidth: "38rem", lineHeight: 1.5 }}>
+            <div
+              style={{
+                fontSize: "0.8125rem",
+                color: "var(--color-content-muted, #64748b)",
+                maxWidth: "38rem",
+                lineHeight: 1.5
+              }}
+            >
               <div>{t("collectionsAnalysis.branchScopeNotice")}</div>
               <div>{t("collectionsAnalysis.currentDataNotice")}</div>
             </div>
@@ -815,11 +729,18 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               <StatusBadge intent="success" label={t("collectionsAnalysis.savedSnapshotBadge")} size="small" />
               <span>
                 {t("collectionsAnalysis.resultCutoffLabel")}:{" "}
-                <strong><LocalDateDisplay value={result.data.cutoffDate} /></strong>
+                <strong>
+                  <LocalDateDisplay value={result.data.cutoffDate} />
+                </strong>
               </span>
               <span>
                 {t("collectionsAnalysis.publishedAt")}{" "}
-                <strong><DateTimeDisplay value={result.data.publishedAt} type="datetime" /></strong>
+                <strong>
+                  <DateTimeDisplay value={result.data.publishedAt} type="datetime" />
+                </strong>
+              </span>
+              <span style={{ color: "var(--color-content-muted, #64748b)" }}>
+                {t("collectionsAnalysis.definitionVersionLabel", { version: result.data.definitionVersion })}
               </span>
             </div>
           )}
@@ -832,29 +753,22 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         </Alert>
       )}
 
-      {/* State 1: Not requested / no selected run */}
+      {/* State 1: Not requested / no selected run (no redundant primary button) */}
       {!selectedRunId && (
         <EmptyState
           title={t("collectionsAnalysis.notRequestedTitle")}
           description={t("collectionsAnalysis.notRequestedDescription")}
-          action={
-            canCreateRun && !readOnlyLifecycle ? (
-              <Button variant="primary" onPress={handleStartAnalysis} isLoading={start.isPending}>
-                {t("collectionsAnalysis.start")}
-              </Button>
-            ) : undefined
-          }
         />
       )}
 
       {/* Selected Run Status States */}
-      {selectedRunId && !(canReadHistory || canReadOwn) && (
+      {selectedRunId && !(perm.canReadHistory || perm.canReadOwn) && (
         <Alert variant="warning" title={t("collectionsAnalysis.noStatusPermissionTitle")}>
           {t("collectionsAnalysis.noStatusPermissionMessage")}
         </Alert>
       )}
 
-      {selectedRunId && (canReadHistory || canReadOwn) && status.isLoading && (
+      {selectedRunId && (perm.canReadHistory || perm.canReadOwn) && status.isLoading && (
         <LoadingState variant="skeleton" message={t("collectionsAnalysis.loadingResult")} />
       )}
 
@@ -881,7 +795,15 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       {/* State 2 & 3: Waiting (Queued) / Processing (Running) */}
       {selectedRunId && isWaitingOrRunning && status.data && (
         <Surface padding="normal">
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "1rem"
+            }}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
               <Spinner size="medium" />
               <div>
@@ -903,7 +825,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               </div>
             </div>
 
-            {canCancel && !readOnlyLifecycle && (
+            {perm.canCancel && !readOnlyLifecycle && (
               <Button
                 variant="danger"
                 size="compact"
@@ -943,7 +865,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       {/* Completed Run: Result, Metrics, Warnings, and Decision Tabs */}
       {isRunCompleted && (
         <>
-          {!canReadResult ? (
+          {!perm.canReadResult ? (
             <Alert variant="warning" title={t("collectionsAnalysis.noResultPermissionTitle")}>
               {t("collectionsAnalysis.noResultPermissionMessage")}
             </Alert>
@@ -967,20 +889,6 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
             )
           ) : result.data ? (
             <>
-              {result.data.warnings.length > 0 && (
-                <Alert variant="warning" title={t("collectionsAnalysis.warningsTitle")}>
-                  <ul style={{ margin: 0, paddingInlineStart: "1.25rem", display: "grid", gap: "0.25rem" }}>
-                    {result.data.warnings.map((warning) => (
-                      <li key={warning}>
-                        {t(`collectionsAnalysis.warnings.${warning}`, {
-                          defaultValue: t("collectionsAnalysis.unknownWarning")
-                        })}
-                      </li>
-                    ))}
-                  </ul>
-                </Alert>
-              )}
-
               {/* Headline 3 KPIs + Supporting Metrics Strip */}
               <section aria-label={t("collectionsAnalysis.metricsTitle")}>
                 {renderHeadlineMetrics(result.data.metrics, result.data.definitionVersion)}
@@ -993,7 +901,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                     <Tab
                       id="recommendations"
                       badge={
-                        canReadRecommendations && recommendations.data ? (
+                        perm.canReadRecommendations && recommendations.data ? (
                           <StatusBadge size="small" intent="info" label={String(recommendations.data.length)} />
                         ) : undefined
                       }
@@ -1011,7 +919,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                     <Tab
                       id="evidence"
                       badge={
-                        canReadEvidence && evidenceItems.length > 0 ? (
+                        perm.canReadEvidence && evidenceItems.length > 0 ? (
                           <StatusBadge size="small" intent="neutral" label={String(evidenceItems.length)} />
                         ) : undefined
                       }
@@ -1022,7 +930,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
 
                   {/* TAB 1: Recommendations */}
                   <TabPanel id="recommendations">
-                    {!canReadRecommendations ? (
+                    {!perm.canReadRecommendations ? (
                       <Alert variant="warning" title={t("collectionsAnalysis.noRecommendationsPermissionTitle")}>
                         {t("collectionsAnalysis.noRecommendationsPermissionMessage")}
                       </Alert>
@@ -1065,10 +973,16 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                         >
                           <div style={{ fontSize: "0.8125rem", color: "var(--color-content-secondary, #334155)" }}>
                             <strong>
-                              {t("collectionsAnalysis.recommendationSummaryCount", {
-                                count: recommendations.data.length,
-                                customers: distinctCustomerCount
-                              })}
+                              {customerSummaryCount.unidentifiedCount > 0
+                                ? t("collectionsAnalysis.recommendationSummaryWithUnidentified", {
+                                    count: recommendations.data.length,
+                                    customers: customerSummaryCount.knownCount,
+                                    unidentified: customerSummaryCount.unidentifiedCount
+                                  })
+                                : t("collectionsAnalysis.recommendationSummaryCount", {
+                                    count: recommendations.data.length,
+                                    customers: customerSummaryCount.knownCount
+                                  })}
                             </strong>
                             {" — "}
                             <span>{t("collectionsAnalysis.advisoryNotice")}</span>
@@ -1122,122 +1036,163 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                           />
                         ) : (
                           <div style={{ display: "grid", gap: "0.75rem" }}>
-                            {filteredRecommendations.map((item) => {
-                              const recText = isArabic ? item.explanation : item.explanationEn ?? item.explanation;
-                              return (
-                                <div
-                                  key={item.id}
-                                  style={{
-                                    display: "flex",
-                                    flexWrap: "wrap",
-                                    alignItems: "center",
-                                    justifyContent: "space-between",
-                                    gap: "0.875rem",
-                                    padding: "1rem",
-                                    backgroundColor: "var(--color-surface-card, #ffffff)",
-                                    border: "1px solid var(--color-border-default, #cbd5e1)",
-                                    borderRadius: "var(--radius-md, 0.5rem)",
-                                    boxShadow: "var(--shadow-xs)"
-                                  }}
-                                >
-                                  <div style={{ flex: "1 1 20rem", minWidth: 0, display: "grid", gap: "0.35rem" }}>
-                                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
-                                      <strong style={{ fontSize: "0.9375rem", color: "var(--color-content-primary, #0f172a)" }}>
-                                        {item.partyLabel ?? t("collectionsAnalysis.unnamedCustomer")}
-                                      </strong>
-                                      <StatusBadge
-                                        size="small"
-                                        intent={
-                                          item.priority === "High"
+                            {filteredRecommendations.map((item) => (
+                              <div
+                                key={item.id}
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "0.875rem",
+                                  padding: "1rem",
+                                  backgroundColor: "var(--color-surface-card, #ffffff)",
+                                  border: "1px solid var(--color-border-default, #cbd5e1)",
+                                  borderRadius: "var(--radius-md, 0.5rem)",
+                                  boxShadow: "var(--shadow-xs)"
+                                }}
+                              >
+                                <div style={{ flex: "1 1 18rem", minWidth: 0, display: "grid", gap: "0.35rem" }}>
+                                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+                                    <strong style={{ fontSize: "0.9375rem", color: "var(--color-content-primary, #0f172a)" }}>
+                                      {item.partyLabel ?? t("collectionsAnalysis.unnamedCustomer")}
+                                    </strong>
+                                    <StatusBadge
+                                      size="small"
+                                      intent={
+                                        item.priority === "High"
+                                          ? "danger"
+                                          : item.priority === "Medium"
+                                            ? "warning"
+                                            : "neutral"
+                                      }
+                                      label={t(`collectionsAnalysis.priorities.${item.priority}`)}
+                                    />
+                                    <StatusBadge
+                                      size="small"
+                                      intent={
+                                        item.status === "Accepted"
+                                          ? "success"
+                                          : item.status === "Rejected"
                                             ? "danger"
-                                            : item.priority === "Medium"
+                                            : item.status === "Deferred"
                                               ? "warning"
-                                              : "neutral"
-                                        }
-                                        label={t(`collectionsAnalysis.priorities.${item.priority}`)}
-                                      />
-                                      <StatusBadge
-                                        size="small"
-                                        intent={
-                                          item.status === "Accepted"
-                                            ? "success"
-                                            : item.status === "Rejected"
-                                              ? "danger"
-                                              : item.status === "Deferred"
-                                                ? "warning"
-                                                : "info"
-                                        }
-                                        label={t(`collectionsAnalysis.recommendationStatuses.${item.status}`)}
-                                      />
-                                      <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
-                                        {t(`collectionsAnalysis.rules.${item.ruleCode}`, {
-                                          defaultValue: t("collectionsAnalysis.defaultRuleLabel")
-                                        })}
-                                      </span>
-                                    </div>
-
-                                    <div style={{ fontSize: "0.875rem", color: "var(--color-content-secondary, #334155)", lineHeight: 1.5 }}>
-                                      {recText}
-                                    </div>
-
-                                    <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)" }}>
-                                      {item.amount != null && item.currency && (
-                                        <span style={{ fontWeight: 700, color: "var(--color-content-primary, #0f172a)" }}>
-                                          {money(item.amount, item.currency)}
-                                        </span>
-                                      )}
-                                      {item.sourceReference && (
-                                        <span>
-                                          {t("collectionsAnalysis.sourceReference")}:{" "}
-                                          <BidiText>{item.sourceReference}</BidiText>
-                                        </span>
-                                      )}
-                                    </div>
+                                              : "info"
+                                      }
+                                      label={t(`collectionsAnalysis.recommendationStatuses.${item.status}`)}
+                                    />
+                                    <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
+                                      {t(`collectionsAnalysis.rules.${item.ruleCode}`, {
+                                        defaultValue: t("collectionsAnalysis.defaultRuleLabel")
+                                      })}
+                                    </span>
                                   </div>
 
-                                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                                  <div style={{ fontSize: "0.875rem", color: "var(--color-content-secondary, #334155)", lineHeight: 1.5 }}>
+                                    <RecommendationExplanation recommendation={item} />
+                                  </div>
+
+                                  {item.sourceReference && (
+                                    <div style={{ fontSize: "0.8125rem", color: "var(--color-content-muted, #64748b)" }}>
+                                      {t("collectionsAnalysis.sourceReference")}:{" "}
+                                      <BidiText>{item.sourceReference}</BidiText>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                                  <Button
+                                    size="compact"
+                                    variant="secondary"
+                                    onPress={() => setDrawerSelection({ kind: "recommendation", item })}
+                                  >
+                                    {t("collectionsAnalysis.viewEvidence")}
+                                  </Button>
+                                  {perm.canReview && !readOnlyLifecycle && item.status === "Open" && (
                                     <Button
                                       size="compact"
-                                      variant="secondary"
-                                      onPress={() => setDrawerSelection({ kind: "recommendation", item })}
+                                      variant="primary"
+                                      onPress={() => {
+                                        setReviewConflict(false);
+                                        setReviewError(null);
+                                        setReviewTarget(item);
+                                      }}
                                     >
-                                      {t("collectionsAnalysis.viewEvidence")}
+                                      {t("collectionsAnalysis.reviewAction")}
                                     </Button>
-                                    {canReview && !readOnlyLifecycle && item.status === "Open" && (
-                                      <Button
-                                        size="compact"
-                                        variant="primary"
-                                        onPress={() => {
-                                          setReviewConflict(false);
-                                          setReviewError(null);
-                                          setReviewTarget(item);
-                                        }}
-                                      >
-                                        {t("collectionsAnalysis.reviewAction")}
-                                      </Button>
-                                    )}
-                                  </div>
+                                  )}
                                 </div>
-                              );
-                            })}
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
                     ) : null}
                   </TabPanel>
 
-                  {/* TAB 2: Customer Concentration */}
+                  {/* TAB 2: Customer Concentration (Governed Table with full readable columns) */}
                   <TabPanel id="customers">
-                    <DataGrid
-                      columns={partyColumns}
-                      staticRows={result.data.partySummaries}
-                      emptyMessage={t("collectionsAnalysis.noRows")}
-                    />
+                    {result.data.partySummaries.length === 0 ? (
+                      <EmptyState title={t("collectionsAnalysis.noRows")} />
+                    ) : (
+                      <Table density="compact" isStriped>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead style={{ minWidth: "180px" }}>{t("collectionsAnalysis.customer")}</TableHead>
+                            {isV3Result ? (
+                              <>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.grossOpenDebit")}</TableHead>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.grossOverdueDebit")}</TableHead>
+                                <TableHead align="end" style={{ minWidth: "135px" }}>{t("collectionsAnalysis.openCredit")}</TableHead>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.signedNetOpen")}</TableHead>
+                              </>
+                            ) : (
+                              <>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.openBalance")}</TableHead>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.overdueBalance")}</TableHead>
+                              </>
+                            )}
+                            <TableHead align="end" style={{ minWidth: "95px" }}>{t("collectionsAnalysis.openItems")}</TableHead>
+                            <TableHead style={{ minWidth: "105px" }}>{t("collectionsAnalysis.actions")}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {result.data.partySummaries.map((party, idx) => (
+                            <TableRow key={party.partyId ?? `${party.label}-${idx}`}>
+                              <TableCell style={{ fontWeight: 600 }}>{party.label}</TableCell>
+                              {isV3Result ? (
+                                <>
+                                  <TableCell align="end">{money(party.grossOpenDebitAmount, party.currency)}</TableCell>
+                                  <TableCell align="end">{money(party.grossOverdueDebitAmount, party.currency)}</TableCell>
+                                  <TableCell align="end">{money(party.openCreditAmount, party.currency)}</TableCell>
+                                  <TableCell align="end">{money(party.signedNetOpenAmount, party.currency)}</TableCell>
+                                </>
+                              ) : (
+                                <>
+                                  <TableCell align="end">{money(party.openAmount, party.currency)}</TableCell>
+                                  <TableCell align="end">{money(party.overdueAmount, party.currency)}</TableCell>
+                                </>
+                              )}
+                              <TableCell align="end">{party.openItemCount}</TableCell>
+                              <TableCell>
+                                <Button
+                                  size="compact"
+                                  variant="secondary"
+                                  onPress={() => setDrawerSelection({ kind: "party", item: party })}
+                                >
+                                  {t("collectionsAnalysis.inspect")}
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
                   </TabPanel>
 
-                  {/* TAB 3: Supporting Evidence */}
+                  {/* TAB 3: Supporting Evidence (Governed Table with full readable columns) */}
                   <TabPanel id="evidence">
-                    {!canReadEvidence ? (
+                    {!perm.canReadEvidence ? (
                       <Alert variant="warning" title={t("collectionsAnalysis.noEvidencePermissionTitle")}>
                         {t("collectionsAnalysis.noEvidencePermissionMessage")}
                       </Alert>
@@ -1264,12 +1219,68 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                             {t("collectionsAnalysis.warnings.analysis.evidence_sampled")}
                           </Alert>
                         )}
-                        <DataGrid
-                          columns={evidenceColumns}
-                          staticRows={evidenceItems}
-                          loading={evidence.isLoading && evidenceItems.length === 0}
-                          emptyMessage={t("collectionsAnalysis.noEvidence")}
-                        />
+                        {evidence.isLoading && evidenceItems.length === 0 ? (
+                          <LoadingState variant="skeleton" message={t("collectionsAnalysis.loadingPublishedResources")} />
+                        ) : evidenceItems.length === 0 ? (
+                          <EmptyState title={t("collectionsAnalysis.noEvidence")} />
+                        ) : (
+                          <Table density="compact" isStriped>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead style={{ minWidth: "180px" }}>{t("collectionsAnalysis.customer")}</TableHead>
+                                <TableHead style={{ minWidth: "155px" }}>{t("collectionsAnalysis.sourceReference")}</TableHead>
+                                <TableHead style={{ minWidth: "135px" }}>{t("collectionsAnalysis.evidenceType")}</TableHead>
+                                <TableHead style={{ minWidth: "130px" }}>{t("collectionsAnalysis.dueDate")}</TableHead>
+                                <TableHead align="end" style={{ minWidth: "145px" }}>{t("collectionsAnalysis.openBalance")}</TableHead>
+                                <TableHead style={{ minWidth: "240px" }}>{t("collectionsAnalysis.explanation")}</TableHead>
+                                <TableHead style={{ minWidth: "105px" }}>{t("collectionsAnalysis.actions")}</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {evidenceItems.map((ev, idx) => (
+                                <TableRow key={ev.sourceItemId ?? `${ev.sourceReference}-${idx}`}>
+                                  <TableCell style={{ fontWeight: 600 }}>
+                                    {ev.partyLabel ?? t("collectionsAnalysis.unnamedCustomer")}
+                                  </TableCell>
+                                  <TableCell>
+                                    <BidiText>{ev.sourceReference}</BidiText>
+                                  </TableCell>
+                                  <TableCell>
+                                    <StatusBadge
+                                      size="small"
+                                      intent={
+                                        ev.evidenceType === "overdue_receivable"
+                                          ? "danger"
+                                          : ev.evidenceType === "available_credit"
+                                            ? "info"
+                                            : "neutral"
+                                      }
+                                      label={t(`collectionsAnalysis.evidenceTypes.${ev.evidenceType}`, {
+                                        defaultValue: t("collectionsAnalysis.unknownEvidence")
+                                      })}
+                                    />
+                                  </TableCell>
+                                  <TableCell>
+                                    {ev.dueDate ? <LocalDateDisplay value={ev.dueDate} /> : "—"}
+                                  </TableCell>
+                                  <TableCell align="end">{money(ev.openAmount, ev.currency)}</TableCell>
+                                  <TableCell>
+                                    {isArabic ? ev.explanation : ev.explanationEn ?? ev.explanation}
+                                  </TableCell>
+                                  <TableCell>
+                                    <Button
+                                      size="compact"
+                                      variant="secondary"
+                                      onPress={() => setDrawerSelection({ kind: "evidence", item: ev })}
+                                    >
+                                      {t("collectionsAnalysis.inspect")}
+                                    </Button>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
                         {evidence.data?.nextCursor && (
                           <div style={{ display: "flex", justifyContent: "center" }}>
                             <Button
@@ -1286,29 +1297,46 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                   </TabPanel>
                 </Tabs>
               </Surface>
+
+              {/* Concise scope & completeness notices placed after the primary decision workspace */}
+              {result.data.warnings.length > 0 && (
+                <Alert variant="warning" title={t("collectionsAnalysis.warningsTitle")}>
+                  <ul style={{ margin: 0, paddingInlineStart: "1.25rem", display: "grid", gap: "0.25rem" }}>
+                    {result.data.warnings.map((warning) => (
+                      <li key={warning}>
+                        {t(`collectionsAnalysis.warnings.${warning}`, {
+                          defaultValue: t("collectionsAnalysis.unknownWarning")
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
             </>
           ) : null}
         </>
       )}
 
-      {/* Compact Saved Analysis History */}
+      {/* Compact Saved Analysis History (Auto-height Table, zero excess empty whitespace) */}
       <Surface
         padding="compact"
         title={t("collectionsAnalysis.historyTitle")}
         description={t("collectionsAnalysis.historyDescription")}
         headerActions={
-          canReadHistory ? (
+          perm.canReadHistory && historyItems.length > 5 ? (
             <Button
               size="compact"
               variant="ghost"
               onPress={() => setHistoryExpanded((prev) => !prev)}
             >
-              {historyExpanded ? t("collectionsAnalysis.collapseHistory") : t("collectionsAnalysis.expandHistory")}
+              {historyExpanded
+                ? t("collectionsAnalysis.collapseHistory")
+                : t("collectionsAnalysis.expandHistory")}
             </Button>
           ) : undefined
         }
       >
-        {!canReadHistory ? (
+        {!perm.canReadHistory ? (
           <Alert variant="info" title={t("collectionsAnalysis.noHistoryPermissionTitle")}>
             {t("collectionsAnalysis.noHistoryPermissionMessage")}
           </Alert>
@@ -1324,14 +1352,54 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               onRetry={() => void runs.refetch()}
             />
           )
+        ) : runs.isLoading && historyItems.length === 0 ? (
+          <LoadingState variant="skeleton" message={t("collectionsAnalysis.loadingResult")} />
+        ) : visibleHistoryRows.length === 0 ? (
+          <p style={{ margin: "0.5rem 0", fontSize: "0.875rem", color: "var(--color-content-muted, #64748b)" }}>
+            {t("collectionsAnalysis.noHistory")}
+          </p>
         ) : (
           <>
-            <DataGrid
-              columns={runColumns}
-              staticRows={historyExpanded ? historyItems : historyItems.slice(0, 5)}
-              loading={runs.isLoading && historyItems.length === 0}
-              emptyMessage={t("collectionsAnalysis.noHistory")}
-            />
+            <Table density="compact" isStriped>
+              <TableHeader>
+                <TableRow>
+                  <TableHead style={{ minWidth: "185px" }}>{t("collectionsAnalysis.requestedAt")}</TableHead>
+                  <TableHead style={{ minWidth: "130px" }}>{t("collectionsAnalysis.status")}</TableHead>
+                  <TableHead style={{ minWidth: "185px" }}>{t("collectionsAnalysis.completedAt")}</TableHead>
+                  <TableHead style={{ minWidth: "135px" }}>{t("collectionsAnalysis.openResult")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleHistoryRows.map((run) => (
+                  <TableRow key={run.id} isSelected={run.id === selectedRunId}>
+                    <TableCell>
+                      <DateTimeDisplay value={run.requestedAt} type="datetime" />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        size="small"
+                        intent={getRunStatusIntent(run.status)}
+                        label={t(`collectionsAnalysis.statuses.${run.status}`)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      {run.completedAt ? <DateTimeDisplay value={run.completedAt} type="datetime" /> : "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        size="compact"
+                        variant={run.id === selectedRunId ? "primary" : "secondary"}
+                        onPress={() => handleSelectRun(run.id)}
+                      >
+                        {run.id === selectedRunId
+                          ? t("collectionsAnalysis.viewing")
+                          : t("collectionsAnalysis.view")}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
             {historyExpanded && runs.data?.nextCursor && (
               <div style={{ display: "flex", justifyContent: "center", marginTop: "0.75rem" }}>
                 <Button
@@ -1360,7 +1428,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         onSubmit={handleReviewSubmit}
         isPending={review.isPending}
         isReadOnly={readOnlyLifecycle}
-        canReview={canReview}
+        canReview={perm.canReview}
         conflictError={reviewConflict}
         submitError={reviewError}
       />
@@ -1369,11 +1437,16 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
       <CollectionsDetailDrawer
         selection={drawerSelection}
         onClose={() => setDrawerSelection(null)}
+        runId={completedRunId}
+        tenantId={tenantId}
+        legalEntityId={legalEntityId}
+        permKey={perm.fingerprint}
         evidenceItems={evidenceItems}
+        evidenceNextCursor={evidence.data?.nextCursor}
         recommendations={recommendations.data ?? []}
-        canReadSubledger={canReadSubledger}
-        canReadEvidence={canReadEvidence}
-        canReview={canReview}
+        canReadSubledger={perm.canReadSubledger}
+        canReadEvidence={perm.canReadEvidence}
+        canReview={perm.canReview}
         isReadOnly={readOnlyLifecycle}
         definitionVersion={result.data?.definitionVersion ?? 3}
         onOpenReview={(rec) => {
