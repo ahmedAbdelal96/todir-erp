@@ -1,5 +1,12 @@
 # Future-agent handoff
 
+## EA-P4-D-FE integrated frontend acceptance — 2026-12-02
+
+The frozen accepted frontend (`7b0f2a671939aacddab50e0cf0825e20665322c3`) is verified against backend baseline `d7671d8fc08aa7b54a046d9ca143e7e28c0756d0` on fresh canonical disposable PostgreSQL `todir_ea_p4d_fe_20261202` (316 scripts, Development Seed `2026-10-10`) with zero Analysis/frontend code changes needed:
+- Playwright `analysis-p4c-acceptance.spec.ts`: `REAL-1` PASS (`15.1s`) + `REAL-2` & `SIMULATED-3..5` PASS (`4/4 in 56.9s`).
+- Real HTTP under `TODIR_ANALYSIS_SUBMISSIONS_ENABLED=false`: saved result `200` (`39` evidence, `35` recommendations), new submission `503 analysis.processing_paused`, and `/runs` + `/evidence` invalid cursor `400 analysis.cursor_invalid`.
+- `architecture:frontend`, `localization:verify`, `api:drift`, `test:frontend`, and Vite build PASS; `frontend/modules/subledger/**` has 0 TS errors (1 external pre-existing TS error in `modules/support/pages/support-admin-page.tsx(426,61)`). Finance Owner approval, Product Owner acceptance, and P4 production certification remain open.
+
 ## P4-C frontend experience, resilience & integration closure — 2026-12-02
 
 Against accepted backend baseline `a15646a59145cebbbeac6c8686877ff787cb371f` and fresh canonical disposable PostgreSQL `todir_ea_p4c_final_20261202`, P4-C frontend acceptance is closed in [p4-c-frontend-acceptance.md](evidence/collections-acceptance/p4-c-frontend-acceptance.md):

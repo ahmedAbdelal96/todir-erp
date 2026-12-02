@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.12-p4bf-backend-closure-2026-12-02",
+  "version": "1.13-ea-p4d-fe-integrated-acceptance-2026-12-02",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "P4_C_FRONTEND_ACCEPTANCE",
+  "phase": "EA_P4_D_FE_INTEGRATED_ACCEPTANCE",
   "pinned_branch": "dev",
-  "pinned_sha": "ba9fc8ff7e4d458d38be82d5a546ca77ac1078c3",
+  "pinned_sha": "d7671d8fc08aa7b54a046d9ca143e7e28c0756d0",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -439,6 +439,15 @@
       "product_owner_acceptance",
       "production_capacity_certification"
     ]
+  },
+  "p4d_fe_evidence": {
+    "status": "FRONTEND_COMPLETE",
+    "backend_baseline": "d7671d8fc08aa7b54a046d9ca143e7e28c0756d0",
+    "frontend_baseline": "7b0f2a671939aacddab50e0cf0825e20665322c3",
+    "fresh_database": "todir_ea_p4d_fe_20261202",
+    "migration_scripts": 316,
+    "playwright_real_and_simulated": "REAL-1 PASS (15.1s); REAL-2 + SIMULATED-3..5 PASS (4/4 in 56.9s)",
+    "external_typecheck_note": "0 errors in subledger/analysis; 1 pre-existing error in modules/support/pages/support-admin-page.tsx(426,61)"
   },
   "files_in_reference": [
     "CLAUDE_COLLECTIONS_AND_WORKLOAD_REVIEW_2026-11-19.md",

@@ -132,3 +132,11 @@ Backend engineering closure is `COMPLETE` for this authorized local gate. Overal
 | P4C-G06 accessibility, English LTR & 390px mobile review | PASS | `aria-live="polite"` status updates, EN LTR (`SIMULATED-4`), and 390x844 RTL interactive inspection, evidence drawer, and `Defer` submission with zero horizontal overflow (`REAL-1`). |
 
 P4-C frontend acceptance is `COMPLETE` for its authorized frontend scope; Finance Owner approval, Product Owner acceptance, full P4 production-capacity certification, and `MODULE COMPLETE` remain open.
+
+## EA-P4-D-FE integrated frontend acceptance snapshot — 2026-12-02
+
+| Check | Result | Evidence / limitation |
+|---|---|---|
+| Fresh 316-script DB + real `d7671d8f` API/Worker oracle | PASS | `todir_ea_p4d_fe_20261202`: `622,815.00 / 30,550.00 / 592,265.00 EGP`, `39` evidence, `35` recommendations (`REAL-1` `15.1s`, `REAL-2` + `SIMULATED-3..5` `4/4 in 56.9s`). |
+| Real paused-service & cursor HTTP verification | PASS | `TODIR_ANALYSIS_SUBMISSIONS_ENABLED=false` on `d7671d8f` `Api.dll`: saved result `200`, new run `503 analysis.processing_paused`, `/runs` & `/evidence` invalid cursors `400 analysis.cursor_invalid`. |
+| Frontend gates (`architecture`, `localization`, `api:drift`, `test:frontend`, `build`) | PASS (1 external TS error in Support) | All 5 non-typecheck gates PASS; `frontend/modules/subledger/**` has 0 TS errors; pre-existing external error in `modules/support/pages/support-admin-page.tsx(426,61)`. |

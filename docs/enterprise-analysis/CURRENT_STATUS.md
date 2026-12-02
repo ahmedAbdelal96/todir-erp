@@ -35,6 +35,15 @@ The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/c
 - **Permanent skill reinforcement**: Updated `.agents/skills/erp-frontend-architect/references/erp-domain-safety.md` Section 5.
 - **Remaining**: Finance/domain owner approval, Product Owner acceptance, full Analysis module completion, and production-capacity certification remain open.
 
+## EA-P4-D-FE integrated frontend acceptance — 2026-12-02
+
+The frozen accepted frontend (`7b0f2a671939aacddab50e0cf0825e20665322c3`) was verified against the latest integrated backend baseline `d7671d8fc08aa7b54a046d9ca143e7e28c0756d0` on fresh canonical disposable PostgreSQL `todir_ea_p4d_fe_20261202` (316 ordered scripts from 29 manifests, Development Seed `2026-10-10`) with zero frontend code changes required:
+
+- **Real-stack financial & Playwright verification**: `REAL-1` (`15.1s`) and `REAL-2` + `SIMULATED-3..5` (`4/4 in 56.9s`) passed in `analysis-p4c-acceptance.spec.ts`, confirming all 6 metrics (`622,815.00 EGP`, `30,550.00 EGP`, `592,265.00 EGP`), `39` evidence rows, `35` recommendations across `31` customers, reopen without POST, `409` note retention, 390px mobile RTL review, `SECONDARY` empty fixture, and `sales@atlas.com` `403`.
+- **Real paused-submission & cursor HTTP verification**: Against `Api.dll` (`d7671d8f`) with `TODIR_ANALYSIS_SUBMISSIONS_ENABLED=false`, saved results remained accessible (`200`, `39` evidence, `35` recommendations), new submissions returned `503 analysis.processing_paused`, and malformed cursors on both `/runs` and `/evidence` returned `400 analysis.cursor_invalid`.
+- **Frontend gates**: `architecture:frontend`, `localization:verify`, `api:drift` (64 paths), `test:frontend`, and production Vite build (`collections-analysis-page-BiGG8s_V.js`, `68.70 kB | gzip: 14.06 kB`) all passed. Root `tsc` and all `frontend/modules/subledger/**` files had 0 TypeScript errors; `pnpm run typecheck` reported 1 pre-existing external error in `modules/support/pages/support-admin-page.tsx(426,61)` (outside Analysis ownership).
+- **Remaining**: Finance Owner approval, Product Owner acceptance, production-capacity certification, and `MODULE COMPLETE` remain open.
+
 ## P4-C frontend experience, resilience & integration gate — 2026-12-02
 
 The P4-C frontend integration and resilience acceptance is `COMPLETE` for its authorized frontend scope against accepted backend baseline `a15646a59145cebbbeac6c8686877ff787cb371f` and fresh canonical disposable PostgreSQL `todir_ea_p4c_final_20261202` (314 ordered scripts from 29 manifests, Development Seed `2026-10-10`), recorded in [p4-c-frontend-acceptance.md](evidence/collections-acceptance/p4-c-frontend-acceptance.md):
