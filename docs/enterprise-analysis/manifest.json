@@ -81,6 +81,30 @@
       "cash KPI deferral and source limitation"
     ]
   },
+  "p4a_evidence": {
+    "status": "NOT_COMPLETE_LOCAL_RUNTIME_GATE",
+    "engineering_scope": "backend-performance-and-operational-protection",
+    "path": "evidence/collections-acceptance/analysis-performance-operational-evidence.md",
+    "source_baseline": "6c1f53393088009b3c655405bf34dab32126cfdf",
+    "forward_fixes": [
+      "backend/DbMigrator/Database/bootstrap/analysis-forward-fix-zzz-tenant-fair-claim.sql",
+      "backend/DbMigrator/Database/bootstrap/subledger-forward-fix-analysis-due-pagination.sql"
+    ],
+    "dataset_matrix": {
+      "1000": "PASS",
+      "10000": "PASS",
+      "20000": "PASS_WITH_LOCAL_VARIANCE",
+      "50000": "BLOCKED_LOCAL_POSTGRESQL_CRASH",
+      "100000": "PENDING",
+      "beyond_boundary": "PENDING"
+    },
+    "limitations": [
+      "local PostgreSQL/Docker service crashed during 50k disposable preparation",
+      "100k and beyond-boundary runtime proof remains open",
+      "not production-capacity certification",
+      "P4-B disaster recovery and P4-C frontend acceptance are deferred"
+    ]
+  },
   "user_locked": [
     "MANUAL_USER_TRIGGER_ONLY",
     "DEDICATED_BUSINESS_MODULE_ANALYSIS_PAGES",

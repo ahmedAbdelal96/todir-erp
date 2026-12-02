@@ -1,5 +1,11 @@
 # Future-agent handoff
 
+## P4-A backend performance handoff — 2026-12-02
+
+The backend correction is intentionally narrow and backward-compatible. Analysis requests still return durable acknowledgement, statuses remain `Queued`, `Running`, `Completed`, `Failed` and `Cancelled`, cancellation remains cooperative, and idempotency/lease fencing/atomic publication remain unchanged. The claim scheduler now prevents a noisy tenant from consuming every available slot when another tenant has queued work; this is an engineering safety control, not a customer quota. Frontend code must not expose scheduler internals. The new evidence index affects only owner-side source-page planning and does not alter source truth.
+
+The next frontend mission should use the existing result/evidence/recommendation contracts and preserve explicit run, saved-result, failure, cancellation and uncertain-retry semantics. P4-C remains responsible for full-population legacy-reference ambiguity, late-mutation scope isolation, saved-result reopening, real cancellation/failure retry flows, narrow-role resource access, scope-transition delays, mobile review interaction and real multi-currency/paginated evidence proof. P4-B owns disaster recovery and deployment/rollout controls. The calibrated large-dataset runtime matrix is still open because the local PostgreSQL/Docker service crashed during the 50k preparation.
+
 ## Backend truth/reliability closure — 2026-12-02
 
 The backend closure is recorded in [backend-truth-closure.md](evidence/collections-acceptance/backend-truth-closure.md). A fresh disposable migration/seed plus real API and AnalysisWorker run proved one persisted Completed run with result version 3, 39 evidence rows, 35 recommendation rows, exact EGP metrics, and `200` responses for run/result/evidence/recommendations. The backend fixes now enforce actor identity for `analysis.run.read_own`, fail-closed recommendation evidence linkage, independent rule-local recommendation selection with mandatory canonical evidence reservation, hard evidence limits, source completeness, durable queued cancellation, worker permit/shutdown handling, and database/schema readiness.

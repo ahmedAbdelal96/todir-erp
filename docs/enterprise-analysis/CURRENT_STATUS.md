@@ -39,6 +39,10 @@ The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/c
 
 `USER_LOCKED`, `ENGINEERING_RECOMMENDED`, `APPROVED`, `NEEDS_OWNER_APPROVAL`, `BLOCKED`, `DEFERRED`, and `SUPERSEDED` are used throughout this package. “Recommended” is not “approved”.
 
+## P4-A performance and operational protection checkpoint — 2026-12-02
+
+P4-A backend work is `NOT COMPLETE` pending recovery of the local PostgreSQL/Docker service and fresh 50k, 100k-boundary and beyond-boundary runtime evidence. The implemented, focused correction is recorded in [analysis-performance-operational-evidence.md](evidence/collections-acceptance/analysis-performance-operational-evidence.md): tenant-fair job admission with a short claim-decision advisory lock, a running-tenant lease index, and a due-date pagination index. No frontend code, public API, financial formula, recommendation rule, evidence bound, or historical result was changed. The 1k/10k/20k local runs and the 20k query-plan comparison are recorded; the 50k preparation crashed the local PostgreSQL server process, so no production-capacity or full P4 claim is made.
+
 ## Completed P1 work
 
 - Current-state reconciliation and ownership map.

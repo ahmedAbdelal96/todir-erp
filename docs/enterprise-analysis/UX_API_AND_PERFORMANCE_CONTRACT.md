@@ -37,3 +37,9 @@ Initial proposed safety limits, subject to calibration and owner approval, are b
 ## P3 delivered contract notes
 
 The current owning-module route exposes an explicit due-date cutoff, current-source warning, separate gross debit/open-credit/signed-position metric cards, visible party labels, evidence source references, recommendation amount/rule metadata and Accept/Reject/Defer review actions. Arabic and English resources remain parity-checked. Technical warning codes are mapped to business copy; they are not displayed as raw identifiers. P3 runtime evidence covers real API/Worker execution, one bounded RepeatableRead source snapshot across pages, and the hardened platform harness with diagnostic plus two controlled repetitions. The controlled platform dataset is Development Seed (`2` tenants, `4` legal entities, `300` parties, `142` open items) and is not a capacity claim.
+
+## P4-A calibrated engineering notes
+
+The worker continues to use a separate process and bounded global concurrency. PostgreSQL claim admission now prefers tenants with fewer active, unexpired leases and serializes only the short claim decision; execution remains concurrent. The owner source has a tenant/entity/due-date cursor index. These are engineering protections, not production SLOs or commercial entitlements.
+
+Observed local guidance from the 1k/10k/20k matrix and matched 20k runs is: keep request acknowledgement separate from processing; treat `p95 ≤ 500 ms` for ordinary operational reads under the measured 8-concurrent local mix as a regression budget to investigate, not a customer promise; require zero HTTP errors and zero sampled lock waits; and require source extraction, calculation and publication phase timestamps for every performance run. The 50k/100k/beyond-boundary calibration remains open after local PostgreSQL service failure.

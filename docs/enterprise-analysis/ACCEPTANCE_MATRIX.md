@@ -73,3 +73,16 @@ P2 delivery status is `P2_COMPLETE`; it is not a production-capacity certificati
 | Frontend discrepancy handoff | HANDOFF CLOSED | Redesigned and hardened Collections Analysis Decision Workspace (`collections-analysis-page.tsx`, `collections-analysis-queries.ts`, `collections-analysis-helpers.ts`, `collections-detail-drawer.tsx`, `collections-recommendation-review-dialog.tsx`, `recommendation-explanation.tsx`). Verified against accepted backend baseline `94d4e9ab22caf76257b8abf81e4b9b807a88d5d4` on fresh canonical disposable DB `todir_ea_p3_final_20261202` with real-stack Playwright `5/5` passing: multi-currency grouping, `useInfiniteQuery` pagination, all 6 metrics reconciled (`622,815.00 EGP`, `30,550.00 EGP`, `592,265.00 EGP`), pipe-separated `sourceType|sourceItemId` evidence resolution across pages, Accept/Defer/Reject persistence, real `409` conflict recovery, genuine empty `SECONDARY` fixture, real `sales@atlas.com` `403` denial, simulated `500` fault handling, cancelled state, English LTR, and 390px mobile RTL. |
 
 P3 engineering delivery is `COMPLETE`; phase status is `READY_FOR_FINANCE_OWNER_APPROVAL`. Production-capacity certification, historical/branch source contracts and cash KPI ownership remain deferred.
+
+## P4-A performance and operational protection snapshot
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| P4A-G01 user-outcome and execution-path assessment | PASS | Durable acknowledgement, saved immutable result, fail-closed publication and operational-read protection were traced in the current Analysis path. |
+| P4A-G02 tenant fairness | PASS | Concurrent PostgreSQL Atlas/Delta regression passed; tenant-fair claim ordering and short admission lock are forward-only. |
+| P4A-G03 source query plan | PASS | Disposable 20k plan improved from 17.423 ms seq-scan/top-N to 0.761 ms index scan for 501-row page. |
+| P4A-G04 matched 20k workload | PASS WITH LOCAL VARIANCE | Before/after A–E runs had zero HTTP errors and zero sampled lock waits; one after-run C outlier requires a quieter repeat. |
+| P4A-G05 dataset matrix | NOT COMPLETE | 1k/10k/20k ran; 50k preparation crashed local PostgreSQL/Docker; 100k and explicit beyond-boundary runtime checks remain open. |
+| P4A-G06 backend regression | PASS | Analysis PostgreSQL integration 8/8; Subledger source snapshot compatibility 1/1; no frontend source changed. |
+
+P4-A is not a full P4 completion, production-capacity certification, finance-owner approval, or full Analysis module completion.

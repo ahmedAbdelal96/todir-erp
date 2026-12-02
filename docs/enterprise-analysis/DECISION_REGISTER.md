@@ -28,3 +28,11 @@ Any earlier statement that Planning lacks a runtime owner is `SUPERSEDED` by the
 | P3-001 | Receivable balances use Subledger polarity; debit is positive, credit reduces net receivables, and available credit is a separate positive metric. | Finance/domain owner | `NEEDS_OWNER_APPROVAL` | Deterministic fixture and `collections-business-acceptance.md`; approve wording and sign presentation. |
 | P3-002 | Collections analysis does not claim cash collection or bank-reconciled balance without an approved Payments/Banking read capability. | Finance/domain + module owners | `ENGINEERING_RECOMMENDED` | Explicit runtime warning and definition v2; add only in a future authorized scope. |
 | P3-003 | Current-source limitation remains explicit; historical knowledge-time and branch extraction are not inferred from request fields. | Product/Engineering | `APPROVED_FOR_PILOT_WITH_LIMITS` | Source contract and acceptance evidence; future scope requires owner capability. |
+
+### P4-A engineering decisions
+
+| ID | Decision | Owner | Status | Evidence / next action |
+|---|---|---|---|---|
+| P4A-001 | Claim ordering is tenant-fair by active leased-job count; a short transaction-scoped advisory lock protects the admission decision across worker replicas. | Engineering / Operations | `ENGINEERING_RECOMMENDED` | Forward fix `analysis-forward-fix-zzz-tenant-fair-claim.sql`; concurrent Atlas/Delta PostgreSQL regression passed. This is not a commercial quota. |
+| P4A-002 | Collections source pages use a partial due-date cursor index scoped by tenant and legal entity. | Engineering / Subledger | `ENGINEERING_RECOMMENDED` | Forward fix `subledger-forward-fix-analysis-due-pagination.sql`; disposable 20k plan improved from 17.423 ms seq-scan/top-N to 0.761 ms index scan. |
+| P4A-003 | The 100,000 source-fact safety boundary remains unchanged until the missing 50k/100k/beyond-boundary runtime evidence is captured on a healthy disposable PostgreSQL service. | Engineering / Product | `USER_LOCKED` | Do not increase the limit from benchmark pressure; remaining matrix is a P4-A completion gate. |

@@ -23,3 +23,7 @@ Proposed permission vocabulary: `analysis.catalog.read`, `analysis.run.create`, 
 Effective access is evaluated with the selected tenant/legal entity/branch, role membership, record policies, module lifecycle and entitlement. Tenant switch, scope change, revocation or activation change invalidates cached access and stale result views. Worker access is a service identity constrained to the run’s stored scope and source capability; it never bypasses RLS or impersonates a broader tenant. Evidence endpoints authorize the referenced source scope again.
 
 No separate AI ACL, customer database, quota engine or subscription system is permitted. Commercial treatment and customer-visible quota remain `NEEDS_OWNER_APPROVAL`.
+
+## P4-A execution protection
+
+The durable PostgreSQL job queue remains authoritative. `claim_next_job` now orders runnable work by the number of active, unexpired leases for the tenant, then by the existing retry/creation/identity order. A transaction-scoped advisory lock covers only claim admission so concurrent worker replicas cannot both observe the same tenant as idle; it does not serialize analysis execution or publication. Expired leases remain reclaimable. A partial `(tenant_id, legal_entity_id, due_date, id)` index supports the Subledger-owned current open Receivable cursor. The source RepeatableRead boundary, exact decimal arithmetic, evidence bound, fail-closed completeness and atomic publication are unchanged.

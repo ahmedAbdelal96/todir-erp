@@ -10,7 +10,38 @@ namespace Modules.Analysis.Tests;
 public sealed class AnalysisPostgresIntegrationTests
 {
     private static readonly TenantId Tenant = new(Guid.Parse("c9fea3c8-249d-f150-a53a-84f5a891c82b"));
+    private static readonly TenantId OtherTenant = new(Guid.Parse("3f93b180-d6a9-3e50-9c92-6be0607e96eb"));
     private static readonly Guid LegalEntityId = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
+    private static readonly Guid OtherLegalEntityId = Guid.Parse("bbdcc188-1acc-805e-8721-f43308540a4d");
+
+    [Fact]
+    public async Task ClaimSchedulerGivesQueuedTenantsAFairWorkerTurn()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        var prefix = $"integration-fairness-{Guid.NewGuid():N}";
+        await CleanupTestRowsAsync(admin);
+
+        var atlasFirst = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"{prefix}-atlas-1", 3);
+        var atlasSecond = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"{prefix}-atlas-2", 3);
+        var deltaFirst = await CreateQueuedRunAsync(dataSource, OtherTenant, OtherLegalEntityId, $"{prefix}-delta-1", 3);
+        var repository = new AnalysisRepository(dataSource);
+
+        var claims = await Task.WhenAll(
+            repository.ClaimNextJobAsync("analysis-test-fairness-a", TimeSpan.FromMinutes(2), default),
+            repository.ClaimNextJobAsync("analysis-test-fairness-b", TimeSpan.FromMinutes(2), default));
+        var first = claims[0];
+        var second = claims[1];
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(Tenant.Value, first!.TenantId);
+        Assert.Equal(OtherTenant.Value, second!.TenantId);
+
+        await DeleteRunAsync(admin, Tenant, atlasFirst);
+        await DeleteRunAsync(admin, Tenant, atlasSecond);
+        await DeleteRunAsync(admin, OtherTenant, deltaFirst);
+    }
 
     [Fact]
     public async Task ConcurrentDuplicateSubmissionsCreateOneDurableRun()
@@ -40,7 +71,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var runId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
         var first = await repository.ClaimNextJobAsync("analysis-test-a", TimeSpan.FromSeconds(30), default);
         Assert.NotNull(first);
         Assert.True(await repository.RenewLeaseAsync(first, TimeSpan.FromSeconds(30), default));
@@ -65,7 +96,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 1);
+        var runId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 1);
         var claim = await repository.ClaimNextJobAsync("analysis-test-failure", TimeSpan.FromSeconds(30), default);
         Assert.NotNull(claim);
         await repository.MarkFailedAsync(Tenant, claim, "analysis.source_unavailable", "test source outage", retryable: true, default);
@@ -82,7 +113,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var runId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
 
         var claims = await Task.WhenAll(
             repository.ClaimNextJobAsync("analysis-test-concurrent-a", TimeSpan.FromSeconds(30), default),
@@ -100,7 +131,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var queuedRunId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var queuedRunId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
 
         Assert.True(await repository.CancelAsync(Tenant, queuedRunId, default));
         Assert.Null(await repository.ClaimNextJobAsync("analysis-test-cancel-queued", TimeSpan.FromSeconds(30), default));
@@ -108,7 +139,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.Equal(0, await CountAsync(dataSource, "select count(*) from business_analysis.analysis_result where tenant_id=$1 and run_id=$2", Tenant.Value, queuedRunId));
         await DeleteRunAsync(admin, queuedRunId);
 
-        var runningRunId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var runningRunId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
         var claim = await repository.ClaimNextJobAsync("analysis-test-cancel-running", TimeSpan.FromSeconds(30), default);
         Assert.NotNull(claim);
         Assert.True(await repository.CancelAsync(Tenant, runningRunId, default));
@@ -130,7 +161,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var runId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
         var claim = await repository.ClaimNextJobAsync("analysis-test-permanent-failure", TimeSpan.FromSeconds(30), default);
         Assert.NotNull(claim);
 
@@ -150,7 +181,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var admin = CreateAdminDataSource();
         await CleanupTestRowsAsync(admin);
         var repository = new AnalysisRepository(dataSource);
-        var runId = await CreateQueuedRunAsync(dataSource, maxAttempts: 3);
+        var runId = await CreateQueuedRunAsync(dataSource, Tenant, LegalEntityId, $"integration-direct-{Guid.NewGuid():N}", 3);
         var claim = await repository.ClaimNextJobAsync("analysis-test-evidence-fence", TimeSpan.FromSeconds(30), default);
         Assert.NotNull(claim);
         var recommendation = new AnalysisRecommendationDto(
@@ -182,17 +213,17 @@ public sealed class AnalysisPostgresIntegrationTests
         return NpgsqlDataSource.Create(connectionString);
     }
 
-    private static async Task<Guid> CreateQueuedRunAsync(NpgsqlDataSource dataSource, int maxAttempts)
+    private static async Task<Guid> CreateQueuedRunAsync(NpgsqlDataSource dataSource, TenantId tenant, Guid legalEntityId, string idempotencyKey, int maxAttempts)
     {
-        var runId = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var definitionId = await new AnalysisRepository(dataSource).EnsureDefinitionAsync(Tenant, default); var now = DateTimeOffset.UtcNow;
+        var runId = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var definitionId = await new AnalysisRepository(dataSource).EnsureDefinitionAsync(tenant, default); var now = DateTimeOffset.UtcNow;
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
-        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
         await using (var run = new NpgsqlCommand("insert into business_analysis.analysis_run(tenant_id,legal_entity_id,id,definition_id,requested_by,requested_by_membership,idempotency_key,request_hash,filter_snapshot,status,requested_at) values($1,$2,$3,$4,$5,$6,$7,$8,'{}'::jsonb,'Queued',$9)", connection, transaction))
         {
-            Add(run, Tenant.Value, LegalEntityId, runId, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), $"integration-direct-{runId:N}", new string('a', 64), now); await run.ExecuteNonQueryAsync();
+            Add(run, tenant.Value, legalEntityId, runId, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), idempotencyKey, new string('a', 64), now); await run.ExecuteNonQueryAsync();
         }
-        await using (var job = new NpgsqlCommand("insert into business_analysis.analysis_job(tenant_id,legal_entity_id,id,run_id,max_attempts,next_attempt_at,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$6,$6)", connection, transaction)) { Add(job, Tenant.Value, LegalEntityId, jobId, runId, maxAttempts, now); await job.ExecuteNonQueryAsync(); }
+        await using (var job = new NpgsqlCommand("insert into business_analysis.analysis_job(tenant_id,legal_entity_id,id,run_id,max_attempts,next_attempt_at,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$6,$6)", connection, transaction)) { Add(job, tenant.Value, legalEntityId, jobId, runId, maxAttempts, now); await job.ExecuteNonQueryAsync(); }
         await transaction.CommitAsync();
         return runId;
     }
@@ -206,14 +237,16 @@ public sealed class AnalysisPostgresIntegrationTests
         await transaction.CommitAsync();
     }
 
-    private static async Task DeleteRunAsync(NpgsqlDataSource dataSource, Guid runId)
+    private static async Task DeleteRunAsync(NpgsqlDataSource dataSource, Guid runId) => await DeleteRunAsync(dataSource, Tenant, runId);
+
+    private static async Task DeleteRunAsync(NpgsqlDataSource dataSource, TenantId tenant, Guid runId)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
-        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(Tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
-        await using (var attempts = new NpgsqlCommand("delete from business_analysis.analysis_job_attempt where tenant_id=$1 and job_id in (select id from business_analysis.analysis_job where tenant_id=$1 and run_id=$2)", connection, transaction)) { Add(attempts, Tenant.Value, runId); await attempts.ExecuteNonQueryAsync(); }
-        await using (var jobs = new NpgsqlCommand("delete from business_analysis.analysis_job where tenant_id=$1 and run_id=$2", connection, transaction)) { Add(jobs, Tenant.Value, runId); await jobs.ExecuteNonQueryAsync(); }
-        await using (var runs = new NpgsqlCommand("delete from business_analysis.analysis_run where tenant_id=$1 and id=$2", connection, transaction)) { Add(runs, Tenant.Value, runId); await runs.ExecuteNonQueryAsync(); }
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction)) { scope.Parameters.AddWithValue(tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(); }
+        await using (var attempts = new NpgsqlCommand("delete from business_analysis.analysis_job_attempt where tenant_id=$1 and job_id in (select id from business_analysis.analysis_job where tenant_id=$1 and run_id=$2)", connection, transaction)) { Add(attempts, tenant.Value, runId); await attempts.ExecuteNonQueryAsync(); }
+        await using (var jobs = new NpgsqlCommand("delete from business_analysis.analysis_job where tenant_id=$1 and run_id=$2", connection, transaction)) { Add(jobs, tenant.Value, runId); await jobs.ExecuteNonQueryAsync(); }
+        await using (var runs = new NpgsqlCommand("delete from business_analysis.analysis_run where tenant_id=$1 and id=$2", connection, transaction)) { Add(runs, tenant.Value, runId); await runs.ExecuteNonQueryAsync(); }
         await transaction.CommitAsync();
     }
 
