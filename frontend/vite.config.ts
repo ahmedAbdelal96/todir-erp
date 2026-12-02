@@ -19,6 +19,15 @@ export default defineConfig({
       }
     }
   },
+  preview: {
+    proxy: {
+      "/api": {
+        target: process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:5080",
+        changeOrigin: true,
+        secure: false
+      }
+    }
+  },
   resolve: {
     alias: {
       "@app": path.resolve(sourceRoot, "app"),

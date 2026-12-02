@@ -445,6 +445,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
   test("HD-ROLE-03C: Administration Privacy, File Import & Reconciliation", async ({ page }) => {
     await loginUser(page, "support-manager@atlas.com");
     await page.goto("/support/admin", { waitUntil: "domcontentloaded", timeout: 30_000 });
+    console.log("[ADMIN DIAGNOSTIC] url=", page.url());
+    console.log("[ADMIN DIAGNOSTIC] resources=", await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => (entry as PerformanceResourceTiming).name).slice(-40)));
     await expect(page.getByTestId("support-admin-page")).toBeVisible({ timeout: 20_000 });
 
     const privacySurface = page.locator(".ui-surface").filter({ has: page.getByRole("heading", { name: /تحديث الحجز القانوني|Legal Hold/i }) });

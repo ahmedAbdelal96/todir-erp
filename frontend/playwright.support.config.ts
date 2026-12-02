@@ -11,6 +11,9 @@ if (!dbPassword || dbPassword.trim().length === 0) {
 }
 
 const diagnosticToken = process.env["TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN"] || "support-acceptance-diag-2026";
+const productionFrontend = process.env["SUPPORT_FRONTEND_MODE"] === "production";
+const frontendPort = productionFrontend ? "5182" : "5181";
+const externalFrontend = process.env["SUPPORT_FRONTEND_EXTERNAL"] === "true";
 const connectionString =
   process.env["TODIR_ACCEPTANCE_DB_CONNECTION"] ||
   `Host=${dbHost};Port=${dbPort};Database=${acceptanceDb};Username=${dbUser};Password=${dbPassword}`;
@@ -39,7 +42,7 @@ export default defineConfig({
   reporter: "list",
   expect: { timeout: 15_000 },
   use: {
-    baseURL: "http://127.0.0.1:5181",
+    baseURL: `http://127.0.0.1:${frontendPort}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure"
   },
@@ -74,7 +77,7 @@ export default defineConfig({
         TODIR_DATABASE_CONNECTION: connectionString,
         ConnectionStrings__Todir: connectionString,
         ConnectionStrings__DefaultConnection: connectionString,
-        TODIR_CORS_ORIGINS: "http://127.0.0.1:5181,http://localhost:5181",
+        TODIR_CORS_ORIGINS: "http://127.0.0.1:5181,http://localhost:5181,http://127.0.0.1:5182,http://localhost:5182",
         ASPNETCORE_ENVIRONMENT: "Development",
         TODIR_ENABLE_ACCEPTANCE_DIAGNOSTICS: "true",
         TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: diagnosticToken,
@@ -86,9 +89,11 @@ export default defineConfig({
         TODIR_FILES_SCANNER_PORT: process.env["TODIR_FILES_SCANNER_PORT"] || "3310"
       }
     },
-    {
-      command: "pnpm exec vite --host 127.0.0.1 --port 5181",
-      url: "http://127.0.0.1:5181/",
+    ...(!externalFrontend ? [{
+      command: productionFrontend
+        ? "pnpm exec vite preview --host 127.0.0.1 --port 5182"
+        : "pnpm exec vite --host 127.0.0.1 --port 5181",
+      url: `http://127.0.0.1:${frontendPort}/`,
       reuseExistingServer: false,
       stdout: "pipe",
       stderr: "pipe",
@@ -98,6 +103,6 @@ export default defineConfig({
         VITE_API_PROXY_TARGET: "http://127.0.0.1:5091",
         VITE_API_URL: "http://127.0.0.1:5091"
       }
-    }
+    }] : [])
   ]
 });
