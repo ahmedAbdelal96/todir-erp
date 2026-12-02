@@ -195,7 +195,8 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     Boolean(selectedRunId && (perm.canReadHistory || perm.canReadOwn))
   );
 
-  const isRunCompleted = status.data?.status === "Completed";
+  const isRunForActiveEntity = Boolean(status.data && status.data.legalEntityId === legalEntityId);
+  const isRunCompleted = status.data?.status === "Completed" && isRunForActiveEntity;
   const completedRunId = isRunCompleted ? selectedRunId : undefined;
 
   const result = useCollectionsAnalysisResult(
@@ -288,6 +289,20 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
     }
   }, [cancellationPendingRunId, selectedRunId, status.data?.status]);
 
+  // Fail-closed cross-entity URL guard: if a runId in the URL belongs to another legal entity (e.g. after remount or link paste), clear it
+  useEffect(() => {
+    if (selectedRunId && status.data && status.data.legalEntityId !== legalEntityId) {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("runId");
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  }, [legalEntityId, selectedRunId, setParams, status.data]);
+
   // Clear stale modal/drawer/mutation state when permissions, actor, membership, or selected run change
   useEffect(() => {
     setDrawerSelection(null);
@@ -334,13 +349,13 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         ? existingPending.idempotencyKey
         : generateKey();
 
-    const submittingEntry: PendingRunSubmission = {
+    const storedPending = savePendingRunSubmission({
       signature: requestSignature,
       idempotencyKey,
       state: existingPending?.state === "uncertain" ? "uncertain" : "submitting",
       submittedAt: existingPending?.submittedAt ?? Date.now()
-    };
-    savePendingRunSubmission(submittingEntry);
+    });
+    const submittingEntry: PendingRunSubmission = storedPending;
     setExistingRunNotice(null);
     setCancelRaceCompletedNotice(false);
 
@@ -402,8 +417,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
           ) {
             // If recovering an already-uncertain submission while paused/at-capacity, preserve the uncertain identity
             if (submittingEntry.state === "uncertain") {
-              const preserved: PendingRunSubmission = { ...submittingEntry, state: "uncertain" };
-              savePendingRunSubmission(preserved);
+              const preserved = savePendingRunSubmission({ ...submittingEntry, state: "uncertain" });
               setUncertainSubmission(preserved);
             } else {
               clearPendingRunSubmission(capturedScope.signature);
@@ -412,13 +426,12 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
             return;
           }
           // Network interruption or transient 5xx: preserve exact idempotency key for safe recovery
-          const uncertain: PendingRunSubmission = {
+          const uncertain = savePendingRunSubmission({
             signature: capturedScope.signature,
             idempotencyKey: submittingEntry.idempotencyKey,
             state: "uncertain",
             submittedAt: submittingEntry.submittedAt
-          };
-          savePendingRunSubmission(uncertain);
+          });
           setUncertainSubmission(uncertain);
         }
       }
@@ -998,7 +1011,11 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
         <div role="status" aria-live="polite">
           <Alert variant="warning" title={t("collectionsAnalysis.uncertainSubmissionTitle")}>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <span>{t("collectionsAnalysis.uncertainSubmissionMessage")}</span>
+              <span>
+                {uncertainSubmission.persisted === false
+                  ? t("collectionsAnalysis.uncertainSubmissionInMemoryMessage")
+                  : t("collectionsAnalysis.uncertainSubmissionMessage")}
+              </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
                 {perm.canCreateRun && !readOnlyLifecycle && (
                   <Button
@@ -1179,7 +1196,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                 <span>{failDesc}</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                  {perm.canCreateRun && !readOnlyLifecycle && (
+                  {failureReason !== "dataset_limit_reached" && perm.canCreateRun && !readOnlyLifecycle && (
                     <Button
                       size="compact"
                       variant="primary"

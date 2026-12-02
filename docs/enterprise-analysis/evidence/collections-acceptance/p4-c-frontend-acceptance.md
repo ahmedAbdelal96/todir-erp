@@ -28,15 +28,15 @@ Inspected journeys across business owner, finance manager, collections employee,
 | 7 | Saved values remain unchanged after newer run | Real Backend | `REAL-1` (newer `2026-12-04` run created, then `?runId=${createdRunId}` reopened with immutable values) | PASS |
 | 8 | Exact linked evidence retrieved from later page | Simulated Multi-Page + Real Drawer | `analysis-real-stack.spec.ts` (`INV-USD-PAGE2`) + `REAL-1` (`sourceType\|sourceItemId` verified) | PASS |
 | 9 | Legacy duplicate references fail closed | Unit / Slice Test | `subledger-slice.test.ts` (`legacyIncomplete`, `legacyAmbiguous`, cross-page `fetchBoundedLinkedEvidence`, repeated cursor, 500-row cap) | PASS |
-| 10 | Real queued/running cancellation | Real Backend + Simulated | `REAL-2` (real worker finishes 71-item seed in <1s; deterministic `Queued`/`Cancelled` proved in `SIMULATED-5`) | PASS (SIMULATED FOR DETERMINISTIC WINDOW) |
-| 11 | Real running cancellation / cancel-race | Simulated + Code | `SIMULATED-5` (`CancellationRequested` -> `Cancelled`) + `cancellationPendingRunId` / `cancelRaceCompletedNotice` | PASS (SIMULATED) |
+| 10 | Real queued/running cancellation | Real Backend + Simulated | `REAL-2` (real worker finishes 71-item seed in <1s; deterministic `Queued`/`Cancelled` proved in `SIMULATED-5` via `page.route`) | SIMULATED FOR DETERMINISTIC WINDOW |
+| 11 | Real running cancellation / cancel-race | Simulated (`page.route`) + Code | `SIMULATED-5` (`CancellationRequested` -> `Cancelled`) + `cancellationPendingRunId` / `cancelRaceCompletedNotice` | PASS (SIMULATED) |
 | 12 | Real/simulated failed-run recovery (`dataset_limit_reached`) | Simulated Fault + Unit | `SIMULATED-3` (`failureCode: "analysis.dataset_limit_reached"`) + `subledger-slice.test.ts` | PASS |
 | 13 | Processing pause with authorized saved history available | Simulated Fault | `SIMULATED-3` (`503 analysis.processing_paused` preserves uncertain key & history) | PASS |
 | 14 | Admission-capacity handling (`503 analysis.admission_capacity`) | Simulated Fault | `SIMULATED-3` (`الخدمة مشغولة حالياً`) | PASS |
 | 15 | Unsupported dataset handling (`analysis.dataset_limit_reached`) | Simulated Fault | `SIMULATED-3` (business copy without exposing `100,000` raw threshold) | PASS |
 | 16 | Genuine empty result (`SECONDARY` entity) | Real Backend | `REAL-2` (`d8eb39bb-b048-7c5d-bacd-e3a923eee21c`) | PASS |
 | 17 | Retrieval failure does not appear as empty data | Simulated Fault | `analysis-real-stack.spec.ts` (`500` on `/recommendations`) | PASS |
-| 18 | Resource-level restricted user (`403`) | Real Backend + Simulated | `REAL-2` (`sales@atlas.com` route/resource) + `SIMULATED-5` (`200 Completed` status with `403` on `/result`) | PASS |
+| 18 | Resource-level restricted user (`403`) | Real Backend (`sales@atlas.com`) + Simulated (`page.route` `/result` `403`) | `REAL-2` (`sales@atlas.com`) + `SIMULATED-5` (`200 Completed` status with intercepted `403` on `/result`) | REAL (ROUTE/ROLE) + SIMULATED (RESOURCE-ONLY) |
 | 19 | Permission or scope change while request is delayed | Simulated + Unit | `SIMULATED-5` (delayed `POST /runs` + entity switch) + `activeScopeRef` (`actorId`, `membershipId`, `tenantId`, `legalEntityId`, `permKey`, `selectedRunId`, `reviewTargetId`) | PASS |
 | 20 | Review conflict recovery (`409`) retaining note | Real Backend | `REAL-1` (concurrent API `204` -> UI `409` -> note preserved) | PASS |
 | 21 | Accept, Defer, Reject persistence | Real Backend | `REAL-1` (`Accept` + mobile `Defer`) + `analysis-real-stack.spec.ts` | PASS |
@@ -69,4 +69,10 @@ Inspected screenshots in `artifacts/analysis-acceptance/p4-c/`:
 - `p4c-07-dataset-limit-failed.png` (Dataset limit failed state with accessible history)
 - `p4c-08-english-ltr-history.png` (English LTR history pagination)
 
-Shared `AppShell` note: minor topbar tenant-pill clipping at narrow widths is in `frontend/app/` outside Analysis module ownership.
+## 5. Shared Frontend Backlog (`AppShell` — Outside Analysis Ownership)
+
+Independently observed during visual inspection and recorded for a separate shared-frontend mission (no `frontend/app/` redesign performed in this mission):
+1. Desktop header clipping at `1280×720`.
+2. Tenant/user identity wrapping in the topbar.
+3. Language-switch control wrapping.
+4. Excessive mobile header height at `390×844`.

@@ -358,6 +358,7 @@ export interface PendingRunSubmission {
   readonly idempotencyKey: string;
   readonly state: "submitting" | "uncertain";
   readonly submittedAt: number;
+  readonly persisted?: boolean;
 }
 
 const PENDING_RUN_STORAGE_PREFIX = "todir.analysis.pendingRun:";
@@ -378,11 +379,15 @@ export function readPendingRunSubmission(signature: string): PendingRunSubmissio
   if (!signature) return null;
   const storage = getSafeSessionStorage();
   if (!storage) {
-    return inMemoryPendingRunStore.get(signature) ?? null;
+    const mem = inMemoryPendingRunStore.get(signature);
+    return mem ? { ...mem, persisted: false } : null;
   }
   try {
     const raw = storage.getItem(`${PENDING_RUN_STORAGE_PREFIX}${signature}`);
-    if (!raw) return inMemoryPendingRunStore.get(signature) ?? null;
+    if (!raw) {
+      const mem = inMemoryPendingRunStore.get(signature);
+      return mem ? { ...mem, persisted: false } : null;
+    }
     const parsed = JSON.parse(raw) as Partial<PendingRunSubmission>;
     if (
       parsed.signature === signature &&
@@ -394,26 +399,33 @@ export function readPendingRunSubmission(signature: string): PendingRunSubmissio
         signature: parsed.signature,
         idempotencyKey: parsed.idempotencyKey,
         state: parsed.state,
-        submittedAt: typeof parsed.submittedAt === "number" ? parsed.submittedAt : Date.now()
+        submittedAt: typeof parsed.submittedAt === "number" ? parsed.submittedAt : Date.now(),
+        persisted: true
       };
     }
   } catch {
     // Fallback to in-memory store if storage read/parse fails
-    return inMemoryPendingRunStore.get(signature) ?? null;
+    const mem = inMemoryPendingRunStore.get(signature);
+    return mem ? { ...mem, persisted: false } : null;
   }
   return null;
 }
 
-export function savePendingRunSubmission(entry: PendingRunSubmission): void {
-  if (!entry.signature) return;
-  inMemoryPendingRunStore.set(entry.signature, entry);
+export function savePendingRunSubmission(entry: PendingRunSubmission): PendingRunSubmission {
+  if (!entry.signature) return { ...entry, persisted: false };
   const storage = getSafeSessionStorage();
-  if (!storage) return;
-  try {
-    storage.setItem(`${PENDING_RUN_STORAGE_PREFIX}${entry.signature}`, JSON.stringify(entry));
-  } catch {
-    // In-memory store retains the key when sessionStorage is unavailable or full
+  let persisted = false;
+  if (storage) {
+    try {
+      storage.setItem(`${PENDING_RUN_STORAGE_PREFIX}${entry.signature}`, JSON.stringify(entry));
+      persisted = true;
+    } catch {
+      persisted = false;
+    }
   }
+  const stored: PendingRunSubmission = { ...entry, persisted };
+  inMemoryPendingRunStore.set(entry.signature, stored);
+  return stored;
 }
 
 export function clearPendingRunSubmission(signature: string): void {

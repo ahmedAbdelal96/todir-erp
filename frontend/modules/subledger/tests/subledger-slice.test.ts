@@ -19,8 +19,10 @@ import {
   getStableEvidenceIdentity,
   groupMetricsByCurrency,
   mergeCursorPages,
+  readPendingRunSubmission,
   resolveAnalysisPermissions,
   resolveEvidenceForRecommendation,
+  savePendingRunSubmission,
   summarizeRecommendationCustomers
 } from "../components/collections-analysis-helpers.ts";
 import {
@@ -451,7 +453,6 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
           ruleCode: "OVERDUE_HIGH_BALANCE",
           status: "Open",
           priority: "High",
-          partyId: undefined,
           partyLabel: "اسم متكرر بدون معرّف",
           explanation: "e5",
           version: 1
@@ -572,5 +573,17 @@ describe("Subledger Vertical Slice Contracts & Invariants", () => {
     assert.equal(MAX_BOUNDED_EVIDENCE_ROWS, 500);
     assert.deepEqual(requestedPageSizes, [50]);
     assert.equal(cappedRes.status, "incomplete");
+
+    // In-memory pending submission fallback when sessionStorage is unavailable (persisted: false)
+    const savedInMem = savePendingRunSubmission({
+      signature: "u1|m1|t1|e1|2026-12-02",
+      idempotencyKey: "k-mem-1",
+      state: "uncertain",
+      submittedAt: 1000
+    });
+    assert.equal(savedInMem.persisted, false);
+    const readInMem = readPendingRunSubmission("u1|m1|t1|e1|2026-12-02");
+    assert.equal(readInMem?.idempotencyKey, "k-mem-1");
+    assert.equal(readInMem?.persisted, false);
   });
 });

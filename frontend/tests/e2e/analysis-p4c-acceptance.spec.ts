@@ -248,7 +248,11 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     await loginAs(page, "admin@atlas.com", "ar", ATLAS_MAIN_ENTITY_ID);
     await page.goto("/subledger/analysis/collections-hygiene");
     await page.getByLabel("احتساب التأخير قبل تاريخ").fill("2026-12-03");
+    const mainPostPromise = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/analysis/runs")
+    );
     await page.getByRole("button", { name: "بدء تحليل جديد" }).first().click();
+    await mainPostPromise;
 
     // Cancel immediately if cancel button is visible while Queued/Running
     const cancelBtn = page.getByRole("button", { name: "إلغاء التحليل" });
@@ -340,7 +344,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
 
     // Paused service while recovering uncertain submission -> must NOT discard uncertain identity!
     mode = "paused";
-    await page.getByRole("button", { name: "تأكيد وإعادة إرسال نفس الطلب" }).click();
+    await page.getByRole("button", { name: "التحقق من الطلب أو إعادة المحاولة" }).click();
     await expect(page.getByText("خدمة التحليل متوقفة مؤقتاً")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/تم الاحتفاظ بطلبك السابق/)).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "p4c-06-paused-with-history.png") });
@@ -348,7 +352,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     // Succeed recovery -> must send EXACT SAME idempotency key!
     mode = "succeed";
     await page.reload();
-    await page.getByRole("button", { name: "تأكيد وإعادة إرسال نفس الطلب" }).click();
+    await page.getByRole("button", { name: "التحقق من الطلب أو إعادة المحاولة" }).click();
     await expect.poll(() => postCount).toBe(3);
     expect(seenKeys[0]).toBeTruthy();
     expect(seenKeys[1]).toBe(seenKeys[0]);
@@ -384,6 +388,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
     });
     await page.goto(`/subledger/analysis/collections-hygiene?runId=${failedRunId}`);
     await expect(page.getByText("يتجاوز حجم البيانات النطاق المدعوم")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("alert").getByRole("button", { name: "بدء تحليل جديد" })).toHaveCount(0);
     await page.screenshot({ path: path.join(ARTIFACTS, "p4c-07-dataset-limit-failed.png") });
   });
 
@@ -552,7 +557,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
           id: partialAuthRunId,
           code: "collections-hygiene",
           status: "Completed",
-          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          legalEntityId: ATLAS_SECONDARY_ENTITY_ID,
           requestedAt: "2026-12-02T10:00:00Z",
           completedAt: "2026-12-02T10:00:10Z",
           warnings: []
@@ -576,7 +581,7 @@ test.describe("EA-P4-C Collections Analysis Acceptance", () => {
           id: cancelRunId,
           code: "collections-hygiene",
           status: simStatus,
-          legalEntityId: ATLAS_MAIN_ENTITY_ID,
+          legalEntityId: ATLAS_SECONDARY_ENTITY_ID,
           requestedAt: "2026-12-02T10:00:00Z",
           completedAt: null,
           warnings: []
