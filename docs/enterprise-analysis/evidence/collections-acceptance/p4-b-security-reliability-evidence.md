@@ -1,51 +1,58 @@
 # P4-B security, reliability and production-readiness evidence
 
 **Date:** 2026-12-02  
-**Scope:** backend-only Analysis reliability and security gate; no frontend source or frontend tests changed.
+**Scope:** backend-only Analysis security, recovery and operational acceptance. No frontend source or frontend tests were changed.
 
-## Delivered backend corrections
+## Delivered correction
 
-- Added a tenant-scoped, transaction-advisory-lock admission guard with a bounded pending-run setting. Idempotent retries return the authoritative persisted status; a different request fails closed with `analysis.admission_capacity` when the tenant cap is reached.
-- Added configuration kill switches. Disabled submissions or workers return `analysis.processing_paused` (`503`), and worker readiness returns `503` while the worker is disabled.
-- Revalidated Analysis module lifecycle and entitlement immediately before cancellation, review, and publication. A run cannot publish after the stored legal entity/module becomes unavailable.
-- Added a safe persisted `failureCode` to run DTOs without exposing failure detail or stack traces.
-- Registered the Ledger dependency in the dedicated AnalysisWorker host and added the direct project reference required by that composition root.
-- Added a forward-only database hardening script that removes PUBLIC execution of Analysis job claim/lease functions while retaining the `erp_app` grants.
-- Restored `planning-schema.sql` to its historical applied checksum. The existing `planning-forward-fix-acceptance-idempotency.sql` remains the sole forward change for the three planning idempotency columns.
+- Analysis admission remains tenant-scoped, bounded and idempotent. A same-actor retry returns the authoritative persisted status; a different actor or membership using the same key receives the generic `analysis.idempotency_conflict` without run identity or status disclosure.
+- Invalid history cursors now fail with the public `400 analysis.cursor_invalid` contract instead of an unhandled server error.
+- Worker and API lifecycle, readiness and publication checks remain fail-closed; the Analysis worker registers Ledger, pause switches return `analysis.processing_paused`, and persisted failure codes do not expose stack traces.
+- The recommendation evidence correction reserves canonical stable identities for every independently selected recommendation, deduplicates overlapping rule matches, and fills the remaining bounded evidence budget with the existing sampling policy. The hard 500-row limit and fail-closed publication validation remain unchanged.
+- The database forward fix keeps claim/lease functions unavailable to PUBLIC while retaining the explicit runtime grant. Planning's applied baseline checksum remains historical; the existing forward-fix remains additive.
 
-## Independent reproduction and correction
+## Regression fixture and selection proof
 
-The deterministic skew fixture contained 603 high-value overdue items, three overlapping rule matches, and nine smaller eligible partially settled items. Actual recommendations were selected by the existing rule-local limits: 100 overdue and 12 partial-settlement recommendations. The corrected publication path reserves the canonical stable identities of all selected recommendations, deduplicates the reservation set, then fills the remaining evidence budget with the existing sampling order. The result was 109 distinct mandatory identities and 500 unique evidence rows; repeated selection was deterministic and every persisted recommendation had an evidence row.
+The independent deterministic fixture contained 603 high-value overdue items, three overlapping rule matches, and nine smaller eligible partially settled items. Existing approved rule-local limits selected 100 overdue and 12 partial-settlement recommendations. Their canonical identities produced 109 distinct mandatory evidence identities. Repeated selection was identical, the persisted evidence set was 500 unique rows, and every selected recommendation had persisted evidence. No financial formula, threshold, historical result or public API shape changed.
 
-## Verification commands and results
+## Recovery and runtime evidence
 
 | Gate | Result |
 |---|---|
-| Fresh template0 `DbMigrator --seed development` on `todir_p4b_final_fresh_20261202` | PASS — 314 ordered scripts from 29 manifests; Development Seed Ready `2026-10-10` |
-| Existing-schema upgrade from `todir_analysis_reliability_20261128c` to `todir_p4b_upgrade_20261202` | PASS — old planning baseline was already applied, planning idempotency forward-fix applied, Analysis security hardening applied; no journal hash rewrite |
-| `dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj --configuration Release --no-restore` with real PostgreSQL | PASS — 17/17 |
-| `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --configuration Release --no-restore` | PASS — 23/23 |
+| Fresh template0 DbMigrator and Development Seed | PASS — `todir_p4br_oracle_20261202`; 314 ordered scripts from 29 manifests; Development Seed Ready `2026-10-10` |
+| Clean Development Seed API/AnalysisWorker oracle after the last source change | PASS — run `01a23696-fa56-7ac6-b663-ae78f7506a80` reached `Completed`; six definition-v3 metrics; 39 evidence; 35 recommendations; HTTP result/resource reads succeeded |
+| Financial oracle | PASS — gross open/due/overdue debit **622,815 EGP**; open credit **30,550 EGP**; signed net open/due **592,265 EGP** |
+| RabbitMQ connected startup | PASS — broker ping and local alarms passed; API and AnalysisWorker buses started on `/erp-dev`; API, AnalysisWorker and operational Worker readiness returned `200` |
+| RabbitMQ interruption/recovery | PASS — the broker was stopped and restarted; ping passed and API/AnalysisWorker readiness recovered to `200`; PostgreSQL job durability remained authoritative |
+| Encrypted logical Analysis backup | PASS — backup `backup-2a6b48b324d14076a53f9d0adcaadb0b`, PostgreSQL 18.6, AES-256-GCM, SHA-256 `724fbe95b542a733929e1ec9fe1d3463b080859fc415894061bf0e6cfe968a91`, 6.22 seconds |
+| Isolated restore verification | PASS — disposable labelled PostgreSQL target, `recovery_verify_a4b20261202`, 29.28 seconds; manifest/checksum, tenant count 2 and 771 FORCE RLS tables verified |
+| Post-restore migration/runtime | PASS — DbMigrator re-applied/verified 314 scripts; API `/health/ready` returned `200` using restored `erp_app` credentials |
+| Restored Analysis population | PASS — 51,002 history rows across two tenant/legal-entity scopes, 39 evidence rows, 35 recommendations, one result and one review; `erp_app` is non-superuser, non-createdb and `rolbypassrls=false` |
+| History cursor population | PASS WITH BOUNDED SCOPE — 50,001-row original scope traversed in 501 pages of 100 with unique identities; a newer concurrent insert was excluded from the in-progress backwards cursor snapshot as intended; malformed cursor returned `400` |
+| Actor-safe idempotency | PASS — Analysis PostgreSQL suite includes the cross-actor disclosure regression |
+
+The 51,002-row recovery population is a storage, migration, RLS, bounded-history and cursor proof. Only the real Development Seed run carries the complete result/evidence/recommendation/review graph; synthetic history rows intentionally do not claim fabricated financial results.
+
+## Verification commands and results
+
+| Command | Result |
+|---|---|
+| `pwsh -NoProfile -File backend/DbMigrator/Database/pitr-recovery-drill.ps1 -EvidenceRoot artifacts/recovery-p4br-93edca4573dd417494759962d43dca64` | PASS — logical backup/restore, PITR target, latest archived point, wrong-key/unsafe-target/failed-backup/missing-WAL/corrupt-WAL negatives, runtime RLS and restored API health |
+| `dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj --configuration Release --no-restore --verbosity minimal` | PASS — 18/18 |
+| `dotnet test backend/Tests/Security/SecurityTests.csproj --configuration Release --no-restore --verbosity minimal` | PASS — 7/7 |
+| `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --configuration Release --no-restore --verbosity minimal` | PASS — 23/23 |
 | `dotnet build backend/Backend.sln --configuration Release --no-restore -m:1` | PASS — 0 warnings, 0 errors |
-| Analysis/worker/API focused Release builds | PASS — 0 warnings, 0 errors |
-| Real PostgreSQL privilege assertions | PASS — PUBLIC cannot execute claim/renew; `erp_app` can claim; runtime cannot create objects in `business_analysis` |
-| Real API + AnalysisWorker readiness on fresh final database | PASS — API `200`, worker `200` |
-| Real API run on the upgraded disposable database | PASS — login, durable `202`, `Queued → Running → Completed`, persisted result/evidence/recommendations |
-| Worker disabled readiness and submission pause | PASS — readiness `503`; submission `503 analysis.processing_paused` |
+| Real API + AnalysisWorker + RabbitMQ runtime | PASS — connected startup, interruption/recovery, durable `202`, `Queued → Completed`, result/evidence/recommendation reads |
+| Real restored API runtime | PASS — `/health/ready` `200` on isolated restored database |
 
-## Clean Development Seed reconciliation
+## Operational controls and observability
 
-The approved fixture and cutoff remain unchanged:
+The accepted operational path is documented in [analysis-recovery.md](../../../runbooks/analysis-recovery.md), [database-restore.md](../../../runbooks/database-restore.md), [rabbitmq-outage.md](../../../runbooks/rabbitmq-outage.md), [deploy.md](../../../runbooks/deploy.md), and [rollback.md](../../../runbooks/rollback.md). Analysis phase logs emit bounded `ANALYSIS_PERF` events for claim, extraction, calculation and publication; queue status, retry/failure code, readiness, broker health and database checks remain the authoritative operational signals. Redis invalidation was unavailable on this local host during the operational Worker run; PostgreSQL remained authoritative and this did not block Analysis API/worker acceptance.
 
-- Gross open/due/overdue debit: **622,815 EGP**
-- Open credit: **30,550 EGP**
-- Signed net open/due: **592,265 EGP**
-- Evidence rows: **39**
-- Recommendations: **35**
+## Remaining limitations / non-claims
 
-No financial formula, recommendation threshold, historical result, or public route was changed.
-
-## Remaining limitations and explicit non-claims
-
-- RabbitMQ was stopped in this local environment; API and worker logs recorded broker-unreachable retries. PostgreSQL-backed Analysis persistence/readiness was verified, but broker-connected integration and queue recovery were not re-certified in this run.
-- This gate is not production-capacity certification, a full disaster-recovery restore certification, a customer-scale history benchmark, or a P4-C/P5 implementation.
-- Finance/domain owner approval, historical/branch-capable source contracts, and cash KPI ownership remain deferred exactly as recorded in the existing acceptance documents.
+- This is not production-capacity certification or a contractual RPO/RTO. The large-history proof is bounded to 51,002 persisted run rows; it does not fabricate 51,002 financial result graphs.
+- The local authorization proof covers the existing backend permission/RLS gates and actor-safe idempotency. A complete production role matrix, membership revocation exercise and external identity-provider recovery remain operational follow-up.
+- Deployment rollback was documented and compatibility-checked locally, but a production release rollback was not executed against infrastructure outside the repository's disposable environment.
+- Redis was unavailable to the existing operational Worker on this host; its invalidation path is explicitly best-effort because PostgreSQL is authoritative.
+- Finance/domain owner approval for signed display semantics and the cash KPI deferral remains outstanding. P4-C and P5 were not started.

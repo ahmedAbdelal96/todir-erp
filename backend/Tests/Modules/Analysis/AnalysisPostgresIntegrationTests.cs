@@ -56,9 +56,11 @@ public sealed class AnalysisPostgresIntegrationTests
         var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, null, DateOnly.FromDateTime(DateTime.UtcNow), 25);
         var key = $"integration-concurrent-{Guid.NewGuid():N}";
         var hash = AnalysisRepository.Hash(request);
+        var actor = Guid.CreateVersion7();
+        var membership = Guid.CreateVersion7();
 
         var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => repository.CreateRunAsync(
-            Tenant, request, key, hash, definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default)));
+            Tenant, request, key, hash, definitionId, actor, membership, default)));
 
         Assert.Single(results.Select(result => result.RunId).Distinct());
         Assert.Equal(1, results.Count(result => !result.Existing));
@@ -76,9 +78,11 @@ public sealed class AnalysisPostgresIntegrationTests
         var definitionId = await repository.EnsureDefinitionAsync(Tenant, default);
         var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, null, DateOnly.FromDateTime(DateTime.UtcNow), 25);
         var key = $"integration-capacity-{Guid.NewGuid():N}";
-        var first = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+        var actor = Guid.CreateVersion7();
+        var membership = Guid.CreateVersion7();
+        var first = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, actor, membership, default, maxPendingRuns: 1);
 
-        var queuedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+        var queuedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, actor, membership, default, maxPendingRuns: 1);
         Assert.True(queuedRetry.Existing);
         Assert.Equal(first.RunId, queuedRetry.RunId);
         Assert.Equal("Queued", queuedRetry.Status);
@@ -88,11 +92,32 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.Equal("analysis.admission_capacity", capacity.Code);
 
         await ExecuteAdminAsync(admin, "update business_analysis.analysis_run set status='Completed', completed_at=now() where tenant_id=$1 and id=$2", Tenant.Value, first.RunId);
-        var completedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, Guid.CreateVersion7(), Guid.CreateVersion7(), default, maxPendingRuns: 1);
+        var completedRetry = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, actor, membership, default, maxPendingRuns: 1);
         Assert.True(completedRetry.Existing);
         Assert.Equal("Completed", completedRetry.Status);
 
         await DeleteRunAsync(admin, first.RunId);
+    }
+
+    [Fact]
+    public async Task IdempotencyKeyCannotDiscloseAnotherActorsRun()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var definitionId = await repository.EnsureDefinitionAsync(Tenant, default);
+        var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, DateOnly.FromDateTime(DateTime.UtcNow.Date), null, 100);
+        var key = $"integration-actor-bound-{Guid.NewGuid():N}";
+        var actor = Guid.CreateVersion7(); var membership = Guid.CreateVersion7();
+        var otherActor = Guid.CreateVersion7(); var otherMembership = Guid.CreateVersion7();
+        var created = await repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, actor, membership, default);
+
+        var conflict = await Assert.ThrowsAsync<AnalysisException>(() => repository.CreateRunAsync(Tenant, request, key, AnalysisRepository.Hash(request), definitionId, otherActor, otherMembership, default));
+        Assert.Equal("analysis.idempotency_conflict", conflict.Code);
+        Assert.DoesNotContain(created.RunId.ToString("D"), conflict.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Queued", conflict.Message, StringComparison.OrdinalIgnoreCase);
+        await DeleteRunAsync(admin, created.RunId);
     }
 
     [Fact]

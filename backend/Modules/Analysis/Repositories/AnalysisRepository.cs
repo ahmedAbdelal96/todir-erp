@@ -49,14 +49,15 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         }
         var runIdNew = Guid.CreateVersion7(); var jobId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
         var snapshot = JsonSerializer.Serialize(request, JsonOptions);
-        await using (var existing = new NpgsqlCommand("select id,request_hash,status from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction))
+        await using (var existing = new NpgsqlCommand("select id,request_hash,status,requested_by,requested_by_membership from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction))
         {
             Add(existing, tenantId.Value, request.LegalEntityId, idempotencyKey);
             await using var reader = await existing.ExecuteReaderAsync(ct);
             if (await reader.ReadAsync(ct))
             {
-                var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2);
+                var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2); var existingActor = reader.GetGuid(3); var existingMembership = reader.GetGuid(4);
                 await reader.CloseAsync();
+                if (existingActor != actorId || existingMembership != membershipId) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key is already in use.");
                 if (!string.Equals(priorHash, requestHash, StringComparison.Ordinal)) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key was already used for a different request.");
                 await transaction.CommitAsync(ct); return (existingRunId, true, status);
             }
@@ -75,11 +76,12 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         }
         if (insertedRunId is null)
         {
-            await using var existing = new NpgsqlCommand("select id,request_hash,status from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
+            await using var existing = new NpgsqlCommand("select id,request_hash,status,requested_by,requested_by_membership from business_analysis.analysis_run where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
             Add(existing, tenantId.Value, request.LegalEntityId, idempotencyKey);
             await using var reader = await existing.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) throw new AnalysisException("analysis.idempotency_race", "The idempotency request could not be resolved.");
-            var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2); await reader.CloseAsync();
+            var existingRunId = reader.GetGuid(0); var priorHash = reader.GetString(1); var status = reader.GetString(2); var existingActor = reader.GetGuid(3); var existingMembership = reader.GetGuid(4); await reader.CloseAsync();
+            if (existingActor != actorId || existingMembership != membershipId) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key is already in use.");
             if (!string.Equals(priorHash, requestHash, StringComparison.Ordinal)) throw new AnalysisException("analysis.idempotency_conflict", "The idempotency key was already used for a different request.");
             await transaction.CommitAsync(ct); return (existingRunId, true, status);
         }

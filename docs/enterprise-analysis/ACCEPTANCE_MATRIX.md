@@ -92,11 +92,15 @@ P4-A backend acceptance is complete for this authorized engineering gate. It is 
 
 | Gate | Result | Evidence / limitation |
 |---|---|---|
-| P4B-G01 admission and idempotency | PASS | Tenant-scoped bounded admission; authoritative same-key retry status; PostgreSQL test 17/17. |
-| P4B-G02 worker composition and readiness | PASS | Ledger dependency registered; fresh API/worker readiness 200; disabled worker readiness 503. |
+| P4B-G01 admission and idempotency | PASS | Tenant-scoped bounded admission; authoritative same-actor retry status; cross-actor key disclosure denied; PostgreSQL Analysis test 18/18. |
+| P4B-G02 worker composition and readiness | PASS | Ledger dependency registered; RabbitMQ-connected API/AnalysisWorker/operational Worker readiness 200; disabled worker readiness 503. |
 | P4B-G03 lifecycle and fail-closed publication | PASS | Submission/cancel/review/publication revalidation and safe failure code; no partial publication path added. |
 | P4B-G04 database security | PASS | PUBLIC execution revoked for claim/lease functions; `erp_app` grant retained; real PostgreSQL privilege checks passed. |
 | P4B-G05 migration compatibility | PASS | Fresh template0 and old-schema forward-upgrade both pass; planning baseline checksum preserved. |
 | P4B-G06 recommendation evidence | PASS | Skew fixture: 603 overdue, overlapping rules, 9 partial candidates; 109 mandatory identities, 500 unique evidence rows, all recommendations linked. |
-| P4B-G07 clean Development Seed oracle | PASS | 622,815 EGP debit; 30,550 EGP credit; 592,265 EGP signed net; 39 evidence; 35 recommendations. |
-| P4B-G08 final gates | PASS WITH LOCAL LIMITS | Architecture 23/23; Release solution 0/0; RabbitMQ unavailable, so broker-connected recovery and full DR are deferred. |
+| P4B-G07 clean Development Seed oracle | PASS | After the last source change: 622,815 EGP debit; 30,550 EGP credit; 592,265 EGP signed net; 39 evidence; 35 recommendations. |
+| P4B-G08 backup/restore and recovery | PASS WITH BOUNDED LIMITS | Encrypted logical backup 6.22s; isolated restore 29.28s; 314 scripts, 2 tenants, 771 FORCE RLS tables, 51,002 history rows, 39 evidence, 35 recommendations, one result and one review. Not an RPO/RTO commitment. |
+| P4B-G09 history and operational resilience | PASS WITH BOUNDED LIMITS | 50,001-row cursor traversal in 501 pages, concurrent newer insert excluded from the active backwards cursor, malformed cursor 400, RabbitMQ interruption/recovery passed. Full production role/recovery matrix and infrastructure rollback remain open. |
+| P4B-G10 final gates | PASS WITH LOCAL LIMITS | Security 7/7; Architecture 23/23; Release solution 0 warnings/0 errors. Redis invalidation was unavailable on the local operational Worker host; PostgreSQL remained authoritative. |
+
+P4-B-R delivery status remains `NOT COMPLETE` because mandatory production-scale and operational acceptance items are not fully proven outside the bounded local environment. P4-C and P5 were not started.

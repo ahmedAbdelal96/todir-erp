@@ -1,6 +1,6 @@
 # Current status
 
-**Status:** `BACKEND_COMPLETE_WITH_LOCAL_LIMITS`; P4-B security/reliability engineering is verified with local infrastructure limits, while financial-owner sign-off and production-readiness dependencies remain outstanding.  
+**Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
 **As of:** 2026-12-02  
 **Branch / commit:** `dev` / final delivery SHA is recorded in the P4-B evidence and delivery report
 
@@ -43,11 +43,11 @@ The Collections Analysis Decision Workspace (`frontend/modules/subledger/pages/c
 
 P4-A backend acceptance is `COMPLETE` for its authorized local integrity/performance gate, while this is not full P4 completion or production-capacity certification. The recovered PostgreSQL environment completed fresh 50k, exactly-100k-total, and beyond-boundary runtime evidence using one disposable clone per scenario. The 100k-total runs completed; the 100,040-source-fact runs failed closed with `analysis.dataset_limit_reached` and no partial publication. The implemented correction is recorded in [analysis-performance-operational-evidence.md](evidence/collections-acceptance/analysis-performance-operational-evidence.md): tenant-fair job admission with a short claim-decision advisory lock, a running-tenant lease index, a due-date pagination index, and bounded benchmark preparation/telemetry. No frontend code, public API, financial formula, recommendation rule, evidence bound, or historical result was changed.
 
-## P4-B security, reliability and production-readiness gate — 2026-12-02
+## P4-B-R security, recovery and operational gate — 2026-12-02
 
-The backend correction and its evidence are recorded in [p4-b-security-reliability-evidence.md](evidence/collections-acceptance/p4-b-security-reliability-evidence.md). The gate closes the known Analysis admission/idempotency, worker composition, lifecycle revalidation, readiness/kill-switch, database-function privilege, planning-baseline drift, and recommendation-evidence reservation risks. Fresh and existing-schema migration paths both pass; Analysis tests are 17/17, ArchitectureTests 23/23, and the Release solution build is 0 warnings/0 errors. The approved Development Seed financial oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence rows and 35 recommendations.
+The focused backend correction and fresh evidence are recorded in [p4-b-security-reliability-evidence.md](evidence/collections-acceptance/p4-b-security-reliability-evidence.md). Actor-safe idempotency and malformed-cursor handling are now covered by the 18/18 Analysis suite. RabbitMQ-connected startup and interruption/recovery passed, the encrypted logical backup and isolated restore passed, the restored database retained 51,002 history rows across two tenant/legal-entity scopes, and the restored API returned readiness `200`. The clean Development Seed oracle after the last source change remains **622,815 EGP** gross debit, **30,550 EGP** open credit, **592,265 EGP** signed net, **39** evidence rows and **35** recommendations.
 
-This is `BACKEND_COMPLETE_WITH_LOCAL_LIMITS`, not full P4 production readiness: RabbitMQ was unavailable during the final local runtime, and broker-connected recovery, full disaster-restore certification, customer-scale history certification and production capacity remain open. No frontend code or frontend test was modified; P4-C/P5 were not started.
+Delivery remains `NOT COMPLETE`, not a production sign-off: the large-history proof is a bounded persisted-history/cursor/recovery proof and does not populate 51,002 financial result graphs; a full production role/membership recovery matrix, infrastructure rollback exercise, contractual RPO/RTO and finance-owner approval remain open. Redis invalidation was unavailable on the local operational Worker host but PostgreSQL remained authoritative. No frontend code or frontend test was modified; P4-C/P5 were not started.
 
 ## Completed P1 work
 

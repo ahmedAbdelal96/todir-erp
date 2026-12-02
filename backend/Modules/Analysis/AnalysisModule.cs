@@ -35,7 +35,12 @@ public static class AnalysisModuleExtensions
             try { var definition = await repository.EnsureDefinitionAsync(Tenant(h), ct); var hash = AnalysisRepository.Hash(request); var maxPending = Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_MAX_PENDING_RUNS", 1000), 1, 10_000); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct, maxPending); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = created.Status }); }
             catch (AnalysisException ex) { return Problem(ex.Code switch { "analysis.idempotency_conflict" => 409, "analysis.admission_capacity" => 503, _ => 400 }, ex.Code); }
         });
-        group.MapGet("/runs", async (Guid legalEntityId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.history.read", legalEntityId, ct) ? Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, ct)) : Results.Forbid());
+        group.MapGet("/runs", async (Guid legalEntityId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
+        {
+            if (!await Read(h, s, a, "analysis.history.read", legalEntityId, ct)) return Results.Forbid();
+            try { return Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, ct)); }
+            catch (AnalysisException ex) when (ex.Code == "analysis.cursor_invalid") { return Problem(400, ex.Code); }
+        });
         group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", true, ct) ? (await r.GetRunAsync(Tenant(h), runId, ct) is { } run ? Results.Ok(run) : Results.NotFound()) : Results.Forbid());
         group.MapGet("/runs/{runId:guid}/result", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.result.read", false, ct) ? (await r.GetResultAsync(Tenant(h), runId, ct) is { } result ? Results.Ok(result) : Results.NotFound()) : Results.Forbid());
         group.MapGet("/runs/{runId:guid}/evidence", async (Guid runId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>

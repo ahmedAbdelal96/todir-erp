@@ -24,9 +24,11 @@ No frontend source or frontend test was modified. Do not claim full P4, producti
 
 ## P4-B backend handoff — 2026-12-02
 
-The backend is ready for frontend integration on the additive run DTO/error semantics: retries return the persisted status, pause/capacity are operational `503` codes, and `failureCode` is safe to display through existing error mapping. The worker now registers Ledger, reports disabled readiness as `503`, revalidates lifecycle before publication, and cannot publish when the stored module/legal entity is unavailable. The database forward-fix revokes PUBLIC claim/lease execution. No frontend source or test was changed.
+The backend correction is ready for frontend integration on the additive run DTO/error semantics: same-actor retries return the persisted status, cross-actor idempotency keys fail without disclosure, pause/capacity are operational `503` codes, malformed cursors return `400 analysis.cursor_invalid`, and `failureCode` is safe to display through existing error mapping. The worker registers Ledger, reports disabled readiness as `503`, revalidates lifecycle before publication, and cannot publish when the stored module/legal entity is unavailable. The database forward-fix revokes PUBLIC claim/lease execution. No frontend source or test was changed.
 
-The handoff is not a production sign-off. RabbitMQ was unavailable in the final local runtime; broker-connected recovery, backup/restore certification, customer-scale history, and production capacity require a later authorized operational run. Do not start P4-C or P5 from this handoff.
+P4-B-R runtime evidence now includes RabbitMQ-connected startup and interruption/recovery, encrypted logical backup, isolated restore and post-restore API health. The restored proof retained 51,002 history rows across two tenant/legal-entity scopes, 39 evidence rows, 35 recommendations, one result and one review; the clean Development Seed oracle remains 622,815 / 30,550 / 592,265 EGP with 39/35 resources. The focused gates are Analysis 18/18, Security 7/7, Architecture 23/23 and Release 0 warnings/0 errors.
+
+This handoff is not a production sign-off: the large-history graph is bounded to representative persisted history, not fabricated financial results for every row; a complete production role/membership recovery matrix, infrastructure rollback exercise, contractual RPO/RTO and finance-owner approval remain open. Redis invalidation was unavailable locally while PostgreSQL remained authoritative. Do not start P4-C or P5 from this handoff. Frontend must preserve the existing additive contracts and must not compensate for missing production evidence in UI state.
 
 ## Frontend final integration closure — 2026-12-02
 

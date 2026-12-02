@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.9-p4b-backend-security-reliability-2026-12-02",
+  "version": "1.10-p4b-r-backend-security-recovery-2026-12-02",
   "created_on": "2026-11-22",
-  "status": "BACKEND_COMPLETE_WITH_LOCAL_LIMITS",
+  "status": "NOT_COMPLETE",
   "phase": "P3_COLLECTIONS_PILOT",
   "pinned_branch": "dev",
-  "pinned_sha": "fb59267814bc67c5b7fe48048d81455d37afb081",
+  "pinned_sha": "9df2a4d992d23a40c703b512310c861d8f84b7ac",
   "audited_on": "2026-12-02",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -120,15 +120,31 @@
     }
   },
   "p4b_evidence": {
-    "status": "BACKEND_COMPLETE_WITH_LOCAL_LIMITS",
+    "status": "NOT_COMPLETE",
     "engineering_scope": "backend-security-reliability-and-production-readiness-gate",
     "path": "evidence/collections-acceptance/p4-b-security-reliability-evidence.md",
     "fresh_database": "todir_p4b_final_fresh_20261202",
     "upgrade_database": "todir_p4b_upgrade_20261202",
     "migration_scripts": 314,
-    "analysis_tests": "17/17",
+    "analysis_tests": "18/18",
     "architecture_tests": "23/23",
     "release_build": "0 warnings, 0 errors",
+    "recovery": {
+      "rabbitmq_connected_runtime": true,
+      "rabbitmq_interruption_recovery": true,
+      "logical_backup": "backup-2a6b48b324d14076a53f9d0adcaadb0b",
+      "logical_backup_seconds": 6.22,
+      "isolated_restore_seconds": 29.28,
+      "restored_database": "recovery_verify_a4b20261202",
+      "restored_analysis_runs": 51002,
+      "restored_tenant_legal_entity_scopes": 2,
+      "restored_evidence_rows": 39,
+      "restored_recommendation_rows": 35,
+      "restored_result_rows": 1,
+      "restored_review_rows": 1,
+      "forced_rls_tables": 771,
+      "malformed_cursor_status": 400
+    },
     "recommendation_evidence": {
       "skew_fixture": "603 high-value overdue, 3 overlapping matches, 9 smaller partial-settlement items",
       "recommendations": 112,
@@ -145,8 +161,9 @@
       "recommendation_rows": 35
     },
     "limitations": [
-      "RabbitMQ unavailable during final local runtime",
-      "broker-connected recovery and full disaster-restore certification remain open",
+      "large-history proof is bounded persisted-history/cursor/recovery evidence and does not fabricate result graphs for every synthetic row",
+      "production role/membership recovery matrix, infrastructure rollback exercise and contractual RPO/RTO remain open",
+      "Redis invalidation unavailable on the local operational Worker host; PostgreSQL remained authoritative",
       "not production-capacity certification",
       "P4-C and P5 not started"
     ]
