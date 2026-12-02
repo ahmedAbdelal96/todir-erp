@@ -1,0 +1,205 @@
+name: Module 29 acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Immutable product commit to test
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      commit_sha:
+        description: Immutable product commit to test
+        required: true
+        type: string
+        default: 8c9c3b7b0b278b3343dbc4e98810a428064a0233
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Module 29 real-stack acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: todir_support_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d todir_support_acceptance"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: todir
+          RABBITMQ_DEFAULT_PASS: todir-dev-only
+          RABBITMQ_DEFAULT_VHOST: /erp-dev
+        ports:
+          - 5672:5672
+          - 15672:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      minio:
+        image: minio/minio:RELEASE.2024-06-13T22-53-53Z
+        env:
+          MINIO_ROOT_USER: todir
+          MINIO_ROOT_PASSWORD: LocalObject-2026-Module28!
+        ports:
+          - 19000:9000
+          - 19001:9001
+        options: >-
+          --health-cmd "curl --fail http://localhost:9000/minio/health/live || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      clamav:
+        image: clamav/clamav:1.5.4_base-debian13-slim
+        ports:
+          - 3310:3310
+        options: >-
+          --health-cmd "bash -c '</dev/tcp/127.0.0.1/3310'"
+          --health-interval 15s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Check out immutable product commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit_sha || '8c9c3b7b0b278b3343dbc4e98810a428064a0233' }}
+          fetch-depth: 0
+
+      - name: Verify exact tested SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.commit_sha || '8c9c3b7b0b278b3343dbc4e98810a428064a0233' }}
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          test "$actual_sha" = "$EXPECTED_SHA"
+          echo "TESTED_PRODUCT_SHA=$actual_sha" >> "$GITHUB_ENV"
+          echo "Tested product SHA: $actual_sha"
+
+      - name: Set up pinned .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.102
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24.13.0
+          package-manager-cache: false
+
+      - name: Enable and verify pinned pnpm
+        shell: bash
+        run: |
+          corepack enable
+          test "$(pnpm --version)" = "10.18.0"
+
+      - name: Restore and build backend
+        run: |
+          dotnet restore backend/Backend.sln
+          dotnet build backend/Backend.sln --configuration Release --no-restore
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production frontend
+        run: pnpm --dir frontend build
+
+      - name: Apply canonical migrations and Development Seed
+        shell: bash
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          DOTNET_ENVIRONMENT: Development
+          TODIR_MIGRATOR_CONNECTION: Host=localhost;Port=5432;Database=todir_support_acceptance;Username=postgres;Password=postgres
+          TODIR_RUNTIME_PASSWORD: todir-app-dev
+          TODIR_REPOSITORY_ROOT: ${{ github.workspace }}
+          SEED_DEFAULT_PASSWORD: TodirDev2026!
+        run: dotnet run --project backend/DbMigrator/DbMigrator.csproj --configuration Release --no-build -- --seed development
+
+      - name: Wait for object storage and malware scanner
+        shell: bash
+        run: |
+          for attempt in {1..30}; do
+            curl --fail --silent http://127.0.0.1:19000/minio/health/live && break
+            sleep 2
+          done
+          for attempt in {1..30}; do
+            (echo > /dev/tcp/127.0.0.1/3310) >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:19000/minio/health/live
+          (echo > /dev/tcp/127.0.0.1/3310)
+
+      - name: Install matching Playwright Chromium and Linux dependencies
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run complete Support real-stack acceptance
+        working-directory: frontend
+        env:
+          CI: true
+          TODIR_ACCEPTANCE_DB: todir_support_acceptance
+          TODIR_DB_HOST: 127.0.0.1
+          TODIR_DB_PORT: 5432
+          TODIR_DB_USER: erp_app
+          TODIR_DB_PASSWORD: todir-app-dev
+          SEED_DEFAULT_PASSWORD: TodirDev2026!
+          TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: support-acceptance-diag-2026
+          SUPPORT_FRONTEND_MODE: production
+          TODIR_FILES_BUCKET: support-acceptance-files
+          TODIR_FILES_PUBLIC_ENDPOINT: http://127.0.0.1:19000
+          TODIR_FILES_ACCESS_KEY: todir
+          TODIR_FILES_SECRET_KEY: LocalObject-2026-Module28!
+          TODIR_FILES_SCANNER_HOST: 127.0.0.1
+          TODIR_FILES_SCANNER_PORT: 3310
+        run: pnpm exec playwright test tests/e2e/support-real-stack.spec.ts --config=playwright.support.config.ts --workers=1
+
+      - name: Run mandatory repository quality gates
+        if: always()
+        shell: bash
+        run: |
+          pnpm typecheck
+          pnpm architecture:frontend
+          pnpm localization:verify
+          pnpm api:drift
+          pnpm test:frontend
+          dotnet format backend/Backend.sln --verify-no-changes --no-restore
+          dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --configuration Release --no-build -m:1
+
+      - name: Collect acceptance diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p artifacts/module-29-acceptance
+          git rev-parse HEAD > artifacts/module-29-acceptance/tested-sha.txt
+          docker ps --all > artifacts/module-29-acceptance/services.txt
+          docker compose version > artifacts/module-29-acceptance/docker-compose-version.txt 2>&1 || true
+          for service in postgres rabbitmq minio clamav; do
+            docker ps --filter "ancestor=$service" --format '{{.ID}}' | head -n 1 | xargs -r docker logs > "artifacts/module-29-acceptance/${service}.log" 2>&1 || true
+          done
+          cp -R frontend/test-results artifacts/module-29-acceptance/ 2>/dev/null || true
+          cp -R frontend/playwright-report artifacts/module-29-acceptance/ 2>/dev/null || true
+          cp -R artifacts/support-acceptance artifacts/module-29-acceptance/ 2>/dev/null || true
+          find artifacts/module-29-acceptance -maxdepth 3 -type f -print
+
+      - name: Upload Module 29 acceptance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-29-acceptance-${{ env.TESTED_PRODUCT_SHA || github.sha }}
+          path: artifacts/module-29-acceptance
+          if-no-files-found: warn
+          retention-days: 14
