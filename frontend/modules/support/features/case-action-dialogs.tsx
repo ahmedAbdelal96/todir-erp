@@ -178,6 +178,8 @@ export function HandoffDialog({
 
   const draftStorageKey = `todir:support:handoff-draft:${caseId}`;
   const isLockedToPending = Boolean(pendingHandoffId);
+  const handoffTitle = t(`handoff.titles.${capability}`);
+  const submitLabel = isLockedToPending ? t("handoff.resumePending") : t(`handoff.submitActions.${capability}`);
 
   const clearDraft = () => {
     try {
@@ -517,7 +519,7 @@ export function HandoffDialog({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title={t("actions.createHandoff")}
+      title={handoffTitle}
       footer={
         <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", flexWrap: "wrap" }}>
           <Button variant="secondary" onPress={onClose} isDisabled={pending}>{t("actions.cancel")}</Button>
@@ -527,7 +529,7 @@ export function HandoffDialog({
             </Button>
           )}
           <Button variant="primary" type="submit" form="handoff-form" isLoading={pending}>
-            {isLockedToPending ? t("handoff.resumePending") : t("handoff.createAndExecute")}
+            {submitLabel}
           </Button>
         </div>
       }

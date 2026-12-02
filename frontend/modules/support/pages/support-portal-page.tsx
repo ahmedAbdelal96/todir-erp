@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -139,13 +139,13 @@ export function SupportPortalPage(): React.JSX.Element {
     }
   };
 
-  const handleKbSearch = async () => {
+  const handleKbSearch = useCallback(async (_value?: string) => {
     try {
       setKbResults(await supportApi.portalSearchKnowledge(kbQuery.trim(), i18n.language));
     } catch {
       setKbResults([]);
     }
-  };
+  }, [i18n.language, kbQuery]);
 
   return (
     <div
@@ -244,7 +244,7 @@ export function SupportPortalPage(): React.JSX.Element {
                     placeholder={t("labels.knowledgeSearchPlaceholder")}
                     value={kbQuery}
                     onChange={setKbQuery}
-                    onSearch={() => void handleKbSearch()}
+                    onSearch={handleKbSearch}
                   />
                 </div>
                 <Button variant="secondary" onPress={() => void handleKbSearch()}>{t("actions.refresh")}</Button>

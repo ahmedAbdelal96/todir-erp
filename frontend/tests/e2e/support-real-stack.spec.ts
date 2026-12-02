@@ -89,6 +89,48 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     expect(loginOk).toBeTruthy();
   }
 
+  type InboxPerspective = "all" | "mine" | "unassigned" | "open" | "critical" | "resolved" | "closed";
+  type InboxItem = {
+    number: string;
+    status: string;
+    priority: string;
+    severity: string;
+    assignedAgentId?: string | null;
+  };
+
+  async function assertInboxPerspective(page: Page, perspective: InboxPerspective, navigate = false): Promise<{ items: InboxItem[]; total: number }> {
+    if (navigate) {
+      await page.goto(`/support/inbox?view=${perspective}&page=1`);
+    } else {
+      await page.getByTestId(`support-perspective-${perspective}`).click();
+    }
+    await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
+    const result = await page.evaluate(async (currentPerspective) => {
+      const response = await fetch(`/api/v1/support/cases?perspective=${currentPerspective}&page=1&pageSize=25`);
+      return { ok: response.ok, payload: await response.json() };
+    }, perspective);
+    expect(result.ok).toBeTruthy();
+    const payload = result.payload as { items: InboxItem[]; total: number };
+    expect(new URL(page.url()).searchParams.get("view")).toBe(perspective);
+    expect(payload.total).toBeGreaterThanOrEqual(payload.items.length);
+
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(payload.items.length);
+    for (const item of payload.items) {
+      await expect(rows.filter({ hasText: item.number })).toHaveCount(1);
+      if (perspective === "mine") expect(item.assignedAgentId).toBeTruthy();
+      if (perspective === "unassigned") expect(item.assignedAgentId).toBeNull();
+      if (perspective === "open") expect(item.status).toBe("Open");
+      if (perspective === "resolved") expect(item.status).toBe("Resolved");
+      if (perspective === "closed") expect(item.status).toBe("Closed");
+      if (perspective === "critical") expect(item.severity === "Critical" || item.priority === "Urgent").toBeTruthy();
+      if (item.status !== "New" && item.status !== "Open") {
+        await expect(rows.filter({ hasText: item.number }).getByRole("button", { name: /استلام الحالة|Claim Case/i })).toHaveCount(0);
+      }
+    }
+    return payload;
+  }
+
   test("HD-ROLE-01: Restricted Support Agent Handles Case, Customer 360, Draft Preservation, AI & Internal Note Privacy", async ({ page }) => {
     await loginUser(page, "support-agent@atlas.com");
     await page.goto("/support");
@@ -144,13 +186,42 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await loginUser(page, "support-supervisor@atlas.com");
     await page.goto("/support/inbox");
     await expect(page.getByTestId("support-inbox-page")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
-    for (const perspective of ["all", "mine", "unassigned", "open", "critical", "resolved", "closed"] as const) {
-      await page.getByTestId(`support-perspective-${perspective}`).click();
-      await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
+    const allPayload = await assertInboxPerspective(page, "all", true);
+    for (const perspective of ["mine", "unassigned", "open", "critical", "resolved", "closed"] as const) {
+      await assertInboxPerspective(page, perspective);
     }
-    await page.getByTestId("support-perspective-all").click();
-    await expect(page.getByTestId("support-inbox-ready")).toBeVisible({ timeout: 20_000 });
+    const allAgain = await assertInboxPerspective(page, "all");
+    expect(allAgain.total).toBe(allPayload.total);
+
+    const allRows = page.locator("tbody tr");
+    const searchableNumber = allPayload.items[0]?.number;
+    expect(searchableNumber).toBeTruthy();
+    await page.getByRole("textbox", { name: /موضوع المشكلة|Subject/i }).fill(searchableNumber!);
+    await page.waitForTimeout(400);
+    const searchedResult = await page.evaluate(async (search) => {
+      const response = await fetch(`/api/v1/support/cases?perspective=all&page=1&pageSize=25&search=${encodeURIComponent(search)}`);
+      return { ok: response.ok, payload: await response.json() };
+    }, searchableNumber!);
+    expect(searchedResult.ok).toBeTruthy();
+    const searched = searchedResult.payload as { items: InboxItem[]; total: number };
+    expect(searched.total).toBeGreaterThan(0);
+    await expect(allRows).toHaveCount(searched.items.length);
+    for (const item of searched.items) await expect(allRows.filter({ hasText: item.number })).toHaveCount(1);
+    const pageTwo = await page.request.get("/api/v1/support/cases?perspective=all&page=2&pageSize=25");
+    expect(pageTwo.ok()).toBeTruthy();
+    const pageTwoPayload = (await pageTwo.json()) as { items: InboxItem[]; total: number };
+    expect(pageTwoPayload.total).toBe(allPayload.total);
+    expect(pageTwoPayload.items.some((item) => item.number === searchableNumber)).toBe(false);
+    await page.getByRole("textbox", { name: /موضوع المشكلة|Subject/i }).fill("");
+    await page.waitForTimeout(400);
+    const clearedResult = await page.evaluate(async () => {
+      const response = await fetch("/api/v1/support/cases?perspective=all&page=1&pageSize=25");
+      return { ok: response.ok, payload: await response.json() };
+    });
+    expect(clearedResult.ok).toBeTruthy();
+    const cleared = clearedResult.payload as { items: InboxItem[]; total: number };
+    expect(cleared.total).toBe(allAgain.total);
+    await expect(allRows).toHaveCount(cleared.items.length);
     await saveArtifact(page, "04-support-inbox.png");
 
     // Open seeded case SUP-SEED-02 (linked to customer party)
@@ -189,7 +260,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await retDialog.getByLabel(/الكمية المطلوب إرجاعها|Return Qty/i).fill("1");
     await retDialog.getByLabel(/السبب|Reason/i).fill("تلف جزئي أثناء النقل لعدد 1 وحدة");
     await saveArtifact(page, "05a-sales-return-handoff.png");
-    await retDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
+    await retDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
     await expect(page.getByText(/طلب مرتجع مبيعات|Sales Return Request/i).first()).toBeVisible({ timeout: 15_000 });
 
     // Verify authoritative remaining returnable quantity decreased by 1
@@ -217,14 +288,14 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await refDialog.getByLabel(/مبلغ الاسترداد|Refund Amount/i).fill("100");
     await refDialog.getByLabel(/السبب|Reason/i).fill("استرداد جزئي مقابل الوحدة المرتجعة");
     await saveArtifact(page, "05b-payments-refund-review.png");
-    await refDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
-    await expect(page.getByText(/طلب مراجعة استرداد مالي|Payments Refund Review/i).first()).toBeVisible({ timeout: 15_000 });
+    await refDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
+    await expect(page.getByText(/طلب مراجعة استرداد مدفوعات|Payments Refund Review/i).first()).toBeVisible({ timeout: 15_000 });
 
     // 3. Service, Quality & CRM Handoffs
     await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
     const svcDialog = page.getByRole("dialog");
     await svcDialog.getByLabel(/السبب|Reason/i).fill("طلب معاينة فنية عاجلة لمضخة التبريد");
-    await svcDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
+    await svcDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
     await expect(page.getByText(/طلب خدمة ميدانية|Field Service Request/i).first()).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
@@ -233,8 +304,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await page.getByRole("option", { name: /الجودة|Quality/i }).click();
     await expect(qDialog.getByText(/NCR/)).toBeVisible();
     await qDialog.getByLabel(/السبب|Reason/i).fill("شكوى عميل من خدش في الغلاف الخارجي");
-    await qDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
-    await expect(page.getByText(/بلاغ جودة|Quality Issue/i).first()).toBeVisible({ timeout: 15_000 });
+    await qDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
+    await expect(page.getByText(/طلب مراجعة شكوى جودة|Quality Complaint Review/i).first()).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
     const cDialog = page.getByRole("dialog");
@@ -245,8 +316,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await phoneInput.fill("+201001234567");
     }
     await cDialog.getByLabel(/السبب|Reason/i).fill("العميل مهتم بترقية عقد الصيانة السنوي");
-    await cDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
-    await expect(page.getByText(/عميل محتمل|CRM Lead/i).first()).toBeVisible({ timeout: 15_000 });
+    await cDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
+    await expect(page.getByText(/إحالة فرصة تجارية|Commercial Opportunity Referral/i).first()).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(300);
 
     // Verify authoritative owner references (zero shortened UUIDs) and live owner progress
@@ -292,7 +363,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await page.getByRole("button", { name: /إنشاء إحالة تشغيلية|Create Business Handoff/i }).click();
     const recDialog = page.getByRole("dialog");
     await recDialog.getByLabel(/السبب|Reason/i).fill("اختبار استئناف الإحالة المتقطعة");
-    await recDialog.getByRole("button", { name: /إرسال وتنفيذ الإحالة|Submit & Execute Handoff/i }).click();
+    await recDialog.getByRole("button", { name: /إرسال|Submit/i }).click();
     await expect(recDialog.locator('[role="alert"]').first()).toBeVisible({ timeout: 10_000 });
     await recDialog.getByRole("button", { name: /إلغاء|Cancel/i }).click();
     await page.reload({ waitUntil: "networkidle" });
@@ -334,7 +405,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     // Knowledge Creation -> Review -> Publish -> Retire
     await page.goto("/support/knowledge");
     await expect(page.getByTestId("support-knowledge-page")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: /حفظ|Create Article|Save/i }).first().click();
+    await page.getByRole("button", { name: /إنشاء مقال معرفة|Create Knowledge Article|حفظ|Save/i }).first().click();
     const kbDialog = page.getByRole("dialog");
     const slugSuffix = Date.now();
     await kbDialog.getByLabel(/المعرّف|Slug/i).fill(`kb-guide-${slugSuffix}`);
@@ -428,8 +499,8 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await expect(page.getByText("طلب متابعة شحنة من البوابة").first()).toBeVisible({ timeout: 15_000 });
 
     // Reply to existing authorized case
-    await page.getByLabel(/إرسال رد للعميل|Reply/i).fill("يرجى تأكيد موعد الوصول المتوقع للشحنة.");
-    await page.getByRole("button", { name: /إرسال رد للعميل|Reply/i }).click();
+    await page.getByLabel(/إرسال رد|Reply/i).fill("يرجى تأكيد موعد الوصول المتوقع للشحنة.");
+    await page.getByRole("button", { name: /إرسال رد|Reply/i }).click();
     await expect(page.getByText("يرجى تأكيد موعد الوصول المتوقع للشحنة.").first()).toBeVisible({ timeout: 15_000 });
 
     // Upload & download authorized attachment via approved S3 presigned URL + ClamAV scan

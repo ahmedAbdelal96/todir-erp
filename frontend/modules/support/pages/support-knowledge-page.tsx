@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "../../../components/pages/page-header.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
@@ -61,7 +61,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
-  const handleSearch = async () => {
+  const handleSearch = useCallback(async (_value?: string) => {
     setFeedback(null);
     try {
       const results = await supportApi.searchKnowledge(searchQuery.trim(), undefined, false);
@@ -69,7 +69,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
     } catch (err) {
       setFeedback({ tone: "danger", text: mapSupportError(err, t) });
     }
-  };
+  }, [searchQuery, t]);
 
   const handleCreateArticle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,7 +178,7 @@ export function SupportKnowledgePage(): React.JSX.Element {
               placeholder={t("labels.knowledgeSearchPlaceholder")}
               value={searchQuery}
               onChange={setSearchQuery}
-              onSearch={() => void handleSearch()}
+              onSearch={handleSearch}
             />
           </div>
           <Button variant="primary" onPress={() => void handleSearch()}>

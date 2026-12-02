@@ -1,6 +1,6 @@
 # Module 29 Backend-to-Frontend Handoff
 
-> **Current acceptance note (2026-12-02):** Backend contracts and owner recovery remain accepted. The latest frontend stabilization passed `HD-ROLE-02` (1/1) on the canonical disposable seed; `HD-ROLE-03` is incomplete because the browser reported repeated `ERR_INSUFFICIENT_RESOURCES` when navigating to Knowledge. This document is not a Product Owner approval or `MODULE COMPLETE` declaration. Live commercial provider activation remains deferred.
+> **Current acceptance note (2026-12-02):** Backend contracts and owner recovery remain accepted. Fresh independent acceptance passed `HD-ROLE-01`, `HD-ROLE-02`, `HD-PORTAL-01`, and `HD-LOCALE-01`; Knowledge lifecycle also completed within `HD-ROLE-03` after stabilizing debounced search callbacks. `HD-ROLE-03` remains incomplete because Chromium terminated with `ERR_INSUFFICIENT_RESOURCES` at the Admin route, leaving legacy-import/privacy evidence and a complete serial run unverified. RabbitMQ is restored locally and the API connected to `/erp-dev`. This document is not a Product Owner approval or `MODULE COMPLETE` declaration. Live commercial provider activation remains deferred.
 
 This handoff is the verified backend contract for frontend implementation. It does not claim `MODULE COMPLETE`; live provider activation and Product/UX acceptance remain separate gates.
 

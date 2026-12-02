@@ -169,7 +169,7 @@ export function SupportInboxPage(): React.JSX.Element {
           />
         ) : (
           <div>
-            <Table aria-label={t("tabs.inbox")}>
+            <Table aria-label={t("tabs.inbox")} density="compact" style={{ minWidth: "1080px" }}>
               <TableHeader>
                 <TableRow>
                   <TableHead style={{ width: "15%" }}>{t("labels.caseNumber")}</TableHead>
@@ -223,7 +223,7 @@ export function SupportInboxPage(): React.JSX.Element {
                         <Button size="small" variant="primary" onPress={() => navigate(`/support/cases/${item.id}`)}>
                           {t("actions.openCase")}
                         </Button>
-                        {canAssign && !item.assignedAgentId && (
+                        {canAssign && !item.assignedAgentId && (item.status === "New" || item.status === "Open") && (
                           <Button
                             size="small"
                             variant="secondary"

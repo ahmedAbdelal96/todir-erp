@@ -312,6 +312,20 @@ export const en = {
     }
   },
   handoff: {
+    titles: {
+      service: "Field Service Request",
+      quality: "Quality Complaint Review",
+      returns: "Sales Return Request",
+      refunds: "Payments Refund Review Request",
+      crm: "Commercial Opportunity Referral"
+    },
+    submitActions: {
+      service: "Submit Service Request",
+      quality: "Submit Quality Complaint for Review",
+      returns: "Submit Return Request to Sales",
+      refunds: "Submit Refund Review Request",
+      crm: "Submit Commercial Referral"
+    },
     selectOrder: "Select delivered Sales Order",
     deliveredQty: "Delivered",
     requestedQty: "Return Qty",
