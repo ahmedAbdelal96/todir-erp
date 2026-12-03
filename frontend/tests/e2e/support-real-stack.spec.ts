@@ -546,7 +546,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     await page.getByLabel(/مرجع الدفعة|Batch Reference/i).fill(`batch-invalid-${suffix}`);
     await page.locator('input[type="file"]').setInputFiles({ name: "support-import-invalid.csv", mimeType: "text/csv", buffer: Buffer.from(invalidCsv, "utf8") });
     await page.getByRole("button", { name: /مراجعة التحقق|Review validation/i }).click();
-    await expect(page.getByRole("alert")).toContainText(/تاريخ الإنشاء غير صالح|valid creation date/i);
+    await expect(page.getByRole("alert")).toContainText(/تاريخ إنشاء صالح|valid creation date/i);
     await expect(page.getByTestId("legacy-import-preview")).toHaveCount(0);
     await expect(page.getByTestId("legacy-import-reconciliation")).toHaveCount(0);
     await expect(page.getByTestId("legacy-commit-btn")).toHaveCount(0);
