@@ -18,7 +18,7 @@ on:
         description: Immutable product commit to test
         required: true
         type: string
-        default: 6e3d1ebb26afbe05be4985c9bd66129176f1aa6b
+        default: deab53f9e03a16ac62ebcd3fd03a92b58e5d9dcf
 
 permissions:
   contents: read
@@ -79,13 +79,13 @@ jobs:
       - name: Check out immutable product commit
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.commit_sha || '6e3d1ebb26afbe05be4985c9bd66129176f1aa6b' }}
+          ref: ${{ inputs.commit_sha || 'deab53f9e03a16ac62ebcd3fd03a92b58e5d9dcf' }}
           fetch-depth: 0
 
       - name: Verify exact tested SHA
         shell: bash
         env:
-          EXPECTED_SHA: ${{ inputs.commit_sha || '6e3d1ebb26afbe05be4985c9bd66129176f1aa6b' }}
+          EXPECTED_SHA: ${{ inputs.commit_sha || 'deab53f9e03a16ac62ebcd3fd03a92b58e5d9dcf' }}
         run: |
           actual_sha="$(git rev-parse HEAD)"
           test "$actual_sha" = "$EXPECTED_SHA"
