@@ -113,7 +113,8 @@ public sealed record CommercialSalesReadMetadata(
     long? PopulationDocumentCount = null,
     long? PopulationLineCount = null,
     IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null,
-    IReadOnlyList<string>? Exclusions = null);
+    IReadOnlyList<string>? Exclusions = null,
+    string? BoundedPopulationFingerprint = null);
 
 public sealed record CommercialSalesPage(
     IReadOnlyList<CommercialSalesFact> Items,

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Npgsql;
 using Shared.Contracts.Analysis;
 using Shared.Primitives.Identifiers;
@@ -51,13 +52,14 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             startedAtUtc.Add(lifetime),
             "RepeatableRead",
             true,
-            population.DurableMarker,
+            null,
             true,
             true,
             population.Documents,
             population.Lines,
             population.NetAmounts,
-            ["payable_invoices", "draft_or_cancelled_invoices", "pos_origin_invoices"]);
+            ["payable_invoices", "draft_or_cancelled_invoices", "pos_origin_invoices"],
+            population.BoundedFingerprint);
 
         public async Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
@@ -161,7 +163,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
 
     }
 
-    private sealed record Population(long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string DurableMarker);
+    private sealed record Population(long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string BoundedFingerprint);
 
     private static async Task<Population> ReadPopulationAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CommercialSalesAnalysisQuery query, CancellationToken ct)
     {
@@ -187,7 +189,8 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             var currency = reader.GetString(0); documents += reader.GetInt64(1); lines += reader.GetInt64(2); amounts[currency] = reader.GetDecimal(3);
             markerParts.Add($"{currency}:{reader.GetInt64(5)}:{(reader.IsDBNull(4) ? DateTimeOffset.UnixEpoch : reader.GetFieldValue<DateTimeOffset>(4)):O}");
         }
-        var marker = $"invoicing-finalized-receivable:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}";
-        return new Population(documents, lines, amounts, marker);
+        var boundedState = $"invoicing-finalized-receivable:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}:{string.Join(",", amounts.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}:{x.Value.ToString(CultureInfo.InvariantCulture)}"))}";
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(boundedState))).ToLowerInvariant();
+        return new Population(documents, lines, amounts, fingerprint);
     }
 }

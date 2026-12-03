@@ -26,6 +26,8 @@ The current acceptance record is [collections-business-acceptance.md](evidence/c
 
 The [Sales intelligence specification](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) and [backend evidence](evidence/collections-acceptance/sales-intelligence-backend-delivery.md) now record the P5-SALES-05 executable backend proof. They do not claim owner approval, frontend implementation, `MODULE COMPLETE`, or production-capacity certification. Recompute links, manifest and checksums after any further source or documentation change.
 
+The final rerun after the bounded-population-fingerprint source correction is recorded by Sales run `01a23dca-c620-747a-9b73-ad846c6bf8ac` and Collections run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9`. The Sales-specific performance matrix and complete F01–F50 runtime record remain intentionally marked NOT COMPLETE; P4 Collections performance evidence is not reused as Sales proof.
+
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.

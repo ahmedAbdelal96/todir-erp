@@ -39,7 +39,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         public string SourceWatermark => $"pos-completed-sales:session:{sessionId}";
         public CommercialSalesReadMetadata Metadata => new(
             "pos.completed-sales", sessionId, startedAtUtc, startedAtUtc, startedAtUtc.Add(lifetime), "RepeatableRead", true,
-            population.DurableMarker, population.Ready, population.Ready, population.Documents, population.Lines, population.NetAmounts, population.Exclusions);
+            null, population.Ready, population.Ready, population.Documents, population.Lines, population.NetAmounts, population.Exclusions, population.BoundedFingerprint);
 
         public async Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
@@ -119,7 +119,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         }
     }
 
-    private sealed record Population(bool Ready, long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string? DurableMarker, IReadOnlyList<string> Exclusions)
+    private sealed record Population(bool Ready, long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string? BoundedFingerprint, IReadOnlyList<string> Exclusions)
     {
         public static Population NotReady => new(false, 0, 0, new Dictionary<string, decimal>(), null, ["posting_date_not_owned_by_pos"]);
     }
@@ -156,6 +156,8 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         var documents = 0L; var lines = 0L; var markerParts = new List<string>(); var amounts = new Dictionary<string, decimal>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) { var currency = reader.GetString(0); documents += reader.GetInt64(1); lines += reader.GetInt64(2); amounts[currency] = reader.GetDecimal(3); markerParts.Add($"{currency}:{(reader.IsDBNull(4) ? DateTimeOffset.UnixEpoch : reader.GetFieldValue<DateTimeOffset>(4)):O}"); }
-        return new Population(true, documents, lines, amounts, $"pos-completed-sales:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}", ["failed_or_recovery_checkouts", "draft_or_cancelled_sales", "non_completed_returns", "posting_date_not_owned_by_pos"]);
+        var boundedState = $"pos-completed-sales:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}:{string.Join(",", amounts.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}:{x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))}";
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(boundedState))).ToLowerInvariant();
+        return new Population(true, documents, lines, amounts, fingerprint, ["failed_or_recovery_checkouts", "draft_or_cancelled_sales", "non_completed_returns", "posting_date_not_owned_by_pos"]);
     }
 }

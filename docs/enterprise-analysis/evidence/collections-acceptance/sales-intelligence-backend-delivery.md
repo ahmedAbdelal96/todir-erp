@@ -120,3 +120,32 @@ Backend status is **NOT COMPLETE** for the full P5-SALES-05 acceptance gate. The
 | Generic API rate-limit fixture expects 429 from an unauthenticated request | NON-BLOCKING external gate | 4/5 API composition tests pass; fix or explicitly waive the unrelated fixture before claiming complete repository acceptance. |
 | `--seed development` rerun on populated immutable fixture | NON-BLOCKING environment limitation | Fresh template0 seed passed; use a fresh disposable DB for seed acceptance, and migration-only verification passed on the populated runtime DB. |
 | Finance, Product and Security policy approvals | OWNER DECISION REQUIRED | No approval was invented; recommendation policy is explicit/configurable and disabled by default unless enabled for acceptance. |
+
+## P5-SALES-05 resume evidence — superseding the earlier run identifiers above
+
+The branch was at `23bbbf76d50d9ffc5ed338159baf0d168b032dbe` when this resume started; the contractual mission baseline remains `46036a1fd446edd2f1bfafa644878998bed6a67e`. The following proof was captured after the backend correction and is the current evidence for handoff:
+
+| Check | Result |
+|---|---|
+| Sales full-range API + AnalysisWorker | Run `01a23db8-4b9e-71e9-8762-1ae36ca75c91`, definition 3, **2,200 EGP**, 6 evidence rows, 0 unresolved references. |
+| Sales comparison API + AnalysisWorker | Run `01a23db8-a2be-758b-a753-5f91cefd69e9`, 7 recommendations, period-qualified current/previous evidence, 0 unresolved persisted references by SQL. |
+| Independent skewed selection regression | 600 high-value current facts plus smaller comparison/customer facts; 500 evidence rows, both periods retained, deterministic admission, all recommendation references resolved. |
+| Missing source / NotReady regression | 2 new analyzer tests pass; recognized required registry is `invoicing.finalized-receivable` + `pos.completed-sales`. |
+| Collections v3 clean seed | New disposable `todir_sales05_resume_clean_20261203`; run `01a23dbb-dc5a-76c9-bebc-2b6e44cc49b8`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations; direct SQL unresolved count 0. |
+| Seed idempotency | `DevelopmentSeedRunsTwiceOnFreshDatabaseWithForcedRls` 1/1; 315 canonical scripts applied/verified. |
+| API rate limit | Corrected test uses anonymous webhook requests; focused test 1/1, including 429 and Retry-After. Authorization was not weakened. |
+| Subledger baseline comparison | Detached baseline `46036a1f` and final candidate both reproduce 2/2 latency failures: actual 0 versus expected 3/1 across 8 warmups; no Subledger files changed. |
+| Current status | **NOT COMPLETE** pending the requested 1k/10k/20k/50k/max Sales performance matrix, complete F01–F50 record, and final checksum/push verification. CI run `47185638925` was inspected and cancelled at the repository-validation execution limit. |
+
+The PostgreSQL recovery and runtime runs used disposable databases and separate runtime/admin credentials. No volume deletion, RLS weakening, frontend implementation or new analytical capability was performed.
+
+## P5-SALES-05 final rerun after bounded-fingerprint correction — 2026-12-03
+
+The final Release runtime rerun completed on the real API, AnalysisWorker and PostgreSQL path:
+
+| Run | Result |
+|---|---|
+| Sales comparison `01a23dca-c620-747a-9b73-ad846c6bf8ac` | Definition 3, -100 EGP comparison movement, 6 evidence rows, 7 recommendations, 0 unresolved references, policy fingerprint `dbfff8c1c2e0e88b4d153be6581b6469b0004a4d051695fb2f16f16b14e2e019` |
+| Collections `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` | Exact 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations; direct SQL unresolved count 0 |
+
+The source metadata correction exposes a bounded population fingerprint and leaves `DurableChangeMarker` null because the existing count/max timestamp/row-version combination is not owner-proven as a durable change marker. The requested Sales-specific 1k/10k/20k/50k/max matrix and complete F01–F50 runtime record remain open; the existing P4 Collections matrix is not substituted. Overall status remains **NOT COMPLETE**.

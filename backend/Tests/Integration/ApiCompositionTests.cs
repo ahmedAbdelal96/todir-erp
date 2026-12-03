@@ -61,9 +61,11 @@ public sealed class ApiCompositionTests : DatabaseIntegrationTestBase
         });
         using var client = factory.CreateClient();
 
-        using var first = await client.GetAsync("/api/v1/support/cases");
-        using var second = await client.GetAsync("/api/v1/support/cases");
-        using var third = await client.GetAsync("/api/v1/support/cases");
+        // Use the anonymous webhook surface so authorization cannot short-circuit the API limiter.
+        var route = $"/api/v1/platform/communication/webhooks/{Guid.NewGuid():D}/{Guid.NewGuid():D}/meta";
+        using var first = await client.PostAsJsonAsync(route, new { });
+        using var second = await client.PostAsJsonAsync(route, new { });
+        using var third = await client.PostAsJsonAsync(route, new { });
 
         Assert.NotEqual(HttpStatusCode.TooManyRequests, first.StatusCode);
         Assert.NotEqual(HttpStatusCode.TooManyRequests, second.StatusCode);

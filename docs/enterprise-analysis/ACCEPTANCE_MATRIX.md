@@ -254,3 +254,29 @@ P5-SALES-04 technical status is **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF*
 | Owner approvals and final status | OPEN | Finance, Product, Security and Service approvals are not present. Overall mission status is **NOT COMPLETE**; no frontend or module-complete authorization. |
 
 P5-SALES-05 is **NOT COMPLETE**. The executable backend correction is ready for owner review, but final product acceptance requires the listed owner decisions and resolution/waiver of the unrelated API fixture gate.
+
+### P5-SALES-05 resume closure delta — 2026-12-03
+
+| Gate | Result | Fresh evidence |
+|---|---|---|
+| Period-qualified recommendation evidence | PASS | Sales comparison run `01a23db8-a2be-758b-a753-5f91cefd69e9`: 7 recommendations, 6 persisted evidence rows, current/previous evidence and 0 unresolved references. |
+| Skewed bounded selection | PASS | Independent deterministic fixture: 600 high-value current facts plus smaller comparison facts; 500-row hard bound, mandatory reservation and reference validation; CommercialSalesAnalyzerTests 9/9. |
+| Required source registry / NotReady precedence | PASS IN TESTS | Missing-source and NotReady regressions are covered; recognized production sources are `invoicing.finalized-receivable` and `pos.completed-sales`. |
+| Clean Collections v3 regression | PASS | Fresh database `todir_sales05_resume_clean_20261203`, run `01a23dbb-dc5a-76c9-bebc-2b6e44cc49b8`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, SQL unresolved count 0. |
+| API rate limit root-cause fixture | PASS | `ApiCompositionTests.DefaultApiRateLimitRejectsRequestsAfterConfiguredWindowIsExhausted` 1/1; anonymous webhook requests reach the limiter and return 429 with Retry-After. |
+| Fresh seed idempotency | PASS | `DevelopmentSeedRunsTwiceOnFreshDatabaseWithForcedRls` 1/1; canonical migration/seed output verified 315 ordered scripts. |
+| Subledger latency regressions | NOT COMPLETE — EXTERNAL BASELINE | Detached `46036a1f` and final candidate both reproduce expected 3/1 versus actual 0/0 across 8 warmups; no Subledger source or test was changed. |
+| Performance matrix / F01–F50 / requested CI run | NOT COMPLETE | The 1k/10k/20k/50k/max Sales matrix and complete F01–F50 execution record remain outstanding. Run `47185638925` was inspected: Cancelled after the repository-validation 30-minute execution limit; it is not dedicated Sales evidence. |
+
+Overall P5-SALES-05 status remains **NOT COMPLETE**. No frontend source changed and no `MODULE COMPLETE` authorization is implied.
+
+### P5-SALES-05 final rerun delta — 2026-12-03
+
+| Gate | Result | Fresh evidence |
+|---|---|---|
+| Sales API + AnalysisWorker after fingerprint correction | PASS FOR EXECUTABLE SCOPE | Run `01a23dca-c620-747a-9b73-ad846c6bf8ac`: definition 3, -100 EGP comparison movement, 6 evidence rows, 7 recommendations, 0 unresolved references, policy fingerprint `dbfff8c1c2e0e88b4d153be6581b6469b0004a4d051695fb2f16f16b14e2e019`. |
+| Source change metadata truth | PASS WITH OWNER LIMIT | Invoicing/POS now expose `BoundedPopulationFingerprint`; `DurableChangeMarker` is null because count/max timestamp/row_version has not been owner-proven as a durable marker. |
+| Clean Collections v3 after final source change | PASS | Run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` on `todir_sales05_final_collections_20261203`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations; direct SQL unresolved count 0. |
+| Final performance/F01–F50 gates | NOT COMPLETE | No Sales-specific 1k/10k/20k/50k/max extraction/selection/publication/resource matrix or complete F01–F50 execution record exists; existing P4 Collections matrix is not substituted. |
+
+Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01–F50 evidence, unchanged Subledger latency failures, owner source-marker decisions, and final pushed documentation checksum verification.

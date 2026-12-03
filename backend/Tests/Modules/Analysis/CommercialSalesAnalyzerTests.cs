@@ -114,7 +114,45 @@ public sealed class CommercialSalesAnalyzerTests
             second.Recommendations.Select(x => $"{x.RuleCode}|{x.SourceReference}|{string.Join(',', x.EvidenceReferences ?? [])}"));
     }
 
-    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null)
+    [Fact]
+    public async Task SkewedPopulationReservesCurrentAndPreviousEvidenceBeforeSampling()
+    {
+        var party = Guid.Parse("00000000-0000-0000-0000-00000000a001");
+        var highValueCurrent = Enumerable.Range(1, 600).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{i:000000000000}"), "pos-sale", 100000m - i, "AnonymousPos", date: new(2026, 3, 10))).ToArray();
+        var currentCustomer = Fact(Guid.Parse("00000000-0000-0000-0000-00000000a002"), "invoice", 100m, "Sales", date: new(2026, 3, 10), partyId: party);
+        var previousCustomer = Enumerable.Range(1, 3).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{(9000 + i):000000000000}"), "invoice", 1000m, "Sales", date: new(2026, 2, 10), partyId: party)).ToArray();
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 500, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31));
+
+        var work = await NewAnalyzer(highValueCurrent.Concat([currentCustomer]).Concat(previousCustomer).ToArray(), recommendations: true, completeMetadata: true, materiality: "10", minimumPopulation: "2")
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None);
+
+        Assert.Equal(500, work.Evidence.Count);
+        Assert.Contains(work.Evidence, x => x.AnalysisPeriod == "Previous");
+        Assert.NotEmpty(work.Recommendations);
+        Assert.All(work.Recommendations, recommendation => Assert.All(recommendation.EvidenceReferences ?? [], reference => Assert.Contains(work.Evidence, evidence => evidence.SourceReference == reference)));
+    }
+
+    [Fact]
+    public async Task MissingRequiredSourceCannotBePublishedComplete()
+    {
+        var work = await NewAnalyzer([], recommendations: false, completeMetadata: true, includePosSource: false)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.Equal("NotReady", work.Result.Sales!.Completeness);
+        Assert.Contains("analysis.sales_required_source_missing:pos.completed-sales", work.Result.Warnings);
+    }
+
+    [Fact]
+    public async Task NotReadySourceStatusIsNotDowngradedByBoundaryFlags()
+    {
+        var work = await NewAnalyzer([], recommendations: false, completeMetadata: true, posNotReady: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.Equal("NotReady", work.Result.Sales!.Completeness);
+        Assert.Contains(work.Result.Sales.Coverage, coverage => coverage.Source == "pos.completed-sales" && coverage.Status == "NotReady");
+    }
+
+    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -122,26 +160,29 @@ public sealed class CommercialSalesAnalyzerTests
             ["TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"] = materiality,
             ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = minimumPopulation
         }).Build();
-        return new([new StubSource(facts, completeMetadata)], config);
+        var sources = new List<ICommercialSalesAnalysisReadCapability> { new StubSource(facts, completeMetadata, "invoicing.finalized-receivable") };
+        if (includePosSource) sources.Add(new StubSource([], completeMetadata, "pos.completed-sales", posNotReady));
+        return new(sources, config);
     }
 
-    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP")
-        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, net, 0, 0, isReturn);
+    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP", Guid? partyId = null)
+        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, net, 0, 0, isReturn, null, partyId);
 
-    private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata) : ICommercialSalesAnalysisReadCapability
+    private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata, string sourceId, bool notReady = false) : ICommercialSalesAnalysisReadCapability
     {
         public Task<ICommercialSalesAnalysisReadSession> BeginReadSessionAsync(TenantId tenantId, CommercialSalesAnalysisQuery query, CancellationToken cancellationToken = default)
-            => Task.FromResult<ICommercialSalesAnalysisReadSession>(new StubSession(facts.Where(x => x.SaleDate >= query.FromDate && x.SaleDate <= query.ToDate).ToArray(), completeMetadata));
+            => Task.FromResult<ICommercialSalesAnalysisReadSession>(new StubSession(facts.Where(x => x.SaleDate >= query.FromDate && x.SaleDate <= query.ToDate).ToArray(), completeMetadata, sourceId, notReady));
     }
 
-    private sealed class StubSession(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata) : ICommercialSalesAnalysisReadSession
+    private sealed class StubSession(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata, string sourceId, bool notReady) : ICommercialSalesAnalysisReadSession
     {
         private bool returned;
         public string SourceSnapshotId => "test";
         public string SourceWatermark => "test";
-        public CommercialSalesReadMetadata Metadata => new("test-source", "test-session", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1), "RepeatableRead", true, completeMetadata ? "change-1" : null, true, completeMetadata);
+        public CommercialSalesReadMetadata Metadata => new(sourceId, "test-session", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1), "RepeatableRead", true, completeMetadata ? "change-1" : null, true, completeMetadata);
         public Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
+            if (notReady) return Task.FromResult(new CommercialSalesPage([], null, true, ["analysis.test_not_ready"], SourceWatermark, "NotReady", false, false));
             if (returned) return Task.FromResult(new CommercialSalesPage([], null, true, [], SourceWatermark, "Complete", completeMetadata, completeMetadata));
             returned = true;
             return Task.FromResult(new CommercialSalesPage(facts, null, true, [], SourceWatermark, "Complete", completeMetadata, completeMetadata));

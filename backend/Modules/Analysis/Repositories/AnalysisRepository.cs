@@ -18,12 +18,12 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     public async Task<Guid> EnsureDefinitionAsync(TenantId tenantId, string code, CancellationToken ct)
     {
         if (code is not ("collections-hygiene" or "sales-intelligence")) throw new AnalysisException("analysis.definition_not_found", "The analysis definition is not available.");
-        var version = code == "collections-hygiene" ? 3 : 2;
+        var version = code == CommercialSalesAnalyzer.Code ? CommercialSalesAnalyzer.DefinitionVersion : 3;
         var displayAr = code == "collections-hygiene" ? "تحليل تحصيلات العملاء" : "ذكاء المبيعات متعدد القنوات";
         var displayEn = code == "collections-hygiene" ? "Collections Hygiene" : "Multi-channel Sales Intelligence";
         var definition = code == "collections-hygiene"
             ? "{\"asOf\":\"current-source-state\",\"sourceConsistency\":\"owner-repeatable-read-snapshot\",\"version\":3}"
-            : "{\"periodBasis\":\"equal-length-inclusive-date-ranges\",\"amountBasis\":\"tax-exclusive-net\",\"dateBasis\":\"request-selected-posting-or-document-date\",\"sources\":[\"invoicing\",\"pos\"],\"recommendations\":\"policy-disabled-by-default\",\"version\":2}";
+            : "{\"periodBasis\":\"equal-length-inclusive-date-ranges\",\"amountBasis\":\"tax-exclusive-net\",\"dateBasis\":\"request-selected-posting-or-document-date\",\"sources\":[\"invoicing.finalized-receivable\",\"pos.completed-sales\"],\"evidence\":\"period-qualified-mandatory-reservation-with-hard-500-admission\",\"recommendations\":\"policy-disabled-by-default\",\"version\":3}";
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
@@ -261,6 +261,7 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
             Add(e, tenantId.Value, evidenceId, resultId, evidence.EvidenceType, evidence.PartyId, evidence.SourceItemId, evidence.SourceReference, JsonSerializer.Serialize(evidence, JsonOptions), now);
             await e.ExecuteNonQueryAsync(ct);
             var identity = CollectionsAnalysisEvidenceIdentity.For(evidence.SourceType, evidence.SourceItemId);
+            if (identity is not null && !string.IsNullOrWhiteSpace(evidence.AnalysisPeriod)) identity = $"{identity}|{evidence.AnalysisPeriod.ToLowerInvariant()}";
             if (identity is not null && !evidenceIdsByIdentity.TryAdd(identity, evidenceId)) throw new AnalysisException("analysis.evidence_duplicate_identity", "The analysis result contains duplicate evidence identities.");
             if (evidenceIdsByLegacyReference.ContainsKey(evidence.SourceReference)) evidenceIdsByLegacyReference[evidence.SourceReference] = null;
             else evidenceIdsByLegacyReference[evidence.SourceReference] = evidenceId;
@@ -397,7 +398,11 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
             throw new AnalysisException("analysis.definition_mismatch", "The published analysis result does not match the claimed run definition.");
         if (work.Recommendations.Any(recommendation => recommendation.EvidenceReferences is null or { Count: 0 }))
             throw new AnalysisException("analysis.recommendation_evidence_missing", "Every analysis recommendation must reference persisted evidence.");
-        var identities = new HashSet<string>(work.Evidence.Select(evidence => CollectionsAnalysisEvidenceIdentity.For(evidence.SourceType, evidence.SourceItemId)).Where(identity => identity is not null)!, StringComparer.Ordinal);
+        var identities = new HashSet<string>(work.Evidence.Select(evidence =>
+        {
+            var identity = CollectionsAnalysisEvidenceIdentity.For(evidence.SourceType, evidence.SourceItemId);
+            return identity is not null && !string.IsNullOrWhiteSpace(evidence.AnalysisPeriod) ? $"{identity}|{evidence.AnalysisPeriod.ToLowerInvariant()}" : identity;
+        }).Where(identity => identity is not null)!, StringComparer.Ordinal);
         var legacy = work.Evidence.GroupBy(evidence => evidence.SourceReference, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count() == 1, StringComparer.Ordinal);
         foreach (var reference in work.Recommendations.SelectMany(recommendation => recommendation.EvidenceReferences!))
             if (!identities.Contains(reference) && (!legacy.TryGetValue(reference, out var unique) || !unique))

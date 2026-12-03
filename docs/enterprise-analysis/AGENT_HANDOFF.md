@@ -166,3 +166,24 @@ Verified runtime identifiers:
 Final gates: Analysis 26/26, Invoicing 18/18, POS 32/32, Security 7/7, Sales authorization/RLS 2/2, Architecture 23/23, Subledger compatibility 1/1, Release solution build 0 warnings/0 errors, format PASS, and migration-only verification 315/315 scripts. API composition is 4/5 because an unrelated unauthenticated rate-limit fixture returns 401 rather than 429. A populated immutable fixture also rejects a seed rerun at `invoicing.finalized_immutable`; fresh disposable seed remains the valid seed oracle.
 
 Remaining owner decisions are Finance date/correction semantics, Product materiality/recommendation policy, Security source/permission freeze, and Service multi-charge identity. Resolve or waive the unrelated API fixture before declaring final repository acceptance. The frontend agent may not start implementation from this handoff, and `MODULE COMPLETE` is not authorized.
+
+## P5-SALES-05 resume closure — 2026-12-03
+
+Status: **NOT COMPLETE**. The branch was already at `23bbbf76d50d9ffc5ed338159baf0d168b032dbe` when this resume was applied; the contractual mission baseline remains `46036a1fd446edd2f1bfafa644878998bed6a67e`. No frontend source was changed by this resume; existing unrelated frontend worktree changes were preserved.
+
+Fresh backend evidence after the correction:
+
+- Sales full-range API + AnalysisWorker run `01a23db8-4b9e-71e9-8762-1ae36ca75c91`: definition 3, **2,200 EGP**, 6 evidence rows, 0 unresolved references.
+- Sales comparison run `01a23db8-a2be-758b-a753-5f91cefd69e9`: 7 recommendations, period-qualified current/previous evidence, 0 unresolved persisted references by SQL.
+- Clean Development Seed database `todir_sales05_resume_clean_20261203`, run `01a23dbb-dc5a-76c9-bebc-2b6e44cc49b8`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, SQL unresolved count 0.
+- `DevelopmentSeedRunsTwiceOnFreshDatabaseWithForcedRls`: 1/1; canonical migration/seed output verified 315 scripts.
+- API rate-limit root-cause test: 1/1 after using the anonymous webhook surface; the previous 401-before-limiter fixture was corrected in the test rather than weakening authorization.
+- Subledger latency baseline at detached `46036a1f` and final candidate: both 2/2 fail with actual 0 suggestions versus expected 3/1 across 8 warmups. No Subledger source/test was modified.
+
+The final remaining gates are the requested 1k/10k/20k/50k/max Sales performance matrix, complete F01–F50 evidence record, and final documentation checksum/push verification. CI run `47185638925` was inspected and is Cancelled at the repository-validation 30-minute execution limit; it is not dedicated Sales evidence. Do not authorize frontend implementation or `MODULE COMPLETE` until the remaining gates are closed.
+
+## P5-SALES-05 final rerun — 2026-12-03
+
+After the bounded-fingerprint correction, Release API + AnalysisWorker run `01a23dca-c620-747a-9b73-ad846c6bf8ac` completed with 6 evidence rows, 7 recommendations and 0 unresolved references. A fresh clean seed database `todir_sales05_final_collections_20261203` produced run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` with the exact Collections oracle `622,815 / 30,550 / 592,265 EGP`, 39 evidence, 35 recommendations and SQL unresolved count 0. Source metadata now exposes a bounded population fingerprint; it does not claim a durable change marker without owner invariants.
+
+Final verification after this source change: Analysis 29/29, CommercialSalesAnalyzerTests 9/9, Invoicing 18/18, POS 32/32, Architecture 23/23, Security 7/7, Sales authorization/RLS 2/2, API rate-limit 1/1, Release build 0 warnings/0 errors, and fresh seed idempotency 1/1. The Sales 1k/10k/20k/50k/max matrix and complete F01–F50 runtime record remain not executed; existing P4 Collections performance evidence is not represented as Sales evidence. Status remains **NOT COMPLETE**.

@@ -39,7 +39,8 @@ public sealed record AnalysisEvidenceDto(
     long SourceVersion = 0,
     decimal? TransactionAmount = null,
     string? TransactionCurrency = null,
-    string? ExplanationEn = null);
+    string? ExplanationEn = null,
+    string? AnalysisPeriod = null);
 public sealed record AnalysisEvidencePage(IReadOnlyList<AnalysisEvidenceDto> Items, string? NextCursor);
 public sealed record AnalysisRecommendationDto(
     Guid Id,
@@ -58,7 +59,8 @@ public sealed record AnalysisRecommendationDto(
     string DataQuality = "Complete",
     IReadOnlyList<string>? EvidenceReferences = null,
     string? ExplanationEn = null,
-    string PolicyVersion = "sales-policy-v1");
+    string PolicyVersion = "sales-policy-v1",
+    string? PolicyFingerprint = null);
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);
@@ -78,7 +80,8 @@ public sealed record AnalysisSourceMetadataDto(
     long? PopulationDocumentCount = null,
     long? PopulationLineCount = null,
     IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null,
-    IReadOnlyList<string>? Exclusions = null);
+    IReadOnlyList<string>? Exclusions = null,
+    string? BoundedPopulationFingerprint = null);
 
 public sealed record SalesAnalysisAmountDto(string Currency, decimal Amount);
 public sealed record SalesAnalysisCurrencySummaryDto(
@@ -115,7 +118,8 @@ public sealed record SalesAnalysisDetailsDto(
     DateOnly ComparisonToExclusive,
     IReadOnlyList<SalesAnalysisDiagnosticDto>? Diagnostics = null,
     IReadOnlyList<SalesAnalysisPerformanceMetricDto>? Performance = null,
-    string RecommendationPolicyVersion = "disabled");
-public sealed record SalesAnalysisPerformanceMetricDto(string Code, string Currency, decimal CurrentValue, decimal PreviousValue, decimal ChangeAmount, decimal? ChangePercent, long CurrentDocumentCount, long PreviousDocumentCount, string DataQuality = "Complete");
+    string RecommendationPolicyVersion = "disabled",
+    string? RecommendationPolicyFingerprint = null);
+public sealed record SalesAnalysisPerformanceMetricDto(string Code, string Currency, decimal? CurrentValue, decimal? PreviousValue, decimal? ChangeAmount, decimal? ChangePercent, long CurrentDocumentCount, long PreviousDocumentCount, string DataQuality = "Complete");
 public sealed record SalesAnalysisChannelDto(string Channel, string Currency, decimal NetSales, long SaleCount, decimal Returns, decimal DiscountAmount, decimal PreviousNetSales = 0, decimal ChangeAmount = 0, decimal? ChangePercent = null, string DataQuality = "Complete");
 public sealed record SalesAnalysisCoverageDto(string Source, string Period, long IncludedDocuments, long IncludedLines, string Status, IReadOnlyList<string> Warnings, bool PopulationBoundaryProven = false, bool WatermarkAvailable = false, long? PopulationDocumentCount = null, long? PopulationLineCount = null, IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null, IReadOnlyList<string>? Exclusions = null);
