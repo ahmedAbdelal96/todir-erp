@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.14-p5-sales-readiness-2026-12-03",
+  "version": "1.15-p5-sales-source-contract-2026-12-03",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_01_IMPLEMENTATION_READINESS",
+  "phase": "P5_SALES_02_SOURCE_CONTRACT_HARDENING",
   "pinned_branch": "dev",
-  "pinned_sha": "eefc415881001c47c5bb44dd9985767ba6ef1fe0",
+  "pinned_sha": "84ada3827f64942a58fe2097e30eb821de72795a",
   "audited_on": "2026-12-03",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -427,10 +427,10 @@
   ],
   "recommended_repo_path": "docs/enterprise-analysis",
   "sales_analysis_specification": {
-    "status": "BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION",
+    "status": "DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION",
     "path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
     "spec_id": "AN-SALES-01",
-    "version": 1,
+    "version": 2,
     "analysis_code": "sales-performance-growth",
     "source_verification": "PASS_FOR_DESIGN; INVOICING_BULK_CAPABILITY_REQUIRED",
     "owner_approvals_required": [
@@ -443,6 +443,13 @@
     "frontend_changed": false,
     "ai_ml_added": false,
     "fixture_scenarios": 25,
+    "additional_required_fixture_families": [
+      "multi_level_and_ambiguous_correction_lineage",
+      "channel_source_completeness_and_non_catalog_lines",
+      "branch_scope_and_repeatable_read_pagination",
+      "currency_policy_and_missing_fx",
+      "deterministic_recommendation_evidence_reservation"
+    ],
     "referenced_module_packs": [
       "14_ERP_SAAS_SALES_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
       "11_ERP_SAAS_INVOICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
@@ -452,6 +459,22 @@
       "07_ERP_SAAS_PRICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
       "08_ERP_SAAS_TAX_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
       "09_ERP_SAAS_LEDGER_POSTING_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md"
+    ]
+  },
+  "p5_sales_source_contract_evidence": {
+    "status": "DESIGN_AUDIT_COMPLETE_OWNER_APPROVAL_REQUIRED",
+    "path": "evidence/collections-acceptance/sales-source-contract-hardening.md",
+    "specification_path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
+    "skill_path": ".agents/skills/erp-analysis-architect/SKILL.md",
+    "production_code_changed": false,
+    "frontend_changed": false,
+    "runtime_or_build_verification": false,
+    "owner_decisions_required": [
+      "invoicing_read_session_and_completeness",
+      "finance_date_basis_and_net_correction_semantics",
+      "product_currency_materiality_and_concentration",
+      "security_scope_permissions_and_pii",
+      "service_charge_to_invoice_identity"
     ]
   },
   "p4c_evidence": {

@@ -5,7 +5,7 @@
 ```yaml
 spec_id: "AN-SALES-01"
 status: "BusinessApproved"
-version: 1
+version: 2
 owner_module: "analysis"
 business_area: "sales"
 analysis_code: "sales-performance-growth"
@@ -18,7 +18,7 @@ intended_user_roles:
 primary_decision_question: "أين ينمو نشاط البيع أو يتراجع، وما الذي يساهم ماديًا في التغير، وما أول ما ينبغي مراجعته؟"
 measurable_business_outcome: "يصل المدير إلى تغير المبيعات الصافي، ومساهميه، وأولويات المراجعة مع أدلة قابلة للفتح دون إعادة الحساب في الواجهة."
 supported_legal_entities: "كل كيان قانوني يسمح به التفويض وعقد مصدر Invoicing."
-supported_branch_scope: "مقترح اختياري؛ لا يدعم الإصدار الأول الفرع إلا إذا أكد عقد المصدر اكتمال الفرع والتفويض، ولا يعني الفراغ جميع الفروع تلقائيًا."
+supported_branch_scope: "عقد typed صريح: EntityWide أو SelectedBranches أو UnassignedBranchDocuments؛ القائمة الفارغة ليست كل الفروع."
 source_owner_contract_versions:
   - "Invoicing finalized sales analysis read capability v1 — مطلوب"
   - "Directory party visibility contract — قائم"
@@ -208,10 +208,10 @@ comparison: [first_day_of_previous_month, first_day_of_last_completed_month)
 
 | code | الاسم العربي | الاسم الإنجليزي | الصيغة والحدود |
 |---|---|---|---|
-| `gross_invoiced_sales_before_corrections` | المبيعات المفوترة قبل التصحيحات | Invoiced sales before eligible corrections | مجموع `sign=+1` لـInvoice فقط من `NetAmount`، قبل Credit/Debit Notes، مع العملة والفترة |
+| `invoiced_net_before_corrections` | صافي المبيعات المفوترة قبل التصحيحات | Invoiced net before corrections | مجموع `Invoice.NetAmount` النهائي الموجب قبل Credit/Debit Notes، مع العملة والفترة؛ لا يعني GrossAmount ولا يشمل الضريبة |
 | `eligible_credit_corrections` | التصحيحات الدائنة المؤهلة | Eligible credit corrections | مجموع `NetAmount` الموجب في CreditNote معروض كقيمة سالبة في net sales، وعلاقته الأصلية صالحة |
 | `eligible_debit_corrections` | التصحيحات المدينة المؤهلة | Eligible debit corrections | مجموع `NetAmount` في DebitNote بإشارة موجبة، وعلاقته الأصلية صالحة |
-| `net_invoiced_sales` | صافي المبيعات المفوترة | Net invoiced sales | `gross_invoiced_sales_before_corrections - credit_corrections + debit_corrections` |
+| `net_invoiced_sales` | صافي المبيعات المفوترة | Net invoiced sales | `invoiced_net_before_corrections - credit_corrections + debit_corrections` |
 | `comparison_net_invoiced_sales` | صافي مبيعات فترة المقارنة | Comparison net invoiced sales | نفس الصيغة ونفس العملة ونفس `date_basis` في فترة المقارنة |
 | `absolute_change` | التغير المطلق | Absolute change | `current_net - comparison_net` |
 | `percentage_change` | نسبة التغير | Percentage change | `absolute_change / abs(comparison_net) * 100` فقط إذا كان خط الأساس موجبًا؛ وإلا `null` مع reason |
@@ -219,7 +219,7 @@ comparison: [first_day_of_previous_month, first_day_of_last_completed_month)
 | `product_contribution` | مساهمة المنتج | Product contribution | `current_product_net - comparison_product_net`؛ المنتج غير المصنف bucket مستقل ولا يسقط من الإجمالي |
 | `customer_concentration_top5` | تركّز أكبر خمسة عملاء | Top-five customer concentration | `sum(top 5 positive current customer net) / sum(all positive current customer net)`؛ null إذا كان المقام ≤0 |
 
-`gross_invoiced_sales_before_corrections` لا يعني gross including tax؛ كلمة gross هنا تعني قبل correction فقط. كل DTO يستخدم `net`, `tax`, `gross` بأسماء واضحة لمنع الالتباس.
+الاسم السابق `gross_invoiced_sales_before_corrections` ملغى لأنه يخلط «قبل التصحيح» مع `GrossAmount` الشامل للضريبة. كل DTO يستخدم `net`, `tax`, `gross` بأسماء واضحة، ويستخدم هذا التحليل `NetAmount` للقياس.
 
 ### F.1 المصالحة المستقلة
 
@@ -242,11 +242,11 @@ gross + debit corrections - credit corrections = net
 ### G.1 سياسة الأهمية المقترحة للاختبار
 
 ```yaml
-absolute_floor: 100 EGP
+absolute_floor: "per-currency policy; no universal EGP floor"
 relative_change_threshold: 20%
 contribution_share_threshold: 5%
 concentration_threshold: 60%
-correction_floor: 50 EGP
+correction_floor: "per-currency policy; missing policy suppresses the rule"
 max_recommendations: 25
 max_persisted_evidence: 500
 ```
@@ -261,7 +261,7 @@ max_persisted_evidence: 500
 | `customer-material-growth` | أي عميل ساهم في النمو؟ | delta ≥ floor، نسبة النمو ≥ policy، لا تعتمد على baseline صفر إلا كـ`new-positive-base` منفصل | مراجعة سبب النمو واستدامته، دون اعتباره ربحًا أو causal success | عملة مختلطة، correction-only change غير واضح، missing identity |
 | `product-material-decline` | أي منتج ساهم في التراجع؟ | product identity موجودة، delta سالب مادي، line evidence مكتمل | مراجعة توفر المنتج، المزيج، والتسعير في workflow الأصلي | free-text only، UOM غير صالح، product coverage ناقص |
 | `product-material-growth` | أي منتج ساهم في النمو؟ | product identity موجودة، delta موجب مادي، contribution share كافٍ | مراجعة الاستمرارية والقدرة على التوريد؛ لا تنشئ سعرًا أو مخزونًا | لا availability/cost claim، product identity ناقصة |
-| `customer-concentration` | هل يعتمد النشاط على عدد قليل من العملاء؟ | top-5 share ≥ policy وpositive denominator >0 و≥5 customers مؤهلين | مراجعة تنويع القاعدة، لا اعتبار التركّز خطرًا تلقائيًا | فترة صغيرة جدًا، currency mixed، denominator ≤0 |
+| `customer-concentration` | هل يعتمد النشاط على عدد قليل من العملاء؟ | `sum(top min(5,n) positive current customer net) / sum(all positive current customer net) ≥ policy`, denominator >0، مع حفظ `n` | مراجعة تنويع القاعدة، لا اعتبار التركّز خطرًا تلقائيًا | currency mixed، denominator ≤0، أو missing currency policy |
 | `eligible-correction-pattern` | هل التصحيحات المادية تستدعي مراجعة؟ | corrections ≥ floor، relation صالح، reason/snapshot موجود، ratio أو count يتجاوز policy | مراجعة سبب التصحيح وجودة العملية، دون تغيير الأصل | relationship ناقص، تصحيح غير نهائي، source incomplete |
 
 ### G.3 الترتيب وعدم التناقض
@@ -282,7 +282,7 @@ max_persisted_evidence: 500
   "definitionCode": "sales-performance-growth",
   "definitionVersion": 1,
   "outputSchemaVersion": 1,
-  "scope": { "legalEntityId": "opaque", "branchIds": [], "currencyMode": "SeparateCurrencies" },
+  "scope": { "legalEntityId": "opaque", "branchScope": { "kind": "EntityWide", "branchIds": [] }, "currencyMode": "SeparateCurrencies" },
   "period": {
     "dateBasis": "DocumentDate",
     "businessTimezone": "Africa/Cairo",
@@ -432,7 +432,7 @@ POST /api/v1/analysis/recommendations/{id}/review
     "toDateExclusive": "2026-12-01",
     "comparisonFromDate": "2026-10-01",
     "comparisonToDateExclusive": "2026-11-01",
-    "branchIds": [],
+    "branchScope": { "kind": "EntityWide", "branchIds": [] },
     "currencyMode": "SeparateCurrencies"
   }
 }
@@ -471,7 +471,7 @@ POST /api/v1/analysis/recommendations/{id}/review
 | concurrent ERP | Sales analysis + invoicing finalization + Collections | lock/latency/no starvation |
 | multi-tenant | 4 tenants، 2 worker replicas | scope/fairness/isolation |
 
-الإصدار الأول يعيد استخدام حد Analysis safety الحالي `100,000` fact حتى تظهر أدلة أكبر. صفحات المصدر bounded (حد مقترح 500 line facts)، cancellation بين الصفحات، ذاكرة لا تحمل dataset غير محدودة، وworker concurrency shared مع Collections. لا claim production capacity.
+لا يرث Sales حد Collections المحلي `100,000` fact ولا يقدمه كحد مشترك للمنصة. يحدد عقد المصدر حدود `MaxDocuments` و`MaxLines` صراحة، وتبقى الصفحة بحد أقصى 500، مع cancellation بين الصفحات، ذاكرة لا تحمل dataset غير محدودة، وworker concurrency مشتركة مع Collections. لا claim production capacity.
 
 ### M.2 ميزانيات القياس
 
@@ -581,3 +581,70 @@ Definition of Done for the later implementation mission is: approved source cont
 - `docs/enterprise-analysis/docs/17_PER_ANALYSIS_SPECIFICATION_TEMPLATE.md`
 - `docs/enterprise-analysis/CURRENT_STATUS.md`
 - `docs/enterprise-analysis/AGENT_HANDOFF.md`
+
+## S. P5-SALES-02 source-contract hardening (supersedes weaker wording above)
+
+The independent source audit is recorded in `docs/enterprise-analysis/evidence/collections-acceptance/sales-source-contract-hardening.md`. Where earlier sections say “optional branch”, “gross before corrections”, a universal EGP floor, or a five-customer minimum, this section and the evidence note are authoritative.
+
+### S.1 Typed scope and read session
+
+```csharp
+public enum SalesAnalysisBranchScopeKind { EntityWide, SelectedBranches, UnassignedBranchDocuments }
+public enum SalesAnalysisDateBasis { DocumentDate, PostingDate }
+public enum SalesAnalysisCompleteness { Complete, PartialWithWarnings, NotReady }
+
+public sealed record SalesAnalysisBranchScope(
+    SalesAnalysisBranchScopeKind Kind,
+    IReadOnlyList<Guid> BranchIds);
+
+public sealed record SalesAnalysisInvoiceQuery(
+    Guid LegalEntityId,
+    SalesAnalysisBranchScope BranchScope,
+    SalesAnalysisDateBasis DateBasis,
+    DateOnly CurrentFrom,
+    DateOnly CurrentToExclusive,
+    DateOnly ComparisonFrom,
+    DateOnly ComparisonToExclusive,
+    string CurrencyMode,
+    int PageSize,
+    int MaxDocuments,
+    int MaxLines,
+    int ContractVersion);
+
+public interface IInvoicingSalesAnalysisReadCapability
+{
+    Task<IInvoicingSalesAnalysisReadSession> BeginSalesAnalysisReadSessionAsync(
+        TenantId tenantId,
+        SalesAnalysisInvoiceQuery query,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
+{
+    string SourceSnapshotId { get; }
+    string SourceWatermark { get; }
+    DateTimeOffset KnownAtUtc { get; }
+    DateTimeOffset ExpiresAtUtc { get; }
+    Task<SalesAnalysisInvoicePage> ReadPageAsync(
+        SalesAnalysisCursor? cursor,
+        CancellationToken cancellationToken = default);
+}
+```
+
+This is an internal Invoicing-owned application capability, not a public HTTP export. The implementation must apply trusted tenant/entity/branch RLS, open one read-only PostgreSQL `RepeatableRead` session, use stable `(date,id)` keyset pagination, validate cursor scope/hash/version/expiry, honor cancellation, and reject page sizes over 500. `MaxDocuments` and `MaxLines` are explicit bounds; the Collections analyzer's local 100,000 fact limit is not a shared Sales limit. The page is set-based across documents, lines, snapshots, and correction edges; N+1 is prohibited.
+
+### S.2 Source truth and completeness
+
+The population is the finalized receivable invoice population, not all company sales. Direct invoices with a null source are valid and are classified `Direct/UnknownOrigin`. Named-customer POS, Sales conversion, Projects, and Service documents are included only when their finalized Invoicing document and source coverage are proven. Anonymous POS cash sales are explicitly excluded because they have no finalized receivable invoice. Project and Service noncatalog lines remain in total and customer metrics.
+
+Correction lineage is a typed graph, not a single nullable parent: it must support multi-level chains, reject missing/ambiguous/cyclic links, and keep document snapshot net separate from the persisted relationship gross amount. Header totals are used for total sales; line net is used for product attribution and line evidence, with an explicit reconciliation check. `Complete`, `PartialWithWarnings`, and `NotReady` are distinct persisted completeness states; missing mandatory snapshots, unsupported schema versions, invalid lineage, or unknown source population fail closed.
+
+### S.3 Policy and evidence
+
+`SalesMaterialityPolicyV1` is currency-aware and has no universal `100 EGP` floor. Missing currency policy suppresses affected recommendations. Top-five concentration uses `min(5, positiveCustomerCount)` and records the denominator/count, so a one-to-four-customer population cannot false-trigger. Recommendation identities are stable and deterministic. The engine selects approved rule outputs, reserves mandatory canonical evidence for every selected recommendation, deduplicates it, fills the remaining budget with the existing sampler, and enforces the hard persisted evidence limit of 500. Publication rejects any recommendation without persisted evidence.
+
+### S.4 Required owner decisions and fixtures
+
+Invoicing must approve the capability and lineage/completeness contract; Finance must approve date basis and net correction semantics; Product must approve currency-aware materiality and concentration; Security must approve definition-scoped permission and branchless behavior; Service must resolve one-invoice-per-charge versus one-aggregate-work-order identity. The implementation mission retains F01–F25 and adds multi-level/missing/ambiguous correction chains, gross-vs-net, direct/unknown origin, multi-charge Service, anonymous POS exclusion, POS and Sales returns, project/service noncatalog lines, polymorphic line identities, branch scopes, header/line reconciliation, charge no-double-count, snapshot/version failure, RepeatableRead concurrency, page completeness, isolation, PII, FX/policy gaps, and deterministic evidence reservation fixtures.
+
+This hardening is a design deliverable only. It does not implement the capability, change financial formulas, modify invoice snapshot v2, add migrations, or claim runtime/build/performance verification.

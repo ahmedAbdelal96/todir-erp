@@ -154,3 +154,17 @@ P4-C frontend acceptance is `COMPLETE` for its authorized frontend scope; Financ
 | Security, performance, fixtures and acceptance design | PASS (DESIGN ONLY) | Definition-scoped permissions, tenant/legal-entity/branch scope, bounded workloads and 25 fixture scenarios are documented; no runtime or production-capacity claim is made. |
 
 P5-SALES-01 readiness is `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`; it is not a production implementation, financial certification or `MODULE COMPLETE`.
+
+## P5-SALES-02 — source contract and specification hardening
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Actual owner/source audit | PASS (DESIGN AUDIT) | Invoicing, Sales, POS, Projects, Service, Analysis code/schema and canonical packs traced; matrix is in `evidence/collections-acceptance/sales-source-contract-hardening.md`. |
+| Financial semantics | PASS (SPECIFIED; OWNER APPROVAL) | Net-before-tax, gross/tax/charge/rounding separation, correction-document net versus relationship gross, and multi-level lineage are explicit; Finance approval remains open. |
+| Scope and completeness | PASS (SPECIFIED; CONTRACT REQUIRED) | Entity-wide, selected branches, branchless-only, page/session semantics, source coverage and fail-closed completeness states are explicit; no capability is implemented. |
+| Channel coverage | BLOCKED — SERVICE OWNER | Direct, Sales, named POS, anonymous POS, Projects and Service treatment is explicit; current Service work-order source identity cannot safely represent multiple charge lines. |
+| Materiality and concentration | BLOCKED — PRODUCT/FINANCE OWNER | Per-currency policy and `min(5,n)` top-five semantics are specified; no universal EGP floor remains. |
+| Reusable Analysis governance | PASS (DESIGN ONLY) | Reusable `erp-analysis-architect` skill added; no engine code changed. |
+| Runtime/build/database gates | NOT RUN — OUT OF SCOPE | This mission is documentation/specification hardening; no runtime, PostgreSQL, build, performance, API, or frontend claim is made. |
+
+P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_IMPLEMENTATION`; it is not module completion or production acceptance.

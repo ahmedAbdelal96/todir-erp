@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## P5-SALES-02 — source contract hardening handoff (2026-12-03)
+
+The design-only hardening is complete for this mission. Read the canonical specification and [source audit evidence](evidence/collections-acceptance/sales-source-contract-hardening.md) before any implementation. The exact source owner matrix covers Invoicing, Sales, POS, Projects, Service, financial facts, and Analysis. The next implementation agent must not read Invoicing tables directly or treat channel tables as financial truth.
+
+Non-negotiable contract decisions now recorded: finalized receivable population; direct invoice/unknown origin support; anonymous POS exclusion; typed multi-level correction lineage; document/line separation; relationship gross versus correction-document net; explicit entity-wide, selected-branch, and branchless scopes; separate transaction currencies; currency-aware materiality; `Complete`/`PartialWithWarnings`/`NotReady`; and canonical mandatory evidence reservation before the 500-row evidence sampler.
+
+Before implementation, obtain owner approvals for Invoicing capability/session and completeness, Finance date basis and net semantics, Product policy/concentration, Security scope/permissions, and Service charge-to-invoice identity. Add the required fixtures from the evidence note. Do not add production implementation, migrations, snapshot-v2 changes, frontend work, AI/ML, or P4 capabilities under this handoff. Design-only status is not runtime acceptance.
+
 ## P5-SALES-01 Sales intelligence readiness — 2026-12-03
 
 The approved-readiness artifact is [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It is a backend-only specification and source audit, not an implementation handoff. No frontend source was changed and no Sales analysis endpoint, result type, migration, worker registration or AI/ML capability was added.
