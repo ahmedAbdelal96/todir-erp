@@ -4,7 +4,7 @@ namespace Modules.Analysis;
 
 public sealed record AnalysisDefinitionDto(string Code, int Version, string DisplayNameAr, string DisplayNameEn, string Status);
 public sealed record CreateAnalysisRunRequest(Guid LegalEntityId, Guid? BranchId, IReadOnlyCollection<Guid>? PartyIds, DateOnly? AsOfDate, DateOnly? DueBefore, int? PageSize,
-    string Code = "collections-hygiene", DateOnly? FromDate = null, DateOnly? ToDate = null, string DateBasis = "PostingDate");
+    string Code = "collections-hygiene", DateOnly? FromDate = null, DateOnly? ToDate = null, string DateBasis = "DocumentDate");
 public sealed record AnalysisRunDto(Guid Id, string Code, string Status, Guid LegalEntityId, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt, IReadOnlyList<string> Warnings, string? FailureCode = null);
 public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
 public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt, SalesAnalysisDetailsDto? Sales = null, IReadOnlyList<AnalysisSourceMetadataDto>? SourceMetadata = null);
@@ -57,7 +57,8 @@ public sealed record AnalysisRecommendationDto(
     string Confidence = "High",
     string DataQuality = "Complete",
     IReadOnlyList<string>? EvidenceReferences = null,
-    string? ExplanationEn = null);
+    string? ExplanationEn = null,
+    string PolicyVersion = "sales-policy-v1");
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);
@@ -73,11 +74,32 @@ public sealed record AnalysisSourceMetadataDto(
     bool ReadOnly,
     string? DurableChangeMarker,
     bool PopulationBoundaryProven,
-    bool WatermarkAvailable);
+    bool WatermarkAvailable,
+    long? PopulationDocumentCount = null,
+    long? PopulationLineCount = null,
+    IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null,
+    IReadOnlyList<string>? Exclusions = null);
 
 public sealed record SalesAnalysisAmountDto(string Currency, decimal Amount);
-public sealed record SalesAnalysisCurrencySummaryDto(string Currency, decimal CurrentNetSales, decimal PreviousNetSales, decimal Returns, decimal ChangeAmount, decimal? ChangePercent);
-public sealed record SalesAnalysisDimensionDto(string Dimension, string Identity, string Currency, decimal CurrentAmount, decimal PreviousAmount, decimal ChangeAmount, long CurrentCount, long PreviousCount, string DataQuality = "Complete");
+public sealed record SalesAnalysisCurrencySummaryDto(
+    string Currency,
+    decimal CurrentNetSales,
+    decimal PreviousNetSales,
+    decimal Returns,
+    decimal ChangeAmount,
+    decimal? ChangePercent,
+    decimal CurrentGrossSales = 0,
+    decimal PreviousGrossSales = 0,
+    long CurrentDocumentCount = 0,
+    long PreviousDocumentCount = 0,
+    decimal CurrentDiscounts = 0,
+    decimal PreviousDiscounts = 0,
+    decimal? CurrentReturnRate = null,
+    decimal? PreviousReturnRate = null,
+    decimal PreviousReturns = 0,
+    string DataQuality = "Complete");
+public sealed record SalesAnalysisDimensionDto(string Dimension, string Identity, string Currency, decimal CurrentAmount, decimal PreviousAmount, decimal ChangeAmount, long CurrentCount, long PreviousCount, string DataQuality = "Complete", decimal? CurrentShare = null, decimal? PreviousShare = null);
+public sealed record SalesAnalysisDiagnosticDto(string Code, string Currency, decimal Value, string DataQuality, string? SuppressionReason = null);
 
 public sealed record SalesAnalysisDetailsDto(
     IReadOnlyList<SalesAnalysisChannelDto> Channels,
@@ -90,6 +112,10 @@ public sealed record SalesAnalysisDetailsDto(
     DateOnly CurrentFrom,
     DateOnly CurrentToExclusive,
     DateOnly ComparisonFrom,
-    DateOnly ComparisonToExclusive);
-public sealed record SalesAnalysisChannelDto(string Channel, string Currency, decimal NetSales, long SaleCount, decimal Returns, decimal DiscountAmount);
-public sealed record SalesAnalysisCoverageDto(string Source, string Period, long IncludedDocuments, long IncludedLines, string Status, IReadOnlyList<string> Warnings, bool PopulationBoundaryProven = false, bool WatermarkAvailable = false);
+    DateOnly ComparisonToExclusive,
+    IReadOnlyList<SalesAnalysisDiagnosticDto>? Diagnostics = null,
+    IReadOnlyList<SalesAnalysisPerformanceMetricDto>? Performance = null,
+    string RecommendationPolicyVersion = "disabled");
+public sealed record SalesAnalysisPerformanceMetricDto(string Code, string Currency, decimal CurrentValue, decimal PreviousValue, decimal ChangeAmount, decimal? ChangePercent, long CurrentDocumentCount, long PreviousDocumentCount, string DataQuality = "Complete");
+public sealed record SalesAnalysisChannelDto(string Channel, string Currency, decimal NetSales, long SaleCount, decimal Returns, decimal DiscountAmount, decimal PreviousNetSales = 0, decimal ChangeAmount = 0, decimal? ChangePercent = null, string DataQuality = "Complete");
+public sealed record SalesAnalysisCoverageDto(string Source, string Period, long IncludedDocuments, long IncludedLines, string Status, IReadOnlyList<string> Warnings, bool PopulationBoundaryProven = false, bool WatermarkAvailable = false, long? PopulationDocumentCount = null, long? PopulationLineCount = null, IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null, IReadOnlyList<string>? Exclusions = null);

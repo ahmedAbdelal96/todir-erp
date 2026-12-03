@@ -150,3 +150,19 @@ Status: **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF** from starting SHA `55a
 Frontend consumption rules: use the persisted `currencySummaries`, `dimensions`, `coverage`, `completeness`, `sourceMetadata`, warnings and evidence/recommendation resources as backend truth. Do not calculate Sales totals, duplicate exclusion, source completeness, date comparisons, recommendation eligibility, or evidence identity in the client. Render suppressed recommendations as unavailable state, not as an empty successful policy result. Keep source/session/watermark details behind business-friendly copy; no technical identifiers or PII are required for the decision surface.
 
 Runtime handoff evidence: Sales run `01a23d15-4e69-7667-8b20-ec74c441d37f` = 2,200 EGP, six evidence rows, recommendations suppressed by incomplete source boundary; fresh Collections run `01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f` = 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references. Owner decisions still required are durable source marker/denominator, Finance date and correction semantics, Product materiality, Security source permissions, atomic cross-source policy and Service multi-charge identity. This handoff does not declare `MODULE COMPLETE`, authorize P4 or authorize frontend implementation before owner approval.
+
+## P5-SALES-05 final backend/product acceptance closure — 2026-12-03
+
+Status: **NOT COMPLETE** from starting SHA `432e53eab36a41c32b97cec8d38a901f272dd181`. No frontend source or test changed.
+
+The correction is implemented in the Analysis/Invoicing/POS backend and verified against the real Sales fixture and clean Development Seed Collections oracle. Definition `sales-intelligence@3` defaults to DocumentDate, keeps currencies separate, includes anonymous and named POS exactly once, excludes POS-origin invoice/refund duplicates and failed checkout states, and preserves UnknownLegacyOrigin. Recommendation selection is independent per rule, mandatory canonical evidence is reserved and deduplicated before the deterministic fill, and no more than 500 evidence rows can publish. Every recommendation in the persisted comparison run resolves to persisted evidence.
+
+Verified runtime identifiers:
+
+- Sales full-range run: `01a23d50-b59c-74d7-8073-659297532978`, 2,200 EGP, six evidence rows, no comparison recommendations.
+- Sales comparison run: `01a23d50-4b68-7a76-9902-a3275befe5ab`, five recommendations, one persisted return evidence row, zero unresolved references.
+- Collections v3 oracle: `01a23d52-12a5-79fb-9f66-342a03020a8d`, 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references.
+
+Final gates: Analysis 26/26, Invoicing 18/18, POS 32/32, Security 7/7, Sales authorization/RLS 2/2, Architecture 23/23, Subledger compatibility 1/1, Release solution build 0 warnings/0 errors, format PASS, and migration-only verification 315/315 scripts. API composition is 4/5 because an unrelated unauthenticated rate-limit fixture returns 401 rather than 429. A populated immutable fixture also rejects a seed rerun at `invoicing.finalized_immutable`; fresh disposable seed remains the valid seed oracle.
+
+Remaining owner decisions are Finance date/correction semantics, Product materiality/recommendation policy, Security source/permission freeze, and Service multi-charge identity. Resolve or waive the unrelated API fixture before declaring final repository acceptance. The frontend agent may not start implementation from this handoff, and `MODULE COMPLETE` is not authorized.

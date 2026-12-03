@@ -17,6 +17,18 @@
 - Cash collection KPIs, bank-reconciled balances, historical knowledge-time reconstruction, and branch-scoped extraction are not claimed: no approved owner capability exists for cash proof, source state is current-only, and the existing branch contract rejects unsupported scope.
 - The closure correction keeps run-status authorization separate from result, evidence and recommendation authorization; history access no longer grants access to protected result resources. Completed evidence and recommendation explanations now carry Arabic and English variants, while the normal UI shows business freshness (`publishedAt`) instead of the internal source watermark.
 
+## P5-SALES-05 final backend/product acceptance closure — 2026-12-03
+
+Status: **NOT COMPLETE**. The latest correction from starting SHA `432e53eab36a41c32b97cec8d38a901f272dd181` is implemented and verified for the executable Sales scope, but final product acceptance is not declared. No frontend source changed.
+
+- Sales definition `sales-intelligence@3` defaults to `DocumentDate`; POS `PostingDate` is rejected fail-closed because no owned posting-date contract exists.
+- Real API + AnalysisWorker fixture run `01a23d50-b59c-74d7-8073-659297532978` persisted exactly **2,200 EGP**, with direct/correction net 1,000, named POS net 700, anonymous POS 500, completed return -100, POS-origin duplicate invoice excluded and failed checkout excluded. Comparison run `01a23d50-4b68-7a76-9902-a3275befe5ab` persisted five recommendations, canonical evidence and zero unresolved references.
+- Mandatory recommendation evidence is reserved per rule before deterministic sampling, deduplicated by canonical identity, and capped at 500. The skew fixture proved 109 mandatory identities and 500 persisted evidence rows.
+- Clean Development Seed Collections v3 run `01a23d52-12a5-79fb-9f66-342a03020a8d` remains exact: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, zero unresolved references.
+- Focused final tests: Analysis 26/26, Invoicing 18/18, POS 32/32, Architecture 23/23, Security 7/7, Sales authorization/RLS 2/2, Subledger compatibility 1/1, Release build 0/0 and format PASS. The two requested Subledger latency regressions were rerun twice and remain 2/2 failures with actual suggestion counts 0 versus expected 3/1; the test/source files are unchanged from the starting SHA, so no Sales change caused them. API composition is 4/5 because an unrelated unauthenticated rate-limit fixture returns 401 instead of expected 429. Migration-only verification is PASS for 315 scripts; rerunning seed on a populated immutable fixture fails closed at `invoicing.finalized_immutable` and is not fresh-seed evidence.
+
+Remaining owner decisions: Finance date/correction semantics, Product materiality/recommendation policy, Security definition/source-scope approval, and Service multi-charge identity. Remaining engineering gate: correct or explicitly waive the unrelated API rate-limit fixture and retain a clean fresh-database seed run as the only seed oracle. Do not authorize frontend implementation or `MODULE COMPLETE` from this status.
+
 ## P5-SALES-01 Sales intelligence implementation-readiness — 2026-12-03
 
 Status: `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`. The backend-only readiness review is recorded in [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It verified the actual Invoicing owner semantics, direct and converted invoice sources, signed Credit/Debit correction treatment, frozen financial snapshots, current Analysis persistence/worker boundaries, and the reusable typed-handler extension design. No backend or frontend source code was changed.
@@ -188,9 +200,9 @@ The exact source audit, current code boundaries, fail-closed rules and unresolve
 
 P5-SALES-03R backend technical acceptance is **PASS for the executable scope**. The starting SHA was `647dea91d6c1e12377d1dc0bd0e9fc1bf8f03c1e`; the final pushed SHA is recorded after delivery. Remaining owner decisions are Finance date/correction semantics, Product materiality/recommendation policy, Security source-scope permission freeze, and Service multi-charge lineage. No frontend code changed; this does not authorize frontend implementation, declare `MODULE COMPLETE`, or start P4. See `evidence/collections-acceptance/sales-intelligence-backend-delivery.md`.
 
-## P5-SALES-04 — Backend truth, runtime and readiness closure — 2026-12-03
+## P5-SALES-04 — Backend truth, runtime and readiness closure (superseded by P5-SALES-05) — 2026-12-03
 
-P5-SALES-04 is **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF** for the additive Sales Intelligence backend contract. The correction replaces EGP-only result scalars with currency-separated summaries and stable dimensions, validates equal-length comparison periods and date basis, preserves source/period coverage independently, separates session identity from transaction snapshot and durable watermark, rejects unsupported party filters, includes explicit direct invoices, and fails closed on duplicate identity conflicts and unproven population completeness. The hard 500-row evidence limit and mandatory deterministic evidence reservation remain intact.
+P5-SALES-04 was **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF** for its additive contract; P5-SALES-05 supersedes it with definition version 3 and the current `NOT COMPLETE` decision. The hard 500-row evidence limit and mandatory deterministic evidence reservation remain intact.
 
 Fresh real-stack evidence:
 

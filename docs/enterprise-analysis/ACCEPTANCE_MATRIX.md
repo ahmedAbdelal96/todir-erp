@@ -223,7 +223,7 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 
 P5-SALES-03R technical backend acceptance is **PASS for the executable backend scope**. Owner decisions for Finance date/net policy, Product materiality/recommendation policy, Security permission freeze and Service multi-charge lineage remain open. This does not declare `MODULE COMPLETE` or authorize frontend implementation.
 
-## P5-SALES-04 — Backend truth, runtime and readiness closure
+## P5-SALES-04 — Backend truth, runtime and readiness closure (superseded by P5-SALES-05)
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -236,3 +236,21 @@ P5-SALES-03R technical backend acceptance is **PASS for the executable backend s
 | Release/build/format/checksum | PASS | Release build and format verification passed; manifest parsed as valid JSON and `CHECKSUMS.sha256` was regenerated and verified after the documentation refresh. |
 
 P5-SALES-04 technical status is **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF**. The backend contract is additive and frontend-consumable, but this does not authorize `MODULE COMPLETE`, production-grade `Complete` source coverage, recommendation enablement, P4, or frontend implementation before owner approval.
+
+## P5-SALES-05 — final backend truth and product-acceptance gate
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Contract audit: POS anonymous/named, invoice channels, corrections, returns/refunds and duplicate exclusion | PASS FOR EXECUTABLE SCOPE | Real fixture persisted 2,200 EGP: 1,000 non-POS net + 700 named POS net + 500 anonymous POS net; completed POS return -100 is included, POS-origin invoice/refund duplicate and failed checkout are excluded. Projects/Service are represented through the finalized Invoicing owner population; separate owner contracts remain open. |
+| Date policy and unknown legacy origin | PASS WITH OWNER LIMIT | DocumentDate is the default; POS PostingDate fails closed as NotReady. Unknown/null invoice origin is retained as `UnknownLegacyOrigin`, not mislabeled Direct. Finance approval remains open. |
+| Source completeness, reconciliation and isolation | PASS FOR PROVEN FIXTURE | Independent Invoicing/POS denominators, line/document counts, currency net amounts, exclusions and row markers reconcile in the real run; tenant/legal-entity/branch and branchless trusted scope are enforced by owner capabilities. Atomic cross-source watermark and Service multi-charge identity remain owner decisions. |
+| Deterministic mandatory evidence selection | PASS | More than 500 skewed high-value items, overlapping rules and smaller partial-settlement candidates are covered; mandatory identities are reserved/deduplicated before deterministic fill; hard persisted evidence limit is 500 and recommendation references resolve. |
+| Real Sales publication | PASS FOR EXECUTABLE SCOPE | `01a23d50-b59c-74d7-8073-659297532978` completed with 2,200 EGP; comparison run `01a23d50-4b68-7a76-9902-a3275befe5ab` emitted five recommendations, persisted evidence and zero unresolved references. |
+| Collections v3 regression | PASS | `01a23d52-12a5-79fb-9f66-342a03020a8d`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references. |
+| Focused backend gates | PASS | Analysis 26/26, Invoicing 18/18, POS 32/32, Security 7/7, Sales authorization/RLS 2/2, Architecture 23/23, Subledger compatibility 1/1, Release 0 warnings/0 errors, format PASS. |
+| Reported Subledger latency regressions | NOT COMPLETE — EXTERNAL BASELINE | Both requested tests reproduce 2/2 failures (actual suggestions 0; expected 3/1) on the same seeded runtime; their test/source files are unchanged from the mission starting SHA, and no Subledger code was modified. |
+| API contract gate | NOT COMPLETE | Four of five `ApiCompositionTests` pass with the seeded runtime; generic unauthenticated rate-limit fixture returns 401 instead of expected 429. This is outside Sales but prevents an unqualified repository gate claim. |
+| Migration/seed integrity | PASS WITH LIMIT | Migration-only verification re-applied/verified 315 scripts. Fresh disposable seed is the oracle; a rerun on a populated immutable fixture fails at `invoicing.finalized_immutable` and is not claimed as a seed pass. |
+| Owner approvals and final status | OPEN | Finance, Product, Security and Service approvals are not present. Overall mission status is **NOT COMPLETE**; no frontend or module-complete authorization. |
+
+P5-SALES-05 is **NOT COMPLETE**. The executable backend correction is ready for owner review, but final product acceptance requires the listed owner decisions and resolution/waiver of the unrelated API fixture gate.

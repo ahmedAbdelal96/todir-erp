@@ -393,7 +393,7 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void ValidateWork(AnalysisJobClaim claim, AnalysisWorkResult work)
     {
-        if (work.Result.RunId != claim.RunId || work.Result.Code is not ("collections-hygiene" or "sales-intelligence") || (work.Result.Code == "collections-hygiene" && work.Result.DefinitionVersion != 3) || (work.Result.Code == "sales-intelligence" && work.Result.DefinitionVersion != 2))
+        if (work.Result.RunId != claim.RunId || work.Result.Code is not ("collections-hygiene" or "sales-intelligence") || (work.Result.Code == "collections-hygiene" && work.Result.DefinitionVersion != 3) || (work.Result.Code == "sales-intelligence" && work.Result.DefinitionVersion != CommercialSalesAnalyzer.DefinitionVersion))
             throw new AnalysisException("analysis.definition_mismatch", "The published analysis result does not match the claimed run definition.");
         if (work.Recommendations.Any(recommendation => recommendation.EvidenceReferences is null or { Count: 0 }))
             throw new AnalysisException("analysis.recommendation_evidence_missing", "Every analysis recommendation must reference persisted evidence.");

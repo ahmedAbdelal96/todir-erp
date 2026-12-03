@@ -4,8 +4,8 @@
 
 ```yaml
 spec_id: "AN-SALES-01"
-status: "ReadyForOwnerApprovalAndFrontendHandoff"
-version: 4
+status: "NotComplete"
+version: 5
 owner_module: "analysis"
 business_area: "sales"
 analysis_code: "sales-performance-growth"
@@ -27,10 +27,22 @@ source_owner_contract_versions:
   - "Pricing/Tax/Ledger snapshots — محفوظة في الفاتورة، وليست مصدرًا بديلًا للتحليل"
 output_schema_version: 2
 engine_version: "analysis-engine-v2"
-implementation_readiness: "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF"
+implementation_readiness: "NOT_COMPLETE"
+runtime_verification: "PASS_FOR_EXECUTABLE_SALES_AND_COLLECTIONS_SCOPE; FINAL_GATE_LIMITS_REMAIN"
 ```
 
-هذه المواصفة تغلق التصميم والتنفيذ المقيدين لمهمة P5-SALES-04. التنفيذ الخلفي additive ومثبت ببوابات unit/PostgreSQL/runtime، لكن اعتماد Finance/Product/Security/مصادر الملكية و`MODULE COMPLETE` ما زالت خارج هذا الإغلاق.
+هذه المواصفة تسجل إغلاق P5-SALES-05 للجزء التنفيذي الخلفي القابل للإثبات فقط. التنفيذ الخلفي additive ومثبت ببوابات unit/PostgreSQL/runtime، لكن الحالة العامة تبقى `NOT COMPLETE`: توجد قرارات مالك لم تُعتمد، وقيد API عام خارج Sales، ولا يجوز إعلان `MODULE COMPLETE` أو بدء الواجهة قبل إغلاقها.
+
+## P5-SALES-05 final closure record — 2026-12-03
+
+- The corrected implementation is definition `sales-intelligence@3` and defaults to `DocumentDate`; `PostingDate` is explicitly rejected by POS because POS does not own a proven posting-date contract.
+- The real deterministic fixture proves 2,200 EGP exactly: finalized non-POS Invoicing facts plus anonymous and named POS, less the completed POS return; the named POS-origin invoice, refund/credit-note duplicate, failed checkout and unsupported states do not add revenue.
+- Invoicing and POS expose independent population denominators, line/document counts, per-currency net amounts, exclusions and durable row markers. Analysis reconciles each source before publishing recommendations and fails closed on incomplete lineage, duplicate conflicts, unsupported filters or missing source proof.
+- Recommendations reserve mandatory evidence by canonical `sourceType|sourceItemId`, deduplicate identities, then fill the remaining sample deterministically under the hard 500-row limit. The real persisted run emitted five recommendations with one persisted return evidence row and zero unresolved references; the skew regression fixture proved 109 mandatory identities and 500 bounded evidence rows.
+- The clean Development Seed Collections v3 regression remains exact: 622,815 EGP gross open/due/overdue debit, 30,550 EGP open credit, 592,265 EGP signed net open/due, 39 evidence rows, 35 recommendations and zero unresolved references.
+- Tenant/legal-entity/branch scope is enforced by the existing owner capabilities; branchless documents require trusted tenant/legal-entity scope. Currency totals remain separated and use decimal arithmetic. Correction lineage is persisted only when the owner relationship is cardinality-safe.
+
+This is `NOT COMPLETE` for final product acceptance. Remaining gates are listed in the evidence, acceptance matrix and handoff: Finance date/correction approval, Product recommendation policy approval, Security permission/source-scope approval, Service multi-charge identity approval, a corrected or explicitly waived generic API rate-limit fixture, and a clean seeded migration/seed rerun strategy for already-populated immutable fixtures. No frontend source was changed and no P4 or new analytical capability was started.
 
 ## 1. قرار الجاهزية المختصر
 
@@ -959,9 +971,9 @@ P5-SALES-03R technical delivery status is `BACKEND ACCEPTED_FOR_EXECUTABLE_SCOPE
 
 The independent fixture is authoritative for the bounded multi-channel implementation: 1,000 EGP finalized direct/correction net, 800 EGP named POS, 500 EGP anonymous POS, less 100 EGP completed POS return, with the named POS invoice excluded from the Invoicing stream. Real persisted publication reconciled to **2,200 EGP** with Invoicing coverage **3 documents/3 lines** and POS coverage **3 documents/3 lines**, both complete. Canonical evidence identities are `sourceType|sourceItemId`; mandatory recommendation evidence is reserved before deterministic sampling and publication remains hard-limited to 500 rows.
 
-## V. P5-SALES-04 backend truth, runtime and readiness closure
+## V. P5-SALES-04 backend truth, runtime and readiness closure (superseded by P5-SALES-05)
 
-P5-SALES-04 closes the implementation-contract gaps found during independent review. The backend now exposes a version-2 Sales result contract rather than EGP-only scalar fields: `currencySummaries` are separate by currency, `dimensions` use stable non-PII identities, `completeness` is explicit, and current/comparison boundaries and the selected `dateBasis` are persisted. The request accepts `PostingDate` or `DocumentDate`; the current default remains `PostingDate` pending Finance approval.
+P5-SALES-04 closed the implementation-contract gaps found during its review. P5-SALES-05 supersedes that record with definition version 3: `currencySummaries` are separate by currency, `dimensions` use stable non-PII identities, `completeness` is explicit, and current/comparison boundaries and the selected `dateBasis` are persisted. The request accepts `PostingDate` or `DocumentDate`; the current default is `DocumentDate`, while POS PostingDate fails closed until its owner proves that basis.
 
 The real source sessions use opaque per-session identities for cursors and expose PostgreSQL transaction snapshot identity only as source provenance. No transaction snapshot is presented as a durable change watermark. Since the current Invoicing and POS owner capabilities do not provide a durable source-change marker or an exact population denominator, the result correctly remains `PartialWithWarnings` and recommendations remain suppressed. This is a safe readiness limitation, not a fabricated completeness claim. Projects and Service are also reported unavailable until their owner source contracts are registered.
 
@@ -973,13 +985,13 @@ The backend request fields are `code`, `legalEntityId`, optional `branchId`, `fr
 
 Evidence and recommendation resources remain separately authorized. Evidence references use canonical `sourceType|sourceItemId` identities; every persisted recommendation evidence reference must resolve, and no publication may exceed 500 evidence rows. Disabled or suppressed recommendations are returned as an empty collection with the corresponding warning/state; they are not an invitation to infer recommendations in the client.
 
-The latest real Sales run `01a23d15-4e69-7667-8b20-ec74c441d37f` persisted **2,200 EGP** (AnonymousPos 500, NamedPos net 600 after the 100 return, UnknownLegacyOrigin 1,000), six evidence rows, and no recommendations because source population completeness was not proven. The latest fresh Development Seed Collections run `01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f` persisted **622,815 EGP** gross debit, **30,550 EGP** open credit, **592,265 EGP** signed net, 39 evidence rows, 35 recommendations, and zero unresolved evidence references.
+The superseding P5-SALES-05 Sales run `01a23d50-b59c-74d7-8073-659297532978` persisted **2,200 EGP** (AnonymousPos 500, NamedPos net 700 after the 100 return, UnknownLegacyOrigin 1,000) and six evidence rows. Its comparison run `01a23d50-4b68-7a76-9902-a3275befe5ab` emitted five policy-enabled recommendations, all linked to the persisted return evidence with zero unresolved references. The fresh Development Seed Collections run `01a23d52-12a5-79fb-9f66-342a03020a8d` persisted **622,815 EGP** gross debit, **30,550 EGP** open credit, **592,265 EGP** signed net, 39 evidence rows, 35 recommendations, and zero unresolved evidence references.
 
 ### V.2 Owner decision matrix
 
 | Decision owner | Recommended decision | Alternative / consequence | Current status and blocking effect |
 |---|---|---|---|
-| Finance | Keep `PostingDate` as the default and approve signed correction semantics. | Make `DocumentDate` the default or split definitions; this changes period attribution. | Owner decision required; blocks a `Complete` financial claim, not safe partial publication. |
+| Finance | Approve `DocumentDate` as the default and signed correction semantics. | Add a proven PostingDate basis as a separate financial analysis choice. | Owner decision required; blocks a `Complete` financial claim, not safe partial publication. |
 | Invoicing / POS | Provide a durable source-change marker and exact population boundary/denominator for each selected source. | Accept current bounded pages as partial only. | Owner decision required; blocks `Complete` source status and recommendation enablement. |
 | Product / Finance | Approve a currency-aware materiality/concentration policy before enabling Sales recommendations. | Keep recommendations suppressed. | Owner decision required; no threshold was invented. |
 | Security | Freeze definition-scoped source permissions and branchless rules. | Narrow access further; never widen from a caller filter. | Existing authorization is fail-closed; owner confirmation remains open for broader scope. |
@@ -987,4 +999,4 @@ The latest real Sales run `01a23d15-4e69-7667-8b20-ec74c441d37f` persisted **2,2
 | Architecture / source owners | Accept independent source sessions and metadata, without an atomic cross-source snapshot claim. | Add a coordinated snapshot/change-marker contract. | Current design is safe for partial publication; atomicity is not claimed. |
 | Product / API | Keep unsupported `PartyIds` explicitly rejected. | Add a source-owned party filter contract before accepting the field. | Current behavior is fail-closed and documented. |
 
-P5-SALES-04 status is `READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF`. This is backend readiness for the documented additive contract, not `MODULE COMPLETE`, not frontend acceptance, and not a P4 authorization. The remaining owner decisions above must be resolved before production-grade `Complete` coverage or recommendation enablement.
+P5-SALES-04 status is historical and superseded. The current P5-SALES-05 status is `NOT_COMPLETE`; the remaining owner decisions and final engineering limitations must be resolved before production-grade `Complete` coverage, recommendation enablement or frontend implementation.

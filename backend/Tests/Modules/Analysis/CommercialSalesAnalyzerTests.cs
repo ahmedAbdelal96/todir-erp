@@ -70,7 +70,7 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.Equal(2, work.Result.Sales.CurrencySummaries.Count);
         Assert.Equal(75m, work.Result.Sales.CurrencySummaries.Single(x => x.Currency == "EGP").CurrentNetSales);
         Assert.Equal(50m, work.Result.Sales.CurrencySummaries.Single(x => x.Currency == "USD").CurrentNetSales);
-        Assert.Equal("PartialWithWarnings", work.Result.Sales.Completeness);
+        Assert.Equal("Complete", work.Result.Sales.Completeness);
     }
 
     [Fact]
@@ -90,9 +90,38 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.Equal("analysis.sales_party_filter_unsupported", error.Code);
     }
 
-    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false)
+    [Fact]
+    public async Task EnabledPolicyPublishesDeterministicRecommendationsWithEvidence()
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED"] = recommendations.ToString() }).Build();
+        var current = Enumerable.Range(1, 4).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{i:000000000000}"), "invoice", 50m, "Sales", date: new(2026, 3, 10))).ToArray();
+        var previous = Enumerable.Range(11, 4).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{i:000000000000}"), "invoice", 100m, "Sales", date: new(2026, 2, 10))).ToArray();
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31));
+        var first = await NewAnalyzer(current.Concat(previous).ToArray(), recommendations: true, completeMetadata: true, materiality: "10", minimumPopulation: "2").AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None);
+        var second = await NewAnalyzer(current.Concat(previous).ToArray(), recommendations: true, completeMetadata: true, materiality: "10", minimumPopulation: "2").AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None);
+
+        Assert.Equal("Complete", first.Result.Sales!.Completeness);
+        Assert.NotEmpty(first.Recommendations);
+        Assert.All(first.Recommendations, recommendation =>
+        {
+            Assert.Equal("sales-policy-v1", recommendation.PolicyVersion);
+            Assert.NotNull(recommendation.EvidenceReferences);
+            Assert.NotEmpty(recommendation.EvidenceReferences!);
+            Assert.All(recommendation.EvidenceReferences!, reference => Assert.Contains(first.Evidence, evidence => evidence.SourceReference == reference));
+        });
+        Assert.Equal(first.Evidence.Select(x => x.SourceReference), second.Evidence.Select(x => x.SourceReference));
+        Assert.Equal(
+            first.Recommendations.Select(x => $"{x.RuleCode}|{x.SourceReference}|{string.Join(',', x.EvidenceReferences ?? [])}"),
+            second.Recommendations.Select(x => $"{x.RuleCode}|{x.SourceReference}|{string.Join(',', x.EvidenceReferences ?? [])}"));
+    }
+
+    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED"] = recommendations.ToString(),
+            ["TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"] = materiality,
+            ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = minimumPopulation
+        }).Build();
         return new([new StubSource(facts, completeMetadata)], config);
     }
 
@@ -113,9 +142,9 @@ public sealed class CommercialSalesAnalyzerTests
         public CommercialSalesReadMetadata Metadata => new("test-source", "test-session", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1), "RepeatableRead", true, completeMetadata ? "change-1" : null, true, completeMetadata);
         public Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
-            if (returned) return Task.FromResult(new CommercialSalesPage([], null, true, [], SourceWatermark));
+            if (returned) return Task.FromResult(new CommercialSalesPage([], null, true, [], SourceWatermark, "Complete", completeMetadata, completeMetadata));
             returned = true;
-            return Task.FromResult(new CommercialSalesPage(facts, null, true, [], SourceWatermark));
+            return Task.FromResult(new CommercialSalesPage(facts, null, true, [], SourceWatermark, "Complete", completeMetadata, completeMetadata));
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

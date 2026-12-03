@@ -72,7 +72,7 @@ public sealed record CommercialSalesAnalysisQuery(
     DateOnly ToDate,
     int Limit,
     string? Cursor = null,
-    string DateBasis = "PostingDate");
+    string DateBasis = "DocumentDate");
 
 /// <summary>Normalized, owner-issued commercial sale fact. Amounts are tax-exclusive net amounts.</summary>
 public sealed record CommercialSalesFact(
@@ -109,7 +109,11 @@ public sealed record CommercialSalesReadMetadata(
     bool ReadOnly,
     string? DurableChangeMarker,
     bool PopulationBoundaryProven,
-    bool WatermarkAvailable);
+    bool WatermarkAvailable,
+    long? PopulationDocumentCount = null,
+    long? PopulationLineCount = null,
+    IReadOnlyDictionary<string, decimal>? PopulationNetAmounts = null,
+    IReadOnlyList<string>? Exclusions = null);
 
 public sealed record CommercialSalesPage(
     IReadOnlyList<CommercialSalesFact> Items,

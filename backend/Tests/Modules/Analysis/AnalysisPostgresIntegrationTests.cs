@@ -38,7 +38,7 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
         Assert.NotEmpty(lineIds);
         Assert.True(session.Metadata.SessionId.Length > 10);
-        Assert.False(session.Metadata.WatermarkAvailable);
+        Assert.True(session.Metadata.WatermarkAvailable);
         if (firstCursor is not null)
             await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
     }
@@ -414,6 +414,7 @@ public sealed class AnalysisPostgresIntegrationTests
         await using (var runs = new NpgsqlCommand("delete from business_analysis.analysis_run where tenant_id=$1 and idempotency_key like 'integration-%'", connection, transaction)) { Add(runs, Tenant.Value); await runs.ExecuteNonQueryAsync(); }
         await transaction.CommitAsync();
     }
+
 }
 
 [CollectionDefinition("analysis-postgres", DisableParallelization = true)]

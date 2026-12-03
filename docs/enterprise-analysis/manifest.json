@@ -427,10 +427,10 @@
   ],
   "recommended_repo_path": "docs/enterprise-analysis",
   "sales_analysis_specification": {
-    "status": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
+    "status": "NOT_COMPLETE",
     "path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
     "spec_id": "AN-SALES-01",
-    "version": 4,
+    "version": 5,
     "analysis_code": "sales-intelligence",
     "source_verification": "PASS_FOR_EXECUTABLE_PARTIAL_SCOPE; DURABLE_MARKER_AND_OWNER_COMPLETENESS_REQUIRED_FOR_COMPLETE",
     "owner_approvals_required": [
@@ -441,7 +441,8 @@
       "service_multi_charge_source_identity"
     ],
     "implementation_started": true,
-    "implementation_readiness": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
+    "implementation_readiness": "NOT_COMPLETE",
+    "runtime_verification": "PASS_FOR_EXECUTABLE_SALES_AND_COLLECTIONS_SCOPE; FINAL_GATE_LIMITS_REMAIN",
     "output_schema_version": 2,
     "engine_version": "analysis-engine-v2",
     "frontend_changed": false,
@@ -506,12 +507,12 @@
     ]
   },
   "p5_sales_backend_delivery": {
-    "status": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
+    "status": "NOT_COMPLETE",
     "path": "evidence/collections-acceptance/sales-intelligence-backend-delivery.md",
-    "starting_sha": "55a76289b904b4b4832a04e73282b2a0c8551f00",
+    "starting_sha": "432e53eab36a41c32b97cec8d38a901f272dd181",
     "production_code_changed": true,
     "frontend_changed": false,
-    "analysis_definition": "sales-intelligence@2",
+    "analysis_definition": "sales-intelligence@3",
     "collections_compatibility": "legacy_default_collections-hygiene@3",
     "unit_oracle": {
       "net_sales_egp": 2200,
@@ -521,27 +522,35 @@
       "failed_checkout_excluded": true
     },
     "evidence_boundary": {
-      "candidate_facts": 701,
+      "candidate_facts": 615,
+      "high_value_overdue_items": 603,
+      "smaller_partial_settlement_items": 9,
+      "overlapping_rule_matches": 3,
       "persisted_limit": 500,
       "mandatory_evidence_reserved": true,
       "deterministic_repeat": true,
       "unresolved_recommendation_references": 0
     },
     "verification": {
-      "sales_unit_tests": "Analysis 25/25 PASS; Invoicing 18/18; POS 32/32",
+      "sales_unit_tests": "Analysis 26/26 PASS; Invoicing 18/18; POS 32/32",
       "subledger_compatibility": "Collections snapshot 1/1 PASS; broader suite 40/42 on fresh disposable database, two pre-existing latency-fixture failures outside Sales scope",
-      "api_contract_gates": "4/4 PASS",
-      "seed_migration_gate": "1/1 PASS",
+      "api_contract_gates": "4/5 PASS; generic unauthenticated rate-limit fixture returns 401 instead of expected 429",
+      "seed_migration_gate": "migration-only 315/315 PASS; populated immutable seed rerun fails closed at invoicing.finalized_immutable",
       "release_solution_build": "0 warnings, 0 errors",
       "architecture": "23/23 PASS",
-      "postgres_publication": "PASS sales run 01a23d15-4e69-7667-8b20-ec74c441d37f; 2200 EGP; 6 evidence; recommendations suppressed by incomplete source boundary",
-      "clean_seed_collections_oracle": "PASS run 01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; 0 unresolved",
+      "sales_authorization_and_rls": "2/2 PASS",
+      "subledger_latency_regressions": "2/2 FAIL reproduced with actual suggestions 0 vs expected 3/1; unchanged from starting SHA and outside Sales scope",
+      "ci_run": "47153339248 cancelled at 30m22s repository-validation limit",
+      "postgres_publication": "PASS sales run 01a23d50-b59c-74d7-8073-659297532978; 2200 EGP; 6 evidence; comparison run 01a23d50-4b68-7a76-9902-a3275befe5ab emitted 5 recommendations with 0 unresolved references",
+      "clean_seed_collections_oracle": "PASS run 01a23d52-12a5-79fb-9f66-342a03020a8d; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; 0 unresolved",
       "release": "PASS"
     },
     "owner_decisions_remaining": [
       "finance_period_and_correction_policy",
       "product_materiality_and_recommendation_policy",
       "security_definition_branch_and_source_scope",
+      "api_rate_limit_fixture_or_explicit_waiver",
+      "fresh_seed_rerun_strategy_for_immutable_fixture",
       "service_multi_charge_lineage"
     ]
   },

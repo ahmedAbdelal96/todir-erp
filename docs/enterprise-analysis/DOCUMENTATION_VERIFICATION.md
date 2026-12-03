@@ -22,9 +22,9 @@ P0 evidence is linked, not recalculated or rewritten. Current P2/P3 runtime fact
 
 The current acceptance record is [collections-business-acceptance.md](evidence/collections-acceptance/collections-business-acceptance.md) with machine-readable companion [collections-business-acceptance.json](evidence/collections-acceptance/collections-business-acceptance.json) and [final consistency correction evidence](evidence/collections-acceptance/collections-financial-consistency-correction.md). The engineering gate is `COMPLETE` with phase status `READY_FOR_FINANCE_OWNER_APPROVAL`; financial/domain owner approval is intentionally not asserted by this record.
 
-## P5-SALES-01 verification note — 2026-12-03
+## P5-SALES-05 verification note — 2026-12-03
 
-The [Sales intelligence specification](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) is a documentation/readiness artifact only. Its source audit is based on the current Invoicing/Sales/Analysis code and contracts; it does not claim a runtime Sales analysis, new API, worker registration, frontend implementation, or production-capacity result. Recompute this document's link, manifest and checksum checks after any change to the specification or its owner decisions.
+The [Sales intelligence specification](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) and [backend evidence](evidence/collections-acceptance/sales-intelligence-backend-delivery.md) now record the P5-SALES-05 executable backend proof. They do not claim owner approval, frontend implementation, `MODULE COMPLETE`, or production-capacity certification. Recompute links, manifest and checksums after any further source or documentation change.
 
 ## Final review rule
 
