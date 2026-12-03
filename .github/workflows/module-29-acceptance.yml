@@ -64,11 +64,6 @@ jobs:
         ports:
           - 19000:9000
           - 19001:9001
-        options: >-
-          --health-cmd "curl --fail http://localhost:9000/minio/health/live || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
         command: server /data --console-address :9001
       clamav:
         image: clamav/clamav:1.5.4_base-debian13-slim
