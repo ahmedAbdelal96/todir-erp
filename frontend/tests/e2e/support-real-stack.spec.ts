@@ -460,7 +460,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     const privacyCase = caseList.items.find((item) => item.number === "SUP-SEED-04");
     expect(privacyCase?.id).toBeTruthy();
     await privacySurface.getByLabel(/السبب|Reason/i).fill("تدقيق خصوصية وامتثال قانوني");
-    await privacySurface.getByRole("button", { name: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
+    await privacySurface.getByRole("button", { name: /إدارة الحجز القانوني|تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
     const heldExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
     expect(heldExport.ok()).toBeTruthy();
@@ -479,7 +479,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
 
     await privacySurface.locator('button[aria-haspopup="listbox"]').nth(1).click();
     await page.getByRole("option", { name: /رفع الحجز القانوني|Release legal hold/i }).click();
-    await privacySurface.getByRole("button", { name: /تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
+    await privacySurface.getByRole("button", { name: /إدارة الحجز القانوني|تحديث الحجز القانوني|Toggle Legal Hold/i }).click({ timeout: 5_000 });
     await expect(page.getByText(/تم تحديث حالة الحجز القانوني|Legal hold updated/i)).toBeVisible({ timeout: 10_000 });
     const releasedExport = await page.request.get(`/api/v1/support/cases/${privacyCase!.id}/privacy/export`);
     expect((await releasedExport.json()).legalHold).toBe(false);
