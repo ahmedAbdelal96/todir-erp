@@ -113,6 +113,7 @@ jobs:
         run: |
           dotnet restore backend/Backend.sln
           dotnet build backend/Api/Api.csproj --configuration Release --no-restore -p:EnableNETAnalyzers=false
+          dotnet build backend/DbMigrator/DbMigrator.csproj --configuration Release --no-restore -p:EnableNETAnalyzers=false
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
