@@ -20,10 +20,13 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var previousFrom = new DateOnly(previousTo.Year, previousTo.Month, 1);
         var current = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, from, cutoff, request.PageSize ?? 500, ct);
         var previous = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, previousFrom, previousTo, request.PageSize ?? 500, ct);
-        var currentFacts = Deduplicate(current.Facts, current.Warnings);
-        var previousFacts = Deduplicate(previous.Facts, previous.Warnings);
-        var warnings = current.Warnings.Concat(previous.Warnings).Distinct(StringComparer.Ordinal).ToList();
-        if (!sources.Any()) throw new AnalysisException("analysis.source_unavailable", "No commercial sales owner capability is registered.");
+        var currentWarnings = current.Warnings.ToList();
+        var previousWarnings = previous.Warnings.ToList();
+        var currentFacts = Deduplicate(current.Facts, currentWarnings);
+        var previousFacts = Deduplicate(previous.Facts, previousWarnings);
+        var warnings = currentWarnings.Concat(previousWarnings).Distinct(StringComparer.Ordinal).ToList();
+        var registeredSources = sources.ToArray();
+        if (registeredSources.Length == 0) throw new AnalysisException("analysis.source_unavailable", "No commercial sales owner capability is registered.");
 
         var metrics = BuildMetrics(currentFacts, previousFacts);
         var channels = currentFacts.GroupBy(f => (f.Channel, f.CurrencyCode))
@@ -36,6 +39,8 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var change = currentNet - previousNet;
         decimal? percent = previousNet == 0m ? null : change / Math.Abs(previousNet) * 100m;
         var suppressed = new List<string> { "sales.payment_mix_revenue", "sales.causation", "sales.unapproved_operational_policy" };
+        if (currentFacts.Concat(previousFacts).Any(f => f.Channel == "UnknownLegacyOrigin")) warnings.Add("analysis.sales_unknown_legacy_origin_included");
+        if (currentFacts.Concat(previousFacts).Any(f => f.SourceType == "invoice" && f.IsReturn && f.RelatedSourceReference is null)) warnings.Add("analysis.sales_correction_lineage_not_ready");
         var candidates = currentFacts.Where(f => f.IsReturn).OrderByDescending(f => Math.Abs(f.NetAmount)).ThenBy(EvidenceIdentity, StringComparer.Ordinal).Take(3).ToArray();
         var evidence = BuildEvidence(currentFacts, candidates.Select(EvidenceIdentity).ToHashSet(StringComparer.Ordinal), out var evidenceIndex);
         var recommendations = configuration.GetValue("TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED", false)
@@ -50,7 +55,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     private async Task<ReadResult> ReadFactsAsync(TenantId tenantId, Guid entityId, Guid? branchId, DateOnly from, DateOnly to, int limit, CancellationToken ct)
     {
         var facts = new List<CommercialSalesFact>(); var warnings = new List<string>(); var coverage = new List<Coverage>(); var watermarks = new List<string>();
-        foreach (var source in sources)
+        foreach (var source in sources.ToArray())
         {
             var sourceFacts = new List<CommercialSalesFact>(); var sourceWarnings = new List<string>();
             await using var session = await source.BeginReadSessionAsync(tenantId, new(entityId, branchId, from, to, Math.Clamp(limit, 1, 500)), ct);
@@ -58,7 +63,11 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             string? cursor = null; var complete = false;
             do
             {
-                var page = await session.ReadPageAsync(cursor, ct); sourceFacts.AddRange(page.Items); sourceWarnings.AddRange(page.Warnings); cursor = page.NextCursor; complete = page.Complete;
+                var page = await session.ReadPageAsync(cursor, ct);
+                if (page.Items.Any(f => !f.SourceComplete)) sourceWarnings.Add("analysis.sales_source_fact_incomplete");
+                if (!page.Complete && page.NextCursor is null) throw new AnalysisException("analysis.sales_page_incomplete", "A commercial sales source returned an incomplete page without a continuation cursor.");
+                if (page.Complete && page.NextCursor is not null) throw new AnalysisException("analysis.sales_page_cursor_invalid", "A commercial sales source returned a complete page with a continuation cursor.");
+                sourceFacts.AddRange(page.Items); sourceWarnings.AddRange(page.Warnings); cursor = page.NextCursor; complete = page.Complete;
                 if (sourceFacts.Count > 100_000) throw new AnalysisException("analysis.sales_population_limit", "The commercial sales population exceeded the bounded analysis limit.");
             } while (!complete);
             facts.AddRange(sourceFacts); warnings.AddRange(sourceWarnings);
@@ -67,13 +76,17 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         return new(facts, warnings, coverage, watermarks);
     }
 
-    private static CommercialSalesFact[] Deduplicate(IEnumerable<CommercialSalesFact> facts, IReadOnlyList<string> warnings)
+    private static CommercialSalesFact[] Deduplicate(IEnumerable<CommercialSalesFact> facts, List<string> warnings)
     {
         var result = new List<CommercialSalesFact>();
         foreach (var group in facts.GroupBy(f => $"{f.EconomicTransactionId:D}|{f.SourceLineId:D}|{f.CurrencyCode}", StringComparer.Ordinal))
         {
             var first = group.First();
-            if (group.Any(f => f.NetAmount != first.NetAmount || f.CurrencyCode != first.CurrencyCode)) continue;
+            if (group.Any(f => f.NetAmount != first.NetAmount || f.CurrencyCode != first.CurrencyCode))
+            {
+                warnings.Add("analysis.sales_duplicate_identity_mismatch_suppressed");
+                continue;
+            }
             result.Add(group.OrderBy(f => f.SourceType == "invoice" ? 1 : 0).ThenBy(f => f.SourceDocumentId).First());
         }
         return result.OrderBy(f => f.SaleDate).ThenBy(f => f.SourceType, StringComparer.Ordinal).ThenBy(f => f.SourceDocumentId).ThenBy(f => f.SourceLineId).ToArray();

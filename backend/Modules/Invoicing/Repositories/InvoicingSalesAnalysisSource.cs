@@ -14,7 +14,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
     {
         if (query.LegalEntityId == Guid.Empty || query.FromDate > query.ToDate || query.Limit is < 1 or > 500)
             throw new ArgumentException("invoicing.sales_analysis_query_invalid");
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         try
         {
@@ -53,7 +53,13 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                        i.document_date, i.posting_date, i.currency_code, i.document_type,
                        coalesce(l.line_net_total, i.net_total, 0), coalesce(l.line_gross_total, i.gross_total, 0),
                        coalesce(l.line_tax_total, i.tax_total, 0), coalesce(l.line_discount, i.discount_total, 0),
-                       l.product_variant_id, i.source_document_id
+                       l.product_variant_id, i.source_document_id,
+                       (select ir.related_invoice_id
+                          from business_invoicing.invoice_relationship ir
+                         where ir.tenant_id=i.tenant_id and ir.legal_entity_id=i.legal_entity_id
+                           and ir.invoice_id=i.id and ir.relationship_type in ('Credits','Debits')
+                         order by ir.related_invoice_id
+                         limit 1)
                 from business_invoicing.invoice i
                 left join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id
                 where i.tenant_id=$1 and i.legal_entity_id=$2 and i.direction='Receivable' and i.lifecycle_state='Finalized'
@@ -81,9 +87,10 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                 var invoiceId = reader.GetGuid(0);
                 var type = reader.GetString(9);
                 var negative = type.Equals("CreditNote", StringComparison.OrdinalIgnoreCase);
-                var sourceModule = reader.IsDBNull(4) ? "direct" : reader.GetString(4);
+                var sourceModule = reader.IsDBNull(4) ? null : reader.GetString(4);
                 var purpose = reader.IsDBNull(5) ? null : reader.GetString(5);
                 var sourceId = reader.IsDBNull(15) ? invoiceId : reader.GetGuid(15);
+                var relatedInvoiceId = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16);
                 Guid? lineId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
                 var identity = invoiceId;
                 facts.Add(new(query.LegalEntityId, identity, invoiceId, lineId, Channel(sourceModule), "invoice",
@@ -91,7 +98,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                     Signed(reader.GetDecimal(10), negative), Signed(reader.GetDecimal(11), negative), Signed(reader.GetDecimal(12), negative),
                     reader.GetDecimal(13), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
                     reader.IsDBNull(14) ? null : reader.GetGuid(14), null, null,
-                    sourceModule == "direct" ? null : $"{sourceModule}:{sourceId:D}:{purpose}", true));
+                    relatedInvoiceId is null ? null : $"invoice:{relatedInvoiceId:D}", true));
             }
             await reader.CloseAsync();
             var more = facts.Count > query.Limit;
@@ -118,6 +125,13 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             return (date, invoice, sequence, line);
         }
         private static decimal Signed(decimal amount, bool negative) => negative ? -Math.Abs(amount) : amount;
-        private static string Channel(string source) => source.ToLowerInvariant() switch { "sales" => "Sales", "projects" => "Projects", "service" => "Service", _ => "ConfirmedDirect" };
+        private static string Channel(string? source) => source?.ToLowerInvariant() switch
+        {
+            "sales" => "Sales",
+            "projects" => "Projects",
+            "service" => "Service",
+            "direct" => "ConfirmedDirect",
+            _ => "UnknownLegacyOrigin"
+        };
     }
 }

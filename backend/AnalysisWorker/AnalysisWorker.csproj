@@ -8,8 +8,19 @@
     <ProjectReference Include="../Core/Core.csproj" />
     <ProjectReference Include="../Modules/Analysis/Analysis.csproj" />
     <ProjectReference Include="../Modules/Directory/Directory.csproj" />
+    <ProjectReference Include="../Modules/Catalog/Catalog.csproj" />
     <ProjectReference Include="../Modules/FinanceBase/FinanceBase.csproj" />
+    <ProjectReference Include="../Modules/Pricing/Pricing.csproj" />
+    <ProjectReference Include="../Modules/Tax/Tax.csproj" />
     <ProjectReference Include="../Modules/Ledger/Ledger.csproj" />
     <ProjectReference Include="../Modules/Subledger/Subledger.csproj" />
+    <ProjectReference Include="../Modules/Invoicing/Invoicing.csproj" />
+    <ProjectReference Include="../Modules/Payments/Payments.csproj" />
+    <ProjectReference Include="../Modules/Banking/Banking.csproj" />
+    <ProjectReference Include="../Modules/Inventory/Inventory.csproj" />
+    <ProjectReference Include="../Modules/Hr/Hr.csproj" />
+    <ProjectReference Include="../Modules/Expenses/Expenses.csproj" />
+    <ProjectReference Include="../Modules/Payroll/Payroll.csproj" />
+    <ProjectReference Include="../Modules/POS/POS.csproj" />
   </ItemGroup>
 </Project>

@@ -216,8 +216,9 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 | Invoicing/POS owner capabilities | PASS IN CODE | RepeatableRead read-only sessions, bounded pages, tenant/entity/branch filters, completion predicates and source watermarks. |
 | 2,200 EGP commercial oracle | PASS UNIT | 1,000 direct + 500 anonymous POS + 800 named POS − 100 return; named POS invoice and failed checkout excluded. |
 | Evidence selection | PASS UNIT | Mandatory identities reserved before deterministic fill; hard 500 row limit; recommendation evidence resolves to stable persisted identity. |
-| PostgreSQL publication / RLS / runtime | NOT RUN | No `TODIR_ANALYSIS_TEST_CONNECTION` or admin connection was present in the shell. |
-| Clean Development Seed Collections regression | NOT RUN | Must be rerun after the final backend change; historical accepted oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations. |
-| Release and architecture final gates | PASS | Release solution 0 warnings/0 errors; Architecture 23/23 after the governed path correction. |
+| PostgreSQL publication / RLS / runtime | PASS | Disposable PostgreSQL `todir_sales03r_20261203`; real API + AnalysisWorker Sales run `01a23ce7-3b80-78b7-9676-5df5b9bc99ac` completed; source coverage 3/3 + 3/3; evidence/recommendation linkage resolved; worker/API readiness `200`. |
+| Independent Sales oracle | PASS | Persisted net sales exactly **2,200 EGP**: direct/corrections 1,000 net + named POS 700 net + anonymous POS 500; named POS invoice excluded. |
+| Clean Development Seed Collections regression | PASS | Run `01a23ce7-9a6a-78b1-81f1-7aaf56e9465b`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, zero unresolved references. |
+| Release and architecture final gates | PASS | Release solution 0 warnings/0 errors; Architecture 23/23; format verification PASS. |
 
-P5-SALES-03 is `NOT COMPLETE` until the pending real-stack gates are executed and fresh evidence is inspected.
+P5-SALES-03R technical backend acceptance is **PASS for the executable backend scope**. Owner decisions for Finance date/net policy, Product materiality/recommendation policy, Security permission freeze and Service multi-charge lineage remain open. This does not declare `MODULE COMPLETE` or authorize frontend implementation.

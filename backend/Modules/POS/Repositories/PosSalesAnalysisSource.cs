@@ -42,7 +42,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
             var parsed = ParseCursor(cursor);
             const string sql = """
                 select s.id, sl.id, s.business_date, s.currency_code, sl.line_total, sl.tax_amount, sl.discount_amount,
-                       s.customer_party_id, r.branch_id, sl.variant_id, s.receipt_number, false as is_return
+                       s.customer_party_id, r.branch_id, sl.variant_id, s.receipt_number, false as is_return, sl.document_source_ref
                 from business_pos.pos_sale s
                 join business_pos.pos_checkout c on c.tenant_id=s.tenant_id and c.id=s.checkout_id
                 join business_pos.pos_session ps on ps.tenant_id=s.tenant_id and ps.id=s.session_id
@@ -55,16 +55,16 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
                   and ($8::uuid is null or r.branch_id=$8)
                 union all
                 select r0.id, rl.id, s0.business_date, s0.currency_code, -abs(rl.amount), 0, 0,
-                       s0.customer_party_id, reg.branch_id, sl0.variant_id, r0.id::text, true as is_return
+                       s0.customer_party_id, reg.branch_id, sl0.variant_id, r0.id::text, true as is_return, sl0.document_source_ref
                 from business_pos.pos_return r0
                 join business_pos.pos_return_line rl on rl.tenant_id=r0.tenant_id and rl.return_id=r0.id
                 join business_pos.pos_sale s0 on s0.tenant_id=r0.tenant_id and s0.id=r0.original_sale_id
                 join business_pos.pos_session ps0 on ps0.tenant_id=s0.tenant_id and ps0.id=s0.session_id
                 join business_pos.pos_register reg on reg.tenant_id=s0.tenant_id and reg.id=s0.register_id
                 join business_pos.pos_sale_line sl0 on sl0.tenant_id=rl.tenant_id and sl0.id=rl.original_sale_line_id
-                where r0.tenant_id=$1 and reg.legal_entity_id=$2 and ps0.business_date between $3 and $4
+                where r0.tenant_id=$1 and reg.legal_entity_id=$2 and s0.business_date between $3 and $4
                   and r0.state='Completed' and s0.commercial_state='Completed' and s0.accounting_state='Completed'
-                  and ($5::date is null or (ps0.business_date, r0.id, rl.id) > ($5,$6::uuid,$7::uuid))
+                  and ($5::date is null or (s0.business_date, r0.id, rl.id) > ($5,$6::uuid,$7::uuid))
                   and ($8::uuid is null or reg.branch_id=$8)
                 order by 3,1,2
                 limit $9
@@ -80,10 +80,12 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
                 var sourceId = reader.GetGuid(0); var lineId = reader.GetGuid(1); var isReturn = reader.GetBoolean(11);
                 var economicId = isReturn ? sourceId : sourceId;
                 var partyId = reader.IsDBNull(7) ? (Guid?)null : reader.GetGuid(7);
+                var documentSourceRef = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12);
                 facts.Add(new(query.LegalEntityId, economicId, sourceId, lineId, partyId is null ? "AnonymousPos" : "NamedPos", isReturn ? "pos-return" : "pos-sale",
                     isReturn ? $"pos-return:{reader.GetString(10)}" : $"pos-sale:{sourceId:D}", reader.GetFieldValue<DateOnly>(2), reader.GetString(3),
                     reader.GetDecimal(4), reader.GetDecimal(4) + reader.GetDecimal(5), reader.GetDecimal(5), reader.GetDecimal(6), isReturn,
-                    reader.IsDBNull(8) ? null : reader.GetGuid(8), partyId, reader.IsDBNull(9) ? null : reader.GetGuid(9), null, null, null, true));
+                    reader.IsDBNull(8) ? null : reader.GetGuid(8), partyId, reader.IsDBNull(9) ? null : reader.GetGuid(9), null, reader.GetString(10),
+                    documentSourceRef is null ? null : $"invoice:{documentSourceRef:D}", true));
             }
             await reader.CloseAsync();
             var more = facts.Count > query.Limit; if (more) facts.RemoveAt(facts.Count - 1);

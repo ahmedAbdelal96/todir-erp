@@ -503,9 +503,9 @@
     ]
   },
   "p5_sales_backend_delivery": {
-    "status": "NOT_COMPLETE",
+    "status": "BACKEND_ACCEPTED_FOR_EXECUTABLE_SCOPE",
     "path": "evidence/collections-acceptance/sales-intelligence-backend-delivery.md",
-    "baseline": "552266a1053a03da4eb8bef9b0eaba8c78ab7f0a",
+    "starting_sha": "647dea91d6c1e12377d1dc0bd0e9fc1bf8f03c1e",
     "production_code_changed": true,
     "frontend_changed": false,
     "analysis_definition": "sales-intelligence@1",
@@ -524,11 +524,14 @@
       "deterministic_repeat": true
     },
     "verification": {
-      "sales_unit_tests": "9/9 PASS (Analysis non-PostgreSQL filter); Invoicing 18/18; POS 32/32",
+      "sales_unit_tests": "Analysis 21/21 PASS (9 unit + 12 PostgreSQL); Invoicing 18/18; POS 32/32",
+      "subledger_compatibility": "1/1 PASS",
+      "api_contract_gates": "4/4 PASS",
+      "seed_migration_gate": "1/1 PASS",
       "release_solution_build": "0 warnings, 0 errors",
       "architecture": "23/23 PASS",
-      "postgres_publication": "NOT_RUN_CONNECTION_REFUSED_127.0.0.1_15432",
-      "clean_seed_collections_oracle": "NOT_RUN",
+      "postgres_publication": "PASS sales run 01a23ce7-3b80-78b7-9676-5df5b9bc99ac; 2200 EGP; 6 evidence; 2 recommendations; 0 unresolved",
+      "clean_seed_collections_oracle": "PASS run 01a23ce7-9a6a-78b1-81f1-7aaf56e9465b; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; 0 unresolved",
       "release": "PASS"
     },
     "owner_decisions_remaining": [
