@@ -215,6 +215,9 @@ export function SupportAdminPage(): React.JSX.Element {
       setFeedback({ tone: "success", text: t("messages.redacted") });
       setRedactConfirmOpen(false);
     } catch (err) {
+      // Close the confirmation surface after a rejected privacy action so the
+      // authoritative fail-closed reason remains visible to the administrator.
+      setRedactConfirmOpen(false);
       setFeedback({ tone: "danger", text: mapSupportError(err, t) });
     } finally {
       setPending(false);
