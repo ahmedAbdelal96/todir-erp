@@ -196,7 +196,7 @@ jobs:
         run: pnpm exec playwright test tests/e2e/support-real-stack.spec.ts --config=playwright.support.config.ts --workers=1
 
       - name: Run mandatory repository quality gates
-        if: ${{ steps.runtime_build.outcome == 'success' && steps.frontend_build.outcome == 'success' && steps.seed.outcome == 'success' && steps.services.outcome == 'success' && steps.playwright.outcome == 'success' && steps.container_alias.outcome == 'success' && steps.fixture.outcome == 'success' }}
+        if: ${{ always() && steps.runtime_build.outcome == 'success' && steps.frontend_build.outcome == 'success' && steps.seed.outcome == 'success' && steps.services.outcome == 'success' && steps.playwright.outcome == 'success' && steps.container_alias.outcome == 'success' && steps.fixture.outcome == 'success' }}
         shell: bash
         run: |
           dotnet build backend/Backend.sln --configuration Release --no-restore
