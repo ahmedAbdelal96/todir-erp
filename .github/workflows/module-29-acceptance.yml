@@ -157,6 +157,17 @@ jobs:
           test -n "$postgres_container"
           docker rename "$postgres_container" todir-postgres-1
 
+      - name: Prepare deterministic supervisor acceptance fixture
+        shell: bash
+        run: |
+          docker exec todir-postgres-1 psql -U postgres -d todir_support_acceptance -v ON_ERROR_STOP=1 -c \
+            "UPDATE business_support.support_case c
+             SET assigned_agent_id = i.id, updated_at = now()
+             FROM platform.identity i
+             WHERE c.tenant_id = i.tenant_id
+               AND c.case_number = 'SUP-SEED-02'
+               AND i.normalized_email = 'support-supervisor@atlas.com';"
+
       - name: Run complete Support real-stack acceptance
         working-directory: frontend
         env:
