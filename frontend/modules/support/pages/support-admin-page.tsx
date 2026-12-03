@@ -431,7 +431,7 @@ export function SupportAdminPage(): React.JSX.Element {
                           <TableCell>
                             {row.issues.length === 0
                               ? t("labels.noValidationIssues")
-                              : row.issues.map((issue) => t(importIssueLabels[issue] ?? "labels.importValidationIssue")).join("، ")}
+                              : row.issues.map((issue) => t((importIssueLabels[issue] ?? "labels.importValidationIssue") as never)).join("، ")}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -479,7 +479,7 @@ export function SupportAdminPage(): React.JSX.Element {
         title={t("actions.redactConfirmTitle")}
         description={t("actions.redactConfirmDescription")}
         confirmLabel={t("actions.redactCase")}
-        cancelLabel={t("cancel")}
+        cancelLabel={t("actions.cancel")}
         onConfirm={handleRedact}
         isPending={pending}
       />
