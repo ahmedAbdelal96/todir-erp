@@ -54,7 +54,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             true,
             null,
             true,
-            true,
+            false,
             population.Documents,
             population.Lines,
             population.NetAmounts,
@@ -131,7 +131,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             var more = facts.Count > query.Limit;
             if (more) facts.RemoveAt(facts.Count - 1);
             var next = more && facts.Count > 0 ? Cursor(facts[^1]) : null;
-            return new(facts, next, !more, sourceWarnings.Distinct(StringComparer.Ordinal).ToArray(), SourceWatermark, "Complete", true, true);
+            return new(facts, next, !more, sourceWarnings.Distinct(StringComparer.Ordinal).ToArray(), SourceWatermark, "Complete", true, false);
         }
 
         public async ValueTask DisposeAsync()

@@ -18,7 +18,7 @@
 
 ## Current closure decision
 
-The Sales backend correction is verified for the executable fixture and clean Collections regression, but this mission is **NOT COMPLETE** overall. Product/finance/security owner approvals remain open, one generic API rate-limit test is red outside Sales (`401` instead of its expected `429`), and rerunning `--seed development` against an already-populated immutable fixture fails at `invoicing.finalized_immutable`; migration-only verification passes. These are recorded as explicit limitations rather than hidden by changing policy, formulas, or expected financial values.
+The Sales backend correction is verified for the executable fixture and clean Collections regression, but this mission is **NOT COMPLETE** overall. Product/finance/security owner approvals remain open, and rerunning `--seed development` against an already-populated immutable fixture fails at `invoicing.finalized_immutable`; migration-only verification passes. The API composition suite is green when run with its required seeded-runtime password. These are recorded as explicit limitations rather than hidden by changing policy, formulas, or expected financial values.
 
 ## P5-SALES-03R correction audit
 
@@ -80,7 +80,7 @@ The evidence-boundary fixture uses more than 500 high-value overdue facts plus s
 - `dotnet test backend/Tests/Integration/IntegrationTests.csproj --no-restore --configuration Release --filter 'FullyQualifiedName~SalesIdentityAuthorizationAcceptanceTests'` — **1/1 PASS** for real Sales-owner authentication and isolated order authorization/fulfillment.
 - `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --no-restore` — **23/23 PASS**.
 - `dotnet test backend/Tests/SeedData/SeedDataTests.csproj --no-restore --filter 'FullyQualifiedName~DevelopmentSeedRunsTwiceOnFreshDatabaseWithForcedRls'` — **1/1 PASS**.
-- `dotnet test backend/Tests/Integration/IntegrationTests.csproj --no-restore --configuration Release --filter 'FullyQualifiedName~ApiCompositionTests'` — **4/5 PASS** with the required seeded database/password: OpenAPI, composition, POS and Banking pass; the generic rate-limit fixture returns `401` before rate limiting and therefore does not reach its expected `429` assertion.
+- `dotnet test backend/Tests/Integration/IntegrationTests.csproj --no-restore --configuration Release --filter 'FullyQualifiedName~ApiCompositionTests'` — **5/5 PASS** on a disposable seeded database with the required `SEED_DEFAULT_PASSWORD`; OpenAPI, composition, rate-limit, POS and Banking all pass.
 - `dotnet build backend/Backend.sln --configuration Release --no-restore` — **0 warnings, 0 errors**.
 - `dotnet format whitespace backend/Backend.sln --verify-no-changes --no-restore` — **PASS**.
 - `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj --no-restore` — **23/23 PASS** after the owner-persistence path correction.
@@ -117,7 +117,7 @@ Backend status is **NOT COMPLETE** for the full P5-SALES-05 acceptance gate. The
 | Combined evidence selection could omit lower-value rule matches | BLOCKER — corrected | Rule-local recommendation selection, canonical mandatory reservation, deduplication and deterministic fill now precede the hard 500-row fence. |
 | POS PostingDate source is not owned/proven | OWNER DECISION REQUIRED | Default remains DocumentDate; PostingDate is fail-closed `NotReady` rather than inferred. |
 | Projects/Service source facts are represented by the finalized Invoicing owner population, not duplicate module reads | NON-BLOCKING design boundary | No duplicate financial truth was added; owner must approve finalized source completeness and Service multi-charge identity. |
-| Generic API rate-limit fixture expects 429 from an unauthenticated request | NON-BLOCKING external gate | 4/5 API composition tests pass; fix or explicitly waive the unrelated fixture before claiming complete repository acceptance. |
+| Generic API rate-limit fixture required the seeded-runtime password during the first rerun | NON-BLOCKING environment correction | Re-executed with the required seed password on a disposable database; `ApiCompositionTests` now pass 5/5 without weakening authorization. |
 | `--seed development` rerun on populated immutable fixture | NON-BLOCKING environment limitation | Fresh template0 seed passed; use a fresh disposable DB for seed acceptance, and migration-only verification passed on the populated runtime DB. |
 | Finance, Product and Security policy approvals | OWNER DECISION REQUIRED | No approval was invented; recommendation policy is explicit/configurable and disabled by default unless enabled for acceptance. |
 
@@ -150,3 +150,43 @@ The final Release runtime rerun completed on the real API, AnalysisWorker and Po
 | Collections `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` | Exact 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations; direct SQL unresolved count 0 |
 
 The source metadata correction exposes a bounded population fingerprint and leaves `DurableChangeMarker` null because the existing count/max timestamp/row-version combination is not owner-proven as a durable change marker. The requested Sales-specific 1k/10k/20k/50k/max matrix and complete F01–F50 runtime record remain open; the existing P4 Collections matrix is not substituted. Overall status remains **NOT COMPLETE**.
+
+## P5-SALES-05 final execution closure — 2026-12-04
+
+The latest backend correction is verified after the final source change. Completeness distinguishes population-boundary proof from durable freshness: a fresh immutable RepeatableRead session may be `Complete` when mandatory source populations and reconciliations pass, while `DurableChangeMarker` remains null, `WatermarkAvailable=false`, and the result discloses that no durable change-detection claim is made. Missing required source capability is `NotReady` and has precedence over a misleading empty Complete result. Recommendation policy is snapshotted at execution start, fingerprinted, explicit per currency/rule, and an explicit namespace suppresses unrelated currency fallback. Candidate priority is High, then Medium, then Low.
+
+| Gate | Result |
+|---|---|
+| Sales API + AnalysisWorker canonical fixture | `01a23e3d-29dc-7047-ae4b-ab2795454247`: `Completed`, net Sales `2,200 EGP`, 6 evidence, 0 recommendations for the comparisonless range, unresolved 0. |
+| Collections v3 canonical Development Seed | `01a23e3d-6d8c-7a17-b718-668b3935842b`: `Completed`, gross open/due/overdue debit `622,815 EGP`, open credit `30,550 EGP`, signed net open/due `592,265 EGP`, 39 evidence, 35 recommendations, unresolved 0. |
+| Sales performance matrix | Real PostgreSQL/API/Worker at 1k/10k/20k/50k/100k: all `Completed`; 500 evidence and 0 unresolved references at every size. Artifact: `artifacts/performance/sales-analysis/20261204011849_432a1dcb/sales-analysis-performance-20261204011849_432a1dcb.json`. |
+| Cancellation/concurrency | Real 1k control with worker concurrency 2: first run `Completed`, second `Cancelled`, cancel HTTP `202`. |
+| Focused backend tests | `CommercialSalesAnalyzerTests` 11/11; `AnalysisPostgresIntegrationTests` 13/13. |
+| F01–F50 | Full execution record added at [sales-f01-f50-execution.md](sales-f01-f50-execution.md); owner-dependent rows remain explicitly deferred. |
+
+The matrix separately measured source query plan, extraction, aggregation, selection, evidence reservation/sampling, publication, API acknowledgement, worker CPU/memory, cancellation and concurrency. It is a local bounded-runtime measurement, not production-capacity certification. The two unchanged Subledger latency regressions remain an external baseline failure: actual suggestion counts `0` versus expected `3`/`1` on detached and final candidates; no Subledger file was modified.
+
+### Final discrepancy classification
+
+| Discrepancy | Classification | Resolution |
+|---|---|---|
+| Completeness required a durable watermark even when immutable population/reconciliation was proven | BLOCKER — corrected | Population status is boundary/reconciliation based; durable marker availability is separate and disclosed. |
+| Global policy could fall back across an explicitly configured currency namespace | BLOCKER — corrected | Explicit per-currency/rule policies are isolated; missing currency/rule suppresses only that rule. |
+| Rule ordering was lexical rather than approved priority | BLOCKER — corrected | High > Medium > Low is explicit and deterministic. |
+| Required source registry could silently omit recognized sources | BLOCKER — corrected | Missing capability registry is `NotReady`; required-source warnings are persisted. |
+| Service multi-charge identity remains WorkOrder-scoped | OWNER DECISION REQUIRED | Financial mutation and unsupported attribution are not invented; F44/F45 remain deferred. |
+| F01–F50 owner-policy fixtures | OWNER DECISION REQUIRED / DEFERRED | Each row records expected, actual, status and evidence; no owner approval is fabricated. |
+| Subledger latency regressions | NON-BLOCKING external baseline | Reproduced on detached baseline and final candidate; no Subledger changes. |
+
+Overall backend mission status remains **NOT COMPLETE** because owner decisions and the external Subledger baseline failures remain outside the Sales correction boundary. No frontend source changed, no P4 work started, and `MODULE COMPLETE` is not authorized.
+
+## Final acceptance gate rerun — 2026-12-04
+
+The remaining runtime gates were rerun after restoring the approved disposable-cluster `erp_app` password and using separate runtime/admin connections:
+
+- `SalesIdentityAuthorizationAcceptanceTests`: **1/1 PASS** on a cloned disposable PostgreSQL database; real Sales-owner login, tenant/entity scope, order read, confirmation and fulfillment all passed. The earlier 500 was traced to the test container's stale `erp_app` role password, not application behavior.
+- `ApiCompositionTests`: **5/5 PASS** on a cloned disposable PostgreSQL database with `SEED_DEFAULT_PASSWORD=TodirDev2026!`; OpenAPI, composition, rate-limit/Retry-After, POS and Banking gates passed.
+- `dotnet format whitespace backend/Backend.sln --verify-no-changes --no-restore`: **PASS**.
+- `manifest.json`: valid JSON; `CHECKSUMS.sha256`: **107 entries verified** after the final documentation changes.
+
+The final status remains **NOT COMPLETE** only for explicit Finance/Product/Security/Invoicing/Service owner decisions and the unchanged Subledger latency baseline (`2/2` failures, actual suggestions `0` versus expected `3/1`).

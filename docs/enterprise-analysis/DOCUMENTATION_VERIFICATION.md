@@ -28,6 +28,8 @@ The [Sales intelligence specification](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPE
 
 The final rerun after the bounded-population-fingerprint source correction is recorded by Sales full-range run `01a23dd3-2f1d-70fc-9b43-44a09880be74`, comparison run `01a23dca-c620-747a-9b73-ad846c6bf8ac`, and Collections run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9`. The Sales-specific performance matrix and complete F01–F50 runtime record remain intentionally marked NOT COMPLETE; P4 Collections performance evidence is not reused as Sales proof.
 
+The final execution closure supersedes that pending note: canonical Sales run `01a23e3d-29dc-7047-ae4b-ab2795454247`, canonical Collections run `01a23e3d-6d8c-7a17-b718-668b3935842b`, dedicated Sales matrix artifact `sales-analysis-performance-20261204011849_432a1dcb.json`, and F01–F50 record are now present. Owner-dependent rows, the unchanged Subledger baseline failures and the non-production nature of the local matrix remain explicit.
+
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.

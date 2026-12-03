@@ -1,12 +1,13 @@
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Shared.Contracts.Analysis;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
 
 /// <summary>Combines owner facts without allowing invoice/POS lineage to create a second sale.</summary>
-public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysisReadCapability> sourceCapabilities, IConfiguration configuration)
+public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysisReadCapability> sourceCapabilities, IConfiguration configuration, ILogger<CommercialSalesAnalyzer>? logger = null)
 {
     public const string Code = "sales-intelligence";
     public const int DefinitionVersion = 3;
@@ -14,6 +15,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     private const int DatasetSafetyLimit = 100_000;
     private const string PolicyVersion = "sales-policy-v1";
     private static readonly string[] RequiredSourceRegistry = ["invoicing.finalized-receivable", "pos.completed-sales"];
+    private static readonly string[] RecommendationRuleCodes = ["SALES_DECLINE", "CHANNEL_DECLINE", "CUSTOMER_DECLINE", "PRODUCT_DECLINE", "BRANCH_DECLINE", "RETURN_RATE_INCREASE", "DISCOUNT_CHANGE", "GROWTH_OPPORTUNITY"];
 
     public async Task<AnalysisWorkResult> AnalyzeAsync(TenantId tenantId, AnalysisJobClaim claim, CreateAnalysisRunRequest request, CancellationToken ct)
     {
@@ -23,7 +25,6 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             throw new AnalysisException("analysis.sales_party_filter_unsupported", "The sales source does not support a party filter without a scoped source contract.");
 
         var capabilities = sourceCapabilities.ToArray();
-        if (capabilities.Length == 0) throw new AnalysisException("analysis.source_unavailable", "No commercial sales owner capability is registered.");
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var explicitPeriod = request.FromDate.HasValue || request.ToDate.HasValue || request.AsOfDate.HasValue;
         var cutoff = request.ToDate ?? request.AsOfDate ?? (explicitPeriod ? today : new DateOnly(today.Year, today.Month, 1).AddDays(-1));
@@ -36,10 +37,11 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var pageSize = Math.Clamp(request.PageSize ?? 500, 1, 500);
         var current = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, from, cutoff, pageSize, request.DateBasis, "Current", capabilities, ct);
         var previous = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, previousFrom, previousTo, pageSize, request.DateBasis, "Previous", capabilities, ct);
+        if (logger is not null) AnalysisPerformanceLog.Phase(logger, "extraction-completed", claim.RunId, DateTimeOffset.UtcNow);
         var warnings = current.Warnings.Concat(previous.Warnings).Distinct(StringComparer.Ordinal).ToList();
         var observedSources = current.Coverage.Concat(previous.Coverage).Select(x => x.Source).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
         var missingSources = RequiredSourceRegistry.Where(x => !observedSources.Contains(x)).ToArray();
-        if (missingSources.Length > 0 && observedSources.Any(x => RequiredSourceRegistry.Contains(x, StringComparer.Ordinal))) warnings.Add($"analysis.sales_required_source_missing:{string.Join(',', missingSources)}");
+        if (missingSources.Length > 0) warnings.Add($"analysis.sales_required_source_missing:{string.Join(',', missingSources)}");
         var completeness = DetermineCompleteness(current, previous, warnings);
         var currentFacts = Deduplicate(current.Facts);
         var previousFacts = Deduplicate(previous.Facts);
@@ -49,6 +51,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var dimensions = BuildDimensions(currentFacts, previousFacts, quality);
         var performance = BuildPerformance(currencySummaries);
         var diagnostics = BuildDiagnostics(currentFacts, previousFacts, quality);
+        if (logger is not null) AnalysisPerformanceLog.Phase(logger, "aggregation-completed", claim.RunId, DateTimeOffset.UtcNow);
         var suppressed = new List<string> { "sales.payment_mix_revenue", "sales.causation", "sales.unapproved_operational_policy" };
 
         if (currentFacts.Concat(previousFacts).Any(f => f.Channel == "UnknownLegacyOrigin")) warnings.Add("analysis.sales_unknown_legacy_origin_included");
@@ -64,8 +67,10 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         else if (!policy.Enabled) warnings.Add("analysis.sales_recommendations_suppressed_policy_disabled");
 
         var admittedCandidates = AdmitCandidates(candidates, currentFrom: from, currentTo: cutoff);
+        if (logger is not null) AnalysisPerformanceLog.Phase(logger, "selection-completed", claim.RunId, DateTimeOffset.UtcNow);
         var mandatory = admittedCandidates.SelectMany(x => x.Facts).Select(x => EvidenceIdentity(x, PeriodFor(x, from, cutoff))).ToHashSet(StringComparer.Ordinal);
         var evidence = BuildEvidence(currentFacts.Concat(previousFacts).ToArray(), mandatory, from, cutoff, out var evidenceIndex);
+        if (logger is not null) AnalysisPerformanceLog.Phase(logger, "evidence-completed", claim.RunId, DateTimeOffset.UtcNow);
         var recommendations = policy.Enabled && policy.Valid && completeness == "Complete"
             ? BuildRecommendations(admittedCandidates, evidenceIndex, policy, claim.RunId, from, cutoff)
             : [];
@@ -107,7 +112,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             await using var session = await source.BeginReadSessionAsync(tenantId, new(entityId, branchId, from, to, Math.Clamp(limit, 1, 500), null, dateBasis), ct);
             var sourceMetadata = ToDto(session.Metadata);
             metadata.Add(sourceMetadata);
-            var populationStatus = sourceMetadata.PopulationBoundaryProven && sourceMetadata.WatermarkAvailable ? "Complete" : "PartialWithWarnings";
+            var populationStatus = sourceMetadata.PopulationBoundaryProven ? "Complete" : "PartialWithWarnings";
             var boundaryProven = sourceMetadata.PopulationBoundaryProven;
             var watermarkAvailable = sourceMetadata.WatermarkAvailable;
             var complete = false;
@@ -133,7 +138,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             } while (!complete);
 
             if (populationStatus != "NotReady" && !boundaryProven) { populationStatus = "PartialWithWarnings"; sourceWarnings.Add("analysis.sales_population_boundary_unproven"); }
-            if (populationStatus != "NotReady" && !watermarkAvailable) { populationStatus = "PartialWithWarnings"; sourceWarnings.Add("analysis.sales_source_watermark_unavailable"); }
+            if (populationStatus != "NotReady" && !watermarkAvailable) sourceWarnings.Add("analysis.sales_source_watermark_unavailable");
             if (sourceMetadata.PopulationDocumentCount.HasValue && sourceMetadata.PopulationDocumentCount.Value != sourceFacts.Select(x => x.SourceDocumentId).Distinct().LongCount()) { populationStatus = "PartialWithWarnings"; sourceWarnings.Add("analysis.sales_population_document_reconciliation_failed"); }
             if (sourceMetadata.PopulationLineCount.HasValue && sourceMetadata.PopulationLineCount.Value != sourceFacts.Count) { populationStatus = "PartialWithWarnings"; sourceWarnings.Add("analysis.sales_population_line_reconciliation_failed"); }
             if (sourceMetadata.PopulationNetAmounts is not null)
@@ -161,9 +166,9 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var statuses = allCoverage.Select(x => x.Status).ToArray();
         if (statuses.Any(x => x == "NotReady")) return "NotReady";
         var registered = allCoverage.Select(x => x.Source).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        if (RequiredSourceRegistry.Length > 0 && RequiredSourceRegistry.Any(source => registered.Contains(source)) && RequiredSourceRegistry.Any(source => !registered.Contains(source)))
+        if (registered.Count == 0 || RequiredSourceRegistry.Any(source => !registered.Contains(source)))
             return "NotReady";
-        if (statuses.Any(x => x != "Complete") || warnings.Any(x => x.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || x.Contains("reconciliation_failed", StringComparison.OrdinalIgnoreCase))) return "PartialWithWarnings";
+        if (statuses.Any(x => x != "Complete") || warnings.Any(x => x.Contains("reconciliation_failed", StringComparison.OrdinalIgnoreCase))) return "PartialWithWarnings";
         return "Complete";
     }
 
@@ -268,25 +273,39 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     private static List<RecommendationCandidate> BuildRecommendationCandidates(IReadOnlyList<CommercialSalesFact> current, IReadOnlyList<CommercialSalesFact> previous, IReadOnlyList<SalesAnalysisCurrencySummaryDto> summaries, IReadOnlyList<SalesAnalysisChannelDto> channels, IReadOnlyList<SalesAnalysisDimensionDto> dimensions, RecommendationPolicy policy)
     {
         var result = new List<RecommendationCandidate>();
-        foreach (var summary in summaries.Where(x => x.PreviousDocumentCount >= policy.For("SALES_DECLINE", x.Currency).MinimumPopulation && policy.For("SALES_DECLINE", x.Currency).RelativeChangeMet(x.ChangeAmount, x.PreviousNetSales, decrease: true)))
+        foreach (var summary in summaries)
+        {
+            var rulePolicy = policy.For("SALES_DECLINE", summary.Currency);
+            if (!rulePolicy.Valid || summary.PreviousDocumentCount < rulePolicy.MinimumPopulation || !rulePolicy.RelativeChangeMet(summary.ChangeAmount, summary.PreviousNetSales, decrease: true)) continue;
             Add("SALES_DECLINE", $"sales|{summary.Currency}", summary.Currency, summary.ChangeAmount, "High", $"Net sales declined by {Math.Abs(summary.ChangePercent!.Value):0.##}% in {summary.Currency}; review the comparable-period movement.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
-        foreach (var channel in channels.Where(x => x.PreviousNetSales > 0m && policy.For("CHANNEL_DECLINE", x.Currency).RelativeChangeMet(x.ChangeAmount, x.PreviousNetSales, decrease: true)))
+        }
+        foreach (var channel in channels)
+        {
+            var rulePolicy = policy.For("CHANNEL_DECLINE", channel.Currency);
+            if (!rulePolicy.Valid || channel.PreviousNetSales <= 0m || !rulePolicy.RelativeChangeMet(channel.ChangeAmount, channel.PreviousNetSales, decrease: true)) continue;
             Add("CHANNEL_DECLINE", $"channel|{channel.Channel}|{channel.Currency}", channel.Currency, channel.ChangeAmount, "Medium", $"The {channel.Channel} channel declined by {Math.Abs(channel.ChangePercent!.Value):0.##}% in {channel.Currency}; review its eligible transactions.", current.Concat(previous).Where(x => x.Channel == channel.Channel && x.CurrencyCode == channel.Currency));
+        }
         foreach (var dimension in dimensions.Where(x => x.Identity is not "unattributed-customer" and not "unattributed-product" && x.Dimension is "customer" or "product" or "branch" && x.PreviousAmount > 0m && x.CurrentAmount < x.PreviousAmount))
         {
             var rule = dimension.Dimension switch { "customer" => "CUSTOMER_DECLINE", "product" => "PRODUCT_DECLINE", _ => "BRANCH_DECLINE" };
             var rulePolicy = policy.For(rule, dimension.Currency);
-            if (!rulePolicy.RelativeChangeMet(dimension.ChangeAmount, dimension.PreviousAmount, decrease: true) || dimension.CurrentCount + dimension.PreviousCount < rulePolicy.MinimumPopulation) continue;
+            if (!rulePolicy.Valid || !rulePolicy.RelativeChangeMet(dimension.ChangeAmount, dimension.PreviousAmount, decrease: true) || dimension.CurrentCount + dimension.PreviousCount < rulePolicy.MinimumPopulation) continue;
             if (rulePolicy.ConcentrationPercent is { } minimumShare && (dimension.PreviousShare ?? 0m) < minimumShare) continue;
             Add(rule, $"{dimension.Dimension}|{dimension.Identity}|{dimension.Currency}", dimension.Currency, dimension.ChangeAmount, "Medium", $"{dimension.Dimension} {dimension.Identity} declined by {Math.Abs(dimension.ChangeAmount / dimension.PreviousAmount * 100m):0.##}% in {dimension.Currency}; review the underlying transactions.", current.Concat(previous).Where(x => x.CurrencyCode == dimension.Currency && DimensionIdentity(x, dimension.Dimension) == dimension.Identity));
         }
-        foreach (var summary in summaries.Where(x => x.PreviousReturnRate.HasValue && x.CurrentReturnRate > x.PreviousReturnRate && x.CurrentDocumentCount >= policy.For("RETURN_RATE_INCREASE", x.Currency).MinimumPopulation))
-            Add("RETURN_RATE_INCREASE", $"returns|{summary.Currency}", summary.Currency, summary.Returns, "High", $"Return rate increased from {summary.PreviousReturnRate:0.##}% to {summary.CurrentReturnRate:0.##}% in {summary.Currency}; review return lineage and causes without inferring causation.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
-        foreach (var summary in summaries.Where(x => x.PreviousDiscounts > 0m && policy.For("DISCOUNT_CHANGE", x.Currency).RelativeChangeMet(x.CurrentDiscounts - x.PreviousDiscounts, x.PreviousDiscounts, decrease: false)))
-            Add("DISCOUNT_CHANGE", $"discounts|{summary.Currency}", summary.Currency, summary.CurrentDiscounts - summary.PreviousDiscounts, "Medium", $"Discounts increased by {((summary.CurrentDiscounts - summary.PreviousDiscounts) / summary.PreviousDiscounts * 100m):0.##}% in {summary.Currency}; review approved pricing and discount evidence.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
-        foreach (var summary in summaries.Where(x => x.PreviousDocumentCount >= policy.For("GROWTH_OPPORTUNITY", x.Currency).MinimumPopulation && policy.For("GROWTH_OPPORTUNITY", x.Currency).RelativeChangeMet(x.ChangeAmount, x.PreviousNetSales, decrease: false)))
-            Add("GROWTH_OPPORTUNITY", $"growth|{summary.Currency}", summary.Currency, summary.ChangeAmount, "Low", $"Net sales grew by {summary.ChangePercent:0.##}% in {summary.Currency}; review the contributing channels and dimensions for a repeatable opportunity.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
-        return result.OrderBy(x => x.RuleCode, StringComparer.Ordinal).ThenBy(x => x.Scope, StringComparer.Ordinal).ToList();
+        foreach (var summary in summaries)
+        {
+            var returnPolicy = policy.For("RETURN_RATE_INCREASE", summary.Currency);
+            if (returnPolicy.Valid && summary.PreviousReturnRate.HasValue && summary.CurrentReturnRate > summary.PreviousReturnRate && summary.CurrentDocumentCount >= returnPolicy.MinimumPopulation)
+                Add("RETURN_RATE_INCREASE", $"returns|{summary.Currency}", summary.Currency, summary.Returns, "High", $"Return rate increased from {summary.PreviousReturnRate:0.##}% to {summary.CurrentReturnRate:0.##}% in {summary.Currency}; review return lineage and causes without inferring causation.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
+            var discountPolicy = policy.For("DISCOUNT_CHANGE", summary.Currency);
+            if (discountPolicy.Valid && summary.PreviousDiscounts > 0m && discountPolicy.RelativeChangeMet(summary.CurrentDiscounts - summary.PreviousDiscounts, summary.PreviousDiscounts, decrease: false))
+                Add("DISCOUNT_CHANGE", $"discounts|{summary.Currency}", summary.Currency, summary.CurrentDiscounts - summary.PreviousDiscounts, "Medium", $"Discounts increased by {((summary.CurrentDiscounts - summary.PreviousDiscounts) / summary.PreviousDiscounts * 100m):0.##}% in {summary.Currency}; review approved pricing and discount evidence.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
+            var growthPolicy = policy.For("GROWTH_OPPORTUNITY", summary.Currency);
+            if (growthPolicy.Valid && summary.PreviousDocumentCount >= growthPolicy.MinimumPopulation && growthPolicy.RelativeChangeMet(summary.ChangeAmount, summary.PreviousNetSales, decrease: false))
+                Add("GROWTH_OPPORTUNITY", $"growth|{summary.Currency}", summary.Currency, summary.ChangeAmount, "Low", $"Net sales grew by {summary.ChangePercent:0.##}% in {summary.Currency}; review the contributing channels and dimensions for a repeatable opportunity.", current.Concat(previous).Where(x => x.CurrencyCode == summary.Currency));
+        }
+        return result.OrderBy(x => PriorityRank(x.Priority)).ThenBy(x => x.RuleCode, StringComparer.Ordinal).ThenBy(x => x.Scope, StringComparer.Ordinal).ToList();
 
         void Add(string rule, string scope, string currency, decimal amount, string priority, string explanation, IEnumerable<CommercialSalesFact> facts)
         {
@@ -296,11 +315,13 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         }
     }
 
+    private static int PriorityRank(string priority) => priority switch { "High" => 0, "Medium" => 1, "Low" => 2, _ => 3 };
+
     private static List<RecommendationCandidate> AdmitCandidates(IReadOnlyList<RecommendationCandidate> candidates, DateOnly currentFrom, DateOnly currentTo)
     {
         var admitted = new List<RecommendationCandidate>();
         var reserved = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var candidate in candidates.OrderBy(x => x.Priority, StringComparer.Ordinal).ThenBy(x => x.RuleCode, StringComparer.Ordinal).ThenBy(x => x.Scope, StringComparer.Ordinal))
+        foreach (var candidate in candidates.OrderBy(x => PriorityRank(x.Priority)).ThenBy(x => x.RuleCode, StringComparer.Ordinal).ThenBy(x => x.Scope, StringComparer.Ordinal))
         {
             var identities = candidate.Facts.Select(x => EvidenceIdentity(x, PeriodFor(x, currentFrom, currentTo))).Distinct(StringComparer.Ordinal).ToArray();
             if (identities.Any(x => !reserved.Contains(x)) && reserved.Count + identities.Count(x => !reserved.Contains(x)) > EvidenceLimit) continue;
@@ -335,13 +356,51 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     {
         var enabled = configuration.GetValue("TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED", false);
         var version = configuration["TODIR_SALES_ANALYSIS_RECOMMENDATION_POLICY_VERSION"] ?? PolicyVersion;
-        var percent = TryDecimal("TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"); var minimum = configuration.GetValue("TODIR_SALES_ANALYSIS_MINIMUM_POPULATION", 2);
-        var fingerprintInput = configuration.AsEnumerable().Where(x => x.Key.StartsWith("TODIR_SALES_ANALYSIS_", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}={x.Value}");
+        var settings = configuration.AsEnumerable().Where(x => x.Key.StartsWith("TODIR_SALES_ANALYSIS_", StringComparison.OrdinalIgnoreCase)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+        var fingerprintInput = settings.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}={x.Value}");
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", fingerprintInput)))).ToLowerInvariant();
-        return new(enabled, percent.HasValue && percent.Value > 0m && percent.Value <= 100m && minimum > 0, percent ?? 0m, minimum, version, fingerprint, configuration);
-    }
+        var globalRelative = ParseDecimal(settings, "TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT");
+        var globalMinimum = ParseInt(settings, "TODIR_SALES_ANALYSIS_MINIMUM_POPULATION") ?? 2;
+        var legacyValid = globalRelative is { } && globalRelative > 0m && globalRelative <= 100m && globalMinimum > 0;
+        var hasExplicitPolicies = settings.Keys.Any(x => x.StartsWith("TODIR_SALES_ANALYSIS_POLICY__", StringComparison.OrdinalIgnoreCase));
+        var rules = new Dictionary<string, RecommendationRulePolicy>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in RecommendationRuleCodes)
+        {
+            foreach (var currency in settings.Keys.Where(x => x.StartsWith("TODIR_SALES_ANALYSIS_POLICY__", StringComparison.OrdinalIgnoreCase)).Select(PolicyCurrency).Where(x => x is not null).Distinct(StringComparer.OrdinalIgnoreCase)!)
+            {
+                var policy = ParseRulePolicy(settings, currency!, rule, null);
+                if (policy is not null) rules[$"{currency}|{rule}"] = policy;
+            }
+            // Once any currency/rule namespace is explicitly configured, an unconfigured
+            // currency must remain suppressed. Falling back to the legacy global policy
+            // would silently apply one currency's commercial threshold to another.
+            var defaultPolicy = ParseRulePolicy(settings, "DEFAULT", rule, !hasExplicitPolicies && legacyValid ? new(true, globalRelative!.Value, 0m, globalMinimum, null) : null);
+            if (defaultPolicy is not null) rules[$"DEFAULT|{rule}"] = defaultPolicy;
+        }
+        return new(enabled, enabled && (rules.Count > 0 || (!hasExplicitPolicies && legacyValid)), version, fingerprint, rules);
 
-    private decimal? TryDecimal(string key) => decimal.TryParse(configuration[key], NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : null;
+        static string? PolicyCurrency(string key)
+        {
+            var parts = key.Split("__", StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length >= 4 ? parts[1] : null;
+        }
+
+        static RecommendationRulePolicy? ParseRulePolicy(IReadOnlyDictionary<string, string?> values, string currency, string rule, RecommendationRulePolicy? fallback)
+        {
+            var prefix = $"TODIR_SALES_ANALYSIS_POLICY__{currency}__{rule}__";
+            var hasSetting = values.Keys.Any(x => x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            if (!hasSetting) return fallback;
+            var relative = ParseDecimal(values, prefix + "RELATIVE_PERCENT");
+            var absolute = ParseDecimal(values, prefix + "ABSOLUTE_AMOUNT") ?? 0m;
+            var minimum = ParseInt(values, prefix + "MINIMUM_POPULATION");
+            var concentration = ParseDecimal(values, prefix + "CONCENTRATION_PERCENT");
+            if (relative is null || relative <= 0m || relative > 100m || absolute < 0m || minimum is null or <= 0 || concentration is < 0m or > 100m) return RecommendationRulePolicy.Invalid;
+            return new(true, relative.Value, absolute, minimum.Value, concentration);
+        }
+
+        static decimal? ParseDecimal(IReadOnlyDictionary<string, string?> values, string key) => values.TryGetValue(key, out var text) && decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : null;
+        static int? ParseInt(IReadOnlyDictionary<string, string?> values, string key) => values.TryGetValue(key, out var text) && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
+    }
     private static string DimensionIdentity(CommercialSalesFact fact, string dimension) => dimension switch { "customer" => fact.PartyId is null ? "unattributed-customer" : $"party:{fact.PartyId:D}", "product" => fact.ProductVariantId is null ? "unattributed-product" : $"product:{fact.ProductVariantId:D}", "branch" => fact.BranchId is null ? "branchless" : $"branch:{fact.BranchId:D}", _ => fact.Channel };
     private static AnalysisEvidenceDto Evidence(CommercialSalesFact f, string period) => new(f.IsReturn ? "sales_return" : "commercial_sale", EvidenceIdentity(f, period), f.SaleDate, f.CurrencyCode, f.NetAmount, $"{f.Channel} completed commercial fact {f.SourceReference}.", f.PartyId, null, f.SourceLineId ?? f.SourceDocumentId, f.SourceType, f.IsReturn ? "Credit" : "Debit", 1, f.GrossAmount, f.CurrencyCode, "Completed commercial sale fact.", period);
     private static string EvidenceIdentity(CommercialSalesFact f) => $"{f.SourceType}|{(f.SourceLineId ?? f.SourceDocumentId):D}";
@@ -359,24 +418,13 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         public decimal CurrentAmount; public decimal PreviousAmount; public HashSet<Guid> CurrentDocuments { get; } = []; public HashSet<Guid> PreviousDocuments { get; } = []; public bool Incomplete; public bool Unattributed { get; } = unattributed;
         public void Add(CommercialSalesFact fact, bool current) { if (!fact.SourceComplete) Incomplete = true; if (current) { CurrentAmount += fact.NetAmount; CurrentDocuments.Add(fact.SourceDocumentId); } else { PreviousAmount += fact.NetAmount; PreviousDocuments.Add(fact.SourceDocumentId); } }
     }
-    private sealed record RecommendationPolicy(bool Enabled, bool Valid, decimal MaterialityPercent, int MinimumPopulation, string Version, string Fingerprint, IConfiguration Configuration)
+    private sealed record RecommendationPolicy(bool Enabled, bool Valid, string Version, string Fingerprint, IReadOnlyDictionary<string, RecommendationRulePolicy> Rules)
     {
-        public RecommendationRulePolicy For(string rule, string currency)
-        {
-            var prefix = $"TODIR_SALES_ANALYSIS_POLICY__{currency}__{rule}__";
-            var fallback = $"TODIR_SALES_ANALYSIS_POLICY__DEFAULT__{rule}__";
-            var relative = ReadDecimal(prefix + "RELATIVE_PERCENT") ?? ReadDecimal(fallback + "RELATIVE_PERCENT") ?? MaterialityPercent;
-            var absolute = ReadDecimal(prefix + "ABSOLUTE_AMOUNT") ?? ReadDecimal(fallback + "ABSOLUTE_AMOUNT") ?? 0m;
-            var minimum = ReadInt(prefix + "MINIMUM_POPULATION") ?? ReadInt(fallback + "MINIMUM_POPULATION") ?? MinimumPopulation;
-            var concentration = ReadDecimal(prefix + "CONCENTRATION_PERCENT") ?? ReadDecimal(fallback + "CONCENTRATION_PERCENT");
-            return new(relative, absolute, minimum, concentration);
-
-            decimal? ReadDecimal(string key) => decimal.TryParse(Configuration[key], NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : null;
-            int? ReadInt(string key) => int.TryParse(Configuration[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
-        }
+        public RecommendationRulePolicy For(string rule, string currency) => Rules.TryGetValue($"{currency}|{rule}", out var exact) ? exact : Rules.TryGetValue($"DEFAULT|{rule}", out var fallback) ? fallback : RecommendationRulePolicy.Invalid;
     }
-    private sealed record RecommendationRulePolicy(decimal RelativePercent, decimal AbsoluteAmount, int MinimumPopulation, decimal? ConcentrationPercent)
+    private sealed record RecommendationRulePolicy(bool Valid, decimal RelativePercent, decimal AbsoluteAmount, int MinimumPopulation, decimal? ConcentrationPercent)
     {
+        public static RecommendationRulePolicy Invalid { get; } = new(false, 0m, 0m, 0, null);
         public bool RelativeChangeMet(decimal change, decimal baseline, bool decrease)
         {
             var relative = baseline == 0m ? 0m : change / baseline * 100m;

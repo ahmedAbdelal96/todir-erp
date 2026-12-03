@@ -152,15 +152,48 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.Contains(work.Result.Sales.Coverage, coverage => coverage.Source == "pos.completed-sales" && coverage.Status == "NotReady");
     }
 
-    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false)
+    [Fact]
+    public async Task AllMissingRecognizedSourcesCannotBePublishedComplete()
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        var work = await NewAnalyzer([], recommendations: false, completeMetadata: true, includePosSource: false, includeInvoicingSource: false)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.Equal("NotReady", work.Result.Sales!.Completeness);
+        Assert.Contains("analysis.sales_required_source_missing:invoicing.finalized-receivable,pos.completed-sales", work.Result.Warnings);
+    }
+
+    [Fact]
+    public async Task MissingCurrencyPolicySuppressesOnlyThatCurrency()
+    {
+        var current = Enumerable.Range(1, 2).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{(5000 + i):000000000000}"), "invoice", 50m, "Sales", date: new(2026, 3, 10), currency: i == 1 ? "EGP" : "USD")).ToArray();
+        var previous = Enumerable.Range(1, 2).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{(6000 + i):000000000000}"), "invoice", 100m, "Sales", date: new(2026, 2, 10), currency: i == 1 ? "EGP" : "USD")).ToArray();
+        var settings = new Dictionary<string, string?>
+        {
+            ["TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"] = "10",
+            ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = "1",
+            ["TODIR_SALES_ANALYSIS_POLICY__EGP__SALES_DECLINE__RELATIVE_PERCENT"] = "10",
+            ["TODIR_SALES_ANALYSIS_POLICY__EGP__SALES_DECLINE__MINIMUM_POPULATION"] = "1"
+        };
+        var work = await NewAnalyzer(current.Concat(previous).ToArray(), recommendations: true, completeMetadata: true, policySettings: settings)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.NotEmpty(work.Recommendations);
+        Assert.All(work.Recommendations, recommendation => Assert.Equal("EGP", recommendation.Currency));
+        Assert.NotNull(work.Result.Sales!.RecommendationPolicyFingerprint);
+    }
+
+    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false, bool includeInvoicingSource = true, IReadOnlyDictionary<string, string?>? policySettings = null)
+    {
+        var values = new Dictionary<string, string?>
         {
             ["TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED"] = recommendations.ToString(),
             ["TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"] = materiality,
             ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = minimumPopulation
-        }).Build();
-        var sources = new List<ICommercialSalesAnalysisReadCapability> { new StubSource(facts, completeMetadata, "invoicing.finalized-receivable") };
+        };
+        if (policySettings is not null) foreach (var setting in policySettings) values[setting.Key] = setting.Value;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var sources = new List<ICommercialSalesAnalysisReadCapability>();
+        if (includeInvoicingSource) sources.Add(new StubSource(facts, completeMetadata, "invoicing.finalized-receivable"));
         if (includePosSource) sources.Add(new StubSource([], completeMetadata, "pos.completed-sales", posNotReady));
         return new(sources, config);
     }

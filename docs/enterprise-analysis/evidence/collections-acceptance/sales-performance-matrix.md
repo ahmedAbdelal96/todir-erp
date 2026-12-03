@@ -1,0 +1,28 @@
+# P5-SALES-05 — Sales performance matrix
+
+**Executed:** 2026-12-04 after the final Sales backend change.  
+**Harness:** `backend/Tests/Performance/sales-analysis-performance-matrix.ps1`.  
+**Stack:** disposable PostgreSQL clones from `todir_sales03r_20261203`, Release API, separate Release AnalysisWorker, real authenticated HTTP submission and persisted publication. No shared business database or volume was reset.
+
+## Matrix result
+
+The run artifact is `artifacts/performance/sales-analysis/20261204011849_432a1dcb/sales-analysis-performance-20261204011849_432a1dcb.json`.
+
+| Population | Current / previous | Returns | Unknown origin | Ack ms | Completion ms | Worker CPU ms | Peak WS MiB | Evidence | Recommendations | Unresolved |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 500 / 500 | 1 | 250 | 179.05 | 1,798.69 | 1,031.25 | 118.11 | 500 | 7 | 0 |
+| 10,000 | 5,000 / 5,000 | 10 | 2,500 | 167.50 | 3,403.08 | 2,937.50 | 144.20 | 500 | 7 | 0 |
+| 20,000 | 10,000 / 10,000 | 20 | 5,000 | 198.79 | 4,472.55 | 3,781.25 | 161.11 | 500 | 7 | 0 |
+| 50,000 | 25,000 / 25,000 | 50 | 12,500 | 170.30 | 19,843.26 | 14,515.62 | 223.17 | 500 | 7 | 0 |
+| 100,000 | 50,000 / 50,000 | 100 | 25,000 | 163.14 | 92,212.24 | 60,953.12 | 336.20 | 500 | 7 | 0 |
+
+Every row reached `Completed` through the actual API/worker path. The fixture used multiple source modules, two currencies, multiline invoices, comparison periods and credit-note relationships. Each run persisted one result, exactly 500 evidence rows, seven recommendations and zero unresolved recommendation evidence references. The bounded source query plan was captured with `EXPLAIN (ANALYZE, BUFFERS)`; the 100,000 run remained inside the documented 100,000 fact safety boundary.
+
+The worker emitted separate `ANALYSIS_PERF` phases for `job-claimed`, `extraction-completed`, `aggregation-completed`, `selection-completed`, `evidence-completed`, `publication-started` and `publication-completed`. The 1,000-row control submitted two real runs with worker concurrency 2 and requested cancellation on the second: first `Completed`, second `Cancelled`, cancel response `202`, `CancellationRequested=true`.
+
+## Interpretation and limits
+
+- These are local disposable measurements, not a production SLA or capacity certification.
+- Acknowledgement remained approximately 161–199 ms; completion grew to 92.2 s at the 100,000 boundary. The result is operationally bounded but not a claim that the current implementation is suitable for arbitrary production-scale Sales history.
+- The source reports a read-session population boundary and bounded fingerprint. It intentionally does not claim a durable change watermark because the owner contract does not provide one.
+- Query plans, row counts, currencies, warnings, worker resources, publication counts, cancellation and concurrency are retained in the JSON artifact. RabbitMQ was not required for this database-backed polling acceptance path.

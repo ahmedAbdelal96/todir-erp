@@ -38,7 +38,8 @@ public sealed class AnalysisPostgresIntegrationTests
         Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
         Assert.NotEmpty(lineIds);
         Assert.True(session.Metadata.SessionId.Length > 10);
-        Assert.True(session.Metadata.WatermarkAvailable);
+        Assert.False(session.Metadata.WatermarkAvailable);
+        Assert.NotNull(session.Metadata.BoundedPopulationFingerprint);
         if (firstCursor is not null)
             await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
     }

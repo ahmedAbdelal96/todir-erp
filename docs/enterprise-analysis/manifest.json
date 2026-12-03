@@ -532,29 +532,45 @@
       "unresolved_recommendation_references": 0
     },
     "verification": {
-      "sales_unit_tests": "Analysis 29/29 PASS; CommercialSalesAnalyzerTests 9/9; Invoicing 18/18; POS 32/32",
+      "sales_unit_tests": "CommercialSalesAnalyzerTests 11/11 PASS; AnalysisPostgresIntegrationTests 13/13 PASS; Invoicing 18/18; POS 32/32",
       "subledger_compatibility": "Collections snapshot 1/1 PASS; requested latency regressions 2/2 FAIL on detached baseline and final candidate, unchanged Subledger scope",
-      "api_contract_gates": "Rate-limit focused regression 1/1 PASS after using the anonymous webhook route; authorization was not weakened",
+      "api_contract_gates": "ApiCompositionTests 5/5 PASS on a disposable seeded database, including OpenAPI, composition, rate-limit/Retry-After, POS and Banking; authorization was not weakened",
       "seed_migration_gate": "Fresh canonical database applied/verified 315 scripts; DevelopmentSeedRunsTwiceOnFreshDatabaseWithForcedRls 1/1 PASS",
       "release_solution_build": "0 warnings, 0 errors",
       "architecture": "23/23 PASS",
-      "sales_authorization_and_rls": "2/2 PASS",
+      "sales_authorization_and_rls": "SalesPostgresIntegrationTests 1/1 PASS; SalesIdentityAuthorizationAcceptanceTests 1/1 PASS on disposable PostgreSQL; SecurityTests 7/7 PASS",
       "subledger_latency_regressions": "2/2 FAIL on detached 46036a1f and final candidate; actual suggestions 0 vs expected 3/1 across 8 warmups; no Subledger files changed",
-      "sales_performance_matrix": "NOT RUN; no approved Sales-specific harness produced 1k/10k/20k/50k/max extraction, aggregation, selection, publication and resource evidence",
-      "f01_f50_runtime_record": "NOT COMPLETE; F01-F50 remain specification/design fixtures rather than a complete real-stack execution record",
+      "sales_performance_matrix": "PASS FOR LOCAL BOUNDED GATE; dedicated real PostgreSQL/API/AnalysisWorker matrix at 1k/10k/20k/50k/100k; all completed with 500 evidence and 0 unresolved references; cancellation/concurrency control also passed",
+      "f01_f50_runtime_record": "COMPLETE RECORD WITH EXPLICIT DEFERRALS; see evidence/collections-acceptance/sales-f01-f50-execution.md",
       "ci_run": "47185638925 inspected: Cancelled at repository-validation 30-minute execution limit; generic CI is not treated as dedicated Sales evidence",
-      "postgres_publication": "PASS final Release full-range run 01a23dd3-2f1d-70fc-9b43-44a09880be74; 2200 EGP; 6 evidence; 0 unresolved references; comparison run 01a23dca-c620-747a-9b73-ad846c6bf8ac emitted 7 recommendations with 0 unresolved references; bounded population fingerprint exposed",
-      "clean_seed_collections_oracle": "PASS final clean run 01a23dcb-07b4-78d7-b39a-d5373ec00fe9 on todir_sales05_final_collections_20261203; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; SQL unresolved 0",
+      "postgres_publication": "PASS final canonical Release run 01a23e3d-29dc-7047-ae4b-ab2795454247; 2200 EGP; 6 evidence; 0 unresolved references; per-currency/rule policy and source metadata correction verified",
+      "clean_seed_collections_oracle": "PASS final canonical clean run 01a23e3d-6d8c-7a17-b718-668b3935842b; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; SQL unresolved 0",
       "release": "PASS"
     },
     "owner_decisions_remaining": [
       "finance_period_and_correction_policy",
       "product_materiality_and_recommendation_policy",
       "security_definition_branch_and_source_scope",
-      "requested_sales_performance_matrix_and_f01_f50_evidence",
+      "owner_policy_and_source_contract_decisions_for_deferred_f01_f50_rows",
       "owner_durable_source_marker_or_acceptance_of_bounded_fingerprint",
       "service_multi_charge_lineage"
     ]
+  },
+  "p5_sales_performance_evidence": {
+    "status": "PASS_FOR_LOCAL_BOUNDED_GATE",
+    "path": "evidence/collections-acceptance/sales-performance-matrix.md",
+    "harness": "backend/Tests/Performance/sales-analysis-performance-matrix.ps1",
+    "sizes": [1000, 10000, 20000, 50000, 100000],
+    "real_stack": true,
+    "evidence_limit": 500,
+    "unresolved_recommendation_references": 0,
+    "production_capacity_claim": false
+  },
+  "p5_sales_f01_f50_evidence": {
+    "status": "COMPLETE_RECORD_WITH_EXPLICIT_DEFERRALS",
+    "path": "evidence/collections-acceptance/sales-f01-f50-execution.md",
+    "owner_deferred_rows_preserved": true,
+    "frontend_changed": false
   },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",

@@ -211,3 +211,18 @@ Fresh real-stack evidence:
 - Canonical migrator completed 315 ordered scripts from 29 manifests and Development Seed Ready `2026-10-10`; no volume deletion, RLS weakening or business-data reset was used. No frontend source changed.
 
 Final owner decisions remain: durable source marker/population denominator, Finance date/correction semantics, currency-aware materiality and recommendation policy, definition-scoped source permissions, atomic cross-source snapshot policy, and Service multi-charge identity. These limitations block a `Complete` source claim and recommendation enablement, but do not block safe partial publication or frontend contract consumption after owner approval. This is not `MODULE COMPLETE`, P4 work or frontend acceptance.
+
+## P5-SALES-05 final execution status — 2026-12-04
+
+Status: **NOT COMPLETE**. The backend correction and executable acceptance evidence are complete for the authorized technical scope, but owner decisions and an unrelated unchanged Subledger baseline failure prevent an unqualified repository/module completion claim.
+
+- Canonical Sales runtime `01a23e3d-29dc-7047-ae4b-ab2795454247`: **2,200 EGP**, 6 evidence, 0 unresolved references.
+- Canonical Collections v3 runtime `01a23e3d-6d8c-7a17-b718-668b3935842b`: gross debit **622,815 EGP**, open credit **30,550 EGP**, signed net **592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved references.
+- Dedicated Sales matrix: real PostgreSQL/API/AnalysisWorker at 1k/10k/20k/50k/100k; all completed, every run 500 evidence and 0 unresolved references; resource, phase and query-plan artifacts retained.
+- Real cancellation/concurrency control: worker concurrency 2, first run completed, second cancelled, HTTP `202`.
+- Focused final tests: `CommercialSalesAnalyzerTests` 11/11 and `AnalysisPostgresIntegrationTests` 13/13; Release solution build 0 warnings/0 errors.
+- Complete F01–F50 execution record: [sales-f01-f50-execution.md](evidence/collections-acceptance/sales-f01-f50-execution.md). Owner-dependent cases remain explicit `DEFERRED_OWNER`/`DEFERRED_RUNTIME`.
+
+The latest implementation separates population boundary, snapshot provenance, bounded fingerprint and durable watermark; isolates per-currency/rule policy; enforces High > Medium > Low priority; and preserves mandatory evidence reservation plus the hard 500-row publication fence. No frontend code changed, no P4 work started, and `MODULE COMPLETE` is not authorized.
+
+Final gate rerun on 2026-12-04: `SalesIdentityAuthorizationAcceptanceTests` **1/1 PASS** on a disposable cloned database; `ApiCompositionTests` **5/5 PASS** with the required seeded-runtime password; Release build and format verification pass; manifest JSON and **107** documentation checksums verify. The stale `erp_app` password causing the earlier authentication 500 was restored on the disposable development cluster. The remaining `NOT COMPLETE` status is unchanged because owner decisions and the unchanged Subledger latency baseline remain open.

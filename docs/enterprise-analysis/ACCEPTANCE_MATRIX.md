@@ -281,3 +281,26 @@ Overall P5-SALES-05 status remains **NOT COMPLETE**. No frontend source changed 
 | Final performance/F01–F50 gates | NOT COMPLETE | No Sales-specific 1k/10k/20k/50k/max extraction/selection/publication/resource matrix or complete F01–F50 execution record exists; existing P4 Collections matrix is not substituted. |
 
 Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01–F50 evidence, unchanged Subledger latency failures, owner source-marker decisions, and final pushed documentation checksum verification.
+
+### P5-SALES-05 final execution delta — 2026-12-04
+
+| Gate | Result | Fresh evidence |
+|---|---|---|
+| Completeness/provenance correction | PASS WITH OWNER LIMIT | Population boundary/reconciliation can establish fresh-session `Complete`; durable marker remains null and watermark availability false. Missing required sources are `NotReady`. |
+| Currency/rule policy isolation | PASS | Explicit policy namespace prevents unrelated currency fallback; invalid/missing policy suppresses the affected rule only; policy fingerprint is persisted. |
+| Priority/evidence reservation | PASS | High > Medium > Low; canonical mandatory evidence is reserved/deduped before fill; hard limit 500. |
+| Sales performance matrix | PASS FOR LOCAL BOUNDED GATE | Real API/Worker/PostgreSQL 1k/10k/20k/50k/100k all completed; 500 evidence and 0 unresolved references each; CPU/memory/query plan/phase timings retained. |
+| Cancellation/concurrency | PASS | Real 1k control: concurrency 2, first run Completed, second Cancelled, cancel `202`. |
+| Canonical Sales runtime | PASS | `01a23e3d-29dc-7047-ae4b-ab2795454247`: 2,200 EGP, 6 evidence, 0 unresolved. |
+| Canonical Collections v3 | PASS | `01a23e3d-6d8c-7a17-b718-668b3935842b`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, 0 unresolved. |
+| F01–F50 | COMPLETE RECORD WITH EXPLICIT DEFERRALS | [sales-f01-f50-execution.md](evidence/collections-acceptance/sales-f01-f50-execution.md). Owner-dependent scenarios remain deferred rather than claimed. |
+| Remaining release status | NOT COMPLETE | External Subledger latency baseline remains 2/2 fail; Finance/Product/Security/Service owner decisions remain open. No frontend or `MODULE COMPLETE` authorization. |
+
+### P5-SALES-05 final runtime gate rerun — 2026-12-04
+
+| Gate | Result | Fresh evidence |
+|---|---|---|
+| Sales identity and authorization | PASS | `SalesIdentityAuthorizationAcceptanceTests` 1/1 on a disposable cloned PostgreSQL database; real login, isolated order read, confirmation and fulfillment. |
+| API composition | PASS | `ApiCompositionTests` 5/5 with the required seeded-runtime password, including 429 and Retry-After rate limiting. |
+| Formatting and documentation integrity | PASS | Release format verification passed; manifest JSON parsed; 107 checksum entries recomputed and verified. |
+| Final status | NOT COMPLETE | Finance/Product/Security/Invoicing/Service owner decisions and unchanged Subledger latency baseline failures remain open. |

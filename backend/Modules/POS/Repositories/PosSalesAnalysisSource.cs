@@ -39,7 +39,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         public string SourceWatermark => $"pos-completed-sales:session:{sessionId}";
         public CommercialSalesReadMetadata Metadata => new(
             "pos.completed-sales", sessionId, startedAtUtc, startedAtUtc, startedAtUtc.Add(lifetime), "RepeatableRead", true,
-            null, population.Ready, population.Ready, population.Documents, population.Lines, population.NetAmounts, population.Exclusions, population.BoundedFingerprint);
+            null, population.Ready, false, population.Documents, population.Lines, population.NetAmounts, population.Exclusions, population.BoundedFingerprint);
 
         public async Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
@@ -99,7 +99,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
             await reader.CloseAsync();
             var more = facts.Count > query.Limit; if (more) facts.RemoveAt(facts.Count - 1);
             var next = more && facts.Count > 0 ? $"{sessionId}|{facts[^1].SaleDate:yyyy-MM-dd}|{facts[^1].SourceDocumentId:D}|{facts[^1].SourceLineSequence}|{facts[^1].SourceLineId:D}" : null;
-            return new(facts, next, !more, [], SourceWatermark, "Complete", true, true);
+            return new(facts, next, !more, [], SourceWatermark, "Complete", true, false);
         }
 
         public async ValueTask DisposeAsync()

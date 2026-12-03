@@ -187,3 +187,24 @@ The final remaining gates are the requested 1k/10k/20k/50k/max Sales performance
 After the bounded-fingerprint correction, Release API + AnalysisWorker full-range run `01a23dd3-2f1d-70fc-9b43-44a09880be74` completed with the exact **2,200 EGP** Sales oracle, 6 evidence rows and 0 unresolved references; comparison run `01a23dca-c620-747a-9b73-ad846c6bf8ac` completed with 7 recommendations and 0 unresolved references. A fresh clean seed database `todir_sales05_final_collections_20261203` produced run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` with the exact Collections oracle `622,815 / 30,550 / 592,265 EGP`, 39 evidence, 35 recommendations and SQL unresolved count 0. Source metadata now exposes a bounded population fingerprint; it does not claim a durable change marker without owner invariants.
 
 Final verification after this source change: Analysis 29/29, CommercialSalesAnalyzerTests 9/9, Invoicing 18/18, POS 32/32, Architecture 23/23, Security 7/7, Sales authorization/RLS 2/2, API rate-limit 1/1, Release build 0 warnings/0 errors, and fresh seed idempotency 1/1. The Sales 1k/10k/20k/50k/max matrix and complete F01–F50 runtime record remain not executed; existing P4 Collections performance evidence is not represented as Sales evidence. Status remains **NOT COMPLETE**.
+
+## P5-SALES-05 final backend handoff — 2026-12-04
+
+The final backend evidence now includes the dedicated Sales performance matrix and the complete F01–F50 execution record. The canonical real-stack Sales run is `01a23e3d-29dc-7047-ae4b-ab2795454247` with **2,200 EGP**, six persisted evidence rows and zero unresolved references. The clean Development Seed Collections v3 run is `01a23e3d-6d8c-7a17-b718-668b3935842b` with **622,815 EGP** gross open/due/overdue debit, **30,550 EGP** open credit, **592,265 EGP** signed net open/due, 39 evidence, 35 recommendations and zero unresolved references.
+
+The dedicated Sales matrix used the real API, separate AnalysisWorker and disposable PostgreSQL at 1k/10k/20k/50k/100k. All five runs completed; each persisted 500 evidence rows, seven recommendations and zero unresolved references. Worker phase logs now separate extraction, aggregation, selection, evidence, and publication. The 1k control proved worker concurrency 2 and cooperative cancellation (`Completed`, `Cancelled`, cancel `202`). See `evidence/collections-acceptance/sales-performance-matrix.md` and `sales-f01-f50-execution.md`.
+
+The implementation separates population-boundary proof from durable freshness, freezes policy per execution with a reproducible fingerprint, isolates missing currency/rule policy, uses High > Medium > Low priority, and retains canonical mandatory evidence reservation before deterministic sampling. `DurableChangeMarker` remains null and no durable change-detection claim is made. Required source omissions remain `NotReady`.
+
+Status remains **NOT COMPLETE**: Finance/Product/Security/Invoicing/Service owner decisions are open, and the unchanged Subledger latency baseline remains 2/2 fail (actual 0 versus expected 3/1). No frontend source changed; no P4 work or `MODULE COMPLETE` authorization is implied.
+
+## P5-SALES-05 final gate rerun — 2026-12-04
+
+The final runtime checks are now recorded after the disposable PostgreSQL `erp_app` role was restored to the approved development credential:
+
+- `SalesIdentityAuthorizationAcceptanceTests` — **1/1 PASS**, real API/database authentication and isolated Sales order authorization/fulfillment.
+- `ApiCompositionTests` — **5/5 PASS** with the required seeded-runtime password, including 429/Retry-After rate limiting.
+- `dotnet format whitespace backend/Backend.sln --verify-no-changes --no-restore` — **PASS**.
+- `manifest.json` parsed successfully and all **107** documentation checksum entries verified.
+
+This does not change the overall status: owner decisions and the unchanged external Subledger latency regressions remain open. No frontend source changed and frontend implementation remains unauthorized.
