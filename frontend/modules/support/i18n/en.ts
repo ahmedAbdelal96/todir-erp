@@ -242,6 +242,9 @@ export const en = {
     noValidationIssues: "Ready to import",
     importValidationIssue: "This data needs correction",
     importIssues: {
+      unknownRequester: "Requester is unknown; the case will be imported without a customer link",
+      historicalSlaUnknown: "Historical SLA evidence is unavailable from the legacy source",
+      agentUnmapped: "The legacy agent is not mapped to a system agent",
       rowReferenceInvalid: "Row reference is duplicated or invalid",
       externalCaseIdInvalid: "Legacy case ID is duplicated or invalid",
       subjectInvalid: "Case subject is invalid",

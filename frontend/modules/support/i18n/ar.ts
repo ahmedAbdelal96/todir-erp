@@ -242,6 +242,9 @@ export const ar = {
     noValidationIssues: "جاهز للاستيراد",
     importValidationIssue: "تحتاج هذه البيانات إلى تصحيح",
     importIssues: {
+      unknownRequester: "مقدم الطلب غير معروف؛ سيُستورد السجل دون ربطه بعميل",
+      historicalSlaUnknown: "بيانات SLA التاريخية غير متاحة في المصدر السابق",
+      agentUnmapped: "الموظف السابق غير مربوط بموظف في النظام",
       rowReferenceInvalid: "مرجع الصف مكرر أو غير صالح",
       externalCaseIdInvalid: "معرف الحالة السابق مكرر أو غير صالح",
       subjectInvalid: "موضوع الحالة غير صالح",

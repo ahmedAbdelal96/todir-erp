@@ -64,6 +64,9 @@ function parseLegacyFile(text: string, fileName: string): unknown[] {
 }
 
 const importIssueLabels: Record<string, string> = {
+  "support.import_unknown_requester": "labels.importIssues.unknownRequester",
+  "support.import_historical_sla_unknown": "labels.importIssues.historicalSlaUnknown",
+  "support.import_agent_unmapped": "labels.importIssues.agentUnmapped",
   "support.import_row_reference_invalid": "labels.importIssues.rowReferenceInvalid",
   "support.import_external_case_id_invalid": "labels.importIssues.externalCaseIdInvalid",
   "support.import_subject_invalid": "labels.importIssues.subjectInvalid",

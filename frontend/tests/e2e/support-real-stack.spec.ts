@@ -523,7 +523,10 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await page.locator('input[type="file"]').setInputFiles({ name: `support-import-${format.name}.${format.name}`, mimeType: format.mimeType, buffer: Buffer.from(format.content, "utf8") });
       await page.getByRole("button", { name: /مراجعة التحقق|Review validation/i }).click();
       await expect(page.getByTestId("legacy-import-preview")).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByText(/جاهز للاستيراد|Ready to import/i).first()).toBeVisible();
+      const previewRow = page.locator('[data-testid^="legacy-import-row-"]').first();
+      await expect(previewRow).toContainText(/Ready/);
+      await expect(previewRow).toContainText(/مقدم الطلب غير معروف|Requester is unknown/i);
+      await expect(previewRow).toContainText(/بيانات SLA التاريخية غير متاحة|Historical SLA evidence is unavailable/i);
       await page.getByTestId("legacy-validate-btn").click();
       await expect(page.getByText(/تم التحقق|Validated|جاهز للاستيراد|Ready to import/i).first()).toBeVisible();
       await page.getByTestId("legacy-commit-btn").click();
