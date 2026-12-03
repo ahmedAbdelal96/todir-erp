@@ -275,6 +275,7 @@ Overall P5-SALES-05 status remains **NOT COMPLETE**. No frontend source changed 
 | Gate | Result | Fresh evidence |
 |---|---|---|
 | Sales API + AnalysisWorker after fingerprint correction | PASS FOR EXECUTABLE SCOPE | Run `01a23dca-c620-747a-9b73-ad846c6bf8ac`: definition 3, -100 EGP comparison movement, 6 evidence rows, 7 recommendations, 0 unresolved references, policy fingerprint `dbfff8c1c2e0e88b4d153be6581b6469b0004a4d051695fb2f16f16b14e2e019`. |
+| Sales full-range oracle after fingerprint correction | PASS | Run `01a23dd3-2f1d-70fc-9b43-44a09880be74`: definition 3, **2,200 EGP**, 6 evidence rows, 0 recommendations, 0 unresolved references, completeness `Complete`. |
 | Source change metadata truth | PASS WITH OWNER LIMIT | Invoicing/POS now expose `BoundedPopulationFingerprint`; `DurableChangeMarker` is null because count/max timestamp/row_version has not been owner-proven as a durable marker. |
 | Clean Collections v3 after final source change | PASS | Run `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` on `todir_sales05_final_collections_20261203`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations; direct SQL unresolved count 0. |
 | Final performance/F01–F50 gates | NOT COMPLETE | No Sales-specific 1k/10k/20k/50k/max extraction/selection/publication/resource matrix or complete F01–F50 execution record exists; existing P4 Collections matrix is not substituted. |

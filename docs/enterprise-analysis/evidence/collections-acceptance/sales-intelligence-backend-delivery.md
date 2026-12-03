@@ -146,6 +146,7 @@ The final Release runtime rerun completed on the real API, AnalysisWorker and Po
 | Run | Result |
 |---|---|
 | Sales comparison `01a23dca-c620-747a-9b73-ad846c6bf8ac` | Definition 3, -100 EGP comparison movement, 6 evidence rows, 7 recommendations, 0 unresolved references, policy fingerprint `dbfff8c1c2e0e88b4d153be6581b6469b0004a4d051695fb2f16f16b14e2e019` |
+| Sales full-range `01a23dd3-2f1d-70fc-9b43-44a09880be74` | Definition 3, **2,200 EGP**, 6 evidence rows, 0 recommendations, 0 unresolved references, completeness `Complete` |
 | Collections `01a23dcb-07b4-78d7-b39a-d5373ec00fe9` | Exact 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations; direct SQL unresolved count 0 |
 
 The source metadata correction exposes a bounded population fingerprint and leaves `DurableChangeMarker` null because the existing count/max timestamp/row-version combination is not owner-proven as a durable change marker. The requested Sales-specific 1k/10k/20k/50k/max matrix and complete F01–F50 runtime record remain open; the existing P4 Collections matrix is not substituted. Overall status remains **NOT COMPLETE**.

@@ -543,7 +543,7 @@
       "sales_performance_matrix": "NOT RUN; no approved Sales-specific harness produced 1k/10k/20k/50k/max extraction, aggregation, selection, publication and resource evidence",
       "f01_f50_runtime_record": "NOT COMPLETE; F01-F50 remain specification/design fixtures rather than a complete real-stack execution record",
       "ci_run": "47185638925 inspected: Cancelled at repository-validation 30-minute execution limit; generic CI is not treated as dedicated Sales evidence",
-      "postgres_publication": "PASS final Release run 01a23dca-c620-747a-9b73-ad846c6bf8ac; comparison movement -100 EGP; 6 evidence; 7 recommendations; 0 unresolved references; bounded population fingerprint exposed",
+      "postgres_publication": "PASS final Release full-range run 01a23dd3-2f1d-70fc-9b43-44a09880be74; 2200 EGP; 6 evidence; 0 unresolved references; comparison run 01a23dca-c620-747a-9b73-ad846c6bf8ac emitted 7 recommendations with 0 unresolved references; bounded population fingerprint exposed",
       "clean_seed_collections_oracle": "PASS final clean run 01a23dcb-07b4-78d7-b39a-d5373ec00fe9 on todir_sales05_final_collections_20261203; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; SQL unresolved 0",
       "release": "PASS"
     },
