@@ -273,7 +273,7 @@ public sealed partial class PlanningRepository
             while (await reader.ReadAsync(ct))
             {
                 var period = reader.GetFieldValue<DateOnly>(0);
-                var dimension = JsonDocument.Parse(reader.GetString(1)).RootElement;
+                var dimension = JsonElement.Parse(reader.GetString(1));
                 if (!dedicated.Any(x => x.Period == period && x.Matches(dimension)))
                     result[period] = result.GetValueOrDefault(period) + reader.GetDecimal(2);
             }
@@ -302,7 +302,7 @@ public sealed partial class PlanningRepository
             catch (PlanningException) { errors.Add($"row:{i + 1}:planning.import_row_invalid"); continue; }
             if (i == 0 && fields.Length > 0 && fields[0].Equals("legalEntityId", StringComparison.OrdinalIgnoreCase)) continue;
             if (fields.Length < 5 || !Guid.TryParse(fields[0], out var entity) || !DateOnly.TryParse(fields[1], CultureInfo.InvariantCulture, DateTimeStyles.None, out var period) || !decimal.TryParse(fields[3], NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) || string.IsNullOrWhiteSpace(fields[2]) || fields[4].Trim().Length != 3) { errors.Add($"row:{i + 1}:planning.import_row_invalid"); continue; }
-            var explicitZero = fields.Length > 5 && bool.TryParse(fields[5], out var zero) && zero; rows.Add(new CsvRow(entity, period, fields[2].Trim(), JsonDocument.Parse("{}").RootElement.Clone(), amount, fields[4].Trim().ToUpperInvariant(), explicitZero, fields.Length > 6 ? fields[6].Trim() : null));
+            var explicitZero = fields.Length > 5 && bool.TryParse(fields[5], out var zero) && zero; rows.Add(new CsvRow(entity, period, fields[2].Trim(), JsonElement.Parse("{}"), amount, fields[4].Trim().ToUpperInvariant(), explicitZero, fields.Length > 6 ? fields[6].Trim() : null));
         }
         return new(new CsvImportView(version, false, rows.Count, errors), rows);
     }

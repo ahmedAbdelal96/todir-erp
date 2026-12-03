@@ -332,7 +332,7 @@ public sealed class QualityRepository(ITransactionCoordinator coordinator, Share
     {
         var row = await ReadSingleAsync(context, "select id,number,certificate_type,state,inspection_id,customer_reference,created_at,(select snapshot::text from business_quality.quality_certificate_version v where v.tenant_id=c.tenant_id and v.certificate_id=c.id order by v.version_no desc limit 1) from business_quality.quality_certificate c where c.tenant_id=$1 and c.id=$2", token, tenant.Value, id);
         if (row is null) return null;
-        var snapshot = row[7] is DBNull ? (JsonElement?)null : JsonDocument.Parse((string)row[7]).RootElement.Clone();
+        var snapshot = row[7] is DBNull ? (JsonElement?)null : JsonElement.Parse((string)row[7]);
         return new QualityCertificateView((Guid)row[0], (string)row[1], (string)row[2], (string)row[3], (Guid)row[4], row[5] is DBNull ? null : (string)row[5], Timestamp(row[6]), snapshot);
     }, ct);
 
