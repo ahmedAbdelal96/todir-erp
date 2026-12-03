@@ -27,7 +27,7 @@ public sealed class PlanningGovernanceConcurrencyAcceptanceTests
         var entity = (Guid)(await ScalarAsync(admin, "select legal_entity_id from business_planning.planning_coordinate where tenant_id=$1 and plan_version_id=$2 order by id limit 1", AtlasTenant.Value, sourceVersion))!;
         var repository = Repository(dataSource);
         var published = await PublishCloneAsync(repository, actor, sourceVersion);
-        var json = JsonDocument.Parse("{}").RootElement.Clone();
+        var json = JsonElement.Parse("{}");
         var period = new DateOnly(2027, 1, 1);
         var csv = $"legalEntityId,periodStart,metricCode,amount,currencyCode,explicitZero,sourceLabel\n{entity:D},2027-02-01,Opex,125.00,EGP,false,bc2-t07";
 
@@ -74,7 +74,7 @@ public sealed class PlanningGovernanceConcurrencyAcceptanceTests
         var draft = await repository.ClonePlanVersionAsync(AtlasTenant, actor, sourceVersion, $"BC2-T09 {Guid.NewGuid():N}", default);
         var baselineId = await repository.CreateBaselineAsync(AtlasTenant, actor, new(draft.Id, "BC2-T09", 100m, "EGP"), default);
         var policyId = await repository.CreatePolicyAsync(AtlasTenant, actor, entity, $"BC2-T09 {Guid.NewGuid():N}", "None", "ActualOpenCommitmentProposed", 100m, default);
-        var dimension = JsonDocument.Parse("{\"acceptance\":\"bc2-t09\"}").RootElement.Clone();
+        var dimension = JsonElement.Parse("{\"acceptance\":\"bc2-t09\"}");
         var period = new DateOnly(2027, 1, 1);
         var sourceBucket = await repository.CreateBucketAsync(AtlasTenant, new(draft.Id, policyId, entity, period, "OPEX", dimension, 100m, "EGP"), default);
         var destinationBucketA = await repository.CreateBucketAsync(AtlasTenant, new(draft.Id, policyId, entity, period.AddMonths(1), "OPEX", dimension, 0m, "EGP"), default);
@@ -116,7 +116,7 @@ public sealed class PlanningGovernanceConcurrencyAcceptanceTests
         var entity = (Guid)(await ScalarAsync(admin, "select legal_entity_id from business_planning.planning_coordinate where tenant_id=$1 and plan_version_id=$2 order by id limit 1", AtlasTenant.Value, sourceVersion))!;
         var repository = Repository(dataSource);
         var draft = await repository.ClonePlanVersionAsync(AtlasTenant, actor, sourceVersion, $"BC2-T13 {Guid.NewGuid():N}", default);
-        var json = JsonDocument.Parse("{\"acceptance\":\"bc2-t13\"}").RootElement.Clone();
+        var json = JsonElement.Parse("{\"acceptance\":\"bc2-t13\"}");
         var period = new DateOnly(2028, 1, 1);
         var beforeCoordinates = Convert.ToInt64(await ScalarAsync(admin, "select count(*) from business_planning.planning_coordinate where tenant_id=$1 and plan_version_id=$2", AtlasTenant.Value, draft.Id), CultureInfo.InvariantCulture);
         var beforeFacts = Convert.ToInt64(await ScalarAsync(admin, "select count(*) from business_planning.planning_input_fact f join business_planning.planning_coordinate c on c.tenant_id=f.tenant_id and c.id=f.coordinate_id where f.tenant_id=$1 and c.plan_version_id=$2", AtlasTenant.Value, draft.Id), CultureInfo.InvariantCulture);

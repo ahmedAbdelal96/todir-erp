@@ -28,7 +28,7 @@ public sealed class PlanningBc03AnalyticsIntegrationTests
         var draft = await repository.ClonePlanVersionAsync(new(TenantId), actor, sourceVersion, $"BC03 analytics {Guid.NewGuid():N}", default);
 
         var period = new DateOnly(2027, 1, 1);
-        var json = JsonDocument.Parse("{}").RootElement;
+        var json = JsonElement.Parse("{}");
         await repository.WriteGridAsync(new(TenantId), actor, new(draft.Id,
         [
             new(entity, period, "Revenue", json, 1000m, "EGP", false, "golden-vector"),
@@ -64,8 +64,8 @@ public sealed class PlanningBc03AnalyticsIntegrationTests
         Assert.Equal("planning.version_immutable", publishedImportError.Code);
 
         var opexPeriod = new DateOnly(2027, 3, 1);
-        var facilitiesDimension = JsonDocument.Parse("{\"categoryCode\":\"Facilities\",\"accountRef\":\"6100\",\"costCenterRef\":\"HQ\"}").RootElement;
-        var unrelatedDimension = JsonDocument.Parse("{\"categoryCode\":\"Travel\",\"accountRef\":\"6300\",\"costCenterRef\":\"HQ\"}").RootElement;
+        var facilitiesDimension = JsonElement.Parse("{\"categoryCode\":\"Facilities\",\"accountRef\":\"6100\",\"costCenterRef\":\"HQ\"}");
+        var unrelatedDimension = JsonElement.Parse("{\"categoryCode\":\"Travel\",\"accountRef\":\"6300\",\"costCenterRef\":\"HQ\"}");
         await repository.WriteGridAsync(new(TenantId), actor, new(draft.Id,
         [new(entity, opexPeriod, "Revenue", json, 2000m, "EGP", false, "opex-vector"), new(entity, opexPeriod, "Cogs", json, 500m, "EGP", false, "opex-vector"), new(entity, opexPeriod, "Opex", facilitiesDimension, 999m, "EGP", false, "generic-replaced"), new(entity, opexPeriod, "Opex", unrelatedDimension, 70m, "EGP", false, "generic-unrelated")], null), default);
         var fixedLine = await repository.AddOpexLineAsync(new(TenantId), actor, new(draft.Id, entity, null, "Facilities", "6100", "HQ", opexPeriod, "Fixed", 1000m, 0m, 0m, 10m, 0m, "EGP", "golden-vector"), default);

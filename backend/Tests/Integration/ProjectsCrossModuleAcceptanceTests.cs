@@ -1249,8 +1249,11 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         worker.Start();
         worker.BeginOutputReadLine();
         worker.BeginErrorReadLine();
-        var completed = await Task.WhenAny(started.Task, Task.Delay(TimeSpan.FromSeconds(30)));
-        if (completed != started.Task)
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException)
         {
             await StopProjectsWorkerAsync(worker);
             throw new InvalidOperationException("The Projects Worker did not reach Application started within 30 seconds.");

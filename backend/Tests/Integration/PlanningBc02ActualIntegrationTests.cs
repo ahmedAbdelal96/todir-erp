@@ -40,7 +40,7 @@ public sealed class PlanningBc02ActualIntegrationTests
         Assert.Equal(sourceFacts.Sum(f => f.Amount), await ScalarAsync(admin, "select total_amount from business_planning.planning_actual_snapshot where tenant_id=$1 and id=$2", AtlasTenant.Value, snapshotId));
         Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(admin, "select count(*) from business_planning.actual_refresh_run where tenant_id=$1 and id=$2 and state='Succeeded'", AtlasTenant.Value, first), System.Globalization.CultureInfo.InvariantCulture));
 
-        var suppliedFact = new ActualFactRequest(planVersionId, sourceFacts[0].LegalEntityId, sourceFacts[0].PeriodStart, sourceFacts[0].MetricCode, System.Text.Json.JsonDocument.Parse("{}").RootElement, 1m, sourceFacts[0].CurrencyCode, "caller", "caller-fact");
+        var suppliedFact = new ActualFactRequest(planVersionId, sourceFacts[0].LegalEntityId, sourceFacts[0].PeriodStart, sourceFacts[0].MetricCode, System.Text.Json.JsonElement.Parse("{}"), 1m, sourceFacts[0].CurrencyCode, "caller", "caller-fact");
         var rejected = await Assert.ThrowsAsync<PlanningException>(() => repository.RefreshActualsAsync(AtlasTenant, actorId, new("seed-v1", "caller", [suppliedFact], planVersionId), default));
         Assert.Equal("planning.actual_refresh_source_contract_required", rejected.Code);
     }
@@ -197,7 +197,7 @@ public sealed class PlanningBc02ActualIntegrationTests
         var legalEntityId = (Guid)(await ScalarAsync(admin, "select id from platform.legal_entity where tenant_id=$1 and status='Active' order by id limit 1", AtlasTenant.Value))!;
         var source = new SwitchingActualSource(Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528"), Guid.CreateVersion7().ToString("N"));
         var repository = new PlanningRepository(new Core.Transactions.NpgsqlTransactionCoordinator(dataSource), ownerSources: [source]);
-        var rejected = await Assert.ThrowsAsync<PlanningException>(() => repository.WriteGridAsync(AtlasTenant, actorId, new(publishedVersionId, [new(Guid.Empty, new(2027, 1, 1), "OPEX", System.Text.Json.JsonDocument.Parse("{}").RootElement, 1m, "EGP", false, "blocked")], null), default));
+        var rejected = await Assert.ThrowsAsync<PlanningException>(() => repository.WriteGridAsync(AtlasTenant, actorId, new(publishedVersionId, [new(Guid.Empty, new(2027, 1, 1), "OPEX", System.Text.Json.JsonElement.Parse("{}"), 1m, "EGP", false, "blocked")], null), default));
         Assert.Equal("planning.version_immutable", rejected.Code);
 
         var draft = await repository.ClonePlanVersionAsync(AtlasTenant, actorId, publishedVersionId, $"BC02 immutable snapshot {Guid.NewGuid():N}", default);

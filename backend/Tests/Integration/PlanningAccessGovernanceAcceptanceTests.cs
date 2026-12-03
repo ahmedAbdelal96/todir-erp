@@ -129,7 +129,7 @@ public sealed class PlanningAccessGovernanceAcceptanceTests : DatabaseIntegratio
             {
                 planVersionId = draftVersion,
                 expectedVersion = (long?)null,
-                cells = new[] { new { legalEntityId = locked.LegalEntity, periodStart = locked.PeriodStart, metricCode = locked.MetricCode, dimensionKey = JsonDocument.Parse(locked.DimensionKey).RootElement, amount = 99m, currencyCode = "EGP", explicitZero = false, sourceLabel = "BC2-T10-locked" } }
+                cells = new[] { new { legalEntityId = locked.LegalEntity, periodStart = locked.PeriodStart, metricCode = locked.MetricCode, dimensionKey = JsonElement.Parse(locked.DimensionKey), amount = 99m, currencyCode = "EGP", explicitZero = false, sourceLabel = "BC2-T10-locked" } }
             });
             Assert.True(lockedWrite.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden, await lockedWrite.Content.ReadAsStringAsync());
 
@@ -137,7 +137,7 @@ public sealed class PlanningAccessGovernanceAcceptanceTests : DatabaseIntegratio
             {
                 planVersionId = draftVersion,
                 expectedVersion = (long?)null,
-                cells = new[] { new { legalEntityId = unlocked.LegalEntity, periodStart = unlocked.PeriodStart, metricCode = unlocked.MetricCode, dimensionKey = JsonDocument.Parse(unlocked.DimensionKey).RootElement, amount = 88m, currencyCode = "EGP", explicitZero = false, sourceLabel = "BC2-T10-unlocked" } }
+                cells = new[] { new { legalEntityId = unlocked.LegalEntity, periodStart = unlocked.PeriodStart, metricCode = unlocked.MetricCode, dimensionKey = JsonElement.Parse(unlocked.DimensionKey), amount = 88m, currencyCode = "EGP", explicitZero = false, sourceLabel = "BC2-T10-unlocked" } }
             });
             Assert.True(unlockedWrite.StatusCode == HttpStatusCode.OK, await unlockedWrite.Content.ReadAsStringAsync());
         }
