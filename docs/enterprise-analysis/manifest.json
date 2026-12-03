@@ -529,7 +529,7 @@
     },
     "verification": {
       "sales_unit_tests": "Analysis 25/25 PASS; Invoicing 18/18; POS 32/32",
-      "subledger_compatibility": "Collections snapshot 1/1 PASS; broader mutable suite 39/42 on reused database",
+      "subledger_compatibility": "Collections snapshot 1/1 PASS; broader suite 40/42 on fresh disposable database, two pre-existing latency-fixture failures outside Sales scope",
       "api_contract_gates": "4/4 PASS",
       "seed_migration_gate": "1/1 PASS",
       "release_solution_build": "0 warnings, 0 errors",
