@@ -166,7 +166,7 @@ jobs:
              FROM platform.identity i
              WHERE c.tenant_id = i.tenant_id
                AND c.case_number = 'SUP-SEED-02'
-               AND i.normalized_email = 'support-supervisor@atlas.com';"
+               AND i.normalized_email = upper('support-supervisor@atlas.com');"
 
       - name: Run complete Support real-stack acceptance
         working-directory: frontend
