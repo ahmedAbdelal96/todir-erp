@@ -184,7 +184,8 @@ public sealed class CommunicationWebhookAcceptanceTests
 
     private static async Task StopWorkerAsync(Process? worker)
     {
-        if (worker is null) return; if (!worker.HasExited) { try { worker.Kill(true); } catch { } await worker.WaitForExitAsync(); } worker.Dispose();
+        if (worker is null) return; if (!worker.HasExited) { try { worker.Kill(true); } catch { } await worker.WaitForExitAsync(); }
+        worker.Dispose();
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, params object[] values)

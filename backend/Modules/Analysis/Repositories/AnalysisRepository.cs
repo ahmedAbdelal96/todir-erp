@@ -319,7 +319,8 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
                 Confidence = hasCurrentContract ? dto.Confidence : "Unknown",
                 DataQuality = hasCurrentContract ? dto.DataQuality : "Legacy"
             });
-        } await reader.CloseAsync();
+        }
+        await reader.CloseAsync();
         await using (var state = new NpgsqlCommand("select status from business_analysis.analysis_run where tenant_id=$1 and id=$2", connection, transaction))
         { Add(state, tenantId.Value, runId); var status = (string?)await state.ExecuteScalarAsync(ct); if (status is null || status != "Completed") return null; }
         await transaction.CommitAsync(ct); return list;
