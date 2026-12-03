@@ -110,6 +110,7 @@ jobs:
           test "$(pnpm --version)" = "10.18.0"
 
       - name: Restore and build backend
+        id: runtime_build
         run: |
           dotnet restore backend/Backend.sln
           dotnet build backend/Api/Api.csproj --configuration Release --no-restore -p:EnableNETAnalyzers=false
@@ -119,9 +120,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build production frontend
+        id: frontend_build
         run: pnpm --dir frontend build
 
       - name: Apply canonical migrations and Development Seed
+        id: seed
         shell: bash
         env:
           ASPNETCORE_ENVIRONMENT: Development
@@ -133,6 +136,7 @@ jobs:
         run: dotnet run --project backend/DbMigrator/DbMigrator.csproj --configuration Release --no-build -- --seed development
 
       - name: Wait for object storage and malware scanner
+        id: services
         shell: bash
         run: |
           for attempt in {1..30}; do
@@ -147,10 +151,12 @@ jobs:
           (echo > /dev/tcp/127.0.0.1/3310)
 
       - name: Install matching Playwright Chromium and Linux dependencies
+        id: playwright
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Expose canonical disposable PostgreSQL container alias
+        id: container_alias
         shell: bash
         run: |
           postgres_container="$(docker ps --all --format '{{.ID}} {{.Names}}' | awk '$0 ~ /postgres/ {print $1; exit}')"
@@ -158,6 +164,7 @@ jobs:
           docker rename "$postgres_container" todir-postgres-1
 
       - name: Prepare deterministic supervisor acceptance fixture
+        id: fixture
         shell: bash
         run: |
           docker exec todir-postgres-1 psql -U postgres -d todir_support_acceptance -v ON_ERROR_STOP=1 -c \
@@ -189,7 +196,7 @@ jobs:
         run: pnpm exec playwright test tests/e2e/support-real-stack.spec.ts --config=playwright.support.config.ts --workers=1
 
       - name: Run mandatory repository quality gates
-        if: success()
+        if: ${{ steps.runtime_build.outcome == 'success' && steps.frontend_build.outcome == 'success' && steps.seed.outcome == 'success' && steps.services.outcome == 'success' && steps.playwright.outcome == 'success' && steps.container_alias.outcome == 'success' && steps.fixture.outcome == 'success' }}
         shell: bash
         run: |
           dotnet build backend/Backend.sln --configuration Release --no-restore
