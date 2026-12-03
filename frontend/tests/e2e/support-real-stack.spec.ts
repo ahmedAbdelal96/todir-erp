@@ -534,7 +534,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await page.getByTestId("legacy-reconcile-btn").click();
       const reconciliation = page.getByTestId("legacy-import-reconciliation");
       await expect(reconciliation).toBeVisible();
-      await expect(reconciliation).toHaveAttribute("data-source-system", `legacy-ui-${format.name}`);
+      await expect(reconciliation).toHaveAttribute("data-source-system", `legacy-ui-${format.name}-${suffix}`);
       await expect(reconciliation).toHaveAttribute("data-batch-reference", `batch-${format.name}-${suffix}`);
       await expect(reconciliation).toHaveAttribute("data-source-cases", "1");
       await expect(reconciliation).toHaveAttribute("data-imported", "1");
