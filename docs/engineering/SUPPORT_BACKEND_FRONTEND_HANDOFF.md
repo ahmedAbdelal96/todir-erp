@@ -1,8 +1,8 @@
 # Module 29 Backend-to-Frontend Handoff
 
-> **Current acceptance note (2026-12-04):** Run [#27](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47220776401) passed on immutable candidate `9db7ff125f75e26d74132e25a1d3b65e62eb0f3b`, including complete Support real-stack acceptance, Administration import/privacy, resource navigation, portal security, and mandatory quality gates. This document is ready for Product Owner review, but does not declare Product Owner approval or `MODULE COMPLETE`. Live commercial provider activation remains deferred.
+> **Official Product Owner approval (2026-12-04):** Run [#27](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47220776401) passed on immutable candidate `9db7ff125f75e26d74132e25a1d3b65e62eb0f3b`, including complete Support real-stack acceptance, Administration import/privacy, resource navigation, portal security, and mandatory quality gates. Product Owner visual evidence review is accepted. Module 29 is complete within documented MVP scope. Live commercial provider activation remains deferred.
 
-This handoff is the verified backend contract for frontend implementation. It does not claim `MODULE COMPLETE`; live provider activation and Product/UX acceptance remain separate gates.
+This handoff is the verified backend-to-frontend contract and final approved record for Module 29. Live provider activation remains deferred.
 
 ## Runtime and authorization
 

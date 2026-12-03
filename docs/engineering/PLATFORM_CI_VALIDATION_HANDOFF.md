@@ -10,7 +10,7 @@ Repository validation run `#763` reported 199 integration-test failures, includi
 
 ## Module 29 boundary
 
-The independent Linux run [#23](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47081534782) tested immutable product SHA `7de544630d4d910569ad165827d1fba6458682c2` with disposable PostgreSQL, RabbitMQ, MinIO, and ClamAV services and passed the complete Support real-stack suite `8/8`. Focused Support evidence also includes cross-owner recovery `5/5`, refund concurrency and mutation invariants, portal attachment security, authorization boundaries, and the default production rate-limit regression. The acceptance-only elevated API permit is scoped to the disposable workflow and does not alter production defaults.
+The current independent Linux run [#27](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47220776401) tested immutable product SHA `9db7ff125f75e26d74132e25a1d3b65e62eb0f3b` with disposable PostgreSQL, RabbitMQ, MinIO, and ClamAV services and passed the complete Support real-stack suite `8/8`. Historical run #23 remains preserved as prior evidence. Focused Support evidence also includes cross-owner recovery `5/5`, refund concurrency and mutation invariants, portal attachment security, authorization boundaries, and the default production rate-limit regression. The acceptance-only elevated API permit is scoped to the disposable workflow and does not alter production defaults.
 
 ## Required Platform / CI intervention
 
