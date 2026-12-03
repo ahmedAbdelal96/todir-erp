@@ -7,7 +7,7 @@
 - **Delivery Status**: `READY FOR PRODUCT OWNER APPROVAL — Product Owner approval is not claimed; MODULE COMPLETE is not declared`
 - **Evidence note (2026-12-02)**: The redaction flow now uses the shared informed-confirmation dialog, with Arabic/English copy and cancel/confirm coverage. Current source typecheck, localization, API drift, Support slice tests, and production build passed. Unrelated work was preserved.
 - **Accepted product SHA**: `7de544630d4d910569ad165827d1fba6458682c2`.
-- **Current synchronized dev**: `46036a1fd446edd2f1bfafa644878998bed6a67e` (subsequent Analysis-only commits; no Support source or workflow changes after the accepted candidate).
+- **Current synchronized dev**: `95406eb6e7c3e6f600d6587d18405e13efecd065` (closure evidence commits; unrelated Analysis changes remain preserved).
 - **Current verification**: GitHub Actions run [#23](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47081534782) tested the exact accepted SHA on a disposable Linux real stack and passed the complete Support acceptance `8/8`, including `HD-ROLE-03C` and `HD-RESOURCE-01`. The run also passed frontend tests `311/311`, architecture `23/23`, Release build, TypeScript, localization, API drift, and dotnet format verification. Artifact: [module-29-acceptance-7de544630d4d910569ad165827d1fba6458682c2](https://api.github.com/repos/ahmedAbdelal96/todir-erp/actions/artifacts/15707580782). Live commercial provider activation remains deferred.
 - **Evidence reconciliation note**: The strengthened legacy-import assertions verify persisted source identity and reconciliation counts (`sourceCases=1`, `imported=1`, `skipped=0`, `errors=0`) for JSON, NDJSON, and CSV. A historical JSON parsing HTTP 500 was not reproducible from the available run evidence; current client parsing rejects malformed input before the API and backend business validation maps to an expected 400. It is retained as a diagnostic note, not overstated as a passing negative-path test.
 
@@ -80,4 +80,4 @@ Classification legend:
 
 ### Historical versus current evidence
 
-The earlier `d7671d8...` and `8c8b4c2...` local-browser failures, including `ERR_INSUFFICIENT_RESOURCES`, are retained as historical diagnostics. They are not the release result. The current release evidence is the independent Linux run #23 against `7de544630d4d910569ad165827d1fba6458682c2`; the later `46036a1...` branch tip contains Analysis-only commits and has not been relabeled as a fresh Support runtime acceptance.
+The earlier `d7671d8...` and `8c8b4c2...` local-browser failures, including `ERR_INSUFFICIENT_RESOURCES`, are retained as historical diagnostics. They are not the release result. The current release evidence is the independent Linux run #23 against `7de544630d4d910569ad165827d1fba6458682c2`; run #24 is the fresh exact-count verification against the closure candidate and remains in progress.
