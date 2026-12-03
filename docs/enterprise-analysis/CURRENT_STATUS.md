@@ -148,3 +148,19 @@ The closure corrected the remaining documentation discrepancies: F.1 now uses on
 The Invoicing contract now defines complete document and line facts, independent keyset pages, typed cursors, session metadata, RepeatableRead/RLS/expiry/cancellation semantics, snapshot versus watermark distinction, and coverage/completeness rules. Actual Service code was rechecked: a second charge under the current WorkOrder source tuple receives `invoicing.source_idempotency_conflict` when key/hash differ; it is not silently reused. Per-charge identity is recommended but remains an owner decision.
 
 F01–F25 remain preserved and F26–F50 design fixtures cover the newly closed discrepancies. No production code, migration, public API, frontend, runtime, build, PostgreSQL, or performance work was performed.
+
+## P5-SALES-02R1 final Sales source-contract edge closure — 2026-12-03
+
+Status: `COMPLETE_FOR_FINAL_CONTRACT_CLOSURE`; Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION`.
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Independent source coverage | PASS (CONTRACT CLOSURE) | Document pages, line pages and session aggregate require per-channel included/excluded/unsupported/unavailable/unverified status, counts, lines, currency amounts, exclusions, warnings, boundary proof and watermark state. An in-scope unproven channel cannot be `Complete`. |
+| Correction document/line lineage | PASS (FAIL-CLOSED DESIGN) | Stable tenant/entity correction/original document identities, optional line identities, multi-level traversal and missing/ambiguous/cyclic states are explicit. Current `invoice_relationship` is document-level, so unproven line attribution remains suppressed/`NotReady`. |
+| Trusted authorization context | PASS (CONTRACT CLOSURE) | The capability is bound to existing `SessionContext`, `AuthorizationSubject`, `IAuthorizationSubjectStore` and `IPermissionAuthorizer` boundaries; query scope cannot widen trusted entity/branch scope and a cursor is not an authorization grant. |
+| Direct versus unknown origin | PASS (CONTRACT CLOSURE) | F02 requires trusted creation provenance for `ConfirmedDirect`; F41 remains `UnknownLegacyOrigin`, stays in totals and warns/suppresses channel attribution. |
+| Customer display/privacy | PASS (CONTRACT CLOSURE) | Minimal immutable display projection from Invoicing frozen party evidence is specified; raw PII/live relabeling are excluded and missing display evidence never drops financial totals. |
+| Owner approvals | OPEN | Invoicing bulk/source coverage/lineage/session watermark; Finance date/signs/net-gross/rounding; Product materiality/minimum population/Top-5/HHI wording; Security trusted auth/scope/visibility/PII; Service charge-to-invoice identity and multi-charge workflow. |
+| Runtime/build/PostgreSQL/performance | NOT RUN — OUT OF SCOPE | Documentation/source audit only; no production C#, frontend, migration, snapshot-v2, API, worker or runtime claim. |
+
+The exact source audit, current code boundaries, fail-closed rules and unresolved owner decisions are recorded in [P5-SALES-02R1 evidence](evidence/collections-acceptance/sales-source-contract-hardening.md). This is not implementation readiness, runtime acceptance or `MODULE COMPLETE`.

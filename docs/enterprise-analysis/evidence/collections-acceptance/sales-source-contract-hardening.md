@@ -1,6 +1,6 @@
-# P5-SALES-02 — Sales source-contract hardening evidence
+# P5-SALES-02R1 — Final Sales source-contract edge-closure evidence
 
-**Status:** design audit complete; implementation readiness remains blocked on owner approval.  
+**Status:** final contract closure complete; implementation readiness remains blocked on owner approval.  
 **Date:** 2026-12-03  
 **Scope:** backend/source-contract and Analysis specification only. No production code, migration, API endpoint, frontend, AI/ML, runtime, build, or performance claim is made by this note.
 
@@ -122,6 +122,27 @@ These are design fixtures, not runtime test results. Each row states the raw fac
 
 `CreateChargeAsync` has its own service-charge idempotency uniqueness on `(tenant, work_order_id, category, source_type, source_id)` and updates that charge on conflict; this is separate from Invoicing source identity. `RequestInvoiceAsync` then uses the WorkOrder tuple and ChargeId-derived key described above. `AllocateInvoiceAsync` requires an existing invoice with matching service source, party, currency and receivable direction, and its allocation table is unique per `(charge_id, invoice_id)`; it can record an approved allocation to an existing line but does not append a new line during `RequestInvoiceAsync`. `GetExistingSourceInvoiceIdAsync` and the transactional duplicate check both compare the stored idempotency key and payload hash after the advisory source lock. These facts support the conflict classification and the three alternatives in specification section T.6.
 
+## P5-SALES-02R1 final edge closure
+
+The following closure is based on source inspection of the current repository and is intentionally contract/documentation-only:
+
+| Gap | Closed contract decision | Current source boundary / fail-closed rule |
+|---|---|---|
+| A — independent source coverage | `SourceCoverage` is a list on both document and line pages plus a session `SourceCoverageSummary`. Each of `ConfirmedDirect`, `UnknownLegacyOrigin`, `Sales`, `NamedPos`, `AnonymousPos`, `Projects` and `Service` reports population status, document/line counts, per-currency signed amounts, exclusions, unsupported/unavailable/unverified cases, warnings, boundary proof and watermark state. | Empty-but-proven is included with zero counts; anonymous POS is explicit `Excluded`; an in-scope unavailable/unsupported/unverified channel prevents `Complete`. No channel may disappear from a page or session aggregate. |
+| B — correction lineage | `SalesAnalysisCorrectionEdge` now carries tenant/entity, explicit correction/original document identity, optional correction/original line identity, relation type, relationship amount, cross-period flag and lineage resolution status. | `invoice_relationship` is currently document-level; source inspection does not prove a persisted line foreign key. Line attribution is therefore `DocumentOnly`/suppressed unless Invoicing proves the mapping from frozen source references. Missing, ambiguous or cyclic graph edges are `NotReady`; relationship gross never replaces correction-document net. |
+| C — trusted authorization | The contract takes `SalesAnalysisReadAuthorizationContext`, derived from the existing authenticated `SessionContext`, `AuthorizationSubject`, `IAuthorizationSubjectStore` and `IPermissionAuthorizer` boundaries. It binds actor, membership, tenant, entity, authorized branches, permissions, authorization version and scope fingerprint. | Query scope can only narrow trusted assignments. Invoicing revalidates active membership/identity, entity/branch permission and definition access at session and continuation boundaries. Missing/stale/mismatched context fails closed; cursor/scope fingerprint is not an authorization grant. |
+| D — direct versus unknown origin | F02 requires direct-creation provenance in addition to `source=null` and yields `ConfirmedDirect`. F41 remains `UnknownLegacyOrigin`, remains in totals, and suppresses/warns channel attribution. | `CreateDraftAsync(source: null)` proves only that one current path has no source tuple; it cannot classify historical null-source rows. No totals are dropped to obtain attribution. |
+| E — customer display/privacy | Analysis uses a minimal immutable `CustomerDisplay` derived from Invoicing's finalized `PartyEvidenceJson`/compliance snapshot: stable PartyId, historical label when present, visibility result, privacy-minimal marker and warnings. | No live Directory relabeling, raw party JSON, contact/address/tax/PII fields, or silent financial drop. Missing display evidence preserves totals but suppresses customer-specific recommendations. Directory visibility remains an access boundary for viewing, not a financial-population filter. |
+
+### Source evidence for the closure
+
+- `backend/Core/Authorization/Authorization.cs` defines `AuthorizationSubject`, scoped `PermissionScope` and `IPermissionAuthorizer`; `backend/Core/Authorization/AuthorizationStore.cs` reloads active membership/identity role assignments under tenant RLS. `backend/Core/Identity/IdentityModels.cs` defines `SessionContext` with identity, membership, tenant, entity/branch and expiry.
+- `backend/Modules/Directory/Controllers/DirectoryModuleExtensions.cs` extracts trusted tenant/membership/actor claims, reloads the subject and evaluates scoped permissions. `backend/Shared/Contracts/DirectoryContracts.cs` and `backend/Modules/Directory/Services/DirectoryCapabilities.cs` prove that visible display/snapshot reads are owner capabilities, not Analysis-owned tables.
+- `backend/Modules/Invoicing/DTOs/InvoiceContracts.cs` proves `InvoiceFinalizationData.PartyEvidenceJson` is part of the frozen finalization evidence. Existing `InvoiceComplianceSnapshotContract` remains unchanged; this mission only specifies the minimal projection Analysis may consume.
+- `backend/DbMigrator/Database/bootstrap/invoicing-schema.sql` proves `invoice_relationship` has document identities and relationship amount but no correction-line foreign key. This is why the contract does not claim universal line-level lineage.
+
+The five items above are design closure, not owner approval. Invoicing, Finance, Product, Security, and Service decisions remain open exactly as listed in the Decision Register.
+
 ## Closure boundary
 
-This evidence closes the P5-SALES-02 design-audit deliverable only. It does not implement the capability, modify approved formulas, create migrations, certify runtime, or authorize P4/P5 production implementation. The exact backend implementation and PostgreSQL/worker/security acceptance remain a later mission after owner approvals.
+This evidence closes P5-SALES-02R1 for final contract closure only. It does not implement the capability, modify approved formulas or `InvoiceComplianceSnapshot` v2, create migrations, certify runtime/build/PostgreSQL/performance, or authorize P4/P5 production implementation. The exact backend implementation and PostgreSQL/worker/security acceptance remain a later mission after owner approvals.

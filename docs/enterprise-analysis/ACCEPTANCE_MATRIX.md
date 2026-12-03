@@ -185,3 +185,17 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 | Runtime/build/database gates | NOT RUN — OUT OF SCOPE | Documentation-only mission; no runtime or production-readiness claim. |
 
 `P5-SALES-02R = COMPLETE_FOR_DESIGN_CONSISTENCY`. Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION` pending explicit owner approvals.
+
+## P5-SALES-02R1 — final Sales source-contract edge closure
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| A. Independent source coverage | PASS (CONTRACT CLOSURE) | Per-channel coverage is required on document pages, line pages and the session aggregate with population status, counts, lines, per-currency amounts, exclusions, warnings, boundary proof and watermark. Unproven selected channels prevent `Complete`. |
+| B. Correction document/line lineage | PASS (FAIL-CLOSED DESIGN) | Explicit correction/original document and optional line identities, multi-level graph traversal, cross-period warning, missing/ambiguous/cyclic states and gross-versus-net semantics are defined. Current document-level schema does not prove universal line lineage, so unsupported line attribution is suppressed/`NotReady`. |
+| C. Trusted authorization | PASS (CONTRACT CLOSURE) | Existing session/subject/permission contracts are the trusted boundary; caller query scope may narrow only. Authorization is revalidated at session/continuation boundaries and cursors never grant access. |
+| D. F02/F41 origin semantics | PASS (CONTRACT CLOSURE) | F02 is `ConfirmedDirect` only with trusted provenance; F41 is `UnknownLegacyOrigin`, included in totals and warned/suppressed for channel attribution. |
+| E. Customer display/privacy | PASS (CONTRACT CLOSURE) | Minimal immutable label projection from Invoicing frozen party evidence is defined; no raw PII/live relabeling and no silent financial drops. |
+| Owner decision closure | OPEN | Invoicing, Finance, Product, Security and Service approvals remain outstanding; see P5S-013–P5S-017. |
+| Runtime/build/PostgreSQL/performance | NOT RUN — OUT OF SCOPE | Documentation/source audit only; no production or frontend changes. |
+
+`P5-SALES-02R1 = COMPLETE_FOR_FINAL_CONTRACT_CLOSURE`; Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION`.

@@ -1,9 +1,9 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.16-p5-sales-design-consistency-2026-12-03",
+  "version": "1.17-p5-sales-final-contract-closure-2026-12-03",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_02R_DESIGN_CONSISTENCY_CLOSURE",
+  "phase": "P5_SALES_02R1_FINAL_CONTRACT_CLOSURE",
   "pinned_branch": "dev",
   "pinned_sha": "c9fcc65f612db9e54d32455ba0c8607d97d4933e",
   "audited_on": "2026-12-03",
@@ -448,8 +448,11 @@
     "closure_fixture_range": "F26-F50",
     "additional_required_fixture_families": [
       "multi_level_and_ambiguous_correction_lineage",
+      "document_line_correction_identity_gap_and_fail_closed_mapping",
       "channel_source_completeness_and_non_catalog_lines",
       "branch_scope_and_repeatable_read_pagination",
+      "trusted_authorization_scope_revalidation",
+      "customer_snapshot_privacy_and_hidden_party_totals",
       "currency_policy_and_missing_fx",
       "deterministic_recommendation_evidence_reservation"
     ],
@@ -469,13 +472,21 @@
     ]
   },
   "p5_sales_source_contract_evidence": {
-    "status": "DESIGN_CONSISTENCY_CLOSED_OWNER_APPROVAL_REQUIRED",
+    "status": "FINAL_CONTRACT_CLOSURE_OWNER_APPROVAL_REQUIRED",
     "path": "evidence/collections-acceptance/sales-source-contract-hardening.md",
     "specification_path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
     "skill_path": ".agents/skills/erp-analysis-architect/SKILL.md",
     "production_code_changed": false,
     "frontend_changed": false,
     "runtime_or_build_verification": false,
+    "scope": "documentation_and_source_contract_audit_only",
+    "final_contract_closure": [
+      "independent_per_channel_document_line_session_coverage",
+      "fail_closed_document_and_optional_line_correction_lineage",
+      "trusted_authorization_context_and_scope_non_escalation",
+      "confirmed_direct_provenance_versus_unknown_legacy_origin",
+      "immutable_privacy_minimal_customer_display_snapshot"
+    ],
     "owner_decisions_required": [
       "invoicing_read_session_and_completeness",
       "finance_date_basis_and_net_correction_semantics",

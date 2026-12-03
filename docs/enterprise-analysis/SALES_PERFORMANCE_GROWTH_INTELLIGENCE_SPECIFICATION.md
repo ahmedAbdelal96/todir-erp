@@ -329,7 +329,7 @@ max_persisted_evidence: 500
 public interface IInvoicingSalesAnalysisReadCapability
 {
     Task<IInvoicingSalesAnalysisReadSession> BeginSalesAnalysisReadSessionAsync(
-        TenantId tenantId,
+        SalesAnalysisReadAuthorizationContext authorization,
         SalesAnalysisInvoiceQuery query,
         CancellationToken cancellationToken = default);
 }
@@ -476,7 +476,7 @@ POST /api/v1/analysis/recommendations/{id}/review
 | fixture | المدخل | النتيجة المتوقعة |
 |---|---|---|
 | F01 normal | Invoice نهائية EGP، customer وproduct معروفان، current 1,000 | تدخل net sales وcustomer/product contribution |
-| F02 direct | Invoice نهائية بدون Sales Order/Quotation، source null | تدخل population؛ لا فشل بسبب غياب Sales source |
+| F02 direct | Invoice نهائية منشأة عبر مسار مباشر مع source null، ومعها provenance موثوق يثبت المسار | تدخل population وتُصنف `ConfirmedDirect`؛ لا فشل بسبب غياب Sales source |
 | F03 draft | Draft وCancelledDraft بنفس المبلغ | لا تدخل أي metric أو recommendation |
 | F04 discounts | line discount 100 وdocument discount موزع 50 | net يستخدم snapshot بعد الخصم؛ discount يطابق reconciliation |
 | F05 charges | taxable charge 100 وغير taxable charge 50 | tax base يختلف، net يشمل المعالجة المملوكة، لا يعاد حساب tax |
@@ -523,7 +523,7 @@ POST /api/v1/analysis/recommendations/{id}/review
 |---|---|---|---|
 | finalized receivable population | Invoicing contract | F01–F04 + source completeness | BLOCKED حتى عقد bulk |
 | exact net semantics | Invoicing snapshots | F04–F08 reconciliation | VERIFIED source semantics / OWNER APPROVAL |
-| direct invoice support | Invoicing source null | F02 runtime fixture | CONTRACT REQUIRED |
+| direct invoice support | Invoicing source null plus trusted creation provenance | F02 contract fixture | CONTRACT REQUIRED; null source alone is `UnknownLegacyOrigin` |
 | correction treatment | invoice_relationship + snapshots | F07–F10/F22 | CONTRACT REQUIRED |
 | customer contribution | party snapshot + signed net | F18/F21 | SPECIFIED |
 | product contribution | line product snapshot | F11/F19 | SPECIFIED with coverage warning |
@@ -580,7 +580,7 @@ The independent source audit is recorded in `docs/enterprise-analysis/evidence/c
 
 ### S.1 Typed scope and read session
 
-The complete versioned C#-style contract is defined once in section T.1. This section records the boundary only: the capability is internal to Invoicing, receives trusted tenant context, returns separate document/line pages, and is never a public HTTP export.
+The complete versioned C#-style contract is defined once in section T.1. This section records the boundary only: the capability is internal to Invoicing, receives trusted actor/membership/tenant/entity/branch/permission context, returns separate document/line pages, and is never a public HTTP export.
 
 This is an internal Invoicing-owned application capability, not a public HTTP export. The implementation must apply trusted tenant/entity/branch RLS, open one read-only PostgreSQL `RepeatableRead` session, use stable `(date,id)` keyset pagination, validate cursor scope/hash/version/expiry, honor cancellation, and reject page sizes over 500. `MaxDocuments` and `MaxLines` are explicit bounds; the Collections analyzer's local 100,000 fact limit is not a shared Sales limit. The page is set-based across documents, lines, snapshots, and correction edges; N+1 is prohibited.
 
@@ -600,7 +600,7 @@ Invoicing must approve the capability and lineage/completeness contract; Finance
 
 This hardening is a design deliverable only. It does not implement the capability, change financial formulas, modify invoice snapshot v2, add migrations, or claim runtime/build/performance verification.
 
-## T. P5-SALES-02R contract closure — authoritative implementation specification
+## T. P5-SALES-02R1 final contract closure — authoritative implementation specification
 
 This section closes the remaining design ambiguities. It is still a proposal awaiting owner approval; it is not an API or production implementation.
 
@@ -613,6 +613,8 @@ public enum SalesAnalysisCurrencyMode { SeparateCurrencies, ApprovedHistoricalFx
 public enum SalesAnalysisCompleteness { Complete, PartialWithWarnings, NotReady }
 public enum SalesAnalysisPaginationKind { Documents, Lines }
 public enum SalesAnalysisOriginClassification { ConfirmedDirect, UnknownLegacyOrigin, NamedChannelOrigin, UnsupportedOrUnverifiable }
+public enum SalesAnalysisSourcePopulationStatus { Included, Excluded, Unsupported, Unavailable, Unverified }
+public enum SalesAnalysisLineageResolutionStatus { DocumentOnly, LineResolved, Missing, Ambiguous, Cyclic }
 
 public sealed record SalesAnalysisBranchScope(
     SalesAnalysisBranchScopeKind Kind,
@@ -637,7 +639,7 @@ public sealed record SalesAnalysisInvoicePage(
     IReadOnlyList<SalesAnalysisCorrectionEdge> CorrectionEdges,
     SalesAnalysisCursor? NextCursor,
     SalesAnalysisReadSessionMetadata Session,
-    SalesAnalysisSourceCoverage Coverage,
+    IReadOnlyList<SalesAnalysisSourceCoverage> SourceCoverage,
     SalesAnalysisCompleteness Completeness,
     IReadOnlyList<string> Warnings);
 
@@ -645,7 +647,7 @@ public sealed record SalesAnalysisLinePage(
     IReadOnlyList<SalesAnalysisLineFact> Lines,
     SalesAnalysisLineCursor? NextCursor,
     SalesAnalysisReadSessionMetadata Session,
-    SalesAnalysisSourceCoverage Coverage,
+    IReadOnlyList<SalesAnalysisSourceCoverage> SourceCoverage,
     SalesAnalysisCompleteness Completeness,
     IReadOnlyList<string> Warnings);
 
@@ -679,6 +681,7 @@ public sealed record SalesAnalysisDocumentFact(
     Guid? SourceDocumentId,
     string? SourcePurpose,
     SalesAnalysisOriginClassification Origin,
+    SalesAnalysisCustomerDisplaySnapshot? CustomerDisplay,
     decimal SignedNetAmount,
     SalesAnalysisCompleteness Completeness,
     IReadOnlyList<string> Warnings);
@@ -709,12 +712,23 @@ public sealed record SalesAnalysisLineFact(
 public sealed record SalesAnalysisCorrectionEdge(
     Guid TenantId,
     Guid LegalEntityId,
-    Guid InvoiceId,
-    Guid RelatedInvoiceId,
+    Guid CorrectionInvoiceId,
+    Guid OriginalInvoiceId,
+    Guid? CorrectionLineId,
+    Guid? OriginalLineId,
     string RelationshipType,
     decimal? RelationshipAmount,
     string? Reason,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool CrossPeriod,
+    SalesAnalysisLineageResolutionStatus LineageStatus);
+
+public sealed record SalesAnalysisCustomerDisplaySnapshot(
+    Guid PartyId,
+    string? HistoricalLabel,
+    bool DisplayVisible,
+    bool IsPrivacyMinimal,
+    IReadOnlyList<string> Warnings);
 
 public sealed record SalesAnalysisCurrencyCoverage(
     string CurrencyCode,
@@ -724,10 +738,20 @@ public sealed record SalesAnalysisCurrencyCoverage(
 
 public sealed record SalesAnalysisSourceCoverage(
     string SourceKey,
+    SalesAnalysisSourcePopulationStatus PopulationStatus,
     SalesAnalysisCompleteness Completeness,
     long DocumentsSeen,
     long LinesSeen,
     IReadOnlyList<SalesAnalysisCurrencyCoverage> CurrencyAmounts,
+    bool PopulationBoundaryProven,
+    bool WatermarkAvailable,
+    IReadOnlyList<string> Exclusions,
+    IReadOnlyList<string> UnsupportedCases,
+    IReadOnlyList<string> Warnings);
+
+public sealed record SalesAnalysisSourceCoverageSummary(
+    IReadOnlyList<SalesAnalysisSourceCoverage> Channels,
+    SalesAnalysisCompleteness Completeness,
     bool PopulationBoundaryProven,
     bool WatermarkAvailable,
     IReadOnlyList<string> Exclusions,
@@ -747,6 +771,7 @@ public sealed record SalesAnalysisReadSessionMetadata(
     int ContractVersion,
     string SourceSnapshotId,
     string? SourceWatermark,
+    SalesAnalysisSourceCoverageSummary SourceCoverage,
     DateTimeOffset StartedAtUtc,
     DateTimeOffset KnownAtUtc,
     DateTimeOffset ExpiresAtUtc,
@@ -797,10 +822,20 @@ public sealed record SalesAnalysisLineCursor(
 public interface IInvoicingSalesAnalysisReadCapability
 {
     Task<IInvoicingSalesAnalysisReadSession> BeginSalesAnalysisReadSessionAsync(
-        TenantId tenantId,
+        SalesAnalysisReadAuthorizationContext authorization,
         SalesAnalysisInvoiceQuery query,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record SalesAnalysisReadAuthorizationContext(
+    TenantId TenantId,
+    Guid ActorId,
+    Guid MembershipId,
+    Guid LegalEntityId,
+    IReadOnlySet<Guid> AuthorizedBranchIds,
+    IReadOnlySet<string> PermissionCodes,
+    int AuthorizationVersion,
+    string ScopeFingerprint);
 
 public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
 {
@@ -819,14 +854,15 @@ public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
 | Contract area | Rule |
 |---|---|
 | Identity | `TenantId + LegalEntityId + InvoiceId` is the document identity. `TenantId + LegalEntityId + InvoiceId + LineId` is the line identity because the existing line primary key is `(tenant_id, invoice_id, id)` and line IDs are not globally unique. |
+| Authorization | `SalesAnalysisReadAuthorizationContext` is built from the authenticated `AuthorizationSubject`/`SessionContext` and authoritative membership assignments; `ActorId`, `MembershipId`, tenant, legal entity, authorized branches, permission codes, authorization version and scope fingerprint are trusted inputs. Query scope is intersected with this context and can never widen it. A cursor is not an authorization grant. |
 | Existing source fields | Header IDs, branch, party, direction, document type/lifecycle, dates, currency, price mode, totals, `row_version`, source tuple, and finalized state come from Invoicing. Line IDs/sequence/product/UOM/description/quantity/discount/source reference and frozen line amounts come from the immutable snapshot/line owner data. |
 | Contract-only fields | `SignedNetAmount`, `Origin`, `Completeness`, warnings, `SnapshotIdentity`, source coverage, cursor integrity tag, and session metadata are derived or transport metadata; they are not new persisted database columns. |
 | Financial precision | Source numeric amounts use the existing `numeric(20,6)` scale. C# `decimal` is required; no `double`, display rounding, or cross-currency addition is allowed. Signed values are derived after source positive amounts are read. |
 | Header versus line | Document pages contain header totals only. Line pages contain line amounts only and never repeat header totals. Header reconciliation is `HeaderNetAmount - ΣLineNetAmount = RoundingAdjustment`; a mismatch is `NotReady`. |
 | Snapshot | `SnapshotIdentity` is an opaque identity for the immutable invoice snapshot and schema version. It is not a reusable transaction snapshot or change watermark. Unsupported/missing snapshot facts suppress `Complete`. |
-| Correction | `RelationshipAmount` is source relationship evidence and may be gross; it never replaces correction-document `NetAmount`. The full edge set is returned so multi-level chains, ambiguity, cycles, and missing links can be evaluated. |
+| Correction | `CorrectionInvoiceId` and `OriginalInvoiceId` are stable document identities; nullable line IDs are present only when the source can prove the line relation. `RelationshipAmount` is source relationship evidence and may be gross; it never replaces correction-document `NetAmount`. The full edge set is returned so multi-level chains, ambiguity, cycles, missing links and cross-period edges can be evaluated. The current `invoice_relationship` schema is document-level, so line lineage is `DocumentOnly`/`NotReady` unless Invoicing proves a line mapping from frozen source references. |
 | Validation | `LegalEntityId` is non-empty; ranges are half-open and current/comparison periods have equal duration; `SelectedBranches` requires a non-empty distinct list; `EntityWide` means authorized branches plus branchless documents; `UnassignedBranchDocuments` requires no branch IDs; `PageSize` is 1–500; document/line limits are positive; currency codes are uppercase ISO-4217; contract version is supported. |
-| Completeness | `Complete` requires proven finalized receivable population, mandatory snapshots/lines/edges, source coverage and watermark semantics. Missing optional product identity may be `PartialWithWarnings`; missing mandatory facts, unsupported schema, invalid/ambiguous lineage or unknown population boundary is `NotReady`. |
+| Completeness | `Complete` requires proven finalized receivable population, every selected source channel classified, mandatory snapshots/lines/edges, source coverage and watermark semantics. Each channel is reported independently with documents, lines, per-currency signed amounts, exclusions, unsupported/unavailable/unverified cases and warnings. `Excluded` is explicit and never zero-filled; an in-scope `Unavailable`, `Unsupported` or `Unverified` channel prevents `Complete`. Missing optional product identity may be `PartialWithWarnings`; missing mandatory facts, unsupported schema, invalid/ambiguous/cyclic lineage or unknown population boundary is `NotReady`. |
 
 ### T.2 Independent document and line pagination
 
@@ -842,7 +878,11 @@ At session start Invoicing opens one PostgreSQL transaction, sets the trusted te
 
 Every cursor repeats tenant, legal entity, branch scope, both periods, date basis, currency mode, contract version, snapshot identity, pagination kind, last stable sort key and expiry. The serialized cursor is opaque and protected by an Invoicing-held HMAC/integrity tag. Validation rejects a malformed tag, changed query fingerprint, changed scope, wrong pagination kind, expired cursor, wrong snapshot, unsupported version, or a cursor from another tenant/entity/branch/session. A cursor is a continuation token, never an authorization grant.
 
-### T.4 Source coverage and origin classification
+### T.4 Source coverage, authorization and origin classification
+
+Source coverage is a set, not one combined top-level flag. Invoicing reports at least `ConfirmedDirect`, `UnknownLegacyOrigin`, `Sales`, `NamedPos`, `AnonymousPos`, `Projects` and `Service` independently on both document and line pages, plus the session summary. Every item carries `PopulationStatus`, document/line counts, per-currency signed amounts, exclusions, unsupported cases, warnings, `PopulationBoundaryProven` and `WatermarkAvailable`. A channel cannot be silently omitted because it is empty or difficult to query: empty-but-proven is `Included` with zero counts; anonymous POS is `Excluded` with an explicit exclusion; unavailable, unsupported or unverified selected material channels are not `Complete`.
+
+The capability must derive authorization from the trusted authenticated context, not from caller-supplied actor, membership, tenant or permission fields. The existing repository boundary is `AuthorizationSubject` loaded by `IAuthorizationSubjectStore`, evaluated by `IPermissionAuthorizer`, and backed by `SessionContext` claims for actor/membership/tenant. Invoicing must revalidate active identity/membership, tenant, legal-entity and branch assignments plus the definition permission at session start and before each sensitive continuation/expiry boundary. A requested legal entity or branch set may only narrow the trusted scope; it may never widen it. Missing context, stale authorization version, invalid membership, denied permission, tenant/entity mismatch, or branch outside the assignment fails closed without disclosing record existence. `ScopeFingerprint` binds the cursor/session, but it is evidence of the authorization decision, never an authorization grant.
 
 | Source | Population and inclusion | Exclusion/unsupported case | Completeness consequence |
 |---|---|---|---|
@@ -852,6 +892,8 @@ Every cursor repeats tenant, legal entity, branch scope, both periods, date basi
 | Named POS | Finalized receivable invoice with named-party POS source | Anonymous POS cash without invoice | Include once; anonymous cash is an explicit excluded population, not zero-filled |
 | Projects | Finalized receivable invoice whose lines map to approved project charge allocations | Eligible/requested charge without finalized Invoicing document | Include only finalized invoice; pending coverage is `PartialWithWarnings`/`NotReady` according to selected population policy |
 | Service | Finalized receivable invoice with stable charge-to-line identity | Current WorkOrder-scoped source identity conflicts on second charge | Selected Service coverage is `NotReady` until the owner chooses a stable multi-charge contract |
+
+The current source audit proves only the Invoicing document-level relationship table and frozen line/source references. It does not prove a persisted correction-line foreign key or a universal line-to-original mapping. Therefore line-level correction attribution is suppressed when the edge is `DocumentOnly`, and missing/ambiguous/cyclic mappings fail closed; document-level signed net remains usable only when the document edge and snapshots reconcile. Relationship gross values are never treated as line or document net.
 
 ### T.5 Concentration options and recommendation
 
@@ -877,6 +919,12 @@ The actual current behavior is not silent reuse. `ServiceService.RequestInvoiceA
 
 The recommended Option 2 is an architecture recommendation, not a production change. Service Owner and Invoicing Owner must approve the identity, correction, retry, and allocation contract before implementation.
 
-### T.7 Direct versus unknown origin
+### T.7 Customer display snapshot and privacy
+
+The selected design is a minimal immutable source-owned display snapshot. Invoicing already persists the finalized party evidence in `InvoiceFinalizationData.PartyEvidenceJson` and exposes the frozen `InvoiceComplianceSnapshotContract`; Analysis may consume only the stable `PartyId` and a historical display label extracted from that snapshot. It must not call live Directory data to rewrite historical labels or use Directory visibility as a reason to drop financial facts. If the snapshot is missing or cannot be safely reduced to a label, totals remain included, the display is hidden, and customer-specific recommendations are suppressed with a completeness warning.
+
+The customer display contract has a stable tenant/entity/party identity, an immutable historical label when available, an explicit `DisplayVisible` result, a privacy-minimal marker, and warnings. It excludes phone, email, address, tax identifiers, contacts and raw `PartyEvidenceJson`. Directory's existing `ReadVisiblePartyDisplayNamesAsync` and `ReadInvoiceSnapshotAsync` remain owner-governed capabilities for other workflows, but they are not a historical-sales substitute. Viewing a result still requires the trusted Analysis permission and entity scope; a hidden Directory party does not erase its financial contribution. Customer recommendations require both financial completeness and a usable privacy-safe display identity.
+
+### T.8 Direct versus unknown origin
 
 `CreateDraftAsync` with `source=null` proves the current direct creation method has no persisted source tuple. It does not prove that every historical row with `source_module=null` was created through that method. Therefore the default classification for a null-source historical invoice is `UnknownLegacyOrigin`; `ConfirmedDirect` requires owner-provided creation provenance or a future classification contract. Unknown-origin invoices remain eligible for total net sales and are not silently excluded; only source/channel-specific recommendations are suppressed or warned when provenance is required.

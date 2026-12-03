@@ -120,3 +120,13 @@ The broader Subledger suite is 39/41 because two pre-existing large-scale fixtur
 ## Non-negotiable prohibitions
 
 No global AI navigation, automatic runs, arbitrary SQL/table exports, cross-module writes, duplicate financial truth, RLS weakening, autonomous business command, Python/vector/DWH/new broker without a new approved ADR, P1/P2 expansion, or false claim that Development Seed proves production capacity.
+
+## P5-SALES-02R1 final backend contract-closure handoff — 2026-12-03
+
+Status: `COMPLETE_FOR_FINAL_CONTRACT_CLOSURE` for the documentation/source-audit scope. Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION`.
+
+The canonical specification and evidence now close five edge gaps: independent per-channel source coverage on document/line/session surfaces; stable document and optional line correction identities with multi-level fail-closed lineage; trusted actor/membership/tenant/entity/branch/permission context based on existing authorization contracts; F02 trusted direct provenance versus F41 unknown legacy origin; and a privacy-minimal immutable customer display projection from Invoicing frozen party evidence. No production C#, frontend, migration, snapshot-v2, API, worker or runtime change was made.
+
+The next backend implementation mission must obtain explicit owner approval before coding. Invoicing must approve bulk source coverage, durable watermark/session behavior, and line/correction provenance; Finance must approve date basis and signed net/gross/rounding semantics; Product must approve materiality, minimum population, Top-5/HHI and recommendation wording; Security must approve trusted authorization, scope, visibility and PII; Service must approve charge-to-invoice identity and multi-charge workflow. Current `invoice_relationship` is document-level, so any implementation must suppress unproven line correction attribution rather than infer it.
+
+The frontend agent may use the contract as a design handoff only after approvals. It must not create substitute source coverage, customer labels, lineage or financial totals in the UI, and no frontend source was changed by this mission.
