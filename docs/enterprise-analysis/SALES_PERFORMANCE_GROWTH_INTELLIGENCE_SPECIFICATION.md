@@ -4,8 +4,8 @@
 
 ```yaml
 spec_id: "AN-SALES-01"
-status: "DesignHardenedPendingOwnerApproval"
-version: 2
+status: "ReadyForOwnerApprovalAndFrontendHandoff"
+version: 4
 owner_module: "analysis"
 business_area: "sales"
 analysis_code: "sales-performance-growth"
@@ -25,12 +25,12 @@ source_owner_contract_versions:
   - "Catalog product/UOM identity contract — قائم عند توفر المنتج"
   - "FinBase financial context snapshot — قائم داخل InvoiceComplianceSnapshotContract"
   - "Pricing/Tax/Ledger snapshots — محفوظة في الفاتورة، وليست مصدرًا بديلًا للتحليل"
-output_schema_version: 1
-engine_version: "analysis-engine-v2-proposed"
-implementation_readiness: "NOT_READY_FOR_PRODUCTION_IMPLEMENTATION"
+output_schema_version: 2
+engine_version: "analysis-engine-v2"
+implementation_readiness: "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF"
 ```
 
-هذه المواصفة تغلق مهمة P5-SALES-01 الخاصة بالتحقق والتصميم وقبول الجاهزية. لا تعني تنفيذ تحليل المبيعات، ولا اعتماد صيغ مالية نهائية من Finance Owner، ولا `MODULE COMPLETE`.
+هذه المواصفة تغلق التصميم والتنفيذ المقيدين لمهمة P5-SALES-04. التنفيذ الخلفي additive ومثبت ببوابات unit/PostgreSQL/runtime، لكن اعتماد Finance/Product/Security/مصادر الملكية و`MODULE COMPLETE` ما زالت خارج هذا الإغلاق.
 
 ## 1. قرار الجاهزية المختصر
 
@@ -38,7 +38,7 @@ implementation_readiness: "NOT_READY_FOR_PRODUCTION_IMPLEMENTATION"
 
 التحليل يملك النتائج المشتقة والتوصيات والمراجعات فقط. لا يملك invoice totals، ولا يعيد حساب الضريبة، ولا يملك الإيراد المحاسبي، ولا يقرر التحصيل أو التسعير أو الربحية.
 
-الوثيقة قابلة للمراجعة التجارية والمعمارية، لكنها لا تصبح `ReadyForImplementation` قبل إغلاق حواجز المصدر التالية:
+الوثيقة جاهزة لمراجعة المالك وتسليم عقد الخلفية للواجهة، لكنها لا تصبح قبولًا إنتاجيًا كاملًا قبل إغلاق حواجز المصدر التالية:
 
 1. اعتماد Invoicing لعقد قراءة bulk ثابت snapshot/watermark للفواتير النهائية وخطوطها وتصحيحاتها.
 2. اعتماد Finance Owner لأساس الفترة (`document_date` أو `posting_date`) ولتعريف المبيعات الصافي بعد التصحيحات.
@@ -958,3 +958,33 @@ P5-SALES-03R technical delivery status is `BACKEND ACCEPTED_FOR_EXECUTABLE_SCOPE
 ### U.1 P5-SALES-03R acceptance boundary
 
 The independent fixture is authoritative for the bounded multi-channel implementation: 1,000 EGP finalized direct/correction net, 800 EGP named POS, 500 EGP anonymous POS, less 100 EGP completed POS return, with the named POS invoice excluded from the Invoicing stream. Real persisted publication reconciled to **2,200 EGP** with Invoicing coverage **3 documents/3 lines** and POS coverage **3 documents/3 lines**, both complete. Canonical evidence identities are `sourceType|sourceItemId`; mandatory recommendation evidence is reserved before deterministic sampling and publication remains hard-limited to 500 rows.
+
+## V. P5-SALES-04 backend truth, runtime and readiness closure
+
+P5-SALES-04 closes the implementation-contract gaps found during independent review. The backend now exposes a version-2 Sales result contract rather than EGP-only scalar fields: `currencySummaries` are separate by currency, `dimensions` use stable non-PII identities, `completeness` is explicit, and current/comparison boundaries and the selected `dateBasis` are persisted. The request accepts `PostingDate` or `DocumentDate`; the current default remains `PostingDate` pending Finance approval.
+
+The real source sessions use opaque per-session identities for cursors and expose PostgreSQL transaction snapshot identity only as source provenance. No transaction snapshot is presented as a durable change watermark. Since the current Invoicing and POS owner capabilities do not provide a durable source-change marker or an exact population denominator, the result correctly remains `PartialWithWarnings` and recommendations remain suppressed. This is a safe readiness limitation, not a fabricated completeness claim. Projects and Service are also reported unavailable until their owner source contracts are registered.
+
+The engine reads the current and equal-length comparison periods independently, preserves source-and-period coverage without grouping different sources by display name, rejects unsupported `PartyIds` instead of ignoring them, includes explicit `direct` invoices, classifies unknown legacy origin conservatively, applies signed correction semantics, and fails closed on conflicting duplicate identities. Page completion is not treated as population completeness. The hard evidence limit remains 500 rows; canonical recommendation evidence is reserved and deduplicated before deterministic sampling, and publication rejects unresolved references.
+
+### V.1 API-consumable result boundary
+
+The backend request fields are `code`, `legalEntityId`, optional `branchId`, `fromDate`, `toDate`, optional `asOfDate`, bounded `pageSize`, and `dateBasis`. Date requests are inclusive at the API boundary; the persisted response records the normalized current and comparison half-open boundaries. Result payloads expose `currencySummaries`, `dimensions`, `coverage`, `completeness`, `dateBasis`, `currentFrom`, `currentToExclusive`, `comparisonFrom`, `comparisonToExclusive`, warnings, definition version, and independent `sourceMetadata` containing source/session/freshness/isolation/read-only details plus explicit durable-marker and watermark availability. The UI must render these as backend truth and must not derive totals or completeness.
+
+Evidence and recommendation resources remain separately authorized. Evidence references use canonical `sourceType|sourceItemId` identities; every persisted recommendation evidence reference must resolve, and no publication may exceed 500 evidence rows. Disabled or suppressed recommendations are returned as an empty collection with the corresponding warning/state; they are not an invitation to infer recommendations in the client.
+
+The latest real Sales run `01a23d15-4e69-7667-8b20-ec74c441d37f` persisted **2,200 EGP** (AnonymousPos 500, NamedPos net 600 after the 100 return, UnknownLegacyOrigin 1,000), six evidence rows, and no recommendations because source population completeness was not proven. The latest fresh Development Seed Collections run `01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f` persisted **622,815 EGP** gross debit, **30,550 EGP** open credit, **592,265 EGP** signed net, 39 evidence rows, 35 recommendations, and zero unresolved evidence references.
+
+### V.2 Owner decision matrix
+
+| Decision owner | Recommended decision | Alternative / consequence | Current status and blocking effect |
+|---|---|---|---|
+| Finance | Keep `PostingDate` as the default and approve signed correction semantics. | Make `DocumentDate` the default or split definitions; this changes period attribution. | Owner decision required; blocks a `Complete` financial claim, not safe partial publication. |
+| Invoicing / POS | Provide a durable source-change marker and exact population boundary/denominator for each selected source. | Accept current bounded pages as partial only. | Owner decision required; blocks `Complete` source status and recommendation enablement. |
+| Product / Finance | Approve a currency-aware materiality/concentration policy before enabling Sales recommendations. | Keep recommendations suppressed. | Owner decision required; no threshold was invented. |
+| Security | Freeze definition-scoped source permissions and branchless rules. | Narrow access further; never widen from a caller filter. | Existing authorization is fail-closed; owner confirmation remains open for broader scope. |
+| Service | Choose a stable charge-to-invoice identity (recommended: charge-set/charge identity). | Keep Service unavailable or aggregate only with an approved identity. | Owner decision required; Service is not claimed complete. |
+| Architecture / source owners | Accept independent source sessions and metadata, without an atomic cross-source snapshot claim. | Add a coordinated snapshot/change-marker contract. | Current design is safe for partial publication; atomicity is not claimed. |
+| Product / API | Keep unsupported `PartyIds` explicitly rejected. | Add a source-owned party filter contract before accepting the field. | Current behavior is fail-closed and documented. |
+
+P5-SALES-04 status is `READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF`. This is backend readiness for the documented additive contract, not `MODULE COMPLETE`, not frontend acceptance, and not a P4 authorization. The remaining owner decisions above must be resolved before production-grade `Complete` coverage or recommendation enablement.

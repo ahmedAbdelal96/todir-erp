@@ -50,6 +50,14 @@ The additive `failureCode` run field is safe for clients and never carries failu
 
 The API contract remains additive and no approved financial formula, threshold, historical result, evidence bound, or public route changed. Worker readiness, lifecycle revalidation, and database privilege evidence are recorded in [p4-b-security-reliability-evidence.md](evidence/collections-acceptance/p4-b-security-reliability-evidence.md).
 
+## P5-SALES-04 Sales Intelligence v2 backend contract
+
+The implemented Sales request uses `code`, `legalEntityId`, optional `branchId`, `fromDate`, `toDate`, optional `asOfDate`, bounded `pageSize`, and `dateBasis` (`PostingDate` or `DocumentDate`). The API request dates are inclusive; the result records normalized half-open current/comparison boundaries with equal duration. `PartyIds` is currently unsupported and is rejected explicitly rather than ignored.
+
+The result payload is additive and currency-safe: `currencySummaries` are keyed by currency, `dimensions` use stable source identities without PII, `coverage` is preserved per source and Current/Previous period, and `completeness` is distinct from page completion. `sourceMetadata` reports source/session/freshness/isolation/read-only information and explicitly distinguishes a PostgreSQL transaction snapshot from a durable source-change watermark. The frontend must not calculate totals, date deltas, duplicate exclusion, source completeness or recommendation eligibility.
+
+When the owner sources cannot prove an exact population boundary and durable marker, the backend returns `PartialWithWarnings` and suppresses recommendations. Evidence uses canonical `sourceType|sourceItemId` identities, reserves mandatory recommendation evidence before deterministic sampling, and never publishes more than 500 rows or an unresolved evidence reference. This contract is ready for owner approval and frontend handoff; it is not frontend acceptance, `MODULE COMPLETE` or a production-capacity promise.
+
 ## P4-B-F final backend integration notes
 
 Exact idempotent retries are recoverable even while submissions are paused; a new request receives `503`, and a changed request using an existing idempotency key receives `409`. The API does not infer worker health from another process's configuration. Readiness is supplied by the running worker heartbeat and database check. Cursor misuse is a client error (`400`) and cannot broaden a result, evidence or recommendation page.

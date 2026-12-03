@@ -18,12 +18,12 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     public async Task<Guid> EnsureDefinitionAsync(TenantId tenantId, string code, CancellationToken ct)
     {
         if (code is not ("collections-hygiene" or "sales-intelligence")) throw new AnalysisException("analysis.definition_not_found", "The analysis definition is not available.");
-        var version = code == "collections-hygiene" ? 3 : 1;
+        var version = code == "collections-hygiene" ? 3 : 2;
         var displayAr = code == "collections-hygiene" ? "تحليل تحصيلات العملاء" : "ذكاء المبيعات متعدد القنوات";
         var displayEn = code == "collections-hygiene" ? "Collections Hygiene" : "Multi-channel Sales Intelligence";
         var definition = code == "collections-hygiene"
             ? "{\"asOf\":\"current-source-state\",\"sourceConsistency\":\"owner-repeatable-read-snapshot\",\"version\":3}"
-            : "{\"periodBasis\":\"completed-posting-date-month\",\"amountBasis\":\"tax-exclusive-net\",\"sources\":[\"invoicing\",\"pos\"],\"recommendations\":\"policy-disabled-by-default\",\"version\":1}";
+            : "{\"periodBasis\":\"equal-length-inclusive-date-ranges\",\"amountBasis\":\"tax-exclusive-net\",\"dateBasis\":\"request-selected-posting-or-document-date\",\"sources\":[\"invoicing\",\"pos\"],\"recommendations\":\"policy-disabled-by-default\",\"version\":2}";
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
@@ -393,7 +393,7 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void ValidateWork(AnalysisJobClaim claim, AnalysisWorkResult work)
     {
-        if (work.Result.RunId != claim.RunId || work.Result.Code is not ("collections-hygiene" or "sales-intelligence") || (work.Result.Code == "collections-hygiene" && work.Result.DefinitionVersion != 3) || (work.Result.Code == "sales-intelligence" && work.Result.DefinitionVersion != 1))
+        if (work.Result.RunId != claim.RunId || work.Result.Code is not ("collections-hygiene" or "sales-intelligence") || (work.Result.Code == "collections-hygiene" && work.Result.DefinitionVersion != 3) || (work.Result.Code == "sales-intelligence" && work.Result.DefinitionVersion != 2))
             throw new AnalysisException("analysis.definition_mismatch", "The published analysis result does not match the claimed run definition.");
         if (work.Recommendations.Any(recommendation => recommendation.EvidenceReferences is null or { Count: 0 }))
             throw new AnalysisException("analysis.recommendation_evidence_missing", "Every analysis recommendation must reference persisted evidence.");

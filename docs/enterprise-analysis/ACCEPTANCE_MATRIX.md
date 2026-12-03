@@ -222,3 +222,17 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 | Release and architecture final gates | PASS | Release solution 0 warnings/0 errors; Architecture 23/23; format verification PASS. |
 
 P5-SALES-03R technical backend acceptance is **PASS for the executable backend scope**. Owner decisions for Finance date/net policy, Product materiality/recommendation policy, Security permission freeze and Service multi-charge lineage remain open. This does not declare `MODULE COMPLETE` or authorize frontend implementation.
+
+## P5-SALES-04 — Backend truth, runtime and readiness closure
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Contract compliance audit | PASS WITH EXPLICIT OWNER LIMITS | Cursor line sequence, date periods, currency output, direct-origin inclusion, independent coverage, snapshot/watermark distinction, duplicate conflicts, signed corrections and unsupported filters are corrected. Projects/Service, durable marker and atomic cross-source snapshot remain owner/source decisions. |
+| Deterministic evidence selection | PASS | Canonical stable identities, mandatory reservation, deduplication, deterministic fill and hard 500-row publication fence remain covered by unit stress tests; unresolved references are rejected. |
+| Analysis and source tests | PASS | Analysis 25/25, Invoicing 18/18, POS 32/32; real PostgreSQL cursor/session regression 1/1. |
+| Security and architecture | PASS | Security 7/7, Architecture 23/23, API composition/OpenAPI/POS/Banking 4/4. |
+| Real Sales publication | PASS WITH PARTIAL STATUS | Run `01a23d15-4e69-7667-8b20-ec74c441d37f` persisted 2,200 EGP and six evidence rows; recommendations were correctly suppressed while source population completeness was unproven. |
+| Clean Development Seed Collections regression | PASS | Fresh run `01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references. |
+| Release/build/format/checksum | PASS | Release build and format verification passed; manifest parsed as valid JSON and `CHECKSUMS.sha256` was regenerated and verified after the documentation refresh. |
+
+P5-SALES-04 technical status is **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF**. The backend contract is additive and frontend-consumable, but this does not authorize `MODULE COMPLETE`, production-grade `Complete` source coverage, recommendation enablement, P4, or frontend implementation before owner approval.

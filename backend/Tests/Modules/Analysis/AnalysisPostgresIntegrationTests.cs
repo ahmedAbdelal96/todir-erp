@@ -1,5 +1,7 @@
 using Modules.Analysis;
+using Modules.Invoicing.Repositories;
 using Npgsql;
+using Shared.Contracts.Analysis;
 using Shared.Primitives.Identifiers;
 using Xunit;
 using Xunit.Sdk;
@@ -13,6 +15,33 @@ public sealed class AnalysisPostgresIntegrationTests
     private static readonly TenantId OtherTenant = new(Guid.Parse("3f93b180-d6a9-3e50-9c92-6be0607e96eb"));
     private static readonly Guid LegalEntityId = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
     private static readonly Guid OtherLegalEntityId = Guid.Parse("bbdcc188-1acc-805e-8721-f43308540a4d");
+
+    [Fact]
+    public async Task InvoicingSalesCursorUsesLineSequenceAndRejectsForeignSessionCursor()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        var source = new InvoicingSalesAnalysisSource(dataSource);
+        await using var session = await source.BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 1), new(2026, 12, 3), 1, null, "PostingDate"));
+        var lineIds = new List<Guid>();
+        string? cursor = null;
+        string? firstCursor = null;
+        var completed = false;
+        do
+        {
+            var page = await session.ReadPageAsync(cursor);
+            lineIds.AddRange(page.Items.Where(x => x.SourceLineId is not null).Select(x => x.SourceLineId!.Value));
+            cursor = page.NextCursor;
+            firstCursor ??= cursor;
+            completed = page.Complete;
+        } while (!completed);
+
+        Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
+        Assert.NotEmpty(lineIds);
+        Assert.True(session.Metadata.SessionId.Length > 10);
+        Assert.False(session.Metadata.WatermarkAvailable);
+        if (firstCursor is not null)
+            await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
+    }
 
     [Fact]
     public async Task ClaimSchedulerGivesQueuedTenantsAFairWorkerTurn()

@@ -1,9 +1,9 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.19-p5-sales-backend-delivery-2026-12-03",
+  "version": "1.20-p5-sales04-readiness-2026-12-03",
   "created_on": "2026-11-22",
-  "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_03_BACKEND_DELIVERY_NOT_COMPLETE",
+  "status": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
+  "phase": "P5_SALES_04_BACKEND_READINESS_CLOSURE",
   "pinned_branch": "dev",
   "pinned_sha": "b099f67433a0c86a3cba563c5421b5621a2e90af",
   "audited_on": "2026-12-03",
@@ -427,12 +427,12 @@
   ],
   "recommended_repo_path": "docs/enterprise-analysis",
   "sales_analysis_specification": {
-    "status": "IMPLEMENTATION_IN_PROGRESS_NOT_ACCEPTED",
+    "status": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
     "path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
     "spec_id": "AN-SALES-01",
-    "version": 3,
+    "version": 4,
     "analysis_code": "sales-intelligence",
-    "source_verification": "PASS_FOR_DESIGN; INVOICING_BULK_CAPABILITY_REQUIRED",
+    "source_verification": "PASS_FOR_EXECUTABLE_PARTIAL_SCOPE; DURABLE_MARKER_AND_OWNER_COMPLETENESS_REQUIRED_FOR_COMPLETE",
     "owner_approvals_required": [
       "invoicing_source_contract_and_completeness_watermark",
       "finance_period_basis_and_signed_correction_policy",
@@ -441,6 +441,9 @@
       "service_multi_charge_source_identity"
     ],
     "implementation_started": true,
+    "implementation_readiness": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
+    "output_schema_version": 2,
+    "engine_version": "analysis-engine-v2",
     "frontend_changed": false,
     "ai_ml_added": false,
     "fixture_scenarios": 50,
@@ -503,12 +506,12 @@
     ]
   },
   "p5_sales_backend_delivery": {
-    "status": "BACKEND_ACCEPTED_FOR_EXECUTABLE_SCOPE",
+    "status": "READY_FOR_OWNER_APPROVAL_AND_FRONTEND_HANDOFF",
     "path": "evidence/collections-acceptance/sales-intelligence-backend-delivery.md",
-    "starting_sha": "647dea91d6c1e12377d1dc0bd0e9fc1bf8f03c1e",
+    "starting_sha": "55a76289b904b4b4832a04e73282b2a0c8551f00",
     "production_code_changed": true,
     "frontend_changed": false,
-    "analysis_definition": "sales-intelligence@1",
+    "analysis_definition": "sales-intelligence@2",
     "collections_compatibility": "legacy_default_collections-hygiene@3",
     "unit_oracle": {
       "net_sales_egp": 2200,
@@ -521,17 +524,18 @@
       "candidate_facts": 701,
       "persisted_limit": 500,
       "mandatory_evidence_reserved": true,
-      "deterministic_repeat": true
+      "deterministic_repeat": true,
+      "unresolved_recommendation_references": 0
     },
     "verification": {
-      "sales_unit_tests": "Analysis 21/21 PASS (9 unit + 12 PostgreSQL); Invoicing 18/18; POS 32/32",
-      "subledger_compatibility": "1/1 PASS",
+      "sales_unit_tests": "Analysis 25/25 PASS; Invoicing 18/18; POS 32/32",
+      "subledger_compatibility": "Collections snapshot 1/1 PASS; broader mutable suite 39/42 on reused database",
       "api_contract_gates": "4/4 PASS",
       "seed_migration_gate": "1/1 PASS",
       "release_solution_build": "0 warnings, 0 errors",
       "architecture": "23/23 PASS",
-      "postgres_publication": "PASS sales run 01a23ce7-3b80-78b7-9676-5df5b9bc99ac; 2200 EGP; 6 evidence; 2 recommendations; 0 unresolved",
-      "clean_seed_collections_oracle": "PASS run 01a23ce7-9a6a-78b1-81f1-7aaf56e9465b; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; 0 unresolved",
+      "postgres_publication": "PASS sales run 01a23d15-4e69-7667-8b20-ec74c441d37f; 2200 EGP; 6 evidence; recommendations suppressed by incomplete source boundary",
+      "clean_seed_collections_oracle": "PASS run 01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f; 622815/30550/592265 EGP; 39 evidence; 35 recommendations; 0 unresolved",
       "release": "PASS"
     },
     "owner_decisions_remaining": [

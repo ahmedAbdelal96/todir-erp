@@ -71,7 +71,8 @@ public sealed record CommercialSalesAnalysisQuery(
     DateOnly FromDate,
     DateOnly ToDate,
     int Limit,
-    string? Cursor = null);
+    string? Cursor = null,
+    string DateBasis = "PostingDate");
 
 /// <summary>Normalized, owner-issued commercial sale fact. Amounts are tax-exclusive net amounts.</summary>
 public sealed record CommercialSalesFact(
@@ -95,19 +96,46 @@ public sealed record CommercialSalesFact(
     string? PaymentMix = null,
     string? RegisterReference = null,
     string? RelatedSourceReference = null,
-    bool SourceComplete = true);
+    bool SourceComplete = true,
+    int SourceLineSequence = 0);
+
+public sealed record CommercialSalesReadMetadata(
+    string SourceId,
+    string SessionId,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset KnownAtUtc,
+    DateTimeOffset ExpiresAtUtc,
+    string IsolationLevel,
+    bool ReadOnly,
+    string? DurableChangeMarker,
+    bool PopulationBoundaryProven,
+    bool WatermarkAvailable);
 
 public sealed record CommercialSalesPage(
     IReadOnlyList<CommercialSalesFact> Items,
     string? NextCursor,
     bool Complete,
     IReadOnlyList<string> Warnings,
-    string SourceWatermark);
+    string SourceWatermark,
+    string PopulationStatus = "Complete",
+    bool PopulationBoundaryProven = true,
+    bool WatermarkAvailable = false);
 
 public interface ICommercialSalesAnalysisReadSession : IAsyncDisposable
 {
     string SourceSnapshotId { get; }
     string SourceWatermark { get; }
+    CommercialSalesReadMetadata Metadata => new(
+        GetType().Name,
+        SourceSnapshotId,
+        DateTimeOffset.UtcNow,
+        DateTimeOffset.UtcNow,
+        DateTimeOffset.UtcNow.AddMinutes(1),
+        "RepeatableRead",
+        true,
+        null,
+        true,
+        false);
     Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
 }
 

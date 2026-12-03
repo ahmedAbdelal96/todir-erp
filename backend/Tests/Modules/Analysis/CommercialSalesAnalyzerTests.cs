@@ -25,11 +25,12 @@ public sealed class CommercialSalesAnalyzerTests
             new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
             new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
 
-        Assert.Equal(2200m, work.Result.Sales!.NetSales);
+        Assert.Equal(2200m, work.Result.Sales!.CurrencySummaries.Single(x => x.Currency == "EGP").CurrentNetSales);
+        Assert.Equal("PartialWithWarnings", work.Result.Sales.Completeness);
         Assert.Equal(1200m, work.Result.Sales.Channels.Where(x => x.Channel is "AnonymousPos" or "NamedPos").Sum(x => x.NetSales));
         Assert.Equal(1000m, work.Result.Sales.Channels.Where(x => x.Channel == "Sales").Sum(x => x.NetSales));
-        Assert.Single(work.Recommendations);
-        Assert.Contains(work.Recommendations[0].EvidenceReferences!, reference => work.Evidence.Any(e => e.SourceReference == reference));
+        Assert.Empty(work.Recommendations);
+        Assert.Contains("analysis.sales_source_watermark_unavailable", work.Result.Warnings);
     }
 
     [Fact]
@@ -43,31 +44,73 @@ public sealed class CommercialSalesAnalyzerTests
         var second = await NewAnalyzer(facts, recommendations: true).AnalyzeAsync(new(Guid.NewGuid()), new(first.Result.RunId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None);
 
         Assert.Equal(500, first.Evidence.Count);
-        Assert.Contains(first.Recommendations.Single().EvidenceReferences!.Single(), first.Evidence.Select(x => x.SourceReference));
+        Assert.Empty(first.Recommendations);
         Assert.Equal(first.Evidence.Select(x => x.SourceReference), second.Evidence.Select(x => x.SourceReference));
-        Assert.Equal(first.Recommendations.Select(x => x.EvidenceReferences!.Single()), second.Recommendations.Select(x => x.EvidenceReferences!.Single()));
+        Assert.Equal(first.Result.Sales!.Dimensions.Select(x => $"{x.Dimension}|{x.Identity}|{x.Currency}|{x.CurrentAmount}"), second.Result.Sales!.Dimensions.Select(x => $"{x.Dimension}|{x.Identity}|{x.Currency}|{x.CurrentAmount}"));
     }
 
-    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations)
+    [Fact]
+    public async Task ArbitraryDateRangesUseEqualLengthComparablePeriodsAndExplicitCurrencies()
+    {
+        var facts = new[]
+        {
+            Fact(Guid.Parse("00000000-0000-0000-0000-000000001001"), "invoice", 100m, "Sales", date: new(2026, 3, 10)),
+            Fact(Guid.Parse("00000000-0000-0000-0000-000000001002"), "invoice", 50m, "Sales", date: new(2026, 3, 11), currency: "USD"),
+            Fact(Guid.Parse("00000000-0000-0000-0000-000000000901"), "invoice", -25m, "Sales", isReturn: true, date: new(2026, 3, 12)),
+            Fact(Guid.Parse("00000000-0000-0000-0000-000000000902"), "invoice", 80m, "Sales", date: new(2026, 3, 8))
+        };
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 12), 50, "sales-intelligence", new(2026, 3, 10), new(2026, 3, 12), "DocumentDate");
+        var work = await NewAnalyzer(facts, recommendations: false, completeMetadata: true).AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None);
+
+        Assert.Equal(new(2026, 3, 10), work.Result.Sales!.CurrentFrom);
+        Assert.Equal(new(2026, 3, 13), work.Result.Sales.CurrentToExclusive);
+        Assert.Equal(new(2026, 3, 7), work.Result.Sales.ComparisonFrom);
+        Assert.Equal(new(2026, 3, 10), work.Result.Sales.ComparisonToExclusive);
+        Assert.Equal("DocumentDate", work.Result.Sales.DateBasis);
+        Assert.Equal(2, work.Result.Sales.CurrencySummaries.Count);
+        Assert.Equal(75m, work.Result.Sales.CurrencySummaries.Single(x => x.Currency == "EGP").CurrentNetSales);
+        Assert.Equal(50m, work.Result.Sales.CurrencySummaries.Single(x => x.Currency == "USD").CurrentNetSales);
+        Assert.Equal("PartialWithWarnings", work.Result.Sales.Completeness);
+    }
+
+    [Fact]
+    public async Task ConflictingDuplicateIdentityFailsClosed()
+    {
+        var id = Guid.Parse("00000000-0000-0000-0000-000000007001");
+        var lineId = Guid.Parse("00000000-0000-0000-0000-000000007002");
+        var facts = new[] { Fact(id, "invoice", 100m, "Sales", economicId: id, lineId: lineId), Fact(Guid.NewGuid(), "invoice", 101m, "Sales", economicId: id, lineId: lineId) };
+        await Assert.ThrowsAsync<AnalysisException>(() => NewAnalyzer(facts, recommendations: false, completeMetadata: true).AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UnsupportedPartyFilterFailsClosedInsteadOfBeingIgnored()
+    {
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, [Guid.NewGuid()], null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31));
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => NewAnalyzer([], recommendations: false, completeMetadata: true).AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None));
+        Assert.Equal("analysis.sales_party_filter_unsupported", error.Code);
+    }
+
+    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED"] = recommendations.ToString() }).Build();
-        return new([new StubSource(facts)], config);
+        return new([new StubSource(facts, completeMetadata)], config);
     }
 
-    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null)
-        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", new(2026, 3, 10), "EGP", net, net, 0, 0, isReturn);
+    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP")
+        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, net, 0, 0, isReturn);
 
-    private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts) : ICommercialSalesAnalysisReadCapability
+    private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata) : ICommercialSalesAnalysisReadCapability
     {
         public Task<ICommercialSalesAnalysisReadSession> BeginReadSessionAsync(TenantId tenantId, CommercialSalesAnalysisQuery query, CancellationToken cancellationToken = default)
-            => Task.FromResult<ICommercialSalesAnalysisReadSession>(new StubSession(facts.Where(x => x.SaleDate >= query.FromDate && x.SaleDate <= query.ToDate).ToArray()));
+            => Task.FromResult<ICommercialSalesAnalysisReadSession>(new StubSession(facts.Where(x => x.SaleDate >= query.FromDate && x.SaleDate <= query.ToDate).ToArray(), completeMetadata));
     }
 
-    private sealed class StubSession(IReadOnlyList<CommercialSalesFact> facts) : ICommercialSalesAnalysisReadSession
+    private sealed class StubSession(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata) : ICommercialSalesAnalysisReadSession
     {
         private bool returned;
         public string SourceSnapshotId => "test";
         public string SourceWatermark => "test";
+        public CommercialSalesReadMetadata Metadata => new("test-source", "test-session", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1), "RepeatableRead", true, completeMetadata ? "change-1" : null, true, completeMetadata);
         public Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
             if (returned) return Task.FromResult(new CommercialSalesPage([], null, true, [], SourceWatermark));

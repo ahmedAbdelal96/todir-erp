@@ -187,3 +187,15 @@ The exact source audit, current code boundaries, fail-closed rules and unresolve
 | Real PostgreSQL publication and clean seed regression | PASS | Disposable `todir_sales03r_20261203`; Sales run `01a23ce7-3b80-78b7-9676-5df5b9bc99ac` = 2,200 EGP, 6 evidence, 2 recommendations, zero unresolved; Collections run `01a23ce7-9a6a-78b1-81f1-7aaf56e9465b` = 622,815 / 30,550 / 592,265 EGP, 39/35, zero unresolved. |
 
 P5-SALES-03R backend technical acceptance is **PASS for the executable scope**. The starting SHA was `647dea91d6c1e12377d1dc0bd0e9fc1bf8f03c1e`; the final pushed SHA is recorded after delivery. Remaining owner decisions are Finance date/correction semantics, Product materiality/recommendation policy, Security source-scope permission freeze, and Service multi-charge lineage. No frontend code changed; this does not authorize frontend implementation, declare `MODULE COMPLETE`, or start P4. See `evidence/collections-acceptance/sales-intelligence-backend-delivery.md`.
+
+## P5-SALES-04 — Backend truth, runtime and readiness closure — 2026-12-03
+
+P5-SALES-04 is **READY FOR OWNER APPROVAL AND FRONTEND HANDOFF** for the additive Sales Intelligence backend contract. The correction replaces EGP-only result scalars with currency-separated summaries and stable dimensions, validates equal-length comparison periods and date basis, preserves source/period coverage independently, separates session identity from transaction snapshot and durable watermark, rejects unsupported party filters, includes explicit direct invoices, and fails closed on duplicate identity conflicts and unproven population completeness. The hard 500-row evidence limit and mandatory deterministic evidence reservation remain intact.
+
+Fresh real-stack evidence:
+
+- Sales run `01a23d15-4e69-7667-8b20-ec74c441d37f`: **2,200 EGP**, six evidence rows, recommendations suppressed because the current owner contracts do not prove a durable population boundary/watermark; no duplicate POS invoice or refund revenue was added.
+- Collections v3 run `01a23d1b-2b81-70ca-a6d0-7b055f2eeb7f` on `todir_sales04_collections_20261203`: gross debit **622,815 EGP**, open credit **30,550 EGP**, signed net **592,265 EGP**, exactly **39 evidence**, **35 recommendations**, and **0 unresolved evidence references** by direct SQL.
+- Canonical migrator completed 315 ordered scripts from 29 manifests and Development Seed Ready `2026-10-10`; no volume deletion, RLS weakening or business-data reset was used. No frontend source changed.
+
+Final owner decisions remain: durable source marker/population denominator, Finance date/correction semantics, currency-aware materiality and recommendation policy, definition-scoped source permissions, atomic cross-source snapshot policy, and Service multi-charge identity. These limitations block a `Complete` source claim and recommendation enablement, but do not block safe partial publication or frontend contract consumption after owner approval. This is not `MODULE COMPLETE`, P4 work or frontend acceptance.

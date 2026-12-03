@@ -23,17 +23,28 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
             { scope.Parameters.AddWithValue(tenantId.Value.ToString("D")); await scope.ExecuteNonQueryAsync(cancellationToken); }
             await using var snapshot = new NpgsqlCommand("select txid_current_snapshot()::text", connection, transaction);
             var id = (string?)await snapshot.ExecuteScalarAsync(cancellationToken) ?? throw new InvalidOperationException("pos.sales_analysis_snapshot_unavailable");
-            return new Session(connection, transaction, tenantId, query, id, SnapshotLifetime);
+            return new Session(connection, transaction, tenantId, query, id, Guid.CreateVersion7().ToString("D"), DateTimeOffset.UtcNow, SnapshotLifetime);
         }
         catch { await connection.DisposeAsync(); throw; }
     }
 
-    private sealed class Session(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CommercialSalesAnalysisQuery query, string snapshot, TimeSpan lifetime) : ICommercialSalesAnalysisReadSession
+    private sealed class Session(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CommercialSalesAnalysisQuery query, string snapshot, string sessionId, DateTimeOffset startedAtUtc, TimeSpan lifetime) : ICommercialSalesAnalysisReadSession
     {
         private readonly CancellationTokenSource timeout = new(lifetime);
         private bool disposed;
         public string SourceSnapshotId => snapshot;
-        public string SourceWatermark => $"pos-completed-sales:snapshot:{snapshot}";
+        public string SourceWatermark => $"pos-completed-sales:session:{sessionId}";
+        public CommercialSalesReadMetadata Metadata => new(
+            "pos.completed-sales",
+            sessionId,
+            startedAtUtc,
+            startedAtUtc,
+            startedAtUtc.Add(lifetime),
+            "RepeatableRead",
+            true,
+            null,
+            true,
+            false);
 
         public async Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
@@ -42,7 +53,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
             var parsed = ParseCursor(cursor);
             const string sql = """
                 select s.id, sl.id, s.business_date, s.currency_code, sl.line_total, sl.tax_amount, sl.discount_amount,
-                       s.customer_party_id, r.branch_id, sl.variant_id, s.receipt_number, false as is_return, sl.document_source_ref
+                       s.customer_party_id, r.branch_id, sl.variant_id, s.receipt_number, false as is_return, sl.document_source_ref, sl.line_no
                 from business_pos.pos_sale s
                 join business_pos.pos_checkout c on c.tenant_id=s.tenant_id and c.id=s.checkout_id
                 join business_pos.pos_session ps on ps.tenant_id=s.tenant_id and ps.id=s.session_id
@@ -55,7 +66,7 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
                   and ($8::uuid is null or r.branch_id=$8)
                 union all
                 select r0.id, rl.id, s0.business_date, s0.currency_code, -abs(rl.amount), 0, 0,
-                       s0.customer_party_id, reg.branch_id, sl0.variant_id, r0.id::text, true as is_return, sl0.document_source_ref
+                       s0.customer_party_id, reg.branch_id, sl0.variant_id, r0.id::text, true as is_return, sl0.document_source_ref, 0 as line_no
                 from business_pos.pos_return r0
                 join business_pos.pos_return_line rl on rl.tenant_id=r0.tenant_id and rl.return_id=r0.id
                 join business_pos.pos_sale s0 on s0.tenant_id=r0.tenant_id and s0.id=r0.original_sale_id
@@ -81,15 +92,16 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
                 var economicId = isReturn ? sourceId : sourceId;
                 var partyId = reader.IsDBNull(7) ? (Guid?)null : reader.GetGuid(7);
                 var documentSourceRef = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12);
+                var lineSequence = reader.GetInt32(13);
                 facts.Add(new(query.LegalEntityId, economicId, sourceId, lineId, partyId is null ? "AnonymousPos" : "NamedPos", isReturn ? "pos-return" : "pos-sale",
                     isReturn ? $"pos-return:{reader.GetString(10)}" : $"pos-sale:{sourceId:D}", reader.GetFieldValue<DateOnly>(2), reader.GetString(3),
                     reader.GetDecimal(4), reader.GetDecimal(4) + reader.GetDecimal(5), reader.GetDecimal(5), reader.GetDecimal(6), isReturn,
                     reader.IsDBNull(8) ? null : reader.GetGuid(8), partyId, reader.IsDBNull(9) ? null : reader.GetGuid(9), null, reader.GetString(10),
-                    documentSourceRef is null ? null : $"invoice:{documentSourceRef:D}", true));
+                    documentSourceRef is null ? null : $"invoice:{documentSourceRef:D}", true, lineSequence));
             }
             await reader.CloseAsync();
             var more = facts.Count > query.Limit; if (more) facts.RemoveAt(facts.Count - 1);
-            return new(facts, more && facts.Count > 0 ? $"{facts[^1].SaleDate:yyyy-MM-dd}|{facts[^1].SourceDocumentId:D}|{facts[^1].SourceLineId:D}" : null, !more, [], SourceWatermark);
+            return new(facts, more && facts.Count > 0 ? $"{sessionId}|{facts[^1].SaleDate:yyyy-MM-dd}|{facts[^1].SourceDocumentId:D}|{facts[^1].SourceLineSequence}|{facts[^1].SourceLineId:D}" : null, !more, [], SourceWatermark, "Complete", true, false);
         }
 
         public async ValueTask DisposeAsync()
@@ -99,11 +111,11 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
             await transaction.DisposeAsync(); await connection.DisposeAsync();
         }
 
-        private static (DateOnly Date, Guid Id, Guid LineId)? ParseCursor(string? value)
+        private (DateOnly Date, Guid Id, Guid LineId)? ParseCursor(string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
             var p = value.Split('|');
-            if (p.Length != 3 || !DateOnly.TryParseExact(p[0], "yyyy-MM-dd", out var date) || !Guid.TryParse(p[1], out var id) || !Guid.TryParse(p[2], out var line)) throw new ArgumentException("pos.sales_analysis_cursor_invalid");
+            if (p.Length != 5 || p[0] != sessionId || !DateOnly.TryParseExact(p[1], "yyyy-MM-dd", out var date) || !Guid.TryParse(p[2], out var id) || !Guid.TryParse(p[4], out var line)) throw new ArgumentException("pos.sales_analysis_cursor_invalid");
             return (date, id, line);
         }
     }
