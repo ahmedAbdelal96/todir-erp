@@ -12,25 +12,34 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<Guid> EnsureDefinitionAsync(TenantId tenantId, CancellationToken ct)
+    public Task<Guid> EnsureDefinitionAsync(TenantId tenantId, CancellationToken ct)
+        => EnsureDefinitionAsync(tenantId, "collections-hygiene", ct);
+
+    public async Task<Guid> EnsureDefinitionAsync(TenantId tenantId, string code, CancellationToken ct)
     {
+        if (code is not ("collections-hygiene" or "sales-intelligence")) throw new AnalysisException("analysis.definition_not_found", "The analysis definition is not available.");
+        var version = code == "collections-hygiene" ? 3 : 1;
+        var displayAr = code == "collections-hygiene" ? "تحليل تحصيلات العملاء" : "ذكاء المبيعات متعدد القنوات";
+        var displayEn = code == "collections-hygiene" ? "Collections Hygiene" : "Multi-channel Sales Intelligence";
+        var definition = code == "collections-hygiene"
+            ? "{\"asOf\":\"current-source-state\",\"sourceConsistency\":\"owner-repeatable-read-snapshot\",\"version\":3}"
+            : "{\"periodBasis\":\"completed-posting-date-month\",\"amountBasis\":\"tax-exclusive-net\",\"sources\":[\"invoicing\",\"pos\"],\"recommendations\":\"policy-disabled-by-default\",\"version\":1}";
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
         const string sql = """
             insert into business_analysis.analysis_definition(tenant_id,id,code,version,display_name_ar,display_name_en,definition_json,created_at)
-            values($1,$2,'collections-hygiene',3,'تحليل تحصيلات العملاء','Collections Hygiene', $3::jsonb, now())
+            values($1,$2,$3,$4,$5,$6,$7::jsonb,now())
             on conflict(tenant_id,code,version) do update set status='Active',definition_json=excluded.definition_json
             returning id
             """;
-        await using (var deactivate = new NpgsqlCommand("update business_analysis.analysis_definition set status='Inactive' where tenant_id=$1 and code='collections-hygiene' and version<>3", connection, transaction))
+        await using (var deactivate = new NpgsqlCommand("update business_analysis.analysis_definition set status='Inactive' where tenant_id=$1 and code=$2 and version<>$3", connection, transaction))
         {
-            deactivate.Parameters.AddWithValue(tenantId.Value);
+            deactivate.Parameters.AddWithValue(tenantId.Value); deactivate.Parameters.AddWithValue(code); deactivate.Parameters.AddWithValue(version);
             await deactivate.ExecuteNonQueryAsync(ct);
         }
         await using var command = new NpgsqlCommand(sql, connection, transaction);
-        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(Guid.CreateVersion7());
-        command.Parameters.AddWithValue("{\"asOf\":\"current-source-state\",\"cutoff\":\"dueBefore-is-reporting-cutoff\",\"sourceConsistency\":\"owner-repeatable-read-snapshot\",\"metrics\":{\"grossOpenDebit\":\"debit-open-base-amount\",\"grossDueDebit\":\"debit-open-base-amount-where-due-date-lte-cutoff\",\"grossOverdueDebit\":\"debit-open-base-amount-where-due-date-lt-cutoff\",\"openCreditBalance\":\"credit-open-base-amount-separate\",\"signedNetOpenPosition\":\"polarity-signed-open-base-amount\",\"signedNetDuePosition\":\"polarity-signed-open-base-amount-where-due-date-lte-cutoff\"},\"thresholds\":{\"highOverdueBalance\":\"1000\",\"currency\":\"source-base-currency\"},\"cashMetrics\":\"unsupported-without-owner-payment-read-capability\",\"evidence\":\"recommendations-reference-source-type-and-source-item-id\",\"version\":3}");
+        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(Guid.CreateVersion7()); command.Parameters.AddWithValue(code); command.Parameters.AddWithValue(version); command.Parameters.AddWithValue(displayAr); command.Parameters.AddWithValue(displayEn); command.Parameters.AddWithValue(definition);
         var id = (Guid)(await command.ExecuteScalarAsync(ct) ?? throw new InvalidOperationException("analysis.definition_not_created"));
         await transaction.CommitAsync(ct);
         return id;
@@ -131,10 +140,10 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
             Add(cursorScope, tenantId.Value, legalEntityId, runCursor.Id, runCursor.At);
             if (!((bool?)await cursorScope.ExecuteScalarAsync(ct) ?? false)) throw new AnalysisException("analysis.cursor_invalid", "The history cursor is invalid.");
         }
-        const string sql = "select id,definition_id,status,requested_at,completed_at,failure_code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and legal_entity_id=$2 and ($3::timestamptz is null or (requested_at,id)<($3,$4::uuid)) order by requested_at desc,id desc limit $5";
+        const string sql = "select x.id,x.definition_id,x.status,x.requested_at,x.completed_at,x.failure_code,d.code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x join business_analysis.analysis_definition d on d.tenant_id=x.tenant_id and d.id=x.definition_id where x.tenant_id=$1 and x.legal_entity_id=$2 and ($3::timestamptz is null or (x.requested_at,x.id)<($3,$4::uuid)) order by x.requested_at desc,x.id desc limit $5";
         await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, tenantId.Value, legalEntityId, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);
         var items = new List<AnalysisRunDto>(); await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), "collections-hygiene", reader.GetString(2), legalEntityId, reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(6) ? [] : reader.GetFieldValue<string[]>(6), reader.IsDBNull(5) ? null : reader.GetString(5)));
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetString(6), reader.GetString(2), legalEntityId, reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(7) ? [] : reader.GetFieldValue<string[]>(7), reader.IsDBNull(5) ? null : reader.GetString(5)));
         await reader.CloseAsync(); await transaction.CommitAsync(ct);
         var more = items.Count > pageSize; if (more) items.RemoveAt(items.Count - 1); var next = more && items.Count > 0 ? $"{items[^1].RequestedAt:O}|{items[^1].Id:D}" : null; return new(items, next);
     }
@@ -142,8 +151,8 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     public async Task<AnalysisRunDto?> GetRunAsync(TenantId tenantId, Guid runId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select legal_entity_id,status,requested_at,completed_at,failure_code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x where tenant_id=$1 and id=$2", connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId);
-        await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var result = new AnalysisRunDto(runId, "collections-hygiene", reader.GetString(1), reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(5) ? [] : reader.GetFieldValue<string[]>(5), reader.IsDBNull(4) ? null : reader.GetString(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
+        await using var command = new NpgsqlCommand("select x.legal_entity_id,x.status,x.requested_at,x.completed_at,x.failure_code,d.code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x join business_analysis.analysis_definition d on d.tenant_id=x.tenant_id and d.id=x.definition_id where x.tenant_id=$1 and x.id=$2", connection, transaction); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId);
+        await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var result = new AnalysisRunDto(runId, reader.GetString(5), reader.GetString(1), reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(6) ? [] : reader.GetFieldValue<string[]>(6), reader.IsDBNull(4) ? null : reader.GetString(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
     public async Task<(Guid LegalEntityId, Guid RequestedBy)?> GetRunSecurityAsync(TenantId tenantId, Guid runId, CancellationToken ct)
@@ -239,9 +248,10 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
             if (cancelled is true) throw new AnalysisException("analysis.cancelled", "The analysis was cancelled before publication.");
         }
         ValidateWork(claim, work);
+        if (work.Evidence.Count > 500) throw new AnalysisException("analysis.evidence_limit_exceeded", "An analysis result cannot publish more than 500 evidence rows.");
         var resultId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var resultJson = JsonSerializer.Serialize(work.Result, JsonOptions); var warningsJson = JsonSerializer.Serialize(work.Result.Warnings, JsonOptions);
-        await using (var result = new NpgsqlCommand("insert into business_analysis.analysis_result(tenant_id,legal_entity_id,id,run_id,definition_code,definition_version,result_json,source_watermark,filter_snapshot,warnings,published_at) select $1,$2,$3,$4,'collections-hygiene',$5,$6::jsonb,$7,r.filter_snapshot,$8::jsonb,$9 from business_analysis.analysis_run r where r.tenant_id=$1 and r.id=$4", connection, transaction))
-        { Add(result, tenantId.Value, claim.LegalEntityId, resultId, claim.RunId, work.Result.DefinitionVersion, resultJson, sourceWatermark, warningsJson, now); await result.ExecuteNonQueryAsync(ct); }
+        await using (var result = new NpgsqlCommand("insert into business_analysis.analysis_result(tenant_id,legal_entity_id,id,run_id,definition_code,definition_version,result_json,source_watermark,filter_snapshot,warnings,published_at) select $1,$2,$3,$4,$5,$6,$7::jsonb,$8,r.filter_snapshot,$9::jsonb,$10 from business_analysis.analysis_run r where r.tenant_id=$1 and r.id=$4", connection, transaction))
+        { Add(result, tenantId.Value, claim.LegalEntityId, resultId, claim.RunId, work.Result.Code, work.Result.DefinitionVersion, resultJson, sourceWatermark, warningsJson, now); await result.ExecuteNonQueryAsync(ct); }
         var evidenceIdsByIdentity = new Dictionary<string, Guid>(StringComparer.Ordinal);
         var evidenceIdsByLegacyReference = new Dictionary<string, Guid?>(StringComparer.Ordinal);
         foreach (var evidence in work.Evidence)
@@ -383,7 +393,7 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(ct); }
     private static void ValidateWork(AnalysisJobClaim claim, AnalysisWorkResult work)
     {
-        if (work.Result.RunId != claim.RunId || work.Result.Code != "collections-hygiene" || work.Result.DefinitionVersion != 3)
+        if (work.Result.RunId != claim.RunId || work.Result.Code is not ("collections-hygiene" or "sales-intelligence") || (work.Result.Code == "collections-hygiene" && work.Result.DefinitionVersion != 3) || (work.Result.Code == "sales-intelligence" && work.Result.DefinitionVersion != 1))
             throw new AnalysisException("analysis.definition_mismatch", "The published analysis result does not match the claimed run definition.");
         if (work.Recommendations.Any(recommendation => recommendation.EvidenceReferences is null or { Count: 0 }))
             throw new AnalysisException("analysis.recommendation_evidence_missing", "Every analysis recommendation must reference persisted evidence.");

@@ -17,7 +17,7 @@
   },
   "permissions": ["pos.register.read", "pos.register.manage", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"],
   "capabilities": {
-    "provides": ["pos.checkout", "pos.cash-session", "pos.offline-sync"],
+    "provides": ["pos.checkout", "pos.cash-session", "pos.offline-sync", "pos.sales-analysis"],
     "consumes": ["catalog.lookup", "pricing.resolve", "tax.calculate", "inventory.issue", "payments.money-movement", "invoicing.documents", "ledger.semantic-facts", "directory.party"]
   },
   "messaging": { "publishes": ["PosSaleCompletedV1", "PosCheckoutRecoveryRequiredV1", "PosOfflineConflictV1"], "consumes": ["PaymentCompletedV1"] },

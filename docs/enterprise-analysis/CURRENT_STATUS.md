@@ -172,3 +172,18 @@ The exact source audit, current code boundaries, fail-closed rules and unresolve
 | Source Coverage Semantics | `BLOCKER` — corrected | Added the exact finalized-receivable document/line/currency denominator and explicit document/line/amount reconciliation results. Incomplete selected channels remain fail-closed. |
 | Branchless Authorization | `BLOCKER` — corrected | Aligned the bulk contract with existing Invoicing authorization: branchless documents require legal-entity/tenant scope; branch-only access cannot expand to branchless records. |
 | Historical Customer Identity vs Current Display Authorization | `NON-BLOCKING` — verified | Immutable PartyId/historical label is separate from current trusted result/entity authorization. Denied display hides identity only; financial facts remain intact. |
+
+## P5-SALES-03 — Multi-channel Sales Intelligence backend delivery — 2026-12-03
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Shared Analysis definition/handler dispatch | PASS IN CODE | `sales-intelligence` v1 is registered beside Collections Hygiene v3; legacy requests remain Collections v3. |
+| Owner source boundaries | PASS IN CODE | Invoicing and POS expose normalized read capabilities; Analysis has no direct source-table SQL. |
+| Commercial source truth | PASS IN CODE | Finalized receivables, completed POS checkout/accounting facts and completed returns only; failed/recovery/draft/refund/payment-only rows are excluded. |
+| No-double-count | PASS UNIT ORACLE | Named POS invoice is excluded from the invoice stream; the deterministic oracle reconciles to 2,200 EGP. |
+| Evidence reservation | PASS UNIT ORACLE | 700 high-value facts plus a smaller selected return produce 500 evidence rows with mandatory evidence retained and deterministic rerun. |
+| Build and focused tests | PASS | Analysis non-PostgreSQL 9/9, Invoicing 18/18, POS 32/32; Release solution build 0 warnings/0 errors. |
+| Architecture gate | PASS | 23/23 after moving the Invoicing owner source to `Repositories/`. |
+| Real PostgreSQL publication and clean seed regression | NOT RUN | Local attempt was refused at `127.0.0.1:15432`; no PostgreSQL or Development Seed claim is made for this delivery. |
+
+P5-SALES-03 remains `NOT COMPLETE` pending fresh PostgreSQL publication, Collections v3 seed reconciliation (622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations), final Release/architecture gates, and runtime verification. See `evidence/collections-acceptance/sales-intelligence-backend-delivery.md`.

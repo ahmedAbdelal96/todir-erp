@@ -23,6 +23,8 @@ public static class InvoicingModuleExtensions
         services.AddSingleton<IModuleManifestProvider, InvoicingModuleManifestProvider>();
         services.AddSingleton<InvoicingRepository>();
         services.AddSingleton<InvoicingService>();
+        services.AddSingleton<InvoicingSalesAnalysisSource>();
+        services.AddSingleton<Shared.Contracts.Analysis.ICommercialSalesAnalysisReadCapability>(provider => provider.GetRequiredService<InvoicingSalesAnalysisSource>());
         services.AddSingleton<Shared.Contracts.Invoicing.IInvoicingSourceCapabilities>(provider => provider.GetRequiredService<InvoicingService>());
         services.AddSingleton<Shared.Contracts.Invoicing.IServiceInvoiceReadCapability>(provider => provider.GetRequiredService<InvoicingService>());
         services.AddSingleton<Shared.Contracts.Invoicing.IPosInvoicingCapabilities>(provider => provider.GetRequiredService<InvoicingService>());
@@ -303,7 +305,7 @@ public sealed class InvoicingModuleManifestProvider : IModuleManifestProvider
         new(["platform-kernel", "directory", "catalog", "finbase", "pricing", "tax", "ledger", "subledger"], ["platform.files"]),
         new("business_invoicing", ["invoice", "invoice_line", "invoice_party_snapshot", "invoice_address_snapshot", "invoice_price_snapshot", "invoice_tax_component", "invoice_payment_schedule", "invoice_charge", "invoice_charge_allocation", "invoice_discount_allocation", "invoice_relationship", "invoice_attachment", "invoice_issued_artifact", "invoice_finalization_record", "invoice_number_reference", "invoice_list_projection", "invoice_compliance_snapshot"]),
         ["invoicing.customer_invoice.read", "invoicing.customer_invoice.create", "invoicing.customer_invoice.edit", "invoicing.customer_invoice.finalize", "invoicing.customer_invoice.cancel_draft", "invoicing.supplier_invoice.read", "invoicing.supplier_invoice.create", "invoicing.supplier_invoice.edit", "invoicing.supplier_invoice.finalize", "invoicing.credit_note.create", "invoicing.debit_note.create", "invoicing.price_override", "invoicing.payment_term_override", "invoicing.date_override", "invoicing.accounting_preview", "invoicing.regulatory_details", "invoicing.attachment.manage", "invoicing.delivery.send", "invoicing.audit.view"],
-        new(["invoicing.financial-documents", "invoicing.invoice-snapshots", "invoicing.invoice-corrections", "invoicing.source-draft", "invoicing.compliance-snapshot", "invoicing.file-references"], ["directory.party", "catalog.product-uom", "pricing.batch-resolution", "tax.batch-calculation", "tax.invoice-document-validation", "finbase.money", "finbase.payment-terms", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox", "platform.files"]),
+        new(["invoicing.financial-documents", "invoicing.invoice-snapshots", "invoicing.invoice-corrections", "invoicing.source-draft", "invoicing.compliance-snapshot", "invoicing.file-references", "invoicing.sales-analysis"], ["directory.party", "catalog.product-uom", "pricing.batch-resolution", "tax.batch-calculation", "tax.invoice-document-validation", "finbase.money", "finbase.payment-terms", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox", "platform.files"]),
         new(["InvoiceDraftCreatedV1", "InvoiceDraftCancelledV1", "InvoiceFinalizedV1", "InvoiceCorrectedV1"], []),
         new(false, "blocked_if_dependents"));
 }

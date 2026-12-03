@@ -942,3 +942,15 @@ The customer display contract has a stable tenant/entity/party identity, an immu
 ### T.8 Direct versus unknown origin
 
 `CreateDraftAsync` with `source=null` proves the current direct creation method has no persisted source tuple. It does not prove that every historical row with `source_module=null` was created through that method. Therefore the default classification for a null-source historical invoice is `UnknownLegacyOrigin`; `ConfirmedDirect` requires owner-provided creation provenance or a future classification contract. Unknown-origin invoices remain eligible for total net sales and are not silently excluded; only source/channel-specific recommendations are suppressed or warned when provenance is required.
+
+## U. P5-SALES-03 backend delivery — implementation status
+
+The backend implementation is now present on `dev` as a bounded first delivery of the approved multi-channel scope. It adds the `sales-intelligence` definition/version and a shared normalized commercial-sales read contract. Invoicing and POS remain the owners of their facts; Analysis does not read their tables directly. Collections Hygiene v3 remains the default for legacy requests and its public result/publication path is preserved.
+
+The implemented source rules are deliberately conservative: finalized receivable invoices are included by posting date; POS facts require completed checkout, completed commercial/accounting state, and completed returns only; POS-origin invoices are excluded from the invoice stream so the POS sale is not counted twice; refunds and payment movements are not revenue facts; branch scope narrows both owner queries; currencies remain separate. The engine records independent source watermarks and does not claim an atomic cross-source snapshot.
+
+Evidence selection uses canonical `sourceType|sourceItemId` identities, reserves selected recommendation evidence first, deduplicates it, fills the remaining budget with deterministic sampling, and rejects publication above 500 evidence rows or with an unresolved recommendation reference. Sales recommendations are disabled by default until the approved materiality/policy decisions are enabled; a test-only configuration can exercise the evidence path.
+
+The independent oracle is fixed at 1,000 EGP direct + 500 EGP anonymous POS + 800 EGP named POS − 100 EGP completed return = **2,200 EGP**, with the named POS invoice, its return credit note/refund, and a failed 400 EGP checkout excluded from duplicate/revenue totals. The deterministic evidence-boundary fixture is 700 sale facts plus a smaller selected return, with exactly 500 evidence rows and the mandatory return evidence retained.
+
+Current delivery status is `NOT COMPLETE` until real PostgreSQL publication, fresh Development Seed Collections v3 reconciliation, Release/architecture gates after the last change, and runtime verification are completed. This section supersedes earlier “implementation not started” wording for the P5-SALES-03 scope only; it does not authorize P4 or `MODULE COMPLETE`.

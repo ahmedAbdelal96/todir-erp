@@ -11,6 +11,7 @@ using Shared.Contracts.Pricing;
 using Shared.Contracts.Tax;
 using Shared.Contracts.Payments;
 using MassTransit;
+using Modules.POS.Repositories;
 
 namespace Modules.POS;
 
@@ -62,6 +63,8 @@ public static class PosModuleExtensions
     {
         services.AddSingleton<IModuleManifestProvider, PosModuleManifestProvider>();
         services.AddSingleton<PosService>();
+        services.AddSingleton<PosSalesAnalysisSource>();
+        services.AddSingleton<Shared.Contracts.Analysis.ICommercialSalesAnalysisReadCapability>(provider => provider.GetRequiredService<PosSalesAnalysisSource>());
         services.AddSingleton<PosRecoveryConsumer>();
         return services;
     }
@@ -204,5 +207,5 @@ public static class PosModuleExtensions
 
 public sealed class PosModuleManifestProvider : IModuleManifestProvider
 {
-    public ModuleManifest Manifest { get; } = new("pos", "1.0.0", 1, "L4", "business-module", true, "tenant", new(["platform-kernel", "directory", "catalog", "pricing", "tax", "inventory", "payments", "invoicing", "ledger"], ["platform.audit", "platform.outbox", "platform.transaction-coordination"]), new("business_pos", ["pos_register", "pos_terminal", "pos_session", "pos_cash_movement", "pos_cart", "pos_cart_line", "pos_checkout", "pos_tender", "pos_sale", "pos_sale_line", "pos_return", "pos_return_line", "pos_exchange_group", "pos_manager_override", "pos_offline_package", "pos_offline_envelope", "pos_sync_conflict"]), ["pos.register.read", "pos.register.manage", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"], new(["pos.checkout", "pos.cash-session", "pos.offline-sync"], ["catalog.lookup", "pricing.resolve", "tax.calculate", "inventory.issue", "payments.money-movement", "invoicing.documents", "ledger.semantic-facts", "directory.party"]), new(["PosSaleCompletedV1", "PosCheckoutRecoveryRequiredV1", "PosOfflineConflictV1"], ["PaymentCompletedV1"]), new(true, "blocked_if_dependents"));
+    public ModuleManifest Manifest { get; } = new("pos", "1.0.0", 1, "L4", "business-module", true, "tenant", new(["platform-kernel", "directory", "catalog", "pricing", "tax", "inventory", "payments", "invoicing", "ledger"], ["platform.audit", "platform.outbox", "platform.transaction-coordination"]), new("business_pos", ["pos_register", "pos_terminal", "pos_session", "pos_cash_movement", "pos_cart", "pos_cart_line", "pos_checkout", "pos_tender", "pos_sale", "pos_sale_line", "pos_return", "pos_return_line", "pos_exchange_group", "pos_manager_override", "pos_offline_package", "pos_offline_envelope", "pos_sync_conflict"]), ["pos.register.read", "pos.register.manage", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"], new(["pos.checkout", "pos.cash-session", "pos.offline-sync", "pos.sales-analysis"], ["catalog.lookup", "pricing.resolve", "tax.calculate", "inventory.issue", "payments.money-movement", "invoicing.documents", "ledger.semantic-facts", "directory.party"]), new(["PosSaleCompletedV1", "PosCheckoutRecoveryRequiredV1", "PosOfflineConflictV1"], ["PaymentCompletedV1"]), new(true, "blocked_if_dependents"));
 }

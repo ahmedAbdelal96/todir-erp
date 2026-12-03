@@ -37,7 +37,7 @@ public sealed class AnalysisWorkerRuntimeState
     internal void Stopping() => Volatile.Write(ref stopping, 1);
 }
 
-public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, CollectionsHygieneAnalyzer analyzer, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration, AnalysisWorkerRuntimeState runtimeState) : BackgroundService
+public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, AnalysisDefinitionRegistry definitions, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration, AnalysisWorkerRuntimeState runtimeState) : BackgroundService
 {
     private readonly string workerId = $"analysis-{Environment.MachineName}-{Guid.CreateVersion7():N}";
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -104,7 +104,7 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Coll
             if (await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { cancelRequested = true; await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
             await EnsureLifecycleAsync(claim, jobCts.Token);
             var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, jobCts.Token) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
-            var work = await analyzer.AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
+            var work = await definitions.Get(request.Code).AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
             if (cancelRequested || await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
             await EnsureLifecycleAsync(claim, jobCts.Token);
             AnalysisPerformanceLog.Phase(logger, "publication-started", claim.RunId, DateTimeOffset.UtcNow);

@@ -65,6 +65,60 @@ public interface ICollectionsAnalysisReadCapability
         CancellationToken cancellationToken = default);
 }
 
+public sealed record CommercialSalesAnalysisQuery(
+    Guid LegalEntityId,
+    Guid? BranchId,
+    DateOnly FromDate,
+    DateOnly ToDate,
+    int Limit,
+    string? Cursor = null);
+
+/// <summary>Normalized, owner-issued commercial sale fact. Amounts are tax-exclusive net amounts.</summary>
+public sealed record CommercialSalesFact(
+    Guid LegalEntityId,
+    Guid EconomicTransactionId,
+    Guid SourceDocumentId,
+    Guid? SourceLineId,
+    string Channel,
+    string SourceType,
+    string SourceReference,
+    DateOnly SaleDate,
+    string CurrencyCode,
+    decimal NetAmount,
+    decimal GrossAmount,
+    decimal TaxAmount,
+    decimal DiscountAmount,
+    bool IsReturn,
+    Guid? BranchId = null,
+    Guid? PartyId = null,
+    Guid? ProductVariantId = null,
+    string? PaymentMix = null,
+    string? RegisterReference = null,
+    string? RelatedSourceReference = null,
+    bool SourceComplete = true);
+
+public sealed record CommercialSalesPage(
+    IReadOnlyList<CommercialSalesFact> Items,
+    string? NextCursor,
+    bool Complete,
+    IReadOnlyList<string> Warnings,
+    string SourceWatermark);
+
+public interface ICommercialSalesAnalysisReadSession : IAsyncDisposable
+{
+    string SourceSnapshotId { get; }
+    string SourceWatermark { get; }
+    Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
+}
+
+public interface ICommercialSalesAnalysisReadCapability
+{
+    Task<ICommercialSalesAnalysisReadSession> BeginReadSessionAsync(
+        TenantId tenantId,
+        CommercialSalesAnalysisQuery query,
+        CancellationToken cancellationToken = default);
+}
+
 public static class CollectionsAnalysisEvidenceIdentity
 {
     public static string For(string sourceType, Guid sourceItemId) => $"{sourceType}|{sourceItemId:D}";

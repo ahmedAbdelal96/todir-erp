@@ -16,6 +16,10 @@ public static class AnalysisModuleExtensions
         services.AddSingleton<IModuleManifestProvider, AnalysisModuleManifestProvider>();
         services.AddSingleton<AnalysisRepository>();
         services.AddSingleton<CollectionsHygieneAnalyzer>();
+        services.AddSingleton<CommercialSalesAnalyzer>();
+        services.AddSingleton<IAnalysisDefinitionHandler, CollectionsHygieneDefinitionHandler>();
+        services.AddSingleton<IAnalysisDefinitionHandler, SalesIntelligenceDefinitionHandler>();
+        services.AddSingleton<AnalysisDefinitionRegistry>();
         services.AddSingleton<AnalysisWorkerRuntimeState>();
         return services;
     }
@@ -23,7 +27,7 @@ public static class AnalysisModuleExtensions
     public static WebApplication MapAnalysisModule(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/analysis").WithTags("Analysis").RequireAuthorization().RequireRateLimiting("api").AddModuleLifecycleEnforcement();
-        group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(new[] { new AnalysisDefinitionDto("collections-hygiene", 3, "تحليل تحصيلات العملاء", "Collections Hygiene", "Active") }) : Results.Forbid());
+        group.MapGet("/definitions", async (HttpContext h, IAuthorizationSubjectStore s, IPermissionAuthorizer a, AnalysisDefinitionRegistry definitions, CancellationToken ct) => await Read(h, s, a, "analysis.catalog.read", null, ct) ? Results.Ok(definitions.Definitions) : Results.Forbid());
         group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, IConfiguration configuration, CancellationToken ct) =>
         {
             var idempotencyKey = ReadIdempotencyKey(h);
@@ -31,7 +35,7 @@ public static class AnalysisModuleExtensions
             if (validation is not null) return Problem(400, validation);
             var key = idempotencyKey; if (string.IsNullOrWhiteSpace(key)) return Problem(400, "analysis.idempotency_key_required");
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
-            if (!await Read(h, s, a, "analysis.run.create", request.LegalEntityId, ct)) return Results.Forbid();
+            if (!await Read(h, s, a, "analysis.run.create", request.LegalEntityId, ct, request.BranchId)) return Results.Forbid();
             var hash = AnalysisRepository.Hash(request);
             try
             {
@@ -44,7 +48,7 @@ public static class AnalysisModuleExtensions
                 }
                 if (!configuration.GetValue("TODIR_ANALYSIS_SUBMISSIONS_ENABLED", true)) return Problem(503, "analysis.processing_paused");
                 if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", request.LegalEntityId, ct)) return Results.Forbid();
-                var definition = await repository.EnsureDefinitionAsync(Tenant(h), ct); var maxPending = Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_MAX_PENDING_RUNS", 1000), 1, 10_000); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct, maxPending); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = created.Status });
+                var definition = await repository.EnsureDefinitionAsync(Tenant(h), request.Code, ct); var maxPending = Math.Clamp(configuration.GetValue("TODIR_ANALYSIS_MAX_PENDING_RUNS", 1000), 1, 10_000); var created = await repository.CreateRunAsync(Tenant(h), request, key.Trim(), hash, definition, actor, membership, ct, maxPending); return Results.Accepted($"/api/v1/analysis/runs/{created.RunId:D}", new { runId = created.RunId, existing = created.Existing, status = created.Status });
             }
             catch (AnalysisException ex) { return Problem(ex.Code switch { "analysis.idempotency_conflict" => 409, "analysis.admission_capacity" => 503, _ => 400 }, ex.Code); }
         });
@@ -92,10 +96,11 @@ public static class AnalysisModuleExtensions
     private static string? ValidateRequest(CreateAnalysisRunRequest request, string idempotencyKey)
     {
         if (request.LegalEntityId == Guid.Empty) return "analysis.legal_entity_required";
-        if (request.BranchId is not null) return "analysis.branch_unsupported";
+        if (request.Code is not ("collections-hygiene" or "sales-intelligence")) return "analysis.definition_not_found";
+        if (request.BranchId is not null && request.Code != "sales-intelligence") return "analysis.branch_unsupported";
         if (request.PartyIds is { Count: > 500 }) return "analysis.party_filter_too_large";
         if (request.PageSize is < 1 or > 500) return "analysis.page_size_invalid";
-        if (request.AsOfDate is { } asOfDate && asOfDate != DateOnly.FromDateTime(DateTime.UtcNow)) return "analysis.historical_cutoff_unsupported";
+        if (request.Code == "collections-hygiene" && request.AsOfDate is { } asOfDate && asOfDate != DateOnly.FromDateTime(DateTime.UtcNow)) return "analysis.historical_cutoff_unsupported";
         if (idempotencyKey.Length > 200) return "analysis.idempotency_key_too_long";
         return null;
     }
@@ -107,16 +112,19 @@ public static class AnalysisModuleExtensions
         if (await Read(h, store, authorizer, "analysis.history.read", security.Value.LegalEntityId, ct)) return true;
         return Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) && actor == security.Value.RequestedBy && await Read(h, store, authorizer, "analysis.run.read_own", security.Value.LegalEntityId, ct);
     }
-    private static async Task<bool> Read(HttpContext h, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, string permission, Guid? entity, CancellationToken ct)
+    private static async Task<bool> Read(HttpContext h, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, string permission, Guid? entity, CancellationToken ct, Guid? branchId = null)
     {
         if (!Guid.TryParse(h.User.FindFirstValue("tenant_id"), out var tenant) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return false;
         var subject = await store.LoadAsync(new TenantId(tenant), membership, ct); if (subject is null) return false;
-        return authorizer.Authorize(subject, permission, entity is { } e ? PermissionScope.ForLegalEntity(new TenantId(tenant), new LegalEntityId(e)) : PermissionScope.ForTenant(new TenantId(tenant)));
+        if (entity is not { } e) return authorizer.Authorize(subject, permission, PermissionScope.ForTenant(new TenantId(tenant)));
+        return branchId is { } branch
+            ? authorizer.Authorize(subject, permission, PermissionScope.ForBranch(new TenantId(tenant), new LegalEntityId(e), new BranchId(branch)))
+            : authorizer.Authorize(subject, permission, PermissionScope.ForLegalEntity(new TenantId(tenant), new LegalEntityId(e)));
     }
     private static IResult Problem(int status, string code) => Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
 }
 
 public sealed class AnalysisModuleManifestProvider : IModuleManifestProvider
 {
-    public ModuleManifest Manifest { get; } = new("analysis", "1.0.0", 1, "L4", "business-module", true, "tenant", new(["platform-kernel", "subledger"], ["directory.party"]), new("business_analysis", ["analysis_definition", "analysis_run", "analysis_job", "analysis_job_attempt", "analysis_result", "analysis_evidence", "analysis_recommendation", "analysis_recommendation_review"]), ["analysis.catalog.read", "analysis.run.create", "analysis.run.read_own", "analysis.history.read", "analysis.result.read", "analysis.evidence.read", "analysis.recommendation.read", "analysis.recommendation.review", "analysis.run.cancel"], new(["analysis.collections-hygiene"], ["subledger.collections-analysis", "directory.party"]), new([], []), new(true, "blocked_if_dependents"));
+    public ModuleManifest Manifest { get; } = new("analysis", "1.0.0", 1, "L4", "business-module", true, "tenant", new(["platform-kernel", "subledger"], ["directory.party", "invoicing.sales-analysis", "pos.sales-analysis"]), new("business_analysis", ["analysis_definition", "analysis_run", "analysis_job", "analysis_job_attempt", "analysis_result", "analysis_evidence", "analysis_recommendation", "analysis_recommendation_review"]), ["analysis.catalog.read", "analysis.run.create", "analysis.run.read_own", "analysis.history.read", "analysis.result.read", "analysis.evidence.read", "analysis.recommendation.read", "analysis.recommendation.review", "analysis.run.cancel"], new(["analysis.collections-hygiene", "analysis.sales-intelligence"], ["subledger.collections-analysis", "directory.party", "invoicing.sales-analysis", "pos.sales-analysis"]), new([], []), new(true, "blocked_if_dependents"));
 }

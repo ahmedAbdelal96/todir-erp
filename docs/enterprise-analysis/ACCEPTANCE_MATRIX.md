@@ -207,3 +207,17 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 | A. Source Coverage Semantics | `BLOCKER` — corrected | Exact finalized-receivable document/line/currency denominators and document/line/amount reconciliation results are now mandatory; incomplete selected channels fail closed. |
 | B. Branchless Authorization | `BLOCKER` — corrected | Branchless records require trusted legal-entity/tenant scope; branch-only permissions cannot access them, and selected-branch scope never includes them. |
 | C. Historical Identity vs Current Display Authorization | `NON-BLOCKING` — verified | Frozen PartyId/historical label is separate from current result/entity permission; denied display does not remove financial facts or bypass authorization. |
+
+## P5-SALES-03 — Backend delivery gate
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Versioned shared Analysis handler | PASS IN CODE | `sales-intelligence` v1 registry/worker dispatch; Collections v3 compatibility preserved. |
+| Invoicing/POS owner capabilities | PASS IN CODE | RepeatableRead read-only sessions, bounded pages, tenant/entity/branch filters, completion predicates and source watermarks. |
+| 2,200 EGP commercial oracle | PASS UNIT | 1,000 direct + 500 anonymous POS + 800 named POS − 100 return; named POS invoice and failed checkout excluded. |
+| Evidence selection | PASS UNIT | Mandatory identities reserved before deterministic fill; hard 500 row limit; recommendation evidence resolves to stable persisted identity. |
+| PostgreSQL publication / RLS / runtime | NOT RUN | No `TODIR_ANALYSIS_TEST_CONNECTION` or admin connection was present in the shell. |
+| Clean Development Seed Collections regression | NOT RUN | Must be rerun after the final backend change; historical accepted oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations. |
+| Release and architecture final gates | PASS | Release solution 0 warnings/0 errors; Architecture 23/23 after the governed path correction. |
+
+P5-SALES-03 is `NOT COMPLETE` until the pending real-stack gates are executed and fresh evidence is inspected.

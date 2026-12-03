@@ -22,7 +22,7 @@
     "invoicing.accounting_preview", "invoicing.regulatory_details", "invoicing.attachment.manage", "invoicing.delivery.send", "invoicing.audit.view"
   ],
   "capabilities": {
-    "provides": ["invoicing.financial-documents", "invoicing.invoice-snapshots", "invoicing.invoice-corrections", "invoicing.source-draft", "invoicing.compliance-snapshot", "invoicing.file-references"],
+    "provides": ["invoicing.financial-documents", "invoicing.invoice-snapshots", "invoicing.invoice-corrections", "invoicing.source-draft", "invoicing.compliance-snapshot", "invoicing.file-references", "invoicing.sales-analysis"],
     "consumes": ["directory.party", "catalog.product-uom", "pricing.batch-resolution", "tax.batch-calculation", "tax.invoice-document-validation", "finbase.money", "finbase.payment-terms", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox"]
   },
   "messaging": { "publishes": ["InvoiceDraftCreatedV1", "InvoiceDraftCancelledV1", "InvoiceFinalizedV1", "InvoiceCorrectedV1", "InvoiceComplianceRequestedV1", "InvoiceAttachmentAddedV1", "InvoiceIssuedArtifactRecordedV1"], "consumes": [] },
