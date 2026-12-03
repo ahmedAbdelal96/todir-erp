@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.13-ea-p4d-fe-integrated-acceptance-2026-12-02",
+  "version": "1.14-p5-sales-readiness-2026-12-03",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "EA_P4_D_FE_INTEGRATED_ACCEPTANCE",
+  "phase": "P5_SALES_01_IMPLEMENTATION_READINESS",
   "pinned_branch": "dev",
-  "pinned_sha": "d7671d8fc08aa7b54a046d9ca143e7e28c0756d0",
-  "audited_on": "2026-12-02",
+  "pinned_sha": "eefc415881001c47c5bb44dd9985767ba6ef1fe0",
+  "audited_on": "2026-12-03",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -194,7 +194,7 @@
       "not production-capacity certification",
       "production role/membership recovery matrix, infrastructure rollback exercise and contractual RPO/RTO remain open",
       "P4-C frontend evidence remains against its recorded backend baseline; no frontend code was changed in this backend closure",
-      "P5 not started"
+      "P5 production implementation not started; readiness specification is recorded separately"
     ]
   },
   "user_locked": [
@@ -426,6 +426,34 @@
     "DOCUMENTATION_VERIFICATION.md"
   ],
   "recommended_repo_path": "docs/enterprise-analysis",
+  "sales_analysis_specification": {
+    "status": "BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION",
+    "path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
+    "spec_id": "AN-SALES-01",
+    "version": 1,
+    "analysis_code": "sales-performance-growth",
+    "source_verification": "PASS_FOR_DESIGN; INVOICING_BULK_CAPABILITY_REQUIRED",
+    "owner_approvals_required": [
+      "invoicing_source_contract_and_completeness_watermark",
+      "finance_period_basis_and_signed_correction_policy",
+      "product_sales_materiality_policy_v1",
+      "security_channel_and_record_access_scope"
+    ],
+    "implementation_started": false,
+    "frontend_changed": false,
+    "ai_ml_added": false,
+    "fixture_scenarios": 25,
+    "referenced_module_packs": [
+      "14_ERP_SAAS_SALES_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "11_ERP_SAAS_INVOICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "05_ERP_SAAS_CATALOG_PRODUCT_UOM_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "04_ERP_SAAS_DIRECTORY_PARTY_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "06_ERP_SAAS_FINBASE_CURRENCY_PAYMENT_TERMS_MONEY_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "07_ERP_SAAS_PRICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "08_ERP_SAAS_TAX_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "09_ERP_SAAS_LEDGER_POSTING_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md"
+    ]
+  },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",
     "engineering_scope": "frontend-experience-resilience-and-integration-acceptance",

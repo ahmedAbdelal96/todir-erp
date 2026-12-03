@@ -1,7 +1,7 @@
 # Current status
 
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
-**As of:** 2026-12-02  
+**As of:** 2026-12-03  
 **Branch / commit:** `dev` / final delivery SHA is recorded in the P4-B evidence and delivery report
 
 ## What is true now
@@ -16,6 +16,14 @@
 - Party labels come from a tenant/legal-entity-visible Directory capability. Evidence and recommendations retain party/source provenance and rule metadata. Recommendations remain advisory and do not create collections, payment, ledger, or dunning actions.
 - Cash collection KPIs, bank-reconciled balances, historical knowledge-time reconstruction, and branch-scoped extraction are not claimed: no approved owner capability exists for cash proof, source state is current-only, and the existing branch contract rejects unsupported scope.
 - The closure correction keeps run-status authorization separate from result, evidence and recommendation authorization; history access no longer grants access to protected result resources. Completed evidence and recommendation explanations now carry Arabic and English variants, while the normal UI shows business freshness (`publishedAt`) instead of the internal source watermark.
+
+## P5-SALES-01 Sales intelligence implementation-readiness — 2026-12-03
+
+Status: `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`. The backend-only readiness review is recorded in [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It verified the actual Invoicing owner semantics, direct and converted invoice sources, signed Credit/Debit correction treatment, frozen financial snapshots, current Analysis persistence/worker boundaries, and the reusable typed-handler extension design. No backend or frontend source code was changed.
+
+The proposed population is finalized receivable Invoice/CreditNote/DebitNote facts owned by Invoicing; Sales quotations/orders remain commercial intent and are not an analytical financial source. The specification defines period/currency rules, formulas, deterministic materiality recommendations, mandatory source completeness/watermarks, evidence/result contracts, definition-scoped security, bounded performance workloads, and 25 executable fixture scenarios.
+
+Implementation remains blocked on four explicit approvals: the Invoicing bulk read capability and completeness/watermark contract, Finance Owner choice of `document_date` versus `posting_date`, Product Owner approval of `SalesMaterialityPolicyV1`, and channel completeness/security acceptance. This is a readiness document only; P4-D remains historical integrated acceptance against backend `d7671d8fc08aa7b54a046d9ca143e7e28c0756d0`, and the overall package remains `NOT COMPLETE`.
 
 ## Backend truth/reliability closure — 2026-12-02
 

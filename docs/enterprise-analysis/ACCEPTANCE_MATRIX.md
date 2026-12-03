@@ -140,3 +140,17 @@ P4-C frontend acceptance is `COMPLETE` for its authorized frontend scope; Financ
 | Fresh 316-script DB + real `d7671d8f` API/Worker oracle | PASS | `todir_ea_p4d_fe_20261202`: `622,815.00 / 30,550.00 / 592,265.00 EGP`, `39` evidence, `35` recommendations (`REAL-1` `15.1s`, `REAL-2` + `SIMULATED-3..5` `4/4 in 56.9s`). |
 | Real paused-service & cursor HTTP verification | PASS | `TODIR_ANALYSIS_SUBMISSIONS_ENABLED=false` on `d7671d8f` `Api.dll`: saved result `200`, new run `503 analysis.processing_paused`, `/runs` & `/evidence` invalid cursors `400 analysis.cursor_invalid`. |
 | Frontend gates (`architecture`, `localization`, `api:drift`, `test:frontend`, `build`) | PASS (1 external TS error in Support) | All 5 non-typecheck gates PASS; `frontend/modules/subledger/**` has 0 TS errors; pre-existing external error in `modules/support/pages/support-admin-page.tsx(426,61)`. |
+
+## P5-SALES-01 Sales intelligence implementation-readiness — 2026-12-03
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Actual Invoicing truth and ownership audit | PASS | Finalized Invoice/CreditNote/DebitNote semantics, snapshots, correction links, direct invoices and source mappings were traced in the current service, repository, contracts and bootstrap SQL. |
+| Per-analysis specification template coverage | PASS | [Sales intelligence specification](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) covers scope, population, period, source ownership, formulas, recommendations, UX/API contract, security, operations, fixtures and traceability. |
+| Reusable Analysis engine design | PASS (DESIGN ONLY) | Typed definition descriptor/handler registry and backward-compatible Collections adapter are specified; no implementation was added. |
+| Sales source capability contract | BLOCKED — OWNER APPROVAL | Analysis must consume an Invoicing-owned bulk snapshot/watermark capability; direct table reads are prohibited and the contract is not yet approved/implemented. |
+| Financial policy and period basis | BLOCKED — FINANCE OWNER | `document_date` is proposed for commercial comparison, while `posting_date` remains a decision; signed correction treatment is specified but not Finance-approved. |
+| Channel completeness and materiality policy | BLOCKED — OWNER APPROVAL | POS/projects/services inclusion and `SalesMaterialityPolicyV1` values require explicit Product/Finance/Security acceptance. |
+| Security, performance, fixtures and acceptance design | PASS (DESIGN ONLY) | Definition-scoped permissions, tenant/legal-entity/branch scope, bounded workloads and 25 fixture scenarios are documented; no runtime or production-capacity claim is made. |
+
+P5-SALES-01 readiness is `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`; it is not a production implementation, financial certification or `MODULE COMPLETE`.

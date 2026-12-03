@@ -1,5 +1,15 @@
 # Future-agent handoff
 
+## P5-SALES-01 Sales intelligence readiness — 2026-12-03
+
+The approved-readiness artifact is [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It is a backend-only specification and source audit, not an implementation handoff. No frontend source was changed and no Sales analysis endpoint, result type, migration, worker registration or AI/ML capability was added.
+
+The future implementation agent must use finalized receivable facts through an Invoicing-owned bulk read capability; it must not query Sales or Invoicing tables directly. The contract must expose canonical invoice/line identities, legal-entity/branch scope, lifecycle/dates, signed correction relationships, frozen amounts/currency context, source completeness, snapshot version and watermark. Direct invoices are in scope; quotations/orders/returns are not a second financial population.
+
+Do not write production code until Invoicing Owner approves the source contract, Finance Owner approves the period basis and signed net definition, Product Owner approves `SalesMaterialityPolicyV1`, and Security/owners approve channel completeness and record-access scope. Preserve the existing Collections v3 behavior and legacy request/API contract through a typed definition-handler adapter. No frontend work belongs to this handoff.
+
+Required implementation proof after approval: deterministic 25-fixture suite, overlapping-rule recommendation selection, contribution reconciliation, multi-currency separation/frozen-FX behavior, source completeness and watermark handling, tenant/legal-entity/branch isolation, bounded large populations, persisted result/evidence linkage, real PostgreSQL publication, architecture/release gates, and no regression to the Development Seed oracle `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations.
+
 ## EA-P4-D-FE integrated frontend acceptance — 2026-12-02
 
 The frozen accepted frontend (`7b0f2a671939aacddab50e0cf0825e20665322c3`) is verified against backend baseline `d7671d8fc08aa7b54a046d9ca143e7e28c0756d0` on fresh canonical disposable PostgreSQL `todir_ea_p4d_fe_20261202` (316 scripts, Development Seed `2026-10-10`) with zero Analysis/frontend code changes needed:

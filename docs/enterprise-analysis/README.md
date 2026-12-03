@@ -1,7 +1,7 @@
 # ToDir ERP — Business Analysis & Decision Recommendations | P3 Collections Pilot Evidence
 
-**Version:** 1.5 — P1 approval closed; P2 foundation verified; P3 engineering complete and ready for finance owner approval  
-**Prepared:** 2026-11-30  
+**Version:** 1.6 — P1 approval closed; P2 foundation verified; P3 engineering complete; P5-SALES-01 specification approved for review but not ready for implementation  
+**Prepared:** 2026-12-03  
 **Reference branch:** `dev`  
 **Current repository baseline:** task-owned final commit recorded at delivery  
 **Audience:** Product Owner, ERP Architect, Backend/DB, Frontend, Security, Performance, QA, implementation agents.
@@ -14,11 +14,13 @@
 
 > **نتيجة P3:** `READY_FOR_FINANCE_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v3 على قاعدة disposable جديدة، بما في ذلك فصل gross debit عن open credit، signed net positions، snapshot واحد عبر صفحات المصدر، provenance ثابتة للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md)، [سجل التصحيح النهائي](evidence/collections-acceptance/collections-financial-consistency-correction.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
 
+> **P5-SALES-01:** `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`. تمت مراجعة دلالات Invoicing الفعلية وتصميم مواصفة [ذكاء أداء المبيعات وأولويات النمو](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) وفق القالب الإلزامي، دون إضافة كود أو واجهة. لا يبدأ التنفيذ قبل اعتماد عقد القراءة bulk المملوك لـInvoicing، أساس التاريخ المالي، اكتمال القنوات، وسياسة الأهمية؛ لا تُعد المواصفة شهادة مالية أو `MODULE COMPLETE`.
+
 ## نقطة الدخول الحالية
 
 اقرأ الوثائق الجديدة بالترتيب التالي قبل أي قرار تنفيذ:
 
-1. [الحالة الراهنة](CURRENT_STATUS.md) ثم [المصالحة](CURRENT_STATE_RECONCILIATION.md).
+1. [الحالة الراهنة](CURRENT_STATUS.md) ثم [المواصفة الجاهزية لتحليل المبيعات](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) ثم [المصالحة](CURRENT_STATE_RECONCILIATION.md).
 2. [ملف الاعتماد](ARCHITECTURE_APPROVAL_BRIEF.md) و[سجل القرارات](DECISION_REGISTER.md).
 3. [المنتج والـPilot](PRODUCT_AND_PILOT_DOSSIER.md) و[عقود الملكية والزمن](SOURCE_OWNERSHIP_AND_TEMPORAL_TRUTH.md).
 4. [التنفيذ والبيانات والأمان](EXECUTION_AND_DATA_ARCHITECTURE.md) ثم [عقد UX/API/Performance](UX_API_AND_PERFORMANCE_CONTRACT.md).
