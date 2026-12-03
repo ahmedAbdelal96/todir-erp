@@ -168,3 +168,20 @@ P5-SALES-01 readiness is `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMEN
 | Runtime/build/database gates | NOT RUN — OUT OF SCOPE | This mission is documentation/specification hardening; no runtime, PostgreSQL, build, performance, API, or frontend claim is made. |
 
 P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_IMPLEMENTATION`; it is not module completion or production acceptance.
+
+## P5-SALES-02R — design consistency and contract closure
+
+| Gate | Result | Evidence / limitation |
+|---|---|---|
+| Financial equation and signs | PASS (DESIGN) | F.1 and T.1 use net-only reconciliation; stored positive correction amounts and Analysis signed semantics are separated. Finance approval remains open. |
+| Financial fact separation | PASS (DESIGN) | Header/line Net, Gross, Tax, Discount, Charge, Rounding, frozen context/FX and correction relationship/document amounts are distinct; no production calculation changed. |
+| Concentration/materiality | PASS (DESIGN; POLICY OPEN) | One-to-six customer fixtures, minimum-population gate, HHI evaluation, combined recommendation and missing currency policy suppression are specified without thresholds becoming defaults. |
+| Invoicing contract completeness | PASS (DESIGN; CAPABILITY NOT IMPLEMENTED) | Exact C#-style query/page/line/cursor/document/line/edge/coverage/session types and validations are in section T. |
+| Pagination/session integrity | PASS (DESIGN; OWNER PLAN REQUIRED) | Separate document/line keyset streams, same RepeatableRead session, RLS, expiry, cancellation, cursor HMAC/scope binding, snapshot/watermark distinction. PostingDate plan/index remains open. |
+| Source coverage/origin | PASS (DESIGN) | Direct vs UnknownLegacyOrigin, named POS, anonymous POS exclusion, Sales, Projects and Service coverage are explicit. |
+| Service multi-charge behavior | PASS (AUDIT; OWNER DECISION OPEN) | Actual code proves differing key/hash returns `source_idempotency_conflict`; per-charge identity is recommended among three alternatives. |
+| Fixtures | PASS (DESIGN) | F01–F25 preserved; F26–F50 added with raw facts, expected state, suppression, owner and verification method. |
+| Governance/document consistency | PASS | Decision Register, manifest, handoff, status, acceptance matrix, evidence and checksums aligned. |
+| Runtime/build/database gates | NOT RUN — OUT OF SCOPE | Documentation-only mission; no runtime or production-readiness claim. |
+
+`P5-SALES-02R = COMPLETE_FOR_DESIGN_CONSISTENCY`. Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION` pending explicit owner approvals.

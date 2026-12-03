@@ -8,6 +8,14 @@ Non-negotiable contract decisions now recorded: finalized receivable population;
 
 Before implementation, obtain owner approvals for Invoicing capability/session and completeness, Finance date basis and net semantics, Product policy/concentration, Security scope/permissions, and Service charge-to-invoice identity. Add the required fixtures from the evidence note. Do not add production implementation, migrations, snapshot-v2 changes, frontend work, AI/ML, or P4 capabilities under this handoff. Design-only status is not runtime acceptance.
 
+## P5-SALES-02R — design consistency closure (2026-12-03)
+
+The prior hardening pass contained four discrepancies now corrected in the canonical specification and evidence: a mixed gross/net reconciliation equation; a Top-5 formula that was descriptive but lacked a small-population recommendation gate; an overbroad Direct classification for null source metadata; and an inaccurate description of Service second-charge behavior. The actual Invoicing path locks the source tuple and rejects a different idempotency key or payload hash with `invoicing.source_idempotency_conflict`.
+
+The implementation agent must use specification section T as the contract authority. It defines `SalesAnalysisInvoicePage`, `SalesAnalysisLinePage`, all document/line/edge/coverage/session/cursor types, separate document and line pagination, and the session snapshot/watermark distinction. `DocumentDate` currently has the proven invoice index; `PostingDate` requires a later owner-approved plan/index proof. `txid_current_snapshot()` is session identity only, never a reusable watermark.
+
+Owner approvals remain open and must not be represented as approved: Invoicing (capability, snapshot, coverage, lineage, watermark), Finance (date basis, net/gross/sign/FX/rounding), Product (materiality, minimum population, Top-5/HHI, growth wording), Security (scope/session/record access), and Service (recommended per-charge source identity). F26–F50 are design fixtures, not runtime results.
+
 ## P5-SALES-01 Sales intelligence readiness — 2026-12-03
 
 The approved-readiness artifact is [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It is a backend-only specification and source audit, not an implementation handoff. No frontend source was changed and no Sales analysis endpoint, result type, migration, worker registration or AI/ML capability was added.

@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.15-p5-sales-source-contract-2026-12-03",
+  "version": "1.16-p5-sales-design-consistency-2026-12-03",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_02_SOURCE_CONTRACT_HARDENING",
+  "phase": "P5_SALES_02R_DESIGN_CONSISTENCY_CLOSURE",
   "pinned_branch": "dev",
-  "pinned_sha": "84ada3827f64942a58fe2097e30eb821de72795a",
+  "pinned_sha": "c9fcc65f612db9e54d32455ba0c8607d97d4933e",
   "audited_on": "2026-12-03",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -437,12 +437,15 @@
       "invoicing_source_contract_and_completeness_watermark",
       "finance_period_basis_and_signed_correction_policy",
       "product_sales_materiality_policy_v1",
-      "security_channel_and_record_access_scope"
+      "security_channel_and_record_access_scope",
+      "service_multi_charge_source_identity"
     ],
     "implementation_started": false,
     "frontend_changed": false,
     "ai_ml_added": false,
-    "fixture_scenarios": 25,
+    "fixture_scenarios": 50,
+    "preserved_fixture_range": "F01-F25",
+    "closure_fixture_range": "F26-F50",
     "additional_required_fixture_families": [
       "multi_level_and_ambiguous_correction_lineage",
       "channel_source_completeness_and_non_catalog_lines",
@@ -458,11 +461,15 @@
       "06_ERP_SAAS_FINBASE_CURRENCY_PAYMENT_TERMS_MONEY_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
       "07_ERP_SAAS_PRICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
       "08_ERP_SAAS_TAX_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
-      "09_ERP_SAAS_LEDGER_POSTING_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md"
+      "09_ERP_SAAS_LEDGER_POSTING_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "10_ERP_SAAS_SUBLEDGER_OPEN_ITEMS_SETTLEMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "20_ERP_SAAS_POS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "23_ERP_SAAS_PROJECTS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md",
+      "24_ERP_SAAS_SERVICE_MAINTENANCE_FIELD_SERVICE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md"
     ]
   },
   "p5_sales_source_contract_evidence": {
-    "status": "DESIGN_AUDIT_COMPLETE_OWNER_APPROVAL_REQUIRED",
+    "status": "DESIGN_CONSISTENCY_CLOSED_OWNER_APPROVAL_REQUIRED",
     "path": "evidence/collections-acceptance/sales-source-contract-hardening.md",
     "specification_path": "SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md",
     "skill_path": ".agents/skills/erp-analysis-architect/SKILL.md",

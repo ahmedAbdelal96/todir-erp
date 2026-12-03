@@ -14,7 +14,7 @@ The audit traced the current owner code and bootstrap schema, rather than treati
 | Sales | `backend/Modules/Sales/Repositories/SalesRepository.cs`, `SalesService.cs`, `SalesReturnRepository.cs` | Quotations/orders create Invoicing drafts. A return against a finalized invoice creates a CreditNote; an order-only return has no financial document. Sales owns commercial intent and return workflow, not final sales amounts. |
 | POS | `backend/Modules/POS/Repositories/PosService.cs`, POS pack `docs/modules/20_ERP_SAAS_POS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md` | Named-customer checkout finalizes an Invoicing document. Anonymous cash checkout posts a POS cash-sale accounting fact and has no invoice; it is excluded from a finalized-receivable invoice population. Named POS returns can create a CreditNote; anonymous cash returns cannot be represented as invoice corrections. |
 | Projects | `backend/Modules/Projects/Services/ProjectService.cs`, `Repositories/ProjectsRepository.cs`, `backend/DbMigrator/Database/bootstrap/projects-schema.sql`, `docs/modules/23_ERP_SAAS_PROJECTS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md` | Projects owns billable-charge eligibility and requests an Invoicing draft. The source document uses project identity plus a request purpose and noncatalog lines; the request can allocate several charges. This is not an independent sales amount. |
-| Service | `backend/Modules/Service/Repositories/ServiceService.cs`, `backend/DbMigrator/Database/bootstrap/service-schema.sql`, `docs/modules/24_ERP_SAAS_SERVICE_MAINTENANCE_FIELD_SERVICE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md` | Service owns service charges and requests an Invoicing draft with a noncatalog line. The current request uses `SourceDocumentId = WorkOrderId` and one line per requested charge. The Invoicing source identity is work-order scoped, so a second charge for the same work order can resolve the existing invoice without adding a line. This is an implementation/source-contract blocker, not something Analysis may repair. |
+| Service | `backend/Modules/Service/Repositories/ServiceService.cs`, `backend/DbMigrator/Database/bootstrap/service-schema.sql`, `docs/modules/24_ERP_SAAS_SERVICE_MAINTENANCE_FIELD_SERVICE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md` | Service owns service charges and requests an Invoicing draft with a noncatalog line. The current request uses `SourceDocumentId = WorkOrderId`, `SourcePurpose = ServiceWorkOrder`, a ChargeId-derived idempotency key, and one line per requested charge. A subsequent different charge is rejected by Invoicing with `invoicing.source_idempotency_conflict` after tuple locking and key/hash comparison; it is not silently reused or appended. This is an implementation/source-contract blocker, not something Analysis may repair. |
 | Subledger / Collections | `backend/Shared/Contracts/SubledgerContracts.cs`, `backend/Modules/Subledger/Services/SubledgerTransactionCapability.cs`, `backend/Modules/Subledger/Repositories/SubledgerCollectionsAnalysisSource.cs` | Subledger owns receivable/payable open-item, settlement, application, and aging truth. It is downstream financial exposure, not the invoice-sales population. Sales analysis must not infer invoiced sales from open balances or settled amounts; it may use Subledger only for a separately approved receivable/collection analysis. |
 | Analysis | `backend/Modules/Analysis/AnalysisModule.cs`, `CollectionsHygieneAnalyzer.cs`, `analysis-schema.sql` | Analysis owns derived result, evidence, recommendation, review, lifecycle, and publication state. It must consume an owner capability and must not read Invoicing tables directly. The existing 100,000 safety bound belongs to CollectionsHygieneAnalyzer; it is not a shared Sales or platform bound. |
 
@@ -22,7 +22,7 @@ The audit traced the current owner code and bootstrap schema, rather than treati
 
 | Source type | Authoritative owner | Eligible financial fact | Required source proof | Treatment |
 |---|---|---|---|---|
-| Direct customer Invoice | Invoicing | finalized receivable invoice and frozen line snapshot | source tuple may be null; final snapshot required | include; classify `Direct/UnknownOrigin`, never require Sales lineage |
+| Direct/unknown customer Invoice | Invoicing | finalized receivable invoice and frozen line snapshot | source tuple may be null; final snapshot required; null alone cannot prove creation path | include in totals; classify `ConfirmedDirect` only with provenance, otherwise `UnknownLegacyOrigin` |
 | Sales quotation/order invoice | Invoicing, with Sales provenance | finalized receivable invoice | source module/purpose and opaque Sales reference when present | include once as invoice; Sales document is provenance only |
 | POS named-customer invoice | Invoicing, initiated by POS | finalized receivable invoice | `pos/POSReceipt` source tuple and snapshot | include once |
 | POS anonymous cash sale | POS + Accounting posting | POS cash-sale posting, no invoice | no finalized receivable invoice exists | exclude from this invoice population and report an explicit exclusion |
@@ -39,60 +39,19 @@ The audit traced the current owner code and bootstrap schema, rather than treati
 1. The metric name `gross_invoiced_sales_before_corrections` is retired. It is ambiguous because `GrossAmount` includes tax. The contract name is `invoiced_net_before_corrections`; it sums positive finalized `Invoice.NetAmount` only, by transaction currency and selected date basis.
 2. `ChargeAmount` is explanatory and must not be added to `NetAmount` again. `GrossAmount`, tax, discount, charge, and rounding remain separate reconciliation fields.
 3. A correction relationship amount is persisted from `GrossAmount` in the current finalization path. It is not a Sales net amount. Analysis uses the correction document snapshot `NetAmount` and the document type sign; relationship amount is validation/evidence only.
-4. Corrections are followed through typed `invoice_relationship` edges. The contract must support multi-level chains (Invoice → DebitNote → CreditNote), reject missing or ambiguous parent links, detect cycles, and preserve the direct origin classification (`Direct/UnknownOrigin` is valid). It must not use a single nullable `CorrectionOriginalInvoiceId` as the only lineage representation.
+4. Corrections are followed through typed `invoice_relationship` edges. The contract must support multi-level chains (Invoice → DebitNote → CreditNote), reject missing or ambiguous parent links, detect cycles, and preserve `ConfirmedDirect` only when creation provenance proves it; a null historical source defaults to `UnknownLegacyOrigin`. It must not use a single nullable `CorrectionOriginalInvoiceId` as the only lineage representation.
 5. Header facts and line facts are separate. Header totals are authoritative for total-sales metrics; line net values are authoritative for product attribution and line evidence. The contract must expose both and define a reconciliation rule. A charge line is not counted again when its allocated amount already contributes to the frozen net.
 6. `ProductVariantId = null` is valid for service/project/noncatalog lines. Such lines remain in total and customer aggregates under `NonCatalogOrService`; only genuinely missing/unclassified facts use `Unclassified` and warnings.
 
 ## Source capability acceptance contract
 
-The implementation mission must add an internal Invoicing-owned capability, not an HTTP export and not a direct-table escape hatch. The approved shape is:
+The implementation mission must add an internal Invoicing-owned capability, not an HTTP export and not a direct-table escape hatch. The exact normative type definitions are maintained once in specification section T.1; this evidence note records the audit and acceptance constraints only.
 
-```csharp
-public enum SalesAnalysisBranchScopeKind { EntityWide, SelectedBranches, UnassignedBranchDocuments }
-public enum SalesAnalysisDateBasis { DocumentDate, PostingDate }
-public enum SalesAnalysisCompleteness { Complete, PartialWithWarnings, NotReady }
+The capability exposes `BeginSalesAnalysisReadSessionAsync`, `ReadInvoicePageAsync`, and `ReadLinePageAsync`; query, page, document, line, edge, coverage, cursor, and session metadata properties are defined only in specification section T.1.
 
-public sealed record SalesAnalysisBranchScope(
-    SalesAnalysisBranchScopeKind Kind,
-    IReadOnlyList<Guid> BranchIds);
+The concrete contract must additionally carry actor/membership authorization from the trusted context, apply tenant/entity/branch RLS, use one read-only PostgreSQL `RepeatableRead` transaction for the session, use stable document and line keyset cursors, validate cursor hash/scope/version/expiry, honor cancellation between pages, and reject `PageSize > 500`. `MaxDocuments` and `MaxLines` are explicit caller bounds. Expiry and disposal abort the session. The read is set-based across headers, lines, snapshots, and typed relationships; no N+1 is allowed.
 
-public sealed record SalesAnalysisInvoiceQuery(
-    Guid LegalEntityId,
-    SalesAnalysisBranchScope BranchScope,
-    SalesAnalysisDateBasis DateBasis,
-    DateOnly CurrentFrom,
-    DateOnly CurrentToExclusive,
-    DateOnly ComparisonFrom,
-    DateOnly ComparisonToExclusive,
-    string CurrencyMode,
-    int PageSize,
-    int MaxDocuments,
-    int MaxLines,
-    int ContractVersion);
-
-public interface IInvoicingSalesAnalysisReadCapability
-{
-    Task<IInvoicingSalesAnalysisReadSession> BeginSalesAnalysisReadSessionAsync(
-        TenantId tenantId,
-        SalesAnalysisInvoiceQuery query,
-        CancellationToken cancellationToken = default);
-}
-
-public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
-{
-    string SourceSnapshotId { get; }
-    string SourceWatermark { get; }
-    DateTimeOffset KnownAtUtc { get; }
-    DateTimeOffset ExpiresAtUtc { get; }
-    Task<SalesAnalysisInvoicePage> ReadPageAsync(
-        SalesAnalysisCursor? cursor,
-        CancellationToken cancellationToken = default);
-}
-```
-
-The concrete contract must additionally carry actor/membership authorization from the trusted context, apply tenant/entity/branch RLS, use one read-only PostgreSQL `RepeatableRead` transaction for the session, use a stable `(date,id)` keyset cursor, validate cursor hash/scope/version/expiry, honor cancellation between pages, and reject `PageSize > 500`. `MaxDocuments` and `MaxLines` are explicit caller bounds. Expiry and disposal abort the session. The read is set-based across headers, lines, snapshots, and typed relationships; no N+1 is allowed.
-
-The page separates `Documents`, `Lines`, `CorrectionEdges`, `SourceCoverage`, and `Completeness`. Every document includes legal entity, nullable branch, both dates, direction/type/lifecycle, party snapshot, currency, all frozen totals, source tuple/version, snapshot schema, and a stable canonical document identity. Every line includes stable line identity, document identity, nullable product variant, description/UOM snapshot, signed and absolute net values, and source line reference. A page without mandatory snapshot/line/lineage facts is not silently complete.
+Document pages and line pages are separate. Every document includes legal entity, nullable branch, both dates, direction/type/lifecycle, party snapshot, currency, all frozen totals, source tuple/version, snapshot schema, and a stable canonical document identity. Every line includes stable line identity, document identity, nullable product variant, description/UOM snapshot, signed and absolute net values, and source line reference; line pages never repeat header totals. A page without mandatory snapshot/line/lineage facts is not silently complete.
 
 ## Scope, currency, completeness, and recommendations
 
@@ -111,11 +70,57 @@ The page separates `Documents`, `Lines`, `CorrectionEdges`, `SourceCoverage`, an
 | Finance | approve `DocumentDate` and `PostingDate` as explicit definition choices, use net-before-tax semantics, and reject correction gross as Sales net | force one date; use gross | affects period reconciliation and correction accuracy; no production implementation before sign-off |
 | Product | approve per-currency materiality policy and concentration semantics with `min(5,n)` | universal floor; require five customers | prevents small-population false recommendations; policy missing is a blocker |
 | Security | approve definition-scoped permissions, trusted scope, branchless semantics, and PII-minimal evidence | broad analysis role; raw party data | source capability must re-check visibility and never disclose out-of-scope existence |
-| Service | resolve source identity as one invoice per charge or one aggregate work-order invoice, with every charge mapped to a persisted line | keep current work-order identity | current second-charge path can reuse an invoice without adding a line; this blocks complete Service attribution |
+| Service | resolve source identity as one invoice per charge or one aggregate work-order invoice, with every charge mapped to a persisted line | keep current work-order identity | current second-charge path rejects a different key/hash with `source_idempotency_conflict`; this blocks complete Service attribution |
 
 ## Required fixture additions
 
 Retain F01–F25 and add: multi-level correction lineage; missing correction link; ambiguous correction link; gross-versus-net relationship amount; direct invoice versus unknown legacy origin; multiple Service charges per work order; anonymous POS exclusion; POS return CreditNote; Sales return without CreditNote; project/service noncatalog lines; polymorphic source line references; entity-wide/selected/branchless scopes; header-versus-line net reconciliation; allocated-charge no-double-count; unsupported/missing snapshot; concurrent finalization under `RepeatableRead`; no duplicate/no omission across pages; tenant/entity/branch isolation; PII minimization; separate currencies and missing FX; missing per-currency policy; fewer-than-five positive customers; and deterministic recommendation/evidence reservation under overlapping rules.
+
+## Actual discrepancies closed by P5-SALES-02R
+
+| Discrepancy | Evidence | Correction |
+|---|---|---|
+| F.1 mixed `gross` and `net` equation | The previous specification contained `gross + debit corrections - credit corrections = net`, while the approved Sales basis is Invoicing `NetAmount`. | Replaced with `invoiced_net_before_corrections - eligible_credit_net + eligible_debit_net = net_invoiced_sales`; stored source amounts remain positive and analysis applies Invoice `+`, Debit `+`, Credit `-`. |
+| Top-five `min(5,n)` treated as sufficient | Three positive customers produce a mathematically valid 100% share but not meaningful concentration evidence. | Added population count, known/unknown contribution, HHI evaluation, and recommended combined minimum-population + Top-5 + optional HHI design; thresholds remain owner decisions. |
+| Service behavior described as silent reuse | `GetExistingSourceInvoiceIdAsync` locks source identity and rejects differing idempotency key or SHA-256 payload hash. | Documented exact conflict behavior and three alternatives; recommended per-charge identity pending Service/Invoicing approval. |
+| Null source classified as Direct | `CreateDraftAsync(source: null)` proves only the current creation path, not historical origin. | Null-source historical facts are `UnknownLegacyOrigin` unless owner provenance proves `ConfirmedDirect`; totals remain included. |
+| Read contract incomplete | Existing proposal had one page method and did not define line cursor/page, cursor binding, or snapshot/watermark distinction. | Added complete document/line types and independent keyset pagination/session rules in specification section T. |
+
+## Design fixture additions F26–F50
+
+These are design fixtures, not runtime test results. Each row states the raw facts, expected result/completeness, suppression behavior, owner, and verification method.
+
+| Fixture | Scenario and raw input facts | Expected result / completeness / suppression | Owner | Verification method |
+|---|---|---|---|---|
+| F26 | Invoice Net=1,000, Gross=1,140, Tax=140, Credit Net=200, Debit Net=50, same EGP period | `1,000-200+50=850`; gross never enters the equation; Complete | Invoicing/Finance | Independent decimal oracle |
+| F27 | Invoice Net=1,000; Credit document Net=200 but relationship amount=228 Gross | Signed correction=-200; relationship 228 is evidence only; Complete | Invoicing | Snapshot/relationship reconciliation |
+| F28 | Invoice 1,000 → DebitNote 100 → CreditNote 40, all finalized | signed chain +1,+1,-1; net 1,060; Complete if all edges resolve | Invoicing | Graph traversal with cycle/parent checks |
+| F29 | CreditNote missing parent edge | Preserve document fact but mark lineage NotReady; suppress correction recommendation | Invoicing | Required-edge negative fixture |
+| F30 | CreditNote has two eligible parent edges | NotReady; no double-count or guessed origin | Invoicing | Ambiguity rejection |
+| F31 | One positive customer, Net=1,000 | top5Share=100%, population-too-small suppression; no recommendation | Product/Finance | Concentration oracle |
+| F32 | Two positive customers 900/100 | top5Share=100%, population-too-small suppression | Product/Finance | Concentration oracle |
+| F33 | Three positive customers 600/300/100 | top5Share=100%, no recommendation without approved minimum population | Product/Finance | Concentration oracle |
+| F34 | Four positive customers 400/300/200/100 | descriptive 100%, suppress until policy gate | Product/Finance | Concentration oracle |
+| F35 | Five positive customers 400/250/150/100/100 | evaluate only approved Top-5/minimum policy; no invented threshold | Product/Finance | Policy matrix |
+| F36 | Six positive customers 400/200/150/100/80/70 | top5=930, total=1,000, share=93%; HHI diagnostic also emitted | Product/Finance | Top-5 + HHI oracle |
+| F37 | Positive 900, negative -200, zero 0, unknown 100 | denominator positive known policy is explicit; unknown contribution reported, not assigned | Directory/Product | Identity/completeness oracle |
+| F38 | EGP and USD, no FX policy | separate currency outputs; no mixed recommendation; missing-policy suppression | Finance | Currency partition oracle |
+| F39 | USD with no `SalesMaterialityPolicyV1` | totals may be Complete; USD recommendation suppressed | Product/Finance | Policy lookup negative fixture |
+| F40 | Direct creation path with source null and trusted provenance | `ConfirmedDirect`; included once | Invoicing | Provenance contract fixture |
+| F41 | Historical finalized source-null invoice with no provenance | `UnknownLegacyOrigin`; totals included, channel rule suppressed/warned | Invoicing | Legacy classification fixture |
+| F42 | Named POS finalized invoice | Include once as NamedChannelOrigin | POS/Invoicing | Source tuple/snapshot fixture |
+| F43 | Anonymous POS cash sale with accounting posting only | Excluded from finalized-receivable population; explicit coverage exclusion | POS/Accounting | Population boundary fixture |
+| F44 | Two Service charges same WorkOrder, keys A/B | A creates draft; B receives `source_idempotency_conflict`, no silent reuse/append; selected Service coverage NotReady | Service/Invoicing | Actual method-path simulation design |
+| F45 | Retry Service charge A same key/hash | Existing invoice ID returned; no duplicate; idempotent | Service/Invoicing | Idempotency contract fixture |
+| F46 | Document page boundary after invoice date/id pair | next page uses strict keyset; no duplicate/omission | Invoicing | Ordered page oracle |
+| F47 | Line page boundary with same invoice sequence neighbors | `(date,invoice,sequence,lineId)` resumes exactly; no OFFSET | Invoicing | Ordered line-page oracle |
+| F48 | Cursor from another tenant/entity/branch or changed period | HMAC/scope/snapshot validation rejects; no existence disclosure | Security/Invoicing | Negative cursor matrix |
+| F49 | Finalize invoice after session starts | new invoice absent from all current pages and visible only in new session | Invoicing | RepeatableRead concurrency design |
+| F50 | Header Net=1,000, line sum=999.50, RoundingAdjustment=.50 | reconciliation passes; line totals are not treated as header totals; mismatch beyond declared residual is NotReady | Invoicing/Finance | Header/line residual oracle |
+
+### Service behavior proof note
+
+`CreateChargeAsync` has its own service-charge idempotency uniqueness on `(tenant, work_order_id, category, source_type, source_id)` and updates that charge on conflict; this is separate from Invoicing source identity. `RequestInvoiceAsync` then uses the WorkOrder tuple and ChargeId-derived key described above. `AllocateInvoiceAsync` requires an existing invoice with matching service source, party, currency and receivable direction, and its allocation table is unique per `(charge_id, invoice_id)`; it can record an approved allocation to an existing line but does not append a new line during `RequestInvoiceAsync`. `GetExistingSourceInvoiceIdAsync` and the transactional duplicate check both compare the stored idempotency key and payload hash after the advisory source lock. These facts support the conflict classification and the three alternatives in specification section T.6.
 
 ## Closure boundary
 

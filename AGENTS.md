@@ -5,6 +5,7 @@ Always read this root file first.
 Exactly three active `AGENTS.md` instruction files govern this repository: `/AGENTS.md`, `/backend/AGENTS.md`, and `/frontend/AGENTS.md`. Do not add another scoped instruction file; place shared governance in this root file and area-specific rules in the corresponding backend or frontend manual.
 
 - For backend, database, API, security, messaging, migration, worker, or backend-test work, read `backend/AGENTS.md` before implementation.
+- For backend Analysis design, source-contract, financial-integrity, evidence, or analyzer work, load and follow `.agents/skills/erp-analysis-architect/SKILL.md` after the root/backend manuals and before changing Analysis documentation or code.
 - For frontend, React, TypeScript, UX, UI, copy, routing, frontend-test, Storybook, or Playwright work, read `frontend/AGENTS.md` before implementation.
 - **Mandatory Frontend Skill Activation**: For ANY frontend task, screen, component, form, table, workflow, or localization modification, the agent MUST mandatorily load, activate, and follow the `erp-frontend-architect` skill (`.agents/skills/erp-frontend-architect/SKILL.md`). Every frontend change must pass its Discovery Gate, Pre-Code Card, UX Laws, and Domain Safety checks.
 - For work spanning both areas, read both scoped files. These scoped files add area rules; this root file always remains mandatory.

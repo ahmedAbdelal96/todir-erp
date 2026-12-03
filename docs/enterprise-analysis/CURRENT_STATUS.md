@@ -137,4 +137,14 @@ The audit makes the Invoicing-owned source boundary exact: finalized receivable 
 
 The proposed internal `IInvoicingSalesAnalysisReadCapability` requires trusted tenant/entity/branch scope, read-only `RepeatableRead`, stable watermark/snapshot, keyset cursor, expiry, cancellation, explicit document/line bounds, page maximum 500, and set-based reads. The existing Collections 100,000 bound is analyzer-local. Recommendation selection reserves canonical mandatory evidence before sampling and retains the hard 500-row publication bound.
 
-No production code, migration, invoice snapshot v2 change, frontend code, runtime/build/performance test, or P4 implementation was performed. Owner decisions remain required from Invoicing, Finance, Product, Security, and Service; the current Service work-order source identity can reuse one invoice for multiple charges without adding a second line and therefore blocks complete Service attribution until resolved.
+No production code, migration, invoice snapshot v2 change, frontend code, runtime/build/performance test, or P4 implementation was performed. Owner decisions remain required from Invoicing, Finance, Product, Security, and Service; the current Service work-order source identity rejects a subsequent different charge by idempotency conflict rather than adding a second line, and therefore blocks complete Service attribution until resolved.
+
+## P5-SALES-02R design consistency and contract closure — 2026-12-03
+
+Status: `COMPLETE_FOR_DESIGN_CONSISTENCY`; Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION`.
+
+The closure corrected the remaining documentation discrepancies: F.1 now uses only compatible net values (`invoiced_net_before_corrections - eligible_credit_net + eligible_debit_net = net_invoiced_sales`); header/line, tax, discount, charge, rounding, frozen financial context, FX, correction-document net, and relationship gross are explicitly separated. Top-five concentration is now descriptive until an approved minimum population/policy exists; HHI and a combined gate are evaluated without inventing thresholds. Null source metadata is `UnknownLegacyOrigin` unless creation provenance proves `ConfirmedDirect`.
+
+The Invoicing contract now defines complete document and line facts, independent keyset pages, typed cursors, session metadata, RepeatableRead/RLS/expiry/cancellation semantics, snapshot versus watermark distinction, and coverage/completeness rules. Actual Service code was rechecked: a second charge under the current WorkOrder source tuple receives `invoicing.source_idempotency_conflict` when key/hash differ; it is not silently reused. Per-charge identity is recommended but remains an owner decision.
+
+F01–F25 remain preserved and F26–F50 design fixtures cover the newly closed discrepancies. No production code, migration, public API, frontend, runtime, build, PostgreSQL, or performance work was performed.
