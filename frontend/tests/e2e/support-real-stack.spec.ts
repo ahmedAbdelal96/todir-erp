@@ -456,7 +456,6 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
     const privacySurface = page.locator(".ui-surface").filter({ has: page.getByRole("heading", { name: /إدارة الحجز القانوني|Manage Legal Hold/i }) });
     await privacySurface.locator('button[aria-haspopup="listbox"]').first().click();
     await page.getByRole("option", { name: /SUP-SEED-04/i }).click({ timeout: 5_000 });
-    await page.getByRole("option", { name: /SUP-SEED-04/i }).click({ timeout: 5_000 });
     const caseList = (await (await page.request.get("/api/v1/support/cases?pageSize=100")).json()) as { items: Array<{ id: string; number: string }> };
     const privacyCase = caseList.items.find((item) => item.number === "SUP-SEED-04");
     expect(privacyCase?.id).toBeTruthy();
