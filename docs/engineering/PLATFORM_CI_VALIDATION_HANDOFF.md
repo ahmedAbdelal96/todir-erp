@@ -23,4 +23,4 @@ The independent Linux run [#23](https://github.com/ahmedAbdelal96/todir-erp/acti
 
 `OPEN — Platform/CI maintenance follow-up; not a Module 29 Support release blocker.`
 
-Historical evidence remains historical. Current `origin/dev` is `95406eb6e7c3e6f600d6587d18405e13efecd065`; subsequent Analysis changes remain unrelated to this handoff.
+Historical evidence remains historical. Current `origin/dev` is `4f1a55d329018aa250a1393a0d3acb60a0d1d2b2`; subsequent Analysis changes remain unrelated to this handoff.
