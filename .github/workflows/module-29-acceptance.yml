@@ -147,6 +147,7 @@ jobs:
           (echo > /dev/tcp/127.0.0.1/3310)
 
       - name: Install matching Playwright Chromium and Linux dependencies
+        working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run complete Support real-stack acceptance
