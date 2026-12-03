@@ -4,11 +4,11 @@
 - **Canonical Specification**: `docs/modules/29_ERP_SAAS_HELPDESK_CUSTOMER_SUPPORT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 - **Frontend Product & Design Spec**: `docs/engineering/SUPPORT_FRONTEND_PRODUCT_DESIGN.md`
 - **Backend Baseline**: `f4962e131e29467db785ebb1aae0a3e54a811fa9` + fresh-DB `MigrationPriority` fix (`DbMigrator/Program.cs`), `/portal/context`, case filter params, and Support/Portal seed roles (`IdentitySeed.cs` / `SupportSeed.cs`).
-- **Delivery Status**: `RELEASE BLOCKED — run #25 Support acceptance failed; Product Owner approval is not claimed`
+- **Delivery Status**: `READY FOR PRODUCT OWNER APPROVAL — Product Owner approval is not claimed; MODULE COMPLETE is not declared`
 - **Evidence note (2026-12-02)**: The redaction flow now uses the shared informed-confirmation dialog, with Arabic/English copy and cancel/confirm coverage. Current source typecheck, localization, API drift, Support slice tests, and production build passed. Unrelated work was preserved.
 - **Accepted product SHA**: `7de544630d4d910569ad165827d1fba6458682c2`.
-- **Current synchronized dev**: `3a1b3d09ca20f1bc0001a6f7574bacdecbacaf49` (import fix and workflow pin plus unrelated Analysis corrections preserved).
-- **Current verification**: Run [#23](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47081534782) remains the last complete Support PASS (`8/8`) on `7de544630d4d910569ad165827d1fba6458682c2`. Corrected candidate `13f74840725b1bca8f4cb47504d9f287b464b43e` was executed by run [#26](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47218739757): build, seed, services, and mandatory quality gates completed, but the Support real-stack step exited `1` after 52 seconds. Artifact: [module-29-acceptance-13f74840725b1bca8f4cb47504d9f287b464b43e](https://api.github.com/repos/ahmedAbdelal96/todir-erp/actions/artifacts/15782301118), digest `sha256:5bd83cd38136e1869e8f67f73c966b69dedce2fa7cbd3fd886605af5c9f799c7`. Detailed Playwright logs are not accessible in the current session, so no further assertion is inferred. Live commercial provider activation remains deferred.
+- **Current synchronized dev**: `1bef37afeb353d1f6d373a5127d82ccb9f87afa9` (final localization assertion pin plus unrelated Analysis corrections preserved).
+- **Current verification**: Run [#27](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47220776401) passed on immutable candidate `9db7ff125f75e26d74132e25a1d3b65e62eb0f3b`: Support real-stack acceptance, JSON/NDJSON/CSV import, stale-batch rejection, privacy, portal security, resource navigation, and all mandatory quality gates. Artifact: [module-29-acceptance-9db7ff125f75e26d74132e25a1d3b65e62eb0f3b](https://api.github.com/repos/ahmedAbdelal96/todir-erp/actions/artifacts/15782791640), digest `sha256:c1d8ea905009f932fc17c35090197f3f184c6f91b22e7ebb0cc0104907689223`. Live commercial provider activation remains deferred.
 - **Evidence reconciliation note**: The strengthened legacy-import assertions verify persisted source identity and reconciliation counts (`sourceCases=1`, `imported=1`, `skipped=0`, `errors=0`) for JSON, NDJSON, and CSV. A historical JSON parsing HTTP 500 was not reproducible from the available run evidence; current client parsing rejects malformed input before the API and backend business validation maps to an expected 400. It is retained as a diagnostic note, not overstated as a passing negative-path test.
 
 ---
@@ -80,4 +80,4 @@ Classification legend:
 
 ### Historical versus current evidence
 
-The earlier `d7671d8...` and `8c8b4c2...` local-browser failures, including `ERR_INSUFFICIENT_RESOURCES`, are retained as historical diagnostics. Run #23 is the last complete PASS; run #26 is the current failed verification and must be diagnosed from its Playwright artifact before release approval.
+The earlier `d7671d8...`, `8c8b4c2...`, and failed runs #24–#26 are retained as historical diagnostics. Run #27 is the current complete Linux acceptance result on the corrected candidate.
