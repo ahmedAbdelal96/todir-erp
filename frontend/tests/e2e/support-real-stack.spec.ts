@@ -528,7 +528,7 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await expect(previewRow).toContainText(/مقدم الطلب غير معروف|Requester is unknown/i);
       await expect(previewRow).toContainText(/بيانات SLA التاريخية غير متاحة|Historical SLA evidence is unavailable/i);
       await page.getByTestId("legacy-validate-btn").click();
-      await expect(page.getByText(/تم التحقق|Validated|جاهز للاستيراد|Ready to import/i).first()).toBeVisible();
+      await expect(page.locator('[data-testid^="legacy-import-row-"]').first()).toContainText(/Ready/);
       await page.getByTestId("legacy-commit-btn").click();
       await expect(page.getByText(/Imported|تم الاستيراد/i).first()).toBeVisible();
       await page.getByTestId("legacy-reconcile-btn").click();
