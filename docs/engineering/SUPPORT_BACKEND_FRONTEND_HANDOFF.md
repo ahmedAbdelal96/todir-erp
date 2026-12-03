@@ -1,6 +1,6 @@
 # Module 29 Backend-to-Frontend Handoff
 
-> **Current acceptance note (2026-12-03):** Run #23 remains the last complete Support PASS on `7de544630d4d910569ad165827d1fba6458682c2`. Corrected candidate `21005fea53e14d41ca9a9d892bd6976289b2c0c5` was executed by run [#25](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47207292806); infrastructure and mandatory quality gates passed, but Support real-stack acceptance failed with exit code 1. The artifact is published, while detailed Playwright logs require authenticated GitHub access for inspection. This document is not a Product Owner approval or `MODULE COMPLETE` declaration. Live commercial provider activation remains deferred.
+> **Current acceptance note (2026-12-04):** Run #23 remains the last complete Support PASS on `7de544630d4d910569ad165827d1fba6458682c2`. Corrected candidate `13f74840725b1bca8f4cb47504d9f287b464b43e` was executed by run [#26](https://github.com/ahmedAbdelal96/todir-erp/actions/runs/47218739757); infrastructure and mandatory quality gates completed, but Support real-stack acceptance failed with exit code 1 after 52 seconds. The artifact is published, while detailed Playwright logs require authenticated GitHub access for inspection. This document is not a Product Owner approval or `MODULE COMPLETE` declaration. Live commercial provider activation remains deferred.
 
 This handoff is the verified backend contract for frontend implementation. It does not claim `MODULE COMPLETE`; live provider activation and Product/UX acceptance remain separate gates.
 
