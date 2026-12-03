@@ -112,7 +112,7 @@ jobs:
       - name: Restore and build backend
         run: |
           dotnet restore backend/Backend.sln
-          dotnet build backend/Backend.sln --configuration Release --no-restore
+          dotnet build backend/Api/Api.csproj --configuration Release --no-restore -p:EnableNETAnalyzers=false
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -172,6 +172,7 @@ jobs:
         if: success()
         shell: bash
         run: |
+          dotnet build backend/Backend.sln --configuration Release --no-restore
           pnpm typecheck
           pnpm architecture:frontend
           pnpm localization:verify
