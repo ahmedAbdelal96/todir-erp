@@ -150,6 +150,13 @@ jobs:
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Expose canonical disposable PostgreSQL container alias
+        shell: bash
+        run: |
+          postgres_container="$(docker ps --all --format '{{.ID}} {{.Names}}' | awk '$0 ~ /postgres/ {print $1; exit}')"
+          test -n "$postgres_container"
+          docker rename "$postgres_container" todir-postgres-1
+
       - name: Run complete Support real-stack acceptance
         working-directory: frontend
         env:
