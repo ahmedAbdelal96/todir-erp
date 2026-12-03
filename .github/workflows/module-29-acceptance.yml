@@ -1,6 +1,11 @@
 name: Module 29 acceptance
 
 on:
+  push:
+    branches:
+      - dev
+    paths:
+      - .github/workflows/module-29-acceptance.yml
   workflow_dispatch:
     inputs:
       commit_sha:
