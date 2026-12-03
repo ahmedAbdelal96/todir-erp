@@ -199,3 +199,11 @@ P5-SALES-02 design status is `COMPLETE_FOR_DESIGN_HARDENING` and `NOT_READY_FOR_
 | Runtime/build/PostgreSQL/performance | NOT RUN — OUT OF SCOPE | Documentation/source audit only; no production or frontend changes. |
 
 `P5-SALES-02R1 = COMPLETE_FOR_FINAL_CONTRACT_CLOSURE`; Sales implementation remains `DESIGN_HARDENED_NOT_READY_FOR_IMPLEMENTATION`.
+
+### Final acceptance concern classification
+
+| Concern | Classification | Result |
+|---|---|---|
+| A. Source Coverage Semantics | `BLOCKER` — corrected | Exact finalized-receivable document/line/currency denominators and document/line/amount reconciliation results are now mandatory; incomplete selected channels fail closed. |
+| B. Branchless Authorization | `BLOCKER` — corrected | Branchless records require trusted legal-entity/tenant scope; branch-only permissions cannot access them, and selected-branch scope never includes them. |
+| C. Historical Identity vs Current Display Authorization | `NON-BLOCKING` — verified | Frozen PartyId/historical label is separate from current result/entity permission; denied display does not remove financial facts or bypass authorization. |

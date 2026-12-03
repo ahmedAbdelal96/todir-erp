@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.17-p5-sales-final-contract-closure-2026-12-03",
+  "version": "1.18-p5-sales-final-acceptance-2026-12-03",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_02R1_FINAL_CONTRACT_CLOSURE",
+  "phase": "P5_SALES_02R1_FINAL_ACCEPTANCE_CONTRACT_FREEZE",
   "pinned_branch": "dev",
-  "pinned_sha": "c9fcc65f612db9e54d32455ba0c8607d97d4933e",
+  "pinned_sha": "b099f67433a0c86a3cba563c5421b5621a2e90af",
   "audited_on": "2026-12-03",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -487,6 +487,13 @@
       "confirmed_direct_provenance_versus_unknown_legacy_origin",
       "immutable_privacy_minimal_customer_display_snapshot"
     ],
+    "final_acceptance_concerns": {
+      "source_coverage_semantics": "BLOCKER_CORRECTED",
+      "branchless_authorization": "BLOCKER_CORRECTED",
+      "historical_identity_vs_current_display_authorization": "NON_BLOCKING_VERIFIED"
+    },
+    "contract_frozen": true,
+    "next_phase_created": false,
     "owner_decisions_required": [
       "invoicing_read_session_and_completeness",
       "finance_date_basis_and_net_correction_semantics",

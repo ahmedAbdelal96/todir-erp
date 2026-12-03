@@ -164,3 +164,11 @@ Status: `COMPLETE_FOR_FINAL_CONTRACT_CLOSURE`; Sales implementation remains `DES
 | Runtime/build/PostgreSQL/performance | NOT RUN — OUT OF SCOPE | Documentation/source audit only; no production C#, frontend, migration, snapshot-v2, API, worker or runtime claim. |
 
 The exact source audit, current code boundaries, fail-closed rules and unresolved owner decisions are recorded in [P5-SALES-02R1 evidence](evidence/collections-acceptance/sales-source-contract-hardening.md). This is not implementation readiness, runtime acceptance or `MODULE COMPLETE`.
+
+### Final acceptance concern classification
+
+| Concern | Classification | Result |
+|---|---|---|
+| Source Coverage Semantics | `BLOCKER` — corrected | Added the exact finalized-receivable document/line/currency denominator and explicit document/line/amount reconciliation results. Incomplete selected channels remain fail-closed. |
+| Branchless Authorization | `BLOCKER` — corrected | Aligned the bulk contract with existing Invoicing authorization: branchless documents require legal-entity/tenant scope; branch-only access cannot expand to branchless records. |
+| Historical Customer Identity vs Current Display Authorization | `NON-BLOCKING` — verified | Immutable PartyId/historical label is separate from current trusted result/entity authorization. Denied display hides identity only; financial facts remain intact. |

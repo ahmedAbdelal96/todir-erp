@@ -751,12 +751,25 @@ public sealed record SalesAnalysisSourceCoverage(
 
 public sealed record SalesAnalysisSourceCoverageSummary(
     IReadOnlyList<SalesAnalysisSourceCoverage> Channels,
+    SalesAnalysisPopulationDenominator Denominator,
+    SalesAnalysisCoverageReconciliation Reconciliation,
     SalesAnalysisCompleteness Completeness,
     bool PopulationBoundaryProven,
     bool WatermarkAvailable,
     IReadOnlyList<string> Exclusions,
     IReadOnlyList<string> UnsupportedCases,
     IReadOnlyList<string> Warnings);
+
+public sealed record SalesAnalysisPopulationDenominator(
+    long FinalizedReceivableDocuments,
+    long FinalizedReceivableLines,
+    IReadOnlyList<SalesAnalysisCurrencyCoverage> CurrencyAmounts);
+
+public sealed record SalesAnalysisCoverageReconciliation(
+    bool DocumentsReconciled,
+    bool LinesReconciled,
+    bool CurrencyAmountsReconciled,
+    IReadOnlyList<string> FailedChecks);
 
 public sealed record SalesAnalysisReadSessionMetadata(
     Guid TenantId,
@@ -833,6 +846,7 @@ public sealed record SalesAnalysisReadAuthorizationContext(
     Guid MembershipId,
     Guid LegalEntityId,
     IReadOnlySet<Guid> AuthorizedBranchIds,
+    bool CanReadBranchlessDocuments,
     IReadOnlySet<string> PermissionCodes,
     int AuthorizationVersion,
     string ScopeFingerprint);
@@ -854,7 +868,7 @@ public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
 | Contract area | Rule |
 |---|---|
 | Identity | `TenantId + LegalEntityId + InvoiceId` is the document identity. `TenantId + LegalEntityId + InvoiceId + LineId` is the line identity because the existing line primary key is `(tenant_id, invoice_id, id)` and line IDs are not globally unique. |
-| Authorization | `SalesAnalysisReadAuthorizationContext` is built from the authenticated `AuthorizationSubject`/`SessionContext` and authoritative membership assignments; `ActorId`, `MembershipId`, tenant, legal entity, authorized branches, permission codes, authorization version and scope fingerprint are trusted inputs. Query scope is intersected with this context and can never widen it. A cursor is not an authorization grant. |
+| Authorization | `SalesAnalysisReadAuthorizationContext` is built from the authenticated `AuthorizationSubject`/`SessionContext` and authoritative membership assignments; `ActorId`, `MembershipId`, tenant, legal entity, authorized branches, `CanReadBranchlessDocuments`, permission codes, authorization version and scope fingerprint are trusted inputs. `CanReadBranchlessDocuments` is true only when the evaluated permission has a tenant/legal-entity assignment; a branch-only assignment never grants branchless access. Query scope is intersected with this context and can never widen it. A cursor is not an authorization grant. |
 | Existing source fields | Header IDs, branch, party, direction, document type/lifecycle, dates, currency, price mode, totals, `row_version`, source tuple, and finalized state come from Invoicing. Line IDs/sequence/product/UOM/description/quantity/discount/source reference and frozen line amounts come from the immutable snapshot/line owner data. |
 | Contract-only fields | `SignedNetAmount`, `Origin`, `Completeness`, warnings, `SnapshotIdentity`, source coverage, cursor integrity tag, and session metadata are derived or transport metadata; they are not new persisted database columns. |
 | Financial precision | Source numeric amounts use the existing `numeric(20,6)` scale. C# `decimal` is required; no `double`, display rounding, or cross-currency addition is allowed. Signed values are derived after source positive amounts are read. |
@@ -862,7 +876,7 @@ public interface IInvoicingSalesAnalysisReadSession : IAsyncDisposable
 | Snapshot | `SnapshotIdentity` is an opaque identity for the immutable invoice snapshot and schema version. It is not a reusable transaction snapshot or change watermark. Unsupported/missing snapshot facts suppress `Complete`. |
 | Correction | `CorrectionInvoiceId` and `OriginalInvoiceId` are stable document identities; nullable line IDs are present only when the source can prove the line relation. `RelationshipAmount` is source relationship evidence and may be gross; it never replaces correction-document `NetAmount`. The full edge set is returned so multi-level chains, ambiguity, cycles, missing links and cross-period edges can be evaluated. The current `invoice_relationship` schema is document-level, so line lineage is `DocumentOnly`/`NotReady` unless Invoicing proves a line mapping from frozen source references. |
 | Validation | `LegalEntityId` is non-empty; ranges are half-open and current/comparison periods have equal duration; `SelectedBranches` requires a non-empty distinct list; `EntityWide` means authorized branches plus branchless documents; `UnassignedBranchDocuments` requires no branch IDs; `PageSize` is 1–500; document/line limits are positive; currency codes are uppercase ISO-4217; contract version is supported. |
-| Completeness | `Complete` requires proven finalized receivable population, every selected source channel classified, mandatory snapshots/lines/edges, source coverage and watermark semantics. Each channel is reported independently with documents, lines, per-currency signed amounts, exclusions, unsupported/unavailable/unverified cases and warnings. `Excluded` is explicit and never zero-filled; an in-scope `Unavailable`, `Unsupported` or `Unverified` channel prevents `Complete`. Missing optional product identity may be `PartialWithWarnings`; missing mandatory facts, unsupported schema, invalid/ambiguous/cyclic lineage or unknown population boundary is `NotReady`. |
+| Completeness | `Complete` requires proven finalized receivable population, every selected source channel classified, mandatory snapshots/lines/edges, source coverage and watermark semantics. The session denominator is the exact finalized-receivable document/line/currency population. Included channel counts and amounts must reconcile to that denominator; the reconciliation flags and failed checks are persisted in the session summary. Each channel is reported independently with documents, lines, per-currency signed amounts, exclusions, unsupported/unavailable/unverified cases and warnings. `Excluded` is explicit and never zero-filled; an in-scope `Unavailable`, `Unsupported` or `Unverified` channel prevents `Complete`. Missing optional product identity may be `PartialWithWarnings`; missing mandatory facts, unsupported schema, invalid/ambiguous/cyclic lineage or unknown population boundary is `NotReady`. |
 
 ### T.2 Independent document and line pagination
 
@@ -880,9 +894,9 @@ Every cursor repeats tenant, legal entity, branch scope, both periods, date basi
 
 ### T.4 Source coverage, authorization and origin classification
 
-Source coverage is a set, not one combined top-level flag. Invoicing reports at least `ConfirmedDirect`, `UnknownLegacyOrigin`, `Sales`, `NamedPos`, `AnonymousPos`, `Projects` and `Service` independently on both document and line pages, plus the session summary. Every item carries `PopulationStatus`, document/line counts, per-currency signed amounts, exclusions, unsupported cases, warnings, `PopulationBoundaryProven` and `WatermarkAvailable`. A channel cannot be silently omitted because it is empty or difficult to query: empty-but-proven is `Included` with zero counts; anonymous POS is `Excluded` with an explicit exclusion; unavailable, unsupported or unverified selected material channels are not `Complete`.
+Source coverage is a set, not one combined top-level flag. Invoicing reports at least `ConfirmedDirect`, `UnknownLegacyOrigin`, `Sales`, `NamedPos`, `AnonymousPos`, `Projects` and `Service` independently on both document and line pages, plus the session summary. Every item carries `PopulationStatus`, document/line counts, per-currency signed amounts, exclusions, unsupported cases, warnings, `PopulationBoundaryProven` and `WatermarkAvailable`. The session summary carries the exact finalized-receivable denominator and explicit document, line and currency-amount reconciliation results. Included channel counts/amounts must reconcile to that denominator; excluded, unavailable, unsupported and unverified populations are counted and reported separately and never treated as included. A channel cannot be silently omitted because it is empty or difficult to query: empty-but-proven is `Included` with zero counts; anonymous POS is `Excluded` with an explicit exclusion; unavailable, unsupported or unverified selected material channels are not `Complete`.
 
-The capability must derive authorization from the trusted authenticated context, not from caller-supplied actor, membership, tenant or permission fields. The existing repository boundary is `AuthorizationSubject` loaded by `IAuthorizationSubjectStore`, evaluated by `IPermissionAuthorizer`, and backed by `SessionContext` claims for actor/membership/tenant. Invoicing must revalidate active identity/membership, tenant, legal-entity and branch assignments plus the definition permission at session start and before each sensitive continuation/expiry boundary. A requested legal entity or branch set may only narrow the trusted scope; it may never widen it. Missing context, stale authorization version, invalid membership, denied permission, tenant/entity mismatch, or branch outside the assignment fails closed without disclosing record existence. `ScopeFingerprint` binds the cursor/session, but it is evidence of the authorization decision, never an authorization grant.
+The capability must derive authorization from the trusted authenticated context, not from caller-supplied actor, membership, tenant or permission fields. The existing repository boundary is `AuthorizationSubject` loaded by `IAuthorizationSubjectStore`, evaluated by `IPermissionAuthorizer`, and backed by `SessionContext` claims for actor/membership/tenant. Invoicing must revalidate active identity/membership, tenant, legal-entity and branch assignments plus the definition permission at session start and before each sensitive continuation/expiry boundary. A requested legal entity or branch set may only narrow the trusted scope; it may never widen it. `EntityWide` requires legal-entity/tenant scope and may include branchless documents only when `CanReadBranchlessDocuments=true`; `SelectedBranches` is limited to the authorized non-null branch IDs and never includes branchless documents; `UnassignedBranchDocuments` requires `CanReadBranchlessDocuments=true`. Missing context, stale authorization version, invalid membership, denied permission, tenant/entity mismatch, or branch outside the assignment fails closed without disclosing record existence. `ScopeFingerprint` binds the cursor/session, but it is evidence of the authorization decision, never an authorization grant.
 
 | Source | Population and inclusion | Exclusion/unsupported case | Completeness consequence |
 |---|---|---|---|
