@@ -57,7 +57,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       minio:
-        image: minio/minio:RELEASE.2024-06-13T22-53-53Z
+        image: jumpserver/minio:RELEASE.2024-06-13T22-53-53Z@sha256:fea940414bd63fc721a8f5a1103d00b58312ecb9cdb89557b1164f32f23777f8
         env:
           MINIO_ROOT_USER: todir
           MINIO_ROOT_PASSWORD: LocalObject-2026-Module28!
@@ -69,6 +69,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+        command: server /data --console-address :9001
       clamav:
         image: clamav/clamav:1.5.4_base-debian13-slim
         ports:
@@ -173,7 +174,7 @@ jobs:
         run: pnpm exec playwright test tests/e2e/support-real-stack.spec.ts --config=playwright.support.config.ts --workers=1
 
       - name: Run mandatory repository quality gates
-        if: always()
+        if: success()
         shell: bash
         run: |
           pnpm typecheck
@@ -189,11 +190,20 @@ jobs:
         shell: bash
         run: |
           mkdir -p artifacts/module-29-acceptance
-          git rev-parse HEAD > artifacts/module-29-acceptance/tested-sha.txt
+          if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git rev-parse HEAD > artifacts/module-29-acceptance/tested-sha.txt
+          else
+            echo "checkout was not reached" > artifacts/module-29-acceptance/tested-sha.txt
+          fi
           docker ps --all > artifacts/module-29-acceptance/services.txt
           docker compose version > artifacts/module-29-acceptance/docker-compose-version.txt 2>&1 || true
           for service in postgres rabbitmq minio clamav; do
-            docker ps --filter "ancestor=$service" --format '{{.ID}}' | head -n 1 | xargs -r docker logs > "artifacts/module-29-acceptance/${service}.log" 2>&1 || true
+            container_id="$(docker ps --all --format '{{.ID}} {{.Names}}' | awk -v service="$service" '$0 ~ service {print $1; exit}')"
+            if [ -n "$container_id" ]; then
+              docker logs "$container_id" > "artifacts/module-29-acceptance/${service}.log" 2>&1 || true
+            else
+              echo "service container was not created" > "artifacts/module-29-acceptance/${service}.log"
+            fi
           done
           cp -R frontend/test-results artifacts/module-29-acceptance/ 2>/dev/null || true
           cp -R frontend/playwright-report artifacts/module-29-acceptance/ 2>/dev/null || true
