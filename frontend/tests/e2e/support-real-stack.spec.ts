@@ -534,7 +534,12 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await page.getByTestId("legacy-reconcile-btn").click();
       const reconciliation = page.getByTestId("legacy-import-reconciliation");
       await expect(reconciliation).toBeVisible();
-      await expect(reconciliation).toContainText(/\d+\s*\/\s*\d+/);
+      await expect(reconciliation).toHaveAttribute("data-source-system", `legacy-ui-${format.name}`);
+      await expect(reconciliation).toHaveAttribute("data-batch-reference", `batch-${format.name}-${suffix}`);
+      await expect(reconciliation).toHaveAttribute("data-source-cases", "1");
+      await expect(reconciliation).toHaveAttribute("data-imported", "1");
+      await expect(reconciliation).toHaveAttribute("data-skipped", "0");
+      await expect(reconciliation).toHaveAttribute("data-errors", "0");
     }
     await saveArtifact(page, "10-support-admin.png");
   });

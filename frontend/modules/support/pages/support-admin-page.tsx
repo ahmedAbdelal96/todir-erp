@@ -472,7 +472,16 @@ export function SupportAdminPage(): React.JSX.Element {
             )}
           </div>
           {importReconciliation && (
-            <div data-testid="legacy-import-reconciliation" style={{ marginTop: "0.75rem", fontSize: "0.875rem" }}>
+            <div
+              data-testid="legacy-import-reconciliation"
+              data-source-system={importReconciliation.sourceSystem}
+              data-batch-reference={importReconciliation.batchReference}
+              data-source-cases={importReconciliation.sourceCases}
+              data-imported={importReconciliation.imported}
+              data-skipped={importReconciliation.skipped}
+              data-errors={importReconciliation.errors}
+              style={{ marginTop: "0.75rem", fontSize: "0.875rem" }}
+            >
               <BidiText>{`${importReconciliation.sourceSystem} / ${importReconciliation.batchReference}: ${importReconciliation.imported} / ${importReconciliation.sourceCases}`}</BidiText>
             </div>
           )}
