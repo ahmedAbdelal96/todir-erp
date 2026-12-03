@@ -81,6 +81,7 @@ export default defineConfig({
         ASPNETCORE_ENVIRONMENT: "Development",
         TODIR_ENABLE_ACCEPTANCE_DIAGNOSTICS: "true",
         TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: diagnosticToken,
+        TODIR_RATE_LIMIT_API_PERMITS: process.env["TODIR_RATE_LIMIT_API_PERMITS"] || "120",
         TODIR_FILES_BUCKET: process.env["TODIR_FILES_BUCKET"] || "support-acceptance-files",
         TODIR_FILES_PUBLIC_ENDPOINT: process.env["TODIR_FILES_PUBLIC_ENDPOINT"] || "http://127.0.0.1:19000",
         TODIR_FILES_ACCESS_KEY: process.env["TODIR_FILES_ACCESS_KEY"] || "todir",

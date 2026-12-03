@@ -360,6 +360,10 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       headers: { "X-CSRF-TOKEN": ownerCsrf2 }
     });
     expect(triageRes.ok()).toBeTruthy();
+    const persistedTriageRes = await ownerCtx.request.get(`/api/v1/service/requests/${svcHandoff!.linkedObjectId}`);
+    expect(persistedTriageRes.ok()).toBeTruthy();
+    const persistedTriage = (await persistedTriageRes.json()) as { state?: string };
+    expect(persistedTriage.state).toBe("Triaged");
     await ownerCtx.close();
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.getByText(/تم الفرز|Triaged/i).first()).toBeVisible({ timeout: 15_000 });

@@ -48,6 +48,30 @@ public sealed class ApiCompositionTests : DatabaseIntegrationTestBase
     }
 
     [Fact]
+    public async Task DefaultApiRateLimitRejectsRequestsAfterConfiguredWindowIsExhausted()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION to the configured runtime database for the rate-limit gate.");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("TODIR_DATABASE_CONNECTION", connectionString);
+            builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+            builder.UseSetting("TODIR_RATE_LIMIT_API_PERMITS", "2");
+        });
+        using var client = factory.CreateClient();
+
+        using var first = await client.GetAsync("/api/v1/support/cases");
+        using var second = await client.GetAsync("/api/v1/support/cases");
+        using var third = await client.GetAsync("/api/v1/support/cases");
+
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, first.StatusCode);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.True(third.Headers.Contains("Retry-After"));
+    }
+
+    [Fact]
     public async Task DevelopmentOpenApiIncludesFinBaseRoutesAndFinancialAmountsAsStrings()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")

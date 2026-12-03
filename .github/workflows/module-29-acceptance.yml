@@ -186,6 +186,7 @@ jobs:
           TODIR_DB_PASSWORD: todir-app-dev
           SEED_DEFAULT_PASSWORD: TodirDev2026!
           TODIR_ACCEPTANCE_DIAGNOSTIC_TOKEN: support-acceptance-diag-2026
+          TODIR_RATE_LIMIT_API_PERMITS: "1000"
           SUPPORT_FRONTEND_MODE: production
           TODIR_FILES_BUCKET: support-acceptance-files
           TODIR_FILES_PUBLIC_ENDPOINT: http://127.0.0.1:19000
