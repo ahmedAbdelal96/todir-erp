@@ -541,6 +541,15 @@ test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack
       await expect(reconciliation).toHaveAttribute("data-skipped", "0");
       await expect(reconciliation).toHaveAttribute("data-errors", "0");
     }
+    const invalidCsv = `RowReference,ExternalCaseId,Subject,Description,State,Priority,Severity,Channel,RequesterAddress,RequesterDisplayName,ExternalAgentReference,WaitingOn,OriginalCreatedAt,OriginalUpdatedAt,OriginalResolvedAt,OriginalClosedAt,Messages\nrow-invalid-${suffix},ticket-invalid-${suffix},"Invalid date",Description,Open,High,Normal,Email,,"Unknown legacy requester",,,,not-a-date,,,"${JSON.stringify(rows[0].Messages).replaceAll('"', '""')}"`;
+    await page.getByLabel(/النظام السابق|Source System/i).fill(`legacy-ui-invalid-${suffix}`);
+    await page.getByLabel(/مرجع الدفعة|Batch Reference/i).fill(`batch-invalid-${suffix}`);
+    await page.locator('input[type="file"]').setInputFiles({ name: "support-import-invalid.csv", mimeType: "text/csv", buffer: Buffer.from(invalidCsv, "utf8") });
+    await page.getByRole("button", { name: /مراجعة التحقق|Review validation/i }).click();
+    await expect(page.getByRole("alert")).toContainText(/تاريخ الإنشاء غير صالح|valid creation date/i);
+    await expect(page.getByTestId("legacy-import-preview")).toHaveCount(0);
+    await expect(page.getByTestId("legacy-import-reconciliation")).toHaveCount(0);
+    await expect(page.getByTestId("legacy-commit-btn")).toHaveCount(0);
     await saveArtifact(page, "10-support-admin.png");
   });
 

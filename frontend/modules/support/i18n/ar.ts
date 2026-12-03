@@ -323,7 +323,12 @@ export const ar = {
     "support.privacy_legal_hold_active": "الحالة خاضعة لحجز قانوني يمنع التنقيح حالياً.",
     "support.queue_empty": "لا توجد حالات غير معينة في هذا الصف حالياً.",
     "support.sla_policy_not_found": "لا توجد سياسة مستوى خدمة مطابقة لهذه الحالة.",
-    "support.handoff_context_scope_invalid": "نطاق الشركة أو العميل في الإحالة لا يطابق بيانات الحالة."
+    "support.handoff_context_scope_invalid": "نطاق الشركة أو العميل في الإحالة لا يطابق بيانات الحالة.",
+    "support.import_file_empty": "ملف الاستيراد فارغ.",
+    "support.import_payload_invalid": "هيكل ملف الاستيراد غير صالح. راجع حقول JSON أو NDJSON أو CSV.",
+    "support.import_created_at_invalid": "يجب أن يحتوي كل صف على تاريخ إنشاء صالح؛ وتُترك التواريخ الاختيارية فارغة أو تُكتب بصيغة صحيحة.",
+    "support.import_message_count_invalid": "يجب أن يحتوي كل صف على مصفوفة رسائل.",
+    "support.import_message_created_at_invalid": "يجب أن تحتوي كل رسالة على تاريخ إنشاء صالح."
   },
   customer360: {
     title: "سجل العميل المتكامل (Customer 360)",

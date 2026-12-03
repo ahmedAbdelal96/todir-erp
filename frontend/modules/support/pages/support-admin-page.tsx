@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../../../components/pages/page-header.tsx";
@@ -42,24 +42,73 @@ function parseDelimitedLine(line: string): string[] {
   return values;
 }
 
+const optionalImportDateFields = ["OriginalUpdatedAt", "OriginalResolvedAt", "OriginalClosedAt"] as const;
+const optionalImportTextFields = ["Description", "RequesterAddress", "RequesterDisplayName", "ExternalAgentReference", "WaitingOn"] as const;
+
+function normalizeDate(value: unknown, errorCode: string, required: boolean): string | null {
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
+    if (required) throw new Error(errorCode);
+    return null;
+  }
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) throw new Error(errorCode);
+  return new Date(value).toISOString();
+}
+
+function normalizeLegacyRows(rows: unknown[]): unknown[] {
+  return rows.map((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("support.import_payload_invalid");
+    const row = { ...(value as Record<string, unknown>) };
+    row.OriginalCreatedAt = normalizeDate(row.OriginalCreatedAt, "support.import_created_at_invalid", true);
+    for (const field of optionalImportDateFields) row[field] = normalizeDate(row[field], "support.import_created_at_invalid", false);
+    for (const field of optionalImportTextFields) {
+      if (typeof row[field] === "string" && row[field].trim() === "") row[field] = null;
+    }
+    if (!Array.isArray(row.Messages)) throw new Error("support.import_message_count_invalid");
+    row.Messages = row.Messages.map((message) => {
+      if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("support.import_payload_invalid");
+      const normalizedMessage = { ...(message as Record<string, unknown>) };
+      if (typeof normalizedMessage.SenderExternalReference === "string" && normalizedMessage.SenderExternalReference.trim() === "") {
+        normalizedMessage.SenderExternalReference = null;
+      }
+      normalizedMessage.OriginalCreatedAt = normalizeDate(normalizedMessage.OriginalCreatedAt, "support.import_message_created_at_invalid", true);
+      return normalizedMessage;
+    });
+    return row;
+  });
+}
+
 function parseLegacyFile(text: string, fileName: string): unknown[] {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("support.import_file_empty");
   if (fileName.toLowerCase().endsWith(".csv")) {
     const lines = trimmed.split(/\r?\n/).filter(Boolean);
     const headers = parseDelimitedLine(lines[0] ?? "");
-    return lines.slice(1).map((line) => {
-      const row = Object.fromEntries(parseDelimitedLine(line).map((value, index) => [headers[index] ?? `column_${index + 1}`, value]));
-      for (const key of ["Messages", "messages"]) {
-        if (typeof row[key] === "string" && row[key].trim()) row[key] = JSON.parse(row[key]);
-      }
-      return row;
-    });
+    try {
+      return normalizeLegacyRows(lines.slice(1).map((line) => {
+        const row = Object.fromEntries(parseDelimitedLine(line).map((value, index) => [headers[index] ?? `column_${index + 1}`, value]));
+        for (const key of ["Messages", "messages"]) {
+          if (typeof row[key] === "string" && row[key].trim()) row[key] = JSON.parse(row[key]);
+        }
+        return row;
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("support.")) throw error;
+      throw new Error("support.import_payload_invalid");
+    }
   }
-  if (fileName.toLowerCase().endsWith(".ndjson")) return trimmed.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
-  const parsed = JSON.parse(trimmed) as unknown;
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && typeof parsed === "object" && Array.isArray((parsed as { rows?: unknown[] }).rows)) return (parsed as { rows: unknown[] }).rows;
+  try {
+    if (fileName.toLowerCase().endsWith(".ndjson")) {
+      return normalizeLegacyRows(trimmed.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)));
+    }
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) return normalizeLegacyRows(parsed);
+    if (parsed && typeof parsed === "object" && Array.isArray((parsed as { rows?: unknown[] }).rows)) {
+      return normalizeLegacyRows((parsed as { rows: unknown[] }).rows);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("support.")) throw error;
+    throw new Error("support.import_payload_invalid");
+  }
   throw new Error("support.import_payload_invalid");
 }
 
@@ -128,9 +177,16 @@ export function SupportAdminPage(): React.JSX.Element {
   const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
   const [importBatch, setImportBatch] = useState<SupportLegacyImportBatchView | null>(null);
   const [importReconciliation, setImportReconciliation] = useState<SupportLegacyImportReconciliationView | null>(null);
+  const importRevisionRef = useRef(0);
 
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+
+  const invalidateImportState = () => {
+    importRevisionRef.current += 1;
+    setImportBatch(null);
+    setImportReconciliation(null);
+  };
 
   const handleResolveIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,6 +284,8 @@ export function SupportAdminPage(): React.JSX.Element {
   };
 
   const handlePreviewImport = async () => {
+    invalidateImportState();
+    const operationRevision = importRevisionRef.current;
     setPending(true);
     setFeedback(null);
     try {
@@ -243,7 +301,7 @@ export function SupportAdminPage(): React.JSX.Element {
         fileSha256,
         rows
       });
-      setImportBatch(batch);
+      if (operationRevision === importRevisionRef.current) setImportBatch(batch);
     } catch (err) {
       setFeedback({ tone: "danger", text: mapSupportError(err, t) });
     } finally {
@@ -393,15 +451,21 @@ export function SupportAdminPage(): React.JSX.Element {
             <span style={{ color: "#486581" }}>{t("labels.uploadImportFile")}</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem", marginBottom: "0.75rem" }}>
-            <TextField label={t("labels.sourceSystem")} value={sourceSystem} onChange={setSourceSystem} inputDir="ltr" />
-            <TextField label={t("labels.batchReference")} value={batchRef} onChange={setBatchRef} inputDir="ltr" />
+            <TextField label={t("labels.sourceSystem")} value={sourceSystem} onChange={(value) => { invalidateImportState(); setSourceSystem(value); }} inputDir="ltr" />
+            <TextField label={t("labels.batchReference")} value={batchRef} onChange={(value) => { invalidateImportState(); setBatchRef(value); }} inputDir="ltr" />
             <label style={{ display: "flex", flexDirection: "column", gap: "0.35rem", fontWeight: 700 }}>
               <span>{t("labels.uploadImportFile")}</span>
               <input type="file" accept=".json,.ndjson,.csv" onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
+                invalidateImportState();
                 setImportFileName(file.name);
-                void file.text().then((text) => setLegacyRowsJson(text));
+                const fileRevision = importRevisionRef.current;
+                void file.text().then((text) => {
+                  if (fileRevision === importRevisionRef.current) setLegacyRowsJson(text);
+                }).catch((err: unknown) => {
+                  if (fileRevision === importRevisionRef.current) setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+                });
               }} />
               {importFileName && <small style={{ color: "#486581" }}>{importFileName}</small>}
             </label>
@@ -409,7 +473,12 @@ export function SupportAdminPage(): React.JSX.Element {
           <details open={advancedImportOpen} onToggle={(e) => setAdvancedImportOpen(e.currentTarget.open)}>
             <summary style={{ cursor: "pointer", fontWeight: 700 }}>{t("labels.advancedImport")}</summary>
             <div style={{ marginTop: "0.75rem" }}>
-              <TextArea label={t("labels.legacyPayload")} value={legacyRowsJson} onChange={setLegacyRowsJson} rows={3} />
+              <TextArea
+                label={t("labels.legacyPayload")}
+                value={legacyRowsJson}
+                onChange={(value) => { invalidateImportState(); setLegacyRowsJson(value); }}
+                rows={3}
+              />
             </div>
           </details>
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap" }}>
@@ -448,7 +517,22 @@ export function SupportAdminPage(): React.JSX.Element {
                   variant="secondary"
                   isLoading={pending}
                   data-testid="legacy-validate-btn"
-                  onPress={async () => setImportBatch(await supportApi.validateLegacyImport(importBatch.batchId))}
+                  onPress={async () => {
+                    const operationRevision = importRevisionRef.current;
+                    setPending(true);
+                    setFeedback(null);
+                    try {
+                      const batch = await supportApi.validateLegacyImport(importBatch.batchId);
+                      if (operationRevision === importRevisionRef.current) {
+                        setImportReconciliation(null);
+                        setImportBatch(batch);
+                      }
+                    } catch (err) {
+                      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+                    } finally {
+                      setPending(false);
+                    }
+                  }}
                 >
                   {t("labels.validateImport")}
                 </Button>
@@ -456,7 +540,22 @@ export function SupportAdminPage(): React.JSX.Element {
                   variant="primary"
                   isLoading={pending}
                   data-testid="legacy-commit-btn"
-                  onPress={async () => setImportBatch(await supportApi.commitLegacyImport(importBatch.batchId))}
+                  onPress={async () => {
+                    const operationRevision = importRevisionRef.current;
+                    setPending(true);
+                    setFeedback(null);
+                    try {
+                      const batch = await supportApi.commitLegacyImport(importBatch.batchId);
+                      if (operationRevision === importRevisionRef.current) {
+                        setImportReconciliation(null);
+                        setImportBatch(batch);
+                      }
+                    } catch (err) {
+                      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+                    } finally {
+                      setPending(false);
+                    }
+                  }}
                 >
                   {t("labels.commitImport")}
                 </Button>
@@ -464,7 +563,19 @@ export function SupportAdminPage(): React.JSX.Element {
                   variant="secondary"
                   isLoading={pending}
                   data-testid="legacy-reconcile-btn"
-                  onPress={async () => setImportReconciliation(await supportApi.reconcileLegacyImport(importBatch.batchId))}
+                  onPress={async () => {
+                    const operationRevision = importRevisionRef.current;
+                    setPending(true);
+                    setFeedback(null);
+                    try {
+                      const reconciliation = await supportApi.reconcileLegacyImport(importBatch.batchId);
+                      if (operationRevision === importRevisionRef.current) setImportReconciliation(reconciliation);
+                    } catch (err) {
+                      setFeedback({ tone: "danger", text: mapSupportError(err, t) });
+                    } finally {
+                      setPending(false);
+                    }
+                  }}
                 >
                   {t("labels.reconcileImport")}
                 </Button>

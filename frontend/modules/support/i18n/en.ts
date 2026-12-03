@@ -323,7 +323,12 @@ export const en = {
     "support.privacy_legal_hold_active": "Legal hold is active and blocks redaction.",
     "support.queue_empty": "No unassigned cases are currently in this queue.",
     "support.sla_policy_not_found": "No matching SLA policy was found for this case.",
-    "support.handoff_context_scope_invalid": "Handoff legal entity or customer does not match the case."
+    "support.handoff_context_scope_invalid": "Handoff legal entity or customer does not match the case.",
+    "support.import_file_empty": "The import file is empty.",
+    "support.import_payload_invalid": "The import file structure is invalid. Check the JSON, NDJSON, or CSV fields.",
+    "support.import_created_at_invalid": "Each row must contain a valid creation date; optional dates must be blank or valid dates.",
+    "support.import_message_count_invalid": "Each row must contain a messages array.",
+    "support.import_message_created_at_invalid": "Each message must contain a valid creation date."
   },
   customer360: {
     title: "Customer 360 Context",

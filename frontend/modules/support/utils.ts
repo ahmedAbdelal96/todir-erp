@@ -63,6 +63,7 @@ export function handoffStateIntent(state: string): StatusIntent {
 }
 
 export function mapSupportError(err: unknown, t: TFunction<"support">): string {
+  const localCode = err instanceof Error && err.message.startsWith("support.") ? err.message : undefined;
   if (err instanceof ApiError) {
     const code =
       (err.problemDetails as { code?: string } | undefined)?.code ??
@@ -84,6 +85,13 @@ export function mapSupportError(err: unknown, t: TFunction<"support">): string {
     if (err.status === 409) {
       return t("errors.support.invalid_case_transition");
     }
+  }
+  if (localCode) {
+    const translated = (t as unknown as (k: string, o?: { defaultValue?: string }) => string)(
+      `errors.${localCode}`,
+      { defaultValue: "" }
+    );
+    if (translated) return translated;
   }
   return t("labels.errorGeneric");
 }
