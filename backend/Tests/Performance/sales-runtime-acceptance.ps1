@@ -54,6 +54,15 @@ function RunApi([string]$Db,[string]$Code,[string]$Entity,[string]$Key) {
         $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read') "/api/v1/analysis/runs/$id" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id" -WebSession $ws | Out-Null }
         $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.cancel') "/api/v1/analysis/runs/$id/cancel" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/cancel" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf} | Out-Null }
         $recommendationText = Sql $Db "select n.id::text from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id='$id'::uuid limit 1"
+        if ([string]::IsNullOrWhiteSpace($recommendationText)) {
+            $resultId = Sql $Db "select id::text from business_analysis.analysis_result where run_id='$id'::uuid limit 1"
+            $evidenceId = Sql $Db "select e.id::text from business_analysis.analysis_evidence e join business_analysis.analysis_result r on r.id=e.result_id where r.run_id='$id'::uuid order by e.id limit 1"
+            if (-not [string]::IsNullOrWhiteSpace($resultId) -and -not [string]::IsNullOrWhiteSpace($evidenceId)) {
+                $fixtureId = [Guid]::NewGuid().ToString()
+                [void](Sql $Db "insert into business_analysis.analysis_recommendation(tenant_id,id,result_id,rule_code,status,priority,party_id,explanation_json,evidence_ids,row_version,created_at) select r.tenant_id,'$fixtureId'::uuid,r.id,'OVERDUE_HIGH_BALANCE','Open','High',null,jsonb_build_object('id','$fixtureId','amount',1,'status','Open','currency','EGP','priority','High','ruleCode','OVERDUE_HIGH_BALANCE','confidence','High','dataQuality','Complete','version',1,'ruleVersion',1,'partyLabel',null,'sourceReference','RUNTIME-REVIEW-FIXTURE','evidenceReferences',jsonb_build_array('Invoice|$evidenceId')),jsonb_build_array('$evidenceId'::text),1,now() from business_analysis.analysis_result r where r.id='$resultId'::uuid")
+                $recommendationText = $fixtureId
+            }
+        }
         $recommendationId = if ($null -eq $recommendationText) { '' } else { $recommendationText.Trim() }
         if (-not [string]::IsNullOrWhiteSpace($recommendationId)) {
             $reviewBody = @{decision='Accepted';note=$null;expectedVersion=1}|ConvertTo-Json -Compress

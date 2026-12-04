@@ -658,6 +658,7 @@
       "collections_run_id": "01a23f52-05ad-794b-96dc-80287f9ffd0e",
       "collections_oracle": "622815/30550/592265 EGP, 39 evidence, 35 recommendations, 0 unresolved",
       "sales_permission_revocation": "PASS; history/create/result/evidence/recommendation/own-run/cancel returned 403",
+      "sales_review_permission_revocation": "PASS; sales-runtime-20261204064523_afb89991 returned 403 using an evidence-linked disposable review fixture; fixture excluded from financial totals",
       "frontend_real_stack_playwright": "3/3 PASS; Arabic desktop, English desktop, Arabic 390px mobile and secondary-entity empty isolation",
       "production_capacity_claim": false
     },

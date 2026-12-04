@@ -237,6 +237,7 @@ Fresh local identifiers and results:
 - Sales API + AnalysisWorker run `01a23f51-af21-7cb5-ae50-38cb2061a498`: **2,200 EGP**, 6 evidence, 0 unresolved.
 - Collections v3 API + AnalysisWorker run `01a23f52-05ad-794b-96dc-80287f9ffd0e`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved.
 - Sales permission revocation: history, create, result, evidence, recommendation, own-run and cancel boundaries all returned **403** after removing the corresponding scoped permission, then were restored.
+- Follow-up review-boundary probe `sales-runtime-20261204064523_afb89991` used one persisted evidence-linked disposable fixture because the exact Sales oracle emitted no recommendations; revoking `analysis.sales-intelligence.recommendation.review` returned **403**, and the restored-permission review completed before disposal. The fixture was not used for financial totals.
 - Frontend real-stack Playwright: **3/3 PASS** against local Vite/API/Worker/PostgreSQL. The run covered no implicit execution, real publication, review persistence, 409 recovery, English desktop, Arabic desktop, 390px Arabic mobile and secondary-entity empty isolation. Fresh screenshots were inspected.
 
 The local performance attempt reached worker publication at 1k/10k/20k mixed invoice/POS workloads but did not produce a complete new matrix report after free disk fell to approximately 492MB. Historical bounded 1k–100k artifacts remain explicitly non-production evidence. Do not claim a new performance pass or capacity envelope from this attempt.
