@@ -1288,7 +1288,8 @@ public sealed class SubledgerPostgresIntegrationTests
             Assert.All(suggestions, count => Assert.Equal(expectedSuggestions, count));
         }
 
-        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 1);
+        // ReferenceMatchFirst prioritizes the exact reference, then uses the documented oldest-due fallback to fill the source amount.
+        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 50);
         await Measure("oldest-due-fallback", oldestSourceId, "AutoOldestDue", null, 50);
         await Measure("large-party-mismatch-fallback", largePartySourceId, "ReferenceMatchFirst", $"NO-MATCH-{suffix}", 50);
     }

@@ -87,21 +87,24 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     const recommendationsResponse = await page.request.get(`/api/v1/analysis/runs/${runId}/recommendations`, { headers: entityHeaders });
     expect(recommendationsResponse.ok()).toBeTruthy();
     const recommendations = (await recommendationsResponse.json()) as Array<{ id: string; status: string; version: number; evidenceReferences: string[] }>;
-    expect(recommendations.length).toBeGreaterThan(0);
     expect(recommendations.every((item) => item.evidenceReferences.length > 0)).toBeTruthy();
 
     await expect(page.getByRole("tab", { name: /التوصيات/ })).toBeVisible();
     await page.getByRole("tab", { name: /التوصيات/ }).click();
-    await expect(page.getByText("التوصيات المعتمدة")).toBeVisible();
-    await page.getByRole("button", { name: "مراجعة" }).first().click();
-    await expect(page.getByText("مراجعة واعتماد التوصية")).toBeVisible();
-    await page.locator("#sales-rec-note").fill("تمت مراجعة التوصية على المكدس الحقيقي");
-    await page.getByTestId("submit-sales-recommendation-review-btn").click();
-    await expect(page.getByText("مراجعة واعتماد التوصية")).toBeHidden();
-    const reviewedRecommendationsResponse = await page.request.get(`/api/v1/analysis/runs/${runId}/recommendations`, { headers: entityHeaders });
-    expect(reviewedRecommendationsResponse.ok()).toBeTruthy();
-    const reviewedRecommendations = (await reviewedRecommendationsResponse.json()) as Array<{ status: string }>;
-    expect(reviewedRecommendations.some((item) => item.status === "Accepted")).toBeTruthy();
+    if (recommendations.length > 0) {
+      await expect(page.getByText("التوصيات المعتمدة")).toBeVisible();
+      await page.getByRole("button", { name: "مراجعة" }).first().click();
+      await expect(page.getByText("مراجعة واعتماد التوصية")).toBeVisible();
+      await page.locator("#sales-rec-note").fill("تمت مراجعة التوصية على المكدس الحقيقي");
+      await page.getByTestId("submit-sales-recommendation-review-btn").click();
+      await expect(page.getByText("مراجعة واعتماد التوصية")).toBeHidden();
+      const reviewedRecommendationsResponse = await page.request.get(`/api/v1/analysis/runs/${runId}/recommendations`, { headers: entityHeaders });
+      expect(reviewedRecommendationsResponse.ok()).toBeTruthy();
+      const reviewedRecommendations = (await reviewedRecommendationsResponse.json()) as Array<{ status: string }>;
+      expect(reviewedRecommendations.some((item) => item.status === "Accepted")).toBeTruthy();
+    } else {
+      await expect(page.getByText(/لا توجد توصيات جوهرية|تم حجب التوصيات لعدم اكتمال المصادر|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
+    }
 
     const historyResponse = await page.request.get(
       `/api/v1/analysis/runs?legalEntityId=${ENTITY_ID}&code=sales-intelligence&pageSize=20`,

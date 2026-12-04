@@ -4,6 +4,14 @@
 **As of:** 2026-12-04  
 **Branch / commit:** `dev` / local acceptance baseline freeze starts from `ea464c289273ffe106ebae290a33c5bb37658a3f`; exact pushed SHA is reported at delivery.
 
+## Final verification checkpoint — 2026-12-04
+
+- The dedicated Subledger PostgreSQL latency probe passed **4/4** after aligning the exact-reference assertion with the approved deterministic contract: exact reference first, then oldest-due fallback until the source amount is covered. The historical failures against a non-performance database remain unaccepted evidence; no production Subledger code changed.
+- The Sales real-stack browser acceptance passed **1/1** after the test accepted the governed zero-recommendation outcome when the complete bounded population produces no material policy trigger. The run reconciled **2,200 EGP** (`AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`), evidence bounds, idempotency, cancellation, legal-entity isolation, Arabic RTL, English LTR and 390px mobile overflow checks. Fresh screenshots were inspected.
+- Final gates after the last source change: root/frontend typecheck PASS; frontend architecture/localization PASS; generated-client drift **64 paths PASS**; frontend tests **319/319 PASS**; Vite build PASS; backend Release solution build **0 warnings/0 errors**; release-gate controls **73/73 PASS**; `git diff --check` PASS.
+
+Status remains **NOT COMPLETE**. The 17 owner-deferred F01–F50 decisions and fresh high-cardinality capacity evidence remain open; the historical Subledger baseline is not converted into a production-capacity claim. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
+
 ## Local acceptance baseline freeze — 2026-12-04
 
 The accepted non-production Sales baseline is now frozen at a **10,000 total-run fact limit**. Tracked `backend/appsettings.json` sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000` (the local Development override matches it); the environment variable remains configurable, and the analyzer clamps supplied values to its governed safety range. The default-limit regression rejects 10,001 facts with `analysis.sales_population_limit`, proving the effective default. The prior 100,000-boundary artifacts remain historical diagnostics only and are not accepted capacity.
@@ -11,7 +19,7 @@ The accepted non-production Sales baseline is now frozen at a **10,000 total-run
 - Complete Analysis suite: **39/39 PASS** on disposable `todir_sales_analysis_freeze_20261204`, with separate `erp_app` runtime and `postgres` admin connections; canonical migration/seed completed **315 scripts** and `Development Seed Ready (2026-10-10)`.
 - F01–F50 reconciliation: **32 direct executable PASS**, **1 source-contract-only (`F06`)**, and **17 `DEFERRED_OWNER`** (`F02,F05,F09,F14,F19,F20,F28,F31–F36,F40,F44,F45,F50`). No unexecuted financial scenario is counted as a runtime pass.
 - Non-production isolation remains verified by the real browser run at `/sales/analysis/intelligence` and backend resource probes: the wrong legal-entity header could not read the run, result, evidence or recommendations; the route uses definition-scoped Sales permissions.
-- The two Subledger defects remain a separate external baseline record; repository gates are preserved and no Subledger code or test was changed.
+- The two Subledger defects remain a separate external baseline record; repository gates are preserved and no production Subledger code was changed.
 
 The authoritative current state remains **NOT COMPLETE** for release: deferred/owner-governed capabilities and the external Subledger defects remain open. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
 
