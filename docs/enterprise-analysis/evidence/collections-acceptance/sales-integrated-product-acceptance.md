@@ -3,6 +3,12 @@
 Date: 2026-12-04  
 Status: **NOT COMPLETE**
 
+## Final local scope closure — 2026-12-04
+
+The final bounded local work is complete. The aggregate fact-budget correction, conservative 1k/5k/10k mixed-channel workloads, limit rejection, browser history/idempotency/cancellation/scope-isolation extension and documentation reconciliation were executed after the last backend change. The accepted exact Sales and Collections oracles remain preserved; the browser extension's disposable comparison fixture is recorded separately and is not substituted for them.
+
+The release remains **NOT COMPLETE** because two Subledger baseline failures are external defects, historical FX and durable change tracking are explicitly deferred, Service multi-charge attribution is a separately governed dependency, and no production capacity certification is claimed. No frontend product code changed and no shared database or volume was reset.
+
 ## Current local acceptance-only follow-up — 2026-12-04
 
 The recovered local stack supplied fresh evidence for the remaining executable Sales gates. PostgreSQL cursor/F49 tests passed **2/2** on disposable committed fixtures and the full Analysis PostgreSQL suite passed **37/37** on a disposable migrated clone. Real API + AnalysisWorker publication run `01a2407d-eee3-7b97-bd13-af50045bdfd7` completed with **2,200 EGP**, channels `AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`, **7 evidence**, **5 analyzer-generated recommendations**, **0 unresolved references**, and one persisted `Accepted` review.

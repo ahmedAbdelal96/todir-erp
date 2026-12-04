@@ -4,6 +4,18 @@
 **Scope:** backend/runtime evidence only; no frontend code changed.  
 **Status vocabulary:** `PASS` means the current executable contract was exercised and matched the expected behavior; `DEFERRED_OWNER` means the scenario requires an owner policy or source contract not present in the repository; `DEFERRED_RUNTIME` means the current source does not expose enough approved fixture data to claim execution. A deferred row is not silently treated as pass. The committed F01–F50 table currently enumerates 17 `DEFERRED_OWNER` rows; the mission brief's reference to 19 is not reproducible from the authoritative table, so no undocumented eighteenth or nineteenth case is treated as waived or passed.
 
+## Final disposition reconciliation — 2026-12-04
+
+The earlier row classifications remain the historical fixture record; this closure adds the following authoritative disposition boundary:
+
+- **Supported and executable:** independent discount/tax-inclusive and tax-exclusive net arithmetic, charges where the frozen source amount exists, signed corrections and cross-period selection, rounding, correction-lineage suppression, missing-product amount retention, privacy-safe customer labels, separate currencies, overlapping-rule evidence deduplication, deterministic selection, 500-row evidence cap and zero unresolved recommendation references. The aggregate source-fact limit is now enforced across all sources and both periods.
+- **Explicitly deferred:** historical FX conversion and durable change tracking/watermarks. Unsupported `PostingDate`/historical reconstruction remains outside the current proven contract.
+- **Conservative supported classification:** unproven legacy origin remains financially included as `UnknownLegacyOrigin`; it is not upgraded to `ConfirmedDirect` without trusted provenance.
+- **Separate governance dependency:** multi-charge Service billing requires charge-scoped source identity and is not fabricated from an incompatible single-charge workflow.
+- **Descriptive only:** concentration diagnostics remain descriptive; no threshold or recommendation policy is invented. Materiality remains configurable by currency/rule policy.
+
+The two reproduced Subledger failures remain external baseline defects. They are preserved separately and are not converted into fixture waivers.
+
 Current recovery rerun: the focused analyzer count is 16/16 and F04/F11 passed fresh (2/2). F49 was invoked explicitly but stopped at the required PostgreSQL connection guard because Docker/PostgreSQL credentials were unavailable; the earlier F49 1/1 result remains historical evidence and is not counted as a fresh final-gate PASS.
 
 The older evidence-anchor sentence below retains its original 15/15 and F49 1/1 values for traceability only; the fresh 16/16 and environment-gated F49 results above are authoritative for this recovery pass.

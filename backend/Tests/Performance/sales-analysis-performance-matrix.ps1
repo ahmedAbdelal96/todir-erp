@@ -5,7 +5,8 @@ param(
     [string]$RuntimePassword = 'todir-app-dev',
     [string]$SeedPassword = 'TodirDev2026!',
     [string]$PostgresAdminPassword = 'odir-admin-dev-only-2026',
-    [string]$Sizes = '1000,10000,20000,50000,100000',
+    [string]$Sizes = '1000,5000,10000',
+    [int]$MaxFacts = 100000,
     [int]$ApiPort = 5391,
     [int]$WorkerPort = 5491,
     [string]$ArtifactDirectory = ''
@@ -23,6 +24,7 @@ $databasePrefix = "todir_sales_perf_$run" -replace '[^a-z0-9_]', '_'
 $created = [System.Collections.Generic.List[string]]::new()
 $api = $null
 $worker = $null
+$rows = [System.Collections.Generic.List[object]]::new()
 
 function Assert-Disposable([string]$database) {
     if ($database -notmatch '^todir_sales_perf_[a-z0-9_]+$') { throw "Refusing non-disposable database '$database'." }
@@ -71,6 +73,7 @@ function Start-Runtime([string]$Database) {
     $env:TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED = 'true'
     $env:TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT = '10'
     $env:TODIR_SALES_ANALYSIS_MINIMUM_POPULATION = '1'
+    $env:TODIR_SALES_ANALYSIS_MAX_FACTS = $MaxFacts.ToString([Globalization.CultureInfo]::InvariantCulture)
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:DOTNET_ENVIRONMENT = 'Development'
     $apiOut = Join-Path $artifactRoot "api-$Database.log"
@@ -237,9 +240,29 @@ function Get-Plan([string]$Database, [string]$Tenant, [string]$Entity) {
     (Invoke-Sql $Database $sql) | ConvertFrom-Json
 }
 
+function Write-Checkpoint([object[]]$Results, [string]$State = 'Running', [string]$Failure = $null) {
+    $checkpoint = [pscustomobject]@{
+        Kind = 'sales-analysis-performance-checkpoint'
+        RunId = $run
+        Commit = ((& git rev-parse HEAD).Trim())
+        GeneratedAtUtc = [DateTimeOffset]::UtcNow
+        State = $State
+        TemplateDatabase = $TemplateDatabase
+        CompletedSizes = @($Results | ForEach-Object Size)
+        Results = @($Results)
+        Limits = [pscustomobject]@{
+            ConfiguredTotalRunFactLimit = $MaxFacts
+            Scope = 'All owner facts across all sources and both current/comparison periods in one analysis run.'
+            OperatingEnvelope = 'Conservative local disposable workloads only; not production-capacity certification.'
+        }
+        Failure = $Failure
+    }
+    $path = Join-Path $artifactRoot "sales-analysis-performance-${run}-checkpoint.json"
+    $checkpoint | ConvertTo-Json -Depth 30 | Set-Content $path -Encoding utf8
+}
+
 try {
     $ids = Get-Ids
-    $rows = [System.Collections.Generic.List[object]]::new()
     foreach ($sizeText in ($Sizes -split ',')) {
         $size = [int]$sizeText.Trim(); if ($size -lt 1) { continue }
         $database = "$databasePrefix`_$size"; Assert-Disposable $database
@@ -264,14 +287,19 @@ try {
             $control = [pscustomobject]@{ Concurrency=2; FirstStatus=$controlA.Status; SecondStatus=$controlB.Status; CancelHttpStatus=$cancel.Status; CancellationRequested=($cancel.Success -and $cancel.Status -eq 202); SecondRunId=$parallelBId }
         }
         $workload = Get-Workload $database $ids.Tenant $ids.Entity
-        $rows.Add([pscustomobject]@{ Size=$size; Database=$database; RunId=$runId; Status=$wait.Status; AcknowledgementMs=$submitted.Milliseconds; CompletionMs=[Math]::Round(($ended-$started).TotalMilliseconds,2); Resources=[pscustomobject]@{ PeakWorkerWorkingSetMiB=$wait.PeakWorkerWorkingSetMiB; PeakWorkerPrivateMiB=$wait.PeakWorkerPrivateMiB; WorkerCpuMs=$wait.WorkerCpuMs }; Counts=[pscustomobject]@{ GeneratedInvoiceDocuments=[int64]$counts[0]; GeneratedCurrentDocuments=[int64]$counts[1]; GeneratedPreviousDocuments=[int64]$counts[2]; GeneratedReturnDocuments=[int64]$counts[3]; GeneratedUnknownOriginDocuments=[int64]$counts[4]; InvoiceDocuments=[int64]$workload.invoiceDocuments; InvoiceLines=[int64]$workload.invoiceLines; PosDocuments=[int64]$workload.posDocuments; PosLines=[int64]$workload.posLines; Facts=([int64]$workload.invoiceLines + [int64]$workload.posLines) }; Workload=$workload; Publication=Get-Summary $database $runId; WorkerPhases=Get-WorkerPhases $database $runId; QueryPlan=Get-Plan $database $ids.Tenant $ids.Entity; Control=$control })
+        $rows.Add([pscustomobject]@{ Size=$size; Database=$database; RunId=$runId; Status=$wait.Status; AcknowledgementMs=$submitted.Milliseconds; CompletionMs=[Math]::Round(($ended-$started).TotalMilliseconds,2); Resources=[pscustomobject]@{ PeakWorkerWorkingSetMiB=$wait.PeakWorkerWorkingSetMiB; PeakWorkerPrivateMiB=$wait.PeakWorkerPrivateMiB; WorkerCpuMs=$wait.WorkerCpuMs }; Counts=[pscustomobject]@{ GeneratedInvoiceDocuments=[int64]$counts[0]; GeneratedCurrentDocuments=[int64]$counts[1]; GeneratedPreviousDocuments=[int64]$counts[2]; GeneratedReturnDocuments=[int64]$counts[3]; GeneratedUnknownOriginDocuments=[int64]$counts[4]; InvoiceDocuments=[int64]$workload.invoiceDocuments; InvoiceLines=[int64]$workload.invoiceLines; PosDocuments=[int64]$workload.posDocuments; PosLines=[int64]$workload.posLines; Facts=([int64]$workload.invoiceLines + [int64]$workload.posLines) }; Workload=$workload; Publication=Get-Summary $database $runId; WorkerPhases=Get-WorkerPhases $database $runId; QueryPlan=Get-Plan $database $ids.Tenant $ids.Entity; Control=$control }); Write-Checkpoint $rows.ToArray()
         $session.Client.Dispose(); Stop-Runtime
         Invoke-Sql $database "select pg_terminate_backend(pid) from pg_stat_activity where datname='$database' and pid<>pg_backend_pid()" | Out-Null
         Invoke-AdminSql "drop database if exists $database" | Out-Null; [void]$created.Remove($database)
     }
-    $report = [pscustomobject]@{ Kind='sales-analysis-performance-matrix'; RunId=$run; Commit=((& git rev-parse HEAD).Trim()); GeneratedAtUtc=[DateTimeOffset]::UtcNow; TemplateDatabase=$TemplateDatabase; Sizes=@($rows | ForEach-Object Size); Results=$rows; Limits=@('Disposable local PostgreSQL/API/AnalysisWorker only.','This measures Sales owner extraction, aggregation, selection, publication and HTTP acknowledgement/result lifecycle; it is not production-capacity certification.','The source has no durable change marker; read-session population boundary and bounded fingerprint are provenance, not a durable freshness claim.') }
+    $report = [pscustomobject]@{ Kind='sales-analysis-performance-matrix'; RunId=$run; Commit=((& git rev-parse HEAD).Trim()); GeneratedAtUtc=[DateTimeOffset]::UtcNow; TemplateDatabase=$TemplateDatabase; Sizes=@($rows | ForEach-Object Size); Results=$rows; Limits=@("Configured total-run fact limit: $MaxFacts across all sources and both periods.",'Disposable local PostgreSQL/API/AnalysisWorker only.','This measures Sales owner extraction, aggregation, selection, publication and HTTP acknowledgement/result lifecycle; it is not production-capacity certification.','The source has no durable change marker; read-session population boundary and bounded fingerprint are provenance, not a durable freshness claim.') }
     $path = Join-Path $artifactRoot "sales-analysis-performance-$run.json"; $report | ConvertTo-Json -Depth 30 | Set-Content $path -Encoding utf8
+    Write-Checkpoint $rows.ToArray() 'Completed'
     $report | ConvertTo-Json -Depth 8
+}
+catch {
+    Write-Checkpoint $rows.ToArray() 'Failed' $_.Exception.Message
+    throw
 }
 finally {
     Stop-Runtime

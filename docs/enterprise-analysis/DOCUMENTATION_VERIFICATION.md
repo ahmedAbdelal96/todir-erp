@@ -34,6 +34,10 @@ The final execution closure supersedes that pending note: canonical Sales run `0
 
 The integrated frontend contract and backend definition-history correction are recorded in [sales-integrated-product-acceptance.md](evidence/collections-acceptance/sales-integrated-product-acceptance.md), [sales-runtime-recovery-acceptance.md](evidence/collections-acceptance/sales-runtime-recovery-acceptance.md), [CURRENT_STATUS.md](CURRENT_STATUS.md), and [AGENT_HANDOFF.md](AGENT_HANDOFF.md). The local recovery follow-up supersedes the earlier environment-blocked statements for its explicit gates: cursor/F49 **2/2**, full Analysis PostgreSQL **37/37**, real Sales browser **1/1**, and exact local Sales/Collections oracles. No mocked browser run is counted as real-stack acceptance. Fresh high-cardinality performance certification, owner-deferred source/policy rows and the two external Subledger regressions remain open; production exposure and `MODULE COMPLETE` remain prohibited. The package currently contains 109 checksum entries before regeneration.
 
+## Final local scope closure verification — 2026-12-04
+
+The final closure added the aggregate total-run fact-budget guard, fresh conservative 1k/5k/10k local performance artifacts, the MaxFacts=500 fail-closed artifact, browser history/idempotency/cancellation/scope-isolation evidence, F01–F50 disposition reconciliation and manifest updates. `manifest.json` parses successfully and `git diff --check` is clean before checksum regeneration. The disposable browser database was dropped after the final runtime evidence; shared PostgreSQL volumes and business databases were preserved.
+
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.

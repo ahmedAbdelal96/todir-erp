@@ -142,6 +142,25 @@ public sealed class CommercialSalesAnalyzerTests
     }
 
     [Fact]
+    public async Task ConfiguredFactLimitSpansAllSourcesAndBothPeriods()
+    {
+        var currentInvoicing = Fact(Guid.NewGuid(), "invoice", 100m, "Sales", date: new(2026, 3, 10));
+        var previousInvoicing = Fact(Guid.NewGuid(), "invoice", 80m, "Sales", date: new(2026, 2, 10));
+        var currentPos = Fact(Guid.NewGuid(), "pos-sale", 50m, "AnonymousPos", date: new(2026, 3, 10));
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31));
+
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => NewAnalyzer(
+                [currentInvoicing, previousInvoicing],
+                recommendations: false,
+                completeMetadata: true,
+                posFacts: [currentPos],
+                maxFacts: 2)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None));
+
+        Assert.Equal("analysis.sales_population_limit", error.Code);
+    }
+
+    [Fact]
     public async Task MissingRequiredSourceCannotBePublishedComplete()
     {
         var work = await NewAnalyzer([], recommendations: false, completeMetadata: true, includePosSource: false)
@@ -257,19 +276,20 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.All(work.Evidence.Where(x => x.PartyId == party), x => Assert.Null(x.PartyLabel));
     }
 
-    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false, bool includeInvoicingSource = true, IReadOnlyDictionary<string, string?>? policySettings = null)
+    private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false, bool includeInvoicingSource = true, IReadOnlyDictionary<string, string?>? policySettings = null, IReadOnlyList<CommercialSalesFact>? posFacts = null, int? maxFacts = null)
     {
         var values = new Dictionary<string, string?>
         {
             ["TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED"] = recommendations.ToString(),
             ["TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT"] = materiality,
-            ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = minimumPopulation
+            ["TODIR_SALES_ANALYSIS_MINIMUM_POPULATION"] = minimumPopulation,
+            ["TODIR_SALES_ANALYSIS_MAX_FACTS"] = maxFacts?.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
         if (policySettings is not null) foreach (var setting in policySettings) values[setting.Key] = setting.Value;
         var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var sources = new List<ICommercialSalesAnalysisReadCapability>();
         if (includeInvoicingSource) sources.Add(new StubSource(facts, completeMetadata, "invoicing.finalized-receivable"));
-        if (includePosSource) sources.Add(new StubSource([], completeMetadata, "pos.completed-sales", posNotReady));
+        if (includePosSource) sources.Add(new StubSource(posFacts ?? [], completeMetadata, "pos.completed-sales", posNotReady));
         return new(sources, config);
     }
 

@@ -12,7 +12,8 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     public const string Code = "sales-intelligence";
     public const int DefinitionVersion = 3;
     private const int EvidenceLimit = 500;
-    private const int DatasetSafetyLimit = 100_000;
+    private const int DefaultDatasetSafetyLimit = 100_000;
+    private const int MaximumConfigurableDatasetSafetyLimit = 1_000_000;
     private const string PolicyVersion = "sales-policy-v1";
     private static readonly string[] RequiredSourceRegistry = ["invoicing.finalized-receivable", "pos.completed-sales"];
     private static readonly string[] RecommendationRuleCodes = ["SALES_DECLINE", "CHANNEL_DECLINE", "CUSTOMER_DECLINE", "PRODUCT_DECLINE", "BRANCH_DECLINE", "RETURN_RATE_INCREASE", "DISCOUNT_CHANGE", "GROWTH_OPPORTUNITY"];
@@ -35,8 +36,10 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         var previousTo = from.AddDays(-1);
         var previousFrom = previousTo.AddDays(-(currentLength - 1));
         var pageSize = Math.Clamp(request.PageSize ?? 500, 1, 500);
-        var current = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, from, cutoff, pageSize, request.DateBasis, "Current", capabilities, ct);
-        var previous = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, previousFrom, previousTo, pageSize, request.DateBasis, "Previous", capabilities, ct);
+        var datasetSafetyLimit = Math.Clamp(configuration.GetValue("TODIR_SALES_ANALYSIS_MAX_FACTS", DefaultDatasetSafetyLimit), 1, MaximumConfigurableDatasetSafetyLimit);
+        var factBudget = new FactBudget(datasetSafetyLimit);
+        var current = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, from, cutoff, pageSize, request.DateBasis, "Current", capabilities, factBudget, ct);
+        var previous = await ReadFactsAsync(tenantId, request.LegalEntityId, request.BranchId, previousFrom, previousTo, pageSize, request.DateBasis, "Previous", capabilities, factBudget, ct);
         if (logger is not null) AnalysisPerformanceLog.Phase(logger, "extraction-completed", claim.RunId, DateTimeOffset.UtcNow);
         var warnings = current.Warnings.Concat(previous.Warnings).Distinct(StringComparer.Ordinal).ToList();
         var observedSources = current.Coverage.Concat(previous.Coverage).Select(x => x.Source).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
@@ -99,7 +102,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         return new(result, evidence, recommendations);
     }
 
-    private static async Task<ReadResult> ReadFactsAsync(TenantId tenantId, Guid entityId, Guid? branchId, DateOnly from, DateOnly to, int limit, string dateBasis, string period, IReadOnlyList<ICommercialSalesAnalysisReadCapability> capabilities, CancellationToken ct)
+    private static async Task<ReadResult> ReadFactsAsync(TenantId tenantId, Guid entityId, Guid? branchId, DateOnly from, DateOnly to, int limit, string dateBasis, string period, IReadOnlyList<ICommercialSalesAnalysisReadCapability> capabilities, FactBudget factBudget, CancellationToken ct)
     {
         var facts = new List<CommercialSalesFact>();
         var warnings = new List<string>();
@@ -133,8 +136,8 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
                 watermarkAvailable &= page.WatermarkAvailable;
                 if (!page.Complete && page.NextCursor is null) throw new AnalysisException("analysis.sales_page_incomplete", "A commercial sales source returned an incomplete page without a continuation cursor.");
                 if (page.Complete && page.NextCursor is not null) throw new AnalysisException("analysis.sales_page_cursor_invalid", "A commercial sales source returned a complete page with a continuation cursor.");
+                factBudget.Add(page.Items.Count);
                 sourceFacts.AddRange(page.Items); sourceWarnings.AddRange(page.Warnings); cursor = page.NextCursor; complete = page.Complete;
-                if (sourceFacts.Count > DatasetSafetyLimit) throw new AnalysisException("analysis.sales_population_limit", "The commercial sales population exceeded the bounded analysis limit.");
             } while (!complete);
 
             if (populationStatus != "NotReady" && !boundaryProven) { populationStatus = "PartialWithWarnings"; sourceWarnings.Add("analysis.sales_population_boundary_unproven"); }
@@ -158,6 +161,18 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             coverage.Add(new(sourceMetadata.SourceId, period, sourceFacts.Select(x => x.SourceDocumentId).Distinct().LongCount(), sourceFacts.Count, populationStatus, sourceWarnings.Distinct(StringComparer.Ordinal).ToArray(), boundaryProven, watermarkAvailable, sourceMetadata.PopulationDocumentCount, sourceMetadata.PopulationLineCount, sourceMetadata.PopulationNetAmounts, sourceMetadata.Exclusions));
         }
         return new(facts, warnings, coverage, metadata);
+    }
+
+    private sealed class FactBudget(int limit)
+    {
+        private long count;
+
+        public void Add(int amount)
+        {
+            if (amount < 0 || count > limit - amount)
+                throw new AnalysisException("analysis.sales_population_limit", "The commercial sales population exceeded the bounded analysis limit.");
+            count += amount;
+        }
     }
 
     private static string DetermineCompleteness(ReadResult current, ReadResult previous, IReadOnlyList<string> warnings)

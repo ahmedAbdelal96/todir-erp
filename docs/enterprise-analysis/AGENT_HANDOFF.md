@@ -1,5 +1,15 @@
 # Future-agent handoff
 
+## Final local scope closure — 2026-12-04
+
+Starting baseline: `58ec420264502b5b58cf8e351dbfa216a4305a68`. The local closure is verified but remains `NOT COMPLETE`.
+
+The analyzer has a configurable aggregate fact limit across current/comparison periods and all sources. Focused tests passed **17/17**; real rejection at `MaxFacts=500` produced no partial publication. Fresh safe workloads completed at **1,000 / 5,000 / 10,000** generated invoice documents with **1,056 / 5,252 / 10,497** actual source facts, 500 evidence rows and zero unresolved references per run. These are local operating-envelope measurements only.
+
+The real browser test passed **1/1** with no financial mocks and now covers explicit run, history, idempotency replay, cancellation, legal-entity history isolation and direct resource isolation, review persistence, Arabic RTL desktop/mobile, English desktop and no mobile overflow. Main scope-extension run `01a2410f-3a20-7ef4-b0d6-15c896f6ae64` completed with 2,200 EGP, 8 evidence, 2 recommendations and zero unresolved references; the canonical accepted 7-evidence/5-recommendation oracle remains preserved in the prior evidence record. The Collections v3 oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved.
+
+Do not claim production capacity or `MODULE COMPLETE`. Retain the two external Subledger failures, historical FX and durable change tracking as deferred/externally governed items, and Service multi-charge attribution as a separately governed dependency. The disposable browser database `todir_sales_acceptance_browser_20261204` must be dropped after final verification; shared volumes and business databases remain preserved.
+
 ## P5-SALES local acceptance follow-up — 2026-12-04
 
 The current local acceptance record supersedes earlier environment-blocked claims for the gates it explicitly covers. PostgreSQL cursor/F49 focused tests passed **2/2**, and the full Analysis PostgreSQL suite passed **37/37** on disposable migrated databases. The real Sales Release API + AnalysisWorker run `01a2407d-eee3-7b97-bd13-af50045bdfd7` published **2,200 EGP**, `AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`, **7 evidence**, **5 analyzer-generated recommendations**, **0 unresolved references**, and one persisted `Accepted` review.

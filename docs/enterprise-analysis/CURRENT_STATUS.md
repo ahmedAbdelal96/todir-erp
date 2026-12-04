@@ -2,7 +2,18 @@
 
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
 **As of:** 2026-12-04  
-**Branch / commit:** `dev` / local acceptance follow-up starts from `ca00ded6c8573039cd622e1985dc8280e5c9ee78`; exact pushed SHA is reported at delivery.
+**Branch / commit:** `dev` / final local scope closure starts from `58ec420264502b5b58cf8e351dbfa216a4305a68`; exact pushed SHA is reported at delivery.
+
+## Final local scope closure — 2026-12-04
+
+The bounded remaining work is now executed locally and recorded below. Docker/PostgreSQL was healthy; free C: disk was approximately 1.96 GB before disposable runs. No shared volume, business database, credential or RLS policy was reset.
+
+- The analyzer now enforces one configurable total-run fact budget across both periods and all sources (`TODIR_SALES_ANALYSIS_MAX_FACTS`, default 100,000; bounded 1..1,000,000). The focused regression passed **17/17** and a real API/Worker run with limit 500 failed closed before publication with zero result/evidence/recommendation rows.
+- Fresh conservative mixed-channel workloads passed at generated invoice documents **1,000 / 5,000 / 10,000**, with actual total source facts **1,056 / 5,252 / 10,497**; each completed with 500 evidence rows and zero unresolved references. Artifacts: `artifacts/performance/sales-analysis/20261204125636_e97a6d55` and rejection `20261204125811_83538d08`. This is a repeatable local envelope, not production capacity certification.
+- The real browser test passed **1/1** and additionally verified history, same-key idempotency replay, cancellation, legal-entity history isolation and direct resource isolation. The backend now enforces the legal-entity header on run, review and direct run-resource access.
+- F01–F50 dispositions distinguish executable financial/rounding/lineage/privacy/evidence checks, explicit historical FX and durable-change-tracking deferrals, `UnknownLegacyOrigin` for unproven historical origin, and the separately governed Service multi-charge dependency. The two external Subledger failures remain separately classified.
+
+Status remains **NOT COMPLETE**: external Subledger regressions, explicit owner/governance dependencies and production-scale capacity evidence remain outside this bounded local closure. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
 
 ## Current local acceptance follow-up — 2026-12-04
 

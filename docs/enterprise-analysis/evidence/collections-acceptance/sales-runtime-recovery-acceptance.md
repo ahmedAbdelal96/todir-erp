@@ -4,6 +4,14 @@ Date: 2026-12-04
 Baseline: `1bee705deffad1cae405627472b3fb1f350902d1`  
 Status: `NOT_COMPLETE`
 
+## Final local scope closure — 2026-12-04
+
+The local environment was healthy for the final bounded work. Fresh real API/AnalysisWorker performance runs completed at 1k/5k/10k generated invoice documents (actual facts 1,056/5,252/10,497) with the 500 evidence cap and zero unresolved references. The configured 500-fact run rejected before publication. See [sales-performance-matrix.md](sales-performance-matrix.md) for phase and resource measurements.
+
+The browser test passed **1/1** and added history, same-key idempotency, cancellation, legal-entity history isolation and direct resource isolation. The scope-extension fixture main run `01a2410f-3a20-7ef4-b0d6-15c896f6ae64` persisted 2,200 EGP, 8 evidence, 2 recommendations and zero unresolved references; the accepted canonical 7/5 Sales evidence remains unchanged in the retained oracle record. The backend scope correction applies the legal-entity header to run, review and direct run-resource access.
+
+Historical FX and durable change tracking remain explicitly deferred, unknown legacy origin remains conservative, Service multi-charge billing remains a separate governed dependency, and the two external Subledger defects remain open. This local closure does not claim production capacity or `MODULE COMPLETE`.
+
 ## Local acceptance-only closure follow-up — 2026-12-04
 
 The recovered local PostgreSQL engine was used again after the prior record above. This follow-up is the current executable evidence for the remaining Sales runtime, cursor, snapshot and browser gates; it does not reopen product policy or authorize production exposure.

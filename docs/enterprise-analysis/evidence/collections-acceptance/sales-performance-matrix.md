@@ -4,6 +4,18 @@
 **Harness:** `backend/Tests/Performance/sales-analysis-performance-matrix.ps1`.  
 **Stack:** disposable PostgreSQL clones from `todir_sales03r_20261203`, Release API, separate Release AnalysisWorker, real authenticated HTTP submission and persisted publication. No shared business database or volume was reset.
 
+## Final conservative local envelope — 2026-12-04
+
+Fresh artifact: `artifacts/performance/sales-analysis/20261204125636_e97a6d55`.
+
+| Generated invoice documents | Current / previous | Invoice documents / lines | POS documents / lines | Actual facts | Completion ms | Evidence | Unresolved |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 500 / 500 | 1,005 / 1,054 | 2 / 2 | 1,056 | 1,824.94 | 500 | 0 |
+| 5,000 | 2,500 / 2,500 | 5,005 / 5,250 | 2 / 2 | 5,252 | 2,331.77 | 500 | 0 |
+| 10,000 | 5,000 / 5,000 | 10,005 / 10,495 | 2 / 2 | 10,497 | 3,983.77 | 500 | 0 |
+
+The configured total-run fact limit was 100,000. A separate real API/Worker rejection artifact, `artifacts/performance/sales-analysis/20261204125811_83538d08`, configured 500 and observed 1,056 facts; the run failed closed before any result, evidence or recommendation rows were published. Each successful row also exercised cancellation control; the first control completed and the second returned HTTP 202 and reached `Cancelled`. This establishes a conservative repeatable local envelope only. It does not certify 100k capacity or production performance.
+
 ## Matrix result
 
 The run artifact is `artifacts/performance/sales-analysis/20261204011849_432a1dcb/sales-analysis-performance-20261204011849_432a1dcb.json`.

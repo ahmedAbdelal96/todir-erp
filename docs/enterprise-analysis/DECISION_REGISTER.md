@@ -1,5 +1,19 @@
 # Decision register
 
+## Final local scope closure decisions — 2026-12-04
+
+| Decision | Status | Applied boundary |
+|---|---|---|
+| One configurable total-run Sales fact budget | `ENGINEERING_APPLIED` | Counts all source facts across both periods and all sources; default 100,000, bounded to 1..1,000,000; rejection is fail-closed before publication. |
+| Materiality policy | `ENGINEERING_APPLIED_WITH_POLICY_INPUT` | Currency/rule configuration remains explicit; no threshold was invented. |
+| Concentration diagnostics | `SUPPORTED_DESCRIPTIVE_ONLY` | Concentration is reported descriptively; no owner threshold or recommendation was invented. |
+| Unproven historical origin | `SUPPORTED_CONSERVATIVE` | Financial amounts are retained and classified `UnknownLegacyOrigin`; identity-dependent recommendations require authorized labels/provenance. |
+| Historical FX and durable change tracking | `EXPLICITLY_DEFERRED` | No unsupported conversion or durable watermark claim is made. |
+| Service multi-charge attribution | `GOVERNANCE_DEPENDENCY` | Charge-scoped identity remains a separately governed Service billing dependency. |
+| Legal-entity scope enforcement | `ENGINEERING_APPLIED` | Run, review and direct run-resource access validate `X-Legal-Entity-Id` against the persisted run scope. |
+
+The two reproduced Subledger latency failures remain external baseline defects and are not waived or altered by this closure.
+
 | ID | Decision | Owner | Status | Evidence / next action |
 |---|---|---|---|---|
 | EA-001 | Manual explicit run only; no implicit Analysis runs. | Product Owner | `USER_LOCKED` | Product requirements and README contract. |

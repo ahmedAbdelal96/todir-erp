@@ -78,7 +78,7 @@ public static class AnalysisModuleExtensions
         group.MapPost("/runs/{runId:guid}/cancel", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var security = await r.GetRunSecurityAsync(Tenant(h), runId, ct);
-            if (security is null || !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.run.cancel"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
+            if (security is null || !MatchesLegalEntityHeader(h, security.Value.LegalEntityId) || !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.run.cancel"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
             if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor != security.Value.RequestedBy && !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.history.read"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
             return await r.CancelAsync(Tenant(h), runId, ct) ? Results.Accepted($"/api/v1/analysis/runs/{runId:D}", new { runId, status = "CancellationRequested" }) : Results.NotFound();
@@ -86,7 +86,7 @@ public static class AnalysisModuleExtensions
         group.MapPost("/recommendations/{recommendationId:guid}/review", async (Guid recommendationId, ReviewRecommendationRequest request, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var security = await r.GetRecommendationSecurityAsync(Tenant(h), recommendationId, ct);
-            if (security is null || security.Value.RunStatus != "Completed" || !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.recommendation.review"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
+            if (security is null || !MatchesLegalEntityHeader(h, security.Value.LegalEntityId) || security.Value.RunStatus != "Completed" || !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.recommendation.review"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
             if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
             try { await r.ReviewAsync(Tenant(h), security.Value.LegalEntityId, actor, membership, recommendationId, request, ct); return Results.NoContent(); } catch (AnalysisException ex) { return Problem(409, ex.Code); }
@@ -112,11 +112,17 @@ public static class AnalysisModuleExtensions
     private static async Task<bool> CanAccessRun(HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, Guid runId, string permission, bool allowHistoryOrOwnerFallback, CancellationToken ct)
     {
         var security = await repository.GetRunSecurityAsync(Tenant(h), runId, ct); if (security is null) return false;
+        if (!MatchesLegalEntityHeader(h, security.Value.LegalEntityId)) return false;
         var scopedPermission = AnalysisPermissionNames.ForDefinition(security.Value.Code, permission);
         if (permission != "analysis.run.read_own" && await Read(h, store, authorizer, scopedPermission, security.Value.LegalEntityId, ct, security.Value.BranchId)) return true;
         if (!allowHistoryOrOwnerFallback) return false;
         if (await Read(h, store, authorizer, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.history.read"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return true;
         return Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) && actor == security.Value.RequestedBy && await Read(h, store, authorizer, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.run.read_own"), security.Value.LegalEntityId, ct, security.Value.BranchId);
+    }
+    private static bool MatchesLegalEntityHeader(HttpContext h, Guid legalEntityId)
+    {
+        var header = h.Request.Headers["X-Legal-Entity-Id"].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(header) || Guid.TryParse(header, out var requested) && requested == legalEntityId;
     }
     private static async Task<bool> Read(HttpContext h, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, string permission, Guid? entity, CancellationToken ct, Guid? branchId = null)
     {

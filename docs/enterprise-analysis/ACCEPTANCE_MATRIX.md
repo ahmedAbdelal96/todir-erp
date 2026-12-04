@@ -1,5 +1,17 @@
 # P1 acceptance matrix
 
+## Final local scope closure — 2026-12-04
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Aggregate source fact budget | PASS | `TODIR_SALES_ANALYSIS_MAX_FACTS`; focused analyzer **17/17**; real limit-500 API/Worker run failed closed with no partial publication. |
+| Conservative performance envelope | PASS — LOCAL BOUNDED | Generated invoice documents 1k/5k/10k; actual facts 1,056/5,252/10,497; all completed with 500 evidence and zero unresolved references. No 100k or production-capacity claim. |
+| Performance rejection above accepted limit | PASS | Artifact `20261204125811_83538d08`, configured 500, 1,056 actual facts, failed before result/evidence/recommendation publication. |
+| Real browser extension | PASS | Playwright **1/1**; history, idempotency, cancellation, legal-entity isolation, direct resource isolation, review, Arabic desktop/mobile and English desktop. |
+| Canonical financial oracles | PASS — RETAINED | Sales 2,200 EGP and Collections v3 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved. |
+| F01–F50 disposition closure | PASS FOR EXECUTABLE ITEMS | Financial correctness, rounding, signed corrections, privacy suppression, deterministic evidence and bounded selection are executable; historical FX/durable tracking remain deferred and Service multi-charge remains separately governed. |
+| Final status | **NOT COMPLETE** | External Subledger defects, owner/governance dependencies and production-scale capacity evidence remain open. |
+
 | Gate | Result | Evidence / condition |
 |---|---|---|
 ## Current local acceptance follow-up — 2026-12-04
