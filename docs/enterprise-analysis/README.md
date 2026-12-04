@@ -1,6 +1,6 @@
 # ToDir ERP — Business Analysis & Decision Recommendations | P3 Collections Pilot Evidence
 
-**Version:** 1.6 — P1 approval closed; P2 foundation verified; P3 engineering complete; P5-SALES-01 specification approved for review but not ready for implementation  
+**Version:** 1.7 — P1 approval closed; P2 foundation verified; P3 engineering complete; P5-SALES integrated development contract implemented, release acceptance still open  
 **Prepared:** 2026-12-03  
 **Reference branch:** `dev`  
 **Current repository baseline:** task-owned final commit recorded at delivery  
@@ -14,7 +14,7 @@
 
 > **نتيجة P3:** `READY_FOR_FINANCE_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v3 على قاعدة disposable جديدة، بما في ذلك فصل gross debit عن open credit، signed net positions، snapshot واحد عبر صفحات المصدر، provenance ثابتة للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md)، [سجل التصحيح النهائي](evidence/collections-acceptance/collections-financial-consistency-correction.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
 
-> **P5-SALES-01:** `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`. تمت مراجعة دلالات Invoicing الفعلية وتصميم مواصفة [ذكاء أداء المبيعات وأولويات النمو](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) وفق القالب الإلزامي، دون إضافة كود أو واجهة. لا يبدأ التنفيذ قبل اعتماد عقد القراءة bulk المملوك لـInvoicing، أساس التاريخ المالي، اكتمال القنوات، وسياسة الأهمية؛ لا تُعد المواصفة شهادة مالية أو `MODULE COMPLETE`.
+> **P5-SALES integrated:** `NOT_COMPLETE`. عقد v3 للـSales Intelligence والواجهة المعزولة أصبحا متوافقين مع Analysis API الحالي، مع صلاحيات definition-scoped، `DocumentDate` للطلبات الجديدة، مراجعة `Accepted/Rejected/Deferred`، وأدلة تاريخية privacy-safe. اجتازت البوابات الثابتة، لكن قبول real-stack النهائي محجوب حاليًا بتعطل Docker/PostgreSQL وبقية قرارات المالك والعيوب الخارجية؛ لا توجد موافقة إنتاج أو `MODULE COMPLETE`.
 
 ## نقطة الدخول الحالية
 

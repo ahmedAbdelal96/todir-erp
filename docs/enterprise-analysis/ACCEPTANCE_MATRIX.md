@@ -327,3 +327,18 @@ Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01�
 | API composition | PASS | `ApiCompositionTests` 5/5 with the required seeded-runtime password, including 429 and Retry-After rate limiting. |
 | Formatting and documentation integrity | PASS | Release format verification passed; manifest JSON parsed; 107 checksum entries recomputed and verified. |
 | Final status | NOT COMPLETE | Finance/Product/Security/Invoicing/Service owner decisions and unchanged Subledger latency baseline failures remain open. |
+
+## P5-SALES — integrated product acceptance and release closure — 2026-12-04
+
+| Gate | Result | Evidence / exact limitation |
+|---|---|---|
+| v3 frontend contract alignment | PASS FOR DEVELOPMENT CONTRACT | Existing Analysis API, `code=sales-intelligence`, DocumentDate-only new runs, nullable-safe DTOs, exact review decisions, canonical evidence references and historical-version rendering are aligned. |
+| Sales definition-scoped UI permissions | PASS STATIC / BACKEND CODE; REAL RERUN OPEN | Route and resource reads use `analysis.sales-intelligence.*`; backend history now validates definition code and excludes Sales from unfiltered generic history. Fresh PostgreSQL revocation/cursor runtime after this change is blocked by Docker Engine failure. |
+| Privacy-safe historical labels | PASS UNIT/CONTRACT | The UI does not resolve historical analysis identities through live Directory; missing label retains amounts and suppresses identity-dependent presentation/recommendations. |
+| Frontend quality gates | PASS | Typecheck; frontend **319/319**; architecture and localization; API drift **64 paths**; Vite build. |
+| Backend compile and focused analyzers | PASS | Release solution build 0 warnings/0 errors; Commercial Sales Analyzer **15/15**; Collections Analyzer **7/7**; Architecture **23/23**. |
+| Real Sales/Collections financial oracles | PASS — PRIOR ACCEPTED RUNTIME EVIDENCE | Sales 2,200 EGP, 6 evidence, 0 unresolved; Collections 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, 0 unresolved. Not recaptured after the current UI/history source changes because PostgreSQL/Docker is unavailable. |
+| Actual integrated browser journey | NOT RUN — ENVIRONMENT BLOCKER | Docker Engine returns HTTP 500; the 15432 listener is not proven PostgreSQL. No mock route is counted as real-stack acceptance. |
+| Full Analysis PostgreSQL suite | NOT COMPLETE — ENVIRONMENT BLOCKER | 22 PASS, 14 environment-gated failures due absent `TODIR_ANALYSIS_TEST_CONNECTION`/admin connection; no waiver. |
+| External Subledger regressions | NOT COMPLETE — EXTERNAL BASELINE | Two reproduced failures remain unchanged and outside Sales scope. |
+| Release status | **NOT COMPLETE** | Supported development contract is ready; production exposure, `MODULE COMPLETE`, and P4 remain prohibited. |

@@ -52,8 +52,10 @@ public static class AnalysisModuleExtensions
             }
             catch (AnalysisException ex) { return Problem(ex.Code switch { "analysis.idempotency_conflict" => 409, "analysis.admission_capacity" => 503, _ => 400 }, ex.Code); }
         });
-        group.MapGet("/runs", async (Guid legalEntityId, string? code, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) =>
+        group.MapGet("/runs", async (Guid legalEntityId, string? code, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, AnalysisDefinitionRegistry definitions, CancellationToken ct) =>
         {
+            code = string.IsNullOrWhiteSpace(code) ? null : code;
+            if (!string.IsNullOrWhiteSpace(code) && !definitions.Definitions.Any(x => string.Equals(x.Code, code, StringComparison.Ordinal))) return Problem(400, "analysis.definition_not_found");
             var historyPermission = string.IsNullOrWhiteSpace(code) ? "analysis.history.read" : AnalysisPermissionNames.ForDefinition(code, "analysis.history.read");
             if (!await Read(h, s, a, historyPermission, legalEntityId, ct)) return Results.Forbid();
             try { return Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, code, ct)); }

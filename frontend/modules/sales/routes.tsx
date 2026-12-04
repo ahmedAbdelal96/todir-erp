@@ -10,6 +10,7 @@ const SalesOrdersPage = lazyNamed(() => import("./pages/sales-orders-page.tsx"),
 const SalesReturnsPage = lazyNamed(() => import("./pages/sales-returns-page.tsx"), "SalesReturnsPage");
 const SalesHistoryPage = lazyNamed(() => import("./pages/sales-history-page.tsx"), "SalesHistoryPage");
 const SalesSettingsPage = lazyNamed(() => import("./pages/sales-settings-page.tsx"), "SalesSettingsPage");
+const SalesIntelligencePage = lazyNamed(() => import("./pages/sales-intelligence-page.tsx"), "SalesIntelligencePage");
 
 const salesModulePermissions: PermissionCondition = {
   anyOf: [
@@ -103,6 +104,14 @@ export const salesRoutes: ModuleRouteRegistration = {
       element: (
         <PermissionGuard permission={SALES_DESTINATIONS[5]?.permission} moduleId="sales" mode="mutation">
           <SalesSettingsPage />
+        </PermissionGuard>
+      )
+    },
+    {
+      path: "sales/analysis/intelligence",
+      element: (
+        <PermissionGuard permission={{ anyOf: ["analysis.sales-intelligence.run.create", "analysis.sales-intelligence.history.read", "analysis.sales-intelligence.result.read", "analysis.sales-intelligence.recommendation.read"] }} moduleId="sales" mode="mixed">
+          <SalesIntelligencePage />
         </PermissionGuard>
       )
     }

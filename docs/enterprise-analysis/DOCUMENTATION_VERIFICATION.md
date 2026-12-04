@@ -30,6 +30,10 @@ The final rerun after the bounded-population-fingerprint source correction is re
 
 The final execution closure supersedes that pending note: canonical Sales run `01a23e3d-29dc-7047-ae4b-ab2795454247`, canonical Collections run `01a23e3d-6d8c-7a17-b718-668b3935842b`, dedicated Sales matrix artifact `sales-analysis-performance-20261204011849_432a1dcb.json`, and F01–F50 record are now present. Owner-dependent rows, the unchanged Subledger baseline failures and the non-production nature of the local matrix remain explicit.
 
+## P5-SALES integrated verification note — 2026-12-04
+
+The integrated frontend contract and backend definition-history correction are recorded in [sales-integrated-product-acceptance.md](evidence/collections-acceptance/sales-integrated-product-acceptance.md), [CURRENT_STATUS.md](CURRENT_STATUS.md), and [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Static gates passed after the final change, but no mocked browser run is counted as real-stack acceptance. Docker Engine returned HTTP 500 with its service stopped, so fresh PostgreSQL/API/AnalysisWorker/browser publication, current history-cursor revocation proof, and mobile/RTL/English inspection remain `NOT RUN`, not waived. The package currently contains 108 checksum entries.
+
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.
