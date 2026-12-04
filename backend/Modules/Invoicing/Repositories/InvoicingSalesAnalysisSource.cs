@@ -68,7 +68,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             var parsed = ParseCursor(cursor);
             var dateColumn = query.DateBasis.Equals("DocumentDate", StringComparison.OrdinalIgnoreCase) ? "i.document_date" : "i.posting_date";
             var sql = $"""
-                select i.id, l.id, i.branch_id, i.party_id, i.source_module, i.source_purpose,
+                select i.id, l.id, i.branch_id, i.party_id, coalesce(p.evidence->>'displayName', p.evidence->>'DisplayName'), i.source_module, i.source_purpose,
                        {dateColumn} as analysis_date, i.currency_code, i.document_type, coalesce(l.sequence,0),
                        coalesce(l.line_net_total, i.net_total, 0), coalesce(l.line_gross_total, i.gross_total, 0),
                        coalesce(l.line_tax_total, i.tax_total, 0), coalesce(l.line_discount, i.discount_total, 0),
@@ -85,6 +85,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                            and ir.invoice_id=i.id and ir.relationship_type in ('Credits','Debits'))
                 from business_invoicing.invoice i
                 left join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id
+                left join business_invoicing.invoice_party_snapshot p on p.tenant_id=i.tenant_id and p.legal_entity_id=i.legal_entity_id and p.invoice_id=i.id
                 where i.tenant_id=$1 and i.legal_entity_id=$2 and i.direction='Receivable' and i.lifecycle_state='Finalized'
                   and {dateColumn} between $3 and $4
                   and (i.source_module is null or lower(i.source_module) <> 'pos')
@@ -108,24 +109,25 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             while (await reader.ReadAsync(linked.Token))
             {
                 var invoiceId = reader.GetGuid(0);
-                var type = reader.GetString(8);
+                var type = reader.GetString(9);
                 var negative = type.Equals("CreditNote", StringComparison.OrdinalIgnoreCase);
-                var sourceModule = reader.IsDBNull(4) ? null : reader.GetString(4);
-                var purpose = reader.IsDBNull(5) ? null : reader.GetString(5);
-                var sourceId = reader.IsDBNull(15) ? invoiceId : reader.GetGuid(15);
-                var relatedInvoiceId = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16);
-                var relatedCount = reader.GetInt64(17);
+                var partyDisplayName = reader.IsDBNull(4) ? null : reader.GetString(4);
+                var sourceModule = reader.IsDBNull(5) ? null : reader.GetString(5);
+                var purpose = reader.IsDBNull(6) ? null : reader.GetString(6);
+                var sourceId = reader.IsDBNull(16) ? invoiceId : reader.GetGuid(16);
+                var relatedInvoiceId = reader.IsDBNull(17) ? (Guid?)null : reader.GetGuid(17);
+                var relatedCount = reader.GetInt64(18);
                 Guid? lineId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
                 var identity = invoiceId;
                 var correction = type.Equals("CreditNote", StringComparison.OrdinalIgnoreCase) || type.Equals("DebitNote", StringComparison.OrdinalIgnoreCase);
                 var sourceComplete = !correction || relatedCount == 1;
                 if (!sourceComplete) sourceWarnings.Add("analysis.sales_correction_lineage_unverified");
                 facts.Add(new(query.LegalEntityId, identity, invoiceId, lineId, Channel(sourceModule), "invoice",
-                    $"invoice:{invoiceId:D}", reader.GetFieldValue<DateOnly>(6), reader.GetString(7),
-                    Signed(reader.GetDecimal(10), negative), Signed(reader.GetDecimal(11), negative), Signed(reader.GetDecimal(12), negative),
-                    Signed(reader.GetDecimal(13), negative), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
-                    reader.IsDBNull(14) ? null : reader.GetGuid(14), null, null,
-                    relatedCount == 1 && relatedInvoiceId is not null ? $"invoice:{relatedInvoiceId:D}" : null, sourceComplete, reader.GetInt32(9)));
+                    $"invoice:{invoiceId:D}", reader.GetFieldValue<DateOnly>(7), reader.GetString(8),
+                    Signed(reader.GetDecimal(11), negative), Signed(reader.GetDecimal(12), negative), Signed(reader.GetDecimal(13), negative),
+                    Signed(reader.GetDecimal(14), negative), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
+                    reader.IsDBNull(15) ? null : reader.GetGuid(15), null, null,
+                    relatedCount == 1 && relatedInvoiceId is not null ? $"invoice:{relatedInvoiceId:D}" : null, sourceComplete, reader.GetInt32(10), partyDisplayName));
             }
             await reader.CloseAsync();
             var more = facts.Count > query.Limit;

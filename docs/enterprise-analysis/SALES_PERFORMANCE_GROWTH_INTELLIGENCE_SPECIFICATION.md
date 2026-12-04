@@ -8,7 +8,7 @@ status: "NotComplete"
 version: 5
 owner_module: "analysis"
 business_area: "sales"
-analysis_code: "sales-performance-growth"
+analysis_code: "sales-intelligence"
 label_ar: "ذكاء أداء المبيعات وأولويات النمو"
 label_en: "Sales Performance & Growth Intelligence"
 intended_user_roles:
@@ -130,7 +130,7 @@ This is `NOT COMPLETE` for final product acceptance. Remaining gates are listed 
 
 ### C.1 population الإصدار الأول
 
-يدخل في `sales-performance-growth` كل مستند يحقق الشروط التالية:
+يدخل في `sales-intelligence` كل مستند يحقق الشروط التالية:
 
 - Tenant وLegal Entity من السياق الموثوق، مع scope تحقق backend.
 - `direction = Receivable`.
@@ -293,7 +293,7 @@ max_persisted_evidence: 500
 
 ```json
 {
-  "definitionCode": "sales-performance-growth",
+  "definitionCode": "sales-intelligence",
   "definitionVersion": 1,
   "outputSchemaVersion": 1,
   "scope": { "legalEntityId": "opaque", "branchScope": { "kind": "EntityWide", "branchIds": [] }, "currencyMode": "SeparateCurrencies" },
@@ -405,7 +405,7 @@ IAnalysisDefinitionHandler
 
 ### J.3 definition-aware security/history
 
-كل run يحفظ code/version/filter hash/scope hash/source contract versions. discovery يعرض definitions المصرح بها فقط. run/read/result/evidence/recommendation/review/cancel صلاحيات مستقلة. لا تمنح `analysis.sales-performance-growth.run` صلاحية `sales.quotation.convert_invoice` أو `invoicing.customer_invoice.finalize`.
+كل run يحفظ code/version/filter hash/scope hash/source contract versions. discovery يعرض definitions المصرح بها فقط. run/read/result/evidence/recommendation/review/cancel صلاحيات مستقلة. لا تمنح `analysis.sales-intelligence.run.create` صلاحية `sales.quotation.convert_invoice` أو `invoicing.customer_invoice.finalize`.
 
 ## K. خطة التوافق مع API
 
@@ -426,7 +426,7 @@ POST /api/v1/analysis/recommendations/{id}/review
 
 ```json
 {
-  "definitionCode": "sales-performance-growth",
+  "definitionCode": "sales-intelligence",
   "definitionVersion": 1,
   "legalEntityId": "trusted-scope-id",
   "filters": {
@@ -449,14 +449,14 @@ POST /api/v1/analysis/recommendations/{id}/review
 | الفعل | صلاحية مستقلة | التحقق الإضافي |
 |---|---|---|
 | اكتشاف التعريف | `analysis.catalog.read` أو Sales definition discovery | lifecycle/entitlement وlegal entity |
-| إنشاء run | `analysis.sales-performance-growth.run` | source-read capability وscope وpolicy |
-| قراءة own run | `analysis.sales-performance-growth.run.read_own` | actor/membership الحاليان |
-| قراءة history | `analysis.sales-performance-growth.history.read` | entity/branch scope |
-| قراءة result | `analysis.sales-performance-growth.result.read` | لا يكفي run permission |
-| قراءة evidence | `analysis.sales-performance-growth.evidence.read` | Invoicing source visibility أيضًا |
-| قراءة recommendation | `analysis.sales-performance-growth.recommendation.read` | نفس scope والـsensitivity |
-| review | `analysis.sales-performance-growth.recommendation.review` | optimistic version، لا تنفيذ |
-| cancel | `analysis.sales-performance-growth.run.cancel` | owner أو manager policy |
+| إنشاء run | `analysis.sales-intelligence.run.create` | source-read capability وscope وpolicy |
+| قراءة own run | `analysis.sales-intelligence.run.read_own` | actor/membership الحاليان |
+| قراءة history | `analysis.sales-intelligence.history.read` | entity/branch scope |
+| قراءة result | `analysis.sales-intelligence.result.read` | لا يكفي run permission |
+| قراءة evidence | `analysis.sales-intelligence.evidence.read` | Invoicing source visibility أيضًا |
+| قراءة recommendation | `analysis.sales-intelligence.recommendation.read` | نفس scope والـsensitivity |
+| review | `analysis.sales-intelligence.recommendation.review` | optimistic version، لا تنفيذ |
+| cancel | `analysis.sales-intelligence.run.cancel` | owner أو manager policy |
 
 يُعاد فحص membership/identity/entitlement/lifecycle عند القراءة الحساسة. Tenant/legal entity/branch في run وقاعدة Analysis وsource capability كلها متطابقة. لا تحفظ Analysis بيانات هاتف أو ملفات العميل أو نصًا ضريبيًا غير مطلوب؛ evidence minimal opaque references plus frozen amounts. لا يدخل أي business data إلى AI context أو cache أو training set؛ لا AI/ML في V1.
 
@@ -1014,3 +1014,47 @@ The complete fixture record is [sales-f01-f50-execution.md](evidence/collections
 | Product / API | Keep unsupported `PartyIds` explicitly rejected. | Add a source-owned party filter contract before accepting the field. | Current behavior is fail-closed and documented. |
 
 P5-SALES-04 status is historical and superseded. The current P5-SALES-05 status is `NOT_COMPLETE`; the remaining owner decisions and final engineering limitations must be resolved before production-grade `Complete` coverage, recommendation enablement or frontend implementation.
+
+## W. Authoritative v3 frontend contract
+
+The supported frontend contract is the existing `/api/v1/analysis` surface with `code=sales-intelligence`; no parallel Sales endpoint is introduced. The request is:
+
+```json
+{"code":"sales-intelligence","legalEntityId":"aad8a34b-344c-9e5b-8d58-57f182fc6528","fromDate":"2026-12-01","toDate":"2026-12-03","dateBasis":"DocumentDate","pageSize":500}
+```
+
+The sanitized response below is an actual persisted runtime shape; identifiers and source references are illustrative redactions, while metric names and nullable fields are authoritative:
+
+```json
+{
+  "runId":"<uuid>","code":"sales-intelligence","definitionVersion":3,"cutoffDate":"2026-12-03",
+  "metrics":[
+    {"code":"sales_net_total","currency":"EGP","amount":2200.0,"count":3},
+    {"code":"sales_previous_net_total","currency":"EGP","amount":0.0,"count":0},
+    {"code":"sales_gross_total","currency":"EGP","amount":2200.0,"count":3},
+    {"code":"sales_returns","currency":"EGP","amount":200.0,"count":1},
+    {"code":"sales_discount_total","currency":"EGP","amount":0.0,"count":3}
+  ],
+  "warnings":["analysis.sales_source_watermark_unavailable"],
+  "sales":{
+    "currencySummaries":[
+      {"currency":"EGP","currentNetSales":2200.0,"previousNetSales":0.0,"returns":200.0,"changeAmount":2200.0,"changePercent":null,"currentGrossSales":2200.0,"previousGrossSales":0.0,"currentDocumentCount":3,"previousDocumentCount":0,"currentDiscounts":0.0,"previousDiscounts":0.0,"currentReturnRate":33.3333333333,"previousReturnRate":null,"previousReturns":0.0,"dataQuality":"Complete"}
+    ],
+    "dimensions":[{"dimension":"channel","identity":"AnonymousPos","currency":"EGP","currentAmount":500.0,"previousAmount":0.0,"changeAmount":500.0,"currentCount":1,"previousCount":0,"dataQuality":"Complete"}],
+    "coverage":[
+      {"source":"invoicing.finalized-receivable","period":"Current","includedDocuments":3,"includedLines":3,"status":"Complete","warnings":[],"populationBoundaryProven":true,"watermarkAvailable":false},
+      {"source":"pos.completed-sales","period":"Current","includedDocuments":3,"includedLines":3,"status":"Complete","warnings":[],"populationBoundaryProven":true,"watermarkAvailable":false}
+    ],
+    "suppressedMetrics":["sales.payment_mix_revenue","sales.causation","sales.unapproved_operational_policy"],
+    "completeness":"Complete","dateBasis":"DocumentDate","currentFrom":"2026-12-01","currentToExclusive":"2026-12-04","comparisonFrom":"2026-11-28","comparisonToExclusive":"2026-12-01",
+    "diagnostics":[],"performance":[],"recommendationPolicyVersion":"disabled","recommendationPolicyFingerprint":"<sha256>"
+  },
+  "sourceMetadata":[
+    {"sourceId":"invoicing.finalized-receivable","sessionId":"<opaque>","startedAtUtc":"<timestamp>","knownAtUtc":"<timestamp>","expiresAtUtc":"<timestamp>","isolationLevel":"RepeatableRead","readOnly":true,"durableChangeMarker":null,"populationBoundaryProven":true,"watermarkAvailable":false,"populationDocumentCount":3,"populationLineCount":3,"populationNetAmounts":{"EGP":1000.0},"exclusions":["payable_invoices","draft_or_cancelled_invoices","pos_origin_invoices"]}
+  ]
+}
+```
+
+Nullable fields are intentional: `changePercent`, previous/current return rates, durable marker, optional source counts, `partyLabel`, `partyId`, and policy fingerprint may be null. Stable metric identifiers are the `metrics[].code` values; the frontend must not derive them from labels. `Complete`, `PartialWithWarnings` and `NotReady` are backend completeness states. Missing source, missing durable proof, unsupported date basis, missing currency/rule policy, and missing historical customer display authorization are rendered from warnings/suppression state; the client must not infer or replace them.
+
+Historical versions remain readable through the run's persisted `code` and `definitionVersion`; clients must render the returned version and not reinterpret old payloads as the latest version. Each resource is independently authorized. The Sales permissions are `analysis.sales-intelligence.run.create`, `run.read_own`, `history.read`, `result.read`, `evidence.read`, `recommendation.read`, `recommendation.review`, and `run.cancel`. Permission revocation is effective on the next API request. Evidence/recommendation endpoints never inherit result access, and a suppressed customer recommendation never removes its financial amounts.

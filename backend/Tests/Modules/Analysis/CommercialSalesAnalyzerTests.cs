@@ -182,6 +182,72 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.NotNull(work.Result.Sales!.RecommendationPolicyFingerprint);
     }
 
+    [Fact]
+    public async Task DiscountTaxAndGrossValuesRemainIndependentAndTaxExclusiveNetIsUsed()
+    {
+        var work = await NewAnalyzer(
+            [Fact(Guid.NewGuid(), "invoice", 90m, "Sales", gross: 120m, tax: 30m, discount: 10m)],
+            recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var summary = Assert.Single(work.Result.Sales!.CurrencySummaries);
+        Assert.Equal(90m, summary.CurrentNetSales);
+        Assert.Equal(120m, summary.CurrentGrossSales);
+        Assert.Equal(10m, summary.CurrentDiscounts);
+        Assert.Equal(30m, summary.CurrentGrossSales - summary.CurrentNetSales);
+    }
+
+    [Fact]
+    public async Task MissingProductIdentityRetainsAmountsInTheUnattributedProductBucket()
+    {
+        var work = await NewAnalyzer([Fact(Guid.NewGuid(), "invoice", 90m, "Sales")], recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var product = Assert.Single(work.Result.Sales!.Dimensions, x => x.Dimension == "product" && x.Identity == "unattributed-product");
+        Assert.Equal(90m, product.CurrentAmount);
+        Assert.Equal(1, product.CurrentCount);
+    }
+
+    [Fact]
+    public async Task SignedCorrectionsCrossPeriodsAndDecimalRoundingRemainExact()
+    {
+        var facts = new[]
+        {
+            Fact(Guid.NewGuid(), "invoice", 100.10m, "Sales", date: new(2026, 3, 10)),
+            Fact(Guid.NewGuid(), "credit-note", -0.05m, "Sales", date: new(2026, 3, 11), isReturn: true),
+            Fact(Guid.NewGuid(), "debit-note", 0.01m, "Sales", date: new(2026, 3, 12)),
+            Fact(Guid.NewGuid(), "invoice", 80m, "Sales", date: new(2026, 2, 10))
+        };
+        var work = await NewAnalyzer(facts, recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var summary = Assert.Single(work.Result.Sales!.CurrencySummaries);
+        Assert.Equal(100.06m, summary.CurrentNetSales);
+        Assert.Equal(80m, summary.PreviousNetSales);
+        Assert.Equal(2, summary.CurrentDocumentCount);
+        Assert.Equal(1, summary.PreviousDocumentCount);
+    }
+
+    [Fact]
+    public async Task MissingHistoricalCustomerLabelRetainsAmountsButSuppressesIdentityRecommendation()
+    {
+        var party = Guid.Parse("00000000-0000-0000-0000-00000000b001");
+        var current = Enumerable.Range(1, 2).Select(_ => Fact(Guid.NewGuid(), "invoice", 50m, "Sales", date: new(2026, 3, 10), partyId: party)).ToArray();
+        var previous = Enumerable.Range(1, 2).Select(_ => Fact(Guid.NewGuid(), "invoice", 100m, "Sales", date: new(2026, 2, 10), partyId: party)).ToArray();
+        var work = await NewAnalyzer(current.Concat(previous).ToArray(), recommendations: true, completeMetadata: true, materiality: "10", minimumPopulation: "1")
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var dimension = Assert.Single(work.Result.Sales!.Dimensions, x => x.Dimension == "customer" && x.Identity == $"party:{party:D}");
+        Assert.Equal(100m, dimension.CurrentAmount);
+        Assert.Equal(200m, dimension.PreviousAmount);
+        Assert.DoesNotContain(work.Recommendations, x => x.RuleCode == "CUSTOMER_DECLINE");
+        Assert.All(work.Evidence.Where(x => x.PartyId == party), x => Assert.Null(x.PartyLabel));
+    }
+
     private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false, bool includeInvoicingSource = true, IReadOnlyDictionary<string, string?>? policySettings = null)
     {
         var values = new Dictionary<string, string?>
@@ -198,8 +264,8 @@ public sealed class CommercialSalesAnalyzerTests
         return new(sources, config);
     }
 
-    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP", Guid? partyId = null)
-        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, net, 0, 0, isReturn, null, partyId);
+    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP", Guid? partyId = null, decimal? gross = null, decimal? tax = null, decimal discount = 0m, string? partyDisplayName = null)
+        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, gross ?? net, tax ?? 0m, discount, isReturn, null, partyId, PartyDisplayName: partyDisplayName);
 
     private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata, string sourceId, bool notReady = false) : ICommercialSalesAnalysisReadCapability
     {

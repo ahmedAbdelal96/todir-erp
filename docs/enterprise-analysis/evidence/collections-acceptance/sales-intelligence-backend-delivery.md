@@ -189,4 +189,22 @@ The remaining runtime gates were rerun after restoring the approved disposable-c
 - `dotnet format whitespace backend/Backend.sln --verify-no-changes --no-restore`: **PASS**.
 - `manifest.json`: valid JSON; `CHECKSUMS.sha256`: **107 entries verified** after the final documentation changes.
 
+## P5-SALES-05 targeted backend release closure — 2026-12-04
+
+Starting SHA: `6a3236bace369d021183087095dc914090d86260`. The correction keeps the backend-only scope and preserves concurrent frontend worktree changes.
+
+The definition-scoped permission correction is implemented. Sales API run creation, own-run/history, result, evidence, recommendation, review and cancel checks resolve the persisted definition code to `analysis.sales-intelligence.*` permissions; Collections continues to use its generic compatibility permissions. A real API/Worker run revoked each Sales read permission in turn and returned 403, then restored the permission before the disposable database was removed. Seed roles and the Analysis manifest now expose the scoped permission set.
+
+Privacy-safe historical identity is implemented from the immutable Invoicing party snapshot. Missing display evidence keeps net/gross/tax/discount amounts and evidence rows but suppresses customer-specific recommendation emission. The new executable assertions cover independent discount/tax/gross values, missing customer labels, and F49 snapshot isolation. PostgreSQL F49 inserted and finalized a document after a RepeatableRead session began; the old session excluded it.
+
+The final real-stack runtime artifact is `artifacts/analysis-acceptance/sales-runtime/20261204020259_c032a97c`: Sales run `01a23e5c-cc50-73a8-905c-5471ebc34333` completed at 2,200 EGP with 6 evidence, 0 recommendations and 0 unresolved references; the Collections run `01a23e5d-1ae8-7fe6-9db0-8362791502c8` retained 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations and 0 unresolved references. The same artifact contains actual 403 permission-revocation results for run/result/evidence/recommendation endpoints.
+
+The prior completed 1k/10k/20k/50k/100k artifact remains bounded historical evidence. A calibrated 50k/100k rerun completed the 50k phase, but the 100k phase reached extraction, aggregation, selection and evidence before local PostgreSQL became unresponsive and worker lease/publication operations timed out. It is recorded as a local operating-envelope failure, not a pass and not a production-capacity claim. The performance harness now distinguishes generated invoice documents from actual invoice/POS documents, lines and facts, and records period bounds.
+
+Remaining release blockers are the unchanged external Subledger latency regressions (2/2, actual suggestions 0 versus expected 3/1) and independent owner approvals for durable source watermark/denominator, historical FX, concentration/materiality policy, and Service multi-charge workflow. No financial formula or public API was changed; no frontend code was changed; P4 and MODULE COMPLETE remain unauthorized.
+
 The final status remains **NOT COMPLETE** only for explicit Finance/Product/Security/Invoicing/Service owner decisions and the unchanged Subledger latency baseline (`2/2` failures, actual suggestions `0` versus expected `3/1`).
+
+### Post-change gate record — 2026-12-04
+
+After the definition-scoped history filter and executable financial assertions were added, `CommercialSalesAnalyzerTests` passed **15/15**, Invoicing **18/18**, POS **32/32**, Sales **2/2**, Architecture **23/23**, and the Release solution build completed with **0 warnings and 0 errors**. The PostgreSQL-backed security suite was not rerun because Docker/PostgreSQL stopped responding after the calibrated 100k workload; this is an environment gate, not a product pass, and no volume, RLS policy or credential bypass was used. The manifest remained valid and all **107** documentation checksums passed after this record.

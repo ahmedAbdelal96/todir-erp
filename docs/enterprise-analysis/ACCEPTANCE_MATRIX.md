@@ -270,6 +270,29 @@ P5-SALES-05 is **NOT COMPLETE**. The executable backend correction is ready for 
 
 Overall P5-SALES-05 status remains **NOT COMPLETE**. No frontend source changed and no `MODULE COMPLETE` authorization is implied.
 
+### P5-SALES-05 targeted backend release closure — 2026-12-04
+
+| Gate | Result | Fresh evidence |
+|---|---|---|
+| Definition-scoped Sales permissions | PASS FOR EXECUTABLE API SCOPE | Sales run/create, run/history, result, evidence and recommendation reads resolve `analysis.sales-intelligence.*`; real revocation probes returned 403 and restored permissions. Review/cancel mapping is definition-aware and remains guarded by the same persisted scope. |
+| Privacy-safe historical customer labels | PASS | Immutable Invoicing party snapshot label is consumed when present; absent label preserves amounts/evidence and suppresses customer-specific recommendations. |
+| F04/F11/F49 executable fixtures | PASS | Independent decimal financial assertion, missing-label/product analyzer assertions, and real PostgreSQL post-session finalization isolation test. |
+| Real runtime oracle | PASS | Sales `01a23e5c-cc50-73a8-905c-5471ebc34333`: 2,200 EGP, 6 evidence, 0 unresolved. Collections `01a23e5d-1ae8-7fe6-9db0-8362791502c8`: 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, 0 unresolved. |
+| Calibrated performance repetition | NOT ACCEPTED — LOCAL OPERATING ENVELOPE | 50k reached publication; 100k reached evidence then PostgreSQL/worker lease operations timed out. Existing completed matrix is historical bounded evidence, not a production-capacity claim. |
+| External Subledger regressions | NOT COMPLETE — EXTERNAL BASELINE | Reproduced 2/2 on detached baseline and candidate; actual suggestions 0 versus expected 3/1; no Subledger files changed. |
+| Final status | NOT COMPLETE | Owner decisions for source watermark/denominator, FX/materiality/concentration and Service multi-charge workflow remain open. No frontend/P4/module-complete authorization. |
+
+### P5-SALES-05 final targeted gate correction — 2026-12-04
+
+The final source/documentation correction supersedes any earlier matrix row that described the calibrated 100k repetition as completed. The 50k repetition reached publication; the calibrated 100k repetition reached evidence and then timed out when local PostgreSQL became unresponsive. The previously completed 1k–100k artifact remains bounded historical evidence only and is not a production-capacity claim.
+
+| Check | Result |
+|---|---|
+| Focused executable tests after last source change | `CommercialSalesAnalyzerTests` 15/15 PASS; Invoicing 18/18 PASS; POS 32/32 PASS; Sales 2/2 PASS; Architecture 23/23 PASS. |
+| PostgreSQL security gate | NOT RUN — Docker/PostgreSQL stopped responding; no volume deletion, RLS weakening or credential bypass. |
+| Documentation integrity | PASS — manifest valid JSON and all 107 checksum entries verified after the final documentation edits. |
+| Overall release status | **NOT COMPLETE** — unchanged external Subledger 2/2 baseline failures, owner decisions and unaccepted calibrated 100k local repetition remain. |
+
 ### P5-SALES-05 final rerun delta — 2026-12-03
 
 | Gate | Result | Fresh evidence |

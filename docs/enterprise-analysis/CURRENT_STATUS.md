@@ -29,6 +29,16 @@ Status: **NOT COMPLETE**. The P5-SALES-05 correction is implemented and real-sta
 
 Remaining closure gates: run the requested 1k/10k/20k/50k/max Sales performance matrix and complete the F01–F50 evidence reconciliation; resolve or formally isolate the unchanged Subledger latency defect; and complete final pushed SHA/checksum verification. CI run `47185638925` was inspected and is Cancelled at the 30-minute repository-validation limit, so it is not dedicated Sales evidence. Service multi-charge identity and any owner-scoped source limitations remain explicitly bounded. Do not authorize frontend implementation or `MODULE COMPLETE` from this status.
 
+## P5-SALES-05 targeted backend release closure — 2026-12-04
+
+The targeted correction is implemented from starting SHA `6a3236bace369d021183087095dc914090d86260`. Sales permissions are now definition-scoped in the actual API path, with seed/manifest coverage and real revocation probes returning 403 for run/result/evidence/recommendation reads. Invoicing Analysis facts now carry an immutable historical party label when the frozen party snapshot provides one; missing label suppresses customer-specific recommendations without dropping financial amounts.
+
+Fresh executable evidence: CommercialSalesAnalyzerTests 15/15; F49 PostgreSQL RepeatableRead fixture 1/1; Invoicing 18/18; POS 32/32; Sales 2/2; Architecture 23/23; Release solution build 0 warnings/0 errors. Real API/Worker Sales run `01a23e5c-cc50-73a8-905c-5471ebc34333` = 2,200 EGP, 6 evidence, 0 unresolved; real Collections run `01a23e5d-1ae8-7fe6-9db0-8362791502c8` = 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, 0 unresolved. Security integration remains environment-gated because the local PostgreSQL container stopped responding.
+
+The calibrated 50k/100k repetition is not accepted as a pass: 50k reached publication phases, while 100k reached evidence and then exhausted the local PostgreSQL operating envelope before lease/publication completion. The harness was corrected to report actual invoice/POS documents, lines and facts with source/period bounds. Existing completed 1k–100k evidence remains local bounded historical evidence only.
+
+Status remains **NOT COMPLETE**. Remaining blockers are the unchanged external Subledger latency failures (2/2, actual 0 versus expected 3/1), source watermark/denominator and Service multi-charge owner approvals, and the unaccepted 100k local performance repetition. No frontend code was changed, no P4 work started, and `MODULE COMPLETE` is not authorized.
+
 ## P5-SALES-01 Sales intelligence implementation-readiness — 2026-12-03
 
 Status: `BUSINESS_APPROVED_SPECIFICATION_NOT_READY_FOR_IMPLEMENTATION`. The backend-only readiness review is recorded in [SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md). It verified the actual Invoicing owner semantics, direct and converted invoice sources, signed Credit/Debit correction treatment, frozen financial snapshots, current Analysis persistence/worker boundaries, and the reusable typed-handler extension design. No backend or frontend source code was changed.

@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.21-p5-sales05-backend-closure-2026-12-03",
+  "version": "1.22-p5-sales05-targeted-backend-closure-2026-12-04",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
   "phase": "P5_SALES_05_BACKEND_CLOSURE",
   "pinned_branch": "dev",
-  "pinned_sha": "23bbbf76d50d9ffc5ed338159baf0d168b032dbe",
-  "audited_on": "2026-12-03",
+  "pinned_sha": "6a3236bace369d021183087095dc914090d86260",
+  "audited_on": "2026-12-04",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -571,6 +571,43 @@
     "path": "evidence/collections-acceptance/sales-f01-f50-execution.md",
     "owner_deferred_rows_preserved": true,
     "frontend_changed": false
+  },
+  "p5_sales05_targeted_closure": {
+    "status": "NOT_COMPLETE",
+    "starting_sha": "6a3236bace369d021183087095dc914090d86260",
+    "frontend_changed": false,
+    "scoped_permissions": "PASS_REAL_API_REVOCATION_PROBES",
+    "fixtures": {
+      "F04": "PASS",
+      "F11": "PASS",
+      "F49": "PASS_REAL_POSTGRESQL"
+    },
+    "sales_runtime": {
+      "run_id": "01a23e5c-cc50-73a8-905c-5471ebc34333",
+      "net_sales_egp": 2200,
+      "evidence_rows": 6,
+      "recommendation_rows": 0,
+      "unresolved_evidence_references": 0
+    },
+    "collections_runtime": {
+      "run_id": "01a23e5d-1ae8-7fe6-9db0-8362791502c8",
+      "gross_open_due_overdue_debit_egp": 622815,
+      "open_credit_egp": 30550,
+      "signed_net_open_due_egp": 592265,
+      "evidence_rows": 39,
+      "recommendation_rows": 35,
+      "unresolved_evidence_references": 0
+    },
+    "performance": {
+      "50k": "PASS_REACHED_PUBLICATION",
+      "100k": "NOT_ACCEPTED_LOCAL_POSTGRESQL_UNRESPONSIVE",
+      "production_capacity_claim": false
+    },
+    "remaining_blockers": [
+      "two unchanged external Subledger latency regressions",
+      "calibrated 100k local repetition did not complete",
+      "owner approvals for deferred financial/source policy rows"
+    ]
   },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",

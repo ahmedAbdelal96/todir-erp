@@ -20,6 +20,13 @@ $apiPort = 5397; $workerPort = 5497; $api = $null; $worker = $null; $created = @
 function DockerCall([string[]]$Arguments) { $o=& docker @Arguments; if($LASTEXITCODE -ne 0){throw "docker failed: $($Arguments -join ' ')"}; @($o) }
 function Sql([string]$Db,[string]$Query) { (DockerCall @('exec',$PostgresContainer,'psql','-U','postgres','-d',$Db,'-v','ON_ERROR_STOP=1','-t','-A','-c',$Query) -join "`n").Trim() }
 function Admin([string]$Query) { Sql 'postgres' $Query }
+function EnsureSalesPermissions([string]$Db) {
+    $permissions = @('analysis.sales-intelligence.run.create','analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read','analysis.sales-intelligence.result.read','analysis.sales-intelligence.evidence.read','analysis.sales-intelligence.recommendation.read','analysis.sales-intelligence.recommendation.review','analysis.sales-intelligence.run.cancel')
+    foreach ($permission in $permissions) {
+        $escaped = $permission.Replace("'", "''")
+        [void](Sql $Db "insert into platform.role_permission(tenant_id,role_id,permission_code) select r.tenant_id,r.id,'$escaped' from platform.role r where r.code='administrator' on conflict do nothing")
+    }
+}
 function Wait([string]$Url) { $until=[DateTimeOffset]::UtcNow.AddSeconds(60); while([DateTimeOffset]::UtcNow -lt $until){try{$r=Invoke-WebRequest $Url -UseBasicParsing -TimeoutSec 2;if($r.StatusCode -eq 200){return}}catch{};Start-Sleep -Milliseconds 300};throw "not healthy $Url" }
 function StartRuntime([string]$Db) {
     $env:TODIR_DATABASE_CONNECTION="Host=127.0.0.1;Port=15432;Database=$Db;Username=erp_app;Password=$RuntimePassword;Include Error Detail=true;Maximum Pool Size=64;Application Name=sales-runtime-acceptance"; $env:TODIR_ANALYSIS_WORKER_ENABLED='false';$env:TODIR_RABBITMQ_HOST='';$env:TODIR_AUTHORIZATION_REQUEST_CACHE_ENABLED='false';$env:TODIR_FILE_LOGGING_ENABLED='false';$env:TODIR_RATE_LIMIT_API_PERMITS='100000';$env:TODIR_RATE_LIMIT_AUTH_PERMITS='100000';$env:ASPNETCORE_ENVIRONMENT='Development';$env:DOTNET_ENVIRONMENT='Development';$env:TODIR_SALES_ANALYSIS_RECOMMENDATIONS_ENABLED='true';$env:TODIR_SALES_ANALYSIS_MATERIALITY_PERCENT='10';$env:TODIR_SALES_ANALYSIS_MINIMUM_POPULATION='1'
@@ -36,10 +43,37 @@ function RunApi([string]$Db,[string]$Code,[string]$Entity,[string]$Key) {
     $sw=[Diagnostics.Stopwatch]::StartNew();$submitted=Invoke-RestMethod "$base/api/v1/analysis/runs" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf;'X-Idempotency-Key'=$Key} -ContentType 'application/json' -Body ($body|ConvertTo-Json -Compress);$sw.Stop();$id=$submitted.runId
     $until=[DateTimeOffset]::UtcNow.AddMinutes(10);do{$state=Invoke-RestMethod "$base/api/v1/analysis/runs/$id" -WebSession $ws; if($state.status -notin @('Queued','Running')){break};Start-Sleep -Milliseconds 500}while([DateTimeOffset]::UtcNow-lt$until)
     $summary=Sql $Db "select json_build_object('runId','$id','status',(select status from business_analysis.analysis_run where id='$id'::uuid),'metrics',(select coalesce(jsonb_agg(jsonb_build_object('code',m->>'code','amount',m->>'amount','currency',m->>'currency')),'[]'::jsonb) from business_analysis.analysis_result r cross join lateral jsonb_array_elements(r.result_json->'metrics') m where r.run_id='$id'::uuid),'evidence',(select count(*) from business_analysis.analysis_evidence e join business_analysis.analysis_result r on r.id=e.result_id where r.run_id='$id'::uuid),'recommendations',(select count(*) from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id='$id'::uuid),'unresolved',(select count(*) from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id cross join lateral jsonb_array_elements_text(coalesce(n.evidence_ids,'[]'::jsonb)) ref where r.run_id='$id'::uuid and not exists(select 1 from business_analysis.analysis_evidence e where e.id=ref::uuid and e.result_id=n.result_id)))" | ConvertFrom-Json
-    [pscustomobject]@{Database=$Db;Code=$Code;RunId=$id;Status=$state.status;AcknowledgementMs=[Math]::Round($sw.Elapsed.TotalMilliseconds,2);Summary=$summary}
+    $permissionProbes = @()
+    if ($Code -eq 'sales-intelligence') {
+        $historyPath = "/api/v1/analysis/runs?legalEntityId=$Entity&code=sales-intelligence&pageSize=25"
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.history.read') $historyPath { Invoke-RestMethod "$base$historyPath" -WebSession $ws | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.create') "/api/v1/analysis/runs" { Invoke-RestMethod "$base/api/v1/analysis/runs" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf;'X-Idempotency-Key'="permission-probe-$run"} -ContentType 'application/json' -Body ($body|ConvertTo-Json -Compress) | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.result.read') "/api/v1/analysis/runs/$id/result" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/result" -WebSession $ws | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.evidence.read') "/api/v1/analysis/runs/$id/evidence" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/evidence" -WebSession $ws | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.recommendation.read') "/api/v1/analysis/runs/$id/recommendations" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/recommendations" -WebSession $ws | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read') "/api/v1/analysis/runs/$id" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id" -WebSession $ws | Out-Null }
+        $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.cancel') "/api/v1/analysis/runs/$id/cancel" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/cancel" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf} | Out-Null }
+        $recommendationId = (Sql $Db "select n.id::text from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id='$id'::uuid limit 1").Trim()
+        if (-not [string]::IsNullOrWhiteSpace($recommendationId)) {
+            $reviewBody = @{decision='Accepted';note=$null;expectedVersion=1}|ConvertTo-Json -Compress
+            $reviewPath = "/api/v1/analysis/recommendations/$recommendationId/review"
+            $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.recommendation.review') $reviewPath { Invoke-RestMethod "$base$reviewPath" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf} -ContentType 'application/json' -Body $reviewBody | Out-Null }
+        }
+    }
+    [pscustomobject]@{Database=$Db;Code=$Code;RunId=$id;Status=$state.status;AcknowledgementMs=[Math]::Round($sw.Elapsed.TotalMilliseconds,2);Summary=$summary;PermissionRevocation=$permissionProbes}
+}
+function ProbePermission([string]$Db,$Session,[string]$Csrf,[string]$RunId,[string[]]$Permissions,[string]$Path,[scriptblock]$Action) {
+    $where = ($Permissions | ForEach-Object { "permission_code='$($_.Replace("'","''"))'" }) -join ' or '
+    [void](Sql $Db "delete from platform.role_permission where role_id in (select id from platform.role where code='administrator') and ($where)")
+    try { & $Action; $status = 200 } catch { $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { throw } }
+    foreach ($permission in $Permissions) {
+        $escaped = $permission.Replace("'", "''")
+        [void](Sql $Db "insert into platform.role_permission(tenant_id,role_id,permission_code) select r.tenant_id,r.id,'$escaped' from platform.role r where r.code='administrator' on conflict do nothing")
+    }
+    [pscustomobject]@{Path=$Path;Permissions=$Permissions;ExpectedStatus=403;ActualStatus=$status;Passed=($status -eq 403)}
 }
 try {
     $specs=@(@{Template=$SalesTemplate;Code='sales-intelligence';Suffix='sales'},@{Template=$CollectionsTemplate;Code='collections-hygiene';Suffix='collections'});$results=@()
-    foreach($spec in $specs){$db="$prefix`_$($spec.Suffix)";Write-Host "CREATE $db";Admin "create database $db template $($spec.Template)"|Out-Null;$created+=$db;Write-Host "IDS $db";$ids=Sql $db "select id::text from platform.legal_entity where tenant_id=(select id from platform.tenant where slug='atlas-trading' limit 1) and status='Active' order by id limit 1";Write-Host "START $db";StartRuntime $db;Write-Host "RUN $db";$results+=RunApi $db $spec.Code $ids "sales-runtime-$run-$($spec.Suffix)";Write-Host "STOP $db";StopRuntime;Admin "drop database if exists $db"|Out-Null;$created=@($created|?{$_-ne$db})}
+    foreach($spec in $specs){$db="$prefix`_$($spec.Suffix)";Write-Host "CREATE $db";Admin "create database $db template $($spec.Template)"|Out-Null;$created+=$db;if($spec.Code -eq 'sales-intelligence'){EnsureSalesPermissions $db};Write-Host "IDS $db";$ids=Sql $db "select id::text from platform.legal_entity where tenant_id=(select id from platform.tenant where slug='atlas-trading' limit 1) and status='Active' order by id limit 1";Write-Host "START $db";StartRuntime $db;Write-Host "RUN $db";$results+=RunApi $db $spec.Code $ids "sales-runtime-$run-$($spec.Suffix)";Write-Host "STOP $db";StopRuntime;Admin "drop database if exists $db"|Out-Null;$created=@($created|?{$_-ne$db})}
     $report=[pscustomobject]@{Kind='sales-runtime-acceptance';RunId=$run;Commit=((&git rev-parse HEAD).Trim());GeneratedAtUtc=[DateTimeOffset]::UtcNow;Results=$results};$report|ConvertTo-Json -Depth 20|Set-Content (Join-Path $artifactRoot "sales-runtime-$run.json") -Encoding utf8;$report|ConvertTo-Json -Depth 10
 }finally{StopRuntime;foreach($db in $created){try{Admin "drop database if exists $db"|Out-Null}catch{}}}

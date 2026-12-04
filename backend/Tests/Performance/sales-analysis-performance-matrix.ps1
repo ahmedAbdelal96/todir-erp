@@ -27,6 +27,13 @@ $worker = $null
 function Assert-Disposable([string]$database) {
     if ($database -notmatch '^todir_sales_perf_[a-z0-9_]+$') { throw "Refusing non-disposable database '$database'." }
 }
+function Ensure-SalesPermissions([string]$Database) {
+    $permissions = @('analysis.sales-intelligence.run.create','analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read','analysis.sales-intelligence.result.read','analysis.sales-intelligence.evidence.read','analysis.sales-intelligence.recommendation.read','analysis.sales-intelligence.recommendation.review','analysis.sales-intelligence.run.cancel')
+    foreach ($permission in $permissions) {
+        $escaped = $permission.Replace("'", "''")
+        Invoke-Sql $Database "insert into platform.role_permission(tenant_id,role_id,permission_code) select r.tenant_id,r.id,'$escaped' from platform.role r where r.code='administrator' on conflict do nothing" | Out-Null
+    }
+}
 
 function Invoke-Docker([string[]]$Arguments) {
     $output = & docker @Arguments
@@ -206,6 +213,19 @@ select json_build_object(
     (Invoke-Sql $Database $sql) | ConvertFrom-Json
 }
 
+function Get-Workload([string]$Database, [string]$Tenant, [string]$Entity) {
+    $sql = @"
+select json_build_object(
+ 'period', json_build_object('from','2026-12-01','toInclusive','2026-12-03','comparisonFrom','2026-11-28','comparisonToInclusive','2026-11-30'),
+ 'invoiceDocuments',(select count(distinct i.id) from business_invoicing.invoice i where i.tenant_id='$Tenant'::uuid and i.legal_entity_id='$Entity'::uuid and i.direction='Receivable' and i.lifecycle_state='Finalized' and i.document_date between date '2026-11-28' and date '2026-12-03' and (i.source_module is null or lower(i.source_module)<>'pos')),
+ 'invoiceLines',(select count(*) from business_invoicing.invoice i join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id where i.tenant_id='$Tenant'::uuid and i.legal_entity_id='$Entity'::uuid and i.direction='Receivable' and i.lifecycle_state='Finalized' and i.document_date between date '2026-11-28' and date '2026-12-03' and (i.source_module is null or lower(i.source_module)<>'pos')),
+ 'posDocuments',(select count(distinct s.id) from business_pos.pos_sale s join business_pos.pos_checkout c on c.tenant_id=s.tenant_id and c.id=s.checkout_id join business_pos.pos_register r on r.tenant_id=s.tenant_id and r.id=s.register_id where s.tenant_id='$Tenant'::uuid and r.legal_entity_id='$Entity'::uuid and s.business_date between date '2026-11-28' and date '2026-12-03' and c.state='Completed' and c.commercial_state='Completed' and s.commercial_state='Completed' and s.accounting_state='Completed'),
+ 'posLines',(select count(*) from business_pos.pos_sale s join business_pos.pos_sale_line l on l.tenant_id=s.tenant_id and l.sale_id=s.id join business_pos.pos_checkout c on c.tenant_id=s.tenant_id and c.id=s.checkout_id join business_pos.pos_register r on r.tenant_id=s.tenant_id and r.id=s.register_id where s.tenant_id='$Tenant'::uuid and r.legal_entity_id='$Entity'::uuid and s.business_date between date '2026-11-28' and date '2026-12-03' and c.state='Completed' and c.commercial_state='Completed' and s.commercial_state='Completed' and s.accounting_state='Completed')
+)
+"@
+    (Invoke-Sql $Database $sql) | ConvertFrom-Json
+}
+
 function Get-WorkerPhases([string]$Database, [string]$RunId) {
     $path = Join-Path $artifactRoot "worker-$Database.log"
     if (-not (Test-Path $path)) { return @() }
@@ -224,6 +244,7 @@ try {
         $size = [int]$sizeText.Trim(); if ($size -lt 1) { continue }
         $database = "$databasePrefix`_$size"; Assert-Disposable $database
         Invoke-AdminSql "create database $database template $TemplateDatabase" | Out-Null; $created.Add($database)
+        Ensure-SalesPermissions $database
         Add-Fixture $database $size $ids.Tenant $ids.Entity $ids.Branch $ids.Party $ids.Product $ids.Uom $ids.Actor
         $counts = (Invoke-Sql $database "select count(*),count(*) filter(where document_date between date '2026-12-01' and date '2026-12-03'),count(*) filter(where document_date between date '2026-11-28' and date '2026-11-30'),count(*) filter(where document_type='CreditNote'),count(*) filter(where source_module is null) from business_invoicing.invoice where document_number like 'SALES05-PERF-$size-%'") -split '\|'
         Start-Runtime $database; $session = New-Session
@@ -242,7 +263,8 @@ try {
             $controlB = Wait-Run $session $parallelBId
             $control = [pscustomobject]@{ Concurrency=2; FirstStatus=$controlA.Status; SecondStatus=$controlB.Status; CancelHttpStatus=$cancel.Status; CancellationRequested=($cancel.Success -and $cancel.Status -eq 202); SecondRunId=$parallelBId }
         }
-        $rows.Add([pscustomobject]@{ Size=$size; Database=$database; RunId=$runId; Status=$wait.Status; AcknowledgementMs=$submitted.Milliseconds; CompletionMs=[Math]::Round(($ended-$started).TotalMilliseconds,2); Resources=[pscustomobject]@{ PeakWorkerWorkingSetMiB=$wait.PeakWorkerWorkingSetMiB; PeakWorkerPrivateMiB=$wait.PeakWorkerPrivateMiB; WorkerCpuMs=$wait.WorkerCpuMs }; Counts=[pscustomobject]@{ Documents=[int64]$counts[0]; Current=[int64]$counts[1]; Previous=[int64]$counts[2]; Returns=[int64]$counts[3]; UnknownOrigin=[int64]$counts[4] }; Publication=Get-Summary $database $runId; WorkerPhases=Get-WorkerPhases $database $runId; QueryPlan=Get-Plan $database $ids.Tenant $ids.Entity; Control=$control })
+        $workload = Get-Workload $database $ids.Tenant $ids.Entity
+        $rows.Add([pscustomobject]@{ Size=$size; Database=$database; RunId=$runId; Status=$wait.Status; AcknowledgementMs=$submitted.Milliseconds; CompletionMs=[Math]::Round(($ended-$started).TotalMilliseconds,2); Resources=[pscustomobject]@{ PeakWorkerWorkingSetMiB=$wait.PeakWorkerWorkingSetMiB; PeakWorkerPrivateMiB=$wait.PeakWorkerPrivateMiB; WorkerCpuMs=$wait.WorkerCpuMs }; Counts=[pscustomobject]@{ GeneratedInvoiceDocuments=[int64]$counts[0]; GeneratedCurrentDocuments=[int64]$counts[1]; GeneratedPreviousDocuments=[int64]$counts[2]; GeneratedReturnDocuments=[int64]$counts[3]; GeneratedUnknownOriginDocuments=[int64]$counts[4]; InvoiceDocuments=[int64]$workload.invoiceDocuments; InvoiceLines=[int64]$workload.invoiceLines; PosDocuments=[int64]$workload.posDocuments; PosLines=[int64]$workload.posLines; Facts=([int64]$workload.invoiceLines + [int64]$workload.posLines) }; Workload=$workload; Publication=Get-Summary $database $runId; WorkerPhases=Get-WorkerPhases $database $runId; QueryPlan=Get-Plan $database $ids.Tenant $ids.Entity; Control=$control })
         $session.Client.Dispose(); Stop-Runtime
         Invoke-Sql $database "select pg_terminate_backend(pid) from pg_stat_activity where datname='$database' and pid<>pg_backend_pid()" | Out-Null
         Invoke-AdminSql "drop database if exists $database" | Out-Null; [void]$created.Remove($database)

@@ -61,6 +61,14 @@ public sealed record AnalysisRecommendationDto(
     string? ExplanationEn = null,
     string PolicyVersion = "sales-policy-v1",
     string? PolicyFingerprint = null);
+
+internal static class AnalysisPermissionNames
+{
+    public static string ForDefinition(string code, string genericPermission)
+        => code == CommercialSalesAnalyzer.Code && genericPermission.StartsWith("analysis.", StringComparison.Ordinal)
+            ? $"analysis.sales-intelligence.{genericPermission[9..]}"
+            : genericPermission;
+}
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);

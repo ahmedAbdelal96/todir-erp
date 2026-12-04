@@ -291,7 +291,12 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             var rulePolicy = policy.For(rule, dimension.Currency);
             if (!rulePolicy.Valid || !rulePolicy.RelativeChangeMet(dimension.ChangeAmount, dimension.PreviousAmount, decrease: true) || dimension.CurrentCount + dimension.PreviousCount < rulePolicy.MinimumPopulation) continue;
             if (rulePolicy.ConcentrationPercent is { } minimumShare && (dimension.PreviousShare ?? 0m) < minimumShare) continue;
-            Add(rule, $"{dimension.Dimension}|{dimension.Identity}|{dimension.Currency}", dimension.Currency, dimension.ChangeAmount, "Medium", $"{dimension.Dimension} {dimension.Identity} declined by {Math.Abs(dimension.ChangeAmount / dimension.PreviousAmount * 100m):0.##}% in {dimension.Currency}; review the underlying transactions.", current.Concat(previous).Where(x => x.CurrencyCode == dimension.Currency && DimensionIdentity(x, dimension.Dimension) == dimension.Identity));
+            var dimensionFacts = current.Concat(previous).Where(x => x.CurrencyCode == dimension.Currency && DimensionIdentity(x, dimension.Dimension) == dimension.Identity).ToArray();
+            // A customer recommendation is identity-dependent. Financial dimensions remain
+            // visible, but the action is suppressed when the immutable source snapshot
+            // cannot provide a safe historical display label.
+            if (dimension.Dimension == "customer" && dimensionFacts.Any(x => string.IsNullOrWhiteSpace(x.PartyDisplayName))) continue;
+            Add(rule, $"{dimension.Dimension}|{dimension.Identity}|{dimension.Currency}", dimension.Currency, dimension.ChangeAmount, "Medium", $"{dimension.Dimension} {dimension.Identity} declined by {Math.Abs(dimension.ChangeAmount / dimension.PreviousAmount * 100m):0.##}% in {dimension.Currency}; review the underlying transactions.", dimensionFacts, dimension.Dimension == "customer" ? dimensionFacts.Select(x => x.PartyDisplayName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) : null);
         }
         foreach (var summary in summaries)
         {
@@ -307,11 +312,11 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
         }
         return result.OrderBy(x => PriorityRank(x.Priority)).ThenBy(x => x.RuleCode, StringComparer.Ordinal).ThenBy(x => x.Scope, StringComparer.Ordinal).ToList();
 
-        void Add(string rule, string scope, string currency, decimal amount, string priority, string explanation, IEnumerable<CommercialSalesFact> facts)
+        void Add(string rule, string scope, string currency, decimal amount, string priority, string explanation, IEnumerable<CommercialSalesFact> facts, string? partyLabel = null)
         {
             var all = facts.Distinct().OrderByDescending(x => Math.Abs(x.NetAmount)).ThenBy(EvidenceIdentity, StringComparer.Ordinal).ToArray();
             var selected = all.Where(current.Contains).Take(1).Concat(all.Where(previous.Contains).Take(1)).Concat(all).Distinct().Take(3).ToArray();
-            if (selected.Length > 0) result.Add(new(rule, scope, currency, amount, priority, explanation, selected));
+            if (selected.Length > 0) result.Add(new(rule, scope, currency, amount, priority, explanation, selected, partyLabel));
         }
     }
 
@@ -338,7 +343,8 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             var references = candidate.Facts.Select(x => EvidenceIdentity(x, PeriodFor(x, currentFrom, currentTo))).Distinct(StringComparer.Ordinal).ToArray();
             if (references.Length == 0 || references.Any(x => !evidence.ContainsKey(x))) continue;
             var id = StableRecommendationId(candidate.RuleCode, candidate.Scope, candidate.Currency, policy.Version, runId);
-            result.Add(new(id, candidate.RuleCode, "Open", candidate.Priority, null, candidate.Explanation, 1, null, candidate.Scope, candidate.Currency, Math.Abs(candidate.Amount), 1, "Medium", "Complete", references, candidate.Explanation, policy.Version, policy.Fingerprint));
+            var partyId = candidate.PartyLabel is null ? null : candidate.Facts.Select(x => x.PartyId).FirstOrDefault(x => x.HasValue);
+            result.Add(new(id, candidate.RuleCode, "Open", candidate.Priority, candidate.PartyLabel, candidate.Explanation, 1, partyId, candidate.Scope, candidate.Currency, Math.Abs(candidate.Amount), 1, "Medium", "Complete", references, candidate.Explanation, policy.Version, policy.Fingerprint));
         }
         return result;
     }
@@ -433,6 +439,6 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             return relativePass && absolutePass;
         }
     }
-    private sealed record RecommendationCandidate(string RuleCode, string Scope, string Currency, decimal Amount, string Priority, string Explanation, IReadOnlyList<CommercialSalesFact> Facts);
+    private sealed record RecommendationCandidate(string RuleCode, string Scope, string Currency, decimal Amount, string Priority, string Explanation, IReadOnlyList<CommercialSalesFact> Facts, string? PartyLabel = null);
     private sealed record ReadResult(IReadOnlyList<CommercialSalesFact> Facts, IReadOnlyList<string> Warnings, IReadOnlyList<SalesAnalysisCoverageDto> Coverage, IReadOnlyList<AnalysisSourceMetadataDto> Metadata);
 }

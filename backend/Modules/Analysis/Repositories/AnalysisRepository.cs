@@ -129,7 +129,10 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         return (runId, status);
     }
 
-    public async Task<AnalysisRunPage> ListRunsAsync(TenantId tenantId, Guid legalEntityId, int pageSize, string? cursor, CancellationToken ct)
+    public Task<AnalysisRunPage> ListRunsAsync(TenantId tenantId, Guid legalEntityId, int pageSize, string? cursor, CancellationToken ct)
+        => ListRunsAsync(tenantId, legalEntityId, pageSize, cursor, null, ct);
+
+    public async Task<AnalysisRunPage> ListRunsAsync(TenantId tenantId, Guid legalEntityId, int pageSize, string? cursor, string? code, CancellationToken ct)
     {
         pageSize = Math.Clamp(pageSize, 1, 100);
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
@@ -140,8 +143,8 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
             Add(cursorScope, tenantId.Value, legalEntityId, runCursor.Id, runCursor.At);
             if (!((bool?)await cursorScope.ExecuteScalarAsync(ct) ?? false)) throw new AnalysisException("analysis.cursor_invalid", "The history cursor is invalid.");
         }
-        const string sql = "select x.id,x.definition_id,x.status,x.requested_at,x.completed_at,x.failure_code,d.code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x join business_analysis.analysis_definition d on d.tenant_id=x.tenant_id and d.id=x.definition_id where x.tenant_id=$1 and x.legal_entity_id=$2 and ($3::timestamptz is null or (x.requested_at,x.id)<($3,$4::uuid)) order by x.requested_at desc,x.id desc limit $5";
-        await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, tenantId.Value, legalEntityId, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);
+        const string sql = "select x.id,x.definition_id,x.status,x.requested_at,x.completed_at,x.failure_code,d.code,coalesce((select array_agg(value::text) from jsonb_array_elements_text(coalesce((select warnings from business_analysis.analysis_result r where r.tenant_id=x.tenant_id and r.run_id=x.id),'[]'::jsonb))),array[]::text[]) from business_analysis.analysis_run x join business_analysis.analysis_definition d on d.tenant_id=x.tenant_id and d.id=x.definition_id where x.tenant_id=$1 and x.legal_entity_id=$2 and ($3::text is null or d.code=$3) and ($4::timestamptz is null or (x.requested_at,x.id)<($4,$5::uuid)) order by x.requested_at desc,x.id desc limit $6";
+        await using var command = new NpgsqlCommand(sql, connection, transaction); Add(command, tenantId.Value, legalEntityId, code is null ? DBNull.Value : code, after?.At is null ? DBNull.Value : after.Value.At, after?.Id is null ? DBNull.Value : after.Value.Id, pageSize + 1);
         var items = new List<AnalysisRunDto>(); await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetString(6), reader.GetString(2), legalEntityId, reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(7) ? [] : reader.GetFieldValue<string[]>(7), reader.IsDBNull(5) ? null : reader.GetString(5)));
         await reader.CloseAsync(); await transaction.CommitAsync(ct);
@@ -155,16 +158,16 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) return null; var result = new AnalysisRunDto(runId, reader.GetString(5), reader.GetString(1), reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3), reader.IsDBNull(6) ? [] : reader.GetFieldValue<string[]>(6), reader.IsDBNull(4) ? null : reader.GetString(4)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
-    public async Task<(Guid LegalEntityId, Guid RequestedBy, Guid? BranchId)?> GetRunSecurityAsync(TenantId tenantId, Guid runId, CancellationToken ct)
+    public async Task<(Guid LegalEntityId, Guid RequestedBy, Guid? BranchId, string Code)?> GetRunSecurityAsync(TenantId tenantId, Guid runId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select legal_entity_id,requested_by,coalesce(nullif(filter_snapshot->>'BranchId',''),nullif(filter_snapshot->>'branchId',''))::uuid from business_analysis.analysis_run where tenant_id=$1 and id=$2", connection, transaction);
+        await using var command = new NpgsqlCommand("select r.legal_entity_id,r.requested_by,coalesce(nullif(r.filter_snapshot->>'BranchId',''),nullif(r.filter_snapshot->>'branchId',''))::uuid,d.code from business_analysis.analysis_run r join business_analysis.analysis_definition d on d.tenant_id=r.tenant_id and d.id=r.definition_id where r.tenant_id=$1 and r.id=$2", connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(runId);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
-        var security = (reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? (Guid?)null : reader.GetGuid(2));
+        var security = (reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? (Guid?)null : reader.GetGuid(2), reader.GetString(3));
         await reader.CloseAsync(); await transaction.CommitAsync(ct);
         return security;
     }
@@ -337,16 +340,16 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await transaction.CommitAsync(ct); return list;
     }
 
-    public async Task<(Guid LegalEntityId, Guid RunId, string RunStatus, Guid? BranchId)?> GetRecommendationSecurityAsync(TenantId tenantId, Guid recommendationId, CancellationToken ct)
+    public async Task<(Guid LegalEntityId, Guid RunId, string RunStatus, Guid? BranchId, string Code)?> GetRecommendationSecurityAsync(TenantId tenantId, Guid recommendationId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
-        await using var command = new NpgsqlCommand("select r.legal_entity_id,r.id,r.status,coalesce(nullif(r.filter_snapshot->>'BranchId',''),nullif(r.filter_snapshot->>'branchId',''))::uuid from business_analysis.analysis_run r join business_analysis.analysis_result x on x.tenant_id=r.tenant_id and x.run_id=r.id join business_analysis.analysis_recommendation n on n.tenant_id=x.tenant_id and n.result_id=x.id where n.tenant_id=$1 and n.id=$2", connection, transaction);
+        await using var command = new NpgsqlCommand("select r.legal_entity_id,r.id,r.status,coalesce(nullif(r.filter_snapshot->>'BranchId',''),nullif(r.filter_snapshot->>'branchId',''))::uuid,d.code from business_analysis.analysis_run r join business_analysis.analysis_definition d on d.tenant_id=r.tenant_id and d.id=r.definition_id join business_analysis.analysis_result x on x.tenant_id=r.tenant_id and x.run_id=r.id join business_analysis.analysis_recommendation n on n.tenant_id=x.tenant_id and n.result_id=x.id where n.tenant_id=$1 and n.id=$2", connection, transaction);
         Add(command, tenantId.Value, recommendationId);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
-        var security = (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? (Guid?)null : reader.GetGuid(3));
+        var security = (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? (Guid?)null : reader.GetGuid(3), reader.GetString(4));
         await reader.CloseAsync(); await transaction.CommitAsync(ct);
         return security;
     }

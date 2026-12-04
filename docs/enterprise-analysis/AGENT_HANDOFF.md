@@ -208,3 +208,11 @@ The final runtime checks are now recorded after the disposable PostgreSQL `erp_a
 - `manifest.json` parsed successfully and all **107** documentation checksum entries verified.
 
 This does not change the overall status: owner decisions and the unchanged external Subledger latency regressions remain open. No frontend source changed and frontend implementation remains unauthorized.
+
+## P5-SALES-05 targeted backend release handoff — 2026-12-04
+
+Starting SHA: `6a3236bace369d021183087095dc914090d86260`. The supported backend development contract is definition `sales-intelligence@3` on the existing Analysis API, with `DocumentDate` default, separate currencies, explicit completeness/source metadata, canonical evidence references, hard 500 evidence cap, and independently scoped `analysis.sales-intelligence.*` permissions. Actual sanitized response shape and nullable fields are frozen in the specification section “Authoritative v3 frontend contract”.
+
+Fresh runtime identifiers: Sales `01a23e5c-cc50-73a8-905c-5471ebc34333` (2,200 EGP, 6 evidence, unresolved 0), Collections `01a23e5d-1ae8-7fe6-9db0-8362791502c8` (622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, unresolved 0). Real permission-revocation probes returned 403 for Sales run/result/evidence/recommendation resources. F04/F11/F49 now have executable assertions; customer label privacy is fail-closed.
+
+Release-readiness is **NOT COMPLETE**. Financial/security blockers outside the correction are the unproven durable source watermark/denominator, unresolved historical FX and product materiality/concentration approvals, and Service multi-charge attribution workflow. The external Subledger latency baseline remains 2/2 failed (actual 0 versus expected 3/1). The calibrated 100k local repetition timed out after evidence under PostgreSQL resource exhaustion, so the supported local envelope is bounded and not a production capacity claim. Frontend development may continue only on the supported contract in its isolated worktree; production exposure and MODULE COMPLETE remain prohibited.

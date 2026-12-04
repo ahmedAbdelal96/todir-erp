@@ -97,7 +97,8 @@ public sealed record CommercialSalesFact(
     string? RegisterReference = null,
     string? RelatedSourceReference = null,
     bool SourceComplete = true,
-    int SourceLineSequence = 0);
+    int SourceLineSequence = 0,
+    string? PartyDisplayName = null);
 
 public sealed record CommercialSalesReadMetadata(
     string SourceId,

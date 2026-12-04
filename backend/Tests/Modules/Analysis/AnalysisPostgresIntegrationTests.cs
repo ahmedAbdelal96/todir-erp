@@ -45,6 +45,61 @@ public sealed class AnalysisPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task FinalizationAfterReadSessionStartsIsExcludedByTheRepeatableReadSnapshot()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await using var session = await new InvoicingSalesAnalysisSource(dataSource)
+            .BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 1), new(2026, 12, 3), 100, null, "DocumentDate"));
+
+        var invoiceId = Guid.CreateVersion7();
+        var lineId = Guid.CreateVersion7();
+        var partyId = await GuidScalarAsync(admin, "select id from foundation_directory.party order by id limit 1");
+        var productId = await GuidScalarAsync(admin, "select id from foundation_catalog.product_variant order by id limit 1");
+        var uomId = await GuidScalarAsync(admin, "select id from foundation_catalog.uom order by id limit 1");
+        var actorId = await GuidScalarAsync(admin, "select id from platform.identity order by id limit 1");
+        var documentNumber = $"AN-F49-{Guid.NewGuid():N}";
+        await using var adminConnection = await admin.OpenConnectionAsync();
+        await using var adminTransaction = await adminConnection.BeginTransactionAsync();
+        await ExecuteInTransactionAsync(adminConnection, adminTransaction, """
+            insert into business_invoicing.invoice
+            (tenant_id,legal_entity_id,id,direction,document_type,lifecycle_state,party_id,document_date,posting_date,tax_date,currency_code,price_mode,
+             document_discount_amount,document_number,net_total,taxable_total,discount_total,charge_total,tax_total,gross_total,rounding_adjustment,
+             finalization_key,finalized_at,finalized_by,row_version,created_at,updated_at)
+            values($1,$2,$3,'Receivable','Invoice','Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
+                   null,null,null,1,now(),now())
+            """, Tenant.Value, LegalEntityId, invoiceId, partyId, new DateOnly(2026, 12, 2));
+        await ExecuteInTransactionAsync(adminConnection, adminTransaction, """
+            insert into business_invoicing.invoice_line
+            (tenant_id,legal_entity_id,invoice_id,id,sequence,product_variant_id,unit_of_measure_id,unit_code_snapshot,description,quantity,line_discount,line_net_total,line_tax_total,line_gross_total)
+            values($1,$2,$3,$4,1,$5,$6,'EA','F49 snapshot boundary',1,0,37.50,0,37.50)
+            """, Tenant.Value, LegalEntityId, invoiceId, lineId, productId, uomId);
+        await ExecuteInTransactionAsync(adminConnection, adminTransaction, """
+            update business_invoicing.invoice
+               set lifecycle_state='Finalized',document_number=$3,net_total=37.50,taxable_total=37.50,
+                   tax_total=0,gross_total=37.50,finalization_key=$4,finalized_at=now(),finalized_by=$5,updated_at=now()
+             where tenant_id=$1 and legal_entity_id=$2 and id=$6
+            """, Tenant.Value, LegalEntityId, documentNumber, $"analysis-f49-{invoiceId:D}", actorId, invoiceId);
+        try
+        {
+            var items = new List<CommercialSalesFact>();
+            string? cursor = null;
+            do
+            {
+                var page = await session.ReadPageAsync(cursor);
+                items.AddRange(page.Items);
+                cursor = page.NextCursor;
+                if (page.Complete) break;
+            } while (true);
+            Assert.DoesNotContain(items, item => item.SourceDocumentId == invoiceId);
+        }
+        finally
+        {
+            await adminTransaction.RollbackAsync();
+        }
+    }
+
+    [Fact]
     public async Task ClaimSchedulerGivesQueuedTenantsAFairWorkerTurn()
     {
         await using var dataSource = CreateRuntimeDataSource();
@@ -389,6 +444,17 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         return (bool)(await command.ExecuteScalarAsync() ?? false);
+    }
+    private static async Task<Guid> GuidScalarAsync(NpgsqlDataSource dataSource, string sql)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        return (Guid)(await new NpgsqlCommand(sql, connection).ExecuteScalarAsync() ?? throw new InvalidOperationException($"Expected UUID for {sql}"));
+    }
+    private static async Task ExecuteInTransactionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, params object[] values)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        Add(command, values);
+        await command.ExecuteNonQueryAsync();
     }
     private static async Task ExecuteAdminAsync(NpgsqlDataSource dataSource, string sql, params object[] values)
     {
