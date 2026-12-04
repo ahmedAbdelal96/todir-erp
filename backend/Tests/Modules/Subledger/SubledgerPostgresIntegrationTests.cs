@@ -308,8 +308,26 @@ public sealed class SubledgerPostgresIntegrationTests
         Assert.Equal("EGP", result.CurrencyCode);
         Assert.True(result.CrossCurrencyExcluded);
         Assert.Collection(result.Suggestions,
-            exact => { Assert.Equal(debitIds[1], exact.DebitItemId); Assert.Equal("ExactReference", exact.ReasonCode); Assert.Equal("High", exact.ConfidenceClass); },
-            oldest => { Assert.Equal(debitIds[0], oldest.DebitItemId); Assert.Equal("OldestDueFallback", oldest.ReasonCode); Assert.Equal("Low", oldest.ConfidenceClass); });
+            exact =>
+            {
+                Assert.Equal(debitIds[1], exact.DebitItemId);
+                Assert.Equal(40m, decimal.Parse(exact.DebitAmount, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(40m, decimal.Parse(exact.CreditAmount, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal("ExactReference", exact.ReasonCode);
+                Assert.Equal("High", exact.ConfidenceClass);
+                Assert.Equal(0m, decimal.Parse(exact.DebitRemaining, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(40m, decimal.Parse(exact.CreditRemaining, System.Globalization.CultureInfo.InvariantCulture));
+            },
+            oldest =>
+            {
+                Assert.Equal(debitIds[0], oldest.DebitItemId);
+                Assert.Equal(40m, decimal.Parse(oldest.DebitAmount, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(40m, decimal.Parse(oldest.CreditAmount, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal("OldestDueFallback", oldest.ReasonCode);
+                Assert.Equal("Low", oldest.ConfidenceClass);
+                Assert.Equal(10m, decimal.Parse(oldest.DebitRemaining, System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(40m, decimal.Parse(oldest.CreditRemaining, System.Globalization.CultureInfo.InvariantCulture));
+            });
         Assert.Equal(0m, decimal.Parse(result.RemainingSource, System.Globalization.CultureInfo.InvariantCulture));
         Assert.All(result.Suggestions, line => Assert.True(line.ExpectedDebitVersion > 0 && line.ExpectedCreditVersion > 0));
 
@@ -1288,8 +1306,8 @@ public sealed class SubledgerPostgresIntegrationTests
             Assert.All(suggestions, count => Assert.Equal(expectedSuggestions, count));
         }
 
-        // ReferenceMatchFirst prioritizes the exact reference, then uses the documented oldest-due fallback to fill the source amount.
-        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 50);
+        // ReferenceMatchFirst returns the exact reference when it covers the source; fallback is used only for any remaining source balance.
+        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 1);
         await Measure("oldest-due-fallback", oldestSourceId, "AutoOldestDue", null, 50);
         await Measure("large-party-mismatch-fallback", largePartySourceId, "ReferenceMatchFirst", $"NO-MATCH-{suffix}", 50);
     }

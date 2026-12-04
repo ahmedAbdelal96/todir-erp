@@ -115,6 +115,16 @@ public sealed class InvoiceAggregateTests
         Assert.Equal("service", mapped.Reference.SourceModule);
     }
 
+    [Fact]
+    public void ExplicitDirectSourceRequiresAndPreservesTrustedProvenance()
+    {
+        var mapped = InvoiceSourceRequestMapper.Map(Source("direct", "Receivable"));
+
+        Assert.Equal(InvoiceDirection.Receivable, mapped.Direction);
+        Assert.Equal("direct", mapped.Reference.SourceModule);
+        Assert.Equal("sales-order-44", mapped.Reference.IdempotencyKey);
+    }
+
     [Theory]
     [InlineData(InvoiceDirection.Receivable, InvoiceDocumentType.Invoice, "CustomerInvoicePosted")]
     [InlineData(InvoiceDirection.Receivable, InvoiceDocumentType.CreditNote, "CustomerCreditNotePosted")]

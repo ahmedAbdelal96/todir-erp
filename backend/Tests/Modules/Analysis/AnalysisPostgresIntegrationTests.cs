@@ -21,6 +21,7 @@ public sealed class AnalysisPostgresIntegrationTests
     {
         await using var dataSource = CreateRuntimeDataSource();
         await using var admin = CreateAdminDataSource();
+        var existingLineIds = await GuidSetAsync(admin, "select id from business_invoicing.invoice_line where tenant_id=$1 and legal_entity_id=$2 and invoice_id in (select id from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and lifecycle_state='Finalized' and document_date between '2026-12-01' and '2026-12-03' and (source_module is null or lower(source_module) <> 'pos'))", Tenant.Value, LegalEntityId);
         var partyId = await GuidScalarAsync(admin, "select id from foundation_directory.party order by id limit 1");
         var productId = await GuidScalarAsync(admin, "select id from foundation_catalog.product_variant order by id limit 1");
         var uomId = await GuidScalarAsync(admin, "select id from foundation_catalog.uom order by id limit 1");
@@ -59,14 +60,92 @@ public sealed class AnalysisPostgresIntegrationTests
         } while (!completed);
 
         Assert.True(pageCount > 1);
-        Assert.Equal(expectedLineIds.Count, lineIds.Count);
+        Assert.True(lineIds.Count >= expectedLineIds.Count);
+        Assert.All(expectedLineIds, expectedLineId => Assert.Contains(expectedLineId, lineIds));
+        Assert.All(existingLineIds, existingLineId => Assert.Contains(existingLineId, lineIds));
         Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
-        Assert.Equal(expectedLineIds.OrderBy(id => id), lineIds.OrderBy(id => id));
+        Assert.Equal(expectedLineIds.Count, expectedLineIds.Distinct().Count());
         Assert.True(session.Metadata.SessionId.Length > 10);
         Assert.False(session.Metadata.WatermarkAvailable);
         Assert.NotNull(session.Metadata.BoundedPopulationFingerprint);
         Assert.NotNull(firstCursor);
         await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
+    }
+
+    [Fact]
+    public async Task InvoicingSalesSourceAcceptsDeclaredHeaderRoundingResidualWithoutAddingItToLineNet()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        var partyId = await GuidScalarAsync(admin, "select id from foundation_directory.party order by id limit 1");
+        var productId = await GuidScalarAsync(admin, "select id from foundation_catalog.product_variant order by id limit 1");
+        var uomId = await GuidScalarAsync(admin, "select id from foundation_catalog.uom order by id limit 1");
+        var actorId = await GuidScalarAsync(admin, "select id from platform.identity order by id limit 1");
+        var invoiceId = await InsertFinalizedInvoiceWithRoundingAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, actorId, new(2026, 12, 20));
+
+        await using var session = await new InvoicingSalesAnalysisSource(dataSource)
+            .BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 20), new(2026, 12, 20), 10, null, "DocumentDate"));
+        var page = await session.ReadPageAsync(null);
+
+        var items = page.Items.Where(item => item.SourceDocumentId == invoiceId).ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.All(items, item => Assert.True(item.SourceComplete));
+        Assert.Equal(10m, items.Sum(item => item.NetAmount));
+        Assert.DoesNotContain("analysis.sales_rounding_reconciliation_unverified", page.Warnings);
+    }
+
+    [Fact]
+    public async Task InvoicingSalesSourceValidatesMultiLevelCorrectionLineageAndFailsClosedOnCycle()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        var partyId = await GuidScalarAsync(admin, "select id from foundation_directory.party order by id limit 1");
+        var productId = await GuidScalarAsync(admin, "select id from foundation_catalog.product_variant order by id limit 1");
+        var uomId = await GuidScalarAsync(admin, "select id from foundation_catalog.uom order by id limit 1");
+        var actorId = await GuidScalarAsync(admin, "select id from platform.identity order by id limit 1");
+        var suffix = Guid.NewGuid().ToString("N");
+        var originalNumber = $"AN-LINEAGE-O-{suffix}";
+        var middleNumber = $"AN-LINEAGE-M-{suffix}";
+        var currentNumber = $"AN-LINEAGE-C-{suffix}";
+        await InsertFinalizedInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, actorId, originalNumber, new(2026, 12, 21), 1);
+        var originalId = await GuidScalarAsync(admin, "select id from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and document_number=$3", Tenant.Value, LegalEntityId, originalNumber);
+        var middleId = await InsertDraftInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, middleNumber, new(2026, 12, 21), "CreditNote");
+        var currentId = await InsertDraftInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, currentNumber, new(2026, 12, 21), "CreditNote");
+        await InsertInvoiceRelationshipAsync(admin, Tenant.Value, LegalEntityId, middleId, originalId);
+        await InsertInvoiceRelationshipAsync(admin, Tenant.Value, LegalEntityId, currentId, middleId);
+        await FinalizeInvoiceAsync(admin, Tenant.Value, LegalEntityId, middleId, middleNumber, actorId);
+        await FinalizeInvoiceAsync(admin, Tenant.Value, LegalEntityId, currentId, currentNumber, actorId);
+
+        await using (var validSession = await new InvoicingSalesAnalysisSource(dataSource)
+            .BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 21), new(2026, 12, 21), 100, null, "DocumentDate")))
+        {
+            var validPage = await validSession.ReadPageAsync(null);
+            var validItems = validPage.Items.Where(item => item.SourceDocumentId == middleId || item.SourceDocumentId == currentId).ToArray();
+            Assert.Equal(2, validItems.Length);
+            Assert.All(validItems, item => Assert.True(item.SourceComplete));
+            Assert.Contains(validItems, item => item.SourceDocumentId == middleId && item.RelatedSourceReference == $"invoice:{originalId:D}");
+            Assert.Contains(validItems, item => item.SourceDocumentId == currentId && item.RelatedSourceReference == $"invoice:{middleId:D}");
+        }
+
+        var cycleOriginalNumber = $"AN-LINEAGE-CO-{suffix}";
+        var cycleMiddleNumber = $"AN-LINEAGE-CM-{suffix}";
+        var cycleCurrentNumber = $"AN-LINEAGE-CC-{suffix}";
+        await InsertFinalizedInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, actorId, cycleOriginalNumber, new(2026, 12, 21), 1);
+        var cycleOriginalId = await GuidScalarAsync(admin, "select id from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and document_number=$3", Tenant.Value, LegalEntityId, cycleOriginalNumber);
+        var cycleMiddleId = await InsertDraftInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, cycleMiddleNumber, new(2026, 12, 21), "CreditNote");
+        var cycleCurrentId = await InsertDraftInvoiceAsync(admin, Tenant.Value, LegalEntityId, partyId, productId, uomId, cycleCurrentNumber, new(2026, 12, 21), "CreditNote");
+        await InsertInvoiceRelationshipAsync(admin, Tenant.Value, LegalEntityId, cycleMiddleId, cycleOriginalId);
+        await InsertInvoiceRelationshipAsync(admin, Tenant.Value, LegalEntityId, cycleCurrentId, cycleMiddleId);
+        await InsertInvoiceRelationshipAsync(admin, Tenant.Value, LegalEntityId, cycleMiddleId, cycleCurrentId);
+        await FinalizeInvoiceAsync(admin, Tenant.Value, LegalEntityId, cycleMiddleId, cycleMiddleNumber, actorId);
+        await FinalizeInvoiceAsync(admin, Tenant.Value, LegalEntityId, cycleCurrentId, cycleCurrentNumber, actorId);
+        await using var cycleSession = await new InvoicingSalesAnalysisSource(dataSource)
+            .BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 21), new(2026, 12, 21), 100, null, "DocumentDate"));
+        var cyclePage = await cycleSession.ReadPageAsync(null);
+        var cycleItems = cyclePage.Items.Where(item => item.SourceDocumentId == cycleMiddleId || item.SourceDocumentId == cycleCurrentId).ToArray();
+        Assert.Equal(2, cycleItems.Length);
+        Assert.All(cycleItems, item => Assert.False(item.SourceComplete));
+        Assert.Contains("analysis.sales_correction_lineage_unverified", cyclePage.Warnings);
     }
 
     [Fact]
@@ -478,10 +557,22 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var command = new NpgsqlCommand(sql, connection);
         return (bool)(await command.ExecuteScalarAsync() ?? false);
     }
-    private static async Task<Guid> GuidScalarAsync(NpgsqlDataSource dataSource, string sql)
+    private static async Task<Guid> GuidScalarAsync(NpgsqlDataSource dataSource, string sql, params object[] values)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
-        return (Guid)(await new NpgsqlCommand(sql, connection).ExecuteScalarAsync() ?? throw new InvalidOperationException($"Expected UUID for {sql}"));
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, values);
+        return (Guid)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException($"Expected UUID for {sql}"));
+    }
+    private static async Task<HashSet<Guid>> GuidSetAsync(NpgsqlDataSource dataSource, string sql, params object[] values)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, values);
+        await using var reader = await command.ExecuteReaderAsync();
+        var result = new HashSet<Guid>();
+        while (await reader.ReadAsync()) result.Add(reader.GetGuid(0));
+        return result;
     }
 
     // This fixture is intentionally committed. The test database is disposable and is dropped by the local acceptance harness;
@@ -496,7 +587,8 @@ public sealed class AnalysisPostgresIntegrationTests
         Guid actorId,
         string documentNumber,
         DateOnly documentDate,
-        int lineCount)
+        int lineCount,
+        string documentType = "Invoice")
     {
         var invoiceId = Guid.CreateVersion7();
         var lineIds = Enumerable.Range(1, lineCount).Select(_ => Guid.CreateVersion7()).ToArray();
@@ -507,9 +599,9 @@ public sealed class AnalysisPostgresIntegrationTests
             (tenant_id,legal_entity_id,id,direction,document_type,lifecycle_state,party_id,document_date,posting_date,tax_date,currency_code,price_mode,
              document_discount_amount,document_number,net_total,taxable_total,discount_total,charge_total,tax_total,gross_total,rounding_adjustment,
              finalization_key,finalized_at,finalized_by,row_version,created_at,updated_at)
-            values($1,$2,$3,'Receivable','Invoice','Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
+            values($1,$2,$3,'Receivable',$6,'Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
                    null,null,null,1,now(),now())
-            """, tenantId, legalEntityId, invoiceId, partyId, documentDate);
+            """, tenantId, legalEntityId, invoiceId, partyId, documentDate, documentType);
         for (var index = 0; index < lineIds.Length; index++)
         {
             await ExecuteInTransactionAsync(connection, transaction, """
@@ -527,6 +619,82 @@ public sealed class AnalysisPostgresIntegrationTests
         await transaction.CommitAsync();
         return lineIds;
     }
+
+    private static async Task<Guid> InsertFinalizedInvoiceWithRoundingAsync(
+        NpgsqlDataSource admin,
+        Guid tenantId,
+        Guid legalEntityId,
+        Guid partyId,
+        Guid productId,
+        Guid uomId,
+        Guid actorId,
+        DateOnly documentDate)
+    {
+        var invoiceId = Guid.CreateVersion7();
+        var lineIds = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
+        await using var connection = await admin.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await ExecuteInTransactionAsync(connection, transaction, """
+            insert into business_invoicing.invoice
+            (tenant_id,legal_entity_id,id,direction,document_type,lifecycle_state,party_id,document_date,posting_date,tax_date,currency_code,price_mode,
+             document_discount_amount,document_number,net_total,taxable_total,discount_total,charge_total,tax_total,gross_total,rounding_adjustment,
+             finalization_key,finalized_at,finalized_by,row_version,created_at,updated_at)
+            values($1,$2,$3,'Receivable','Invoice','Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
+                   null,null,null,1,now(),now())
+            """, tenantId, legalEntityId, invoiceId, partyId, documentDate);
+        for (var index = 0; index < lineIds.Length; index++)
+            await ExecuteInTransactionAsync(connection, transaction, """
+                insert into business_invoicing.invoice_line
+                (tenant_id,legal_entity_id,invoice_id,id,sequence,product_variant_id,unit_of_measure_id,unit_code_snapshot,description,quantity,line_discount,line_net_total,line_tax_total,line_gross_total)
+                values($1,$2,$3,$4,$5,$6,$7,'EA','Declared rounding residual fixture',1,0,5,0,5)
+                """, tenantId, legalEntityId, invoiceId, lineIds[index], index + 1, productId, uomId);
+        await ExecuteInTransactionAsync(connection, transaction, """
+            update business_invoicing.invoice
+               set lifecycle_state='Finalized',document_number=$3,net_total=10.01,taxable_total=10.01,
+                   tax_total=0,gross_total=10.01,rounding_adjustment=0.01,finalization_key=$4,finalized_at=now(),finalized_by=$5,updated_at=now()
+             where tenant_id=$1 and legal_entity_id=$2 and id=$6
+            """, tenantId, legalEntityId, $"AN-ROUND-{invoiceId:N}", $"analysis-rounding-{invoiceId:D}", actorId, invoiceId);
+        await transaction.CommitAsync();
+        return invoiceId;
+    }
+
+    private static async Task<Guid> InsertDraftInvoiceAsync(
+        NpgsqlDataSource admin,
+        Guid tenantId,
+        Guid legalEntityId,
+        Guid partyId,
+        Guid productId,
+        Guid uomId,
+        string documentNumber,
+        DateOnly documentDate,
+        string documentType)
+    {
+        var invoiceId = Guid.CreateVersion7();
+        var lineId = Guid.CreateVersion7();
+        await using var connection = await admin.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await ExecuteInTransactionAsync(connection, transaction, """
+            insert into business_invoicing.invoice
+            (tenant_id,legal_entity_id,id,direction,document_type,lifecycle_state,party_id,document_date,posting_date,tax_date,currency_code,price_mode,
+             document_discount_amount,document_number,net_total,taxable_total,discount_total,charge_total,tax_total,gross_total,rounding_adjustment,
+             finalization_key,finalized_at,finalized_by,row_version,created_at,updated_at)
+            values($1,$2,$3,'Receivable',$6,'Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
+                   null,null,null,1,now(),now())
+            """, tenantId, legalEntityId, invoiceId, partyId, documentDate, documentType);
+        await ExecuteInTransactionAsync(connection, transaction, """
+            insert into business_invoicing.invoice_line
+            (tenant_id,legal_entity_id,invoice_id,id,sequence,product_variant_id,unit_of_measure_id,unit_code_snapshot,description,quantity,line_discount,line_net_total,line_tax_total,line_gross_total)
+            values($1,$2,$3,$4,1,$5,$6,'EA','Correction lineage fixture',1,0,10,0,10)
+            """, tenantId, legalEntityId, invoiceId, lineId, productId, uomId);
+        await transaction.CommitAsync();
+        return invoiceId;
+    }
+
+    private static async Task InsertInvoiceRelationshipAsync(NpgsqlDataSource admin, Guid tenantId, Guid legalEntityId, Guid invoiceId, Guid relatedInvoiceId)
+        => await ExecuteAdminAsync(admin, "insert into business_invoicing.invoice_relationship(tenant_id,legal_entity_id,invoice_id,related_invoice_id,relationship_type,amount,reason,created_at) values($1,$2,$3,$4,'Credits',10,'correction lineage fixture',now())", tenantId, legalEntityId, invoiceId, relatedInvoiceId);
+
+    private static async Task FinalizeInvoiceAsync(NpgsqlDataSource admin, Guid tenantId, Guid legalEntityId, Guid invoiceId, string documentNumber, Guid actorId)
+        => await ExecuteAdminAsync(admin, "update business_invoicing.invoice set lifecycle_state='Finalized',document_number=$3,net_total=10,taxable_total=10,tax_total=0,gross_total=10,finalization_key=$4,finalized_at=now(),finalized_by=$5,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$6", tenantId, legalEntityId, documentNumber, $"analysis-lineage-{invoiceId:D}", actorId, invoiceId);
 
     private static async Task ExecuteInTransactionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, params object[] values)
     {

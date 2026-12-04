@@ -70,8 +70,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             var sql = $"""
                 select i.id, l.id, i.branch_id, i.party_id, coalesce(p.evidence->>'displayName', p.evidence->>'DisplayName'), i.source_module, i.source_purpose,
                        {dateColumn} as analysis_date, i.currency_code, i.document_type, coalesce(l.sequence,0),
-                       coalesce(l.line_net_total, i.net_total, 0), coalesce(l.line_gross_total, i.gross_total, 0),
-                       coalesce(l.line_tax_total, i.tax_total, 0), coalesce(l.line_discount, i.discount_total, 0),
+                       l.line_net_total, l.line_gross_total, l.line_tax_total, l.line_discount,
                        l.product_variant_id, i.source_document_id,
                        (select ir.related_invoice_id
                           from business_invoicing.invoice_relationship ir
@@ -82,7 +81,32 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                        (select count(*)
                           from business_invoicing.invoice_relationship ir
                          where ir.tenant_id=i.tenant_id and ir.legal_entity_id=i.legal_entity_id
-                           and ir.invoice_id=i.id and ir.relationship_type in ('Credits','Debits'))
+                           and ir.invoice_id=i.id and ir.relationship_type in ('Credits','Debits')),
+                       (with recursive lineage(invoice_id, path, cycle) as (
+                            select i.id, array[i.id]::uuid[], false
+                            union all
+                            select relation.related_invoice_id, lineage.path || relation.related_invoice_id,
+                                   relation.related_invoice_id = any(lineage.path)
+                              from lineage
+                              join business_invoicing.invoice_relationship relation
+                                on relation.tenant_id=i.tenant_id and relation.legal_entity_id=i.legal_entity_id
+                               and relation.invoice_id=lineage.invoice_id
+                               and relation.relationship_type in ('Credits','Debits')
+                             where not lineage.cycle
+                        ), edge_counts as (
+                            select lineage.invoice_id, count(relation.related_invoice_id) as edge_count
+                              from lineage
+                              left join business_invoicing.invoice_relationship relation
+                                on relation.tenant_id=i.tenant_id and relation.legal_entity_id=i.legal_entity_id
+                               and relation.invoice_id=lineage.invoice_id
+                               and relation.relationship_type in ('Credits','Debits')
+                             group by lineage.invoice_id
+                        )
+                        select not exists (select 1 from lineage where cycle)
+                           and not exists (select 1 from edge_counts where edge_count > 1)),
+                       i.net_total, i.gross_total, i.tax_total, i.discount_total, coalesce(i.rounding_adjustment, 0),
+                       coalesce(sum(l.line_net_total) over (partition by i.id), 0),
+                       count(l.id) over (partition by i.id), count(l.line_net_total) over (partition by i.id)
                 from business_invoicing.invoice i
                 left join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id
                 left join business_invoicing.invoice_party_snapshot p on p.tenant_id=i.tenant_id and p.legal_entity_id=i.legal_entity_id and p.invoice_id=i.id
@@ -117,15 +141,27 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                 var sourceId = reader.IsDBNull(16) ? invoiceId : reader.GetGuid(16);
                 var relatedInvoiceId = reader.IsDBNull(17) ? (Guid?)null : reader.GetGuid(17);
                 var relatedCount = reader.GetInt64(18);
+                var lineageValid = reader.GetBoolean(19);
                 Guid? lineId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
                 var identity = invoiceId;
                 var correction = type.Equals("CreditNote", StringComparison.OrdinalIgnoreCase) || type.Equals("DebitNote", StringComparison.OrdinalIgnoreCase);
-                var sourceComplete = !correction || relatedCount == 1;
+                var lineAmountAvailable = lineId is null || !reader.IsDBNull(11);
+                var headerNet = reader.IsDBNull(20) ? (decimal?)null : reader.GetDecimal(20);
+                var declaredRounding = reader.GetDecimal(24);
+                var lineNetTotal = reader.GetDecimal(25);
+                var lineCount = reader.GetInt64(26);
+                var populatedLineCount = reader.GetInt64(27);
+                var roundingReconciles = lineCount == 0 || populatedLineCount != lineCount
+                    ? lineCount == 0 && headerNet is not null
+                    : headerNet is null || headerNet.Value - lineNetTotal == declaredRounding;
+                if (!lineAmountAvailable) sourceWarnings.Add("analysis.sales_line_amount_missing");
+                if (!roundingReconciles) sourceWarnings.Add("analysis.sales_rounding_reconciliation_unverified");
+                var sourceComplete = (!correction || relatedCount == 1) && (!correction || lineageValid) && lineAmountAvailable && roundingReconciles;
                 if (!sourceComplete) sourceWarnings.Add("analysis.sales_correction_lineage_unverified");
                 facts.Add(new(query.LegalEntityId, identity, invoiceId, lineId, Channel(sourceModule), "invoice",
                     $"invoice:{invoiceId:D}", reader.GetFieldValue<DateOnly>(7), reader.GetString(8),
-                    Signed(reader.GetDecimal(11), negative), Signed(reader.GetDecimal(12), negative), Signed(reader.GetDecimal(13), negative),
-                    Signed(reader.GetDecimal(14), negative), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
+                    Signed(Amount(reader, 11, 20, lineId), negative), Signed(Amount(reader, 12, 21, lineId), negative), Signed(Amount(reader, 13, 22, lineId), negative),
+                    Signed(Amount(reader, 14, 23, lineId), negative), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
                     reader.IsDBNull(15) ? null : reader.GetGuid(15), null, null,
                     relatedCount == 1 && relatedInvoiceId is not null ? $"invoice:{relatedInvoiceId:D}" : null, sourceComplete, reader.GetInt32(10), partyDisplayName));
             }
@@ -154,6 +190,8 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             return (date, invoice, sequence, line);
         }
         private static decimal Signed(decimal amount, bool negative) => negative ? -Math.Abs(amount) : amount;
+        private static decimal Amount(NpgsqlDataReader reader, int lineOrdinal, int headerOrdinal, Guid? lineId)
+            => !reader.IsDBNull(lineOrdinal) ? reader.GetDecimal(lineOrdinal) : lineId is null && !reader.IsDBNull(headerOrdinal) ? reader.GetDecimal(headerOrdinal) : 0m;
         private static string Channel(string? source) => source?.ToLowerInvariant() switch
         {
             "sales" => "Sales",
@@ -172,7 +210,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
         var dateColumn = query.DateBasis.Equals("DocumentDate", StringComparison.OrdinalIgnoreCase) ? "i.document_date" : "i.posting_date";
         var sql = $"""
             select i.currency_code, count(distinct i.id), count(*),
-                   coalesce(sum(case when i.document_type='CreditNote' then -abs(coalesce(l.line_net_total,i.net_total,0)) else coalesce(l.line_net_total,i.net_total,0) end),0),
+                   coalesce(sum(case when i.document_type='CreditNote' then -abs(case when l.id is null then coalesce(i.net_total,0) else coalesce(l.line_net_total,0) end) else case when l.id is null then coalesce(i.net_total,0) else coalesce(l.line_net_total,0) end end),0),
                    max(i.updated_at), max(i.row_version)
               from business_invoicing.invoice i
               left join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id

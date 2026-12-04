@@ -50,3 +50,16 @@ The supported local envelope therefore remains: the earlier 1k–100k artifact i
 ## Local recovery follow-up — 2026-12-04
 
 After PostgreSQL recovery, a fresh local attempt used the same real Release API/AnalysisWorker path and mixed invoice/POS fixture at 1k, 10k and 20k. Worker logs reached publication for all three sizes, including separate extraction, aggregation, selection, evidence and publication phases. The harness stopped before serializing a complete report when free disk fell to approximately 492MB; therefore this follow-up is **NOT ACCEPTED as a matrix pass** and reports no new capacity number. The earlier 1k–100k JSON remains the only retained bounded matrix artifact, with generated documents, invoice/line/POS/fact counts and period bounds explicitly separated. No production capacity claim is made.
+
+## P6 final repeated real-stack matrix — 2026-12-04/05
+
+The final candidate was rerun through the real Release API and AnalysisWorker after the last source/analyzer changes. The authoritative artifact is `artifacts/performance/sales-analysis/20261204-final/sales-analysis-performance-20261204205211_18a21348.json`; the two independent repetitions are `20261204-corrected-repetition-a` and `20261204-corrected-repetition-b`. Every accepted row reached `Completed`, published one result, exactly 500 evidence rows, and zero unresolved recommendation references. The 1,000-row control ran two concurrent jobs: one `Completed`, one `Cancelled`, cancellation HTTP `202`, with `CancellationRequested=true`.
+
+| Generated documents | Actual facts | Ack A / B / final ms | Completion A / B / final ms | Peak WS final | Private final | CPU final ms | Recommendations final | Unresolved |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1,056 | 181.59 / 169.58 / 165.47 | 2,341.34 / 2,326.29 / 2,881.62 | 127.36 MiB | 52.33 MiB | 1,406.25 | 6 | 0 |
+| 10,000 | 10,497 | 169.89 / 166.69 / 156.63 | 4,491.11 / 4,487.49 / 4,492.89 | 158.93 MiB | 83.01 MiB | 3,093.75 | 6 | 0 |
+| 50,000 | 52,457 | 226.46 / 170.24 / 177.71 | 19,232.37 / 18,093.33 / 18,665.16 | 226.54 MiB | 155.70 MiB | 3,656.25 | 0 | 0 |
+| 100,000 | 104,907 | — / — / 163.53 | — / — / 78,407.02 | 303.75 MiB | 254.78 MiB | 6,203.12 | 0 | 0 |
+
+These figures are repeatable local workload evidence, not a production SLA. They include realistic multiline invoices, corrections, unknown-origin rows, two currencies, POS inclusion/exclusion, evidence reservation, resource capture, query plans, cancellation, and concurrent worker control. The 100,000 row has one final measurement rather than two repetitions because the calibrated repetition sizes intentionally stopped at 50,000; no unsupported repeat is implied. RabbitMQ was unavailable during the polling path, and the worker/API path remained PostgreSQL-backed as designed for this acceptance run.

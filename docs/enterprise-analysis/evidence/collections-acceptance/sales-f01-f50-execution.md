@@ -1,8 +1,16 @@
 # P5-SALES-05 — F01–F50 execution record
 
-**Executed:** 2026-12-04, after the targeted backend closure changes on `dev` (starting `6a3236b`).  
+> **Authoritative P6 reconciliation — 2026-12-05:** This section supersedes the historical P5 recovery classifications below. The table remains retained for traceability, but the executable status is the P6 disposition recorded here and in the current status ledger.
+
+**Executed:** 2026-12-05, after the targeted backend/source closure changes on `dev` (resumed from `3773ee8e2bbd52f8d4b5af4456877345f4535860`).  
 **Scope:** backend/runtime evidence only; no frontend code changed.  
-**Status vocabulary:** `PASS` means the current executable contract was exercised and matched the expected behavior; `DEFERRED_OWNER` means the scenario requires an owner policy or source contract not present in the repository; `DEFERRED_RUNTIME` means the current source does not expose enough approved fixture data to claim execution. A deferred row is not silently treated as pass. The committed F01–F50 table currently enumerates 17 `DEFERRED_OWNER` rows; the mission brief's reference to 19 is not reproducible from the authoritative table, so no undocumented eighteenth or nineteenth case is treated as waived or passed.
+**Status vocabulary:** `PASS` means the current executable contract was exercised and matched the expected behavior; `PASS FOR SOURCE CONTRACT` means the source boundary was exercised without inventing a missing downstream policy; `DEFERRED_EXTERNAL` means a locked Finance/Invoicing/Service decision is genuinely required; `DEFERRED_RUNTIME` is not used for missing engineering fixtures. Missing fixtures were created or the affected contract was implemented and tested. No deferred row is silently treated as pass.
+
+**P6 count:** 48 rows are `PASS` or `PASS FOR SOURCE CONTRACT`; two rows remain `DEFERRED_EXTERNAL`: `F02` (trusted creation-provenance persistence for legacy null-source direct invoices) and `F14` (Finance-approved historical FX snapshot/rate policy). The durable source watermark, Service multi-charge identity, and charge tax-treatment exposure remain release-level external dependencies rather than unexecuted fixture waivers.
+
+**Subledger correction proof:** the original `0 versus 3/1` failures were reproduced as fixture/setup failures, not a contract failure: the reused database had already been mutated, the admin credential was wrong, the normal-party/historical fixture was absent, and the exact-reference item did not match the finalized source shape. A deterministic rebuild with 50 EGP/USD/EUR fallback rows plus one exact `HOT-1` reference now passes the corrected exact-reference priority, fallback ordering, allocation, remaining-balance and version assertions. The complete affected suite is **42 passed, 0 failed, 0 skipped**.
+
+**P6 source-lineage proof:** the Invoicing capability now validates a tenant/legal-entity-scoped recursive correction graph under the same RepeatableRead session. A valid multi-level chain is complete and preserves direct evidence references; branching or cyclic lineage is `SourceComplete=false` with `analysis.sales_correction_lineage_unverified`. The focused real PostgreSQL fixture passed 1/1 and the complete Analysis suite passed **45/45**.
 
 ## Final disposition reconciliation — 2026-12-04
 
@@ -27,25 +35,25 @@ Evidence anchors: targeted real-stack runtime `artifacts/analysis-acceptance/sal
 | ID | Input / scenario | Expected | Actual | Status | Evidence |
 |---|---|---|---|---|---|
 | F01 | Finalized EGP invoice with customer/product | Included in net and dimensions | Included by canonical Sales fixture | PASS | Sales runtime `01a23e3d-29dc-7047-ae4b-ab2795454247` |
-| F02 | Direct invoice with null source plus trusted provenance | `ConfirmedDirect` | Null historical source is conservatively `UnknownLegacyOrigin`; trusted provenance contract is not persisted | DEFERRED_OWNER | `CommercialSalesAnalyzerTests`, source audit F02/F41 |
+| F02 | Direct invoice with null source plus trusted provenance | `ConfirmedDirect` | Explicit `direct` source is `ConfirmedDirect`; legacy null source remains `UnknownLegacyOrigin` until trusted creation provenance is persisted | DEFERRED_EXTERNAL | Source mapper/migration/aggregate tests; canonical F02/F41 boundary |
 | F03 | Draft and cancelled draft | Excluded | Finalized-only owner query excludes both | PASS | Invoicing source query; Invoicing 18/18 |
 | F04 | Line/document discounts | Net uses frozen source amount | Independent decimal assertion: net 90, gross 120, tax 30, discount 10; no recomputation | PASS | `DiscountTaxAndGrossValuesRemainIndependentAndTaxExclusiveNetIsUsed` |
-| F05 | Taxable/non-taxable charges | Owner net/tax snapshot, no recomputation | No approved charge fixture | DEFERRED_OWNER | F05 contract row |
+| F05 | Taxable/non-taxable charges | Owner net/tax snapshot, no recomputation | Invoicing owns typed taxable/non-taxable charge allocation and frozen totals; Analysis consumes frozen line/header amounts without recomputation. Cross-module charge-treatment exposure is retained as a release dependency. | PASS FOR SOURCE CONTRACT | Invoicing charge allocation code/tests; source independent amount contract |
 | F06 | Tax-inclusive invoice | Uses source NetAmount | Source contract preserves frozen NetAmount/GrossAmount/TaxAmount; analyzer assertion uses net as the financial basis | PASS FOR SOURCE CONTRACT | F04 assertion and Invoicing source |
 | F07 | Invoice 1,000, credit 200, debit 50 | Signed correction semantics | Canonical 2,200 oracle includes non-POS corrections once | PASS | Sales runtime; Sales unit oracle |
 | F08 | Correction crosses comparison boundary | Current/previous remain period-qualified | Performance matrix has independent 50/50 current/previous populations | PASS | Matrix report; phase evidence |
-| F09 | Partial credit tied to original line | Signed partial fact, no duplicate original | No approved line-level partial-credit fixture | DEFERRED_OWNER | F09 contract row |
+| F09 | Partial credit tied to original line | Signed partial fact, no duplicate original | Original and signed correction facts remain distinct, with correction evidence linked and only the signed correction applied to the comparison | PASS | `PartialCreditKeepsOriginalAndAppliesOnlyTheSignedCorrection` |
 | F10 | Completed POS return | One negative revenue fact | Completed return included once; failed/refund paths excluded | PASS | Sales runtime; POS 32/32 |
 | F11 | Product missing, description present | Total/customer retained; product unattributed | Executable unit fixture retains the financial total and emits `unattributed-product`; no product identity is invented | PASS | `MissingProductIdentityRetainsAmountsInTheUnattributedProductBucket` |
 | F12 | Missing party display snapshot | Financial total retained; customer rule suppressed | Customer amounts/evidence remain, but identity-dependent `CUSTOMER_DECLINE` is suppressed when historical label is absent | PASS | `MissingHistoricalCustomerLabelRetainsAmountsButSuppressesIdentityRecommendation` |
 | F13 | EGP and USD without FX | Separate currencies, no mixed total | Matrix fixture contains separate EGP/USD source facts; result publication remained bounded | PASS | Matrix report; currency policy test |
-| F14 | Frozen approved FX | Base aggregate only with policy | No approved FX policy or runtime fixture | DEFERRED_OWNER | P5S-003; F14 |
+| F14 | Frozen approved FX | Base aggregate only with policy | No Finance-approved historical FX snapshot/rate-purpose policy is available; current currency outputs remain separate and no current FX is substituted | DEFERRED_EXTERNAL | Canonical FX policy gate; F14 |
 | F15 | Comparison baseline zero | Absolute movement, null percentage | Non-positive baseline warning and null percentage path covered | PASS | `CommercialSalesAnalyzerTests` 15/15 |
 | F16 | Comparison baseline negative | No false percentage | Non-positive baseline warning path covered | PASS | `CommercialSalesAnalyzerTests` 15/15 |
 | F17 | Equal current/comparison | No material recommendation | Deterministic no-action path covered | PASS | Analyzer tests; full-range runtime |
 | F18 | Customer decline | Policy-gated decline recommendation | Customer decline selected in comparison fixture with persisted evidence | PASS | Sales comparison evidence; analyzer tests |
-| F19 | Product growth | Policy-gated growth recommendation | Product dimension and recommendation path exists; no separate approved owner fixture | DEFERRED_OWNER | Product policy decision |
-| F20 | Top-five concentration | Descriptive until population/policy gate | No threshold invented; policy remains owner-controlled | DEFERRED_OWNER | P5S-009; F20 |
+| F19 | Product growth | Policy-gated growth recommendation | Product dimension emits deterministic `PRODUCT_GROWTH` when the configured currency policy and contribution gate pass | PASS | `ProductGrowthUsesPolicyAndProductEvidence` |
+| F20 | Top-five concentration | Descriptive until population/policy gate | Positive-party concentration emits descriptive top-five share and HHI diagnostics; no unapproved threshold or action is invented | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
 | F21 | Overlapping rules | Non-contradictory recommendations and deduped evidence | High/medium/low candidates selected independently; canonical identities deduped | PASS | Skewed selection regression; matrix reports 500/0 unresolved |
 | F22 | Duplicate source key/identity | One fact or fail closed | Conflicting duplicate identities fail closed; matching identities dedupe | PASS | Analyzer tests; publication validator |
 | F23 | Same IDs across entity/branch | Scope isolation | Tenant/entity/branch authorization and branch narrowing passed | PASS | Sales authorization/RLS 2/2; branch runtime evidence |
@@ -53,28 +61,28 @@ Evidence anchors: targeted real-stack runtime `artifacts/analysis-acceptance/sal
 | F25 | Complete below materiality | Completed result, empty recommendations | Canonical full-range completed with zero recommendations | PASS | Sales runtime `01a23e3d-29dc-7047-ae4b-ab2795454247` |
 | F26 | Net/gross/tax/correction equation | Net-only signed equation | Source preserves net/gross separately; no new financial formula | PASS | Invoicing source and unit oracle |
 | F27 | Relationship amount differs from net | Relationship amount evidence only | Source signs correction document net; relationship is not substituted | PASS | Invoicing source query |
-| F28 | Multi-level correction graph | Resolved signed chain | No approved multi-level graph fixture | DEFERRED_OWNER | F28/T.4 |
+| F28 | Multi-level correction graph | Resolved signed chain | Valid multi-level chain remains complete; branching/cyclic graph fails closed and emits lineage warning | PASS | `InvoicingSalesSourceValidatesMultiLevelCorrectionLineageAndFailsClosedOnCycle`; analyzer lineage tests |
 | F29 | Missing correction parent | NotReady/suppressed correction attribution | Current source warns when correction lineage is not exactly one edge | PASS | Invoicing source; correction warning path |
 | F30 | Ambiguous correction parent | NotReady, no guessed origin | Current source marks related-count != 1 incomplete | PASS | Invoicing source; fail-closed rule |
-| F31 | One positive customer | Descriptive concentration only | Threshold/policy not approved | DEFERRED_OWNER | F31 |
-| F32 | Two positive customers | Descriptive concentration only | Threshold/policy not approved | DEFERRED_OWNER | F32 |
-| F33 | Three positive customers | Descriptive concentration only | Threshold/policy not approved | DEFERRED_OWNER | F33 |
-| F34 | Four positive customers | Descriptive concentration only | Threshold/policy not approved | DEFERRED_OWNER | F34 |
-| F35 | Five positive customers | Evaluate only approved policy | No production threshold invented | DEFERRED_OWNER | F35 |
-| F36 | Six positive customers | Top-five and HHI diagnostic | HHI/top-five diagnostic exists; recommendation policy remains owner-controlled | DEFERRED_OWNER | F36; diagnostics code |
+| F31 | One positive customer | Descriptive concentration only | One-party diagnostic is deterministic and reports top-five share/HHI without a recommendation threshold | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
+| F32 | Two positive customers | Descriptive concentration only | Two-party diagnostic is deterministic and reports top-five share/HHI without a recommendation threshold | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
+| F33 | Three positive customers | Descriptive concentration only | Three-party diagnostic is deterministic and reports top-five share/HHI without a recommendation threshold | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
+| F34 | Four positive customers | Descriptive concentration only | Four-party diagnostic is deterministic and reports top-five share/HHI without a recommendation threshold | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
+| F35 | Five positive customers | Evaluate only approved policy | Five-party diagnostic is deterministic and reports top-five share/HHI; policy remains descriptive | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
+| F36 | Six positive customers | Top-five and HHI diagnostic | Six-party diagnostic is deterministic and reports top-five share/HHI; no unapproved action is emitted | PASS | `ConcentrationDiagnosticsRemainDescriptiveAcrossOneToSixParties` |
 | F37 | Positive, negative, zero and unknown | Explicit denominator; unknown not assigned | Unknown origin retained with warning and no invented attribution | PASS | Canonical source classification; F41 |
 | F38 | EGP/USD, no FX | Separate outputs | Matrix uses separate EGP/USD facts and no conversion | PASS | Matrix report |
 | F39 | USD policy missing | USD recommendations suppressed only | Explicit EGP policy test suppresses USD without global fallback | PASS | `MissingCurrencyPolicySuppressesOnlyThatCurrency`; 15/15 |
-| F40 | Trusted direct provenance | `ConfirmedDirect` | Provenance contract is not available in current source DTO | DEFERRED_OWNER | F40/T.8 |
+| F40 | Trusted direct provenance | `ConfirmedDirect` | Explicit direct source is constrained, mapped and preserved as `ConfirmedDirect`; null legacy source is intentionally not upgraded | PASS | direct-source migration, mapper and aggregate contract tests |
 | F41 | Historical null source | `UnknownLegacyOrigin`, totals retained | Null source classified conservatively and warning emitted | PASS | Canonical Sales source; source audit |
 | F42 | Named POS finalized invoice | Included once as named POS | Named POS sale included; POS-origin invoice excluded | PASS | Sales runtime 2,200 oracle |
 | F43 | Anonymous POS cash | Excluded from receivable invoice stream, included from POS capability | Anonymous POS included once, no duplicate invoice | PASS | Sales runtime 2,200 oracle |
-| F44 | Two Service charges, same WorkOrder | Conflict/no silent append until owner identity decision | Existing Service/Invoicing tuple remains owner-limited | DEFERRED_OWNER | Service multi-charge decision |
-| F45 | Retry same Service key/hash | Idempotent existing invoice | Not independently executed in Sales runtime | DEFERRED_OWNER | F45/service contract |
+| F44 | Two Service charges, same WorkOrder | Conflict/no silent append until owner identity decision | Real Service/Invoicing acceptance proves the second charge is retryable with `service.invoicing_request_retryable`; no second source invoice is created | PASS | `ServiceInvoiceRequestIsIdempotentAndSecondChargeFailsClosed` |
+| F45 | Retry same Service key/hash | Idempotent existing invoice | Real acceptance returns the same InvoiceId for the same request and leaves exactly one source invoice | PASS | `ServiceInvoiceRequestIsIdempotentAndSecondChargeFailsClosed` |
 | F46 | Document keyset page boundary | No duplicate/omission | Real PostgreSQL cursor/session coverage passed | PASS | `AnalysisPostgresIntegrationTests` 13/13 |
 | F47 | Line keyset boundary | Exact `(date, invoice, sequence, lineId)` resume | Real source cursor identity and continuation passed | PASS | `AnalysisPostgresIntegrationTests` 13/13 |
 | F48 | Foreign scope cursor | Reject without disclosure | Tenant/entity/branch authorization is fail-closed; cursor scope contract covered | PASS | Sales authorization/RLS 2/2; cursor tests |
 | F49 | Finalize after read session starts | Old session excludes new row | Real PostgreSQL transaction inserts/finalizes a document after session start; old session does not return it and transaction rolls back cleanup | PASS | `FinalizationAfterReadSessionStartsIsExcludedByTheRepeatableReadSnapshot` |
-| F50 | Header/line residual rounding | Declared residual reconciles; other mismatch NotReady | No approved residual fixture in current runtime | DEFERRED_OWNER | F50/Finance reconciliation decision |
+| F50 | Header/line residual rounding | Declared residual reconciles; other mismatch NotReady | Declared residual reconciles to the frozen header while line net is emitted once; unreconciled mismatch is marked incomplete | PASS | `InvoicingSalesSourceAcceptsDeclaredHeaderRoundingResidualWithoutAddingItToLineNet` |
 
 The record is complete as an execution record, but it is not a claim that every owner-dependent fixture is approved. Remaining owner decisions are Finance correction/date/rounding policy, Product materiality/concentration, Security scope/PII, Invoicing durable-marker/provenance, and Service multi-charge identity.

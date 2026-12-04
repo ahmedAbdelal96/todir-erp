@@ -316,3 +316,20 @@ The local environment is recovered for bounded acceptance. The existing `todir-p
 - Performance: the local run reached worker publication phases at 1k/10k/20k mixed invoice/POS workloads, then stopped before a complete report because free disk fell to approximately 492MB. No new performance pass or production capacity claim is made; historical bounded artifacts remain labelled historical.
 
 Final status remains **NOT COMPLETE**. Remaining blockers are the unchanged external Subledger latency baseline (2/2, actual 0 vs expected 3/1), owner decisions for durable source watermark/denominator, historical FX/materiality/concentration and Service multi-charge attribution, and the lack of a complete fresh high-cardinality performance report on this low-disk host. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
+
+## P6 — Autonomous Engineering Mission authoritative checkpoint — 2026-12-05
+
+This section supersedes prior recovery status statements for the resumed mission. Work resumed from `3773ee8e2bbd52f8d4b5af4456877345f4535860`; no production deployment was performed.
+
+| Requirement | Current evidence | Result |
+|---|---|---|
+| Subledger exact-reference contract | Deterministic 50-row EGP/USD/EUR fallback fixture plus one exact `HOT-1` reference; allocation, remaining balance, priority, reason and versions asserted | **PASS — 42/42** |
+| Sales source lineage | Recursive tenant/entity-scoped lineage validation; valid multi-level chain complete; cycle/branching fail closed | **PASS — focused 1/1; Analysis 45/45** |
+| F01–F50 engineering coverage | 48 `PASS`/`PASS FOR SOURCE CONTRACT`; only F02 and F14 remain externally locked | **PASS with 2 precise external dependencies** |
+| Real browser/API/worker/database | Separate populated and genuine empty/suppressed scenarios; Playwright 2/2; inspected Arabic/English/RTL/mobile evidence | **PASS** |
+| Service/Invoicing | Same-charge idempotency and second-charge retryable conflict, one source invoice, no silent append | **PASS — 1/1** |
+| Security and isolation | Security 7/7; architecture 23/23; permissions, tenant/entity/branch boundaries and lifecycle controls rechecked | **PASS** |
+| Performance | Repeated 1k/10k/50k measurements, final 100k measurement, concurrency/cancellation, high-cardinality resources and query plans | **PASS — bounded local evidence, not production capacity** |
+| Repository/release gates | Debug/Release build 0 warnings/errors; frontend 319/319; typecheck, localization, API drift 64 paths, migration policy 319 SQL files, release controls 73 | **PASS** |
+
+The remaining blockers are specific external contract decisions, not missing engineering fixtures: F02 trusted provenance for legacy null-source direct invoices; F14 Finance-approved historical FX snapshot/rate-purpose semantics; Invoicing approval of a durable monotonic source-change marker/denominator and charge tax-treatment exposure; and Service approval of a stable multi-charge identity/workflow. The implementation remains fail-closed at each boundary. Delivery is therefore **BLOCKED** on those unavoidable external decisions; production exposure and `MODULE COMPLETE` remain prohibited.

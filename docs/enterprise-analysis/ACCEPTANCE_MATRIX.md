@@ -407,4 +407,10 @@ Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01�
 | F01–F50 count | VERIFIED | 33 PASS/PASS FOR SOURCE CONTRACT rows and 17 `DEFERRED_OWNER` rows; no undocumented waiver. |
 | Backend/frontend engineering gates | PASS | CommercialSalesAnalyzer 16/16; Invoicing 18/18; POS 32/32; Architecture 23/23; frontend 319/319; Release 0 warnings/0 errors; OpenAPI Sales 23 paths. |
 | Real-stack integrated acceptance | NOT COMPLETE — ENVIRONMENT | Docker service remains stopped; engine logs report `192.168.65.7:2376 no route to host`; fresh API/Worker/browser, Collections regression rerun and current permission revocation remain open. |
-| Final status | **NOT COMPLETE** | External Subledger 2/2 baseline failures, owner decisions/deferred rows and environment-gated runtime evidence remain. |
+| Final status | **NOT COMPLETE** | Historical row; superseded by the P6 authoritative reconciliation below. |
+
+## P6 authoritative mission reconciliation — 2026-12-05
+
+The P5 status lines above are historical. The resumed mission closed the executable engineering and runtime scope after the final source-lineage change. Subledger is **42/42 PASS** with the exact-reference expectation corrected to one and fallback expectation retained at 50; the complete Analysis suite is **45/45**; Invoicing **19/19**; Service cross-module **1/1**; Security **7/7**; Architecture **23/23**; frontend **319/319**; and the real browser acceptance is **2/2** with separate populated and genuine empty/suppressed recommendation scenarios.
+
+The current F01–F50 disposition is **48 PASS/PASS FOR SOURCE CONTRACT** and two `DEFERRED_EXTERNAL` rows: F02 trusted provenance for legacy null-source direct invoices and F14 Finance-approved historical FX policy. The durable source marker/denominator, charge tax-treatment exposure and Service multi-charge identity remain explicit external release dependencies. Final repeated Sales performance evidence and migration-forward verification are recorded in the linked acceptance artifacts. Current delivery status is **BLOCKED on those precise external contracts**; production deployment and `MODULE COMPLETE` remain prohibited.

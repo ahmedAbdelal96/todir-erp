@@ -16,7 +16,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     private const int MaximumConfigurableDatasetSafetyLimit = 1_000_000;
     private const string PolicyVersion = "sales-policy-v1";
     private static readonly string[] RequiredSourceRegistry = ["invoicing.finalized-receivable", "pos.completed-sales"];
-    private static readonly string[] RecommendationRuleCodes = ["SALES_DECLINE", "CHANNEL_DECLINE", "CUSTOMER_DECLINE", "PRODUCT_DECLINE", "BRANCH_DECLINE", "RETURN_RATE_INCREASE", "DISCOUNT_CHANGE", "GROWTH_OPPORTUNITY"];
+    private static readonly string[] RecommendationRuleCodes = ["SALES_DECLINE", "CHANNEL_DECLINE", "CUSTOMER_DECLINE", "PRODUCT_DECLINE", "PRODUCT_GROWTH", "BRANCH_DECLINE", "RETURN_RATE_INCREASE", "DISCOUNT_CHANGE", "GROWTH_OPPORTUNITY"];
 
     public async Task<AnalysisWorkResult> AnalyzeAsync(TenantId tenantId, AnalysisJobClaim claim, CreateAnalysisRunRequest request, CancellationToken ct)
     {
@@ -312,6 +312,14 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
             // cannot provide a safe historical display label.
             if (dimension.Dimension == "customer" && dimensionFacts.Any(x => string.IsNullOrWhiteSpace(x.PartyDisplayName))) continue;
             Add(rule, $"{dimension.Dimension}|{dimension.Identity}|{dimension.Currency}", dimension.Currency, dimension.ChangeAmount, "Medium", $"{dimension.Dimension} {dimension.Identity} declined by {Math.Abs(dimension.ChangeAmount / dimension.PreviousAmount * 100m):0.##}% in {dimension.Currency}; review the underlying transactions.", dimensionFacts, dimension.Dimension == "customer" ? dimensionFacts.Select(x => x.PartyDisplayName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) : null);
+        }
+        foreach (var dimension in dimensions.Where(x => x.Dimension == "product" && x.Identity != "unattributed-product" && x.PreviousAmount > 0m && x.CurrentAmount > x.PreviousAmount))
+        {
+            var rulePolicy = policy.For("PRODUCT_GROWTH", dimension.Currency);
+            if (!rulePolicy.Valid || !rulePolicy.RelativeChangeMet(dimension.ChangeAmount, dimension.PreviousAmount, decrease: false) || dimension.CurrentCount + dimension.PreviousCount < rulePolicy.MinimumPopulation) continue;
+            if (rulePolicy.ConcentrationPercent is { } minimumShare && (dimension.CurrentShare ?? 0m) < minimumShare) continue;
+            var dimensionFacts = current.Concat(previous).Where(x => x.CurrencyCode == dimension.Currency && DimensionIdentity(x, "product") == dimension.Identity).ToArray();
+            Add("PRODUCT_GROWTH", $"product|{dimension.Identity}|{dimension.Currency}", dimension.Currency, dimension.ChangeAmount, "Low", $"{dimension.Identity} grew by {dimension.ChangeAmount / dimension.PreviousAmount * 100m:0.##}% in {dimension.Currency}; review the contributing transactions and repeatable opportunity.", dimensionFacts);
         }
         foreach (var summary in summaries)
         {

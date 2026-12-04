@@ -290,6 +290,91 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.All(work.Evidence.Where(x => x.PartyId == party), x => Assert.Null(x.PartyLabel));
     }
 
+    [Fact]
+    public async Task ConcentrationDiagnosticsUsePositiveKnownCustomerNetByCurrency()
+    {
+        var amounts = new[] { 400m, 200m, 150m, 100m, 80m, 70m };
+        var allPartyFacts = amounts.Select((amount, index) => Fact(
+            Guid.Parse($"00000000-0000-0000-0000-{(0xC0DE00000000L + index):x12}"),
+            "invoice", amount, "Sales", partyId: Guid.Parse($"00000000-0000-0000-0000-{(0xD00D00000000L + index):x12}"),
+            partyDisplayName: $"Customer {index + 1}", date: new(2026, 3, 10))).ToArray();
+        for (var count = 1; count <= allPartyFacts.Length; count++)
+        {
+            var facts = allPartyFacts[..count];
+            var work = await NewAnalyzer(facts, recommendations: false, completeMetadata: true)
+                .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                    new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+            var total = facts.Sum(x => x.NetAmount);
+            var expectedHhi = facts.Sum(x => (x.NetAmount / total * 100m) * (x.NetAmount / total * 100m));
+            var diagnostics = work.Result.Sales!.Diagnostics!;
+            Assert.Equal(expectedHhi, Assert.Single(diagnostics, x => x.Code == "customer_hhi").Value);
+            var expectedTopFive = facts.OrderByDescending(x => x.NetAmount).Take(5).Sum(x => x.NetAmount) / total * 100m;
+            Assert.Equal(expectedTopFive, Assert.Single(diagnostics, x => x.Code == "customer_top_five_share").Value);
+        }
+        var firstParty = Guid.Parse("00000000-0000-0000-0000-d00d00000000");
+        var full = await NewAnalyzer(allPartyFacts, recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+        Assert.Equal(400m / 1000m * 100m, full.Result.Sales!.Dimensions.Single(x => x.Identity == $"party:{firstParty:D}").CurrentShare);
+    }
+
+    [Fact]
+    public async Task MultiLevelCorrectionFactsRemainSignedAndEvidenceLinked()
+    {
+        var root = Guid.NewGuid();
+        var firstCorrection = Guid.NewGuid();
+        var secondCorrection = Guid.NewGuid();
+        var facts = new[]
+        {
+            Fact(root, "invoice", 1000m, "Sales", economicId: root, relatedSourceReference: "invoice:root", date: new(2026, 3, 10)),
+            Fact(firstCorrection, "debit-note", 100m, "Sales", economicId: firstCorrection, relatedSourceReference: $"invoice:{root:D}", date: new(2026, 3, 11)),
+            Fact(secondCorrection, "credit-note", -40m, "Sales", isReturn: true, economicId: secondCorrection, relatedSourceReference: $"debit-note:{firstCorrection:D}", date: new(2026, 3, 12))
+        };
+        var work = await NewAnalyzer(facts, recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.Equal(1060m, work.Result.Sales!.CurrencySummaries.Single().CurrentNetSales);
+        Assert.Equal(3, work.Evidence.Count);
+        Assert.DoesNotContain("analysis.sales_correction_lineage_not_ready", work.Result.Warnings);
+        var sourceTypes = work.Evidence.Select(x => x.SourceType).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.True(sourceTypes.SequenceEqual(["credit-note", "debit-note", "invoice"], StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ProductGrowthUsesItsOwnConfiguredDimensionPolicy()
+    {
+        var product = Guid.Parse("00000000-0000-0000-0000-00000000c001");
+        var current = Fact(Guid.NewGuid(), "invoice", 1500m, "Sales", date: new(2026, 3, 10), productVariantId: product);
+        var previous = Fact(Guid.NewGuid(), "invoice", 1000m, "Sales", date: new(2026, 2, 10), productVariantId: product);
+        var work = await NewAnalyzer([current, previous], recommendations: true, completeMetadata: true, materiality: "10", minimumPopulation: "1")
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var recommendation = Assert.Single(work.Recommendations, item => item.RuleCode == "PRODUCT_GROWTH");
+        Assert.Equal($"product|product:{product:D}|EGP", recommendation.SourceReference);
+        Assert.Equal(500m, recommendation.Amount);
+        Assert.Contains(work.Evidence, evidence => recommendation.EvidenceReferences!.Contains(evidence.SourceReference));
+    }
+
+    [Fact]
+    public async Task PartialCreditKeepsOriginalAndAppliesOnlyTheSignedCorrection()
+    {
+        var original = Guid.NewGuid();
+        var credit = Guid.NewGuid();
+        var work = await NewAnalyzer(
+            [
+                Fact(original, "invoice", 100m, "Sales", date: new(2026, 3, 10), relatedSourceReference: "invoice:root"),
+                Fact(credit, "credit-note", -20m, "Sales", isReturn: true, date: new(2026, 3, 11), relatedSourceReference: $"invoice:{original:D}")
+            ], recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        Assert.Equal(80m, work.Result.Sales!.CurrencySummaries.Single().CurrentNetSales);
+        Assert.Equal(1, work.Result.Sales.CurrencySummaries.Single().CurrentDocumentCount);
+        Assert.Contains(work.Evidence, evidence => evidence.SourceType == "credit-note" && evidence.Polarity == "Credit");
+    }
+
     private static CommercialSalesAnalyzer NewAnalyzer(IReadOnlyList<CommercialSalesFact> facts, bool recommendations, bool completeMetadata = false, string? materiality = null, string? minimumPopulation = null, bool includePosSource = true, bool posNotReady = false, bool includeInvoicingSource = true, IReadOnlyDictionary<string, string?>? policySettings = null, IReadOnlyList<CommercialSalesFact>? posFacts = null, int? maxFacts = null)
     {
         var values = new Dictionary<string, string?>
@@ -307,8 +392,8 @@ public sealed class CommercialSalesAnalyzerTests
         return new(sources, config);
     }
 
-    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP", Guid? partyId = null, decimal? gross = null, decimal? tax = null, decimal discount = 0m, string? partyDisplayName = null)
-        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, gross ?? net, tax ?? 0m, discount, isReturn, null, partyId, PartyDisplayName: partyDisplayName);
+    private static CommercialSalesFact Fact(Guid id, string sourceType, decimal net, string channel, bool isReturn = false, Guid? economicId = null, Guid? lineId = null, DateOnly? date = null, string currency = "EGP", Guid? partyId = null, decimal? gross = null, decimal? tax = null, decimal discount = 0m, string? partyDisplayName = null, string? relatedSourceReference = null, Guid? productVariantId = null)
+        => new(Guid.NewGuid(), economicId ?? id, id, lineId ?? Guid.NewGuid(), channel, sourceType, $"{sourceType}:{id:D}", date ?? new(2026, 3, 10), currency, net, gross ?? net, tax ?? 0m, discount, isReturn, null, partyId, productVariantId, RelatedSourceReference: relatedSourceReference, PartyDisplayName: partyDisplayName);
 
     private sealed class StubSource(IReadOnlyList<CommercialSalesFact> facts, bool completeMetadata, string sourceId, bool notReady = false) : ICommercialSalesAnalysisReadCapability
     {

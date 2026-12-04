@@ -279,3 +279,24 @@ Fresh static/unit gates after those changes: CommercialSalesAnalyzer **16/16**, 
 Docker recovery was attempted without deleting volumes or changing credentials/RLS: SCM start returned `Access is denied`; WSL shutdown/relaunch did not restore the engine; logs continue to report `192.168.65.7:2376 no route to host`; `com.docker.service` remains stopped. Native PostgreSQL was not substituted without the approved disposable admin/runtime credential pair. Therefore current API/Worker/browser acceptance, fresh Sales and Collections publication, F49, and current history/cursor/revocation probes remain open. Existing accepted oracles remain 2,200 EGP Sales and Collections 622,815 / 30,550 / 592,265 EGP with 39 evidence, 35 recommendations and zero unresolved references.
 
 The authoritative F01–F50 table was independently counted at **33 PASS/PASS FOR SOURCE CONTRACT rows and 17 `DEFERRED_OWNER` rows**. Full recovery evidence is [sales-runtime-recovery-acceptance.md](evidence/collections-acceptance/sales-runtime-recovery-acceptance.md). Status remains **NOT COMPLETE**; production exposure, P4 and `MODULE COMPLETE` remain prohibited.
+
+## P6 durable execution ledger — 2026-12-05
+
+**Authorized scope:** resume the Enterprise Analysis mission from `3773ee8e2bbd52f8d4b5af4456877345f4535860`; complete Subledger correction proof, Sales F01–F50 engineering coverage, financial/source integrity, Service/Invoicing integration, real-stack browser/API/worker/database/security/performance/rollout verification, evidence and release gates. No production deployment.
+
+**Completed and verified:**
+
+- Subledger full regression: **42 passed, 0 failed, 0 skipped**. Root cause of the historical `0 versus 3/1` expectation failures was deterministic fixture/setup mismatch, not a weakened contract or changed source ownership.
+- Invoicing recursive correction-lineage source guard and real PostgreSQL cycle/branch fixture: focused 1/1; complete Analysis suite **45/45**.
+- F01–F50 current disposition: **48 PASS/PASS FOR SOURCE CONTRACT**, F02 and F14 only `DEFERRED_EXTERNAL`. Missing engineering fixtures were implemented and executed; descriptive concentration diagnostics remain descriptive without an invented policy threshold.
+- Service/Invoicing real acceptance: same-key retry returns the same invoice and one source invoice; different second charge is retryable and creates no silent second source invoice.
+- Real browser acceptance: populated recommendation review and genuine empty/suppressed recommendation scenarios are separate and both pass; final Playwright **2/2**; fresh screenshots were inspected for Arabic RTL, English LTR and mobile overflow.
+- Final local gates: Analysis 45/45, Invoicing 19/19, Service 1/1, Security 7/7, Architecture 23/23, Debug/Release builds 0 warnings/errors, frontend 319/319, typecheck, architecture/localization, API drift 64 paths, migration policy 319 SQL files and release controls 73.
+- Final Sales performance evidence: repeated 1k/10k/50k measurements plus final 100k, high-cardinality workload/resource/query-plan capture, concurrent cancellation control and zero unresolved publication references.
+- Migration-forward verification: **316 ordered scripts**, including direct-source constraint acceptance; no production deployment.
+
+**Last meaningful change:** recursive source-lineage validation and its disposable integration fixture passed; then the P6 evidence/status ledgers were updated.
+
+**Unfinished / external:** F02 trusted provenance persistence for legacy null-source direct invoices; F14 Finance-approved historical FX snapshot/rate-purpose semantics; Invoicing approval of durable monotonic source marker/denominator and charge tax-treatment exposure; Service approval of stable multi-charge identity/workflow. These are locked external contracts, not routine owner questions and not missing fixture waivers.
+
+**Current delivery state:** `BLOCKED` only on the precise external contracts above. All independent engineering work and applicable local verification are complete. Do not deploy production or report `MODULE COMPLETE` without those approvals and a fresh final gate after any resulting change.

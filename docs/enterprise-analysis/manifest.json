@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.27-p5-sales-final-local-scope-closure-2026-12-04",
+  "version": "1.28-p6-sales-autonomous-mission-closure-2026-12-05",
   "created_on": "2026-11-22",
-  "status": "NOT_COMPLETE",
-  "phase": "P5_SALES_INTEGRATED_ACCEPTANCE",
+  "status": "BLOCKED_EXTERNAL_CONTRACTS",
+  "phase": "P6_SALES_AUTONOMOUS_MISSION",
   "pinned_branch": "dev",
   "pinned_sha": "ea464c289273ffe106ebae290a33c5bb37658a3f",
-  "audited_on": "2026-12-04",
+  "audited_on": "2026-12-05",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -759,6 +759,30 @@
       "production-scale capacity certification"
     ],
     "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md"
+  },
+  "p6_sales_autonomous_mission": {
+    "status": "BLOCKED_EXTERNAL_CONTRACTS",
+    "starting_sha": "3773ee8e2bbd52f8d4b5af4456877345f4535860",
+    "source_lineage": "recursive tenant/legal-entity-scoped correction graph; valid multi-level complete; cycle/branching fail closed",
+    "subledger_regression": "42/42 PASS; exact reference 1, fallback 50; original 0 versus 3/1 failures proven fixture/setup root cause",
+    "analysis_suite": "45/45 PASS",
+    "invoicing_suite": "19/19 PASS",
+    "service_cross_module": "1/1 PASS",
+    "security_suite": "7/7 PASS",
+    "architecture_suite": "23/23 PASS",
+    "frontend_suite": "319/319 PASS; typecheck, architecture/localization, API drift 64 paths, build PASS",
+    "browser": "2/2 PASS; separate populated recommendation review and genuine empty/suppressed scenarios",
+    "performance": "Repeated 1k/10k/50k plus final 100k real API/worker matrix; concurrency cancellation; bounded local evidence",
+    "migration_forward": "316 ordered scripts verified; direct source constraint includes direct",
+    "f01_f50": "48 PASS/PASS FOR SOURCE CONTRACT; F02 and F14 DEFERRED_EXTERNAL",
+    "external_dependencies": [
+      "trusted provenance persistence for legacy null-source direct invoices",
+      "Finance-approved historical FX snapshot/rate-purpose semantics",
+      "Invoicing-approved durable source marker/denominator and charge tax-treatment exposure",
+      "Service-approved stable multi-charge identity/workflow"
+    ],
+    "production_exposure": false,
+    "evidence_path": "evidence/collections-acceptance/sales-integrated-product-acceptance.md"
   },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",
