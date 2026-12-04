@@ -6,7 +6,7 @@
 
 ## Final conservative local envelope — 2026-12-04
 
-Fresh artifact: `artifacts/performance/sales-analysis/20261204125636_e97a6d55`.
+Historical artifact: `artifacts/performance/sales-analysis/20261204125636_e97a6d55`. It was executed under the former 100,000 setting and is retained for diagnostics only; it is not evidence that the frozen 10,000-fact baseline accepts the 10,497-fact row.
 
 | Generated invoice documents | Current / previous | Invoice documents / lines | POS documents / lines | Actual facts | Completion ms | Evidence | Unresolved |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -14,9 +14,9 @@ Fresh artifact: `artifacts/performance/sales-analysis/20261204125636_e97a6d55`.
 | 5,000 | 2,500 / 2,500 | 5,005 / 5,250 | 2 / 2 | 5,252 | 2,331.77 | 500 | 0 |
 | 10,000 | 5,000 / 5,000 | 10,005 / 10,495 | 2 / 2 | 10,497 | 3,983.77 | 500 | 0 |
 
-The configured total-run fact limit was 100,000. A separate real API/Worker rejection artifact, `artifacts/performance/sales-analysis/20261204125811_83538d08`, configured 500 and observed 1,056 facts; the run failed closed before any result, evidence or recommendation rows were published. Each successful row also exercised cancellation control; the first control completed and the second returned HTTP 202 and reached `Cancelled`. This establishes a conservative repeatable local envelope only. It does not certify 100k capacity or production performance.
+The historical run configured a 100,000 total-run fact limit. A separate real API/Worker rejection artifact, `artifacts/performance/sales-analysis/20261204125811_83538d08`, configured 500 and observed 1,056 facts; the run failed closed before any result, evidence or recommendation rows were published. Each successful row also exercised cancellation control; the first control completed and the second returned HTTP 202 and reached `Cancelled`. The current supported local setting is 10,000 facts; these historical measurements do not certify 100k capacity or production performance.
 
-## Matrix result
+## Historical matrix result under former 100,000 setting
 
 The run artifact is `artifacts/performance/sales-analysis/20261204011849_432a1dcb/sales-analysis-performance-20261204011849_432a1dcb.json`.
 
@@ -28,7 +28,7 @@ The run artifact is `artifacts/performance/sales-analysis/20261204011849_432a1dc
 | 50,000 | 25,000 / 25,000 | 50 | 12,500 | 170.30 | 19,843.26 | 14,515.62 | 223.17 | 500 | 7 | 0 |
 | 100,000 | 50,000 / 50,000 | 100 | 25,000 | 163.14 | 92,212.24 | 60,953.12 | 336.20 | 500 | 7 | 0 |
 
-Every row reached `Completed` through the actual API/worker path. The fixture used multiple source modules, two currencies, multiline invoices, comparison periods and credit-note relationships. Each run persisted one result, exactly 500 evidence rows, seven recommendations and zero unresolved recommendation evidence references. The bounded source query plan was captured with `EXPLAIN (ANALYZE, BUFFERS)`; the 100,000 run remained inside the documented 100,000 fact safety boundary.
+Every row reached `Completed` through the actual API/worker path under the former setting. The fixture used multiple source modules, two currencies, multiline invoices, comparison periods and credit-note relationships. Each run persisted one result, exactly 500 evidence rows, seven recommendations and zero unresolved recommendation evidence references. The bounded source query plan was captured with `EXPLAIN (ANALYZE, BUFFERS)`; this historical 100,000 run is not an accepted current capacity or local baseline.
 
 The worker emitted separate `ANALYSIS_PERF` phases for `job-claimed`, `extraction-completed`, `aggregation-completed`, `selection-completed`, `evidence-completed`, `publication-started` and `publication-completed`. The 1,000-row control submitted two real runs with worker concurrency 2 and requested cancellation on the second: first `Completed`, second `Cancelled`, cancel response `202`, `CancellationRequested=true`.
 

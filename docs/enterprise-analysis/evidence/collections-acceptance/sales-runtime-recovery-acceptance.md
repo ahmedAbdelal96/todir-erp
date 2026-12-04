@@ -4,6 +4,12 @@ Date: 2026-12-04
 Baseline: `1bee705deffad1cae405627472b3fb1f350902d1`  
 Status: `NOT_COMPLETE`
 
+## Local acceptance baseline freeze — 2026-12-04
+
+The final disposable PostgreSQL rerun used `todir_sales_analysis_freeze_20261204` with separate `erp_app` and `postgres` connections after canonical migration/seed. The complete Analysis suite passed **39/39**. The effective supported local Sales limit is **10,000 total facts**, configured in tracked `backend/appsettings.json` (with the local Development override matching it) and proven by the default-limit regression rejecting 10,001 facts; prior 100,000 artifacts remain historical diagnostics only.
+
+Isolation remains non-production and definition-scoped: the real browser route `/sales/analysis/intelligence` was exercised with Sales permissions, and wrong-entity backend requests were denied for run, result, evidence and recommendation resources while foreign history excluded the run. The two Subledger failures remain external baseline defects and are recorded separately.
+
 ## Final local scope closure — 2026-12-04
 
 The local environment was healthy for the final bounded work. Fresh real API/AnalysisWorker performance runs completed at 1k/5k/10k generated invoice documents (actual facts 1,056/5,252/10,497) with the 500 evidence cap and zero unresolved references. The configured 500-fact run rejected before publication. See [sales-performance-matrix.md](sales-performance-matrix.md) for phase and resource measurements.

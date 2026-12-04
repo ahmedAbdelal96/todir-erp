@@ -1,5 +1,17 @@
 # P1 acceptance matrix
 
+## Local acceptance baseline freeze — 2026-12-04
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Supported local Sales fact limit | PASS | Tracked `backend/appsettings.json` sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000`; local Development override matches it; override remains configurable; default regression rejects 10,001 facts. |
+| Complete Analysis suite after final change | PASS | **39/39** on disposable `todir_sales_analysis_freeze_20261204`, separate runtime/admin credentials, canonical 315-script migration and Development Seed. |
+| F01–F50 disposition audit | VERIFIED | 32 direct executable PASS; F06 is source-contract-only; 17 remain `DEFERRED_OWNER`: F02, F05, F09, F14, F19, F20, F28, F31–F36, F40, F44, F45, F50. |
+| Direct frontend route isolation | PASS — NON-PRODUCTION | Real browser exercised `/sales/analysis/intelligence`; route and page use definition-scoped `analysis.sales-intelligence.*` permissions. |
+| Backend resource isolation | PASS — NON-PRODUCTION | Wrong `X-Legal-Entity-Id` returned denial for run, result, evidence and recommendation resources; history excluded the foreign run. |
+| 100,000 historical artifacts | HISTORICAL ONLY | Retained for diagnosis; not an accepted capacity or release envelope. |
+| Current status | **NOT COMPLETE** | External Subledger defects and mandatory deferred/owner-governed capabilities remain release dependencies. |
+
 ## Final local scope closure — 2026-12-04
 
 | Gate | Result | Evidence / exact boundary |

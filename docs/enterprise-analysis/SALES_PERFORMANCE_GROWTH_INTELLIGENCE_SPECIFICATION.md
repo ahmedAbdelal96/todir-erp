@@ -48,7 +48,7 @@ This is `NOT COMPLETE` for final product acceptance. Remaining gates are listed 
 
 ## P5-SALES final local scope closure — 2026-12-04
 
-The implementation now applies a single configurable fact budget to the complete Sales run: current and comparison periods, invoice and POS source sessions, and all pages. `TODIR_SALES_ANALYSIS_MAX_FACTS` defaults to 100,000 and is bounded to 1..1,000,000. Exceeding it raises `analysis.sales_population_limit` before result, evidence or recommendation publication. This is a bounded operational guard, not a production-capacity claim.
+The implementation now applies a single configurable fact budget to the complete Sales run: current and comparison periods, invoice and POS source sessions, and all pages. The supported local configuration sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000`; the analyzer default is also 10,000 and supplied values remain bounded to 1..1,000,000. Exceeding it raises `analysis.sales_population_limit` before result, evidence or recommendation publication. This is a bounded operational guard, not a production-capacity claim.
 
 Fresh local evidence completed mixed-channel workloads at 1,000, 5,000 and 10,000 generated invoice documents with 1,056, 5,252 and 10,497 actual source facts respectively. Each run completed through the real API/AnalysisWorker path with the 500 evidence cap and zero unresolved references. A configured 500-fact run rejected 1,056 facts with no partial publication. The full artifact and phase measurements are in [sales-performance-matrix.md](evidence/collections-acceptance/sales-performance-matrix.md).
 

@@ -12,7 +12,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
     public const string Code = "sales-intelligence";
     public const int DefinitionVersion = 3;
     private const int EvidenceLimit = 500;
-    private const int DefaultDatasetSafetyLimit = 100_000;
+    private const int DefaultDatasetSafetyLimit = 10_000;
     private const int MaximumConfigurableDatasetSafetyLimit = 1_000_000;
     private const string PolicyVersion = "sales-policy-v1";
     private static readonly string[] RequiredSourceRegistry = ["invoicing.finalized-receivable", "pos.completed-sales"];

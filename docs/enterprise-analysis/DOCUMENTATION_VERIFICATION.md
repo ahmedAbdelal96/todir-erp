@@ -38,6 +38,10 @@ The integrated frontend contract and backend definition-history correction are r
 
 The final closure added the aggregate total-run fact-budget guard, fresh conservative 1k/5k/10k local performance artifacts, the MaxFacts=500 fail-closed artifact, browser history/idempotency/cancellation/scope-isolation evidence, F01–F50 disposition reconciliation and manifest updates. `manifest.json` parses successfully and `git diff --check` is clean before checksum regeneration. The disposable browser database was dropped after the final runtime evidence; shared PostgreSQL volumes and business databases were preserved.
 
+## Local acceptance baseline freeze verification — 2026-12-04
+
+The supported local Sales setting is now 10,000 total-run facts, proven by tracked `backend/appsettings.json`, the matching local Development override, the default-limit regression and the complete **39/39** Analysis suite on disposable PostgreSQL with separate runtime/admin connections. Historical 100,000 measurements remain diagnostic only. The F01–F50 record distinguishes 32 executable passes, one source-contract-only row and 17 owner-deferred rows. Direct route and backend legal-entity isolation evidence remains retained from the real-stack browser run; the two Subledger defects remain separately classified.
+
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.

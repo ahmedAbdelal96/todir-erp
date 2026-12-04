@@ -6,7 +6,7 @@ param(
     [string]$SeedPassword = 'TodirDev2026!',
     [string]$PostgresAdminPassword = 'odir-admin-dev-only-2026',
     [string]$Sizes = '1000,5000,10000',
-    [int]$MaxFacts = 100000,
+    [int]$MaxFacts = 10000,
     [int]$ApiPort = 5391,
     [int]$WorkerPort = 5491,
     [string]$ArtifactDirectory = ''

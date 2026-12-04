@@ -1,10 +1,18 @@
 # Future-agent handoff
 
+## Local acceptance baseline freeze — 2026-12-04
+
+Starting baseline: `ea464c289273ffe106ebae290a33c5bb37658a3f`. The supported non-production Sales baseline is frozen at **10,000 total-run facts**. Development configuration sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000`, while the environment override remains supported and bounded. The new default regression rejects 10,001 facts; the 100,000 historical artifacts are retained only as diagnostics and are not an accepted capacity claim.
+
+The complete Analysis suite passed **39/39** on disposable `todir_sales_analysis_freeze_20261204` using separate runtime/admin connections after canonical **315-script** migration and Development Seed. F01–F50 is reconciled as **32 direct executable PASS**, **F06 source-contract-only**, and **17 DEFERRED_OWNER** (`F02,F05,F09,F14,F19,F20,F28,F31–F36,F40,F44,F45,F50`). The real route `/sales/analysis/intelligence` and backend wrong-entity probes preserve non-production Sales isolation.
+
+Remain `NOT COMPLETE`: retain the two external Subledger defects, deferred historical FX/durable tracking, Service multi-charge governance and other mandatory owner dependencies. Do not claim production capacity or `MODULE COMPLETE`.
+
 ## Final local scope closure — 2026-12-04
 
 Starting baseline: `58ec420264502b5b58cf8e351dbfa216a4305a68`. The local closure is verified but remains `NOT COMPLETE`.
 
-The analyzer has a configurable aggregate fact limit across current/comparison periods and all sources. Focused tests passed **17/17**; real rejection at `MaxFacts=500` produced no partial publication. Fresh safe workloads completed at **1,000 / 5,000 / 10,000** generated invoice documents with **1,056 / 5,252 / 10,497** actual source facts, 500 evidence rows and zero unresolved references per run. These are local operating-envelope measurements only.
+The analyzer has a configurable aggregate fact limit across current/comparison periods and all sources. Focused tests passed **17/17** before the freeze extension and **18/18** after it; the default-limit regression rejects 10,001 facts. The earlier 1,000 / 5,000 / 10,000 generated-document measurements (1,056 / 5,252 / 10,497 facts) were collected under the former 100,000 setting and remain historical diagnostics only.
 
 The real browser test passed **1/1** with no financial mocks and now covers explicit run, history, idempotency replay, cancellation, legal-entity history isolation and direct resource isolation, review persistence, Arabic RTL desktop/mobile, English desktop and no mobile overflow. Main scope-extension run `01a2410f-3a20-7ef4-b0d6-15c896f6ae64` completed with 2,200 EGP, 8 evidence, 2 recommendations and zero unresolved references; the canonical accepted 7-evidence/5-recommendation oracle remains preserved in the prior evidence record. The Collections v3 oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved.
 

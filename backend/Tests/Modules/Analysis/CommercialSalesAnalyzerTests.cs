@@ -161,6 +161,20 @@ public sealed class CommercialSalesAnalyzerTests
     }
 
     [Fact]
+    public async Task DefaultFactLimitIsTenThousand()
+    {
+        var facts = Enumerable.Range(0, 10_001)
+            .Select(index => Fact(Guid.NewGuid(), $"invoice-{index}", 1m, "Sales", date: new(2026, 3, 10)))
+            .ToArray();
+
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => NewAnalyzer(facts, recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None));
+
+        Assert.Equal("analysis.sales_population_limit", error.Code);
+    }
+
+    [Fact]
     public async Task MissingRequiredSourceCannotBePublishedComplete()
     {
         var work = await NewAnalyzer([], recommendations: false, completeMetadata: true, includePosSource: false)

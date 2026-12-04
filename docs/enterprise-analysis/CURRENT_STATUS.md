@@ -2,14 +2,25 @@
 
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
 **As of:** 2026-12-04  
-**Branch / commit:** `dev` / final local scope closure starts from `58ec420264502b5b58cf8e351dbfa216a4305a68`; exact pushed SHA is reported at delivery.
+**Branch / commit:** `dev` / local acceptance baseline freeze starts from `ea464c289273ffe106ebae290a33c5bb37658a3f`; exact pushed SHA is reported at delivery.
+
+## Local acceptance baseline freeze — 2026-12-04
+
+The accepted non-production Sales baseline is now frozen at a **10,000 total-run fact limit**. Tracked `backend/appsettings.json` sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000` (the local Development override matches it); the environment variable remains configurable, and the analyzer clamps supplied values to its governed safety range. The default-limit regression rejects 10,001 facts with `analysis.sales_population_limit`, proving the effective default. The prior 100,000-boundary artifacts remain historical diagnostics only and are not accepted capacity.
+
+- Complete Analysis suite: **39/39 PASS** on disposable `todir_sales_analysis_freeze_20261204`, with separate `erp_app` runtime and `postgres` admin connections; canonical migration/seed completed **315 scripts** and `Development Seed Ready (2026-10-10)`.
+- F01–F50 reconciliation: **32 direct executable PASS**, **1 source-contract-only (`F06`)**, and **17 `DEFERRED_OWNER`** (`F02,F05,F09,F14,F19,F20,F28,F31–F36,F40,F44,F45,F50`). No unexecuted financial scenario is counted as a runtime pass.
+- Non-production isolation remains verified by the real browser run at `/sales/analysis/intelligence` and backend resource probes: the wrong legal-entity header could not read the run, result, evidence or recommendations; the route uses definition-scoped Sales permissions.
+- The two Subledger defects remain a separate external baseline record; repository gates are preserved and no Subledger code or test was changed.
+
+The authoritative current state remains **NOT COMPLETE** for release: deferred/owner-governed capabilities and the external Subledger defects remain open. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
 
 ## Final local scope closure — 2026-12-04
 
 The bounded remaining work is now executed locally and recorded below. Docker/PostgreSQL was healthy; free C: disk was approximately 1.96 GB before disposable runs. No shared volume, business database, credential or RLS policy was reset.
 
-- The analyzer now enforces one configurable total-run fact budget across both periods and all sources (`TODIR_SALES_ANALYSIS_MAX_FACTS`, default 100,000; bounded 1..1,000,000). The focused regression passed **17/17** and a real API/Worker run with limit 500 failed closed before publication with zero result/evidence/recommendation rows.
-- Fresh conservative mixed-channel workloads passed at generated invoice documents **1,000 / 5,000 / 10,000**, with actual total source facts **1,056 / 5,252 / 10,497**; each completed with 500 evidence rows and zero unresolved references. Artifacts: `artifacts/performance/sales-analysis/20261204125636_e97a6d55` and rejection `20261204125811_83538d08`. This is a repeatable local envelope, not production capacity certification.
+- The analyzer now enforces one configurable total-run fact budget across both periods and all sources (`TODIR_SALES_ANALYSIS_MAX_FACTS`, supported local default 10,000; bounded 1..1,000,000). The focused regression passed **18/18** and the complete Analysis suite passed **39/39** on the disposable freeze database.
+- Historical mixed-channel workload artifacts at generated invoice documents **1,000 / 5,000 / 10,000** recorded **1,056 / 5,252 / 10,497** facts under the former 100,000 setting; they remain diagnostic only. The frozen supported setting is 10,000 facts, so the 10,497-fact row is not accepted under the current limit and no capacity claim is made.
 - The real browser test passed **1/1** and additionally verified history, same-key idempotency replay, cancellation, legal-entity history isolation and direct resource isolation. The backend now enforces the legal-entity header on run, review and direct run-resource access.
 - F01–F50 dispositions distinguish executable financial/rounding/lineage/privacy/evidence checks, explicit historical FX and durable-change-tracking deferrals, `UnknownLegacyOrigin` for unproven historical origin, and the separately governed Service multi-charge dependency. The two external Subledger failures remain separately classified.
 

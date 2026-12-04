@@ -4,7 +4,7 @@
 
 | Decision | Status | Applied boundary |
 |---|---|---|
-| One configurable total-run Sales fact budget | `ENGINEERING_APPLIED` | Counts all source facts across both periods and all sources; default 100,000, bounded to 1..1,000,000; rejection is fail-closed before publication. |
+| One configurable total-run Sales fact budget | `ENGINEERING_APPLIED` | Counts all source facts across both periods and all sources; supported local default 10,000, bounded to 1..1,000,000; rejection is fail-closed before publication. The 100,000 historical artifact is not accepted capacity. |
 | Materiality policy | `ENGINEERING_APPLIED_WITH_POLICY_INPUT` | Currency/rule configuration remains explicit; no threshold was invented. |
 | Concentration diagnostics | `SUPPORTED_DESCRIPTIVE_ONLY` | Concentration is reported descriptively; no owner threshold or recommendation was invented. |
 | Unproven historical origin | `SUPPORTED_CONSERVATIVE` | Financial amounts are retained and classified `UnknownLegacyOrigin`; identity-dependent recommendations require authorized labels/provenance. |

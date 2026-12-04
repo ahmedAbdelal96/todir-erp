@@ -5,7 +5,7 @@
   "status": "NOT_COMPLETE",
   "phase": "P5_SALES_INTEGRATED_ACCEPTANCE",
   "pinned_branch": "dev",
-  "pinned_sha": "58ec420264502b5b58cf8e351dbfa216a4305a68",
+  "pinned_sha": "ea464c289273ffe106ebae290a33c5bb37658a3f",
   "audited_on": "2026-12-04",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -716,10 +716,10 @@
   },
   "p5_sales_local_acceptance_followup": {
     "status": "NOT_COMPLETE",
-    "starting_sha": "ca00ded6c8573039cd622e1985dc8280e5c9ee78",
+    "starting_sha": "ea464c289273ffe106ebae290a33c5bb37658a3f",
     "frontend_product_code_changed": false,
     "acceptance_test_added": "frontend/tests/e2e/sales-intelligence-real-stack.spec.ts",
-    "postgres_analysis": "focused cursor/F49 2/2 PASS; full Analysis PostgreSQL suite 37/37 PASS on disposable migrated clones",
+    "postgres_analysis": "complete Analysis PostgreSQL suite 39/39 PASS on disposable todir_sales_analysis_freeze_20261204 with separate runtime/admin connections",
     "sales_runtime": {
       "run_id": "01a2407d-eee3-7b97-bd13-af50045bdfd7",
       "net_sales_egp": 2200,
@@ -745,8 +745,8 @@
     "browser": "PASS 1/1 real local Vite/API/PostgreSQL/AnalysisWorker; history, idempotency replay, cancellation, legal-entity history/direct-resource isolation, review, Arabic desktop/mobile, English desktop and no mobile overflow",
     "browser_scope_extension_run": "01a2410f-3a20-7ef4-b0d6-15c896f6ae64; 2200 EGP, 8 evidence, 2 recommendations, 0 unresolved",
     "backend_scope_correction": "run, review and direct run-resource access validate X-Legal-Entity-Id against the persisted scope",
-    "total_run_fact_budget": "TODIR_SALES_ANALYSIS_MAX_FACTS; default 100000, bounded 1..1000000, all sources and both periods",
-    "performance": "PASS_FOR_CONSERVATIVE_LOCAL_ENVELOPE; generated 1000/5000/10000 invoice documents, actual facts 1056/5252/10497; rejection artifact at MaxFacts=500",
+    "total_run_fact_budget": "TODIR_SALES_ANALYSIS_MAX_FACTS; supported local default 10000, bounded 1..1000000, all sources and both periods",
+    "performance": "HISTORICAL_DIAGNOSTIC_ONLY_UNDER_FORMER_100000_SETTING; current supported local total-run limit is 10000; rejection artifact at MaxFacts=500",
     "performance_artifacts": [
       "artifacts/performance/sales-analysis/20261204125636_e97a6d55",
       "artifacts/performance/sales-analysis/20261204125811_83538d08"

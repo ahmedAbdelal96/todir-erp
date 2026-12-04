@@ -8,6 +8,8 @@
 
 The earlier row classifications remain the historical fixture record; this closure adds the following authoritative disposition boundary:
 
+The row-by-row audit counts **32 direct executable `PASS` rows**, **one `PASS FOR SOURCE CONTRACT` row (`F06`)**, and **17 `DEFERRED_OWNER` rows**. The deferred IDs are `F02,F05,F09,F14,F19,F20,F28,F31,F32,F33,F34,F35,F36,F40,F44,F45,F50`. `F06` is not a runtime financial fixture pass; it records source-contract preservation only. No unexecuted financial scenario is promoted to pass.
+
 - **Supported and executable:** independent discount/tax-inclusive and tax-exclusive net arithmetic, charges where the frozen source amount exists, signed corrections and cross-period selection, rounding, correction-lineage suppression, missing-product amount retention, privacy-safe customer labels, separate currencies, overlapping-rule evidence deduplication, deterministic selection, 500-row evidence cap and zero unresolved recommendation references. The aggregate source-fact limit is now enforced across all sources and both periods.
 - **Explicitly deferred:** historical FX conversion and durable change tracking/watermarks. Unsupported `PostingDate`/historical reconstruction remains outside the current proven contract.
 - **Conservative supported classification:** unproven legacy origin remains financially included as `UnknownLegacyOrigin`; it is not upgraded to `ConfirmedDirect` without trusted provenance.
