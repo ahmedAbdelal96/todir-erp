@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.24-p5-sales-runtime-recovery-2026-12-04",
+  "version": "1.25-p5-sales-local-final-2026-12-04",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
   "phase": "P5_SALES_INTEGRATED_ACCEPTANCE",
   "pinned_branch": "dev",
-  "pinned_sha": "e76df27ed1d37cfe2b679409a5230c071bfb340a",
+  "pinned_sha": "1bee705deffad1cae405627472b3fb1f350902d1",
   "audited_on": "2026-12-04",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -645,36 +645,52 @@
       "unresolved_recommendation_evidence_references": 0
     },
     "blocked_gates": [
-      "real-stack frontend Playwright and fresh publication after current changes",
-      "current PostgreSQL history/cursor/revocation rerun",
-      "Docker Engine HTTP 500 with com.docker.service stopped",
+      "complete fresh high-cardinality performance report on the low-disk local host",
       "two external Subledger latency regressions",
       "owner decisions and calibrated 100k local repetition"
     ],
+    "local_runtime_verification": {
+      "docker_postgres": "PASS; existing volume recovered non-destructively",
+      "canonical_migration_seed": "PASS; 315/315 scripts and Development Seed Ready 2026-10-10",
+      "analysis_postgres": "37/37 PASS including F49",
+      "sales_run_id": "01a23f51-af21-7cb5-ae50-38cb2061a498",
+      "sales_oracle": "2200 EGP, 6 evidence, 0 unresolved",
+      "collections_run_id": "01a23f52-05ad-794b-96dc-80287f9ffd0e",
+      "collections_oracle": "622815/30550/592265 EGP, 39 evidence, 35 recommendations, 0 unresolved",
+      "sales_permission_revocation": "PASS; history/create/result/evidence/recommendation/own-run/cancel returned 403",
+      "frontend_real_stack_playwright": "3/3 PASS; Arabic desktop, English desktop, Arabic 390px mobile and secondary-entity empty isolation",
+      "production_capacity_claim": false
+    },
     "evidence_path": "evidence/collections-acceptance/sales-integrated-product-acceptance.md",
     "production_exposure": false
   },
   "p5_sales_runtime_recovery_acceptance": {
     "status": "NOT_COMPLETE",
-    "starting_sha": "d6f496946902918cd75b5c22a15be84c34f38319",
+    "starting_sha": "1bee705deffad1cae405627472b3fb1f350902d1",
     "frontend_changed": false,
     "static_corrections": [
       "analysis.sales_population_limit localized as the existing Sales dataset-limit business message",
       "new Sales PostingDate rejected at API and analyzer boundaries while historical reads remain readable",
       "definition-scoped Sales permissions declared in the Analysis module manifest",
-      "Sales OpenAPI contract reconciled to the existing order return-eligibility endpoint"
+      "Sales OpenAPI contract reconciled to the existing order return-eligibility endpoint",
+      "cursor integration assertion made valid for both empty raw Development Seed and populated fixtures",
+      "runtime acceptance harness made safe for zero-recommendation Sales runs"
     ],
     "verification": {
       "commercial_sales_analyzer": "16/16 PASS",
       "f04_f11": "2/2 PASS fresh",
-      "f49": "NOT COMPLETE; explicit invocation blocked by missing migrated PostgreSQL connection",
+      "f49": "PASS in rebuilt PostgreSQL Analysis suite",
       "invoicing": "18/18 PASS",
       "pos": "32/32 PASS",
       "architecture": "23/23 PASS",
       "frontend": "319/319 PASS",
       "release_build": "0 warnings, 0 errors",
       "openapi_sales": "23 paths PASS",
-      "analysis_full_project": "23 PASS / 14 environment-gated failures"
+      "analysis_full_project": "37/37 PASS",
+      "canonical_migration_seed": "315/315 scripts; Development Seed Ready 2026-10-10",
+      "sales_runtime": "PASS; 01a23f51-af21-7cb5-ae50-38cb2061a498",
+      "collections_runtime": "PASS; 01a23f52-05ad-794b-96dc-80287f9ffd0e",
+      "frontend_real_stack": "3/3 PASS"
     },
     "retained_oracles": {
       "sales_egp": 2200,
@@ -690,10 +706,9 @@
       "deferred_owner": 17
     },
     "blockers": [
-      "Docker Engine unavailable: com.docker.service stopped, SCM access denied, internal 192.168.65.7:2376 route unavailable",
-      "fresh API/Worker/browser publication, F49 and current permission/cursor runtime evidence",
+      "complete fresh high-cardinality performance report was not produced after free disk fell to approximately 492MB",
       "two unchanged external Subledger latency regressions",
-      "owner decisions for deferred source/financial policy rows"
+      "owner decisions for durable source watermark/denominator, historical FX/materiality/concentration and Service multi-charge attribution"
     ],
     "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md",
     "production_exposure": false

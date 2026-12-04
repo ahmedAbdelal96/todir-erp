@@ -1,8 +1,8 @@
 # Current status
 
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
-**As of:** 2026-12-03  
-**Branch / commit:** `dev` / final delivery SHA is recorded in the P4-B evidence and delivery report
+**As of:** 2026-12-04  
+**Branch / commit:** `dev` / local recovery closure follows baseline `1bee705deffad1cae405627472b3fb1f350902d1`; exact pushed SHA is reported at delivery.
 
 ## What is true now
 
@@ -261,3 +261,15 @@ Status: **NOT COMPLETE**. This recovery pass closed the executable static defect
 - The F01–F50 authoritative table contains **33 PASS/PASS FOR SOURCE CONTRACT rows and 17 `DEFERRED_OWNER` rows**. Existing accepted Sales/Collections financial oracles remain 2,200 EGP and 622,815/30,550/592,265 EGP with 39/35 and zero unresolved references, but were not recaptured after this source change.
 
 Full evidence is in [sales-runtime-recovery-acceptance.md](evidence/collections-acceptance/sales-runtime-recovery-acceptance.md). The precise external environment action is Docker Desktop Service/WSL/Hyper-V engine-route repair or a governed isolated CI acceptance job. No volume, business data, credential, RLS policy or frontend feature was changed.
+
+## P5-SALES local recovery superseding result — 2026-12-04
+
+The local environment is recovered for bounded acceptance. The existing `todir-postgres-1` container was restarted from its existing persistent volume, completed WAL recovery, became healthy, and accepted both the approved runtime connection on `127.0.0.1:15432` and the container-local admin connection. No shared volume, business data, role, credential or RLS policy was reset or removed.
+
+- Fresh template0 migration/seed database `todir_sales_local_20261204062547`: canonical DbMigrator **315/315 scripts**, Development Seed Ready `2026-10-10`, separate admin/runtime credentials; removed after the run.
+- Rebuilt Analysis PostgreSQL suite: **37/37 PASS**, including F49. The cursor test no longer assumes December finalized invoices in the raw Development Seed; it validates uniqueness and foreign-cursor binding for any bounded population, while F49 independently proves repeatable-read finalization exclusion.
+- Real local API + separate AnalysisWorker + PostgreSQL: Sales run `01a23f51-af21-7cb5-ae50-38cb2061a498` returned **2,200 EGP**, 6 evidence, 0 unresolved; Collections run `01a23f52-05ad-794b-96dc-80287f9ffd0e` returned **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved. Sales permission revocation probes returned **403** for history/create/result/evidence/recommendation/own-run/cancel boundaries.
+- Real frontend Playwright against local Vite/API/Worker/PostgreSQL: **3/3 PASS** for no implicit run, real publication/review persistence/409 handling, English desktop, Arabic desktop, 390px Arabic mobile, and secondary-entity empty isolation. Fresh screenshots were inspected.
+- Performance: the local run reached worker publication phases at 1k/10k/20k mixed invoice/POS workloads, then stopped before a complete report because free disk fell to approximately 492MB. No new performance pass or production capacity claim is made; historical bounded artifacts remain labelled historical.
+
+Final status remains **NOT COMPLETE**. Remaining blockers are the unchanged external Subledger latency baseline (2/2, actual 0 vs expected 3/1), owner decisions for durable source watermark/denominator, historical FX/materiality/concentration and Service multi-charge attribution, and the lack of a complete fresh high-cardinality performance report on this low-disk host. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.

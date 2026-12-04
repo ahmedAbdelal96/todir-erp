@@ -18,7 +18,7 @@ $prefix = "todir_sales_runtime_$run" -replace '[^a-z0-9_]', '_'
 $apiPort = 5397; $workerPort = 5497; $api = $null; $worker = $null; $created = @()
 
 function DockerCall([string[]]$Arguments) { $o=& docker @Arguments; if($LASTEXITCODE -ne 0){throw "docker failed: $($Arguments -join ' ')"}; @($o) }
-function Sql([string]$Db,[string]$Query) { (DockerCall @('exec',$PostgresContainer,'psql','-U','postgres','-d',$Db,'-v','ON_ERROR_STOP=1','-t','-A','-c',$Query) -join "`n").Trim() }
+function Sql([string]$Db,[string]$Query) { $output = @(DockerCall @('exec',$PostgresContainer,'psql','-U','postgres','-d',$Db,'-v','ON_ERROR_STOP=1','-t','-A','-c',$Query)); if ($null -eq $output -or $output.Count -eq 0) { return '' }; return (($output -join "`n").Trim()) }
 function Admin([string]$Query) { Sql 'postgres' $Query }
 function EnsureSalesPermissions([string]$Db) {
     $permissions = @('analysis.sales-intelligence.run.create','analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read','analysis.sales-intelligence.result.read','analysis.sales-intelligence.evidence.read','analysis.sales-intelligence.recommendation.read','analysis.sales-intelligence.recommendation.review','analysis.sales-intelligence.run.cancel')
@@ -53,7 +53,8 @@ function RunApi([string]$Db,[string]$Code,[string]$Entity,[string]$Key) {
         $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.recommendation.read') "/api/v1/analysis/runs/$id/recommendations" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/recommendations" -WebSession $ws | Out-Null }
         $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.read_own','analysis.sales-intelligence.history.read') "/api/v1/analysis/runs/$id" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id" -WebSession $ws | Out-Null }
         $permissionProbes += ProbePermission $Db $ws $csrf $id @('analysis.sales-intelligence.run.cancel') "/api/v1/analysis/runs/$id/cancel" { Invoke-RestMethod "$base/api/v1/analysis/runs/$id/cancel" -Method Post -WebSession $ws -Headers @{'X-CSRF-TOKEN'=$csrf} | Out-Null }
-        $recommendationId = (Sql $Db "select n.id::text from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id='$id'::uuid limit 1").Trim()
+        $recommendationText = Sql $Db "select n.id::text from business_analysis.analysis_recommendation n join business_analysis.analysis_result r on r.id=n.result_id where r.run_id='$id'::uuid limit 1"
+        $recommendationId = if ($null -eq $recommendationText) { '' } else { $recommendationText.Trim() }
         if (-not [string]::IsNullOrWhiteSpace($recommendationId)) {
             $reviewBody = @{decision='Accepted';note=$null;expectedVersion=1}|ConvertTo-Json -Compress
             $reviewPath = "/api/v1/analysis/recommendations/$recommendationId/review"

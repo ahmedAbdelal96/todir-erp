@@ -227,6 +227,22 @@ Environment blocker is concrete: Docker Desktop processes remain present, but `c
 
 Handoff status is **NOT COMPLETE**. Frontend development may continue on this supported isolated contract, but production exposure remains prohibited until a healthy disposable PostgreSQL/API/AnalysisWorker stack produces fresh integrated evidence and the owner/external blockers are resolved or explicitly governed.
 
+## P5-SALES local recovery and final acceptance handoff — 2026-12-04
+
+The local Docker/PostgreSQL environment was recovered without destructive intervention. `todir-postgres-1` was started from its existing persistent volume, completed WAL recovery and became healthy. A fresh template0 database completed 315 canonical migration scripts and Development Seed with separate admin/runtime credentials, then was removed as disposable evidence.
+
+Fresh local identifiers and results:
+
+- Analysis PostgreSQL suite: **37/37 PASS**, including F49. The cursor test is now valid against both the raw Development Seed’s empty finalized population and populated fixtures; it retains uniqueness and foreign-cursor assertions when rows exist.
+- Sales API + AnalysisWorker run `01a23f51-af21-7cb5-ae50-38cb2061a498`: **2,200 EGP**, 6 evidence, 0 unresolved.
+- Collections v3 API + AnalysisWorker run `01a23f52-05ad-794b-96dc-80287f9ffd0e`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved.
+- Sales permission revocation: history, create, result, evidence, recommendation, own-run and cancel boundaries all returned **403** after removing the corresponding scoped permission, then were restored.
+- Frontend real-stack Playwright: **3/3 PASS** against local Vite/API/Worker/PostgreSQL. The run covered no implicit execution, real publication, review persistence, 409 recovery, English desktop, Arabic desktop, 390px Arabic mobile and secondary-entity empty isolation. Fresh screenshots were inspected.
+
+The local performance attempt reached worker publication at 1k/10k/20k mixed invoice/POS workloads but did not produce a complete new matrix report after free disk fell to approximately 492MB. Historical bounded 1k–100k artifacts remain explicitly non-production evidence. Do not claim a new performance pass or capacity envelope from this attempt.
+
+Supported backend development contract remains `sales-intelligence@3`: DocumentDate-only new runs, separate currencies, nullable-safe v3 contract, canonical `evidenceReferences`, definition-scoped `analysis.sales-intelligence.*` permissions, deterministic mandatory evidence reservation and hard 500 evidence cap. Remaining release blockers are the unchanged external Subledger 2/2 baseline failures (actual 0 vs expected 3/1), owner decisions for durable source watermark/denominator, historical FX/materiality/concentration and Service multi-charge attribution, and complete fresh high-cardinality performance evidence. Status remains **NOT COMPLETE**; production exposure, P4 and `MODULE COMPLETE` remain prohibited.
+
 ## P5-SALES runtime recovery and final acceptance — 2026-12-04
 
 The recovery pass started from `d6f496946902918cd75b5c22a15be84c34f38319` with a clean `dev` worktree. It corrected the missing `analysis.sales_population_limit` localization mapping, rejected new Sales `PostingDate` requests at both backend boundaries, declared the definition-scoped permissions in the Analysis module manifest, and repaired the pre-existing Sales OpenAPI drift for order return eligibility.

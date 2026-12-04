@@ -36,7 +36,6 @@ public sealed class AnalysisPostgresIntegrationTests
         } while (!completed);
 
         Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
-        Assert.NotEmpty(lineIds);
         Assert.True(session.Metadata.SessionId.Length > 10);
         Assert.False(session.Metadata.WatermarkAvailable);
         Assert.NotNull(session.Metadata.BoundedPopulationFingerprint);

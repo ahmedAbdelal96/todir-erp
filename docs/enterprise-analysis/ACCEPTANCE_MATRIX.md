@@ -270,6 +270,21 @@ P5-SALES-05 is **NOT COMPLETE**. The executable backend correction is ready for 
 
 Overall P5-SALES-05 status remains **NOT COMPLETE**. No frontend source changed and no `MODULE COMPLETE` authorization is implied.
 
+### P5-SALES local environment recovery and final acceptance — 2026-12-04
+
+| Gate | Result | Fresh local evidence |
+|---|---|---|
+| Docker/PostgreSQL recovery | PASS FOR LOCAL ACCEPTANCE | Existing `todir-postgres-1` restarted from its existing volume; WAL recovery completed, container became healthy, `pg_isready` accepted connections on `127.0.0.1:15432`; no shared volume/data/RLS reset. |
+| Canonical migration and seed | PASS | Fresh template0 `todir_sales_local_20261204062547`, separate admin/runtime credentials, DbMigrator **315/315**, Development Seed Ready `2026-10-10`; disposable database removed after use. |
+| PostgreSQL Analysis suite including F49 | PASS | Rebuilt `AnalysisTests`: **37/37 PASS**. F49 repeatable-read finalization isolation passed; cursor fixture is safe against a raw Development Seed with no finalized December rows. |
+| Real Sales API + AnalysisWorker | PASS | Run `01a23f51-af21-7cb5-ae50-38cb2061a498`: **2,200 EGP**, 6 evidence, 0 recommendations, 0 unresolved. |
+| Real Collections API + AnalysisWorker | PASS | Run `01a23f52-05ad-794b-96dc-80287f9ffd0e`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved. |
+| Definition-scoped authorization/revocation | PASS | Real Sales history/create/result/evidence/recommendation/own-run/cancel revocation probes returned **403**, then permissions were restored before disposal. |
+| Real frontend Playwright | PASS FOR EXECUTED SCOPE | Local Vite/API/Worker/PostgreSQL **3/3 PASS**: no implicit run, publication/review persistence/409, English desktop, Arabic desktop, 390px Arabic mobile and secondary-entity empty isolation; screenshots inspected. |
+| High-cardinality performance | NOT ACCEPTED — LOCAL RESOURCE LIMIT | 1k/10k/20k mixed invoice/POS runs reached worker publication phases, but low free disk (~492MB) prevented a complete fresh report. Historical 1k–100k artifacts remain bounded evidence only; no production capacity claim. |
+| Subledger external baseline | NOT COMPLETE — EXTERNAL | Unchanged 2/2 failures, actual suggestions 0 vs expected 3/1; no Subledger source/test changed. |
+| Final status | **NOT COMPLETE** | Owner decisions, external Subledger baseline and complete fresh high-cardinality performance evidence remain open. Production exposure, P4 and `MODULE COMPLETE` remain prohibited. |
+
 ### P5-SALES-05 targeted backend release closure — 2026-12-04
 
 | Gate | Result | Fresh evidence |
