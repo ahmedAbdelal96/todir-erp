@@ -74,6 +74,10 @@ describe("Sales Intelligence helpers", () => {
       "datasetLimit"
     );
     assert.equal(
+      classifySalesRunFailureCode("analysis.sales_population_limit"),
+      "datasetLimit"
+    );
+    assert.equal(
       classifySalesRunFailureCode("analysis.sales_duplicate_identity_conflict"),
       "duplicateIdentityConflict"
     );

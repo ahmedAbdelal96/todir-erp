@@ -19,7 +19,7 @@ public sealed class CommercialSalesAnalyzer(IEnumerable<ICommercialSalesAnalysis
 
     public async Task<AnalysisWorkResult> AnalyzeAsync(TenantId tenantId, AnalysisJobClaim claim, CreateAnalysisRunRequest request, CancellationToken ct)
     {
-        if (request.DateBasis is not ("DocumentDate" or "PostingDate"))
+        if (request.DateBasis != "DocumentDate")
             throw new AnalysisException("analysis.sales_date_basis_invalid", "The sales date basis is not supported.");
         if (request.PartyIds is { Count: > 0 })
             throw new AnalysisException("analysis.sales_party_filter_unsupported", "The sales source does not support a party filter without a scoped source contract.");

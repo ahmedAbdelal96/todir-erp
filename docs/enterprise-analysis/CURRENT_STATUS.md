@@ -248,3 +248,16 @@ Status: **NOT COMPLETE**. The integrated Sales Intelligence client/backend contr
 - The full Analysis test project reports **22 PASS** and **14 environment-gated failures** because `TODIR_ANALYSIS_TEST_CONNECTION`/admin connection are unavailable; these are not converted into PASS. Real-stack frontend Playwright, current PostgreSQL history revocation/cursor probes and fresh integrated publication after this change remain open.
 
 Supported backend development contract and frontend development surface are available for isolated development. Remaining release blockers are the unavailable real-stack environment, external Subledger 2/2 latency regressions, unaccepted calibrated 100k local repetition, and owner decisions recorded in the decision register. This does not authorize production exposure, P4, or `MODULE COMPLETE`.
+
+## P5-SALES runtime recovery and final acceptance — 2026-12-04
+
+Status: **NOT COMPLETE**. This recovery pass closed the executable static defects and preserved the supported contract, but Docker/WSL could not be restored to a usable PostgreSQL engine and the required fresh real-stack acceptance therefore remains open.
+
+- `analysis.sales_population_limit` now maps to the existing localized Sales dataset-limit message; the new regression assertion passes.
+- Sales creation rejects `PostingDate` at both API validation and analyzer execution with `analysis.sales_date_basis_invalid`; historical result reads remain unaffected. The module manifest now declares all `analysis.sales-intelligence.*` permissions.
+- Fresh checks: CommercialSalesAnalyzer **16/16**, F04/F11 **2/2**, Invoicing **18/18**, POS **32/32**, Architecture **23/23**, frontend **319/319**, typecheck/architecture/localization/API drift, OpenAPI (**Sales 23 paths**), Release build (**0 warnings/0 errors**), Vite build and format all pass.
+- Full Analysis after the final source change reports **23 PASS / 14 environment-gated failures**. F49 is one of the blocked PostgreSQL tests; it was invoked explicitly and stopped at the required missing connection guard, not waived.
+- Docker recovery remained blocked by `com.docker.service` stopped, SCM `Access is denied`, WSL shutdown/relaunch not restoring the engine, and repeated `192.168.65.7:2376 no route to host` logs. The native PostgreSQL services were not substituted without approved disposable admin/runtime credentials.
+- The F01–F50 authoritative table contains **33 PASS/PASS FOR SOURCE CONTRACT rows and 17 `DEFERRED_OWNER` rows**. Existing accepted Sales/Collections financial oracles remain 2,200 EGP and 622,815/30,550/592,265 EGP with 39/35 and zero unresolved references, but were not recaptured after this source change.
+
+Full evidence is in [sales-runtime-recovery-acceptance.md](evidence/collections-acceptance/sales-runtime-recovery-acceptance.md). The precise external environment action is Docker Desktop Service/WSL/Hyper-V engine-route repair or a governed isolated CI acceptance job. No volume, business data, credential, RLS policy or frontend feature was changed.

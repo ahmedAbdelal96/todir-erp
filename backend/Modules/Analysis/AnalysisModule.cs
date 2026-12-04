@@ -102,7 +102,7 @@ public static class AnalysisModuleExtensions
         if (request.Code is not ("collections-hygiene" or "sales-intelligence")) return "analysis.definition_not_found";
         if (request.BranchId is not null && request.Code != "sales-intelligence") return "analysis.branch_unsupported";
         if (request.Code == "sales-intelligence" && request.PartyIds is { Count: > 0 }) return "analysis.sales_party_filter_unsupported";
-        if (request.Code == "sales-intelligence" && request.DateBasis is not ("DocumentDate" or "PostingDate")) return "analysis.sales_date_basis_invalid";
+        if (request.Code == "sales-intelligence" && request.DateBasis != "DocumentDate") return "analysis.sales_date_basis_invalid";
         if (request.PartyIds is { Count: > 500 }) return "analysis.party_filter_too_large";
         if (request.PageSize is < 1 or > 500) return "analysis.page_size_invalid";
         if (request.Code == "collections-hygiene" && request.AsOfDate is { } asOfDate && asOfDate != DateOnly.FromDateTime(DateTime.UtcNow)) return "analysis.historical_cutoff_unsupported";

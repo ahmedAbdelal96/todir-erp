@@ -91,6 +91,15 @@ public sealed class CommercialSalesAnalyzerTests
     }
 
     [Fact]
+    public async Task UnsupportedPostingDateFailsClosedForNewSalesRuns()
+    {
+        var request = new CreateAnalysisRunRequest(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31), "PostingDate");
+        var error = await Assert.ThrowsAsync<AnalysisException>(() => NewAnalyzer([], recommendations: false, completeMetadata: true)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), request, CancellationToken.None));
+        Assert.Equal("analysis.sales_date_basis_invalid", error.Code);
+    }
+
+    [Fact]
     public async Task EnabledPolicyPublishesDeterministicRecommendationsWithEvidence()
     {
         var current = Enumerable.Range(1, 4).Select(i => Fact(Guid.Parse($"00000000-0000-0000-0000-{i:000000000000}"), "invoice", 50m, "Sales", date: new(2026, 3, 10))).ToArray();

@@ -1,6 +1,6 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.23-p5-sales-integrated-acceptance-2026-12-04",
+  "version": "1.24-p5-sales-runtime-recovery-2026-12-04",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
   "phase": "P5_SALES_INTEGRATED_ACCEPTANCE",
@@ -630,7 +630,7 @@
       "api_drift": "64 paths PASS",
       "frontend_release_build": "PASS",
       "backend_release_build": "0 warnings, 0 errors",
-      "commercial_sales_analyzer": "15/15 PASS",
+      "commercial_sales_analyzer": "16/16 PASS",
       "collections_analyzer": "7/7 PASS",
       "architecture": "23/23 PASS"
     },
@@ -652,6 +652,50 @@
       "owner decisions and calibrated 100k local repetition"
     ],
     "evidence_path": "evidence/collections-acceptance/sales-integrated-product-acceptance.md",
+    "production_exposure": false
+  },
+  "p5_sales_runtime_recovery_acceptance": {
+    "status": "NOT_COMPLETE",
+    "starting_sha": "d6f496946902918cd75b5c22a15be84c34f38319",
+    "frontend_changed": false,
+    "static_corrections": [
+      "analysis.sales_population_limit localized as the existing Sales dataset-limit business message",
+      "new Sales PostingDate rejected at API and analyzer boundaries while historical reads remain readable",
+      "definition-scoped Sales permissions declared in the Analysis module manifest",
+      "Sales OpenAPI contract reconciled to the existing order return-eligibility endpoint"
+    ],
+    "verification": {
+      "commercial_sales_analyzer": "16/16 PASS",
+      "f04_f11": "2/2 PASS fresh",
+      "f49": "NOT COMPLETE; explicit invocation blocked by missing migrated PostgreSQL connection",
+      "invoicing": "18/18 PASS",
+      "pos": "32/32 PASS",
+      "architecture": "23/23 PASS",
+      "frontend": "319/319 PASS",
+      "release_build": "0 warnings, 0 errors",
+      "openapi_sales": "23 paths PASS",
+      "analysis_full_project": "23 PASS / 14 environment-gated failures"
+    },
+    "retained_oracles": {
+      "sales_egp": 2200,
+      "collections_gross_debit_egp": 622815,
+      "collections_open_credit_egp": 30550,
+      "collections_signed_net_egp": 592265,
+      "collections_evidence": 39,
+      "collections_recommendations": 35,
+      "unresolved_recommendation_evidence_references": 0
+    },
+    "f01_f50_counts": {
+      "pass_or_source_contract": 33,
+      "deferred_owner": 17
+    },
+    "blockers": [
+      "Docker Engine unavailable: com.docker.service stopped, SCM access denied, internal 192.168.65.7:2376 route unavailable",
+      "fresh API/Worker/browser publication, F49 and current permission/cursor runtime evidence",
+      "two unchanged external Subledger latency regressions",
+      "owner decisions for deferred source/financial policy rows"
+    ],
+    "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md",
     "production_exposure": false
   },
   "p4c_evidence": {

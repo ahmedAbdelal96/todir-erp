@@ -32,7 +32,7 @@ The final execution closure supersedes that pending note: canonical Sales run `0
 
 ## P5-SALES integrated verification note — 2026-12-04
 
-The integrated frontend contract and backend definition-history correction are recorded in [sales-integrated-product-acceptance.md](evidence/collections-acceptance/sales-integrated-product-acceptance.md), [CURRENT_STATUS.md](CURRENT_STATUS.md), and [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Static gates passed after the final change, but no mocked browser run is counted as real-stack acceptance. Docker Engine returned HTTP 500 with its service stopped, so fresh PostgreSQL/API/AnalysisWorker/browser publication, current history-cursor revocation proof, and mobile/RTL/English inspection remain `NOT RUN`, not waived. The package currently contains 108 checksum entries.
+The integrated frontend contract and backend definition-history correction are recorded in [sales-integrated-product-acceptance.md](evidence/collections-acceptance/sales-integrated-product-acceptance.md), [sales-runtime-recovery-acceptance.md](evidence/collections-acceptance/sales-runtime-recovery-acceptance.md), [CURRENT_STATUS.md](CURRENT_STATUS.md), and [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Static gates passed after the final change, but no mocked browser run is counted as real-stack acceptance. Docker Engine returned HTTP 500 with its service stopped, so fresh PostgreSQL/API/AnalysisWorker/browser publication, current history-cursor revocation proof, and mobile/RTL/English inspection remain `NOT RUN`, not waived. The package currently contains 109 checksum entries.
 
 ## Final review rule
 

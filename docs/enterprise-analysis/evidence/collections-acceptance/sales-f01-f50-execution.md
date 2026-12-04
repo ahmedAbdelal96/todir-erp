@@ -2,7 +2,11 @@
 
 **Executed:** 2026-12-04, after the targeted backend closure changes on `dev` (starting `6a3236b`).  
 **Scope:** backend/runtime evidence only; no frontend code changed.  
-**Status vocabulary:** `PASS` means the current executable contract was exercised and matched the expected behavior; `DEFERRED_OWNER` means the scenario requires an owner policy or source contract not present in the repository; `DEFERRED_RUNTIME` means the current source does not expose enough approved fixture data to claim execution. A deferred row is not silently treated as pass. The committed F01–F50 table currently enumerates 18 `DEFERRED_OWNER` rows; the mission brief's reference to 19 is not reproducible from the authoritative table, so no undocumented nineteenth case is treated as waived or passed.
+**Status vocabulary:** `PASS` means the current executable contract was exercised and matched the expected behavior; `DEFERRED_OWNER` means the scenario requires an owner policy or source contract not present in the repository; `DEFERRED_RUNTIME` means the current source does not expose enough approved fixture data to claim execution. A deferred row is not silently treated as pass. The committed F01–F50 table currently enumerates 17 `DEFERRED_OWNER` rows; the mission brief's reference to 19 is not reproducible from the authoritative table, so no undocumented eighteenth or nineteenth case is treated as waived or passed.
+
+Current recovery rerun: the focused analyzer count is 16/16 and F04/F11 passed fresh (2/2). F49 was invoked explicitly but stopped at the required PostgreSQL connection guard because Docker/PostgreSQL credentials were unavailable; the earlier F49 1/1 result remains historical evidence and is not counted as a fresh final-gate PASS.
+
+The older evidence-anchor sentence below retains its original 15/15 and F49 1/1 values for traceability only; the fresh 16/16 and environment-gated F49 results above are authoritative for this recovery pass.
 
 Evidence anchors: targeted real-stack runtime `artifacts/analysis-acceptance/sales-runtime/20261204020259_c032a97c`, canonical Sales run `01a23e5c-cc50-73a8-905c-5471ebc34333`, Collections run `01a23e5d-1ae8-7fe6-9db0-8362791502c8`, focused analyzer tests 15/15, and PostgreSQL F49 test 1/1. The prior completed 1k–100k matrix remains a historical bounded artifact; the calibrated 50k/100k rerun was not accepted after the 100k database exhausted the local PostgreSQL operating envelope before publication.
 

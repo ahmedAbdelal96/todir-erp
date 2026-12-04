@@ -126,6 +126,7 @@ export function classifySalesRunFailureCode(failureCode?: string | null): SalesR
       return "admissionCapacity";
     case "analysis.dataset_limit_exceeded":
     case "analysis.sales_dataset_limit_exceeded":
+    case "analysis.sales_population_limit":
     case "analysis.dataset_limit_reached":
       return "datasetLimit";
     case "analysis.source_unavailable":

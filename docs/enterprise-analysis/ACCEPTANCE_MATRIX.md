@@ -342,3 +342,17 @@ Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01�
 | Full Analysis PostgreSQL suite | NOT COMPLETE — ENVIRONMENT BLOCKER | 22 PASS, 14 environment-gated failures due absent `TODIR_ANALYSIS_TEST_CONNECTION`/admin connection; no waiver. |
 | External Subledger regressions | NOT COMPLETE — EXTERNAL BASELINE | Two reproduced failures remain unchanged and outside Sales scope. |
 | Release status | **NOT COMPLETE** | Supported development contract is ready; production exposure, `MODULE COMPLETE`, and P4 remain prohibited. |
+
+### P5-SALES runtime recovery and final acceptance — 2026-12-04
+
+| Gate | Result | Evidence / exact limitation |
+|---|---|---|
+| Population-limit business error | PASS | `analysis.sales_population_limit` maps to localized `datasetLimit` guidance; focused frontend assertion passes. |
+| New-run date policy | PASS STATIC/UNIT | `PostingDate` is rejected at the API and analyzer boundaries; historical result reads remain available. |
+| Definition-scoped permissions and direct route | PASS STATIC / RERUN OPEN | Manifest, route guard, API resource checks and repository definition binding are present. Fresh PostgreSQL revocation/cursor evidence is blocked by Docker Engine failure. |
+| F04/F11 | PASS | Fresh targeted execution 2/2; financial amounts and unattributed product bucket remain exact. |
+| F49 repeatable-read isolation | NOT COMPLETE — ENVIRONMENT | Explicit test invocation stops at the required missing migrated PostgreSQL connection; prior 1/1 evidence is retained as historical, not a fresh final-gate pass. |
+| F01–F50 count | VERIFIED | 33 PASS/PASS FOR SOURCE CONTRACT rows and 17 `DEFERRED_OWNER` rows; no undocumented waiver. |
+| Backend/frontend engineering gates | PASS | CommercialSalesAnalyzer 16/16; Invoicing 18/18; POS 32/32; Architecture 23/23; frontend 319/319; Release 0 warnings/0 errors; OpenAPI Sales 23 paths. |
+| Real-stack integrated acceptance | NOT COMPLETE — ENVIRONMENT | Docker service remains stopped; engine logs report `192.168.65.7:2376 no route to host`; fresh API/Worker/browser, Collections regression rerun and current permission revocation remain open. |
+| Final status | **NOT COMPLETE** | External Subledger 2/2 baseline failures, owner decisions/deferred rows and environment-gated runtime evidence remain. |

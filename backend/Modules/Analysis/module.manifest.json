@@ -9,7 +9,7 @@
   "scope": "tenant",
   "dependencies": { "hard": ["platform-kernel", "subledger"], "optionalCapabilities": ["directory.party", "invoicing.sales-analysis", "pos.sales-analysis"] },
   "owns": { "schema": "business_analysis", "entities": ["analysis_definition", "analysis_run", "analysis_job", "analysis_job_attempt", "analysis_result", "analysis_evidence", "analysis_recommendation", "analysis_recommendation_review"] },
-  "permissions": ["analysis.catalog.read", "analysis.run.create", "analysis.run.read_own", "analysis.history.read", "analysis.result.read", "analysis.evidence.read", "analysis.recommendation.read", "analysis.recommendation.review", "analysis.run.cancel"],
+  "permissions": ["analysis.catalog.read", "analysis.run.create", "analysis.run.read_own", "analysis.history.read", "analysis.result.read", "analysis.evidence.read", "analysis.recommendation.read", "analysis.recommendation.review", "analysis.run.cancel", "analysis.sales-intelligence.run.create", "analysis.sales-intelligence.run.read_own", "analysis.sales-intelligence.history.read", "analysis.sales-intelligence.result.read", "analysis.sales-intelligence.evidence.read", "analysis.sales-intelligence.recommendation.read", "analysis.sales-intelligence.recommendation.review", "analysis.sales-intelligence.run.cancel"],
   "capabilities": { "provides": ["analysis.collections-hygiene", "analysis.sales-intelligence"], "consumes": ["subledger.collections-analysis", "directory.party", "invoicing.sales-analysis", "pos.sales-analysis"] },
   "messaging": { "publishes": [], "consumes": [] },
   "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
