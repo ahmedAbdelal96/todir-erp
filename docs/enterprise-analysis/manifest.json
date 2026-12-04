@@ -652,7 +652,7 @@
     "local_runtime_verification": {
       "docker_postgres": "PASS; existing volume recovered non-destructively",
       "canonical_migration_seed": "PASS; 315/315 scripts and Development Seed Ready 2026-10-10",
-      "analysis_postgres": "37/37 PASS including F49",
+      "analysis_postgres": "F49 PASS on fresh template0-migrated database; rebuilt suite 37/37 PASS against migrated local PostgreSQL",
       "sales_run_id": "01a23f51-af21-7cb5-ae50-38cb2061a498",
       "sales_oracle": "2200 EGP, 6 evidence, 0 unresolved",
       "collections_run_id": "01a23f52-05ad-794b-96dc-80287f9ffd0e",

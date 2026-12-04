@@ -233,7 +233,7 @@ The local Docker/PostgreSQL environment was recovered without destructive interv
 
 Fresh local identifiers and results:
 
-- Analysis PostgreSQL suite: **37/37 PASS**, including F49. The cursor test is now valid against both the raw Development Seed’s empty finalized population and populated fixtures; it retains uniqueness and foreign-cursor assertions when rows exist.
+- F49 passed on fresh template0-migrated `todir_sales_local_20261204062547`; after the seed-safe cursor assertion correction, the rebuilt Analysis PostgreSQL suite passed **37/37** against migrated local PostgreSQL. The cursor test is valid against both the raw Development Seed’s empty finalized population and populated fixtures; it retains uniqueness and foreign-cursor assertions when rows exist.
 - Sales API + AnalysisWorker run `01a23f51-af21-7cb5-ae50-38cb2061a498`: **2,200 EGP**, 6 evidence, 0 unresolved.
 - Collections v3 API + AnalysisWorker run `01a23f52-05ad-794b-96dc-80287f9ffd0e`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, 0 unresolved.
 - Sales permission revocation: history, create, result, evidence, recommendation, own-run and cancel boundaries all returned **403** after removing the corresponding scoped permission, then were restored.

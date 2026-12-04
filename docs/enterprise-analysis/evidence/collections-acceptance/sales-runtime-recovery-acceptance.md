@@ -8,7 +8,7 @@ Status: `NOT_COMPLETE`
 
 The earlier environment-blocked statements below are superseded by this local execution record. Docker Engine recovered non-destructively: the existing `todir-postgres-1` container was started from its existing named volume, completed WAL recovery, reported `healthy`, and `pg_isready` accepted connections on `127.0.0.1:15432`. No shared volume, business database, role, credential or RLS policy was deleted or reset.
 
-Fresh `template0` database `todir_sales_local_20261204062547` completed the canonical DbMigrator and Development Seed: **315 ordered scripts**, `Development Seed Ready (version 2026-10-10)`, with separate admin (`postgres`) and runtime (`erp_app`) connections. The disposable database was removed after acceptance. The full rebuilt Analysis suite then passed **37/37**, including F49; the cursor test was made seed-safe by treating an empty canonical seed population as valid while retaining uniqueness and foreign-cursor assertions when rows exist.
+Fresh `template0` database `todir_sales_local_20261204062547` completed the canonical DbMigrator and Development Seed: **315 ordered scripts**, `Development Seed Ready (version 2026-10-10)`, with separate admin (`postgres`) and runtime (`erp_app`) connections. F49 passed against that fresh migrated database, which was removed after acceptance. After the cursor assertion was made seed-safe, the rebuilt full Analysis suite passed **37/37** against the migrated local PostgreSQL fixture; the test treats an empty canonical seed population as valid while retaining uniqueness and foreign-cursor assertions when rows exist.
 
 Real local API + separate AnalysisWorker + PostgreSQL runtime `sales-runtime-20261204063030_44ef5091` completed both scenarios:
 
