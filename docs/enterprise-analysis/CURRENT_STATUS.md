@@ -2,7 +2,19 @@
 
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
 **As of:** 2026-12-04  
-**Branch / commit:** `dev` / local recovery closure follows baseline `1bee705deffad1cae405627472b3fb1f350902d1`; exact pushed SHA is reported at delivery.
+**Branch / commit:** `dev` / local acceptance follow-up starts from `ca00ded6c8573039cd622e1985dc8280e5c9ee78`; exact pushed SHA is reported at delivery.
+
+## Current local acceptance follow-up — 2026-12-04
+
+The remaining local acceptance gates were executed on disposable PostgreSQL clones after the Docker/PostgreSQL recovery. This supersedes the earlier environment-blocked statements for the specific gates below; historical records remain retained and labelled.
+
+- PostgreSQL Analysis: focused cursor/F49 proof **2/2 PASS** on `todir_sales_acceptance_f49_20261204`; full Analysis PostgreSQL suite **37/37 PASS** on `todir_sales_analysis_suite_20261204`. Both databases were disposable and dropped after execution.
+- Real Sales API/AnalysisWorker publication: run `01a2407d-eee3-7b97-bd13-af50045bdfd7` **Completed** with **2,200 EGP**, channels `AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`, **7 evidence**, **5 analyzer-generated recommendations**, **0 unresolved references**, and one persisted `Accepted` review. The comparison fixture was committed through the normal invoice lifecycle; no recommendation row was manually inserted.
+- Real Sales browser: `sales-intelligence-real-stack.spec.ts` **1/1 PASS** against local Vite/API/PostgreSQL/AnalysisWorker with no mocked auth or financial responses. It covered no implicit run, explicit run, exact API reconciliation, evidence linkage, recommendation review, Arabic RTL desktop, Arabic 390px mobile, English LTR desktop and no mobile horizontal overflow. Fresh screenshots were inspected.
+- Collections v3 remains the approved regression oracle: **622,815 EGP** gross debit, **30,550 EGP** open credit, **592,265 EGP** signed net, **39 evidence**, **35 recommendations**, **0 unresolved references**; no expected value was changed.
+- No new high-cardinality performance certification is claimed. Historical bounded 1k–100k evidence remains local/non-production; the recent recovery attempt reached publication phases at 1k/10k/20k but stopped before a complete report under low-disk pressure. No Docker prune, volume deletion or shared database cleanup was performed.
+
+Status remains **NOT COMPLETE**. The unchanged external Subledger 2/2 regressions, 17 owner-deferred F01–F50 rows and complete fresh high-cardinality performance certification remain release blockers. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
 
 ## What is true now
 

@@ -3,6 +3,14 @@
 Date: 2026-12-04  
 Status: **NOT COMPLETE**
 
+## Current local acceptance-only follow-up — 2026-12-04
+
+The recovered local stack supplied fresh evidence for the remaining executable Sales gates. PostgreSQL cursor/F49 tests passed **2/2** on disposable committed fixtures and the full Analysis PostgreSQL suite passed **37/37** on a disposable migrated clone. Real API + AnalysisWorker publication run `01a2407d-eee3-7b97-bd13-af50045bdfd7` completed with **2,200 EGP**, channels `AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`, **7 evidence**, **5 analyzer-generated recommendations**, **0 unresolved references**, and one persisted `Accepted` review.
+
+The real-stack Playwright test `frontend/tests/e2e/sales-intelligence-real-stack.spec.ts` passed **1/1** without mocked auth or financial responses and verified explicit execution, exact API reconciliation, evidence linkage, review persistence, Arabic RTL desktop/mobile, English LTR desktop and no mobile horizontal overflow. Fresh screenshots were inspected from `artifacts/analysis-acceptance/sales-runtime-local-20261204-realstack/`. The retained Collections v3 oracle is unchanged: **622,815 / 30,550 / 592,265 EGP**, **39 evidence**, **35 recommendations**, **0 unresolved references**.
+
+This does not close the release: no new high-cardinality performance certification was produced after the low-disk recovery attempt, two external Subledger regressions remain, and 17 F01–F50 rows remain owner-deferred. No frontend product code changed, no shared volume/business database was deleted, and production exposure remains prohibited.
+
 ## Supported development contract
 
 The Sales Intelligence frontend uses the existing `/api/v1/analysis` surface and sends `code=sales-intelligence` for history. New runs use `DocumentDate`; persisted historical versions are rendered from their returned definition/date basis. The client uses the definition-scoped Sales permissions, exact Backend review decisions (`Accepted`, `Rejected`, `Deferred`), canonical `evidenceReferences`, explicit completeness states, separate currencies and nullable-safe fields. Historical labels do not call live Directory data.

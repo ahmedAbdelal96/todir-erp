@@ -17,34 +17,60 @@ public sealed class AnalysisPostgresIntegrationTests
     private static readonly Guid OtherLegalEntityId = Guid.Parse("bbdcc188-1acc-805e-8721-f43308540a4d");
 
     [Fact]
-    public async Task InvoicingSalesCursorUsesLineSequenceAndRejectsForeignSessionCursor()
+    public async Task InvoicingSalesCursorTraversesDeterministicMultilineFixtureAndRejectsForeignSessionCursor()
     {
         await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        var partyId = await GuidScalarAsync(admin, "select id from foundation_directory.party order by id limit 1");
+        var productId = await GuidScalarAsync(admin, "select id from foundation_catalog.product_variant order by id limit 1");
+        var uomId = await GuidScalarAsync(admin, "select id from foundation_catalog.uom order by id limit 1");
+        var actorId = await GuidScalarAsync(admin, "select id from platform.identity order by id limit 1");
+        var expectedLineIds = new List<Guid>();
+        for (var index = 1; index <= 3; index++)
+        {
+            expectedLineIds.AddRange(await InsertFinalizedInvoiceAsync(
+                admin,
+                Tenant.Value,
+                LegalEntityId,
+                partyId,
+                productId,
+                uomId,
+                actorId,
+                $"AN-CURSOR-{Guid.NewGuid():N}",
+                new DateOnly(2026, 12, index),
+                2));
+        }
+
         var source = new InvoicingSalesAnalysisSource(dataSource);
-        await using var session = await source.BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 1), new(2026, 12, 3), 1, null, "PostingDate"));
+        await using var session = await source.BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 1), new(2026, 12, 3), 1, null, "DocumentDate"));
         var lineIds = new List<Guid>();
         string? cursor = null;
         string? firstCursor = null;
         var completed = false;
+        var pageCount = 0;
         do
         {
             var page = await session.ReadPageAsync(cursor);
+            pageCount++;
             lineIds.AddRange(page.Items.Where(x => x.SourceLineId is not null).Select(x => x.SourceLineId!.Value));
             cursor = page.NextCursor;
             firstCursor ??= cursor;
             completed = page.Complete;
         } while (!completed);
 
+        Assert.True(pageCount > 1);
+        Assert.Equal(expectedLineIds.Count, lineIds.Count);
         Assert.Equal(lineIds.Count, lineIds.Distinct().Count());
+        Assert.Equal(expectedLineIds.OrderBy(id => id), lineIds.OrderBy(id => id));
         Assert.True(session.Metadata.SessionId.Length > 10);
         Assert.False(session.Metadata.WatermarkAvailable);
         Assert.NotNull(session.Metadata.BoundedPopulationFingerprint);
-        if (firstCursor is not null)
-            await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
+        Assert.NotNull(firstCursor);
+        await Assert.ThrowsAsync<ArgumentException>(() => session.ReadPageAsync($"foreign-{firstCursor}"));
     }
 
     [Fact]
-    public async Task FinalizationAfterReadSessionStartsIsExcludedByTheRepeatableReadSnapshot()
+    public async Task FinalizationAfterReadSessionStartsIsExcludedByTheRepeatableReadSnapshotAndVisibleToFreshSession()
     {
         await using var dataSource = CreateRuntimeDataSource();
         await using var admin = CreateAdminDataSource();
@@ -79,23 +105,31 @@ public sealed class AnalysisPostgresIntegrationTests
                    tax_total=0,gross_total=37.50,finalization_key=$4,finalized_at=now(),finalized_by=$5,updated_at=now()
              where tenant_id=$1 and legal_entity_id=$2 and id=$6
             """, Tenant.Value, LegalEntityId, documentNumber, $"analysis-f49-{invoiceId:D}", actorId, invoiceId);
-        try
+        await adminTransaction.CommitAsync();
+
+        var items = new List<CommercialSalesFact>();
+        string? cursor = null;
+        do
         {
-            var items = new List<CommercialSalesFact>();
-            string? cursor = null;
-            do
-            {
-                var page = await session.ReadPageAsync(cursor);
-                items.AddRange(page.Items);
-                cursor = page.NextCursor;
-                if (page.Complete) break;
-            } while (true);
-            Assert.DoesNotContain(items, item => item.SourceDocumentId == invoiceId);
-        }
-        finally
+            var page = await session.ReadPageAsync(cursor);
+            items.AddRange(page.Items);
+            cursor = page.NextCursor;
+            if (page.Complete) break;
+        } while (true);
+        Assert.DoesNotContain(items, item => item.SourceDocumentId == invoiceId);
+
+        await using var freshSession = await new InvoicingSalesAnalysisSource(dataSource)
+            .BeginReadSessionAsync(Tenant, new(LegalEntityId, null, new(2026, 12, 1), new(2026, 12, 3), 100, null, "DocumentDate"));
+        var freshItems = new List<CommercialSalesFact>();
+        string? freshCursor = null;
+        do
         {
-            await adminTransaction.RollbackAsync();
-        }
+            var page = await freshSession.ReadPageAsync(freshCursor);
+            freshItems.AddRange(page.Items);
+            freshCursor = page.NextCursor;
+            if (page.Complete) break;
+        } while (true);
+        Assert.Contains(freshItems, item => item.SourceDocumentId == invoiceId && item.SourceLineId == lineId);
     }
 
     [Fact]
@@ -449,6 +483,51 @@ public sealed class AnalysisPostgresIntegrationTests
         await using var connection = await dataSource.OpenConnectionAsync();
         return (Guid)(await new NpgsqlCommand(sql, connection).ExecuteScalarAsync() ?? throw new InvalidOperationException($"Expected UUID for {sql}"));
     }
+
+    // This fixture is intentionally committed. The test database is disposable and is dropped by the local acceptance harness;
+    // deleting a finalized invoice would violate the immutable accounting lifecycle that this test is proving.
+    private static async Task<IReadOnlyList<Guid>> InsertFinalizedInvoiceAsync(
+        NpgsqlDataSource admin,
+        Guid tenantId,
+        Guid legalEntityId,
+        Guid partyId,
+        Guid productId,
+        Guid uomId,
+        Guid actorId,
+        string documentNumber,
+        DateOnly documentDate,
+        int lineCount)
+    {
+        var invoiceId = Guid.CreateVersion7();
+        var lineIds = Enumerable.Range(1, lineCount).Select(_ => Guid.CreateVersion7()).ToArray();
+        await using var connection = await admin.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await ExecuteInTransactionAsync(connection, transaction, """
+            insert into business_invoicing.invoice
+            (tenant_id,legal_entity_id,id,direction,document_type,lifecycle_state,party_id,document_date,posting_date,tax_date,currency_code,price_mode,
+             document_discount_amount,document_number,net_total,taxable_total,discount_total,charge_total,tax_total,gross_total,rounding_adjustment,
+             finalization_key,finalized_at,finalized_by,row_version,created_at,updated_at)
+            values($1,$2,$3,'Receivable','Invoice','Draft',$4,$5,$5,$5,'EGP','Exclusive',0,null,null,null,0,0,null,null,null,
+                   null,null,null,1,now(),now())
+            """, tenantId, legalEntityId, invoiceId, partyId, documentDate);
+        for (var index = 0; index < lineIds.Length; index++)
+        {
+            await ExecuteInTransactionAsync(connection, transaction, """
+                insert into business_invoicing.invoice_line
+                (tenant_id,legal_entity_id,invoice_id,id,sequence,product_variant_id,unit_of_measure_id,unit_code_snapshot,description,quantity,line_discount,line_net_total,line_tax_total,line_gross_total)
+                values($1,$2,$3,$4,$5,$6,$7,'EA','Deterministic multiline cursor fixture',1,0,$8,0,$8)
+                """, tenantId, legalEntityId, invoiceId, lineIds[index], index + 1, productId, uomId, 10m + index);
+        }
+        await ExecuteInTransactionAsync(connection, transaction, """
+            update business_invoicing.invoice
+               set lifecycle_state='Finalized',document_number=$3,net_total=$4,taxable_total=$4,
+                   tax_total=0,gross_total=$4,finalization_key=$5,finalized_at=now(),finalized_by=$6,updated_at=now()
+             where tenant_id=$1 and legal_entity_id=$2 and id=$7
+            """, tenantId, legalEntityId, documentNumber, lineIds.Length * 10m + (lineIds.Length * (lineIds.Length - 1) / 2m), $"analysis-cursor-{invoiceId:D}", actorId, invoiceId);
+        await transaction.CommitAsync();
+        return lineIds;
+    }
+
     private static async Task ExecuteInTransactionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, params object[] values)
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);

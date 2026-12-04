@@ -2,6 +2,19 @@
 
 | Gate | Result | Evidence / condition |
 |---|---|---|
+## Current local acceptance follow-up — 2026-12-04
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Analysis PostgreSQL cursor and F49 | PASS | Focused **2/2** on disposable committed fixtures; full Analysis PostgreSQL suite **37/37** on a separate disposable migrated database. |
+| Real Sales publication | PASS | Run `01a2407d-eee3-7b97-bd13-af50045bdfd7`: 2,200 EGP (`500 AnonymousPos + 700 NamedPos + 1,000 UnknownLegacyOrigin`), 7 evidence, 5 analyzer-generated recommendations, 0 unresolved references, one persisted Accepted review. |
+| Real Sales browser | PASS | Playwright **1/1** against local Vite/API/PostgreSQL/AnalysisWorker; no mocked auth/financial responses; Arabic desktop/mobile, English desktop, explicit run, evidence and review verified. |
+| Collections v3 regression | PASS — retained approved oracle | 622,815 gross debit, 30,550 open credit, 592,265 signed net, 39 evidence, 35 recommendations, 0 unresolved; expected values unchanged. |
+| Fresh high-cardinality performance certification | NOT COMPLETE | Historical 1k–100k bounded artifacts remain non-production evidence; latest low-disk recovery attempt did not serialize a complete new calibrated report. |
+| Release status | **NOT COMPLETE** | External Subledger 2/2 regressions, owner-deferred F01–F50 rows and performance certification remain open. |
+
+## P1 acceptance matrix
+
 | P1-G01 current state reconciled | PASS | [CURRENT_STATE_RECONCILIATION.md](CURRENT_STATE_RECONCILIATION.md); current commit and manifests inspected. |
 | P1-G02 P0 continuity | PASS | [P0 final handoff](evidence/p0/P0_FINAL_ACCEPTANCE_AND_HANDOFF.md); no P0 reopening. |
 | P1-G03 product value and ranked pilots | PASS | [PRODUCT_AND_PILOT_DOSSIER.md](PRODUCT_AND_PILOT_DOSSIER.md). |

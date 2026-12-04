@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.25-p5-sales-local-final-2026-12-04",
+  "version": "1.26-p5-sales-local-acceptance-follow-up-2026-12-04",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE",
   "phase": "P5_SALES_INTEGRATED_ACCEPTANCE",
   "pinned_branch": "dev",
-  "pinned_sha": "1bee705deffad1cae405627472b3fb1f350902d1",
+  "pinned_sha": "ca00ded6c8573039cd622e1985dc8280e5c9ee78",
   "audited_on": "2026-12-04",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -713,6 +713,44 @@
     ],
     "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md",
     "production_exposure": false
+  },
+  "p5_sales_local_acceptance_followup": {
+    "status": "NOT_COMPLETE",
+    "starting_sha": "ca00ded6c8573039cd622e1985dc8280e5c9ee78",
+    "frontend_product_code_changed": false,
+    "acceptance_test_added": "frontend/tests/e2e/sales-intelligence-real-stack.spec.ts",
+    "postgres_analysis": "focused cursor/F49 2/2 PASS; full Analysis PostgreSQL suite 37/37 PASS on disposable migrated clones",
+    "sales_runtime": {
+      "run_id": "01a2407d-eee3-7b97-bd13-af50045bdfd7",
+      "net_sales_egp": 2200,
+      "channels": {
+        "AnonymousPos": 500,
+        "NamedPos": 700,
+        "UnknownLegacyOrigin": 1000
+      },
+      "evidence_rows": 7,
+      "recommendation_rows": 5,
+      "unresolved_evidence_references": 0,
+      "accepted_reviews": 1
+    },
+    "collections_runtime": {
+      "source": "retained approved runtime oracle",
+      "gross_open_due_overdue_debit_egp": 622815,
+      "open_credit_egp": 30550,
+      "signed_net_open_due_egp": 592265,
+      "evidence_rows": 39,
+      "recommendation_rows": 35,
+      "unresolved_evidence_references": 0
+    },
+    "browser": "PASS 1/1 real local Vite/API/PostgreSQL/AnalysisWorker; Arabic desktop/mobile, English desktop, review and no mobile overflow",
+    "performance": "NOT_COMPLETE; no new high-cardinality matrix after low-disk recovery attempt",
+    "production_exposure": false,
+    "remaining_blockers": [
+      "two unchanged external Subledger regressions",
+      "17 owner-deferred F01-F50 rows",
+      "complete fresh high-cardinality performance certification"
+    ],
+    "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md"
   },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",

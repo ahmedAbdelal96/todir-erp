@@ -4,6 +4,34 @@ Date: 2026-12-04
 Baseline: `1bee705deffad1cae405627472b3fb1f350902d1`  
 Status: `NOT_COMPLETE`
 
+## Local acceptance-only closure follow-up — 2026-12-04
+
+The recovered local PostgreSQL engine was used again after the prior record above. This follow-up is the current executable evidence for the remaining Sales runtime, cursor, snapshot and browser gates; it does not reopen product policy or authorize production exposure.
+
+### PostgreSQL source-session proof
+
+- The focused cursor/F49 tests passed **2/2** on disposable database `todir_sales_acceptance_f49_20261204`, cloned from the migrated Development Seed and dropped after the run.
+- The complete Analysis PostgreSQL suite passed **37/37** on disposable database `todir_sales_analysis_suite_20261204`, then the database was dropped. The cursor test committed a deterministic three-invoice multiline fixture, traversed all six line identities with page size 1, rejected a foreign-session cursor, and asserted uniqueness/completeness. F49 committed a finalized invoice from a second connection, proved it absent from the original `RepeatableRead` session, and proved it visible in a fresh session.
+- No shared volume, shared business database, RLS policy or credential was deleted, reset or weakened. The earlier `todir_sales03r_20261203` acceptance template contains immutable `AN-CURSOR-*` residue from an earlier run and was not used as the exact-oracle source in this follow-up.
+
+### Real Sales API/Worker/publication and browser proof
+
+Disposable database `todir_sales_acceptance_real_20261204` was reconstructed through the normal Draft → lines → Finalized lifecycle from the canonical Sales fixture, with a committed comparison-period Sales invoice added to generate real analyzer recommendations. The fixture was removed with the disposable database after acceptance.
+
+- Latest real Release API + AnalysisWorker run: `01a2407d-eee3-7b97-bd13-af50045bdfd7`, `Completed`.
+- Independent financial reconciliation: `UnknownLegacyOrigin=1,000 EGP`, `NamedPos=700 EGP` (`800` sale less `100` completed return), `AnonymousPos=500 EGP`, `Sales=0 EGP` current-period contribution, total **2,200 EGP**. The named POS-origin invoice was excluded from the Invoicing source; no duplicate invoice, return credit note, failed checkout or refund revenue was added.
+- Persisted publication: **7 evidence rows**, **5 analyzer-generated recommendations**, every recommendation had persisted evidence, **0 unresolved references**, and the hard evidence bound remained available. One real recommendation review was persisted as `Accepted` and re-read through the API.
+- The run used a valid comparison-period fixture and explicit policy configuration; no recommendation row was manually inserted.
+- Real frontend Playwright: `sales-intelligence-real-stack.spec.ts` **1/1 PASS** against local Vite → API → PostgreSQL → AnalysisWorker, with no mocked auth or financial response. It proved no implicit run, explicit submission, exact 2,200 EGP API result, channel reconciliation, evidence/recommendation linkage, real review persistence, Arabic RTL desktop, 390px Arabic mobile without horizontal overflow, and English LTR desktop. Inspected screenshots: `sales-real-initial-ar.png`, `sales-real-completed-ar.png`, `sales-real-mobile-ar.png`, `sales-real-desktop-en.png` under `artifacts/analysis-acceptance/sales-runtime-local-20261204-realstack/`.
+
+The previously accepted Collections v3 oracle remains unchanged and is retained as the canonical regression: **622,815 EGP** gross open/due/overdue debit, **30,550 EGP** open credit, **592,265 EGP** signed net open/due, **39 evidence**, **35 recommendations**, **0 unresolved references**. No new Collections formula or expected value was introduced by this follow-up.
+
+### Performance boundary and release status
+
+This follow-up did not claim a new high-cardinality performance pass. Existing historical 1k–100k artifacts remain bounded local evidence only; the latest low-disk recovery attempt reached worker publication phases at 1k/10k/20k but did not serialize a complete calibrated matrix. Current free space was approximately 2.07 GB before disposable cleanup, and no Docker prune or database-volume deletion was performed. The supported production capacity remains unclaimed.
+
+Status remains **NOT_COMPLETE** because the two unchanged external Subledger regressions, 17 owner-deferred F01–F50 rows, and complete fresh high-cardinality performance certification remain open. Production exposure, P4 and `MODULE COMPLETE` remain prohibited.
+
 ## Superseding local recovery execution — 2026-12-04
 
 The earlier environment-blocked statements below are superseded by this local execution record. Docker Engine recovered non-destructively: the existing `todir-postgres-1` container was started from its existing named volume, completed WAL recovery, reported `healthy`, and `pg_isready` accepted connections on `127.0.0.1:15432`. No shared volume, business database, role, credential or RLS policy was deleted or reset.

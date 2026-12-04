@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## P5-SALES local acceptance follow-up — 2026-12-04
+
+The current local acceptance record supersedes earlier environment-blocked claims for the gates it explicitly covers. PostgreSQL cursor/F49 focused tests passed **2/2**, and the full Analysis PostgreSQL suite passed **37/37** on disposable migrated databases. The real Sales Release API + AnalysisWorker run `01a2407d-eee3-7b97-bd13-af50045bdfd7` published **2,200 EGP**, `AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`, **7 evidence**, **5 analyzer-generated recommendations**, **0 unresolved references**, and one persisted `Accepted` review.
+
+The real browser suite `frontend/tests/e2e/sales-intelligence-real-stack.spec.ts` passed **1/1** against local Vite/API/PostgreSQL/AnalysisWorker without mocked auth or financial responses. It verified explicit execution, exact API reconciliation, evidence/recommendation linkage, review persistence, Arabic RTL desktop, Arabic 390px mobile without overflow and English LTR desktop; all fresh screenshots were inspected. The approved Collections v3 oracle remains 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations and zero unresolved references.
+
+Do not treat this as production readiness: no new high-cardinality performance certification was produced after the low-disk recovery attempt, historical 1k–100k measurements remain bounded local evidence, two external Subledger regressions remain, and 17 F01–F50 rows remain owner-deferred. Do not declare `MODULE COMPLETE`, authorize production exposure or start P4. Disposable acceptance database `todir_sales_acceptance_real_20261204` and test clones were dropped; shared volumes and business databases were preserved.
+
 ## P5-SALES-02 — source contract hardening handoff (2026-12-03)
 
 The design-only hardening is complete for this mission. Read the canonical specification and [source audit evidence](evidence/collections-acceptance/sales-source-contract-hardening.md) before any implementation. The exact source owner matrix covers Invoicing, Sales, POS, Projects, Service, financial facts, and Analysis. The next implementation agent must not read Invoicing tables directly or treat channel tables as financial truth.

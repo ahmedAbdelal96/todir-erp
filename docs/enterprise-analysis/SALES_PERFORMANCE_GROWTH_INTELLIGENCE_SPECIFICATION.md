@@ -44,6 +44,12 @@ runtime_verification: "PASS_FOR_EXECUTABLE_SALES_AND_COLLECTIONS_SCOPE; FINAL_GA
 
 This is `NOT COMPLETE` for final product acceptance. Remaining gates are listed in the evidence, acceptance matrix and handoff: Finance date/correction approval, Product recommendation policy approval, Security permission/source-scope approval, Service multi-charge identity approval, a corrected or explicitly waived generic API rate-limit fixture, and a clean seeded migration/seed rerun strategy for already-populated immutable fixtures. No frontend source was changed and no P4 or new analytical capability was started.
 
+## P5-SALES local acceptance-only follow-up — 2026-12-04
+
+This follow-up records the executable local recovery evidence without reopening the approved Sales contract. On disposable migrated PostgreSQL clones, the deterministic multiline cursor and RepeatableRead finalization snapshot tests passed **2/2**, and the rebuilt Analysis PostgreSQL suite passed **37/37**. The real local API + AnalysisWorker + PostgreSQL Sales run `01a2407d-eee3-7b97-bd13-af50045bdfd7` completed with **2,200 EGP** (`AnonymousPos=500`, `NamedPos=700`, `UnknownLegacyOrigin=1,000`), **7 evidence rows**, **5 analyzer-generated recommendations**, **0 unresolved recommendation evidence references**, and one persisted `Accepted` review.
+
+The real-stack Playwright acceptance test passed **1/1** with no mocked authentication or financial responses and verified explicit execution, exact reconciliation, evidence linkage, review persistence, Arabic RTL desktop/mobile, English LTR desktop and no mobile overflow. The exact Collections v3 oracle remains **622,815 / 30,550 / 592,265 EGP**, **39 evidence**, **35 recommendations**, and **0 unresolved references**. No new high-cardinality performance certification is claimed after the low-disk recovery attempt; historical bounded measurements remain local/non-production evidence. Overall status remains `NOT COMPLETE` because external Subledger regressions, owner-deferred source/policy rows and complete fresh performance certification remain open.
+
 ## 1. قرار الجاهزية المختصر
 
 القرار الموصى به هو تنفيذ التحليل فوق **حقائق فواتير العملاء النهائية المملوكة لـInvoicing**، وليس فوق عروض الأسعار أو أوامر المبيعات أو جداول Sales مباشرة. هذا يشمل الفواتير المباشرة التي لا تملك Sales Order، وفواتير التحويل من Quotation/Sales Order، وCredit Notes وDebit Notes النهائية، بشرط أن يثبت عقد المصدر اكتمال القنوات المشمولة.
