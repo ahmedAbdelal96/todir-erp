@@ -19,6 +19,34 @@ export interface SalesAnalysisPermissions {
   readonly canReviewRecommendations: boolean;
 }
 
+export type SalesBranchScopeMode = "all" | "activeBranch";
+
+export interface SalesBranchScopeResolution {
+  readonly authorizedBranches: ReadonlyArray<{ readonly id: string; readonly legalEntityId: string; readonly code: string; readonly name: string }>;
+  readonly hasMeaningfulChoice: boolean;
+  readonly effectiveBranchId: string | null;
+  readonly initialMode: SalesBranchScopeMode;
+}
+
+export function resolveSalesBranchScope(
+  branches: ReadonlyArray<{ readonly id: string; readonly legalEntityId: string; readonly code: string; readonly name: string }>,
+  legalEntityId: string,
+  activeBranchId: string | null | undefined,
+  mode: SalesBranchScopeMode = "activeBranch"
+): SalesBranchScopeResolution {
+  const authorizedBranches = branches.filter((branch) => branch.legalEntityId === legalEntityId);
+  const hasMeaningfulChoice = authorizedBranches.length > 1;
+  const effectiveBranchId = hasMeaningfulChoice
+    ? mode === "activeBranch" ? activeBranchId ?? null : null
+    : authorizedBranches[0]?.id ?? activeBranchId ?? null;
+  return {
+    authorizedBranches,
+    hasMeaningfulChoice,
+    effectiveBranchId,
+    initialMode: activeBranchId && hasMeaningfulChoice ? "activeBranch" : "all"
+  };
+}
+
 export function resolveSalesAnalysisPermissions(
   hasPermission: (code: string) => boolean,
   isReadOnlyMode: boolean

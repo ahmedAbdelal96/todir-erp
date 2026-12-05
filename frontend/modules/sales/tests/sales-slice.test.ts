@@ -79,6 +79,17 @@ describe("Sales Domain Invariants & Frontend Slice Contracts", () => {
     assert.deepEqual(arKeys, enKeys);
   });
 
+  it("uses market language for the Sales Analysis surface", () => {
+    const analysis = (ar as any).intelligence;
+    assert.equal(analysis.title, "تحليل المبيعات");
+    assert.equal(analysis.startAction, "عرض التحليل");
+    assert.equal(analysis.historyTitle, "التحليلات السابقة");
+    assert.equal(analysis.recommendationsTitle, "توصيات لتحسين المبيعات");
+    assert.equal(analysis.recommendationsEmptyTitle, "لا توجد ملاحظات تستدعي إجراءً");
+    assert.equal(analysis.sourceCoverageTitle, "تفاصيل الأرقام ومصادرها");
+    assert.equal(analysis.title.includes("ذكاء"), false);
+  });
+
   it("enforces commercial lines integrity and quotation calculation bounds", () => {
     const line: QuotationLineRequest = {
       productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",

@@ -1,6 +1,6 @@
 # Frontend Project Profile: TODIR ERP SaaS
 
-last_verified: 2026-11-07   verified_by: Principal ERP Frontend Architect
+last_verified: 2026-12-05   verified_by: Principal ERP Frontend Architect
 
 ## 1. Product
 - name: TODIR ERP SaaS            client/industry: Production-grade multi-tenant enterprise ERP SaaS
@@ -74,3 +74,9 @@ frontend/
 1. Zero Tailwind utility classes. Strict adherence to TODIR Design System tokens.
 2. Strict Separation of Concerns: Lists and tables are strictly for browsing; mutations happen via dedicated Modal Dialogs (`Dialog`) or dedicated Creation Pages.
 3. Every final delivery must pass the 6 verification gates (`typecheck`, `test:frontend`, `architecture:frontend`, `localization:verify`, `api:drift`, and real Playwright E2E).
+
+## 8. Permanent simplicity and market-language governance
+- Inherit trusted legal-entity and branch context; render a selector only when multiple authorized choices are meaningful.
+- Remove redundant company, date-basis, definition-version, and technical implementation fields from ordinary workflows.
+- Require Product Simplicity, Context Inheritance, Field Necessity, Workflow Efficiency, Market Language, Localization Semantics, and Real Product/UX Acceptance gates.
+- Sales Analysis vocabulary is canonical: `تحليل المبيعات`, `عرض التحليل`, `التحليلات السابقة`, `توصيات لتحسين المبيعات`, `تفاصيل الأرقام ومصادرها`, and `البيانات مكتملة`.

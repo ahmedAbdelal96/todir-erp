@@ -414,3 +414,15 @@ Overall P5-SALES-05 remains **NOT COMPLETE** pending the Sales performance/F01�
 The P5 status lines above are historical. The resumed mission closed the executable engineering and runtime scope after the final source-lineage change. Subledger is **42/42 PASS** with the exact-reference expectation corrected to one and fallback expectation retained at 50; the complete Analysis suite is **45/45**; Invoicing **19/19**; Service cross-module **1/1**; Security **7/7**; Architecture **23/23**; frontend **319/319**; and the real browser acceptance is **2/2** with separate populated and genuine empty/suppressed recommendation scenarios.
 
 The current F01–F50 disposition is **48 PASS/PASS FOR SOURCE CONTRACT** and two `DEFERRED_EXTERNAL` rows: F02 trusted provenance for legacy null-source direct invoices and F14 Finance-approved historical FX policy. The durable source marker/denominator, charge tax-treatment exposure and Service multi-charge identity remain explicit external release dependencies. Final repeated Sales performance evidence and migration-forward verification are recorded in the linked acceptance artifacts. Current delivery status is **BLOCKED on those precise external contracts**; production deployment and `MODULE COMPLETE` remain prohibited.
+
+## P7 permanent UX governance and Sales Analysis correction — 2026-12-05
+
+| Gate | Result | Evidence / exact limitation |
+|---|---|---|
+| Product simplicity and context inheritance | PASS STATIC | One effective legal entity/branch is inherited and shown read-only; selectors remain only for meaningful multiple authorized choices. |
+| Field necessity and workflow efficiency | PASS STATIC/UNIT | Redundant company, date-basis, and definition-version inputs were removed; `DocumentDate` is the only new-run basis; Sales helper tests cover one and multiple branches. |
+| Market language and localization semantics | PASS | Canonical Sales Analysis Arabic/English labels and prohibited terminology checks are enforced; localization verification passes. |
+| Truthful recommendation states | PASS STATIC/UNIT | Populated recommendations, no-data, no-material, suppressed, and policy-disabled states remain distinct; review is an explicit action. |
+| Frontend static gates | PASS | Typecheck, architecture/localization, API drift 64 paths, Vite build, and frontend **321/321**. |
+| Fresh real browser evidence after P7 changes | NOT RUN — ENVIRONMENT BLOCKER | Docker Engine is unavailable: `com.docker.service` cannot be opened and the 15432 listener is not a proven PostgreSQL session. No stale screenshots or conditional skips are counted. |
+| Release status | **BLOCKED** | External source/Finance/Invoicing/Service contracts remain unresolved; no production deployment or `MODULE COMPLETE`. |

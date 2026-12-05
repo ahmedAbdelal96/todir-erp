@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.28-p6-sales-autonomous-mission-closure-2026-12-05",
+  "version": "1.29-p7-sales-ux-governance-2026-12-05",
   "created_on": "2026-11-22",
   "status": "BLOCKED_EXTERNAL_CONTRACTS",
-  "phase": "P6_SALES_AUTONOMOUS_MISSION",
+  "phase": "P7_SALES_UX_GOVERNANCE_CONTINUATION",
   "pinned_branch": "dev",
-  "pinned_sha": "ea464c289273ffe106ebae290a33c5bb37658a3f",
+  "pinned_sha": "3773ee8e2bbd52f8d4b5af4456877345f4535860",
   "audited_on": "2026-12-05",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -783,6 +783,38 @@
     ],
     "production_exposure": false,
     "evidence_path": "evidence/collections-acceptance/sales-integrated-product-acceptance.md"
+  },
+  "p7_sales_ux_governance": {
+    "status": "IMPLEMENTED_STATIC_GATES_PENDING_FRESH_BROWSER",
+    "starting_sha": "3773ee8e2bbd52f8d4b5af4456877345f4535860",
+    "governance_paths": [
+      "AGENTS.md",
+      "PRODUCT_ENGINEERING_PRINCIPLES.md",
+      "frontend/AGENTS.md",
+      ".agents/skills/erp-frontend-architect/SKILL.md",
+      ".agents/skills/erp-frontend-architect/references/ux-laws.md",
+      ".agents/skills/erp-frontend-architect/references/arabic-rtl-i18n.md",
+      ".agents/skills/erp-frontend-architect/references/quality-gates.md",
+      ".agents/skills/erp-analysis-architect/SKILL.md",
+      ".erp-frontend/profile.md"
+    ],
+    "sales_analysis_corrections": [
+      "inherit single legal entity and branch context",
+      "show selectors only for meaningful multiple authorized choices",
+      "DocumentDate-only new runs",
+      "remove definition-version and redundant company inputs",
+      "canonical Sales Analysis market language",
+      "distinct populated and genuine empty/suppressed recommendation scenarios"
+    ],
+    "static_verification": {
+      "frontend_tests": "321/321",
+      "typecheck": "PASS",
+      "architecture_and_localization": "PASS",
+      "api_drift": "64 paths PASS",
+      "production_build": "PASS"
+    },
+    "fresh_browser": "PENDING_DOCKER_ENGINE_RECOVERY",
+    "production_exposure": false
   },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",

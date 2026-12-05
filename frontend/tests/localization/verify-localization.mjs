@@ -82,6 +82,24 @@ export async function checkResourceParity() {
     walk(enObject, (node) => {
       if (node.type === "StringLiteral" && !node.value.trim()) issues.push(`${enPath}:${node.loc?.start.line ?? 0}: empty English translation`);
     });
+
+    if (arPath === "modules/sales/i18n/ar.ts") {
+      const prohibitedSalesAnalysisTerms = [
+        ["ذكاء المبيعات", "تحليل المبيعات"],
+        ["سجل تحليلات ذكاء المبيعات", "التحليلات السابقة"],
+        ["التوصيات المعتمدة", "توصيات لتحسين المبيعات"],
+        ["مراجعة واعتماد التوصية", "مراجعة التوصية"]
+      ];
+      for (const [prohibited, preferred] of prohibitedSalesAnalysisTerms) {
+        if (arSource.includes(prohibited)) {
+          issues.push(`${arPath}: prohibited Sales Analysis term ${JSON.stringify(prohibited)}; use ${JSON.stringify(preferred)}`);
+        }
+      }
+      const requiredSalesAnalysisTerms = ["تحليل المبيعات", "توصيات لتحسين المبيعات", "التحليلات السابقة", "تفاصيل الأرقام ومصادرها"];
+      for (const required of requiredSalesAnalysisTerms) {
+        if (!arSource.includes(required)) issues.push(`${arPath}: missing required market term ${JSON.stringify(required)}`);
+      }
+    }
   }
   return issues;
 }

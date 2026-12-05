@@ -76,8 +76,10 @@ test.describe('App Shell Bootstrap & Localization', () => {
     await expect(page.getByRole('link', { name: 'TODIR' })).toBeVisible();
     await expect(page.getByText('الشركة من السياق النشط', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'مساحة العمل' })).toBeVisible();
-    await expect(page.getByText('الكيان القانوني', { exact: true })).toBeVisible();
-    await expect(page.getByText('الفرع', { exact: true })).toBeVisible();
+    await expect(page.locator('#entity-select')).toHaveCount(0);
+    await expect(page.locator('#branch-select')).toHaveCount(0);
+    await expect(page.locator('.context-pinned[aria-label="الكيان القانوني"]')).toBeVisible();
+    await expect(page.locator('.context-pinned[aria-label="الفرع"]')).toBeVisible();
   });
 
   test('should switch language to English and update direction to LTR', async ({ page }) => {
@@ -90,8 +92,8 @@ test.describe('App Shell Bootstrap & Localization', () => {
 
     // Verify English labels and LTR direction
     await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible();
-    await expect(page.getByText('Legal entity', { exact: true })).toBeVisible();
-    await expect(page.getByText('Branch', { exact: true })).toBeVisible();
+    await expect(page.locator('.context-pinned[aria-label="Legal entity"]')).toBeVisible();
+    await expect(page.locator('.context-pinned[aria-label="Branch"]')).toBeVisible();
 
     const html = page.locator('html');
     await expect(html).toHaveAttribute('lang', 'en');
@@ -165,6 +167,34 @@ test.describe('App Shell Bootstrap & Localization', () => {
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page).not.toHaveURL(/#/);
     await expect(page.getByRole('heading', { name: 'إعدادات الشركة' })).toBeVisible();
+  });
+
+  test('keeps meaningful multi-entity and multi-branch context controls', async ({ page }) => {
+    await page.route('**/api/v1/session/context', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          authenticated: true,
+          tenantId: 'tenant-multi',
+          memberships: [{ id: 'm1', tenantId: 'tenant-multi', displayName: 'شركة أطلس للتجارة' }],
+          context: {
+            displayName: 'شركة أطلس للتجارة',
+            legalEntities: [
+              { id: 'le1', code: 'MAIN', name: 'شركة أطلس للتجارة' },
+              { id: 'le2', code: 'SECONDARY', name: 'شركة أطلس للخدمات' }
+            ],
+            branches: [
+              { id: 'b1', legalEntityId: 'le1', code: 'MAIN', name: 'Main Branch' },
+              { id: 'b2', legalEntityId: 'le1', code: 'BR-02', name: 'Second Branch' }
+            ]
+          }
+        })
+      });
+    });
+    await page.goto('/');
+    await expect(page.locator('#entity-select')).toBeVisible();
+    await expect(page.locator('#branch-select')).toBeVisible();
   });
 
   test('captures redesigned executive topbar evidence', async ({ page }) => {

@@ -853,3 +853,19 @@ Frontend work must strictly adhere to Section 12 of the repository root `AGENTS.
 ## 12. Identity and session UX security
 
 The backend remains authoritative for session validity, inactivity, reauthentication, tenant scope, and MFA freshness. Frontend activity tracking may observe only meaningful user interaction, must throttle/coalesce writes, must never use background polling to keep a session alive, and must present an accessible warning before expiry. Never store bearer tokens, refresh tokens, tenant identifiers, or MFA proofs in browser storage. Mobile OAuth is a system-browser Authorization Code + PKCE flow owned by the backend; do not add Password Grant, Implicit Grant, WebView login, or frontend token issuance.
+
+## 13. Product Simplicity and Market-Language Gate
+
+This gate is mandatory for every screen, form, route, table, dialog, dashboard, workflow, and localization change.
+
+Before coding, the Pre-Code Card must state: the real user and task; trusted session/workspace/record context; the minimum fields the user must supply; derived values; valid overrides; decisions removed because the system already knows them; the business terminology in Arabic and English; all loading/empty/error/no-permission/partial/stale and lifecycle states; authorization and source-of-truth boundaries; query freshness and scope transitions; and the exact real-browser scenarios that prove the result.
+
+Apply these rules:
+
+- Inherit one authorized legal entity or branch. A single possible value is a read-only context summary, never a selector. A selector is rendered only for a meaningful authorized choice.
+- Do not expose internal IDs, definition versions, technical basis selectors, database terms, or implementation states in ordinary business workflows.
+- Every visible field needs a business reason, validation, owner, and lifecycle behavior. Remove redundant fields and use progressive disclosure for exceptional overrides.
+- Use the governed Arabic market glossary and semantic translation review for titles, navigation, labels, buttons, statuses, empty/error/accessibility text, tooltips, exports, and notifications. Literal translation is a defect.
+- Keep generated, reviewed, accepted, rejected, deferred, suppressed, disabled, no-material, no-data, incomplete, and unavailable states visually and semantically distinct.
+
+The blocking gates are Product Simplicity, Context Inheritance, Field Necessity, Workflow Efficiency, Market Language, Localization Semantics, and Real Product/UX Acceptance. Final evidence must include the real API/PostgreSQL-backed browser flow, Arabic RTL and English LTR where applicable, required responsive viewports, and inspected screenshots or equivalent browser evidence. A passing typecheck, test, or build cannot waive a failed gate.

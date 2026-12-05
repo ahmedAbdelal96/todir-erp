@@ -28,3 +28,7 @@ Use this skill for backend Analysis work. It supplements, and never replaces, th
 ## Evidence discipline
 
 For design-only work, report audited paths, decisions, unresolved owner approvals, and exact limitations. Do not claim runtime, database, build, or performance verification unless it was actually run after the final change. Keep the specification, evidence note, status, handoff, acceptance matrix, manifest, and checksums aligned.
+
+## Frontend product boundary
+
+Analysis APIs remain the authority for completeness, source coverage, attribution, financial values, recommendation materiality, suppression, and lifecycle state. The frontend must inherit trusted entity/branch context, avoid redundant company/date-basis/definition-version controls, and must not derive or repair financial truth client-side. It must render separate populated, no-data, incomplete, suppressed, disabled, and no-material states, preserve explicit user actions, and expose source-owned explanations in natural market language. Review is not acceptance unless the API lifecycle contract says so.

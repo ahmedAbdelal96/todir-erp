@@ -328,3 +328,25 @@ Before touching an already-passed area ask: _"Do I have a concrete regression or
 ### 12.16 Final mission reconciliation
 
 Before the final response, reconcile the original authorized request against the internal coverage matrix and the actual diff. For every applicable requirement, confirm implementation, relevant automated tests, real integration/runtime evidence where required, security/authorization and isolation, persisted business outcomes, seed coverage, and post-change verification. Reuse earlier evidence only when the final changes cannot invalidate it. If a final gate exposes an in-scope defect, fix it, rerun the affected checks, and perform one fresh final gate before reporting. Report unrelated repository failures separately and never claim whole-repository release readiness while mandatory global gates are red.
+
+## 13. Permanent Product Simplicity and Market-Language Enforcement
+
+This is a blocking product-governance rule for every future mission, not a frontend-only preference.
+
+### 13.1 Context is resolved before fields are designed
+
+Classify each value as session context, workspace context, selected-record context, master data, derived output, policy configuration, or an explicit user decision. Resolve them in that order: trusted session, current workspace scope, selected record, authorized master data, derived values, then user input only when a meaningful business choice remains. Apply “Know Once, Ask Never”.
+
+When one legal entity or one authorized branch is effective, inherit it and show a concise read-only context summary when useful; do not render a single-option selector or an editable technical substitute. Render a selector only when the user has a real authorized choice, and make scope transitions explicit, safe, and immediately reflected in queries and permissions.
+
+### 13.2 Every field and decision needs a business reason
+
+Before implementation, record the user task, known context, minimum required fields, derived values, possible overrides, removed decisions, ordinary-language terminology, lifecycle states, and evidence required to prove the workflow. A field without a clear business reason is removed or progressively disclosed. Internal IDs, definition versions, implementation modes, and technical basis selectors do not belong in ordinary workflows unless the canonical product contract explicitly requires them.
+
+### 13.3 Blocking product gates
+
+The mandatory gates for applicable user-visible work are Product Simplicity, Context Inheritance, Field Necessity, Workflow Efficiency, Market Language, Localization Semantics, and Real Product/UX Acceptance. A failed or unverified gate blocks `FRONTEND COMPLETE`, `PRODUCT / UX ACCEPTANCE COMPLETE`, `INTEGRATION COMPLETE`, and `MODULE COMPLETE`, regardless of build or test status. Automated tests support evidence; they do not replace inspection of the real browser in Arabic RTL and English LTR.
+
+### 13.4 State language must be truthful
+
+Generated, reviewed, accepted, rejected, deferred, suppressed, disabled, no-material, no-data, incomplete, and unavailable states are distinct business states. Do not collapse them into a generic empty state or imply that a recommendation was accepted when it was merely generated or reviewed. Financial values, source attribution, completeness, and suppression reasons remain source-owned and explainable.

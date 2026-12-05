@@ -48,6 +48,7 @@ import {
   getStableEvidenceIdentity,
   readPendingSalesSubmission,
   resolveDimensionLabel,
+  resolveSalesBranchScope,
   resolveSalesAnalysisPermissions,
   savePendingSalesSubmission,
   type PendingSalesRunSubmission
@@ -56,7 +57,6 @@ import {
   useCancelSalesAnalysis,
   useResolvedRecommendationEvidence,
   useReviewSalesRecommendation,
-  useSalesAnalysisDefinitions,
   useSalesAnalysisEvidence,
   useSalesAnalysisRecommendations,
   useSalesAnalysisResult,
@@ -143,6 +143,23 @@ function formatPercent(value: string | number | null | undefined): string {
   return `${num.toFixed(1)}%`;
 }
 
+const SALES_ANALYSIS_TABS = ["overview", "channels", "dimensions", "recommendations", "evidence", "history"] as const;
+type SalesAnalysisTab = (typeof SALES_ANALYSIS_TABS)[number];
+
+function readSalesAnalysisTab(value: string | null): SalesAnalysisTab {
+  return SALES_ANALYSIS_TABS.includes(value as SalesAnalysisTab)
+    ? value as SalesAnalysisTab
+    : "overview";
+}
+
+function readDimensionFilter(value: string | null): "all" | "customer" | "product" | "branch" {
+  return value === "customer" || value === "product" || value === "branch" ? value : "all";
+}
+
+function readMovementFilter(value: string | null): "all" | "growing" | "declining" {
+  return value === "growing" || value === "declining" ? value : "all";
+}
+
 export function SalesIntelligencePage(): React.JSX.Element {
   const { t, i18n } = useTranslation("sales");
   const isArabic = i18n.language.startsWith("ar");
@@ -158,8 +175,10 @@ export function SalesIntelligencePage(): React.JSX.Element {
 
   const tenantId = outletCtx?.tenantId ?? tenantCtx?.tenantId ?? "default-tenant";
   const legalEntityId = outletCtx?.legalEntityId ?? legalEntityCtx?.legalEntityId ?? "";
-  const legalEntityName = outletCtx?.legalEntityName ?? legalEntityCtx?.name ?? legalEntityId;
   const activeBranchId = outletCtx?.branchId ?? null;
+  const branchScope = resolveSalesBranchScope(outletCtx?.branches ?? [], legalEntityId, activeBranchId);
+  const authorizedBranches = branchScope.authorizedBranches;
+  const hasMeaningfulBranchScopeChoice = branchScope.hasMeaningfulChoice;
   const actorId = outletCtx?.userId ?? userCtx?.userId ?? "anonymous";
 
   const isReadOnlyMode = Boolean(
@@ -191,13 +210,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
   const defaults = useMemo(() => defaultPeriod(), []);
   const [fromDate, setFromDate] = useState(defaults.fromDate);
   const [toDate, setToDate] = useState(defaults.toDate);
-  const [dateBasis, setDateBasis] = useState<SalesDateBasis>("DocumentDate");
-  const [branchScopeMode, setBranchScopeMode] = useState<"all" | "activeBranch">(
-    activeBranchId ? "activeBranch" : "all"
-  );
-  const [activeTab, setActiveTab] = useState("overview");
-  const [dimensionFilter, setDimensionFilter] = useState<"all" | "customer" | "product" | "branch">("all");
-  const [movementFilter, setMovementFilter] = useState<"all" | "growing" | "declining">("all");
+  const [branchScopeMode, setBranchScopeMode] = useState<"all" | "activeBranch">(branchScope.initialMode);
   const [drawerSelection, setDrawerSelection] = useState<SalesIntelligenceDrawerSelection>(null);
   const [reviewTarget, setReviewTarget] = useState<AnalysisRecommendation | null>(null);
   const [pendingSubmission, setPendingSubmission] = useState<PendingSalesRunSubmission | null>(null);
@@ -210,8 +223,16 @@ export function SalesIntelligencePage(): React.JSX.Element {
     legalEntityId ? `${tenantId}|${legalEntityId}|${actorId}` : null
   );
   const activeRunId = searchParams.get("runId") ?? undefined;
+  const activeTab = readSalesAnalysisTab(searchParams.get("tab"));
+  const dimensionFilter = readDimensionFilter(searchParams.get("dimension"));
+  const movementFilter = readMovementFilter(searchParams.get("movement"));
 
-  const effectiveBranchId = branchScopeMode === "activeBranch" ? activeBranchId : null;
+  const effectiveBranchId = resolveSalesBranchScope(
+    authorizedBranches,
+    legalEntityId,
+    activeBranchId,
+    branchScopeMode
+  ).effectiveBranchId;
 
   useEffect(() => {
     const nextScope = `${tenantId}|${legalEntityId}|${actorId}|${permKey}`;
@@ -246,17 +267,10 @@ export function SalesIntelligencePage(): React.JSX.Element {
   }, [actorId, legalEntityId, tenantId]);
 
   useEffect(() => {
-    if (!activeBranchId && branchScopeMode === "activeBranch") {
+    if ((!activeBranchId || !hasMeaningfulBranchScopeChoice) && branchScopeMode === "activeBranch") {
       setBranchScopeMode("all");
     }
-  }, [activeBranchId, branchScopeMode]);
-
-  const definitionsQuery = useSalesAnalysisDefinitions(
-    tenantId,
-    actorId,
-    permKey,
-    perms.canReadCatalog
-  );
+  }, [activeBranchId, branchScopeMode, hasMeaningfulBranchScopeChoice]);
   const runsQuery = useSalesAnalysisRuns(
     tenantId,
     legalEntityId,
@@ -309,11 +323,6 @@ export function SalesIntelligencePage(): React.JSX.Element {
     legalEntityId,
     actorId,
     permKey
-  );
-
-  const salesDefinition = useMemo(
-    () => definitionsQuery.data?.find((d) => d.code === "sales-intelligence"),
-    [definitionsQuery.data]
   );
 
   const runHistory = useMemo(
@@ -369,13 +378,20 @@ export function SalesIntelligencePage(): React.JSX.Element {
     setSearchParams(next);
   };
 
+  const updateViewParameter = (name: string, value: string, defaultValue: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value === defaultValue) next.delete(name);
+    else next.set(name, value);
+    setSearchParams(next, { replace: true });
+  };
+
   const executeStartRun = async (reuseSubmission?: PendingSalesRunSubmission) => {
     if (submitLockRef.current || startMutation.isPending) return;
     if (!legalEntityId) return;
 
     const targetFrom = reuseSubmission?.fromDate ?? fromDate;
     const targetTo = reuseSubmission?.toDate ?? toDate;
-    const targetBasis = reuseSubmission?.dateBasis ?? dateBasis;
+    const targetBasis: SalesDateBasis = reuseSubmission?.dateBasis ?? "DocumentDate";
     const targetBranch = reuseSubmission ? reuseSubmission.branchId : effectiveBranchId;
 
     if (!targetFrom || !targetTo || targetTo < targetFrom) {
@@ -505,7 +521,6 @@ export function SalesIntelligencePage(): React.JSX.Element {
   };
 
   const hasAnyAccess =
-    perms.canReadCatalog ||
     perms.canCreateRun ||
     perms.canReadHistory ||
     perms.canReadResult;
@@ -564,24 +579,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
                 alignItems: "end"
               }}
             >
-              <div>
-                <div style={{ fontSize: "0.75rem", color: "var(--color-content-muted)", marginBottom: "0.25rem" }}>
-                  {t("intelligence.companyScopeLabel")}
-                </div>
-                <div
-                  style={{
-                    padding: "0.5rem 0.75rem",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--color-border-subtle)",
-                    background: "var(--color-surface-subtle)",
-                    fontWeight: 600
-                  }}
-                >
-                  <BidiText>{legalEntityName}</BidiText>
-                </div>
-              </div>
-
-              <div>
+              {hasMeaningfulBranchScopeChoice ? <div>
                 <label
                   htmlFor="sales-intel-branch-scope"
                   style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, marginBottom: "0.25rem" }}
@@ -608,7 +606,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
                     </option>
                   ) : null}
                 </select>
-              </div>
+              </div> : null}
 
               <div>
                 <label
@@ -656,29 +654,6 @@ export function SalesIntelligencePage(): React.JSX.Element {
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="sales-intel-date-basis"
-                  style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, marginBottom: "0.25rem" }}
-                >
-                  {t("intelligence.dateBasisLabel")}
-                </label>
-                <select
-                  id="sales-intel-date-basis"
-                  value={dateBasis}
-                  onChange={(e) => setDateBasis(e.target.value as SalesDateBasis)}
-                  style={{
-                    width: "100%",
-                    padding: "0.5rem 0.75rem",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--color-border-strong)",
-                    background: "var(--color-surface-card)",
-                    color: "var(--color-content-primary)"
-                  }}
-                >
-                  <option value="DocumentDate">{t("intelligence.dateBasisDocumentDate")}</option>
-                </select>
-              </div>
             </div>
 
             {periodPreview ? (
@@ -748,15 +723,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
               </Alert>
             ) : null}
 
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-              <div style={{ fontSize: "0.8125rem", color: "var(--color-content-muted)" }}>
-                {salesDefinition
-                  ? t("intelligence.definitionVersionLabel", {
-                      name: isArabic ? salesDefinition.displayNameAr : salesDefinition.displayNameEn,
-                      version: salesDefinition.version
-                    })
-                  : t("intelligence.definitionReadyFallback")}
-              </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.75rem", flexWrap: "wrap" }}>
               {perms.canCreateRun ? (
                 <Button
                   variant="primary"
@@ -874,7 +841,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
               </div>
             </Alert>
 
-            <Tabs selectedKey={activeTab} onSelectionChange={(key) => setActiveTab(String(key))}>
+            <Tabs selectedKey={activeTab} onSelectionChange={(key) => updateViewParameter("tab", String(key), "overview")}>
               <TabList aria-label={t("intelligence.title")}>
                 <Tab id="overview">{t("intelligence.tabs.overview")}</Tab>
                 <Tab id="channels">{t("intelligence.tabs.channels")}</Tab>
@@ -1175,9 +1142,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
                           aria-label={t("intelligence.dimensionFilterLabel")}
                           value={dimensionFilter}
                           onChange={(e) =>
-                            setDimensionFilter(
-                              e.target.value as "all" | "customer" | "product" | "branch"
-                            )
+                            updateViewParameter("dimension", e.target.value, "all")
                           }
                           style={{
                             padding: "0.375rem 0.625rem",
@@ -1195,7 +1160,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
                           aria-label={t("intelligence.movementFilterLabel")}
                           value={movementFilter}
                           onChange={(e) =>
-                            setMovementFilter(e.target.value as "all" | "growing" | "declining")
+                            updateViewParameter("movement", e.target.value, "all")
                           }
                           style={{
                             padding: "0.375rem 0.625rem",
@@ -1281,6 +1246,11 @@ export function SalesIntelligencePage(): React.JSX.Element {
                       </Alert>
                     ) : recommendationsQuery.isLoading ? (
                       <LoadingState message={t("intelligence.loadingRecommendations")} />
+                    ) : recommendationsAvailability === "empty" && details.currencySummaries.length === 0 ? (
+                      <EmptyState
+                        title={t("intelligence.noSalesDataTitle")}
+                        description={t("intelligence.noSalesDataBody")}
+                      />
                     ) : recommendationsAvailability === "disabled" ? (
                       <Alert variant="info" title={t("intelligence.recommendationsDisabledTitle")}>
                         {t("intelligence.recommendationsDisabledBody")}

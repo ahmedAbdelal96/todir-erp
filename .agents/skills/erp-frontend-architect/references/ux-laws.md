@@ -99,3 +99,13 @@ Users interact with enterprise software by tasks, not by monolithic system modul
    - The redirect must remove only `tab`, preserve unrelated query parameters, fail closed for an unauthorized target, and never allow `?tab=` to override a protected `initialTab` on a guarded route. Query tabs remain valid only for the same-record/workbench context.
 5. **Fail-Closed Protection**:
    - Direct manual URL entry into an unauthorized task destination must fail closed and render `<DefaultAccessDeniedView>` with an explanation and clean fallback, never a blank screen, uncaught crash, or partial data leak.
+
+## Law 8: Context Inheritance and Field Necessity
+
+Resolve context in this order: trusted session, current workspace scope, selected record, authorized master data, derived values, then explicit user decision. If exactly one legal entity or branch is authorized and applicable, inherit it and present a concise read-only summary; never show a single-option dropdown, hidden editable input, or technical replacement. If several authorized values exist, show the choice with a natural label and make the resulting scope transition explicit.
+
+Every field must answer “what business action does this enable?” and identify its owner, validation, default, and lifecycle. Remove fields that duplicate session/workspace context, expose definition/version mechanics, or ask users to choose an unsupported technical mode. Put exceptional overrides behind progressive disclosure and preserve an explicit primary action.
+
+## Law 9: Truthful Lifecycle and Recommendation States
+
+UI must distinguish generated, reviewed, accepted, rejected, deferred, suppressed, disabled, no material recommendation, no data, incomplete, and unavailable states. Empty data is not suppression; suppression is not acceptance; a review action is not approval. Explanation, counts, amounts, source coverage, and freshness text must come from the owning API contract.

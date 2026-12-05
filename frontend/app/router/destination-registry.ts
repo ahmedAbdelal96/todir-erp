@@ -618,6 +618,19 @@ export const SALES_DESTINATIONS: readonly NavDestination[] = [
     order: 60,
     mode: "mutation",
     keywords: ["إعدادات", "ملف العميل", "فرق البيع", "قنوات البيع", "settings", "channels"]
+  },
+  {
+    id: "sales-analysis",
+    category: "sales",
+    moduleId: "sales",
+    path: "/sales/analysis/intelligence",
+    labelKey: "tabs.analysis",
+    fallbackLabel: "تحليل المبيعات",
+    icon: "analytics",
+    permission: { anyOf: ["analysis.sales-intelligence.run.create", "analysis.sales-intelligence.history.read", "analysis.sales-intelligence.result.read", "analysis.sales-intelligence.recommendation.read"] },
+    order: 70,
+    mode: "mixed",
+    keywords: ["تحليل المبيعات", "مبيعات", "sales analysis", "performance"]
   }
 ];
 

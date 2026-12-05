@@ -60,11 +60,12 @@ export function UserMenu({
     : "U";
 
   return (
-    <div ref={menuRef} style={{ position: "relative" }}>
+    <div ref={menuRef} className="user-menu-wrapper" style={{ position: "relative" }}>
       {/* Trigger Button */}
       <button
         type="button"
         id="user-menu-trigger"
+        className="user-menu-trigger"
         aria-haspopup="true"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}

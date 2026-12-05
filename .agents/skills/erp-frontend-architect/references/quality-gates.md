@@ -70,3 +70,7 @@ Before accepting a data-driven workflow, record the authoritative owner, tenant/
 - In the final report, list each gate as **PASSED**, **FAILED**, or **NOT RUN**.
 - If a gate fails, fix the root cause locally and re-run the verification chain.
 - Product Owner review is the final approval of verified work, not a defect-finding step.
+
+## 5. Blocking Product/UX Gates
+
+Every applicable user-visible change must pass all seven gates: Product Simplicity, Context Inheritance, Field Necessity, Workflow Efficiency, Market Language, Localization Semantics, and Real Product/UX Acceptance. Evidence must show the real API and PostgreSQL-backed workflow, distinct populated and genuine empty/suppressed scenarios where applicable, Arabic RTL and English LTR, required responsive viewports, and inspected browser output. A conditional test that skips a review or recommendation state is not acceptance. A failed gate blocks frontend and integrated completion even when automated tests are green.

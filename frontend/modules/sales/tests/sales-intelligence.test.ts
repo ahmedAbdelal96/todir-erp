@@ -14,6 +14,7 @@ import {
   readPendingSalesSubmission,
   resolveDimensionLabel,
   resolveEvidenceForRecommendation,
+  resolveSalesBranchScope,
   resolveSalesAnalysisPermissions,
   savePendingSalesSubmission
 } from "../components/sales-intelligence-helpers.ts";
@@ -24,6 +25,28 @@ import type {
 } from "../services/sales-intelligence-api.ts";
 
 describe("Sales Intelligence helpers", () => {
+  it("inherits a single authorized branch and exposes a choice only for multiple branches", () => {
+    const oneBranch = resolveSalesBranchScope(
+      [{ id: "b1", legalEntityId: "le1", code: "MAIN", name: "Main Branch" }],
+      "le1",
+      "b1"
+    );
+    assert.equal(oneBranch.hasMeaningfulChoice, false);
+    assert.equal(oneBranch.effectiveBranchId, "b1");
+    assert.equal(oneBranch.initialMode, "all");
+
+    const multipleBranches = resolveSalesBranchScope(
+      [
+        { id: "b1", legalEntityId: "le1", code: "MAIN", name: "Main Branch" },
+        { id: "b2", legalEntityId: "le1", code: "BR-02", name: "Second Branch" }
+      ],
+      "le1",
+      "b1",
+      "all"
+    );
+    assert.equal(multipleBranches.hasMeaningfulChoice, true);
+    assert.equal(multipleBranches.effectiveBranchId, null);
+  });
   it("fails closed for permissions and enforces read-only mode", () => {
     const granted = new Set([
       "analysis.catalog.read",

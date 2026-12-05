@@ -555,6 +555,10 @@ export function AppShell() {
   const quickPopoverItems = openSidebarPanel === "favorites" ? favorites : recentPages;
   const quickPopoverTitle = t(openSidebarPanel === "favorites" ? "common:shell.favorites" : "common:shell.recentPages");
   const activeLegalEntity = legalEntities.find((item) => item.id === legalEntity);
+  const activeEntityBranches = branches.filter((item) => !legalEntity || item.legalEntityId === legalEntity);
+  const showEntitySelector = legalEntities.length > 1;
+  const showBranchSelector = activeEntityBranches.length > 1;
+  const soleActiveBranch = activeEntityBranches.length === 1 ? activeEntityBranches[0] : undefined;
   const renderNavigationLink = (item: ModuleNavigationRegistration, canToggleFavorite = false) => {
     const label = t(`navigation:${item.navigationKey}`);
     const targetPath = resolveModuleLandingPath(item, effectiveAccess);
@@ -599,7 +603,7 @@ export function AppShell() {
       <div className="todir-app-shell shell" dir={direction} data-theme={theme} data-density={density} data-sidebar-collapsed={isSidebarCollapsed}>
         <header className="topbar">
         {/* Left Side (in LTR) / Right Side (in RTL): Brand & Company */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
+        <div className="topbar-brand-group" style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
           <button
             type="button"
             className="sidebar-toggle-btn"
@@ -662,7 +666,7 @@ export function AppShell() {
         {/* Operational Context Controls (Legal Entity & Branch) */}
         <div className="context-controls">
           {/* 1. Legal Entity / Company Selector */}
-          <div className="context-pill">
+          {showEntitySelector ? <div className="context-pill">
             <BuildingIcon size={14} style={{ color: "#93c5fd", flexShrink: 0 }} />
             <label htmlFor="entity-select" className="context-pill-label">
               {labels.entity}
@@ -684,10 +688,15 @@ export function AppShell() {
               </select>
               <ChevronDownIcon size={12} className="context-pill-chevron" />
             </div>
-          </div>
+          </div> : (
+            <div className="context-pinned" aria-label={labels.entity} title={formatEntityLabel(activeLegalEntity?.code || companyName, activeLegalEntity?.name ?? companyName)}>
+              <BuildingIcon size={14} style={{ color: "#93c5fd", flexShrink: 0 }} />
+              <span className="context-pinned-label">{formatEntityLabel(activeLegalEntity?.code || companyName, activeLegalEntity?.name ?? companyName)}</span>
+            </div>
+          )}
 
           {/* 2. Branch Selector */}
-          <div className="context-pill">
+          {showBranchSelector ? <div className="context-pill">
             <MapPinIcon size={14} style={{ color: "#6ee7b7", flexShrink: 0 }} />
             <label htmlFor="branch-select" className="context-pill-label">
               {labels.branch}
@@ -716,7 +725,12 @@ export function AppShell() {
               </select>
               <ChevronDownIcon size={12} className="context-pill-chevron" />
             </div>
-          </div>
+          </div> : soleActiveBranch ? (
+            <div className="context-pinned" aria-label={labels.branch} title={formatBranchLabel(soleActiveBranch.code, soleActiveBranch.name, activeLegalEntity?.name, language === "ar")}>
+              <MapPinIcon size={14} style={{ color: "#6ee7b7", flexShrink: 0 }} />
+              <span className="context-pinned-label">{formatBranchLabel(soleActiveBranch.code, soleActiveBranch.name, activeLegalEntity?.name, language === "ar")}</span>
+            </div>
+          ) : null}
 
           {/* Clean Language quick toggle */}
           <button
@@ -729,7 +743,7 @@ export function AppShell() {
             }}
           >
             <GlobeIcon size={14} style={{ color: "#93c5fd" }} />
-            <span>{labels.language}</span>
+            <span className="topbar-lang-label">{labels.language}</span>
           </button>
 
           {/* Consolidated User Menu */}
@@ -972,7 +986,7 @@ export function AppShell() {
         <main className="content" aria-live="polite">
           {contextError ? <div className="error" role="alert">{contextError}</div> : null}
           <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "var(--color-content-muted)" }}>{labels.loading}</div>}>
-            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntities, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
+            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntities, branches, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
           </Suspense>
         </main>
       </div>

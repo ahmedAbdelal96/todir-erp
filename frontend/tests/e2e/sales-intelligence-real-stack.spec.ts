@@ -50,7 +50,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await page.getByLabel("نطاق الفرع").selectOption({ label: "جميع الفروع المصرح بها" });
     await page.getByLabel("من تاريخ").fill("2026-12-01");
     await page.getByLabel("إلى تاريخ").fill("2026-12-03");
-    const runButton = page.getByRole("button", { name: "بدء تحليل المبيعات" }).first();
+    const runButton = page.getByRole("button", { name: "عرض التحليل" }).first();
     await expect(runButton).toBeVisible();
     const runResponsePromise = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
     await runButton.click();
@@ -93,12 +93,13 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
 
     await expect(page.getByRole("tab", { name: /التوصيات/ })).toBeVisible();
     await page.getByRole("tab", { name: /التوصيات/ }).click();
-    await expect(page.getByText("التوصيات المعتمدة")).toBeVisible();
-    await page.getByRole("button", { name: "مراجعة" }).first().click();
-    await expect(page.getByText("مراجعة واعتماد التوصية")).toBeVisible();
+    await expect(page.getByText("توصيات لتحسين المبيعات")).toBeVisible();
+    await page.getByRole("button", { name: "مراجعة التوصية" }).first().click();
+    const reviewDialog = page.getByRole("dialog");
+    await expect(reviewDialog.getByText("مراجعة التوصية")).toBeVisible();
     await page.locator("#sales-rec-note").fill("تمت مراجعة التوصية على المكدس الحقيقي");
     await page.getByTestId("submit-sales-recommendation-review-btn").click();
-    await expect(page.getByText("مراجعة واعتماد التوصية")).toBeHidden();
+    await expect(reviewDialog).toBeHidden();
     const reviewedRecommendationsResponse = await page.request.get(`/api/v1/analysis/runs/${runId}/recommendations`, { headers: entityHeaders });
     expect(reviewedRecommendationsResponse.ok()).toBeTruthy();
     const reviewedRecommendations = (await reviewedRecommendationsResponse.json()) as Array<{ status: string }>;
@@ -178,8 +179,8 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
       expect([403, 404], `${path} returned ${response.status()}`).toContain(response.status());
     }
 
-    await page.getByRole("tab", { name: /سجل التحليلات/ }).click();
-    await expect(page.getByText("سجل تحليلات ذكاء المبيعات")).toBeVisible();
+    await page.getByRole("tab", { name: /التحليلات السابقة/ }).click();
+    await expect(page.getByText("التحليلات السابقة")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-completed-ar.png"), fullPage: false });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId("sales-intelligence-page")).toBeVisible();
@@ -189,7 +190,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
-    await expect(page.getByRole("heading", { name: "Sales Intelligence & Growth" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sales Analysis" })).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-desktop-en.png"), fullPage: false });
   });
 
@@ -201,7 +202,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await page.getByLabel("من تاريخ").fill("2035-01-01");
     await page.getByLabel("إلى تاريخ").fill("2035-01-03");
     const runResponsePromise = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
-    await page.getByRole("button", { name: "بدء تحليل المبيعات" }).first().click();
+    await page.getByRole("button", { name: "عرض التحليل" }).first().click();
     const runResponse = await runResponsePromise;
     if (!runResponse.ok()) throw new Error(`Empty Sales run submission failed: ${runResponse.status()} ${await runResponse.text()}`);
     const runId = ((await runResponse.json()) as { runId: string }).runId;
@@ -214,7 +215,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(recommendationsResponse.ok()).toBeTruthy();
     expect(await recommendationsResponse.json()).toEqual([]);
     await page.getByRole("tab", { name: /التوصيات/ }).click();
-    await expect(page.getByText(/لا توجد توصيات جوهرية|تم حجب التوصيات لعدم اكتمال المصادر|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
+    await expect(page.getByText(/لا توجد ملاحظات تستدعي إجراءً|حُجبت التوصيات لعدم اكتمال البيانات|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-empty-ar.png"), fullPage: false });
   });
 });

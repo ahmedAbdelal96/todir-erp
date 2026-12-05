@@ -300,3 +300,15 @@ The authoritative F01–F50 table was independently counted at **33 PASS/PASS FO
 **Unfinished / external:** F02 trusted provenance persistence for legacy null-source direct invoices; F14 Finance-approved historical FX snapshot/rate-purpose semantics; Invoicing approval of durable monotonic source marker/denominator and charge tax-treatment exposure; Service approval of stable multi-charge identity/workflow. These are locked external contracts, not routine owner questions and not missing fixture waivers.
 
 **Current delivery state:** `BLOCKED` only on the precise external contracts above. All independent engineering work and applicable local verification are complete. Do not deploy production or report `MODULE COMPLETE` without those approvals and a fresh final gate after any resulting change.
+
+## P7 — Permanent UX governance and Sales Analysis correction checkpoint — 2026-12-05
+
+**Authorized scope:** continue the same Enterprise Analysis mission from `3773ee8e2bbd52f8d4b5af4456877345f4535860`, while applying the newly issued permanent Product Design, UX and Market Language governance. No production deployment.
+
+**Completed in this continuation:** the governed manuals, frontend skill references, Analysis skill, profile, and canonical Analysis UX/API documents now encode context inheritance, field necessity, meaningful-choice selectors, semantic market-language review, truthful lifecycle states, and seven blocking Product/UX gates. Sales Analysis now inherits one legal entity/branch, removes redundant company/date-basis/definition-version inputs, uses canonical labels, deep-links tabs/filters, and keeps populated recommendations separate from genuine empty/suppressed states. Focused Sales unit tests **19/19**, typecheck, and localization verification pass after the changes.
+
+**Unfinished:** run fresh real API/PostgreSQL/AnalysisWorker browser scenarios and inspect the resulting Arabic/English/responsive evidence. The final static gates now pass after the last shell CSS correction: typecheck, architecture/localization, frontend **321/321**, API drift **64 paths**, Vite build, release controls **73**, and `git diff --check`. The existing external contract blockers remain unchanged: F02 trusted provenance, F14 Finance FX semantics, Invoicing durable marker/denominator and charge tax treatment, and Service multi-charge identity/workflow.
+
+**Last meaningful change:** Sales Analysis shell/context and UX contract correction plus permanent governance appendices.
+
+**Next executable action:** recover an authorized local Docker/PostgreSQL Engine, then run the fresh real-stack populated and genuine empty/suppressed browser scenarios and inspect their evidence. Evidence captured before these changes is not sufficient for the final gate.

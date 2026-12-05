@@ -195,3 +195,11 @@ When implementing or reviewing a specific domain in TODIR, read its dedicated ve
 ## Identity and session safety
 
 When changing authenticated shell behavior, treat the PostgreSQL-backed server session as the sole authority. Meaningful activity may be sent through a throttled, coalesced endpoint, but render/query polling must not extend a session. Build warning and expiry states with i18n and accessible governed primitives; never persist bearer credentials, refresh tokens, tenant identifiers, or MFA proofs in browser storage. Native mobile authentication is a backend-owned system-browser Authorization Code + PKCE flow and must not be recreated with Password Grant, Implicit Grant, WebViews, or client-side token issuance.
+
+## Permanent product-governance gate
+
+The Discovery Gate and Pre-Code Card must explicitly classify session context, workspace scope, selected-record scope, master data, derived output, policy configuration, and user decisions. Apply “Know Once, Ask Never”: inherit trusted legal-entity and branch context, suppress single-option selectors, remove redundant fields and technical implementation choices, and expose only meaningful authorized decisions.
+
+The Pre-Code Card is incomplete unless it also records the real user task, minimum fields, derived values, valid overrides, removed decisions, Arabic/English market terminology, lifecycle and data states, source/authorization boundaries, freshness and scope-transition behavior, and real-browser proof scenarios. Add the Field Necessity & Market Language Review before implementation. It must check every field, label, status, empty/error/accessibility message, tooltip, export, and navigation term against the canonical glossary and business meaning.
+
+The final review has seven blocking gates: Product Simplicity, Context Inheritance, Field Necessity, Workflow Efficiency, Market Language, Localization Semantics, and Real Product/UX Acceptance. Generated, reviewed, accepted, rejected, deferred, suppressed, disabled, no-material, no-data, incomplete, and unavailable states must remain distinct. Real API/PostgreSQL-backed browser evidence in Arabic RTL and English LTR, with inspected responsive evidence where applicable, is required; automated tests never substitute for it.
