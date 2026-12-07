@@ -1,5 +1,19 @@
 # P1 acceptance matrix
 
+## Final backend engineering gate — 2026-12-07
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Analysis / FinanceBase / Service / Invoicing / POS | PASS | `46/46`, `35/35`, `5/5`, `20/20`, `32/32` focused suites; fresh Invoicing API `15/15` plus finalized tax/charge `1/1`. |
+| Subledger clean-fixture regression | PASS | Fresh clone `todir_subledger_final_20261208`: `42/42`; reused-database `-114/-50` output is superseded contamination evidence. |
+| Source-marker migration and lifecycle | PASS | Canonical 320-script migration; 12 parent/line triggers; rollback, concurrent revision, RLS and RepeatableRead probes passed. |
+| Security / Architecture / Release | PASS | Security `7/7`, Architecture `23/23`, changed Release builds `0 warnings/0 errors`. |
+| Invoicing latency | **BLOCKER** | Equivalent candidate baseline `472.2–491.6ms`; corrected 20-line p95 `354.7ms` vs unchanged `300ms` target, zero errors. |
+| Financial oracles | PASS — RETAINED | Sales `2,200 EGP`; Collections `622,815 / 30,550 / 592,265 EGP`, 39 evidence, 35 recommendations, zero unresolved references. |
+| Current release status | **NOT COMPLETE** | Measured Invoicing p95 blocker and explicit human Product/UX acceptance remain open. |
+
+See [final backend engineering closure](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). Older rows below are retained historical evidence and do not override this section.
+
 ## Authoritative continuation state — 2026-12-07
 
 | Gate | Result | Evidence / exact boundary |

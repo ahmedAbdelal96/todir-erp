@@ -110,7 +110,7 @@ public sealed record VendorCreditNotePostedPayload(decimal NetAmount, decimal Ta
 public sealed record InvoiceLedgerLineContract(string CategoryCode, decimal NetAmount);
 public sealed record InvoiceLedgerPostingContract(string Direction, string DocumentType, decimal NetAmount, decimal TaxAmount, decimal GrossAmount,
     string CurrencyCode, string PartyGroup, IReadOnlyList<InvoiceLedgerLineContract> Lines, IReadOnlyList<InvoiceTaxComponent> Taxes,
-    decimal? ExchangeRate = null, string? ExchangeRateReference = null) : IAccountingFactPayload;
+    decimal? ExchangeRate = null, string? ExchangeRateReference = null, Guid? ConfigurationVersionId = null, string? BaseCurrencyCode = null) : IAccountingFactPayload;
 public sealed record InvoiceAccountingPreviewLine(int Sequence, string AccountCode, string AccountRole, decimal Debit, decimal Credit,
     string CurrencyCode, decimal BaseDebit, decimal BaseCredit, string? MappingReference, long? MappingVersion);
 public sealed record InvoiceAccountingPreview(string JournalCode, string BaseCurrencyCode, Guid PostingRuleVersionId, Guid ConfigurationVersionId,

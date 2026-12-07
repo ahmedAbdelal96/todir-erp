@@ -45,7 +45,7 @@ public sealed class LedgerRepository(
 
     public Task<Guid> GetActiveConfigurationVersionIdAsync(TenantId tenantId, LegalEntityId legalEntityId, CancellationToken cancellationToken = default) => transactions.ExecuteAsync(tenantId, async (context, token) =>
     {
-        await using var command = new NpgsqlCommand("select c.active_configuration_version_id from finance_ledger.ledger_entity_configuration c join finance_ledger.accounting_configuration_version v on v.tenant_id=c.tenant_id and v.legal_entity_id=c.legal_entity_id and v.id=c.active_configuration_version_id and v.status='Active' where c.tenant_id=$1 and c.legal_entity_id=$2", context.Connection, context.Transaction);
+        await using var command = new NpgsqlCommand("select c.active_configuration_version_id from finance_ledger.ledger_entity_configuration c join finance_ledger.accounting_configuration_version v on v.tenant_id=c.tenant_id and v.legal_entity_id=c.legal_entity_id and v.id=c.active_configuration_version_id and v.status='Active' where c.tenant_id=$1 and c.legal_entity_id=$2 for share of c", context.Connection, context.Transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(legalEntityId.Value);
         return await command.ExecuteScalarAsync(token) is Guid id ? id : throw new LedgerDomainException("ledger.configuration_missing", "No active accounting configuration exists for this legal entity.");
     }, cancellationToken);
@@ -438,17 +438,19 @@ public sealed class LedgerRepository(
         var postingEnvelope = new AccountingFactEnvelope<CustomerInvoicePostedPayload>(fact.FactId, fact.TenantId, fact.LegalEntityId, fact.FactType, fact.FactVersion,
             fact.SourceModule, fact.SourceReference, fact.IdempotencyKey, fact.BusinessDate, fact.PostingDate,
             new(invoice.NetAmount, invoice.TaxAmount, invoice.GrossAmount, invoice.CurrencyCode, invoice.PartyGroup, invoice.Lines[0].CategoryCode, invoice.Taxes, invoice.ExchangeRate, invoice.ExchangeRateReference), fact.CorrelationId, fact.ActorId);
-        var baseCurrency = await financialRead.GetBaseCurrencyCodeAsync(fact.TenantId, fact.LegalEntityId, cancellationToken)
-            ?? throw new LedgerDomainException("ledger.entity_missing", "Legal entity financial context is unavailable.");
+        var baseCurrency = invoice.BaseCurrencyCode?.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(baseCurrency))
+            baseCurrency = await financialRead.GetBaseCurrencyCodeAsync(fact.TenantId, fact.LegalEntityId, cancellationToken)
+                ?? throw new LedgerDomainException("ledger.entity_missing", "Legal entity financial context is unavailable.");
         var exchangeRate = string.Equals(invoice.CurrencyCode, baseCurrency, StringComparison.OrdinalIgnoreCase) ? 1m
             : invoice.ExchangeRate ?? throw new LedgerDomainException("ledger.currency_mismatch", "A foreign-currency invoice requires an approved exchange-rate snapshot.");
         if (exchangeRate <= 0m) throw new LedgerDomainException("ledger.currency_mismatch", "Exchange rate must be positive.");
-        var period = await ResolvePeriodAsync(context, postingEnvelope, cancellationToken);
-        var rule = await ResolveRuleAsync(context, postingEnvelope, cancellationToken);
-        var configuration = await ResolveConfigurationAsync(context, postingEnvelope, cancellationToken);
+        var configuration = invoice.ConfigurationVersionId ?? await ResolveConfigurationAsync(context, postingEnvelope, cancellationToken);
         var journalCode = customer ? "SALES" : "PURCHASE";
-        var journal = await ScalarGuidAsync(context, "select id from finance_ledger.journal where tenant_id=$1 and legal_entity_id=$2 and code=$3 and status='Active'", cancellationToken, fact.TenantId.Value, fact.LegalEntityId.Value, journalCode)
-            ?? throw new LedgerDomainException("ledger.journal_missing", $"The {journalCode} journal is not configured.");
+        var postingContext = await ResolveInvoicePostingContextAsync(context, postingEnvelope, journalCode, cancellationToken);
+        var period = postingContext.Period;
+        var rule = postingContext.Rule;
+        var journal = postingContext.Journal;
         var determinations = new List<AccountDeterminationExplanation>();
         var controlRole = customer ? "Receivable" : "Payable";
         var control = await ResolveAccountAsync(context, postingEnvelope, configuration, controlRole, null, invoice.PartyGroup, null, cancellationToken);
@@ -1642,6 +1644,31 @@ public sealed class LedgerRepository(
     private static async Task<Guid> ResolvePeriodAsync(ITransactionContext context, Guid tenantId, Guid entityId, DateOnly postingDate, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("select p.id from finance_ledger.accounting_period p where p.tenant_id=$1 and p.legal_entity_id=$2 and p.start_date <= $3 and p.end_date >= $3 and p.status='Open' and not exists (select 1 from finance_ledger.financial_lock l where l.tenant_id=p.tenant_id and l.legal_entity_id=p.legal_entity_id and l.status='Active' and l.start_date <= $3 and (l.end_date is null or l.end_date >= $3)) for update", context.Connection, context.Transaction); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(entityId); command.Parameters.AddWithValue(postingDate); var ids = new List<Guid>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) ids.Add(reader.GetGuid(0)); if (ids.Count == 0) throw new LedgerDomainException("ledger.period_locked", "Posting date has no open, unlocked accounting period."); if (ids.Count > 1) throw new LedgerDomainException("ledger.period_ambiguous", "Posting date resolves to more than one accounting period."); return ids[0];
+    }
+
+    private static async Task<(Guid Period, Guid Rule, Guid Journal)> ResolveInvoicePostingContextAsync(
+        ITransactionContext context, AccountingFactEnvelope<CustomerInvoicePostedPayload> fact, string journalCode, CancellationToken ct)
+    {
+        await using var batch = new NpgsqlBatch(context.Connection, context.Transaction);
+        var period = new NpgsqlBatchCommand("select p.id from finance_ledger.accounting_period p where p.tenant_id=$1 and p.legal_entity_id=$2 and p.start_date <= $3 and p.end_date >= $3 and p.status='Open' and not exists (select 1 from finance_ledger.financial_lock l where l.tenant_id=p.tenant_id and l.legal_entity_id=p.legal_entity_id and l.status='Active' and l.start_date <= $3 and (l.end_date is null or l.end_date >= $3)) for update");
+        period.Parameters.AddWithValue(fact.TenantId.Value); period.Parameters.AddWithValue(fact.LegalEntityId.Value); period.Parameters.AddWithValue(fact.PostingDate);
+        batch.BatchCommands.Add(period);
+        var rule = new NpgsqlBatchCommand("select v.id from finance_ledger.posting_rule r join finance_ledger.posting_rule_version v on v.tenant_id=r.tenant_id and v.legal_entity_id=r.legal_entity_id and v.posting_rule_id=r.id where r.tenant_id=$1 and r.legal_entity_id=$2 and r.fact_type=$3 and r.fact_version=$4 and r.status='Active' and v.status='Active' and v.effective_from <= $5 and (v.effective_to is null or v.effective_to >= $5) order by v.version_number desc limit 1");
+        rule.Parameters.AddWithValue(fact.TenantId.Value); rule.Parameters.AddWithValue(fact.LegalEntityId.Value); rule.Parameters.AddWithValue(fact.FactType); rule.Parameters.AddWithValue(fact.FactVersion); rule.Parameters.AddWithValue(fact.PostingDate);
+        batch.BatchCommands.Add(rule);
+        var journal = new NpgsqlBatchCommand("select id from finance_ledger.journal where tenant_id=$1 and legal_entity_id=$2 and code=$3 and status='Active'");
+        journal.Parameters.AddWithValue(fact.TenantId.Value); journal.Parameters.AddWithValue(fact.LegalEntityId.Value); journal.Parameters.AddWithValue(journalCode);
+        batch.BatchCommands.Add(journal);
+
+        await using var reader = await batch.ExecuteReaderAsync(ct);
+        var periodIds = new List<Guid>();
+        while (await reader.ReadAsync(ct)) periodIds.Add(reader.GetGuid(0));
+        if (periodIds.Count == 0) throw new LedgerDomainException("ledger.period_locked", "Posting date has no open, unlocked accounting period.");
+        if (periodIds.Count > 1) throw new LedgerDomainException("ledger.period_ambiguous", "Posting date resolves to more than one accounting period.");
+        if (!await reader.NextResultAsync(ct) || !await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.posting_rule_missing", "No active posting rule matches this accounting fact.");
+        var ruleId = reader.GetGuid(0);
+        if (!await reader.NextResultAsync(ct) || !await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.journal_missing", $"The {journalCode} journal is not configured.");
+        return (periodIds[0], ruleId, reader.GetGuid(0));
     }
 
     private static async Task<Guid> ResolveRuleAsync(ITransactionContext context, string factType, int factVersion, DateOnly postingDate, Guid tenantId, Guid entityId, CancellationToken ct)

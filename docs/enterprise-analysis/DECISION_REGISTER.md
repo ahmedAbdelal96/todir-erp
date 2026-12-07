@@ -1,5 +1,18 @@
 # Decision register
 
+## Final engineering-gate reconciliation — 2026-12-07
+
+The applied continuation decisions below are authoritative for the delegated implementation. Older `NEEDS_OWNER_APPROVAL`/`BLOCKED` rows remain historical policy records and do not describe missing engineering work where this table says applied.
+
+| Decision | Current status | Boundary |
+|---|---|---|
+| Trusted direct provenance | `ENGINEERING_APPLIED` | `DirectApi` is required and persisted as `ConfirmedDirect`; legacy null source remains `UnknownLegacyOrigin`. |
+| Frozen charges and tax-inclusive documents | `ENGINEERING_APPLIED_AND_TESTED` | Fresh finalized API fixture independently reconciles taxable/non-taxable charges and TaxInclusive amounts. |
+| FinBase historical FX snapshot | `ENGINEERING_APPLIED_WITH_BOUNDARY` | Approved immutable snapshot and purpose are consumed by owner-module finalization; unsupported Analysis historical conversion remains deferred. |
+| Service charge-scoped identity | `ENGINEERING_APPLIED_WITH_DEPENDENCY` | T.6 Option 2 and retry idempotency are implemented/tested; incompatible multi-charge workflow expansion remains separately governed. |
+| POS source-marker lifecycle | `ENGINEERING_APPLIED_WITH_LOCAL_PROOF` | Parent/line OLD/NEW transitions, rollback, concurrency, RLS and RepeatableRead proof passed; no broader completeness guarantee is claimed. |
+| Current release gate | `NOT_COMPLETE` | Invoicing 20-line p95 is `354.7ms` vs unchanged `300ms`; explicit human Product/UX acceptance is absent. |
+
 ## Continuation decisions applied — 2026-12-07
 
 | Decision | Status | Applied boundary |

@@ -1,5 +1,18 @@
 # P5-SALES-05 — F01–F50 execution record
 
+> **Final engineering-gate reconciliation — 2026-12-07:** This section supersedes the stale `DEFERRED_EXTERNAL` wording for F02, F05, F06, F14, F44 and F45 where the delegated implementation is now present. The row history below remains retained for traceability.
+
+| ID | Current disposition | Current executable boundary |
+|---|---|---|
+| F02 | `PASS_FOR_SUPPORTED_PROVENANCE` | Trusted direct creation provenance (`DirectApi`) produces `ConfirmedDirect`; legacy null source remains `UnknownLegacyOrigin` and remains financially included. |
+| F05 | `PASS` | Fresh finalized API fixture proves taxable and non-taxable charges, frozen allocation `15`, net `115`, tax `11`, gross `126`. |
+| F06 | `PASS` | Fresh finalized API fixture proves TaxInclusive `110` gross → `100` net + `10` tax, with frozen SQL tax evidence. |
+| F14 | `PASS_WITH_BOUNDARY` | Immutable approved FinBase snapshot and governed purpose are consumed by supported owner-module finalization; unsupported Analysis historical conversion remains explicitly deferred and no rate is invented. |
+| F44 | `PASS_WITH_GOVERNED_DEPENDENCY` | Real Service charge-scoped identity is persisted; incompatible multi-charge workflow expansion remains separately governed. |
+| F45 | `PASS` | Same Service charge request/hash returns the same InvoiceId and leaves one source invoice. |
+
+The final executable fixture was `FinalizedTaxInclusiveAndTaxTreatmentChargesRemainIndependentlyReconciled` (`1/1`) on a fresh disposable PostgreSQL clone, and the complete Invoicing API set passed `15/15` on a separate fresh clone. No unexecuted financial scenario is promoted to PASS; the remaining deferred scope is limited to unsupported historical analytical FX conversion and any separately governed incompatible Service workflow expansion.
+
 > **Authoritative P6 reconciliation — 2026-12-05:** This section supersedes the historical P5 recovery classifications below. The table remains retained for traceability, but the executable status is the P6 disposition recorded here and in the current status ledger.
 
 **Executed:** 2026-12-05, after the targeted backend/source closure changes on `dev` (resumed from `3773ee8e2bbd52f8d4b5af4456877345f4535860`).  

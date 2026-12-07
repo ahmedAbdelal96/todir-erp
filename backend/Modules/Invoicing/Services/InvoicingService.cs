@@ -341,7 +341,7 @@ public sealed class InvoicingService(
                     new(sequenceKey, tenant, legalEntityId, draft.BranchId, draft.Direction.ToString(), periodKey, sequencePrefix, 6, 1), token);
                 var configurationId = await ledgerPosting.GetActiveConfigurationVersionIdAsync(context, tenant, new(legalEntityId), token);
                 var factType = InvoiceAccountingFactTypeResolver.Resolve(draft.Direction, draft.DocumentType);
-                var ledgerPayload = BuildLedgerPayload(calculation);
+                var ledgerPayload = BuildLedgerPayload(calculation, configurationId);
                 var fact = new AccountingFactEnvelope<IAccountingFactPayload>(Guid.CreateVersion7(), tenant, new(legalEntityId), factType, 1, "invoicing", invoiceId.ToString("D"),
                     request.IdempotencyKey, draft.DocumentDate, draft.PostingDate, ledgerPayload, correlationId, actorId);
                 var posted = await ledgerPosting.PostInvoiceAsync(context, fact, ledgerPayload, token);
@@ -375,7 +375,7 @@ public sealed class InvoicingService(
                         openItems.AddRange(await subledgerPosting.CreateInvoiceOpenItemsAsync(context, tenant, openItemCommand, direction, token));
                 }
                 await repository.FinalizeInTransactionAsync(context, tenant, invoiceId, legalEntityId, draft.Direction.ToString(), draft.DocumentType.ToString(), documentNumber,
-                    request, payloadHash, data, posted.JournalEntryId, openItems, actorId, membershipId, correlationId, sequenceKey, periodKey, token);
+                    request, payloadHash, draft, data, posted.JournalEntryId, openItems, actorId, membershipId, correlationId, sequenceKey, periodKey, token);
                 return new(invoiceId, documentNumber, "Finalized", data.Totals, data.Schedule, posted.JournalEntryId, openItems,
                     "Submit this finalized document through the configured compliance workflow.");
             }, ct);
@@ -435,7 +435,7 @@ public sealed class InvoicingService(
     private async Task<InvoicePreview> AddAccountingPreviewAsync(TenantId tenant, InvoiceAggregate draft, Calculation calculation, CancellationToken ct)
     {
         if (!calculation.Preview.ReadyToFinalize) return calculation.Preview;
-        var payload = BuildLedgerPayload(calculation);
+        var payload = BuildLedgerPayload(calculation, null);
         var factType = InvoiceAccountingFactTypeResolver.Resolve(draft.Direction, draft.DocumentType);
         var actor = Guid.CreateVersion7();
         var correlation = Guid.CreateVersion7();
@@ -457,7 +457,7 @@ public sealed class InvoicingService(
         throw new InvoiceException("invoicing.accounting_preview_unavailable", "Ledger did not return an accounting preview.");
     }
 
-    private static InvoiceLedgerPostingContract BuildLedgerPayload(Calculation calculation)
+    private static InvoiceLedgerPostingContract BuildLedgerPayload(Calculation calculation, Guid? configurationVersionId)
     {
         var draft = calculation.Draft;
         var financial = calculation.Financial ?? throw new InvoiceException("invoicing.financial_context_unavailable", "The financial context is required before posting.");
@@ -472,7 +472,7 @@ public sealed class InvoicingService(
             ParseAmount(calculation.Totals.TaxAmount, "invoicing.amount_invalid"), ParseAmount(calculation.Totals.GrossAmount, "invoicing.amount_invalid"), draft.CurrencyCode,
             draft.Direction == InvoiceDirection.Receivable ? "CUSTOMER" : "SUPPLIER", categoryLines, taxComponents,
             financial.ExchangeRate is { } rate ? ParseAmount(rate.Rate, "invoicing.exchange_rate_invalid") : 1m,
-            financial.ExchangeRate is { } exchange ? JsonSerializer.Serialize(exchange) : null);
+            financial.ExchangeRate is { } exchange ? JsonSerializer.Serialize(exchange) : null, configurationVersionId, financial.BaseCurrencyCode);
     }
 
     private static TaxResultContract ToPositiveCorrectionTax(TaxResultContract result)
@@ -500,25 +500,42 @@ public sealed class InvoicingService(
     {
         var blockers = new List<InvoiceIssue>();
         var warnings = new List<InvoiceIssue>();
-        var party = await RequirePartyAsync(tenant, draft.PartyId, draft.LegalEntityId, draft.Direction, ct);
+        var partyTask = RequirePartyAsync(tenant, draft.PartyId, draft.LegalEntityId, draft.Direction, ct);
+        var financePurpose = draft.Direction == InvoiceDirection.Receivable ? FinancialCalculationPurpose.Sales : FinancialCalculationPurpose.Purchase;
+        var financialTask = financeBase.ResolveCalculationContextAsync(tenant, new(draft.LegalEntityId), draft.CurrencyCode, financePurpose, draft.DocumentDate, ct);
+        var financialProfileTask = draft.PaymentTermId is null
+            ? subledger.GetFinancialProfileAsync(tenant, new(draft.LegalEntityId), draft.PartyId, ct)
+            : Task.FromResult<PartyFinancialProfileResult?>(null);
+        await Task.WhenAll(new Task[] { partyTask, financialTask, financialProfileTask });
+        var party = await partyTask;
         var selectedAddress = draft.AddressId is { } addressId ? party.Addresses.SingleOrDefault(address => address.AddressId == addressId) : party.Addresses.FirstOrDefault(address => address.IsDefault);
         if (draft.AddressId is not null && selectedAddress is null) blockers.Add(new("invoicing.party_not_ready", "The selected invoice address is unavailable for this legal entity.", "Blocker"));
-        var financePurpose = draft.Direction == InvoiceDirection.Receivable ? FinancialCalculationPurpose.Sales : FinancialCalculationPurpose.Purchase;
-        var financial = await financeBase.ResolveCalculationContextAsync(tenant, new(draft.LegalEntityId), draft.CurrencyCode, financePurpose, draft.DocumentDate, ct);
+        var financial = await financialTask;
+        var financialProfile = await financialProfileTask;
         if (financial is null) blockers.Add(new("invoicing.financial_context_unavailable", "Currency and financial policy are not configured for this invoice.", "Blocker"));
         else if (!string.Equals(financial.BaseCurrencyCode, draft.CurrencyCode, StringComparison.OrdinalIgnoreCase) && financial.ExchangeRate is null)
             blockers.Add(new("invoicing.exchange_rate_missing", "A foreign-currency invoice needs an approved exchange rate for its document date.", "Blocker"));
 
         var variantIds = draft.Lines.Where(line => line.ProductVariantId.HasValue).Select(line => line.ProductVariantId!.Value).Distinct().ToArray();
-        var variantContexts = variantIds.Length == 0
-            ? new Dictionary<Guid, CatalogVariantPricingContext>()
-            : await catalog.GetPricingContextsBatchAsync(tenant, variantIds, draft.LegalEntityId, ct);
-        var variants = variantIds.Length == 0
-            ? new Dictionary<Guid, CatalogVariantIdentity>()
-            : await catalog.FindVariantsBatchAsync(tenant, variantIds, draft.LegalEntityId, ct);
-        var uoms = variantIds.Length == 0
-            ? new Dictionary<Guid, IReadOnlyList<CatalogAllowedUom>>()
-            : await catalog.GetAllowedUomsBatchAsync(tenant, variantIds, clock.GetUtcNow(), draft.LegalEntityId, ct);
+        IReadOnlyDictionary<Guid, CatalogVariantPricingContext> variantContexts;
+        IReadOnlyDictionary<Guid, CatalogVariantIdentity> variants;
+        IReadOnlyDictionary<Guid, IReadOnlyList<CatalogAllowedUom>> uoms;
+        if (variantIds.Length == 0)
+        {
+            variantContexts = new Dictionary<Guid, CatalogVariantPricingContext>();
+            variants = new Dictionary<Guid, CatalogVariantIdentity>();
+            uoms = new Dictionary<Guid, IReadOnlyList<CatalogAllowedUom>>();
+        }
+        else
+        {
+            var variantContextsTask = catalog.GetPricingContextsBatchAsync(tenant, variantIds, draft.LegalEntityId, ct);
+            var variantsTask = catalog.FindVariantsBatchAsync(tenant, variantIds, draft.LegalEntityId, ct);
+            var uomsTask = catalog.GetAllowedUomsBatchAsync(tenant, variantIds, clock.GetUtcNow(), draft.LegalEntityId, ct);
+            await Task.WhenAll(variantContextsTask, variantsTask, uomsTask);
+            variantContexts = await variantContextsTask;
+            variants = await variantsTask;
+            uoms = await uomsTask;
+        }
         var priceContexts = new PricingContext?[draft.Lines.Count];
         var resolvedUnitIds = new Guid?[draft.Lines.Count];
         var resolvedUnitCodes = new string?[draft.Lines.Count];
@@ -661,38 +678,46 @@ public sealed class InvoicingService(
                 DocumentSemantics: draft.DocumentType.ToString(), Dimensions: line.BusinessCategoryCode is null ? null : new Dictionary<string, string> { ["business_category"] = line.BusinessCategoryCode }));
             taxLineIndexes.Add(index);
         }
-        IReadOnlyList<TaxResultContract> taxResults = [];
-        if (taxInputs.Count > 0)
+        async Task<(IReadOnlyList<TaxResultContract> Results, bool Failed)> CalculateTaxesAsync()
         {
-            try { taxResults = await tax.CalculateBatchAsync(taxInputs, ct); }
-            catch (Exception exception) when (exception is not OperationCanceledException) { blockers.Add(new("invoicing.tax_not_ready", "Tax cannot be resolved for one or more invoice lines.", "Blocker")); }
+            if (taxInputs.Count == 0) return ([], false);
+            try { return (await tax.CalculateBatchAsync(taxInputs, ct), false); }
+            catch (Exception exception) when (exception is not OperationCanceledException) { return ([], true); }
         }
+
+        async Task<(InvoiceDocumentValidationResult? Result, bool Failed)> ValidateCountryDocumentAsync()
+        {
+            if (string.IsNullOrWhiteSpace(party.CountryCode)) return (null, false);
+            try
+            {
+                var productSnapshots = draft.Lines.Where(line => line.ProductVariantId is { } productId && variants.ContainsKey(productId))
+                    .ToDictionary(line => line.Id, line => variants[line.ProductVariantId!.Value]);
+                var documentFields = BuildCountryDocumentFields(draft, party, selectedAddress, productSnapshots);
+                return (await tax.ValidateInvoiceDocumentAsync(new(party.CountryCode, draft.TaxDate, draft.DocumentType.ToString(), draft.CurrencyCode,
+                    draft.SupplyDate, draft.Lines.Select(line => line.Id.ToString("D")).ToArray(), documentFields), ct), false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException) { return (null, true); }
+        }
+
+        var taxTask = CalculateTaxesAsync();
+        var countryDocumentTask = ValidateCountryDocumentAsync();
+        await Task.WhenAll(taxTask, countryDocumentTask);
+        var (taxResults, taxFailed) = await taxTask;
+        if (taxFailed) blockers.Add(new("invoicing.tax_not_ready", "Tax cannot be resolved for one or more invoice lines.", "Blocker"));
         if (draft.DocumentType == InvoiceDocumentType.CreditNote) taxResults = taxResults.Select(ToPositiveCorrectionTax).ToArray();
         if (taxResults.Count != taxInputs.Count) blockers.Add(new("invoicing.tax_response_invalid", "Tax returned an incomplete set of results for the invoice lines.", "Blocker"));
-        InvoiceDocumentValidationResult? countryDocumentValidation = null;
         var taxByIndex = new Dictionary<int, TaxResultContract>();
         for (var i = 0; i < taxResults.Count; i++)
         {
             var result = taxResults[i]; var index = taxLineIndexes[i]; taxByIndex[index] = result;
             if (result.EvaluationState is not ("Evaluated" or "NotEvaluatedBecauseCapabilityDisabled")) blockers.Add(new("invoicing.tax_not_ready", result.Explanation.Summary, "Blocker", draft.Lines[index].Id.ToString("D")));
         }
-        if (!string.IsNullOrWhiteSpace(party.CountryCode))
-        {
-            try
-            {
-                var productSnapshots = draft.Lines.Where(line => line.ProductVariantId is { } productId && variants.ContainsKey(productId))
-                    .ToDictionary(line => line.Id, line => variants[line.ProductVariantId!.Value]);
-                var documentFields = BuildCountryDocumentFields(draft, party, selectedAddress, productSnapshots);
-                countryDocumentValidation = await tax.ValidateInvoiceDocumentAsync(new(party.CountryCode, draft.TaxDate, draft.DocumentType.ToString(), draft.CurrencyCode,
-                    draft.SupplyDate, draft.Lines.Select(line => line.Id.ToString("D")).ToArray(), documentFields), ct);
-                foreach (var issue in countryDocumentValidation.Issues)
-                    blockers.Add(new(issue.Code, $"Country Pack requires valid {issue.FieldCode} document evidence.", "Blocker", issue.Reference));
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                blockers.Add(new("invoicing.country_pack_validation_unavailable", "Country Pack document requirements could not be verified.", "Blocker"));
-            }
-        }
+        var (countryDocumentValidation, countryValidationFailed) = await countryDocumentTask;
+        if (countryValidationFailed)
+            blockers.Add(new("invoicing.country_pack_validation_unavailable", "Country Pack document requirements could not be verified.", "Blocker"));
+        else if (countryDocumentValidation is not null)
+            foreach (var issue in countryDocumentValidation.Issues)
+                blockers.Add(new(issue.Code, $"Country Pack requires valid {issue.FieldCode} document evidence.", "Blocker", issue.Reference));
         var lineResults = new List<InvoiceLineResult>();
         decimal net = 0, discount = draft.DocumentDiscountAmount, taxTotal = 0, gross = 0, taxable = 0;
         for (var index = 0; index < draft.Lines.Count; index++)
@@ -710,7 +735,7 @@ public sealed class InvoicingService(
         }
         if (gross <= 0m) blockers.Add(new("invoicing.total_mismatch", "A finalized invoice must have a positive total.", "Blocker"));
         if (financial is null) blockers.Add(new("invoicing.financial_context_unavailable", "Currency and financial policy are not configured for this invoice.", "Blocker"));
-        var scheduleResolution = await ResolveScheduleAsync(tenant, draft, party, gross, blockers, ct);
+        var scheduleResolution = await ResolveScheduleAsync(tenant, draft, party, financialProfile, gross, blockers, ct);
         var schedule = scheduleResolution.Lines;
         var totals = new InvoiceTotals(D(net), D(discount), D(draft.Charges.Sum(charge => charge.Amount)), D(taxable), D(taxTotal), D(gross), "0", draft.CurrencyCode);
         var preview = new InvoicePreview(draft.Id, draft.Version, lineResults, totals, schedule, warnings, blockers, blockers.Count == 0);
@@ -719,14 +744,13 @@ public sealed class InvoicingService(
     }
 
     private async Task<ScheduleResolution> ResolveScheduleAsync(TenantId tenant, InvoiceAggregate draft, InvoicePartySnapshotContract party,
-        decimal total, List<InvoiceIssue> blockers, CancellationToken ct)
+        PartyFinancialProfileResult? financialProfile, decimal total, List<InvoiceIssue> blockers, CancellationToken ct)
     {
         if (total <= 0m) return new([], null);
         var paymentTermId = draft.PaymentTermId;
         if (paymentTermId is null)
         {
-            var profile = await subledger.GetFinancialProfileAsync(tenant, new(draft.LegalEntityId), draft.PartyId, ct);
-            paymentTermId = draft.Direction == InvoiceDirection.Receivable ? profile?.DefaultReceivablePaymentTermId : profile?.DefaultPayablePaymentTermId;
+            paymentTermId = draft.Direction == InvoiceDirection.Receivable ? financialProfile?.DefaultReceivablePaymentTermId : financialProfile?.DefaultPayablePaymentTermId;
         }
         if (paymentTermId is null) return new([new(1, draft.DocumentDate, D(total), draft.CurrencyCode)], null);
         var term = await financeBase.ResolvePaymentTermAsync(tenant, paymentTermId.Value, draft.DocumentDate, ct);

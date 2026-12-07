@@ -200,17 +200,32 @@ public sealed class TaxService(ITaxRepository repository, ICatalogCapabilities c
                     else if (item.domain.JurisdictionCode is null) throw new TaxException("tax.jurisdiction_unresolved", "Tax needs an explicit jurisdiction or a reviewed Country Pack to resolve place of supply.");
                 }
                 var activePartyIds = lines.Where(item => item.domain.PartyId is not null).Select(item => item.domain.PartyId!.Value).Distinct().ToArray();
-                if (activePartyIds.Length > 0)
-                {
-                    var active = await directory.FindActivePartiesAsync(tenant, activePartyIds, group.Key.Value, cancellationToken);
-                    if (active.Count != activePartyIds.Length) throw new TaxException("tax.party_not_found", "A selected Party is not active for this legal entity.");
-                }
+                var activePartiesTask = activePartyIds.Length == 0
+                    ? Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>())
+                    : directory.FindActivePartiesAsync(tenant, activePartyIds, group.Key.Value, cancellationToken);
                 var variantIds = lines.Where(item => item.domain.ProductVariantId is not null).Select(item => item.domain.ProductVariantId!.Value).Distinct().ToArray();
-                var productContexts = variantIds.Length == 0 ? new Dictionary<Guid, CatalogVariantPricingContext>() : new Dictionary<Guid, CatalogVariantPricingContext>(await catalog.GetPricingContextsBatchAsync(tenant, variantIds, group.Key.Value, cancellationToken));
-                if (productContexts.Count != variantIds.Length) throw new TaxException("tax.product_not_found", "A selected product or service is not active in Catalog.");
+                var productContextsTask = variantIds.Length == 0
+                    ? Task.FromResult<IReadOnlyDictionary<Guid, CatalogVariantPricingContext>>(new Dictionary<Guid, CatalogVariantPricingContext>())
+                    : catalog.GetPricingContextsBatchAsync(tenant, variantIds, group.Key.Value, cancellationToken);
                 var templateIds = lines.Where(item => item.domain.ProductVariantId is null && item.domain.ProductTemplateId is not null).Select(item => item.domain.ProductTemplateId!.Value).Distinct().ToArray();
-                var templates = new Dictionary<Guid, CatalogProductSummary>();
-                foreach (var templateId in templateIds) templates[templateId] = await catalog.GetProductSummaryAsync(tenant, templateId, group.Key.Value, cancellationToken) ?? throw new TaxException("tax.product_not_found", "A selected product or service is not active in Catalog.");
+                var templateTasks = templateIds.ToDictionary(templateId => templateId,
+                    templateId => catalog.GetProductSummaryAsync(tenant, templateId, group.Key.Value, cancellationToken));
+                var uomLines = lines.Where(item => item.domain.ProductVariantId is not null && item.domain.UnitOfMeasureId is not null).ToArray();
+                var allowedUomsTask = uomLines.Length == 0
+                    ? Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<CatalogAllowedUom>>>(new Dictionary<Guid, IReadOnlyList<CatalogAllowedUom>>())
+                    : catalog.GetAllowedUomsBatchAsync(tenant, uomLines.Select(item => item.domain.ProductVariantId!.Value).Distinct().ToArray(),
+                        new DateTimeOffset(dateGroup.Key.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), group.Key.Value, cancellationToken);
+                var financeTasks = lines.Select(item => item.context.TransactionCurrency).Distinct(StringComparer.Ordinal)
+                    .ToDictionary(currency => currency, currency => financeBase.ResolveCalculationContextAsync(tenant, group.Key, currency,
+                        FinancialCalculationPurpose.Tax, dateGroup.Key, cancellationToken), StringComparer.Ordinal);
+                await Task.WhenAll(new Task[] { activePartiesTask, productContextsTask, allowedUomsTask }
+                    .Concat(templateTasks.Values.Cast<Task>()).Concat(financeTasks.Values.Cast<Task>()));
+                var activeParties = await activePartiesTask;
+                if (activeParties.Count != activePartyIds.Length) throw new TaxException("tax.party_not_found", "A selected Party is not active for this legal entity.");
+                var productContexts = await productContextsTask;
+                if (productContexts.Count != variantIds.Length) throw new TaxException("tax.product_not_found", "A selected product or service is not active in Catalog.");
+                foreach (var templateId in templateIds)
+                    if (await templateTasks[templateId] is null) throw new TaxException("tax.product_not_found", "A selected product or service is not active in Catalog.");
                 foreach (var item in lines)
                 {
                     if (item.domain.ProductVariantId is { } variant)
@@ -220,11 +235,9 @@ public sealed class TaxService(ITaxRepository repository, ICatalogCapabilities c
                         domainByIndex[item.index] = domainByIndex[item.index] with { ProductTemplateId = product.ProductTemplateId };
                     }
                 }
-                var uomLines = lines.Where(item => item.domain.ProductVariantId is not null && item.domain.UnitOfMeasureId is not null).ToArray();
                 if (uomLines.Length > 0)
                 {
-                    var at = dateGroup.Key.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-                    var allowed = await catalog.GetAllowedUomsBatchAsync(tenant, uomLines.Select(item => item.domain.ProductVariantId!.Value).Distinct().ToArray(), new DateTimeOffset(at), group.Key.Value, cancellationToken);
+                    var allowed = await allowedUomsTask;
                     foreach (var item in uomLines)
                     {
                         var unit = allowed.GetValueOrDefault(item.domain.ProductVariantId!.Value)?.FirstOrDefault(unit => unit.UnitId == item.domain.UnitOfMeasureId);
@@ -252,8 +265,8 @@ public sealed class TaxService(ITaxRepository repository, ICatalogCapabilities c
                 }
                 var rules = await repository.FindRulesBatchAsync(tenant.Value, ruleContexts, cancellationToken);
                 var finances = new Dictionary<string, FinancialCalculationContextSnapshotContract>(StringComparer.Ordinal);
-                foreach (var currency in lines.Select(item => item.context.TransactionCurrency).Distinct(StringComparer.Ordinal))
-                    finances[currency] = await financeBase.ResolveCalculationContextAsync(tenant, group.Key, currency, FinancialCalculationPurpose.Tax, dateGroup.Key, cancellationToken)
+                foreach (var currency in financeTasks.Keys)
+                    finances[currency] = await financeTasks[currency]
                         ?? throw new TaxException("tax.finbase_context_missing", "FinBase could not resolve the legal entity's financial policy for Tax.");
                 foreach (var item in lines)
                 {

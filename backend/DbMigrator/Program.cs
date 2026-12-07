@@ -356,6 +356,7 @@ foreach (var script in scripts)
         "banking-forward-fix-financial-truth.sql" => new[] { "finance_banking.reconciliation_session", "finance_banking.cash_position_projection" },
         "sales-forward-fix-return-lifecycle.sql" => new[] { "business_sales.sales_order_reservation" },
         "invoicing-forward-fix-zz-owner-source-contract.sql" => new[] { "business_invoicing.invoice", "business_invoicing.invoice_relationship" },
+        "pos-forward-fix-zzz-analysis-source-marker-integrity.sql" => new[] { "business_pos.pos_sale", "business_pos.pos_return", "business_pos.pos_session", "business_pos.pos_register", "business_pos.source_change_marker" },
         "pos-forward-fix-exchanges-role-permissions.sql" => new[] { "platform.tenant", "platform.role", "platform.role_permission" },
         "expenses-forward-fix-typed-travel-facts.sql" => new[] { "business_expenses.expense", "business_expenses.mileage_expense_detail", "business_expenses.per_diem_expense_detail" },
         "expenses-forward-fix-deletion-attribution.sql" => new[] { "business_expenses.expense", "business_expenses.expense_deletion_history" },

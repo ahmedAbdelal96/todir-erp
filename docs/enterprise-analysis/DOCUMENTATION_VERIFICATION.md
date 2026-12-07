@@ -1,5 +1,9 @@
 # Documentation verification
 
+## Final backend engineering gate — 2026-12-07
+
+The authoritative evidence is [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). It supersedes stale current claims for the final local gate: clean Subledger `42/42`, marker migration/lifecycle proof, Invoicing API `15/15` plus the new tax/charge fixture `1/1`, and corrected Invoicing latency `354.7ms` p95. The package remains `NOT COMPLETE` because the unchanged `300ms` p95 assertion is still red and explicit human Product/UX acceptance is absent.
+
 ## Continuation verification — 2026-12-07
 
 The authoritative current evidence is [sales-continuation-closure-20261207.md](evidence/collections-acceptance/sales-continuation-closure-20261207.md). It records the delegated owner-module corrections, fresh Analysis `46/46`, FinanceBase `35/35`, Service `2/2`, real browser `2/2`, exact Collections v3 oracle, permission revocations and Release build. Earlier Docker-blocked and pre-continuation statements remain historical; they do not override the current local evidence. The package remains `NOT COMPLETE` because the two external Subledger defects, one local Invoicing p95 limitation, governed/deferred boundaries and explicit human Product/UX acceptance remain open.

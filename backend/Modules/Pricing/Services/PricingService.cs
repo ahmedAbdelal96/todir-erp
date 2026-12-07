@@ -286,16 +286,23 @@ public sealed class PricingService(PricingRepository repository, ICatalogCapabil
         {
             var entityId = entityGroup.Key.Value;
             var materialized = entityGroup.ToArray();
-            var policy = await repository.GetPolicyAsync(tenant, entityId, cancellationToken);
-            var products = await catalog.GetPricingContextsBatchAsync(tenant, materialized.Select(item => item.context.ProductVariantId).Distinct().ToArray(), entityId, cancellationToken);
-            if (materialized.Any(item => !products.ContainsKey(item.context.ProductVariantId))) throw new PricingException("pricing.variant_not_found", "An active product variant is not visible to this legal entity.");
+            var policyTask = repository.GetPolicyAsync(tenant, entityId, cancellationToken);
+            var productsTask = catalog.GetPricingContextsBatchAsync(tenant, materialized.Select(item => item.context.ProductVariantId).Distinct().ToArray(), entityId, cancellationToken);
             var partyIds = materialized.Where(item => item.context.PartyId is not null).Select(item => item.context.PartyId!.Value).Distinct().ToArray();
-            var activeParties = await directory.FindActivePartiesAsync(tenant, partyIds, entityId, cancellationToken);
+            var activePartiesTask = directory.FindActivePartiesAsync(tenant, partyIds, entityId, cancellationToken);
+            await Task.WhenAll(new Task[] { policyTask, productsTask, activePartiesTask });
+            var policy = await policyTask;
+            var products = await productsTask;
+            var activeParties = await activePartiesTask;
+            if (materialized.Any(item => !products.ContainsKey(item.context.ProductVariantId))) throw new PricingException("pricing.variant_not_found", "An active product variant is not visible to this legal entity.");
             if (partyIds.Any(id => !activeParties.Contains(id))) throw new PricingException("pricing.party_not_found", "An active party is not visible to this legal entity.");
             foreach (var dateGroup in materialized.GroupBy(item => item.context.PricingDate))
             {
-                var allowedUoms = await catalog.GetAllowedUomsBatchAsync(tenant, dateGroup.Select(item => item.context.ProductVariantId).Distinct().ToArray(), dateGroup.First().context.PricingDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), entityId, cancellationToken);
-                var partyGroups = await repository.ResolvePartyGroupsAsync(tenant, partyIds, dateGroup.Key, cancellationToken);
+                var allowedUomsTask = catalog.GetAllowedUomsBatchAsync(tenant, dateGroup.Select(item => item.context.ProductVariantId).Distinct().ToArray(), dateGroup.First().context.PricingDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), entityId, cancellationToken);
+                var partyGroupsTask = repository.ResolvePartyGroupsAsync(tenant, partyIds, dateGroup.Key, cancellationToken);
+                await Task.WhenAll(new Task[] { allowedUomsTask, partyGroupsTask });
+                var allowedUoms = await allowedUomsTask;
+                var partyGroups = await partyGroupsTask;
                 if (dateGroup.Any(item => !allowedUoms.TryGetValue(item.context.ProductVariantId, out var units) || !units.Any(unit => unit.UnitId == item.context.UnitOfMeasureId))) throw new PricingException("pricing.uom_not_allowed", "The unit is not valid for this product at the pricing date.");
                 var hydrated = dateGroup.Select(item =>
                 {

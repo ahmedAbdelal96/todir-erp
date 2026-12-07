@@ -1366,6 +1366,106 @@ public sealed class InvoicingApiIntegrationTests : DatabaseIntegrationTestBase
     }
 
     [Fact]
+    public async Task FinalizedTaxInclusiveAndTaxTreatmentChargesRemainIndependentlyReconciled()
+    {
+        var adminConnection = Required("TODIR_P04_ADMIN_CONNECTION");
+        var runtimeConnection = Required("TODIR_DATABASE_CONNECTION");
+        Assert.StartsWith("todir_invoice_", new NpgsqlConnectionStringBuilder(runtimeConnection).Database, StringComparison.Ordinal);
+        var seed = await ReadInvoiceSeedAsync(adminConnection, "Receivable", requireTaxClassifiedProduct: true);
+        seed = seed with { LegalEntityId = await ReadSecondaryEntityIdAsync(adminConnection, seed.TenantId) };
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var invoiceDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ITaxCountryPackRegistry>();
+                services.AddSingleton<ITaxCountryPackRegistry, TestOnlyCountryPackRegistry>();
+            }));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+        await LoginAsync(client, "admin@atlas.com", Required("SEED_DEFAULT_PASSWORD"), seed.TenantId);
+
+        async Task<(Guid Id, JsonElement Body)> CreateAndFinalizeAsync(string priceMode, string unitPrice, object[]? charges, string key)
+        {
+            var create = await PostAsync(client, "/api/v1/invoicing/customer-invoices", new
+            {
+                legalEntityId = seed.LegalEntityId,
+                branchId = (Guid?)null,
+                partyId = seed.PartyId,
+                addressId = (Guid?)null,
+                documentDate = invoiceDate,
+                postingDate = invoiceDate,
+                taxDate = invoiceDate,
+                supplyDate = (DateOnly?)null,
+                currencyCode = seed.CurrencyCode,
+                paymentTermId = (Guid?)null,
+                supplierInvoiceNumber = (string?)null,
+                charges,
+                lines = new[]
+                {
+                    new
+                    {
+                        productVariantId = seed.ProductVariantId,
+                        unitOfMeasureId = seed.UnitOfMeasureId,
+                        unitCode = seed.UnitCode,
+                        description = "Tax treatment proof " + suffix,
+                        quantity = "1",
+                        unitPrice,
+                        discountAmount = "0",
+                        priceOverrideReason = "Independent tax treatment proof"
+                    }
+                },
+                priceMode
+            });
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            var id = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var finalized = await PostAsync(client, $"/api/v1/invoicing/customer-invoices/{id:D}/finalize?legalEntityId={seed.LegalEntityId:D}",
+                new { version = 1, idempotencyKey = key });
+            Assert.Equal(HttpStatusCode.OK, finalized.StatusCode);
+            return (id, await finalized.Content.ReadFromJsonAsync<JsonElement>());
+        }
+
+        // 100 base + 10 taxable charge + 5 non-taxable charge; 10% exclusive tax.
+        // Independent expected totals: net 115, tax 11, gross 126.
+        var exclusive = await CreateAndFinalizeAsync("Exclusive", "100.00", [
+            new { code = "SHIPPING", description = "Taxable freight", amount = "10.00", taxTreatment = "Taxable" },
+            new { code = "HANDLING", description = "Non-taxable handling", amount = "5.00", taxTreatment = "NonTaxable" }
+        ], "tax-treatment-exclusive-" + suffix);
+        var exclusiveTotals = exclusive.Body.GetProperty("totals");
+        Assert.Equal(115m, decimal.Parse(exclusiveTotals.GetProperty("netAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(11m, decimal.Parse(exclusiveTotals.GetProperty("taxAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(126m, decimal.Parse(exclusiveTotals.GetProperty("grossAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+
+        // 110 gross at 10% inclusive tax; net 100, tax 10, gross 110.
+        var inclusive = await CreateAndFinalizeAsync("Inclusive", "110.00", null, "tax-treatment-inclusive-" + suffix);
+        var inclusiveTotals = inclusive.Body.GetProperty("totals");
+        Assert.Equal(100m, decimal.Parse(inclusiveTotals.GetProperty("netAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(10m, decimal.Parse(inclusiveTotals.GetProperty("taxAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(110m, decimal.Parse(inclusiveTotals.GetProperty("grossAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+
+        await using var connection = new NpgsqlConnection(adminConnection);
+        await connection.OpenAsync();
+        await using var evidence = new NpgsqlCommand("select (select coalesce(sum(allocated_amount),0) from business_invoicing.invoice_charge_allocation where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3),(select coalesce(sum(tax_amount),0) from business_invoicing.invoice_tax_component where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3),(select count(*) from business_invoicing.invoice_charge where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3),(select coalesce(sum(tax_amount),0) from business_invoicing.invoice_tax_component where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$4)", connection);
+        evidence.Parameters.AddWithValue(seed.TenantId);
+        evidence.Parameters.AddWithValue(seed.LegalEntityId);
+        evidence.Parameters.AddWithValue(exclusive.Id);
+        evidence.Parameters.AddWithValue(inclusive.Id);
+        await using var reader = await evidence.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(15m, reader.GetDecimal(0));
+        Assert.Equal(11m, reader.GetDecimal(1));
+        Assert.Equal(2L, reader.GetInt64(2));
+        Assert.Equal(10m, reader.GetDecimal(3));
+    }
+
+    [Fact]
     public async Task FinalizationLatencyAndFiveHundredLinePreviewUseBoundedBatchWork()
     {
         var adminConnection = Required("TODIR_P04_ADMIN_CONNECTION");

@@ -1,11 +1,11 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.30-p5-sales-continuation-2026-12-07",
+  "version": "1.31-p5-sales-final-engineering-gate-2026-12-07",
   "created_on": "2026-11-22",
   "status": "NOT_COMPLETE_LOCAL_ACCEPTANCE",
   "phase": "P5_SALES_BACKEND_CONTINUATION",
   "pinned_branch": "dev",
-  "pinned_sha": "b316bf6359de228a7889fbeb95206c910175f968",
+  "pinned_sha": "79ab21925ee8c418c0772611fa34d5d3bd3a8246",
   "audited_on": "2026-12-07",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
@@ -791,6 +791,49 @@
       "explicit human Product/UX acceptance is not recorded",
       "no production-capacity or production-exposure claim"
     ],
+    "production_exposure": false
+  },
+  "p5_sales_final_engineering_gate_20261207": {
+    "status": "NOT_COMPLETE",
+    "starting_sha": "79ab21925ee8c418c0772611fa34d5d3bd3a8246",
+    "evidence_path": "evidence/collections-acceptance/sales-final-engineering-closure-20261207.md",
+    "frontend_changed": false,
+    "tests": {
+      "analysis": "46/46",
+      "finance_base": "35/35",
+      "service": "5/5",
+      "invoicing_unit": "20/20",
+      "invoicing_api": "15/15",
+      "tax_charge_fixture": "1/1",
+      "pos": "32/32",
+      "subledger_clean_clone": "42/42",
+      "security": "7/7",
+      "architecture": "23/23",
+      "release_build": "0 warnings, 0 errors"
+    },
+    "source_marker": {
+      "migration": "pos-forward-fix-zzz-analysis-source-marker-integrity.sql",
+      "canonical_scripts_verified": 320,
+      "parent_line_triggers": 12,
+      "concurrent_revision_probe": 7,
+      "rls_preserved": true
+    },
+    "performance": {
+      "baseline_candidate_no_markers_p95_ms_range": [472.2, 491.6],
+      "corrected_20_line_p95_ms": 354.7,
+      "target_ms": 300,
+      "errors": 0,
+      "status": "BLOCKER"
+    },
+    "retained_oracles": {
+      "sales_net_egp": 2200,
+      "collections_gross_debit_egp": 622815,
+      "collections_open_credit_egp": 30550,
+      "collections_signed_net_egp": 592265,
+      "collections_evidence_rows": 39,
+      "collections_recommendation_rows": 35,
+      "unresolved_evidence_references": 0
+    },
     "production_exposure": false
   },
   "p6_sales_autonomous_mission": {

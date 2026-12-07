@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## Final backend engineering handoff — 2026-12-07
+
+Resume from the final local candidate described in [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). The branch started this closure at `79ab21925ee8c418c0772611fa34d5d3bd3a8246`.
+
+Current evidence: Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, Invoicing API `15/15`, tax/charge fixture `1/1`, clean Subledger `42/42`, Security `7/7`, Architecture `23/23`, and clean Release builds. The new POS marker migration is applied and verified with FORCE RLS, rollback, concurrency, tenant isolation and repeatable-read source probes.
+
+Do not reuse the stale “two external Subledger defects” or `409.4ms` wording as current: the former was a reused-database contamination result and the latter was the pre-correction measurement. The current measured Invoicing p95 is `354.7ms` against the unchanged `300ms` assertion and remains a release blocker. Preserve the accepted Sales `2,200 EGP` and Collections `622,815 / 30,550 / 592,265 EGP`, 39/35 oracle. No frontend code changed; retained browser evidence is not a substitute for explicit human Product/UX acceptance. Do not authorize production exposure, P4 or `MODULE COMPLETE`.
+
 ## Authoritative continuation handoff — 2026-12-07
 
 Resume from `b316bf6359de228a7889fbeb95206c910175f968` using [sales-continuation-closure-20261207.md](evidence/collections-acceptance/sales-continuation-closure-20261207.md) as the current evidence boundary. Do not reopen the delegated product decisions or treat earlier owner-deferred statements as current blockers where the continuation implemented the approved direction.

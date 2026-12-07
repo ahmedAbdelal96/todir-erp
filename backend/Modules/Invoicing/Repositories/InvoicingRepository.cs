@@ -696,45 +696,47 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
     }
 
     public async Task FinalizeInTransactionAsync(ITransactionContext context, TenantId tenant, Guid invoiceId, Guid legalEntityId, string direction,
-        string documentType, string documentNumber, InvoiceFinalizationRequest request, string payloadHash, InvoiceFinalizationData data,
+        string documentType, string documentNumber, InvoiceFinalizationRequest request, string payloadHash, InvoiceAggregate draft, InvoiceFinalizationData data,
         Guid journalEntryId, IReadOnlyList<Guid> openItemIds, Guid actorId, Guid membershipId, Guid correlationId, string sequenceKey, string periodKey,
         CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var partySnapshot = new NpgsqlParameter { Value = data.PartyEvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb };
-        await using (var command = new NpgsqlCommand("insert into business_invoicing.invoice_party_snapshot(tenant_id,legal_entity_id,invoice_id,party_id,schema_version,evidence,captured_at) select tenant_id,legal_entity_id,id,party_id,1,$4,$5 from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction))
-        { Add(command, tenant.Value, legalEntityId, invoiceId, partySnapshot, now); await command.ExecuteNonQueryAsync(ct); }
+        await using (var command = new NpgsqlCommand("insert into business_invoicing.invoice_party_snapshot(tenant_id,legal_entity_id,invoice_id,party_id,schema_version,evidence,captured_at) values($1,$2,$3,$4,1,$5,$6)", context.Connection, context.Transaction))
+        { Add(command, tenant.Value, legalEntityId, invoiceId, draft.PartyId, partySnapshot, now); await command.ExecuteNonQueryAsync(ct); }
         if (data.AddressEvidenceJson is not null)
         {
             var addressSnapshot = new NpgsqlParameter { Value = data.AddressEvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb };
-            await using var command = new NpgsqlCommand("insert into business_invoicing.invoice_address_snapshot(tenant_id,legal_entity_id,invoice_id,address_id,schema_version,evidence,captured_at) select tenant_id,legal_entity_id,id,address_id,1,$4,$5 from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
-            Add(command, tenant.Value, legalEntityId, invoiceId, addressSnapshot, now); await command.ExecuteNonQueryAsync(ct);
+            await using var command = new NpgsqlCommand("insert into business_invoicing.invoice_address_snapshot(tenant_id,legal_entity_id,invoice_id,address_id,schema_version,evidence,captured_at) values($1,$2,$3,$4,1,$5,$6)", context.Connection, context.Transaction);
+            Add(command, tenant.Value, legalEntityId, invoiceId, draft.AddressId is { } addressId ? addressId : DBNull.Value, addressSnapshot, now); await command.ExecuteNonQueryAsync(ct);
         }
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.Prices.Select(price => BatchCommand(
-            "insert into business_invoicing.invoice_price_snapshot(tenant_id,legal_entity_id,invoice_id,line_id,resolved_unit_price,final_unit_price,evidence,schema_version) values($1,$2,$3,$4,$5,$6,$7,1)",
-            tenant.Value, legalEntityId, invoiceId, price.LineId, Db(price.ResolvedUnitPrice is null ? null : ParseRequired(price.ResolvedUnitPrice)), ParseRequired(price.FinalUnitPrice),
-            new NpgsqlParameter { Value = price.EvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })), ct);
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.Units.Select(unit => BatchCommand(
-            "update business_invoicing.invoice_line set unit_of_measure_id=$4,unit_code_snapshot=$5,product_evidence=$6::jsonb,unit_evidence=$7::jsonb where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and id=$8",
-            tenant.Value, legalEntityId, invoiceId, Db(unit.UnitOfMeasureId), Db(unit.UnitCode), Db(unit.ProductEvidenceJson), Db(unit.UnitEvidenceJson), unit.LineId)), ct);
         if (await ExecuteBatchAsync(context.Connection, context.Transaction, data.LineAmounts.Select(amount => BatchCommand(
             "update business_invoicing.invoice_line set line_net_total=$4,line_tax_total=$5,line_gross_total=$6 where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and id=$7",
             tenant.Value, legalEntityId, invoiceId, ParseRequired(amount.NetAmount), ParseRequired(amount.TaxAmount), ParseRequired(amount.GrossAmount), amount.LineId)), ct) != data.LineAmounts.Count)
             throw new InvoiceException("invoicing.invoice_not_found", "An invoice line disappeared during finalization.");
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.Taxes.Select(tax => BatchCommand(
+        var snapshotCommands = new List<NpgsqlBatchCommand>();
+        snapshotCommands.AddRange(data.Prices.Select(price => BatchCommand(
+            "insert into business_invoicing.invoice_price_snapshot(tenant_id,legal_entity_id,invoice_id,line_id,resolved_unit_price,final_unit_price,evidence,schema_version) values($1,$2,$3,$4,$5,$6,$7,1)",
+            tenant.Value, legalEntityId, invoiceId, price.LineId, Db(price.ResolvedUnitPrice is null ? null : ParseRequired(price.ResolvedUnitPrice)), ParseRequired(price.FinalUnitPrice),
+            new NpgsqlParameter { Value = price.EvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })));
+        snapshotCommands.AddRange(data.Units.Select(unit => BatchCommand(
+            "update business_invoicing.invoice_line set unit_of_measure_id=$4,unit_code_snapshot=$5,product_evidence=$6::jsonb,unit_evidence=$7::jsonb where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and id=$8",
+            tenant.Value, legalEntityId, invoiceId, Db(unit.UnitOfMeasureId), Db(unit.UnitCode), Db(unit.ProductEvidenceJson), Db(unit.UnitEvidenceJson), unit.LineId)));
+        snapshotCommands.AddRange(data.Taxes.Select(tax => BatchCommand(
             "insert into business_invoicing.invoice_tax_component(tenant_id,legal_entity_id,invoice_id,line_id,sequence,tax_code,tax_type_code,treatment,tax_base,tax_amount,evidence) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
             tenant.Value, legalEntityId, invoiceId, tax.LineId, tax.Sequence, tax.TaxCode, tax.TaxTypeCode, tax.Treatment, ParseRequired(tax.TaxableBase), ParseRequired(tax.TaxAmount),
-            new NpgsqlParameter { Value = tax.EvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })), ct);
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.DiscountAllocations.Select(allocation => BatchCommand(
+            new NpgsqlParameter { Value = tax.EvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })));
+        snapshotCommands.AddRange(data.DiscountAllocations.Select(allocation => BatchCommand(
             "insert into business_invoicing.invoice_discount_allocation(tenant_id,legal_entity_id,invoice_id,line_id,discount_type,source_amount,allocated_amount) values($1,$2,$3,$4,$5,$6,$7)",
-            tenant.Value, legalEntityId, invoiceId, allocation.LineId, allocation.DiscountType, ParseRequired(allocation.SourceAmount), ParseRequired(allocation.AllocatedAmount))), ct);
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.ChargeAllocations.Select(allocation => BatchCommand(
+            tenant.Value, legalEntityId, invoiceId, allocation.LineId, allocation.DiscountType, ParseRequired(allocation.SourceAmount), ParseRequired(allocation.AllocatedAmount))));
+        snapshotCommands.AddRange(data.ChargeAllocations.Select(allocation => BatchCommand(
             "insert into business_invoicing.invoice_charge_allocation(tenant_id,legal_entity_id,invoice_id,charge_id,line_id,allocated_amount) values($1,$2,$3,$4,$5,$6)",
-            tenant.Value, legalEntityId, invoiceId, allocation.ChargeId, allocation.LineId, ParseRequired(allocation.Amount))), ct);
-        await ExecuteBatchAsync(context.Connection, context.Transaction, data.Schedule.Select(line => BatchCommand(
+            tenant.Value, legalEntityId, invoiceId, allocation.ChargeId, allocation.LineId, ParseRequired(allocation.Amount))));
+        snapshotCommands.AddRange(data.Schedule.Select(line => BatchCommand(
             "insert into business_invoicing.invoice_payment_schedule(tenant_id,legal_entity_id,invoice_id,sequence,due_date,amount,currency_code,term_id,term_version_id,evidence) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             tenant.Value, legalEntityId, invoiceId, line.Sequence, line.DueDate, ParseRequired(line.Amount), line.CurrencyCode, Db(data.PaymentTermId), Db(data.PaymentTermVersionId),
-            data.PaymentTermEvidenceJson is null ? DBNull.Value : new NpgsqlParameter { Value = data.PaymentTermEvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })), ct);
+            data.PaymentTermEvidenceJson is null ? DBNull.Value : new NpgsqlParameter { Value = data.PaymentTermEvidenceJson, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb })));
+        await ExecuteBatchAsync(context.Connection, context.Transaction, snapshotCommands, ct);
         if (documentType is "CreditNote" or "DebitNote")
         {
             await using var relationship = new NpgsqlCommand("update business_invoicing.invoice_relationship set amount=$4 where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and relationship_type=$5", context.Connection, context.Transaction);
@@ -747,24 +749,12 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
             Add(update, tenant.Value, legalEntityId, invoiceId, documentNumber, ParseRequired(data.Totals.NetAmount), ParseRequired(data.Totals.TaxableAmount), ParseRequired(data.Totals.DiscountAmount), ParseRequired(data.Totals.ChargeAmount), ParseRequired(data.Totals.TaxAmount), ParseRequired(data.Totals.GrossAmount), ParseRequired(data.Totals.RoundingAdjustment), request.IdempotencyKey, now, actorId, journalEntryId, request.Version);
             if (await update.ExecuteNonQueryAsync(ct) != 1) throw new InvoiceException("invoicing.draft_changed", "The invoice changed before finalization completed.");
         }
-        await using (var number = new NpgsqlCommand("insert into business_invoicing.invoice_number_reference(tenant_id,legal_entity_id,invoice_id,sequence_key,period_key,document_number,allocated_at) values($1,$2,$3,$4,$5,$6,$7)", context.Connection, context.Transaction))
-        { Add(number, tenant.Value, legalEntityId, invoiceId, sequenceKey, periodKey, documentNumber, now); await number.ExecuteNonQueryAsync(ct); }
-        await using (var record = new NpgsqlCommand("insert into business_invoicing.invoice_finalization_record(tenant_id,legal_entity_id,invoice_id,idempotency_key,payload_hash,document_number,journal_entry_id,open_item_ids,actor_id,finalized_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", context.Connection, context.Transaction))
-        { Add(record, tenant.Value, legalEntityId, invoiceId, request.IdempotencyKey, payloadHash, documentNumber, journalEntryId, openItemIds.ToArray(), actorId, now); await record.ExecuteNonQueryAsync(ct); }
         var nextDue = data.Schedule.OrderBy(item => item.DueDate).Select(item => (DateOnly?)item.DueDate).FirstOrDefault();
-        await UpsertProjectionAsync(context.Connection, context.Transaction, tenant, legalEntityId, invoiceId, data.PartyDisplayName, nextDue, openItemIds.Count == 0 ? "Settled" : "Open", data.RegulatorySummary, ct);
-        string? sourceModule = null; Guid? sourceDocumentId = null; string? sourcePurpose = null;
-        await using (var source = new NpgsqlCommand("select source_module,source_document_id,source_purpose from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction))
-        {
-            Add(source, tenant.Value, legalEntityId, invoiceId);
-            await using var sourceReader = await source.ExecuteReaderAsync(ct);
-            if (await sourceReader.ReadAsync(ct))
-            {
-                sourceModule = sourceReader.IsDBNull(0) ? null : sourceReader.GetString(0);
-                sourceDocumentId = sourceReader.IsDBNull(1) ? null : sourceReader.GetGuid(1);
-                sourcePurpose = sourceReader.IsDBNull(2) ? null : sourceReader.GetString(2);
-            }
-        }
+        // LockForFinalizationAsync has already locked the immutable draft header. Reuse its
+        // source snapshot instead of rereading the same row after the lifecycle update.
+        var sourceModule = draft.Source?.SourceModule;
+        var sourceDocumentId = draft.Source?.SourceDocumentId;
+        var sourcePurpose = draft.Source?.Purpose;
         var sourcePayload = new { invoiceId, legalEntityId, direction, documentType, documentNumber, journalEntryId, openItemIds, sourceModule, sourceDocumentId, sourcePurpose, amount = ParseRequired(data.Totals.GrossAmount), currencyCode = data.Totals.CurrencyCode };
         context.AddOutbox(new(Guid.CreateVersion7(), "InvoiceFinalizedV1", JsonSerializer.Serialize(sourcePayload, JsonOptions), tenant, now, correlationId, invoiceId, "invoicing"));
         if (documentType is "CreditNote" or "DebitNote")
@@ -781,10 +771,24 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
             { invoiceId, originalInvoiceId, legalEntityId, direction, documentType, documentNumber, amount = ParseRequired(data.Totals.GrossAmount), currencyCode = data.Totals.CurrencyCode, sourceModule, sourceDocumentId, sourcePurpose }, JsonOptions),
                 tenant, now, correlationId, invoiceId, "invoicing"));
         }
-        var complianceSnapshot = await BuildComplianceSnapshotAsync(context, tenant, legalEntityId, invoiceId, direction, documentType, documentNumber, data, ct);
+        var complianceSnapshot = BuildComplianceSnapshot(draft, direction, documentType, documentNumber, data);
         var snapshotJson = new NpgsqlParameter { Value = JsonSerializer.Serialize(complianceSnapshot, JsonOptions), NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb };
-        await using (var snapshot = new NpgsqlCommand("insert into business_invoicing.invoice_compliance_snapshot(tenant_id,legal_entity_id,invoice_id,schema_version,snapshot,created_at) values($1,$2,$3,$4,$5,$6)", context.Connection, context.Transaction))
-        { Add(snapshot, tenant.Value, legalEntityId, invoiceId, complianceSnapshot.SchemaVersion, snapshotJson, now); await snapshot.ExecuteNonQueryAsync(ct); }
+        await using (var artifacts = new NpgsqlBatch(context.Connection, context.Transaction))
+        {
+            artifacts.BatchCommands.Add(BatchCommand(
+                "insert into business_invoicing.invoice_number_reference(tenant_id,legal_entity_id,invoice_id,sequence_key,period_key,document_number,allocated_at) values($1,$2,$3,$4,$5,$6,$7)",
+                tenant.Value, legalEntityId, invoiceId, sequenceKey, periodKey, documentNumber, now));
+            artifacts.BatchCommands.Add(BatchCommand(
+                "insert into business_invoicing.invoice_finalization_record(tenant_id,legal_entity_id,invoice_id,idempotency_key,payload_hash,document_number,journal_entry_id,open_item_ids,actor_id,finalized_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                tenant.Value, legalEntityId, invoiceId, request.IdempotencyKey, payloadHash, documentNumber, journalEntryId, openItemIds.ToArray(), actorId, now));
+            artifacts.BatchCommands.Add(BatchCommand(
+                "insert into business_invoicing.invoice_list_projection(tenant_id,legal_entity_id,invoice_id,party_display_name,settlement_summary,regulatory_summary,due_date,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(tenant_id,invoice_id) do update set party_display_name=excluded.party_display_name,settlement_summary=excluded.settlement_summary,regulatory_summary=excluded.regulatory_summary,due_date=excluded.due_date,updated_at=excluded.updated_at",
+                tenant.Value, legalEntityId, invoiceId, data.PartyDisplayName.Trim(), openItemIds.Count == 0 ? "Settled" : "Open", data.RegulatorySummary, Db(nextDue), now));
+            artifacts.BatchCommands.Add(BatchCommand(
+                "insert into business_invoicing.invoice_compliance_snapshot(tenant_id,legal_entity_id,invoice_id,schema_version,snapshot,created_at) values($1,$2,$3,$4,$5,$6)",
+                tenant.Value, legalEntityId, invoiceId, complianceSnapshot.SchemaVersion, snapshotJson, now));
+            await artifacts.ExecuteNonQueryAsync(ct);
+        }
         context.AddOutbox(new(Guid.CreateVersion7(), "InvoiceComplianceRequestedV1", JsonSerializer.Serialize(new
         { invoiceId, legalEntityId, documentNumber, schemaVersion = complianceSnapshot.SchemaVersion, idempotencyKey = request.IdempotencyKey }, JsonOptions), tenant, now, correlationId, invoiceId, "invoicing"));
         await NpgsqlAuditWriter.WriteAsync(context.Connection, context.Transaction, new(Guid.CreateVersion7(), tenant, legalEntityId, null, "User", actorId, membershipId, "invoicing", "invoice.finalized", "invoice", invoiceId, null,
@@ -849,25 +853,15 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task<InvoiceComplianceSnapshotContract> BuildComplianceSnapshotAsync(ITransactionContext context, TenantId tenant,
-        Guid legalEntityId, Guid invoiceId, string direction, string documentType, string documentNumber, InvoiceFinalizationData data, CancellationToken ct)
+    private static InvoiceComplianceSnapshotContract BuildComplianceSnapshot(InvoiceAggregate draft, string direction, string documentType, string documentNumber, InvoiceFinalizationData data)
     {
-        await using var header = new NpgsqlCommand("select document_date,posting_date,tax_date,supply_date,currency_code,price_mode from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
-        Add(header, tenant.Value, legalEntityId, invoiceId);
-        DateOnly documentDate; DateOnly postingDate; DateOnly taxDate; DateOnly? supplyDate; string currency; string priceMode;
-        await using (var reader = await header.ExecuteReaderAsync(ct))
+        var units = data.Units.ToDictionary(item => item.LineId);
+        var lineFacts = draft.Lines.Select(line =>
         {
-            if (!await reader.ReadAsync(ct)) throw new InvoiceException("invoicing.invoice_not_found", "Invoice was not found while building its immutable compliance snapshot.");
-            documentDate = reader.GetFieldValue<DateOnly>(0); postingDate = reader.GetFieldValue<DateOnly>(1); taxDate = reader.GetFieldValue<DateOnly>(2);
-            supplyDate = NDate(reader, 3); currency = reader.GetString(4).Trim(); priceMode = reader.GetString(5);
-        }
-        var lineFacts = new List<(Guid Id, int Sequence, Guid? Product, string Description, decimal Quantity, Guid? Unit, string? UnitCode, string? SourceLineReference)>();
-        await using (var lines = new NpgsqlCommand("select id,sequence,product_variant_id,description,quantity,unit_of_measure_id,unit_code_snapshot,source_line_reference from business_invoicing.invoice_line where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 order by sequence", context.Connection, context.Transaction))
-        {
-            Add(lines, tenant.Value, legalEntityId, invoiceId);
-            await using var reader = await lines.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct)) lineFacts.Add((reader.GetGuid(0), reader.GetInt32(1), NGuid(reader, 2), reader.GetString(3), reader.GetDecimal(4), NGuid(reader, 5), NText(reader, 6), NText(reader, 7)));
-        }
+            var unit = units[line.Id];
+            return (Id: line.Id, Sequence: line.Sequence, Product: line.ProductVariantId, Description: line.Description, Quantity: line.Quantity,
+                Unit: unit.UnitOfMeasureId, UnitCode: unit.UnitCode, SourceLineReference: line.SourceLineReference);
+        }).ToList();
         var prices = data.Prices.ToDictionary(item => item.LineId);
         var amounts = data.LineAmounts.ToDictionary(item => item.LineId);
         var linesContract = lineFacts.Select(line =>
@@ -881,8 +875,8 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         var charges = data.Charges.Select(charge => new InvoiceFrozenChargeContract(charge.Code, charge.Description, charge.Amount, charge.TaxTreatment,
             data.ChargeAllocations.Where(item => item.ChargeId == charge.Id).Select(item => new InvoiceFrozenChargeAllocationContract(item.LineId, item.Amount)).ToArray())).ToArray();
         var addressEvidence = data.AddressEvidenceJson;
-        return new(2, invoiceId, legalEntityId, direction, documentType, documentNumber, documentDate, postingDate, taxDate, supplyDate,
-            currency, priceMode, data.PartyEvidenceJson, addressEvidence, data.PaymentTermEvidenceJson, data.Totals.NetAmount, data.Totals.TaxableAmount,
+        return new(2, draft.Id, draft.LegalEntityId, direction, documentType, documentNumber, draft.DocumentDate, draft.PostingDate, draft.TaxDate, draft.SupplyDate,
+            draft.CurrencyCode, draft.PriceMode, data.PartyEvidenceJson, addressEvidence, data.PaymentTermEvidenceJson, data.Totals.NetAmount, data.Totals.TaxableAmount,
             data.Totals.DiscountAmount, data.Totals.ChargeAmount, data.Totals.TaxAmount, data.Totals.GrossAmount, linesContract, charges,
             data.Schedule.Select(item => new InvoiceScheduleContract(item.Sequence, item.DueDate, item.Amount, item.CurrencyCode)).ToArray(),
             ToFrozenFinancialContext(data.FinancialContext));
