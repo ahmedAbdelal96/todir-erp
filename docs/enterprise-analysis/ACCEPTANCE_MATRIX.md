@@ -1,6 +1,17 @@
 # P1 acceptance matrix
 
-## Final backend engineering gate — 2026-12-07
+## Final backend engineering closure — 2026-12-08
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Invoicing finalization performance | PASS | Unchanged 20-line p95 assertion passed on five fresh disposable PostgreSQL runs: `258.6ms`, `276.1ms`, `266.1ms`, `267.6ms`, `268.2ms` against `<=300ms`, zero errors. |
+| Invoicing functional integration | PASS | Fresh disposable API suite `16/16`; immutable snapshots, tax/charge totals, idempotency and atomic publication retained. |
+| Subledger clean-fixture regression | PASS | Fresh clone from `todir_collections_template_20261207`: `42/42`; reused-database failures remain contamination evidence only. |
+| Focused backend/security gates | PASS | Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing `20/20`, POS `32/32`, Security `7/7`, Architecture `23/23`. |
+| Retained financial oracles | PASS | Sales `2,200 EGP`; Collections `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations, zero unresolved references. |
+| Current release status | READY FOR FINAL HUMAN ACCEPTANCE | Backend-only technical scope is verified. No frontend code changed; production exposure and `MODULE COMPLETE` remain prohibited pending explicit human Product/UX acceptance. |
+
+## Historical final backend engineering gate — 2026-12-07
 
 | Gate | Result | Evidence / exact boundary |
 |---|---|---|

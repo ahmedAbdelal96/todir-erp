@@ -19,7 +19,6 @@ public sealed class LedgerRepository(
     TimeProvider clock) : ILedgerPostingEngine, ILedgerControlBalanceRead, ILedgerTreasuryBalanceRead, IManufacturingLedgerCloseRead
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public async Task<IReadOnlyList<ManufacturingLedgerFactSnapshot>> GetManufacturingFactsAsync(TenantId tenantId, LegalEntityId legalEntityId, Guid productionOrderId, CancellationToken cancellationToken = default)
     {
         return await transactions.ExecuteAsync(tenantId, async (context, token) =>
@@ -419,20 +418,12 @@ public sealed class LedgerRepository(
             throw new LedgerDomainException("ledger.fact_invalid", "The semantic accounting fact does not match the invoice direction and document type.");
         var payloadJson = JsonSerializer.Serialize(invoice, JsonOptions);
         var payloadHash = AccountingFactFingerprint.Compute(invoice);
-        var prior = await FindInvoiceFactAsync(context, fact, cancellationToken);
+        var prior = await FindOrInsertInvoiceFactAsync(context, fact, payloadJson, payloadHash, cancellationToken);
         if (prior is not null)
         {
             if (!string.Equals(prior.Value.Hash, payloadHash, StringComparison.Ordinal)) throw new LedgerDomainException("ledger.fact_duplicate_conflict", "The source invoice fact already exists with different financial facts.");
             if (prior.Value.Entry is { } priorEntry) return new(fact.FactId, priorEntry, prior.Value.EntryNumber!, "Posted", true);
         }
-        else
-        {
-            if (!await IsRegisteredProducerAsync(context, fact, cancellationToken)) throw new LedgerDomainException("ledger.fact_producer_unregistered", "Invoicing is not registered for this accounting fact type and version.");
-            await ExecuteAsync(context, "insert into finance_ledger.accounting_fact (tenant_id,legal_entity_id,id,fact_type,fact_version,source_module,source_reference,idempotency_key,business_date,posting_date,payload_jsonb,payload_hash,status,correlation_id,actor_id,received_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'Received',$13,$14,$15)", cancellationToken,
-                fact.TenantId.Value, fact.LegalEntityId.Value, fact.FactId, fact.FactType, fact.FactVersion, fact.SourceModule, fact.SourceReference, fact.IdempotencyKey,
-                fact.BusinessDate, fact.PostingDate, new NpgsqlParameter { Value = payloadJson, NpgsqlDbType = NpgsqlDbType.Jsonb }, payloadHash, fact.CorrelationId, fact.ActorId, clock.GetUtcNow());
-        }
-
         var customer = invoice.Direction == "Receivable";
         var reversal = invoice.DocumentType == "CreditNote";
         var postingEnvelope = new AccountingFactEnvelope<CustomerInvoicePostedPayload>(fact.FactId, fact.TenantId, fact.LegalEntityId, fact.FactType, fact.FactVersion,
@@ -445,23 +436,28 @@ public sealed class LedgerRepository(
         var exchangeRate = string.Equals(invoice.CurrencyCode, baseCurrency, StringComparison.OrdinalIgnoreCase) ? 1m
             : invoice.ExchangeRate ?? throw new LedgerDomainException("ledger.currency_mismatch", "A foreign-currency invoice requires an approved exchange-rate snapshot.");
         if (exchangeRate <= 0m) throw new LedgerDomainException("ledger.currency_mismatch", "Exchange rate must be positive.");
-        var configuration = invoice.ConfigurationVersionId ?? await ResolveConfigurationAsync(context, postingEnvelope, cancellationToken);
         var journalCode = customer ? "SALES" : "PURCHASE";
-        var postingContext = await ResolveInvoicePostingContextAsync(context, postingEnvelope, journalCode, cancellationToken);
+        var postingContext = await ResolveInvoicePostingContextAsync(context, postingEnvelope, journalCode, invoice.ConfigurationVersionId is null, cancellationToken);
+        var configuration = invoice.ConfigurationVersionId ?? postingContext.Configuration;
         var period = postingContext.Period;
         var rule = postingContext.Rule;
         var journal = postingContext.Journal;
         var determinations = new List<AccountDeterminationExplanation>();
         var controlRole = customer ? "Receivable" : "Payable";
-        var control = await ResolveAccountAsync(context, postingEnvelope, configuration, controlRole, null, invoice.PartyGroup, null, cancellationToken);
+        var revenueRole = customer ? "SalesRevenue" : "PurchaseExpense";
+        var lineGroups = invoice.Lines.GroupBy(line => line.CategoryCode, StringComparer.Ordinal).Select(group => new InvoiceLedgerLineContract(group.Key, group.Sum(line => line.NetAmount))).ToArray();
+        (Guid Id, AccountDeterminationExplanation Explanation) controlResult;
+        Dictionary<InvoiceAccountLookup, (Guid Id, AccountDeterminationExplanation Explanation)> categoryResult;
+        var accountResolution = await ResolveInvoiceControlAndCategoryAccountsAsync(context, postingEnvelope, configuration, controlRole, invoice.PartyGroup, revenueRole,
+            lineGroups.Select(line => new InvoiceAccountLookup(line.CategoryCode, null)).ToArray(), cancellationToken);
+        controlResult = accountResolution.Control;
+        categoryResult = accountResolution.CategoryAccounts;
+        var control = controlResult;
         determinations.Add(control.Explanation);
         var entries = new List<(Guid Account, decimal Debit, decimal Credit, string Role, decimal Amount, AccountDeterminationExplanation Evidence)>();
         var controlDebit = customer != reversal;
         entries.Add((control.Id, controlDebit ? invoice.GrossAmount : 0m, controlDebit ? 0m : invoice.GrossAmount, controlRole, invoice.GrossAmount, control.Explanation));
-        var revenueRole = customer ? "SalesRevenue" : "PurchaseExpense";
-        var lineGroups = invoice.Lines.GroupBy(line => line.CategoryCode, StringComparer.Ordinal).Select(group => new InvoiceLedgerLineContract(group.Key, group.Sum(line => line.NetAmount))).ToArray();
-        var categoryAccounts = await ResolveInvoiceAccountsAsync(context, postingEnvelope, configuration,
-            revenueRole, lineGroups.Select(line => new InvoiceAccountLookup(line.CategoryCode, null)).ToArray(), cancellationToken);
+        var categoryAccounts = categoryResult;
         foreach (var item in lineGroups)
         {
             var resolved = categoryAccounts[new(item.CategoryCode, null)];
@@ -487,23 +483,49 @@ public sealed class LedgerRepository(
         var entryId = Guid.CreateVersion7();
         var entryNumber = $"JE-{fact.FactId:N}";
         var now = clock.GetUtcNow();
-        await ExecuteAsync(context, "insert into finance_ledger.journal_entry (tenant_id,legal_entity_id,id,journal_id,fact_id,source_module,source_reference,entry_number,posting_date,accounting_period_id,fact_type,fact_version,currency_code,base_currency_code,posting_rule_version_id,accounting_configuration_version_id,description,correlation_id,actor_id,posted_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)", cancellationToken,
-            fact.TenantId.Value, fact.LegalEntityId.Value, entryId, journal, fact.FactId, fact.SourceModule, fact.SourceReference, entryNumber, fact.PostingDate, period, fact.FactType,
-            fact.FactVersion, invoice.CurrencyCode, baseCurrency, rule, configuration, $"{invoice.Direction} {invoice.DocumentType} posted", fact.CorrelationId, fact.ActorId, now);
-        var sequence = 1;
-        foreach (var line in entries)
+        var exchangeSnapshot = JsonSerializer.Serialize(new { rate = exchangeRate, reference = invoice.ExchangeRateReference, from = invoice.CurrencyCode, to = baseCurrency }, JsonOptions);
+        await using (var lineBatch = new NpgsqlBatch(context.Connection, context.Transaction))
         {
-            var exchangeSnapshot = new NpgsqlParameter { Value = JsonSerializer.Serialize(new { rate = exchangeRate, reference = invoice.ExchangeRateReference, from = invoice.CurrencyCode, to = baseCurrency }, JsonOptions), NpgsqlDbType = NpgsqlDbType.Jsonb };
-            var evidence = new NpgsqlParameter { Value = JsonSerializer.Serialize(new { specificity = line.Evidence.SpecificityRank, role = line.Role }, JsonOptions), NpgsqlDbType = NpgsqlDbType.Jsonb };
-            await ExecuteAsync(context, "insert into finance_ledger.journal_entry_line (tenant_id,legal_entity_id,id,journal_entry_id,sequence_no,account_id,debit,credit,currency_code,amount,semantic_role,account_role,account_mapping_id,account_mapping_version_id,determination_context,transaction_debit,transaction_credit,base_debit,base_credit,exchange_rate,exchange_rate_snapshot) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)", cancellationToken,
-                fact.TenantId.Value, fact.LegalEntityId.Value, Guid.CreateVersion7(), entryId, sequence++, line.Account, line.Debit, line.Credit, invoice.CurrencyCode, line.Amount,
-                line.Role, line.Evidence.AccountRole, line.Evidence.MappingId, line.Evidence.MappingVersionId, evidence, line.Debit, line.Credit, line.Debit * exchangeRate,
-                line.Credit * exchangeRate, exchangeRate, exchangeSnapshot);
+            var header = new NpgsqlBatchCommand("insert into finance_ledger.journal_entry (tenant_id,legal_entity_id,id,journal_id,fact_id,source_module,source_reference,entry_number,posting_date,accounting_period_id,fact_type,fact_version,currency_code,base_currency_code,posting_rule_version_id,accounting_configuration_version_id,description,correlation_id,actor_id,posted_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)");
+            header.Parameters.AddWithValue(fact.TenantId.Value); header.Parameters.AddWithValue(fact.LegalEntityId.Value); header.Parameters.AddWithValue(entryId); header.Parameters.AddWithValue(journal);
+            header.Parameters.AddWithValue(fact.FactId); header.Parameters.AddWithValue(fact.SourceModule); header.Parameters.AddWithValue(fact.SourceReference); header.Parameters.AddWithValue(entryNumber);
+            header.Parameters.AddWithValue(fact.PostingDate); header.Parameters.AddWithValue(period); header.Parameters.AddWithValue(fact.FactType); header.Parameters.AddWithValue(fact.FactVersion);
+            header.Parameters.AddWithValue(invoice.CurrencyCode); header.Parameters.AddWithValue(baseCurrency); header.Parameters.AddWithValue(rule); header.Parameters.AddWithValue(configuration);
+            header.Parameters.AddWithValue($"{invoice.Direction} {invoice.DocumentType} posted"); header.Parameters.AddWithValue(fact.CorrelationId); header.Parameters.AddWithValue(fact.ActorId); header.Parameters.AddWithValue(now);
+            lineBatch.BatchCommands.Add(header);
+            var sequence = 1;
+            foreach (var line in entries)
+            {
+                var command = new NpgsqlBatchCommand("insert into finance_ledger.journal_entry_line (tenant_id,legal_entity_id,id,journal_entry_id,sequence_no,account_id,debit,credit,currency_code,amount,semantic_role,account_role,account_mapping_id,account_mapping_version_id,determination_context,transaction_debit,transaction_credit,base_debit,base_credit,exchange_rate,exchange_rate_snapshot) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)");
+                var evidence = new NpgsqlParameter { Value = JsonSerializer.Serialize(new { specificity = line.Evidence.SpecificityRank, role = line.Role }, JsonOptions), NpgsqlDbType = NpgsqlDbType.Jsonb };
+                command.Parameters.AddWithValue(fact.TenantId.Value);
+                command.Parameters.AddWithValue(fact.LegalEntityId.Value);
+                command.Parameters.AddWithValue(Guid.CreateVersion7());
+                command.Parameters.AddWithValue(entryId);
+                command.Parameters.AddWithValue(sequence++);
+                command.Parameters.AddWithValue(line.Account);
+                command.Parameters.AddWithValue(line.Debit);
+                command.Parameters.AddWithValue(line.Credit);
+                command.Parameters.AddWithValue(invoice.CurrencyCode);
+                command.Parameters.AddWithValue(line.Amount);
+                command.Parameters.AddWithValue(line.Role);
+                command.Parameters.AddWithValue(line.Evidence.AccountRole);
+                command.Parameters.AddWithValue((object?)line.Evidence.MappingId ?? DBNull.Value);
+                command.Parameters.AddWithValue((object?)line.Evidence.MappingVersionId ?? DBNull.Value);
+                command.Parameters.Add(evidence);
+                command.Parameters.AddWithValue(line.Debit);
+                command.Parameters.AddWithValue(line.Credit);
+                command.Parameters.AddWithValue(line.Debit * exchangeRate);
+                command.Parameters.AddWithValue(line.Credit * exchangeRate);
+                command.Parameters.AddWithValue(exchangeRate);
+                command.Parameters.Add(new NpgsqlParameter { Value = exchangeSnapshot, NpgsqlDbType = NpgsqlDbType.Jsonb });
+                lineBatch.BatchCommands.Add(command);
+            }
+            await lineBatch.ExecuteNonQueryAsync(cancellationToken);
         }
-        await ExecuteAsync(context, "update finance_ledger.accounting_fact set status='Posted',posted_entry_id=$3,posted_at=$4 where tenant_id=$1 and id=$2", cancellationToken, fact.TenantId.Value, fact.FactId, entryId, now);
-        await RefreshAccountPeriodBalancesAsync(context, fact.TenantId.Value, fact.LegalEntityId.Value, entryId, cancellationToken);
+        await MarkInvoiceFactPostedAndRefreshBalancesAsync(context, fact.TenantId.Value, fact.LegalEntityId.Value, fact.FactId, entryId, now, cancellationToken);
         context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), LedgerEventTypes.JournalEntryPostedV1, JsonSerializer.Serialize(new { fact.FactId, entryId, entryNumber, fact.FactType }, JsonOptions), fact.TenantId, now, fact.CorrelationId, fact.FactId, "ledger"));
-        return new(fact.FactId, entryId, entryNumber, "Posted", false, determinations);
+        return new(fact.FactId, entryId, entryNumber, "Posted", false, determinations, configuration);
     }
 
     public async Task<InvoiceAccountingPreview> PreviewInvoiceInTransactionAsync(ITransactionContext context,
@@ -541,12 +563,69 @@ public sealed class LedgerRepository(
         return id ?? throw new LedgerDomainException("ledger.configuration_missing", "No active accounting configuration exists for this legal entity.");
     }
 
-    private static async Task<(string Hash, Guid? Entry, string? EntryNumber)?> FindInvoiceFactAsync(ITransactionContext context, AccountingFactEnvelope<IAccountingFactPayload> fact, CancellationToken ct)
+    private async Task<(string Hash, Guid? Entry, string? EntryNumber)?> FindOrInsertInvoiceFactAsync(ITransactionContext context,
+        AccountingFactEnvelope<IAccountingFactPayload> fact, string payloadJson, string payloadHash, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("select payload_hash,posted_entry_id,(select entry_number from finance_ledger.journal_entry e where e.tenant_id=f.tenant_id and e.id=f.posted_entry_id) from finance_ledger.accounting_fact f where tenant_id=$1 and legal_entity_id=$2 and (idempotency_key=$3 or (source_module=$4 and source_reference=$5 and fact_type=$6 and fact_version=$7)) for update", context.Connection, context.Transaction);
-        command.Parameters.AddWithValue(fact.TenantId.Value); command.Parameters.AddWithValue(fact.LegalEntityId.Value); command.Parameters.AddWithValue(fact.IdempotencyKey); command.Parameters.AddWithValue(fact.SourceModule); command.Parameters.AddWithValue(fact.SourceReference); command.Parameters.AddWithValue(fact.FactType); command.Parameters.AddWithValue(fact.FactVersion);
+        const string sql = """
+            with existing as (
+                select f.payload_hash,(f.posted_entry_id),
+                       (select entry_number from finance_ledger.journal_entry e where e.tenant_id=f.tenant_id and e.id=f.posted_entry_id) as entry_number
+                from finance_ledger.accounting_fact f
+                where f.tenant_id=$1 and f.legal_entity_id=$2
+                  and (f.idempotency_key=$8 or (f.source_module=$6 and f.source_reference=$7 and f.fact_type=$4 and f.fact_version=$5))
+                for update
+            ), registered as (
+                select exists(
+                    select 1 from finance_ledger.fact_producer_registration
+                    where tenant_id=$16 and legal_entity_id=$17 and producer_module=$18
+                      and fact_type=$19 and fact_version=$20 and status='Active'
+                ) as is_registered
+            ), inserted as (
+                insert into finance_ledger.accounting_fact
+                    (tenant_id,legal_entity_id,id,fact_type,fact_version,source_module,source_reference,idempotency_key,
+                     business_date,posting_date,payload_jsonb,payload_hash,status,correlation_id,actor_id,received_at)
+                select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'Received',$13,$14,$15
+                from registered
+                where is_registered and not exists(select 1 from existing)
+                on conflict do nothing
+                returning 1
+            )
+            select 0 as result_kind, payload_hash, posted_entry_id, entry_number from existing
+            union all
+            select 1, null::text, null::uuid, null::text from inserted
+            union all
+            select 2, null::text, null::uuid, null::text from registered where not is_registered and not exists(select 1 from existing)
+            union all
+            select 3, null::text, null::uuid, null::text from registered where is_registered and not exists(select 1 from existing) and not exists(select 1 from inserted)
+            """;
+        await using var command = new NpgsqlCommand(sql, context.Connection, context.Transaction);
+        command.Parameters.AddWithValue(fact.TenantId.Value);
+        command.Parameters.AddWithValue(fact.LegalEntityId.Value);
+        command.Parameters.AddWithValue(fact.FactId);
+        command.Parameters.AddWithValue(fact.FactType);
+        command.Parameters.AddWithValue(fact.FactVersion);
+        command.Parameters.AddWithValue(fact.SourceModule);
+        command.Parameters.AddWithValue(fact.SourceReference);
+        command.Parameters.AddWithValue(fact.IdempotencyKey);
+        command.Parameters.AddWithValue(fact.BusinessDate);
+        command.Parameters.AddWithValue(fact.PostingDate);
+        command.Parameters.Add(new NpgsqlParameter { Value = payloadJson, NpgsqlDbType = NpgsqlDbType.Jsonb });
+        command.Parameters.AddWithValue(payloadHash);
+        command.Parameters.AddWithValue(fact.CorrelationId);
+        command.Parameters.AddWithValue(fact.ActorId);
+        command.Parameters.AddWithValue(clock.GetUtcNow());
+        command.Parameters.AddWithValue(fact.TenantId.Value);
+        command.Parameters.AddWithValue(fact.LegalEntityId.Value);
+        command.Parameters.AddWithValue(fact.SourceModule);
+        command.Parameters.AddWithValue(fact.FactType);
+        command.Parameters.AddWithValue(fact.FactVersion);
         await using var reader = await command.ExecuteReaderAsync(ct);
-        return await reader.ReadAsync(ct) ? (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetGuid(1), reader.IsDBNull(2) ? null : reader.GetString(2)) : null;
+        if (!await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.fact_not_persisted", "Accounting fact could not be persisted.");
+        var kind = reader.GetInt32(0);
+        if (kind == 1) return null;
+        if (kind == 2) throw new LedgerDomainException("ledger.fact_producer_unregistered", "Invoicing is not registered for this accounting fact type and version.");
+        if (kind == 3) throw new LedgerDomainException("ledger.fact_not_persisted", "Accounting fact could not be persisted.");
+        return (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetString(3));
     }
 
     public async Task<LedgerPostingResult> PostAsync(AccountingFactEnvelope<IAccountingFactPayload> fact, CancellationToken cancellationToken = default)
@@ -1597,6 +1676,56 @@ public sealed class LedgerRepository(
 
     private sealed record InvoiceAccountLookup(string? CategoryCode, string? TaxCode);
 
+    private static async Task<((Guid Id, AccountDeterminationExplanation Explanation) Control,
+        Dictionary<InvoiceAccountLookup, (Guid Id, AccountDeterminationExplanation Explanation)> CategoryAccounts)> ResolveInvoiceControlAndCategoryAccountsAsync(
+        ITransactionContext context, AccountingFactEnvelope<CustomerInvoicePostedPayload> fact, Guid configurationId, string controlRole,
+        string? partyGroup, string categoryRole, IReadOnlyList<InvoiceAccountLookup> lookups, CancellationToken ct)
+    {
+        const string controlSql = "with candidates as (select m.id as mapping_id,v.id as mapping_version_id,v.target_account_id,v.specificity_rank,count(*) over (partition by v.specificity_rank) as rank_count,max(v.specificity_rank) over () as max_rank,m.code,v.version_number,a.code as account_code from finance_ledger.account_mapping m join finance_ledger.account_role r on r.tenant_id=m.tenant_id and r.legal_entity_id=m.legal_entity_id and r.id=m.role_id join finance_ledger.account_mapping_version v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.mapping_id=m.id join finance_ledger.account a on a.tenant_id=v.tenant_id and a.legal_entity_id=v.legal_entity_id and a.id=v.target_account_id where m.tenant_id=$1 and m.legal_entity_id=$2 and r.code=$3 and v.accounting_configuration_version_id=$8 and m.status='Active' and v.status='Active' and a.status='Active' and a.allow_direct_posting=true and v.effective_from <= $4 and (v.effective_to is null or v.effective_to >= $4) and (v.product_category_code is null or v.product_category_code=$5) and (v.party_group_code is null or v.party_group_code=$6) and (v.tax_code is null or v.tax_code=$7)) select mapping_id,mapping_version_id,target_account_id,rank_count,code,version_number,account_code,specificity_rank from candidates where specificity_rank=max_rank";
+        const string categorySql = "with requested as (select * from unnest($5::text[],$6::text[]) as k(category_code,tax_code)), candidates as (select k.category_code,k.tax_code,m.id as mapping_id,v.id as mapping_version_id,v.target_account_id,v.specificity_rank,count(*) over(partition by k.category_code,k.tax_code,v.specificity_rank) as rank_count,max(v.specificity_rank) over(partition by k.category_code,k.tax_code) as max_rank,m.code,v.version_number,a.code as account_code from requested k join finance_ledger.account_mapping m on m.tenant_id=$1 and m.legal_entity_id=$2 join finance_ledger.account_role r on r.tenant_id=m.tenant_id and r.legal_entity_id=m.legal_entity_id and r.id=m.role_id and r.code=$3 join finance_ledger.account_mapping_version v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.mapping_id=m.id join finance_ledger.account a on a.tenant_id=v.tenant_id and a.legal_entity_id=v.legal_entity_id and a.id=v.target_account_id where v.accounting_configuration_version_id=$4 and m.status='Active' and v.status='Active' and a.status='Active' and a.allow_direct_posting=true and v.effective_from <= $7 and (v.effective_to is null or v.effective_to >= $7) and (v.product_category_code is null or v.product_category_code=k.category_code) and v.party_group_code is null and (v.tax_code is null or v.tax_code=k.tax_code)) select category_code,tax_code,mapping_id,mapping_version_id,target_account_id,rank_count,code,version_number,account_code,specificity_rank from candidates where specificity_rank=max_rank order by category_code,tax_code";
+        await using var batch = new NpgsqlBatch(context.Connection, context.Transaction);
+        var control = new NpgsqlBatchCommand(controlSql);
+        control.Parameters.AddWithValue(fact.TenantId.Value); control.Parameters.AddWithValue(fact.LegalEntityId.Value); control.Parameters.AddWithValue(controlRole);
+        control.Parameters.AddWithValue(fact.PostingDate); control.Parameters.AddWithValue(DBNull.Value); control.Parameters.AddWithValue((object?)partyGroup ?? DBNull.Value); control.Parameters.AddWithValue(DBNull.Value); control.Parameters.AddWithValue(configurationId);
+        batch.BatchCommands.Add(control);
+        var category = new NpgsqlBatchCommand(categorySql);
+        category.Parameters.AddWithValue(fact.TenantId.Value); category.Parameters.AddWithValue(fact.LegalEntityId.Value); category.Parameters.AddWithValue(categoryRole); category.Parameters.AddWithValue(configurationId);
+        category.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text, Value = lookups.Select(item => item.CategoryCode).ToArray() });
+        category.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text, Value = lookups.Select(item => item.TaxCode).ToArray() });
+        category.Parameters.AddWithValue(fact.PostingDate);
+        batch.BatchCommands.Add(category);
+
+        await using var reader = await batch.ExecuteReaderAsync(ct);
+        var controls = new List<(Guid MappingId, Guid MappingVersionId, Guid Id, int Count, string Mapping, long Version, string AccountCode, int Rank)>();
+        while (await reader.ReadAsync(ct)) controls.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetInt32(3), reader.GetString(4), reader.GetInt64(5), reader.GetString(6), reader.GetInt32(7)));
+        if (controls.Count == 0) throw new LedgerDomainException("ledger.account_mapping_missing", $"No active account mapping exists for role {controlRole}.");
+        if (controls.Any(row => row.Count > 1) || controls.Select(row => row.Id).Distinct().Count() != 1) throw new LedgerDomainException("ledger.account_mapping_conflict", $"More than one account mapping matches role {controlRole}.");
+        var selectedControl = controls[0];
+        var controlResult = (selectedControl.Id, new AccountDeterminationExplanation(controlRole, selectedControl.Mapping, selectedControl.Version, selectedControl.MappingId,
+            selectedControl.MappingVersionId, selectedControl.AccountCode, selectedControl.Id, fact.LegalEntityId.Value, selectedControl.Rank,
+            $"highest matching specificity rank {selectedControl.Rank}; category=*; partyGroup={partyGroup ?? "*"}; taxCode=*"));
+
+        if (!await reader.NextResultAsync(ct)) throw new LedgerDomainException("ledger.account_mapping_missing", $"No active account mapping exists for role {categoryRole}.");
+        var candidates = new Dictionary<InvoiceAccountLookup, List<(Guid MappingId, Guid MappingVersionId, Guid Id, int Count, string Mapping, long Version, string AccountCode, int Rank)>>();
+        while (await reader.ReadAsync(ct))
+        {
+            var lookup = new InvoiceAccountLookup(reader.IsDBNull(0) ? null : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+            if (!candidates.TryGetValue(lookup, out var rows)) candidates[lookup] = rows = [];
+            rows.Add((reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), reader.GetInt32(5), reader.GetString(6), reader.GetInt64(7), reader.GetString(8), reader.GetInt32(9)));
+        }
+        var categoryResult = new Dictionary<InvoiceAccountLookup, (Guid Id, AccountDeterminationExplanation Explanation)>();
+        foreach (var lookup in lookups.Distinct())
+        {
+            if (!candidates.TryGetValue(lookup, out var rows) || rows.Count == 0) throw new LedgerDomainException("ledger.account_mapping_missing", $"No active account mapping exists for role {categoryRole}.");
+            if (rows.Any(row => row.Count > 1) || rows.Select(row => row.Id).Distinct().Count() != 1) throw new LedgerDomainException("ledger.account_mapping_conflict", $"More than one account mapping matches role {categoryRole}.");
+            var selected = rows[0];
+            categoryResult.Add(lookup, (selected.Id, new AccountDeterminationExplanation(categoryRole, selected.Mapping, selected.Version, selected.MappingId, selected.MappingVersionId,
+                selected.AccountCode, selected.Id, fact.LegalEntityId.Value, selected.Rank,
+                $"highest matching specificity rank {selected.Rank}; category={lookup.CategoryCode ?? "*"}; partyGroup=*; taxCode={lookup.TaxCode ?? "*"}")));
+        }
+        return (controlResult, categoryResult);
+    }
+
     private static async Task<Dictionary<InvoiceAccountLookup, (Guid Id, AccountDeterminationExplanation Explanation)>> ResolveInvoiceAccountsAsync(
         ITransactionContext context, AccountingFactEnvelope<CustomerInvoicePostedPayload> fact, Guid configurationId, string role,
         IReadOnlyList<InvoiceAccountLookup> lookups, CancellationToken ct)
@@ -1646,8 +1775,8 @@ public sealed class LedgerRepository(
         await using var command = new NpgsqlCommand("select p.id from finance_ledger.accounting_period p where p.tenant_id=$1 and p.legal_entity_id=$2 and p.start_date <= $3 and p.end_date >= $3 and p.status='Open' and not exists (select 1 from finance_ledger.financial_lock l where l.tenant_id=p.tenant_id and l.legal_entity_id=p.legal_entity_id and l.status='Active' and l.start_date <= $3 and (l.end_date is null or l.end_date >= $3)) for update", context.Connection, context.Transaction); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(entityId); command.Parameters.AddWithValue(postingDate); var ids = new List<Guid>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) ids.Add(reader.GetGuid(0)); if (ids.Count == 0) throw new LedgerDomainException("ledger.period_locked", "Posting date has no open, unlocked accounting period."); if (ids.Count > 1) throw new LedgerDomainException("ledger.period_ambiguous", "Posting date resolves to more than one accounting period."); return ids[0];
     }
 
-    private static async Task<(Guid Period, Guid Rule, Guid Journal)> ResolveInvoicePostingContextAsync(
-        ITransactionContext context, AccountingFactEnvelope<CustomerInvoicePostedPayload> fact, string journalCode, CancellationToken ct)
+    private static async Task<(Guid Period, Guid Rule, Guid Journal, Guid Configuration)> ResolveInvoicePostingContextAsync(
+        ITransactionContext context, AccountingFactEnvelope<CustomerInvoicePostedPayload> fact, string journalCode, bool includeConfiguration, CancellationToken ct)
     {
         await using var batch = new NpgsqlBatch(context.Connection, context.Transaction);
         var period = new NpgsqlBatchCommand("select p.id from finance_ledger.accounting_period p where p.tenant_id=$1 and p.legal_entity_id=$2 and p.start_date <= $3 and p.end_date >= $3 and p.status='Open' and not exists (select 1 from finance_ledger.financial_lock l where l.tenant_id=p.tenant_id and l.legal_entity_id=p.legal_entity_id and l.status='Active' and l.start_date <= $3 and (l.end_date is null or l.end_date >= $3)) for update");
@@ -1659,6 +1788,12 @@ public sealed class LedgerRepository(
         var journal = new NpgsqlBatchCommand("select id from finance_ledger.journal where tenant_id=$1 and legal_entity_id=$2 and code=$3 and status='Active'");
         journal.Parameters.AddWithValue(fact.TenantId.Value); journal.Parameters.AddWithValue(fact.LegalEntityId.Value); journal.Parameters.AddWithValue(journalCode);
         batch.BatchCommands.Add(journal);
+        if (includeConfiguration)
+        {
+            var configuration = new NpgsqlBatchCommand("select c.active_configuration_version_id from finance_ledger.ledger_entity_configuration c join finance_ledger.accounting_configuration_version v on v.tenant_id=c.tenant_id and v.legal_entity_id=c.legal_entity_id and v.id=c.active_configuration_version_id and v.status='Active' where c.tenant_id=$1 and c.legal_entity_id=$2 for share of c");
+            configuration.Parameters.AddWithValue(fact.TenantId.Value); configuration.Parameters.AddWithValue(fact.LegalEntityId.Value);
+            batch.BatchCommands.Add(configuration);
+        }
 
         await using var reader = await batch.ExecuteReaderAsync(ct);
         var periodIds = new List<Guid>();
@@ -1668,7 +1803,14 @@ public sealed class LedgerRepository(
         if (!await reader.NextResultAsync(ct) || !await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.posting_rule_missing", "No active posting rule matches this accounting fact.");
         var ruleId = reader.GetGuid(0);
         if (!await reader.NextResultAsync(ct) || !await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.journal_missing", $"The {journalCode} journal is not configured.");
-        return (periodIds[0], ruleId, reader.GetGuid(0));
+        var journalId = reader.GetGuid(0);
+        var configurationId = Guid.Empty;
+        if (includeConfiguration)
+        {
+            if (!await reader.NextResultAsync(ct) || !await reader.ReadAsync(ct)) throw new LedgerDomainException("ledger.configuration_missing", "No active accounting configuration exists for this legal entity.");
+            configurationId = reader.GetGuid(0);
+        }
+        return (periodIds[0], ruleId, journalId, configurationId);
     }
 
     private static async Task<Guid> ResolveRuleAsync(ITransactionContext context, string factType, int factVersion, DateOnly postingDate, Guid tenantId, Guid entityId, CancellationToken ct)
@@ -1723,5 +1865,12 @@ public sealed class LedgerRepository(
     {
         const string sql = "insert into finance_ledger.account_period_balance (tenant_id,legal_entity_id,account_id,fiscal_year_id,accounting_period_id,dimension_key,currency_code,opening_debit,opening_credit,period_debit,period_credit,closing_balance,updated_at) select e.tenant_id,e.legal_entity_id,l.account_id,p.fiscal_year_id,e.accounting_period_id,'',e.base_currency_code,sum(case when e.fact_type='OpeningBalancePosted' then l.base_debit else 0 end),sum(case when e.fact_type='OpeningBalancePosted' then l.base_credit else 0 end),sum(case when e.fact_type='OpeningBalancePosted' then 0 else l.base_debit end),sum(case when e.fact_type='OpeningBalancePosted' then 0 else l.base_credit end),sum(l.base_debit-l.base_credit),now() from finance_ledger.journal_entry e join finance_ledger.accounting_period p on p.tenant_id=e.tenant_id and p.legal_entity_id=e.legal_entity_id and p.id=e.accounting_period_id join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.legal_entity_id=e.legal_entity_id and l.journal_entry_id=e.id where e.tenant_id=$1 and e.legal_entity_id=$2 and e.id=$3 group by e.tenant_id,e.legal_entity_id,l.account_id,p.fiscal_year_id,e.accounting_period_id,e.base_currency_code order by l.account_id,e.accounting_period_id,e.base_currency_code on conflict (tenant_id,legal_entity_id,account_id,accounting_period_id,dimension_key,currency_code) do update set opening_debit=finance_ledger.account_period_balance.opening_debit+excluded.opening_debit,opening_credit=finance_ledger.account_period_balance.opening_credit+excluded.opening_credit,period_debit=finance_ledger.account_period_balance.period_debit+excluded.period_debit,period_credit=finance_ledger.account_period_balance.period_credit+excluded.period_credit,closing_balance=finance_ledger.account_period_balance.closing_balance+excluded.closing_balance,updated_at=now()";
         await ExecuteAsync(context, sql, ct, tenantId, entityId, entryId);
+    }
+
+    private static async Task MarkInvoiceFactPostedAndRefreshBalancesAsync(ITransactionContext context, Guid tenantId, Guid entityId,
+        Guid factId, Guid entryId, DateTimeOffset postedAt, CancellationToken ct)
+    {
+        const string sql = "with posted as (update finance_ledger.accounting_fact set status='Posted',posted_entry_id=$3,posted_at=$4 where tenant_id=$1 and id=$2 returning 1) insert into finance_ledger.account_period_balance (tenant_id,legal_entity_id,account_id,fiscal_year_id,accounting_period_id,dimension_key,currency_code,opening_debit,opening_credit,period_debit,period_credit,closing_balance,updated_at) select e.tenant_id,e.legal_entity_id,l.account_id,p.fiscal_year_id,e.accounting_period_id,'',e.base_currency_code,sum(case when e.fact_type='OpeningBalancePosted' then l.base_debit else 0 end),sum(case when e.fact_type='OpeningBalancePosted' then l.base_credit else 0 end),sum(case when e.fact_type='OpeningBalancePosted' then 0 else l.base_debit end),sum(case when e.fact_type='OpeningBalancePosted' then 0 else l.base_credit end),sum(l.base_debit-l.base_credit),now() from finance_ledger.journal_entry e join finance_ledger.accounting_period p on p.tenant_id=e.tenant_id and p.legal_entity_id=e.legal_entity_id and p.id=e.accounting_period_id join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.legal_entity_id=e.legal_entity_id and l.journal_entry_id=e.id cross join posted where e.tenant_id=$5 and e.legal_entity_id=$6 and e.id=$7 group by e.tenant_id,e.legal_entity_id,l.account_id,p.fiscal_year_id,e.accounting_period_id,e.base_currency_code order by l.account_id,e.accounting_period_id,e.base_currency_code on conflict (tenant_id,legal_entity_id,account_id,accounting_period_id,dimension_key,currency_code) do update set opening_debit=finance_ledger.account_period_balance.opening_debit+excluded.opening_debit,opening_credit=finance_ledger.account_period_balance.opening_credit+excluded.opening_credit,period_debit=finance_ledger.account_period_balance.period_debit+excluded.period_debit,period_credit=finance_ledger.account_period_balance.period_credit+excluded.period_credit,closing_balance=finance_ledger.account_period_balance.closing_balance+excluded.closing_balance,updated_at=now()";
+        await ExecuteAsync(context, sql, ct, tenantId, factId, entryId, postedAt, tenantId, entityId, entryId);
     }
 }

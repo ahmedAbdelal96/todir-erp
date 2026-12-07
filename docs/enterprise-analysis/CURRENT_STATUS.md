@@ -1,18 +1,18 @@
 # Current status
 
-## Final backend engineering gate — 2026-12-07
+## Final backend engineering closure — 2026-12-08
 
-**Authoritative status:** `NOT COMPLETE`.
+**Authoritative status:** `READY_FOR_FINAL_HUMAN_ACCEPTANCE`.
 
-This section supersedes stale Subledger and Invoicing-performance wording below for the final gate. Starting SHA: `79ab21925ee8c418c0772611fa34d5d3bd3a8246`.
+This section supersedes stale performance and Subledger wording below for the current gate. The mission started from `6c98b9f24929029e9b1cc142ffb26bb8fb8dd0bd`.
 
-- Fresh local Release builds are clean. Analysis is `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, Security `7/7`, Architecture `23/23`, and fresh Invoicing API integration is `15/15`; the new finalized tax/charge fixture is `1/1`.
-- A clean disposable Subledger clone passed `42/42`. The old `-114/-50` output is a reused-database contamination artifact, not a current external Subledger defect.
-- POS source-marker integrity is migrated and manually verified for parent/line insert/update/delete, rollback, concurrent commit, RLS, and repeatable-read source boundaries. The marker migration is additive and FORCE RLS remains enabled.
-- Invoicing p95 improved from the equivalent candidate `472.2–491.6ms` range to `354.7ms` for 30 measured 20-line samples, but remains above the unchanged `300ms` assertion. This is the remaining technical performance blocker.
-- The accepted Sales and Collections financial oracles remain unchanged: Sales `2,200 EGP`; Collections `622,815 / 30,550 / 592,265 EGP`, 39 evidence, 35 recommendations, zero unresolved references. Existing browser evidence is retained; no frontend code changed and explicit human Product/UX approval is still absent.
+- Invoicing finalization now uses set-based immutable snapshot persistence and one atomic lifecycle/artifact batch while preserving snapshot-before-finalized ordering, financial validation and rollback.
+- The unchanged 20-line p95 gate passed on five fresh disposable PostgreSQL runs: `258.6ms`, `276.1ms`, `266.1ms`, `267.6ms`, and `268.2ms` (`30` samples each; zero errors; target `<=300ms`).
+- Final focused gates are green: Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, clean Subledger `42/42`, Security `7/7`, Architecture `23/23`, Invoicing API `16/16`, and Release build `0 warnings/0 errors`.
+- The accepted Sales and Collections financial oracles remain unchanged: Sales `2,200 EGP`; Collections gross debit `622,815 EGP`, open credit `30,550 EGP`, signed net `592,265 EGP`, `39` evidence, `35` recommendations, and zero unresolved references.
+- No frontend code changed. The backend is technically ready for final human Product/UX acceptance; production exposure, P4 expansion and `MODULE COMPLETE` remain prohibited until that approval.
 
-Full commands, database identities, phase measurements, F01–F50 boundary updates and marker proof are in [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). Do not claim production exposure, P4, or `MODULE COMPLETE`.
+Fresh commands and measurements are recorded in [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). Historical `NOT COMPLETE` and environment-blocked statements below are retained as historical records only.
 
 ## Authoritative continuation state — 2026-12-07
 

@@ -331,17 +331,11 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
         {
             var payloadHash = Hash(new { PartyId = partyId, Direction = direction, Polarity = polarity, SourceType = sourceType, Item = item });
             var id = Guid.CreateVersion7();
-            await using var insert = new NpgsqlCommand("insert into finance_subledger.party_open_item(tenant_id,legal_entity_id,id,party_id,direction,polarity,source_type,source_reference,source_schedule_reference,source_display_number,document_date,posting_date,due_date,transaction_currency,original_transaction_amount,open_transaction_amount,base_currency,original_base_amount,open_base_carrying_amount,control_account_role,control_account_reference,control_configuration_reference,historic_fx_snapshot,source_version,source_payload_hash,status,is_open,row_version,created_at,payment_term_snapshot) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$17,$17,$18,$19,$20,$21::jsonb,$22,$23,'Open',true,1,$24,$25::jsonb) on conflict do nothing", context.Connection, context.Transaction);
-            Add(insert, tenant.Value, entity.Value, id, partyId, direction.ToString(), polarity.ToString(), sourceType, item.SourceReference.Trim(), Db(Clean(item.SourceScheduleReference)), Db(Clean(item.SourceDisplayNumber)), item.DocumentDate, item.PostingDate, item.DueDate, NormalizeCurrency(item.TransactionCurrency), ParseAmount(item.OriginalTransactionAmount), NormalizeCurrency(item.BaseCurrency), ParseAmount(item.OriginalBaseAmount), item.ControlAccountRole, item.ControlAccountReference.Trim(), item.ControlConfigurationReference.Trim(), Db(item.HistoricFxSnapshot), item.SourceVersion, payloadHash, clock.GetUtcNow(), Db(item.PaymentTermSnapshot));
-            if (await insert.ExecuteNonQueryAsync(token) == 1)
+            if (await InsertOpenItemWithAuditAsync(context, tenant, entity, partyId, direction, polarity, sourceType, item, id, payloadHash, correlationId, actorId, token))
             {
                 ids.Add(id);
                 var occurredAt = clock.GetUtcNow();
                 EnqueueEvent(context, tenant, SubledgerEventTypes.OpenItemCreatedV1, new OpenItemCreatedEventV1(id, entity.Value, partyId, direction.ToString(), sourceType), id, correlationId ?? id, occurredAt);
-                if (actorId is { } actor && actor != Guid.Empty)
-                    await AuditAsync(context, tenant, entity, actor, null, "open_item_created", "party_open_item", id, null,
-                        JsonSerializer.Serialize(new { partyId, direction, polarity, sourceType }), null,
-                        correlationId ?? id, occurredAt, token);
                 continue;
             }
             await using var existing = new NpgsqlCommand("select id,source_payload_hash from finance_subledger.party_open_item where tenant_id=$1 and legal_entity_id=$2 and source_type=$3 and source_reference=$4 and source_schedule_reference is not distinct from $5::text", context.Connection, context.Transaction);
@@ -353,6 +347,44 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
             ids.Add(existingId);
         }
         return ids;
+    }
+
+    private async Task<bool> InsertOpenItemWithAuditAsync(ITransactionContext context, TenantId tenant, LegalEntityId entity, Guid partyId,
+        SubledgerDirection direction, OpenItemPolarity polarity, string sourceType, OpenItemSnapshotContract item, Guid id, string payloadHash,
+        Guid? correlationId, Guid? actorId, CancellationToken ct)
+    {
+        const string sql = """
+            with inserted as (
+                insert into finance_subledger.party_open_item
+                    (tenant_id,legal_entity_id,id,party_id,direction,polarity,source_type,source_reference,source_schedule_reference,
+                     source_display_number,document_date,posting_date,due_date,transaction_currency,original_transaction_amount,
+                     open_transaction_amount,base_currency,original_base_amount,open_base_carrying_amount,control_account_role,
+                     control_account_reference,control_configuration_reference,historic_fx_snapshot,source_version,source_payload_hash,
+                     status,is_open,row_version,created_at,payment_term_snapshot)
+                values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$17,$17,$18,$19,$20,$21::jsonb,$22,$23,'Open',true,1,$24,$25::jsonb)
+                on conflict do nothing
+                returning id
+            ), tenant_context as (
+                select set_config('app.tenant_id',$26,true)
+            ), audited as (
+                insert into platform.audit_entry
+                    (id,tenant_id,legal_entity_id,branch_id,actor_type,actor_id,membership_id,module,action,entity_type,entity_id,
+                     before_json,after_json,reason,source,correlation_id,trace_id,occurred_at,metadata_json)
+                select $27,$28,$29,null,'Human',$30,null,'subledger','open_item_created','party_open_item',inserted.id,
+                       null,$31::jsonb,null,'api',$32,$33,$34,null
+                from inserted cross join tenant_context
+                where $30::uuid is not null
+            )
+            select id from inserted
+            """;
+        await using var command = new NpgsqlCommand(sql, context.Connection, context.Transaction);
+        Add(command, tenant.Value, entity.Value, id, partyId, direction.ToString(), polarity.ToString(), sourceType, item.SourceReference.Trim(), Db(Clean(item.SourceScheduleReference)),
+            Db(Clean(item.SourceDisplayNumber)), item.DocumentDate, item.PostingDate, item.DueDate, NormalizeCurrency(item.TransactionCurrency), ParseAmount(item.OriginalTransactionAmount),
+            NormalizeCurrency(item.BaseCurrency), ParseAmount(item.OriginalBaseAmount), item.ControlAccountRole, item.ControlAccountReference.Trim(), item.ControlConfigurationReference.Trim(),
+            Db(item.HistoricFxSnapshot), item.SourceVersion, payloadHash, clock.GetUtcNow(), Db(item.PaymentTermSnapshot), tenant.Value.ToString("D"), Guid.CreateVersion7(), tenant.Value,
+            entity.Value, actorId is { } actor && actor != Guid.Empty ? actor : DBNull.Value,
+            JsonSerializer.Serialize(new { partyId, direction, polarity, sourceType }, JsonOptions), correlationId ?? id, Activity.Current?.TraceId.ToString(), clock.GetUtcNow());
+        return await command.ExecuteScalarAsync(ct) is Guid;
     }
 
     public async Task<IReadOnlyDictionary<Guid, (string TransactionCurrency, string BaseCurrency)>> GetApplicationCurrenciesAsync(TenantId tenant, LegalEntityId entity, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)

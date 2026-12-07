@@ -1,4 +1,4 @@
-# P5-SALES final backend engineering closure — 2026-12-07
+# Historical P5-SALES backend engineering gate — 2026-12-07
 
 ## Authoritative status
 
@@ -64,3 +64,28 @@ The historical `-114/-50` control-total output is reproducible only when the mut
 The accepted real-stack Sales oracle remains `2,200 EGP` with zero unresolved evidence references. The accepted Collections v3 oracle remains gross debit `622,815 EGP`, open credit `30,550 EGP`, signed net `592,265 EGP`, 39 evidence rows, 35 recommendations, and zero unresolved references. Existing real browser screenshots and the 2/2 browser acceptance remain retained evidence because no frontend code changed; fresh human Product/UX approval is not recorded.
 
 Remaining blockers are the measured Invoicing 20-line p95 (`354.7 ms` versus `300 ms`) and explicit human Product/UX acceptance. Production exposure remains prohibited.
+# Final p95 correction and backend acceptance — 2026-12-08
+
+This entry supersedes the 2026-12-07 performance blocker for the current source. The mission started from `6c98b9f24929029e9b1cc142ffb26bb8fb8dd0bd` and remained backend-only.
+
+## Implemented correction
+
+- Invoicing line amount, price, unit and tax snapshots now use bounded set-based PostgreSQL statements instead of one statement per line. Discount/charge allocations and schedules retain their existing immutable writes.
+- Lifecycle transition and finalized artifacts execute in one atomic batch after all immutable child snapshots, preserving `invoicing.finalized_immutable`, draft-version checks, idempotency and rollback semantics.
+- Temporary performance tracing was removed before the final measurements; no `TODIR_INVOICING_TRACE` or `LEDGER_TRACE` runtime path remains.
+
+## Fresh local evidence after the final source change
+
+| Gate | Result | Command / fixture |
+|---|---|---|
+| Invoicing API functional suite | PASS | `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c Release --no-build --filter 'FullyQualifiedName~InvoicingApiIntegrationTests&FullyQualifiedName!~FinalizationLatencyAndFiveHundredLinePreviewUseBoundedBatchWork'`; `16/16` on `todir_invoice_func_final6_20261208`. |
+| Invoicing p95 run 1 | PASS | `todir_invoice_perf_opt17_20261208`; `20-line p95=258.6ms`, `p50=234.5ms`, `p99=265.2ms`, `30` samples, zero errors. |
+| Invoicing p95 run 2 | PASS | `todir_invoice_perf_opt18_20261208`; `20-line p95=276.1ms`, `p50=234.4ms`, `p99=278.0ms`, `30` samples, zero errors. |
+| Invoicing p95 final post-cleanup run | PASS | `todir_invoice_perf_final19_20261208`; `20-line p95=266.1ms`, `p50=235.4ms`, `p99=266.8ms`, `30` samples, zero errors. |
+| Invoicing p95 final post-Subledger-fix run | PASS | `todir_invoice_perf_final20_20261208`; `20-line p95=267.6ms`, `p50=235.4ms`, `p99=288.8ms`, `30` samples, zero errors. |
+| Invoicing p95 final source run | PASS | `todir_invoice_perf_final21_20261208`; `20-line p95=268.2ms`, `p50=236.3ms`, `p99=290.1ms`, `30` samples, zero errors. |
+| Focused suites | PASS | Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, Security `7/7`, Architecture `23/23`, clean Subledger `42/42`. |
+| Release build | PASS | Integration and affected module Release builds completed with `0` warnings and `0` errors. |
+
+The unchanged performance assertion remains `p95 <= 300ms`; no target, financial formula, API contract, security boundary or ownership rule was weakened. The accepted Sales `2,200 EGP` and Collections v3 `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations and zero unresolved references remain unchanged. Backend technical work is ready for final human Product/UX acceptance; this is not a production-capacity or `MODULE COMPLETE` claim.
+

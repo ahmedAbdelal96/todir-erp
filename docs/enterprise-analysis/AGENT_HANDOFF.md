@@ -1,12 +1,12 @@
 # Future-agent handoff
 
-## Final backend engineering handoff — 2026-12-07
+## Final backend engineering handoff — 2026-12-08
 
-Resume from the final local candidate described in [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). The branch started this closure at `79ab21925ee8c418c0772611fa34d5d3bd3a8246`.
+The backend closure started at `6c98b9f24929029e9b1cc142ffb26bb8fb8dd0bd` and is described in [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md).
 
-Current evidence: Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, Invoicing API `15/15`, tax/charge fixture `1/1`, clean Subledger `42/42`, Security `7/7`, Architecture `23/23`, and clean Release builds. The new POS marker migration is applied and verified with FORCE RLS, rollback, concurrency, tenant isolation and repeatable-read source probes.
+Current evidence: Analysis `46/46`, FinanceBase `35/35`, Service `5/5`, Invoicing unit `20/20`, POS `32/32`, Invoicing API `16/16`, clean Subledger `42/42`, Security `7/7`, Architecture `23/23`, five passing 20-line p95 runs (`258.6/276.1/266.1/267.6/268.2ms`), and clean Release builds. The POS marker migration remains applied and verified with FORCE RLS, rollback, concurrency, tenant isolation and repeatable-read source probes.
 
-Do not reuse the stale “two external Subledger defects” or `409.4ms` wording as current: the former was a reused-database contamination result and the latter was the pre-correction measurement. The current measured Invoicing p95 is `354.7ms` against the unchanged `300ms` assertion and remains a release blocker. Preserve the accepted Sales `2,200 EGP` and Collections `622,815 / 30,550 / 592,265 EGP`, 39/35 oracle. No frontend code changed; retained browser evidence is not a substitute for explicit human Product/UX acceptance. Do not authorize production exposure, P4 or `MODULE COMPLETE`.
+The previous `354.7ms` p95 is superseded by the three fresh passing runs. Preserve the accepted Sales `2,200 EGP` and Collections `622,815 / 30,550 / 592,265 EGP`, `39/35` oracle. No frontend code changed; retained browser evidence is not a substitute for explicit human Product/UX acceptance. The backend is ready for that final approval; do not authorize production exposure, P4 or `MODULE COMPLETE`.
 
 ## Authoritative continuation handoff — 2026-12-07
 

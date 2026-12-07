@@ -260,7 +260,8 @@ public sealed record LedgerPostingResult(
     string EntryNumber,
     string Status,
     bool AlreadyPosted,
-    IReadOnlyList<AccountDeterminationExplanation>? Determinations = null);
+    IReadOnlyList<AccountDeterminationExplanation>? Determinations = null,
+    Guid? ConfigurationVersionId = null);
 
 public static class AccountingFactFingerprint
 {

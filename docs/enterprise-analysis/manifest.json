@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.31-p5-sales-final-engineering-gate-2026-12-07",
+  "version": "1.32-p5-sales-backend-closure-2026-12-08",
   "created_on": "2026-11-22",
-  "status": "NOT_COMPLETE_LOCAL_ACCEPTANCE",
+  "status": "READY_FOR_FINAL_HUMAN_ACCEPTANCE",
   "phase": "P5_SALES_BACKEND_CONTINUATION",
   "pinned_branch": "dev",
-  "pinned_sha": "79ab21925ee8c418c0772611fa34d5d3bd3a8246",
-  "audited_on": "2026-12-07",
+  "pinned_sha": "6c98b9f24929029e9b1cc142ffb26bb8fb8dd0bd",
+  "audited_on": "2026-12-08",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -761,7 +761,7 @@
     "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md"
   },
   "p5_sales_continuation_20261207": {
-    "status": "NOT_COMPLETE_LOCAL_ACCEPTANCE",
+    "status": "SUPERSEDED_HISTORICAL",
     "starting_sha": "b316bf6359de228a7889fbeb95206c910175f968",
     "evidence_path": "evidence/collections-acceptance/sales-continuation-closure-20261207.md",
     "owner_corrections": [
@@ -794,8 +794,8 @@
     "production_exposure": false
   },
   "p5_sales_final_engineering_gate_20261207": {
-    "status": "NOT_COMPLETE",
-    "starting_sha": "79ab21925ee8c418c0772611fa34d5d3bd3a8246",
+    "status": "READY_FOR_FINAL_HUMAN_ACCEPTANCE",
+    "starting_sha": "6c98b9f24929029e9b1cc142ffb26bb8fb8dd0bd",
     "evidence_path": "evidence/collections-acceptance/sales-final-engineering-closure-20261207.md",
     "frontend_changed": false,
     "tests": {
@@ -803,8 +803,7 @@
       "finance_base": "35/35",
       "service": "5/5",
       "invoicing_unit": "20/20",
-      "invoicing_api": "15/15",
-      "tax_charge_fixture": "1/1",
+      "invoicing_api": "16/16",
       "pos": "32/32",
       "subledger_clean_clone": "42/42",
       "security": "7/7",
@@ -820,10 +819,11 @@
     },
     "performance": {
       "baseline_candidate_no_markers_p95_ms_range": [472.2, 491.6],
-      "corrected_20_line_p95_ms": 354.7,
+      "corrected_20_line_p95_ms": 268.2,
+      "repeated_20_line_p95_ms": [258.6, 276.1, 266.1, 267.6, 268.2],
       "target_ms": 300,
       "errors": 0,
-      "status": "BLOCKER"
+      "status": "PASS"
     },
     "retained_oracles": {
       "sales_net_egp": 2200,
@@ -834,7 +834,12 @@
       "collections_recommendation_rows": 35,
       "unresolved_evidence_references": 0
     },
-    "production_exposure": false
+    "production_exposure": false,
+    "remaining_boundaries": [
+      "explicit human Product/UX acceptance is still required",
+      "local disposable measurements are not production-capacity certification",
+      "no frontend code changed and no MODULE COMPLETE claim is made"
+    ]
   },
   "p6_sales_autonomous_mission": {
     "status": "BLOCKED_EXTERNAL_CONTRACTS",

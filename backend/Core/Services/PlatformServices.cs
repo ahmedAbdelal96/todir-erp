@@ -59,14 +59,14 @@ public sealed class NpgsqlAuditWriter(NpgsqlDataSource dataSource) : IAuditWrite
     public static async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, AuditEntry entry, CancellationToken cancellationToken = default)
     {
         const string sql = "insert into platform.audit_entry (id, tenant_id, legal_entity_id, branch_id, actor_type, actor_id, membership_id, module, action, entity_type, entity_id, before_json, after_json, reason, source, correlation_id, trace_id, occurred_at, metadata_json) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19::jsonb)";
-        await using (var context = new NpgsqlCommand("select set_config('app.tenant_id', $1, true)", connection, transaction))
-        {
-            context.Parameters.AddWithValue(entry.TenantId.Value.ToString("D"));
-            await context.ExecuteNonQueryAsync(cancellationToken);
-        }
-        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        await using var batch = new NpgsqlBatch(connection, transaction);
+        var context = new NpgsqlBatchCommand("select set_config('app.tenant_id', $1, true)");
+        context.Parameters.AddWithValue(entry.TenantId.Value.ToString("D"));
+        batch.BatchCommands.Add(context);
+        var command = new NpgsqlBatchCommand(sql);
         command.Parameters.AddWithValue(entry.Id); command.Parameters.AddWithValue(entry.TenantId.Value); command.Parameters.AddWithValue((object?)entry.LegalEntityId ?? DBNull.Value); command.Parameters.AddWithValue((object?)entry.BranchId ?? DBNull.Value); command.Parameters.AddWithValue(entry.ActorType); command.Parameters.AddWithValue((object?)entry.ActorId ?? DBNull.Value); command.Parameters.AddWithValue((object?)entry.MembershipId ?? DBNull.Value); command.Parameters.AddWithValue(entry.Module); command.Parameters.AddWithValue(entry.Action); command.Parameters.AddWithValue(entry.EntityType); command.Parameters.AddWithValue(entry.EntityId); command.Parameters.AddWithValue((object?)entry.BeforeJson ?? DBNull.Value); command.Parameters.AddWithValue((object?)entry.AfterJson ?? DBNull.Value); command.Parameters.AddWithValue((object?)entry.Reason ?? DBNull.Value); command.Parameters.AddWithValue(entry.Source); command.Parameters.AddWithValue(entry.CorrelationId); command.Parameters.AddWithValue((object?)entry.TraceId ?? DBNull.Value); command.Parameters.AddWithValue(entry.OccurredAt); command.Parameters.AddWithValue((object?)entry.MetadataJson ?? DBNull.Value);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        batch.BatchCommands.Add(command);
+        await batch.ExecuteNonQueryAsync(cancellationToken);
     }
 }
 
@@ -94,22 +94,23 @@ public sealed class NpgsqlSequenceAllocator(NpgsqlDataSource dataSource) : ISequ
 {
     public async Task<string> AllocateAsync(ITransactionContext context, SequenceDefinition definition, CancellationToken cancellationToken = default)
     {
-        await using (var ensure = new NpgsqlCommand("insert into platform.sequence_definition(id,tenant_id,sequence_key,legal_entity_id,branch_id,scope_key,period_key,prefix_template,padding,mode,next_value,version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'Standard',$10,1) on conflict do nothing", context.Connection, context.Transaction))
-        {
-            ensure.Parameters.AddWithValue(Guid.CreateVersion7()); ensure.Parameters.AddWithValue(definition.TenantId.Value); ensure.Parameters.AddWithValue(definition.Key);
-            ensure.Parameters.AddWithValue((object?)definition.LegalEntityId ?? DBNull.Value); ensure.Parameters.AddWithValue((object?)definition.BranchId ?? DBNull.Value);
-            ensure.Parameters.AddWithValue((object?)definition.ScopeKey ?? DBNull.Value); ensure.Parameters.AddWithValue((object?)definition.PeriodKey ?? DBNull.Value);
-            ensure.Parameters.AddWithValue(definition.Prefix); ensure.Parameters.AddWithValue(definition.Padding); ensure.Parameters.AddWithValue(definition.NextValue);
-            await ensure.ExecuteNonQueryAsync(cancellationToken);
-        }
-        await using var command = new NpgsqlCommand("update platform.sequence_definition set next_value = next_value + 1, version = version + 1 where tenant_id = $1 and sequence_key = $2 and legal_entity_id is not distinct from $3 and branch_id is not distinct from $4 and scope_key is not distinct from $5 and period_key is not distinct from $6 returning prefix_template, next_value - 1, padding", context.Connection, context.Transaction);
+        await using var batch = new NpgsqlBatch(context.Connection, context.Transaction);
+        var ensure = new NpgsqlBatchCommand("insert into platform.sequence_definition(id,tenant_id,sequence_key,legal_entity_id,branch_id,scope_key,period_key,prefix_template,padding,mode,next_value,version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'Standard',$10,1) on conflict do nothing returning 1");
+        ensure.Parameters.AddWithValue(Guid.CreateVersion7()); ensure.Parameters.AddWithValue(definition.TenantId.Value); ensure.Parameters.AddWithValue(definition.Key);
+        ensure.Parameters.AddWithValue((object?)definition.LegalEntityId ?? DBNull.Value); ensure.Parameters.AddWithValue((object?)definition.BranchId ?? DBNull.Value);
+        ensure.Parameters.AddWithValue((object?)definition.ScopeKey ?? DBNull.Value); ensure.Parameters.AddWithValue((object?)definition.PeriodKey ?? DBNull.Value);
+        ensure.Parameters.AddWithValue(definition.Prefix); ensure.Parameters.AddWithValue(definition.Padding); ensure.Parameters.AddWithValue(definition.NextValue);
+        batch.BatchCommands.Add(ensure);
+        var command = new NpgsqlBatchCommand("update platform.sequence_definition set next_value = next_value + 1, version = version + 1 where tenant_id = $1 and sequence_key = $2 and legal_entity_id is not distinct from $3 and branch_id is not distinct from $4 and scope_key is not distinct from $5 and period_key is not distinct from $6 returning prefix_template, next_value - 1, padding");
         command.Parameters.AddWithValue(definition.TenantId.Value);
         command.Parameters.AddWithValue(definition.Key);
         command.Parameters.AddWithValue((object?)definition.LegalEntityId ?? DBNull.Value);
         command.Parameters.AddWithValue((object?)definition.BranchId ?? DBNull.Value);
         command.Parameters.AddWithValue((object?)definition.ScopeKey ?? DBNull.Value);
         command.Parameters.AddWithValue((object?)definition.PeriodKey ?? DBNull.Value);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        batch.BatchCommands.Add(command);
+        await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.NextResultAsync(cancellationToken)) throw new KeyNotFoundException("sequence.not_found");
         if (!await reader.ReadAsync(cancellationToken)) throw new KeyNotFoundException("sequence.not_found");
         var number = $"{reader.GetString(0)}{reader.GetInt64(1).ToString(CultureInfo.InvariantCulture).PadLeft(reader.GetInt32(2), '0')}";
         return number;

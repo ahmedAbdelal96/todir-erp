@@ -35,7 +35,6 @@ public sealed class InvoicingService(
     ITransactionalPlanningBudgetControlCapability? budgetControl = null) : IInvoicingSourceCapabilities, IServiceInvoiceReadCapability, IPosInvoicingCapabilities, IInvoicingCorrectionCapabilities, IInvoiceComplianceSnapshotCapability, IInvoiceFileReferenceCapability
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public async Task<Guid> CreateDraftAsync(TenantId tenant, Guid actorId, Guid membershipId, CreateInvoiceDraftRequest request, InvoiceDirection direction, Guid correlationId, CancellationToken ct)
         => await CreateDraftCoreAsync(tenant, actorId, membershipId, request, direction, null, correlationId, ct);
 
@@ -337,14 +336,18 @@ public sealed class InvoicingService(
                 if (prior is not null)
                     return new(invoiceId, prior.DocumentNumber, "Finalized", prior.Totals, prior.Schedule, prior.JournalEntryId, prior.OpenItemIds,
                         "Submit this finalized document through the configured compliance workflow.");
-                var documentNumber = await sequences.AllocateAsync(context,
+                string documentNumber;
+                documentNumber = await sequences.AllocateAsync(context,
                     new(sequenceKey, tenant, legalEntityId, draft.BranchId, draft.Direction.ToString(), periodKey, sequencePrefix, 6, 1), token);
-                var configurationId = await ledgerPosting.GetActiveConfigurationVersionIdAsync(context, tenant, new(legalEntityId), token);
                 var factType = InvoiceAccountingFactTypeResolver.Resolve(draft.Direction, draft.DocumentType);
-                var ledgerPayload = BuildLedgerPayload(calculation, configurationId);
+                // Ledger resolves the active configuration in the same posting-context batch.
+                // Keeping it out of the payload avoids a separate transaction round trip while
+                // preserving the immutable configuration selected by the posting transaction.
+                var ledgerPayload = BuildLedgerPayload(calculation, null);
                 var fact = new AccountingFactEnvelope<IAccountingFactPayload>(Guid.CreateVersion7(), tenant, new(legalEntityId), factType, 1, "invoicing", invoiceId.ToString("D"),
                     request.IdempotencyKey, draft.DocumentDate, draft.PostingDate, ledgerPayload, correlationId, actorId);
                 var posted = await ledgerPosting.PostInvoiceAsync(context, fact, ledgerPayload, token);
+                var configurationId = posted.ConfigurationVersionId ?? throw new InvoiceException("invoicing.configuration_unavailable", "Ledger did not return the immutable accounting configuration used for posting.");
                 await ApplyBudgetControlAsync(context, tenant, actorId, draft, invoiceId, request, data, token);
                 var openItems = new List<Guid>();
                 if (data.Schedule.Count > 0)

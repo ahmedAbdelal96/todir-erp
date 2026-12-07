@@ -1,6 +1,6 @@
 # Decision register
 
-## Final engineering-gate reconciliation — 2026-12-07
+## Final engineering-gate reconciliation — 2026-12-08
 
 The applied continuation decisions below are authoritative for the delegated implementation. Older `NEEDS_OWNER_APPROVAL`/`BLOCKED` rows remain historical policy records and do not describe missing engineering work where this table says applied.
 
@@ -11,7 +11,8 @@ The applied continuation decisions below are authoritative for the delegated imp
 | FinBase historical FX snapshot | `ENGINEERING_APPLIED_WITH_BOUNDARY` | Approved immutable snapshot and purpose are consumed by owner-module finalization; unsupported Analysis historical conversion remains deferred. |
 | Service charge-scoped identity | `ENGINEERING_APPLIED_WITH_DEPENDENCY` | T.6 Option 2 and retry idempotency are implemented/tested; incompatible multi-charge workflow expansion remains separately governed. |
 | POS source-marker lifecycle | `ENGINEERING_APPLIED_WITH_LOCAL_PROOF` | Parent/line OLD/NEW transitions, rollback, concurrency, RLS and RepeatableRead proof passed; no broader completeness guarantee is claimed. |
-| Current release gate | `NOT_COMPLETE` | Invoicing 20-line p95 is `354.7ms` vs unchanged `300ms`; explicit human Product/UX acceptance is absent. |
+| Invoicing finalization performance | `ENGINEERING_APPLIED_AND_VERIFIED` | Set-based immutable snapshot writes and one atomic lifecycle/artifact batch passed five fresh 20-line p95 runs at `258.6ms`, `276.1ms`, `266.1ms`, `267.6ms`, and `268.2ms` against unchanged `300ms`. |
+| Current release gate | `READY_FOR_FINAL_HUMAN_ACCEPTANCE` | Backend gates are green; explicit human Product/UX acceptance remains the final approval boundary and production exposure remains prohibited. |
 
 ## Continuation decisions applied — 2026-12-07
 
