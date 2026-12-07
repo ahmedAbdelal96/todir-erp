@@ -43,7 +43,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
         private readonly CancellationTokenSource timeout = new(lifetime);
         private bool disposed;
         public string SourceSnapshotId => snapshot;
-        public string SourceWatermark => $"invoicing-finalized-receivable:session:{sessionId}";
+        public string SourceWatermark => population.DurableMarker ?? $"invoicing-finalized-receivable:session:{sessionId}";
         public CommercialSalesReadMetadata Metadata => new(
             "invoicing.finalized-receivable",
             sessionId,
@@ -52,9 +52,9 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             startedAtUtc.Add(lifetime),
             "RepeatableRead",
             true,
-            null,
+            population.DurableMarker,
             true,
-            false,
+            population.DurableMarker is not null,
             population.Documents,
             population.Lines,
             population.NetAmounts,
@@ -107,6 +107,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                        i.net_total, i.gross_total, i.tax_total, i.discount_total, coalesce(i.rounding_adjustment, 0),
                        coalesce(sum(l.line_net_total) over (partition by i.id), 0),
                        count(l.id) over (partition by i.id), count(l.line_net_total) over (partition by i.id)
+                       ,i.source_provenance_state
                 from business_invoicing.invoice i
                 left join business_invoicing.invoice_line l on l.tenant_id=i.tenant_id and l.legal_entity_id=i.legal_entity_id and l.invoice_id=i.id
                 left join business_invoicing.invoice_party_snapshot p on p.tenant_id=i.tenant_id and p.legal_entity_id=i.legal_entity_id and p.invoice_id=i.id
@@ -138,6 +139,7 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                 var partyDisplayName = reader.IsDBNull(4) ? null : reader.GetString(4);
                 var sourceModule = reader.IsDBNull(5) ? null : reader.GetString(5);
                 var purpose = reader.IsDBNull(6) ? null : reader.GetString(6);
+                var provenanceState = reader.IsDBNull(28) ? "UnknownLegacyOrigin" : reader.GetString(28);
                 var sourceId = reader.IsDBNull(16) ? invoiceId : reader.GetGuid(16);
                 var relatedInvoiceId = reader.IsDBNull(17) ? (Guid?)null : reader.GetGuid(17);
                 var relatedCount = reader.GetInt64(18);
@@ -156,9 +158,10 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
                     : headerNet is null || headerNet.Value - lineNetTotal == declaredRounding;
                 if (!lineAmountAvailable) sourceWarnings.Add("analysis.sales_line_amount_missing");
                 if (!roundingReconciles) sourceWarnings.Add("analysis.sales_rounding_reconciliation_unverified");
+                if (string.Equals(sourceModule, "direct", StringComparison.OrdinalIgnoreCase) && provenanceState != "ConfirmedDirect") sourceWarnings.Add("analysis.sales_direct_provenance_unverified");
                 var sourceComplete = (!correction || relatedCount == 1) && (!correction || lineageValid) && lineAmountAvailable && roundingReconciles;
                 if (!sourceComplete) sourceWarnings.Add("analysis.sales_correction_lineage_unverified");
-                facts.Add(new(query.LegalEntityId, identity, invoiceId, lineId, Channel(sourceModule), "invoice",
+                facts.Add(new(query.LegalEntityId, identity, invoiceId, lineId, Channel(sourceModule, provenanceState), "invoice",
                     $"invoice:{invoiceId:D}", reader.GetFieldValue<DateOnly>(7), reader.GetString(8),
                     Signed(Amount(reader, 11, 20, lineId), negative), Signed(Amount(reader, 12, 21, lineId), negative), Signed(Amount(reader, 13, 22, lineId), negative),
                     Signed(Amount(reader, 14, 23, lineId), negative), negative, reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3),
@@ -192,18 +195,18 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
         private static decimal Signed(decimal amount, bool negative) => negative ? -Math.Abs(amount) : amount;
         private static decimal Amount(NpgsqlDataReader reader, int lineOrdinal, int headerOrdinal, Guid? lineId)
             => !reader.IsDBNull(lineOrdinal) ? reader.GetDecimal(lineOrdinal) : lineId is null && !reader.IsDBNull(headerOrdinal) ? reader.GetDecimal(headerOrdinal) : 0m;
-        private static string Channel(string? source) => source?.ToLowerInvariant() switch
+        private static string Channel(string? source, string provenanceState) => source?.ToLowerInvariant() switch
         {
             "sales" => "Sales",
             "projects" => "Projects",
             "service" => "Service",
-            "direct" => "ConfirmedDirect",
+            "direct" when provenanceState == "ConfirmedDirect" => "ConfirmedDirect",
             _ => "UnknownLegacyOrigin"
         };
 
     }
 
-    private sealed record Population(long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string BoundedFingerprint);
+    private sealed record Population(long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string BoundedFingerprint, string? DurableMarker);
 
     private static async Task<Population> ReadPopulationAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CommercialSalesAnalysisQuery query, CancellationToken ct)
     {
@@ -229,8 +232,13 @@ public sealed class InvoicingSalesAnalysisSource(NpgsqlDataSource dataSource) : 
             var currency = reader.GetString(0); documents += reader.GetInt64(1); lines += reader.GetInt64(2); amounts[currency] = reader.GetDecimal(3);
             markerParts.Add($"{currency}:{reader.GetInt64(5)}:{(reader.IsDBNull(4) ? DateTimeOffset.UnixEpoch : reader.GetFieldValue<DateTimeOffset>(4)):O}");
         }
+        await reader.CloseAsync();
         var boundedState = $"invoicing-finalized-receivable:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}:{string.Join(",", amounts.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}:{x.Value.ToString(CultureInfo.InvariantCulture)}"))}";
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(boundedState))).ToLowerInvariant();
-        return new Population(documents, lines, amounts, fingerprint);
+        await using var markerCommand = new NpgsqlCommand("select revision from business_invoicing.source_change_marker where tenant_id=$1 and legal_entity_id=$2 and source_code='finalized-receivable'", connection, transaction);
+        markerCommand.Parameters.AddWithValue(tenantId.Value); markerCommand.Parameters.AddWithValue(query.LegalEntityId);
+        var markerValue = await markerCommand.ExecuteScalarAsync(ct);
+        var marker = markerValue is null or DBNull ? null : $"invoicing-finalized-receivable:revision:{Convert.ToInt64(markerValue, CultureInfo.InvariantCulture)}";
+        return new Population(documents, lines, amounts, fingerprint, marker);
     }
 }

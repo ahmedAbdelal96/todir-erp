@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## Authoritative continuation handoff — 2026-12-07
+
+Resume from `b316bf6359de228a7889fbeb95206c910175f968` using [sales-continuation-closure-20261207.md](evidence/collections-acceptance/sales-continuation-closure-20261207.md) as the current evidence boundary. Do not reopen the delegated product decisions or treat earlier owner-deferred statements as current blockers where the continuation implemented the approved direction.
+
+Verified after the final source change: Analysis `46/46`, FinanceBase `35/35`, Service `2/2`, real browser `2/2`, Collections v3 exact oracle, and Release build `0/0`. The current Sales browser oracle is `2,200 EGP`, with `500 AnonymousPos`, `700 NamedPos`, and `1,000 UnknownLegacyOrigin`; persisted evidence references are resolved. All eight Sales permission revocation probes returned 403.
+
+Remaining status is `NOT COMPLETE`: retain the two external Subledger defects, the local Invoicing p95 limitation, explicitly deferred/governed capability boundaries and the missing explicit human Product/UX acceptance. Do not authorize production exposure, P4 or `MODULE COMPLETE`.
+
 ## Local acceptance baseline freeze — 2026-12-04
 
 Starting baseline: `ea464c289273ffe106ebae290a33c5bb37658a3f`. The supported non-production Sales baseline is frozen at **10,000 total-run facts**. Development configuration sets `TODIR_SALES_ANALYSIS_MAX_FACTS=10000`, while the environment override remains supported and bounded. The new default regression rejects 10,001 facts; the 100,000 historical artifacts are retained only as diagnostics and are not an accepted capacity claim.

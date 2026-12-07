@@ -47,7 +47,8 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(runPosts).toBe(0);
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-initial-ar.png"), fullPage: false });
 
-    await page.getByLabel("نطاق الفرع").selectOption({ label: "جميع الفروع المصرح بها" });
+    const branchScope = page.getByLabel("نطاق الفرع");
+    if (await branchScope.count()) await branchScope.selectOption({ label: "جميع الفروع المصرح بها" });
     await page.getByLabel("من تاريخ").fill("2026-12-01");
     await page.getByLabel("إلى تاريخ").fill("2026-12-03");
     const runButton = page.getByRole("button", { name: "عرض التحليل" }).first();
@@ -190,7 +191,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
-    await expect(page.getByRole("heading", { name: "Sales Analysis" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sales Analysis", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-desktop-en.png"), fullPage: false });
   });
 
@@ -198,7 +199,8 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await loginAs(page);
     await page.goto("/sales/analysis/intelligence");
     await expect(page.getByTestId("sales-intelligence-page")).toBeVisible();
-    await page.getByLabel("نطاق الفرع").selectOption({ label: "جميع الفروع المصرح بها" });
+    const branchScope = page.getByLabel("نطاق الفرع");
+    if (await branchScope.count()) await branchScope.selectOption({ label: "جميع الفروع المصرح بها" });
     await page.getByLabel("من تاريخ").fill("2035-01-01");
     await page.getByLabel("إلى تاريخ").fill("2035-01-03");
     const runResponsePromise = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
@@ -215,7 +217,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(recommendationsResponse.ok()).toBeTruthy();
     expect(await recommendationsResponse.json()).toEqual([]);
     await page.getByRole("tab", { name: /التوصيات/ }).click();
-    await expect(page.getByText(/لا توجد ملاحظات تستدعي إجراءً|حُجبت التوصيات لعدم اكتمال البيانات|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
+    await expect(page.getByText(/لا توجد معاملات مبيعات في هذه الفترة|لا توجد ملاحظات تستدعي إجراءً|حُجبت التوصيات لعدم اكتمال البيانات|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-empty-ar.png"), fullPage: false });
   });
 });

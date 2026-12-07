@@ -584,8 +584,8 @@ public sealed class ServiceService(
                 if (correction is null || correction.WorkOrderId != workOrderId) throw new ServiceException("service.charge_correction_invalid");
             }
             var id = Guid.CreateVersion7();
-            await ExecuteAsync(context, "insert into business_service.service_charge(tenant_id,id,work_order_id,category,description,cost_amount,covered_amount,customer_amount,currency_code,source_type,source_id,correction_of_id,state,invoice_integration_state) values($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,'Reviewed','NotRequested') on conflict(tenant_id,work_order_id,category,source_type,source_id) do update set customer_amount=excluded.customer_amount,cost_amount=excluded.cost_amount,correction_of_id=excluded.correction_of_id", token, tenant.Value, id, workOrderId, request.Category, request.Description, request.CostAmount, request.CustomerAmount, request.CurrencyCode, Db(request.SourceType), Db(request.SourceId), Db(request.CorrectionOfId));
-            var persisted = await ReadChargeAsync(context, tenant.Value, id, token) ?? throw new ServiceException("service.charge_not_found");
+            var persistedId = await ScalarAsync<Guid>(context, "insert into business_service.service_charge(tenant_id,id,work_order_id,category,description,cost_amount,covered_amount,customer_amount,currency_code,source_type,source_id,correction_of_id,state,invoice_integration_state) values($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,'Reviewed','NotRequested') on conflict(tenant_id,work_order_id,category,source_type,source_id) do update set customer_amount=excluded.customer_amount,cost_amount=excluded.cost_amount,correction_of_id=excluded.correction_of_id returning id", token, tenant.Value, id, workOrderId, request.Category, request.Description, request.CostAmount, request.CustomerAmount, request.CurrencyCode, Db(request.SourceType), Db(request.SourceId), Db(request.CorrectionOfId));
+            var persisted = await ReadChargeAsync(context, tenant.Value, persistedId, token) ?? throw new ServiceException("service.charge_not_found");
             return (Order: order, Charge: persisted);
         }, ct);
         if (charge.Order.BillingOwner == "Projects")
@@ -1197,14 +1197,14 @@ public sealed class ServiceService(
         try
         {
             invoiceId = await invoicing.CreateDraftFromSourceAsync(tenant, actor, membership,
-                new InvoiceSourceDocumentContract("service", pending.Order.Id, "ServiceWorkOrder", pending.Key, "Receivable", pending.Order.LegalEntityId,
+                new InvoiceSourceDocumentContract("service", pending.Charge.Id, "ServiceCharge", pending.Key, "Receivable", pending.Order.LegalEntityId,
                     null, pending.Order.CustomerPartyId!.Value, null, DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow),
                     DateOnly.FromDateTime(DateTime.UtcNow), null, "EGP", "Exclusive", null, null, null,
                     [new InvoiceSourceLineContract(null, null, "EA", pending.Charge.Description, "1", pending.Charge.CustomerAmount.ToString(CultureInfo.InvariantCulture),
                         "Agreed service charge", pending.Charge.Category, pending.Charge.Id.ToString("D"))]), correlationId, ct);
             if (invoiceReader is null) throw new ServiceException("service.invoice_reader_unavailable");
             var state = await invoiceReader.GetServiceInvoiceStateAsync(tenant, pending.Order.LegalEntityId, invoiceId, ct);
-            if (state is null || state.SourceModule != "service" || state.SourceDocumentId != pending.Order.Id || state.PartyId != pending.Order.CustomerPartyId || state.Direction != "Receivable") throw new ServiceException("service.invoice_source_mismatch");
+            if (state is null || state.SourceModule != "service" || state.SourceDocumentId != pending.Charge.Id || state.SourcePurpose != "ServiceCharge" || state.PartyId != pending.Order.CustomerPartyId || state.Direction != "Receivable") throw new ServiceException("service.invoice_source_mismatch");
         }
         catch (ServiceException)
         {
@@ -1230,7 +1230,9 @@ public sealed class ServiceService(
         var current = await coordinator.ExecuteAsync(tenant, async (context, token) => (Charge: await ReadChargeAsync(context, tenant.Value, chargeId, token) ?? throw new ServiceException("service.charge_not_found"), Order: await ReadWorkOrderAsync(context, tenant.Value, (await ReadChargeAsync(context, tenant.Value, chargeId, token))!.WorkOrderId, token) ?? throw new ServiceException("service.work_order_not_found")), ct);
         if (invoiceReader is null) throw new ServiceException("service.invoice_reader_unavailable");
         var invoice = await invoiceReader.GetServiceInvoiceStateAsync(tenant, current.Order.LegalEntityId, request.InvoiceId, ct);
-        if (invoice is null || invoice.SourceModule != "service" || invoice.SourceDocumentId != current.Order.Id || invoice.PartyId != current.Order.CustomerPartyId || invoice.CurrencyCode != current.Charge.CurrencyCode || invoice.Direction != "Receivable") throw new ServiceException("service.invoice_source_mismatch");
+        var serviceChargeInvoice = invoice is not null && invoice.SourceModule == "service" && invoice.SourcePurpose == "ServiceCharge" && invoice.SourceDocumentId == chargeId;
+        var historicalWorkOrderInvoice = invoice is not null && invoice.SourceModule == "service" && invoice.SourcePurpose == "ServiceWorkOrder" && invoice.SourceDocumentId == current.Order.Id;
+        if (invoice is null || (!serviceChargeInvoice && !historicalWorkOrderInvoice) || invoice.PartyId != current.Order.CustomerPartyId || invoice.CurrencyCode != current.Charge.CurrencyCode || invoice.Direction != "Receivable") throw new ServiceException("service.invoice_source_mismatch");
         return await coordinator.ExecuteAsync(tenant, async (context, token) =>
         {
             var lockedAmount = Convert.ToDecimal(await ScalarAsync(context, "select customer_amount from business_service.service_charge where tenant_id=$1 and id=$2 for update", token, tenant.Value, chargeId), CultureInfo.InvariantCulture);

@@ -189,6 +189,13 @@ function Get-Ids {
     [pscustomobject]@{ Tenant=$parts[0]; Entity=$parts[1]; Party=$parts[2]; Product=$parts[3]; Uom=$parts[4]; Actor=$parts[5]; Branch=$branch }
 }
 
+function Assert-TemplateReady {
+    $markerExists = (Invoke-Docker @('exec', $PostgresContainer, 'psql', '-U', 'postgres', '-d', $TemplateDatabase, '-t', '-A', '-c', "select to_regclass('business_invoicing.source_change_marker') is not null and to_regclass('business_pos.source_change_marker') is not null") -join '').Trim()
+    if ($markerExists -ne 't') {
+        throw "Template '$TemplateDatabase' is not a current migrated Analysis fixture: both owner source_change_marker tables are required. Use a migrated disposable template; no database state was changed."
+    }
+}
+
 function Wait-Run($Session, [string]$RunId, [int]$TimeoutSeconds = 900) {
     $until = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
     $peakWorking = 0L; $peakPrivate = 0L; $cpuStart = if ($null -ne $worker) { $worker.TotalProcessorTime.TotalMilliseconds } else { 0 }; $cpuEnd = $cpuStart
@@ -262,6 +269,7 @@ function Write-Checkpoint([object[]]$Results, [string]$State = 'Running', [strin
 }
 
 try {
+    Assert-TemplateReady
     $ids = Get-Ids
     foreach ($sizeText in ($Sizes -split ',')) {
         $size = [int]$sizeText.Trim(); if ($size -lt 1) { continue }

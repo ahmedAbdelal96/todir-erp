@@ -122,7 +122,16 @@ public sealed class InvoiceAggregateTests
 
         Assert.Equal(InvoiceDirection.Receivable, mapped.Direction);
         Assert.Equal("direct", mapped.Reference.SourceModule);
+        Assert.Equal("ConfirmedDirect", mapped.Reference.ProvenanceState);
+        Assert.Equal("DirectApi", mapped.Reference.ProvenanceEvidence);
         Assert.Equal("sales-order-44", mapped.Reference.IdempotencyKey);
+    }
+
+    [Fact]
+    public void DirectSourceWithoutTrustedProvenanceIsRejected()
+    {
+        var error = Assert.Throws<InvoiceException>(() => InvoiceSourceRequestMapper.Map(Source("direct", "Receivable", null)));
+        Assert.Equal("invoicing.source_provenance_required", error.Code);
     }
 
     [Theory]
@@ -141,8 +150,8 @@ public sealed class InvoiceAggregateTests
         InvoiceDirection.Receivable, InvoiceDocumentType.Invoice, Guid.CreateVersion7(), null, new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 1), null,
         "EGP", null, null, 1, InvoiceLifecycle.Draft, lines);
 
-    private static InvoiceSourceDocumentContract Source(string module, string direction) => new(module, Guid.Parse("019b2e1a-0000-7000-8000-000000000001"), "Invoice", "sales-order-44",
+    private static InvoiceSourceDocumentContract Source(string module, string direction, string? provenance = "DirectApi") => new(module, Guid.Parse("019b2e1a-0000-7000-8000-000000000001"), "Invoice", "sales-order-44",
         direction, Guid.Parse("019b2e1a-0000-7000-8000-000000000002"), null, Guid.Parse("019b2e1a-0000-7000-8000-000000000003"), null,
         new(2026, 1, 1), new(2026, 1, 1), new(2026, 1, 1), null, "EGP", "Exclusive", null, null, null,
-        [new(null, null, "EA", "Service", "1", "10", SourceLineReference: "PO-44:1")]);
+        [new(null, null, "EA", "Service", "1", "10", SourceLineReference: "PO-44:1")], CreationProvenance: module == "direct" ? provenance : null);
 }

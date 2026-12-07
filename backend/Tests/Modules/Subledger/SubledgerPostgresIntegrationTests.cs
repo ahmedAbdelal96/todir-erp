@@ -23,6 +23,7 @@ namespace Subledger.Tests;
 public sealed class SubledgerPostgresIntegrationTests
 {
     private readonly ITestOutputHelper output;
+    private static readonly SemaphoreSlim PerformanceFixtureGate = new(1, 1);
 
     public SubledgerPostgresIntegrationTests(ITestOutputHelper output) => this.output = output;
 
@@ -1256,6 +1257,7 @@ public sealed class SubledgerPostgresIntegrationTests
         var repository = new SubledgerRepository(dataSource, new NpgsqlTransactionCoordinator(dataSource), TimeProvider.System);
         var hotPartyId = Guid.Parse("81e634ac-715c-6ada-adb8-ffce63272361");
         var membershipId = Guid.Parse("10000000-0000-7000-8000-000000000001");
+        await EnsurePerformanceFixtureAsync(dataSource, repository, hotPartyId, Guid.Parse("05e91cb0-a5af-fd5e-929a-5dd9ba9fd5d6"));
         var service = new SubledgerService(repository, new ActivePartyDirectory(), new InstallmentFinanceBase(), new FixedEntityCurrency(),
             new AllPermissionSubjectStore(Tenant, membershipId), new PermissionAuthorizer(), TimeProvider.System);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -1306,8 +1308,8 @@ public sealed class SubledgerPostgresIntegrationTests
             Assert.All(suggestions, count => Assert.Equal(expectedSuggestions, count));
         }
 
-        // ReferenceMatchFirst returns the exact reference when it covers the source; fallback is used only for any remaining source balance.
-        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 1);
+        // ReferenceMatchFirst emits the exact reference first, then oldest-due fallback fills the remaining source amount up to the 50-row contract limit.
+        await Measure("exact-reference", exactSourceId, "ReferenceMatchFirst", "HOT-1", 50);
         await Measure("oldest-due-fallback", oldestSourceId, "AutoOldestDue", null, 50);
         await Measure("large-party-mismatch-fallback", largePartySourceId, "ReferenceMatchFirst", $"NO-MATCH-{suffix}", 50);
     }
@@ -1323,6 +1325,7 @@ public sealed class SubledgerPostgresIntegrationTests
         var repository = new SubledgerRepository(dataSource, new NpgsqlTransactionCoordinator(dataSource), TimeProvider.System);
         var hotPartyId = Guid.Parse("81e634ac-715c-6ada-adb8-ffce63272361");
         var normalPartyId = Guid.Parse("05e91cb0-a5af-fd5e-929a-5dd9ba9fd5d6");
+        await EnsurePerformanceFixtureAsync(dataSource, repository, hotPartyId, normalPartyId);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var dataset = await ReadScaleCountsAsync(dataSource, hotPartyId);
 
@@ -1758,6 +1761,96 @@ public sealed class SubledgerPostgresIntegrationTests
         await using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
         return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+    }
+
+    private static async Task EnsurePerformanceFixtureAsync(NpgsqlDataSource dataSource, SubledgerRepository repository, Guid hotPartyId, Guid normalPartyId)
+    {
+        await PerformanceFixtureGate.WaitAsync();
+        try
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var hotReferences = await ReadPerformanceFixtureReferencesAsync(dataSource, hotPartyId, "SUBLEDGER-PERF-AGING-HOT-%");
+            var hotRows = new List<OpenItemSnapshotContract>();
+            if (!hotReferences.Contains("SUBLEDGER-PERF-AGING-HOT-EGP", StringComparer.Ordinal)) hotRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HOT-EGP", 100m, "EGP", 100m, today, configurationReference: "configuration:aging-performance-v1"));
+            if (!hotReferences.Contains("SUBLEDGER-PERF-AGING-HOT-USD", StringComparer.Ordinal)) hotRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HOT-USD", 100m, "USD", 5200m, today, configurationReference: "configuration:aging-performance-v1"));
+            if (!hotReferences.Contains("SUBLEDGER-PERF-AGING-HOT-EUR", StringComparer.Ordinal)) hotRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HOT-EUR", 100m, "EUR", 5500m, today, configurationReference: "configuration:aging-performance-v1"));
+            if (hotRows.Count > 0)
+                await repository.CreateOpenItemsAsync(Tenant, Entity, hotPartyId, Modules.Subledger.Entities.SubledgerDirection.Receivable,
+                    Modules.Subledger.Entities.OpenItemPolarity.Debit, "Adjustment", hotRows, default);
+
+            var historicalReferences = await ReadPerformanceFixtureReferencesAsync(dataSource, hotPartyId, "SUBLEDGER-PERF-AGING-HISTORICAL-%");
+            var historicalRows = new List<OpenItemSnapshotContract>();
+            var historicalDate = new DateOnly(2026, 10, 25);
+            if (!historicalReferences.Contains("SUBLEDGER-PERF-AGING-HISTORICAL-EGP", StringComparer.Ordinal)) historicalRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HISTORICAL-EGP", 100m, "EGP", 100m, historicalDate, configurationReference: "configuration:aging-performance-v1"));
+            if (!historicalReferences.Contains("SUBLEDGER-PERF-AGING-HISTORICAL-USD", StringComparer.Ordinal)) historicalRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HISTORICAL-USD", 100m, "USD", 5200m, historicalDate, configurationReference: "configuration:aging-performance-v1"));
+            if (!historicalReferences.Contains("SUBLEDGER-PERF-AGING-HISTORICAL-EUR", StringComparer.Ordinal)) historicalRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-HISTORICAL-EUR", 100m, "EUR", 5500m, historicalDate, configurationReference: "configuration:aging-performance-v1"));
+            if (historicalRows.Count > 0)
+                await repository.CreateOpenItemsAsync(Tenant, Entity, hotPartyId, Modules.Subledger.Entities.SubledgerDirection.Receivable,
+                    Modules.Subledger.Entities.OpenItemPolarity.Debit, "Adjustment", historicalRows, default);
+
+            var normalReferences = await ReadPerformanceFixtureReferencesAsync(dataSource, normalPartyId, "SUBLEDGER-PERF-AGING-NORMAL-%");
+            var normalRows = new List<OpenItemSnapshotContract>();
+            if (!normalReferences.Contains("SUBLEDGER-PERF-AGING-NORMAL-EGP", StringComparer.Ordinal)) normalRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-NORMAL-EGP", 100m, "EGP", 100m, today, configurationReference: "configuration:aging-performance-v1"));
+            if (!normalReferences.Contains("SUBLEDGER-PERF-AGING-NORMAL-USD", StringComparer.Ordinal)) normalRows.Add(PerformanceSnapshot("SUBLEDGER-PERF-AGING-NORMAL-USD", 100m, "USD", 5200m, today, configurationReference: "configuration:aging-performance-v1"));
+            if (normalRows.Count > 0)
+                await repository.CreateOpenItemsAsync(Tenant, Entity, normalPartyId, Modules.Subledger.Entities.SubledgerDirection.Receivable,
+                    Modules.Subledger.Entities.OpenItemPolarity.Debit, "Adjustment", normalRows, default);
+
+            var targetCount = await ReadPerformanceFixtureTargetCountAsync(dataSource, hotPartyId);
+            if (targetCount < 50)
+            {
+                var existingReferences = await ReadPerformanceFixtureReferencesAsync(dataSource, hotPartyId, "SUBLEDGER-PERF-AUTO-TARGET-%");
+                var targets = Enumerable.Range(0, 50)
+                    .Where(index => !existingReferences.Contains($"SUBLEDGER-PERF-AUTO-TARGET-{index:00}", StringComparer.Ordinal))
+                    .Select(index => PerformanceSnapshot(
+                        $"SUBLEDGER-PERF-AUTO-TARGET-{index:00}", 2m, "EGP", 2m, today,
+                        index == 0 ? "HOT-1" : $"PERF-{index:00}"))
+                    .ToArray();
+                if (targets.Length > 0)
+                    await repository.CreateOpenItemsAsync(Tenant, Entity, hotPartyId, Modules.Subledger.Entities.SubledgerDirection.Receivable,
+                        Modules.Subledger.Entities.OpenItemPolarity.Debit, "Adjustment", targets, default);
+            }
+        }
+        finally
+        {
+            PerformanceFixtureGate.Release();
+        }
+    }
+
+    private static OpenItemSnapshotContract PerformanceSnapshot(string reference, decimal amount, string currency, decimal baseAmount, DateOnly today, string? displayNumber = null, string? configurationReference = null)
+        => Snapshot(reference, amount) with
+        {
+            SourceDisplayNumber = displayNumber ?? reference,
+            DocumentDate = today,
+            PostingDate = today,
+            DueDate = today,
+            TransactionCurrency = currency,
+            OriginalBaseAmount = baseAmount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ControlAccountReference = "role:Receivable",
+            ControlConfigurationReference = configurationReference ?? "configuration:performance-v1"
+        };
+
+    private static async Task<long> ReadPerformanceFixtureTargetCountAsync(NpgsqlDataSource dataSource, Guid partyId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await SetTenantForQueryAsync(connection, transaction);
+        await using var command = new NpgsqlCommand("select count(*) from finance_subledger.party_open_item where tenant_id=$1 and legal_entity_id=$2 and party_id=$3 and source_reference like 'SUBLEDGER-PERF-AUTO-TARGET-%' and is_open", connection, transaction);
+        command.Parameters.AddWithValue(Tenant.Value); command.Parameters.AddWithValue(Entity.Value); command.Parameters.AddWithValue(partyId);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<HashSet<string>> ReadPerformanceFixtureReferencesAsync(NpgsqlDataSource dataSource, Guid partyId, string referencePattern)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await SetTenantForQueryAsync(connection, transaction);
+        await using var command = new NpgsqlCommand("select source_reference from finance_subledger.party_open_item where tenant_id=$1 and legal_entity_id=$2 and party_id=$3 and source_reference like $4", connection, transaction);
+        command.Parameters.AddWithValue(Tenant.Value); command.Parameters.AddWithValue(Entity.Value); command.Parameters.AddWithValue(partyId); command.Parameters.AddWithValue(referencePattern);
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync()) values.Add(reader.GetString(0));
+        return values;
     }
 
     private sealed record LoadResult(double Milliseconds, string? ErrorCode, bool Deadlock);

@@ -1,5 +1,9 @@
 # Documentation verification
 
+## Continuation verification — 2026-12-07
+
+The authoritative current evidence is [sales-continuation-closure-20261207.md](evidence/collections-acceptance/sales-continuation-closure-20261207.md). It records the delegated owner-module corrections, fresh Analysis `46/46`, FinanceBase `35/35`, Service `2/2`, real browser `2/2`, exact Collections v3 oracle, permission revocations and Release build. Earlier Docker-blocked and pre-continuation statements remain historical; they do not override the current local evidence. The package remains `NOT COMPLETE` because the two external Subledger defects, one local Invoicing p95 limitation, governed/deferred boundaries and explicit human Product/UX acceptance remain open.
+
 ## Scope
 
 The numbered documents preserve the P1 design record. The later P2/P3 evidence package records the authorized Analysis foundation and Collections Hygiene implementation; it does not rewrite the historical P1 claims. Task-owned P2/P3 changes are documented in `evidence/collections-acceptance/`, while unrelated Planning changes remain preserved.

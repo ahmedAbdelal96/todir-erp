@@ -32,7 +32,7 @@ public sealed record InvoiceLineResult(Guid Id, int Sequence, Guid? ProductVaria
 public sealed record InvoiceTotals(string NetAmount, string DiscountAmount, string ChargeAmount, string TaxableAmount, string TaxAmount, string GrossAmount,
     string RoundingAdjustment, string CurrencyCode);
 public sealed record InvoiceScheduleLine(int Sequence, DateOnly DueDate, string Amount, string CurrencyCode);
-public sealed record InvoiceSourceTrace(string Module, Guid DocumentId, string Purpose);
+public sealed record InvoiceSourceTrace(string Module, Guid DocumentId, string Purpose, string ProvenanceState = "UnknownLegacyOrigin", string? ProvenanceEvidence = null);
 public sealed record InvoiceChargeAllocationDetail(Guid LineId, string Amount);
 public sealed record InvoiceChargeDetail(Guid Id, string Code, string Description, string Amount, string TaxTreatment,
     IReadOnlyList<InvoiceChargeAllocationDetail> Allocations);

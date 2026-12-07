@@ -143,11 +143,12 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
                     return existingId;
                 }
             }
-            await using (var command = new NpgsqlCommand("insert into business_invoicing.invoice(tenant_id,legal_entity_id,id,branch_id,direction,document_type,lifecycle_state,party_id,address_id,document_date,posting_date,tax_date,supply_date,currency_code,price_mode,payment_term_id,document_discount_amount,supplier_invoice_number,supplier_invoice_number_key,source_module,source_document_id,source_purpose,source_idempotency_key,source_payload_hash,row_version,created_at,updated_at) values($1,$2,$3,$4,$5,'Invoice','Draft',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,1,$23,$23)", context.Connection, context.Transaction))
+            await using (var command = new NpgsqlCommand("insert into business_invoicing.invoice(tenant_id,legal_entity_id,id,branch_id,direction,document_type,lifecycle_state,party_id,address_id,document_date,posting_date,tax_date,supply_date,currency_code,price_mode,payment_term_id,document_discount_amount,supplier_invoice_number,supplier_invoice_number_key,source_module,source_document_id,source_purpose,source_idempotency_key,source_payload_hash,source_provenance_state,source_provenance_evidence,row_version,created_at,updated_at) values($1,$2,$3,$4,$5,'Invoice','Draft',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,1,$25,$25)", context.Connection, context.Transaction))
             {
                 Add(command, tenant.Value, request.LegalEntityId, invoiceId, Db(request.BranchId), direction, request.PartyId, Db(request.AddressId), request.DocumentDate,
                     request.PostingDate, request.TaxDate, Db(request.SupplyDate), NormalizeCurrency(request.CurrencyCode), request.PriceMode, Db(request.PaymentTermId), ParseOptional(request.DocumentDiscountAmount) ?? 0m, Db(Clean(request.SupplierInvoiceNumber)),
-                    Db(NormalizeSupplierNumber(request.SupplierInvoiceNumber)), Db(source?.SourceModule), Db(source?.SourceDocumentId), Db(source?.Purpose), Db(source?.IdempotencyKey), Db(source?.PayloadHash), now);
+                    Db(NormalizeSupplierNumber(request.SupplierInvoiceNumber)), Db(source?.SourceModule), Db(source?.SourceDocumentId), Db(source?.Purpose), Db(source?.IdempotencyKey), Db(source?.PayloadHash),
+                    source?.ProvenanceState ?? "UnknownLegacyOrigin", Db(source?.ProvenanceEvidence), now);
                 await command.ExecuteNonQueryAsync(token);
             }
             await InsertLinesAsync(context.Connection, context.Transaction, tenant, request.LegalEntityId, invoiceId, lines, token);
@@ -256,7 +257,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
                 Add(insert, tenant.Value, request.LegalEntityId, invoiceId, Db(request.BranchId), direction, documentType, request.PartyId, Db(request.AddressId),
                     request.DocumentDate, request.PostingDate, request.TaxDate, Db(request.SupplyDate), NormalizeCurrency(request.CurrencyCode), request.PriceMode,
                     Db(request.PaymentTermId), ParseOptional(request.DocumentDiscountAmount) ?? 0m, Db(sourceModule), Db(sourceDocumentId), Db(sourcePurpose),
-                    Db(idempotencyKey), payloadHash, now);
+                    Db(sourceModule is null ? null : idempotencyKey), sourceModule is null ? null : payloadHash, now);
                 await insert.ExecuteNonQueryAsync(token);
             }
             await InsertLinesAsync(context.Connection, context.Transaction, tenant, request.LegalEntityId, invoiceId, lines, token);
@@ -369,7 +370,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenant, ct);
-        await using var command = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,direction,document_type,party_id,address_id,document_date,posting_date,tax_date,supply_date,currency_code,payment_term_id,document_discount_amount,supplier_invoice_number,row_version,lifecycle_state,price_mode,source_module,source_document_id,source_purpose,source_idempotency_key,source_payload_hash from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection, transaction);
+        await using var command = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,direction,document_type,party_id,address_id,document_date,posting_date,tax_date,supply_date,currency_code,payment_term_id,document_discount_amount,supplier_invoice_number,row_version,lifecycle_state,price_mode,source_module,source_document_id,source_purpose,source_idempotency_key,source_payload_hash,source_provenance_state,source_provenance_evidence from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection, transaction);
         Add(command, tenant.Value, legalEntityId, invoiceId);
         InvoiceAggregate? aggregate = null;
         await using (var reader = await command.ExecuteReaderAsync(ct))
@@ -397,7 +398,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
                     Version = reader.GetInt64(16),
                     Lifecycle = Enum.Parse<InvoiceLifecycle>(reader.GetString(17)),
                     PriceMode = reader.GetString(18),
-                    Source = NText(reader, 19) is { } module ? new InvoiceSourceReferenceContract(module, reader.GetGuid(20), reader.GetString(21), reader.GetString(22), reader.GetString(23).Trim()) : null
+                    Source = NText(reader, 19) is { } module ? new InvoiceSourceReferenceContract(module, reader.GetGuid(20), reader.GetString(21), reader.GetString(22), reader.GetString(23).Trim(), reader.GetString(24), NText(reader, 25)) : null
                 };
                 var lines = new List<InvoiceLineDraft>();
                 await reader.DisposeAsync();
@@ -426,7 +427,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenant, ct);
-        await using var headerCommand = new NpgsqlCommand("select i.id,i.branch_id,i.direction,i.document_type,i.document_number,i.party_id,i.currency_code,i.document_date,i.posting_date,i.tax_date,i.supply_date,i.payment_term_id,i.supplier_invoice_number,i.lifecycle_state,i.row_version,i.net_total,i.discount_total,i.charge_total,i.tax_total,i.gross_total,i.rounding_adjustment,i.journal_entry_id,p.evidence,l.settlement_summary,l.regulatory_summary,i.document_discount_amount,i.taxable_total,i.price_mode,i.source_module,i.source_document_id,i.source_purpose from business_invoicing.invoice i left join business_invoicing.invoice_party_snapshot p on p.tenant_id=i.tenant_id and p.legal_entity_id=i.legal_entity_id and p.invoice_id=i.id left join business_invoicing.invoice_list_projection l on l.tenant_id=i.tenant_id and l.invoice_id=i.id where i.tenant_id=$1 and i.legal_entity_id=$2 and i.id=$3", connection, transaction);
+        await using var headerCommand = new NpgsqlCommand("select i.id,i.branch_id,i.direction,i.document_type,i.document_number,i.party_id,i.currency_code,i.document_date,i.posting_date,i.tax_date,i.supply_date,i.payment_term_id,i.supplier_invoice_number,i.lifecycle_state,i.row_version,i.net_total,i.discount_total,i.charge_total,i.tax_total,i.gross_total,i.rounding_adjustment,i.journal_entry_id,p.evidence,l.settlement_summary,l.regulatory_summary,i.document_discount_amount,i.taxable_total,i.price_mode,i.source_module,i.source_document_id,i.source_purpose,i.source_provenance_state,i.source_provenance_evidence from business_invoicing.invoice i left join business_invoicing.invoice_party_snapshot p on p.tenant_id=i.tenant_id and p.legal_entity_id=i.legal_entity_id and p.invoice_id=i.id left join business_invoicing.invoice_list_projection l on l.tenant_id=i.tenant_id and l.invoice_id=i.id where i.tenant_id=$1 and i.legal_entity_id=$2 and i.id=$3", connection, transaction);
         Add(headerCommand, tenant.Value, legalEntityId, invoiceId);
         Guid? branchId; string direction; string documentType; string? documentNumber; Guid partyId; string currency; DateOnly documentDate; DateOnly postingDate; DateOnly taxDate; DateOnly? supplyDate; Guid? termId; string? supplierNumber; string lifecycle; long version; InvoiceTotals? totals; Guid? journalId; string partyName; string? legalName; string? tradeName; string settlement; string regulatory; decimal documentDiscount; string priceMode; InvoiceSourceTrace? source;
         await using (var reader = await headerCommand.ExecuteReaderAsync(ct))
@@ -438,7 +439,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
             journalId = NGuid(reader, 21); partyName = ""; legalName = null; tradeName = null;
             documentDiscount = reader.GetDecimal(25);
             priceMode = reader.GetString(27);
-            source = reader.IsDBNull(28) ? null : new(reader.GetString(28), reader.GetGuid(29), reader.GetString(30));
+            source = reader.IsDBNull(28) ? null : new(reader.GetString(28), reader.GetGuid(29), reader.GetString(30), reader.GetString(31), NText(reader, 32));
             if (!reader.IsDBNull(22))
             {
                 using var party = JsonDocument.Parse(reader.GetString(22));

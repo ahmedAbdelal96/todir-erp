@@ -1,5 +1,17 @@
 # P1 acceptance matrix
 
+## Authoritative continuation state — 2026-12-07
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Delegated owner-module corrections | PASS | Trusted Invoicing provenance, immutable FinBase rate purpose/FX guard, source-owned durable markers, Service `ServiceCharge` identity, correction idempotency separation and privacy-safe labels are implemented and covered by focused tests. |
+| Analysis / FinanceBase / Service | PASS | Analysis `46/46`, FinanceBase `35/35`, Service cross-module `2/2` on disposable local PostgreSQL. |
+| Real browser | PASS | `sales-intelligence-real-stack.spec.ts` `2/2`; current Sales `2,200 EGP`, evidence linkage/cap, persisted review, idempotency, cancellation, history and entity isolation, Arabic/English and mobile checks. |
+| Collections v3 oracle | PASS | Runtime `01a251d4-6d63-7afe-a2ff-25ab2a19957c`: `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations, `0` unresolved references. |
+| Invoicing API | PASS WITH LOCAL PERFORMANCE LIMIT | Functional `15/15`; one local p95 assertion remains red at `409.4ms` vs `300ms`. |
+| Release build | PASS | Backend Release build completed with 0 warnings and 0 errors. |
+| Current release status | **NOT COMPLETE** | External Subledger defects, deferred/governed boundaries, local performance limitation and explicit human Product/UX acceptance remain open. |
+
 ## Local acceptance baseline freeze — 2026-12-04
 
 | Gate | Result | Evidence / exact boundary |

@@ -1,5 +1,18 @@
 # Decision register
 
+## Continuation decisions applied — 2026-12-07
+
+| Decision | Status | Applied boundary |
+|---|---|---|
+| Trusted Invoicing creation provenance | `ENGINEERING_APPLIED` | `direct` requires `DirectApi`; unknown historical origin remains `UnknownLegacyOrigin` and remains in financial totals. |
+| Historical FX | `ENGINEERING_APPLIED_WITH_GOVERNANCE_BOUNDARY` | FinBase immutable snapshots and `Reporting` purpose are supported; foreign finalization fails closed without an approved snapshot. No rate is invented. |
+| Durable source tracking | `ENGINEERING_APPLIED_WITH_LOCAL_PROOF` | Invoicing and POS own durable change markers and bounded fingerprints; completeness remains a separate proven-population contract. |
+| Service billing identity | `ENGINEERING_APPLIED` | T.6 Option 2 uses `ServiceCharge` identity; same-charge retries are idempotent and historical `ServiceWorkOrder` readers remain compatible. |
+| Correction idempotency | `ENGINEERING_APPLIED` | Relationship idempotency remains authoritative; invoices without a source module no longer violate source tuple constraints. |
+| User-facing recommendation labels | `ENGINEERING_APPLIED` | Raw product/branch identifiers are not emitted in explanations when no authorized display label exists; canonical internal references remain available. |
+
+These decisions do not close the separately governed Subledger defects, local Invoicing p95 limitation, deferred capability boundaries or explicit human Product/UX acceptance.
+
 ## Final local scope closure decisions — 2026-12-04
 
 | Decision | Status | Applied boundary |

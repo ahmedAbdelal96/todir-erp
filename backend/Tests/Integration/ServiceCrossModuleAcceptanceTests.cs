@@ -88,16 +88,21 @@ public sealed class ServiceCrossModuleAcceptanceTests
             Guid.CreateVersion7(), charge.Id, CancellationToken.None);
         Assert.Equal(requested.InvoiceId, retried.InvoiceId);
         Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
-            "select count(*) from business_invoicing.invoice where tenant_id=$1 and source_module='service' and source_document_id=$2 and source_purpose='ServiceWorkOrder'", work.Id));
+            "select count(*) from business_invoicing.invoice where tenant_id=$1 and source_module='service' and source_document_id=$2 and source_purpose='ServiceCharge'", charge.Id));
 
         var secondCharge = await service.CreateChargeAsync(AtlasTenant, actor.ActorId, work.Id,
             new CreateChargeRequest("Travel", "SV50 second travel charge", 10m, 15m), CancellationToken.None);
-        var secondRequest = await Assert.ThrowsAsync<ServiceException>(() => service.RequestInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
-            Guid.CreateVersion7(), secondCharge.Id, CancellationToken.None));
-        Assert.Equal("service.invoicing_request_retryable", secondRequest.Code);
+        var secondRequest = await service.RequestInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            Guid.CreateVersion7(), secondCharge.Id, CancellationToken.None);
+        Assert.NotNull(secondRequest.InvoiceId);
+        var secondRetry = await service.RequestInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            Guid.CreateVersion7(), secondCharge.Id, CancellationToken.None);
+        Assert.Equal(secondRequest.InvoiceId, secondRetry.InvoiceId);
         Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
-            "select count(*) from business_invoicing.invoice where tenant_id=$1 and source_module='service' and source_document_id=$2 and source_purpose='ServiceWorkOrder'", work.Id));
-        Assert.Equal("Retryable", await ScalarAsync<string>(connectionString, AtlasTenant,
+            "select count(*) from business_invoicing.invoice where tenant_id=$1 and source_module='service' and source_document_id=$2 and source_purpose='ServiceCharge'", charge.Id));
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
+            "select count(*) from business_invoicing.invoice where tenant_id=$1 and source_module='service' and source_document_id=$2 and source_purpose='ServiceCharge'", secondCharge.Id));
+        Assert.Equal("DraftCreated", await ScalarAsync<string>(connectionString, AtlasTenant,
             "select invoice_integration_state from business_service.service_charge where tenant_id=$1 and id=$2", secondCharge.Id));
         var invoiced = await service.AllocateInvoiceAsync(AtlasTenant, actor.ActorId, charge.Id,
             new InvoiceAllocationRequest(requested.InvoiceId!.Value, 75m), CancellationToken.None);

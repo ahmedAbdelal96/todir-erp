@@ -1,12 +1,12 @@
 {
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
-  "version": "1.29-p7-sales-ux-governance-2026-12-05",
+  "version": "1.30-p5-sales-continuation-2026-12-07",
   "created_on": "2026-11-22",
-  "status": "BLOCKED_EXTERNAL_CONTRACTS",
-  "phase": "P7_SALES_UX_GOVERNANCE_CONTINUATION",
+  "status": "NOT_COMPLETE_LOCAL_ACCEPTANCE",
+  "phase": "P5_SALES_BACKEND_CONTINUATION",
   "pinned_branch": "dev",
-  "pinned_sha": "3773ee8e2bbd52f8d4b5af4456877345f4535860",
-  "audited_on": "2026-12-05",
+  "pinned_sha": "b316bf6359de228a7889fbeb95206c910175f968",
+  "audited_on": "2026-12-07",
   "documentation_count_scope": "numbered design documents under docs/",
   "documentation_count": 19,
   "p0_evidence": {
@@ -759,6 +759,39 @@
       "production-scale capacity certification"
     ],
     "evidence_path": "evidence/collections-acceptance/sales-runtime-recovery-acceptance.md"
+  },
+  "p5_sales_continuation_20261207": {
+    "status": "NOT_COMPLETE_LOCAL_ACCEPTANCE",
+    "starting_sha": "b316bf6359de228a7889fbeb95206c910175f968",
+    "evidence_path": "evidence/collections-acceptance/sales-continuation-closure-20261207.md",
+    "owner_corrections": [
+      "trusted Invoicing creation provenance with conservative UnknownLegacyOrigin",
+      "immutable FinBase Reporting-purpose FX snapshot guard",
+      "Invoicing and POS source-owned durable markers with bounded fingerprints",
+      "ServiceCharge identity under T.6 Option 2 with historical reader compatibility",
+      "correction relationship idempotency separated from source tuple fields",
+      "privacy-safe recommendation explanations without raw identifiers"
+    ],
+    "fresh_local_evidence": {
+      "analysis": "46/46 PASS",
+      "finance_base": "35/35 PASS",
+      "service_cross_module": "2/2 PASS",
+      "invoicing_api": "15/16; only local 20-line finalization p95 409.4 ms versus 300 ms target",
+      "real_browser": "2/2 PASS",
+      "sales_current_period_oracle": "2200 EGP; 7 evidence; zero unresolved references",
+      "sales_permission_revocation": "8/8 probes denied; runtime 01a251d3-e4b3-7417-8642-3f0ca53c2c26",
+      "collections_v3": "622815 gross debit / 30550 open credit / 592265 signed net; 39 evidence; 35 recommendations; zero unresolved references; runtime 01a251d4-6d63-7afe-a2ff-25ab2a19957c",
+      "release_build": "0 warnings, 0 errors"
+    },
+    "remaining_boundaries": [
+      "two reproduced Subledger control-total defects remain external baseline failures",
+      "local Invoicing p95 target remains a measured performance limitation",
+      "historical FX beyond immutable FinBase snapshots and durable tracking beyond proven local markers remain governed boundaries",
+      "incompatible Service multi-charge workflow changes remain separately governed",
+      "explicit human Product/UX acceptance is not recorded",
+      "no production-capacity or production-exposure claim"
+    ],
+    "production_exposure": false
   },
   "p6_sales_autonomous_mission": {
     "status": "BLOCKED_EXTERNAL_CONTRACTS",

@@ -65,11 +65,19 @@ public sealed class FinanceBaseCapabilities(FinanceBaseRepository repository, IL
 
     public async Task<CommercialPriceConversionContract> ConvertCommercialUnitPriceAsync(TenantId tenantId, LegalEntityId legalEntityId, string amount, string fromCurrencyCode, string toCurrencyCode, FinancialCalculationPurpose purpose, DateOnly businessDate, CancellationToken cancellationToken = default)
     {
-        var converted = await repository.ConvertAsync(tenantId, new ConvertMoneyRequest(legalEntityId.Value, amount, fromCurrencyCode, toCurrencyCode, ExchangeRatePurpose.Commercial, businessDate), cancellationToken);
+        var converted = await repository.ConvertAsync(tenantId, new ConvertMoneyRequest(legalEntityId.Value, amount, fromCurrencyCode, toCurrencyCode, MapPurpose(purpose), businessDate), cancellationToken);
         return new(converted.SourceAmount, converted.SourceCurrency, converted.TargetAmount, converted.TargetCurrency, converted.Rate, Map(converted.Snapshot, purpose));
     }
 
     private static ExchangeRateSnapshotContract? Map(ExchangeRateSnapshotDto? snapshot, FinancialCalculationPurpose purpose) => snapshot is null ? null : new(snapshot.TenantId, snapshot.LegalEntityId, snapshot.ApprovedRateId, snapshot.FromCurrency, snapshot.ToCurrency, snapshot.Rate, purpose, snapshot.EffectiveDate, snapshot.Source, snapshot.Version, snapshot.ManualOverride, snapshot.CapturedAt);
-    private static ExchangeRatePurpose MapPurpose(FinancialCalculationPurpose purpose) => purpose switch { FinancialCalculationPurpose.Purchase => ExchangeRatePurpose.Commercial, FinancialCalculationPurpose.Tax => ExchangeRatePurpose.Tax, FinancialCalculationPurpose.Accounting => ExchangeRatePurpose.Accounting, _ => ExchangeRatePurpose.Commercial };
+    private static ExchangeRatePurpose MapPurpose(FinancialCalculationPurpose purpose) => purpose switch
+    {
+        FinancialCalculationPurpose.Accounting => ExchangeRatePurpose.Accounting,
+        FinancialCalculationPurpose.Sales => ExchangeRatePurpose.Commercial,
+        FinancialCalculationPurpose.Purchase => ExchangeRatePurpose.Commercial,
+        FinancialCalculationPurpose.Tax => ExchangeRatePurpose.Tax,
+        FinancialCalculationPurpose.Reporting => ExchangeRatePurpose.Reporting,
+        _ => throw new FinanceBaseException("finbase.rate_purpose_invalid", "The financial calculation purpose is not governed.")
+    };
     private static decimal? ParseOptional(string? value) => value is null ? null : decimal.Parse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
 }

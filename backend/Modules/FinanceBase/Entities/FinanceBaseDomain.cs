@@ -45,7 +45,7 @@ public static class MoneyRounding
     }
 }
 
-public enum ExchangeRatePurpose { Accounting, Commercial, Contractual, BankActual, Settlement, Tax }
+public enum ExchangeRatePurpose { Accounting, Commercial, Contractual, BankActual, Settlement, Tax, Reporting }
 public enum ExchangeRateStatus { Draft, Approved, Superseded, Rejected }
 public sealed record ExchangeRateCandidate(string FromCurrency, string ToCurrency, decimal Rate, ExchangeRatePurpose Purpose, DateOnly EffectiveDate, ExchangeRateStatus Status, Guid RateId = default, long Version = 1, string Source = "Manual", bool ManualOverride = false);
 

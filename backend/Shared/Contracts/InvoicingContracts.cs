@@ -3,7 +3,7 @@ namespace Shared.Contracts.Invoicing;
 using Shared.Primitives.Identifiers;
 
 public sealed record InvoiceSourceReferenceContract(string SourceModule, Guid SourceDocumentId, string Purpose,
-    string IdempotencyKey, string PayloadHash);
+    string IdempotencyKey, string PayloadHash, string ProvenanceState = "UnknownLegacyOrigin", string? ProvenanceEvidence = null);
 public sealed record InvoiceSourceLineContract(Guid? ProductVariantId, Guid? UnitOfMeasureId, string? UnitCode, string Description,
     string Quantity, string? AgreedUnitPrice = null, string? PriceOverrideReason = null, string? BusinessCategoryCode = null,
     string? SourceLineReference = null);
@@ -13,7 +13,7 @@ public sealed record InvoiceSourceDocumentContract(string SourceModule, Guid Sou
     string Direction, Guid LegalEntityId, Guid? BranchId, Guid PartyId, Guid? AddressId, DateOnly DocumentDate, DateOnly PostingDate,
     DateOnly TaxDate, DateOnly? SupplyDate, string CurrencyCode, string PriceMode, Guid? PaymentTermId,
     string? SupplierInvoiceNumber, string? DocumentDiscountAmount, IReadOnlyList<InvoiceSourceLineContract> Lines,
-    IReadOnlyList<InvoiceSourceChargeContract>? Charges = null);
+    IReadOnlyList<InvoiceSourceChargeContract>? Charges = null, string? CreationProvenance = null);
 
 public interface IInvoicingSourceCapabilities
 {
@@ -22,7 +22,8 @@ public interface IInvoicingSourceCapabilities
 }
 
 public sealed record ServiceInvoiceState(Guid InvoiceId, Guid LegalEntityId, Guid PartyId, string CurrencyCode,
-    string Direction, string Lifecycle, Guid? SourceDocumentId, string? SourceModule);
+    string Direction, string Lifecycle, Guid? SourceDocumentId, string? SourceModule, string? SourcePurpose = null,
+    string? SourceProvenanceState = null);
 
 public interface IServiceInvoiceReadCapability
 {

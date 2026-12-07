@@ -17,8 +17,12 @@ public static class InvoiceSourceRequestMapper
         ArgumentNullException.ThrowIfNull(request);
         if (request.SourceModule is not ("direct" or "sales" or "purchasing" or "pos" or "projects" or "service") || request.SourceDocumentId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.Purpose) || request.Purpose.Length > 80 ||
-            string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
+            string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 ||
+            request.CreationProvenance is { Length: > 80 })
             throw new InvoiceException("invoicing.source_reference_invalid", "The source document reference or idempotency key is invalid.");
+        var provenanceEvidence = request.CreationProvenance?.Trim();
+        if (request.SourceModule == "direct" && !string.Equals(provenanceEvidence, "DirectApi", StringComparison.Ordinal))
+            throw new InvoiceException("invoicing.source_provenance_required", "Direct invoices require trusted creation provenance.");
         var direction = request.Direction switch
         {
             "Receivable" when request.SourceModule is "direct" or "sales" or "pos" or "projects" or "service" => InvoiceDirection.Receivable,
@@ -28,7 +32,8 @@ public static class InvoiceSourceRequestMapper
         if (request.Lines is null || request.Lines.Count is < 1 or > 1000)
             throw new InvoiceException("invoicing.lines_invalid", "An invoice source must provide between one and 1000 lines.");
         var payloadHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, JsonOptions))).ToLowerInvariant();
-        var reference = new InvoiceSourceReferenceContract(request.SourceModule, request.SourceDocumentId, request.Purpose.Trim(), request.IdempotencyKey.Trim(), payloadHash);
+        var reference = new InvoiceSourceReferenceContract(request.SourceModule, request.SourceDocumentId, request.Purpose.Trim(), request.IdempotencyKey.Trim(), payloadHash,
+            request.SourceModule == "direct" ? "ConfirmedDirect" : "ConfirmedSource", provenanceEvidence);
         var draft = new CreateInvoiceDraftRequest(request.LegalEntityId, request.BranchId, request.PartyId, request.AddressId, request.DocumentDate,
             request.PostingDate, request.TaxDate, request.SupplyDate, request.CurrencyCode, request.PaymentTermId, request.SupplierInvoiceNumber,
             request.Lines.Select(line => new InvoiceLineInput(line.ProductVariantId, line.UnitOfMeasureId, line.UnitCode, line.Description, line.Quantity,

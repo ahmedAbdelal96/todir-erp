@@ -113,10 +113,13 @@ public sealed class CommercialSalesAnalyzerTests
         Assert.All(first.Recommendations, recommendation =>
         {
             Assert.Equal("sales-policy-v1", recommendation.PolicyVersion);
+            Assert.Contains(recommendation.Explanation, character => character is >= '\u0600' and <= '\u06ff');
+            Assert.False(string.IsNullOrWhiteSpace(recommendation.ExplanationEn));
             Assert.NotNull(recommendation.EvidenceReferences);
             Assert.NotEmpty(recommendation.EvidenceReferences!);
             Assert.All(recommendation.EvidenceReferences!, reference => Assert.Contains(first.Evidence, evidence => evidence.SourceReference == reference));
         });
+        Assert.All(first.Evidence, evidence => Assert.Contains(evidence.Explanation, character => character is >= '\u0600' and <= '\u06ff'));
         Assert.Equal(first.Evidence.Select(x => x.SourceReference), second.Evidence.Select(x => x.SourceReference));
         Assert.Equal(
             first.Recommendations.Select(x => $"{x.RuleCode}|{x.SourceReference}|{string.Join(',', x.EvidenceReferences ?? [])}"),
@@ -319,6 +322,30 @@ public sealed class CommercialSalesAnalyzerTests
     }
 
     [Fact]
+    public async Task ConcentrationRecommendationRequiresConfiguredPopulationAndSharePolicy()
+    {
+        var facts = new[]
+        {
+            Fact(Guid.NewGuid(), "invoice", 700m, "Sales", partyId: Guid.Parse("00000000-0000-0000-0000-00000000e001"), partyDisplayName: "A"),
+            Fact(Guid.NewGuid(), "invoice", 200m, "Sales", partyId: Guid.Parse("00000000-0000-0000-0000-00000000e002"), partyDisplayName: "B"),
+            Fact(Guid.NewGuid(), "invoice", 100m, "Sales", partyId: Guid.Parse("00000000-0000-0000-0000-00000000e003"), partyDisplayName: "C")
+        };
+        var settings = new Dictionary<string, string?>
+        {
+            ["TODIR_SALES_ANALYSIS_POLICY__EGP__CUSTOMER_CONCENTRATION__RELATIVE_PERCENT"] = "1",
+            ["TODIR_SALES_ANALYSIS_POLICY__EGP__CUSTOMER_CONCENTRATION__MINIMUM_POPULATION"] = "3",
+            ["TODIR_SALES_ANALYSIS_POLICY__EGP__CUSTOMER_CONCENTRATION__CONCENTRATION_PERCENT"] = "60"
+        };
+        var work = await NewAnalyzer(facts, recommendations: true, completeMetadata: true, policySettings: settings)
+            .AnalyzeAsync(new(Guid.NewGuid()), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                new(Guid.NewGuid(), null, null, null, new(2026, 3, 31), 50, "sales-intelligence", new(2026, 3, 1), new(2026, 3, 31)), CancellationToken.None);
+
+        var recommendation = Assert.Single(work.Recommendations, item => item.RuleCode == "CUSTOMER_CONCENTRATION");
+        Assert.Equal(1000m, recommendation.Amount);
+        Assert.Contains(work.Evidence, evidence => recommendation.EvidenceReferences!.Contains(evidence.SourceReference));
+    }
+
+    [Fact]
     public async Task MultiLevelCorrectionFactsRemainSignedAndEvidenceLinked()
     {
         var root = Guid.NewGuid();
@@ -354,6 +381,8 @@ public sealed class CommercialSalesAnalyzerTests
         var recommendation = Assert.Single(work.Recommendations, item => item.RuleCode == "PRODUCT_GROWTH");
         Assert.Equal($"product|product:{product:D}|EGP", recommendation.SourceReference);
         Assert.Equal(500m, recommendation.Amount);
+        Assert.DoesNotContain(product.ToString("D"), recommendation.Explanation);
+        Assert.DoesNotContain(product.ToString("D"), recommendation.ExplanationEn);
         Assert.Contains(work.Evidence, evidence => recommendation.EvidenceReferences!.Contains(evidence.SourceReference));
     }
 

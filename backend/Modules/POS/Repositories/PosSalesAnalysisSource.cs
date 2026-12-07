@@ -36,10 +36,10 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         private readonly CancellationTokenSource timeout = new(lifetime);
         private bool disposed;
         public string SourceSnapshotId => snapshot;
-        public string SourceWatermark => $"pos-completed-sales:session:{sessionId}";
+        public string SourceWatermark => population.DurableMarker ?? $"pos-completed-sales:session:{sessionId}";
         public CommercialSalesReadMetadata Metadata => new(
             "pos.completed-sales", sessionId, startedAtUtc, startedAtUtc, startedAtUtc.Add(lifetime), "RepeatableRead", true,
-            null, population.Ready, false, population.Documents, population.Lines, population.NetAmounts, population.Exclusions, population.BoundedFingerprint);
+            population.DurableMarker, population.Ready, population.DurableMarker is not null, population.Documents, population.Lines, population.NetAmounts, population.Exclusions, population.BoundedFingerprint);
 
         public async Task<CommercialSalesPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
         {
@@ -119,9 +119,9 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         }
     }
 
-    private sealed record Population(bool Ready, long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string? BoundedFingerprint, IReadOnlyList<string> Exclusions)
+    private sealed record Population(bool Ready, long Documents, long Lines, IReadOnlyDictionary<string, decimal> NetAmounts, string? BoundedFingerprint, IReadOnlyList<string> Exclusions, string? DurableMarker)
     {
-        public static Population NotReady => new(false, 0, 0, new Dictionary<string, decimal>(), null, ["posting_date_not_owned_by_pos"]);
+        public static Population NotReady => new(false, 0, 0, new Dictionary<string, decimal>(), null, ["posting_date_not_owned_by_pos"], null);
     }
 
     private static async Task<Population> ReadPopulationAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CommercialSalesAnalysisQuery query, CancellationToken ct)
@@ -156,8 +156,13 @@ public sealed class PosSalesAnalysisSource(NpgsqlDataSource dataSource) : IComme
         var documents = 0L; var lines = 0L; var markerParts = new List<string>(); var amounts = new Dictionary<string, decimal>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) { var currency = reader.GetString(0); documents += reader.GetInt64(1); lines += reader.GetInt64(2); amounts[currency] = reader.GetDecimal(3); markerParts.Add($"{currency}:{(reader.IsDBNull(4) ? DateTimeOffset.UnixEpoch : reader.GetFieldValue<DateTimeOffset>(4)):O}"); }
+        await reader.CloseAsync();
         var boundedState = $"pos-completed-sales:v1:{documents}:{lines}:{string.Join(",", markerParts.Order(StringComparer.Ordinal))}:{string.Join(",", amounts.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}:{x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))}";
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(boundedState))).ToLowerInvariant();
-        return new Population(true, documents, lines, amounts, fingerprint, ["failed_or_recovery_checkouts", "draft_or_cancelled_sales", "non_completed_returns", "posting_date_not_owned_by_pos"]);
+        await using var markerCommand = new NpgsqlCommand("select revision from business_pos.source_change_marker where tenant_id=$1 and legal_entity_id=$2 and source_code='completed-sales'", connection, transaction);
+        markerCommand.Parameters.AddWithValue(tenantId.Value); markerCommand.Parameters.AddWithValue(query.LegalEntityId);
+        var markerValue = await markerCommand.ExecuteScalarAsync(ct);
+        var marker = markerValue is null or DBNull ? null : $"pos-completed-sales:revision:{Convert.ToInt64(markerValue, System.Globalization.CultureInfo.InvariantCulture)}";
+        return new Population(true, documents, lines, amounts, fingerprint, ["failed_or_recovery_checkouts", "draft_or_cancelled_sales", "non_completed_returns", "posting_date_not_owned_by_pos"], marker);
     }
 }

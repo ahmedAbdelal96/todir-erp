@@ -51,7 +51,8 @@ public sealed class InvoicingService(
         var invoice = await GetDraftAsync(tenantId, legalEntityId, invoiceId, cancellationToken);
         var source = invoice.Source;
         return new ServiceInvoiceState(invoice.Id, invoice.LegalEntityId, invoice.PartyId, invoice.CurrencyCode,
-            invoice.Direction.ToString(), invoice.Lifecycle.ToString(), source?.SourceDocumentId, source?.SourceModule);
+            invoice.Direction.ToString(), invoice.Lifecycle.ToString(), source?.SourceDocumentId, source?.SourceModule,
+            source?.Purpose, source?.ProvenanceState);
     }
 
     public async Task<PosInvoiceResult> CreateAndFinalizeFromSourceAsync(TenantId tenantId, Guid actorId, Guid membershipId,
@@ -291,7 +292,8 @@ public sealed class InvoicingService(
             invoice.Lines.Select(line => new InvoiceLineInput(line.ProductVariantId, line.UnitOfMeasureId, line.UnitCode, line.Description,
                 D(line.Quantity), line.ExplicitUnitPrice, D(line.DiscountAmount), line.SourceLineReference, line.PriceOverrideReason, line.BusinessCategoryCode)).ToArray(), D(invoice.DocumentDiscountAmount),
             invoice.Charges.Select(charge => new InvoiceChargeInput(charge.Code, charge.Description, D(charge.Amount), charge.TaxTreatment, charge.BusinessCategoryCode)).ToArray(), invoice.PriceMode,
-            invoice.Source is null ? null : new InvoiceSourceTrace(invoice.Source.SourceModule, invoice.Source.SourceDocumentId, invoice.Source.Purpose));
+            invoice.Source is null ? null : new InvoiceSourceTrace(invoice.Source.SourceModule, invoice.Source.SourceDocumentId, invoice.Source.Purpose,
+                invoice.Source.ProvenanceState, invoice.Source.ProvenanceEvidence));
     }
 
     public async Task<InvoicePreview> PreviewAsync(TenantId tenant, Guid legalEntityId, Guid invoiceId, CancellationToken ct)
@@ -347,9 +349,13 @@ public sealed class InvoicingService(
                 var openItems = new List<Guid>();
                 if (data.Schedule.Count > 0)
                 {
-                    var itemExchangeRate = calculation.Financial?.ExchangeRate is { } fx ? ParseAmount(fx.Rate, "invoicing.exchange_rate_invalid") : 1m;
-                    var baseCurrency = calculation.Financial?.BaseCurrencyCode ?? draft.CurrencyCode;
-                    var historicFx = calculation.Financial?.ExchangeRate is { } snapshot ? JsonSerializer.Serialize(snapshot) : JsonSerializer.Serialize(new { rate = "1", from = draft.CurrencyCode, to = baseCurrency });
+                    var financial = calculation.Financial ?? throw new InvoiceException("invoicing.financial_context_unavailable", "The financial context is required before finalization.");
+                    var snapshot = financial.ExchangeRate;
+                    if (!string.Equals(financial.BaseCurrencyCode, draft.CurrencyCode, StringComparison.OrdinalIgnoreCase) && snapshot is null)
+                        throw new InvoiceException("invoicing.exchange_rate_missing", "A historical approved exchange-rate snapshot is required before finalization.");
+                    var itemExchangeRate = snapshot is { } fx ? ParseAmount(fx.Rate, "invoicing.exchange_rate_invalid") : 1m;
+                    var baseCurrency = financial.BaseCurrencyCode;
+                    var historicFx = snapshot is null ? null : JsonSerializer.Serialize(snapshot);
                     var openItemSnapshots = data.Schedule.Select(line =>
                     {
                         var transactionAmount = ParseAmount(line.Amount, "invoicing.amount_invalid");
@@ -454,6 +460,9 @@ public sealed class InvoicingService(
     private static InvoiceLedgerPostingContract BuildLedgerPayload(Calculation calculation)
     {
         var draft = calculation.Draft;
+        var financial = calculation.Financial ?? throw new InvoiceException("invoicing.financial_context_unavailable", "The financial context is required before posting.");
+        if (!string.Equals(financial.BaseCurrencyCode, draft.CurrencyCode, StringComparison.OrdinalIgnoreCase) && financial.ExchangeRate is null)
+            throw new InvoiceException("invoicing.exchange_rate_missing", "A historical approved exchange-rate snapshot is required before posting.");
         var categoryLines = calculation.Lines.Select(line => new InvoiceLedgerLineContract(
             draft.Lines.Single(input => input.Id == line.Id).BusinessCategoryCode ?? "GENERAL", ParseAmount(line.NetAmount, "invoicing.amount_invalid"))).ToArray();
         var taxComponents = calculation.Taxes.OrderBy(pair => pair.Key).SelectMany(pair => pair.Value.TaxLines.Select(line =>
@@ -462,8 +471,8 @@ public sealed class InvoicingService(
         return new(draft.Direction.ToString(), draft.DocumentType.ToString(), ParseAmount(calculation.Totals.NetAmount, "invoicing.amount_invalid"),
             ParseAmount(calculation.Totals.TaxAmount, "invoicing.amount_invalid"), ParseAmount(calculation.Totals.GrossAmount, "invoicing.amount_invalid"), draft.CurrencyCode,
             draft.Direction == InvoiceDirection.Receivable ? "CUSTOMER" : "SUPPLIER", categoryLines, taxComponents,
-            calculation.Financial?.ExchangeRate is { } rate ? ParseAmount(rate.Rate, "invoicing.exchange_rate_invalid") : 1m,
-            calculation.Financial?.ExchangeRate is { } exchange ? JsonSerializer.Serialize(exchange) : null);
+            financial.ExchangeRate is { } rate ? ParseAmount(rate.Rate, "invoicing.exchange_rate_invalid") : 1m,
+            financial.ExchangeRate is { } exchange ? JsonSerializer.Serialize(exchange) : null);
     }
 
     private static TaxResultContract ToPositiveCorrectionTax(TaxResultContract result)

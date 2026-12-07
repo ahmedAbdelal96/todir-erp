@@ -1,5 +1,18 @@
 # Current status
 
+## Authoritative continuation state — 2026-12-07
+
+**Status:** `NOT COMPLETE`.
+
+The continuation from `b316bf6359de228a7889fbeb95206c910175f968` implemented the delegated Invoicing provenance, immutable FinBase rate-purpose/FX guard, source-owned durable markers, Service charge-scoped identity, correction idempotency separation, and privacy-safe recommendation labels. Fresh local evidence is recorded in [sales-continuation-closure-20261207.md](evidence/collections-acceptance/sales-continuation-closure-20261207.md).
+
+- Analysis `46/46`, FinanceBase `35/35`, Service cross-module `2/2`, real browser `2/2`, and Release build `0 warnings/0 errors` passed after the final source change.
+- The real Collections v3 runtime rerun `01a251d4-6d63-7afe-a2ff-25ab2a19957c` retained `622,815 / 30,550 / 592,265 EGP`, `39` evidence, `35` recommendations and `0` unresolved references.
+- The real Sales browser run retained the current-period oracle `2,200 EGP` (`500 AnonymousPos + 700 NamedPos + 1,000 UnknownLegacyOrigin`) and verified review, idempotency, cancellation, history/entity isolation, permissions, Arabic RTL, English LTR and mobile overflow.
+- The only Invoicing API failure was a local performance assertion: 20-line finalization p95 `409.4ms` versus the test target `300ms`; the functional cases passed `15/15`.
+
+The two Subledger defects remain separately classified external baseline failures. No production exposure, P4 work, or `MODULE COMPLETE` claim is authorized. Explicit human Product/UX acceptance is still absent.
+
 **Status:** `NOT COMPLETE`; the backend correction and local recovery evidence are verified, but mandatory production-readiness evidence remains bounded/local and finance-owner approval is outstanding.  
 **As of:** 2026-12-04  
 **Branch / commit:** `dev` / local acceptance baseline freeze starts from `ea464c289273ffe106ebae290a33c5bb37658a3f`; exact pushed SHA is reported at delivery.
