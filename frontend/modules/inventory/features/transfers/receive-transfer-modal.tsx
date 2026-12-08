@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -29,8 +29,16 @@ export function ReceiveTransferModal({
   const [opDate, setOpDate] = useState(today);
   const [postDate, setPostDate] = useState(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const idempotencyKey = useRef(`rcv-trf-${crypto.randomUUID()}`);
+  const idempotencyPayload = useRef<string | null>(null);
 
   const { receiveTransfer } = useInventoryMutations(legalEntityId);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `rcv-trf-${crypto.randomUUID()}`;
+    idempotencyPayload.current = null;
+  }, [isOpen, transferId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,14 +49,22 @@ export function ReceiveTransferModal({
       setErrorMessage(t("errors.quantityInvalid"));
       return;
     }
+    if (postDate < opDate) {
+      setErrorMessage(t("errors.postingBeforeOperationInvalid"));
+      return;
+    }
 
     try {
-      const idempotencyKey = `rcv-trf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const payload = `${numQty}|${opDate}|${postDate}`;
+      if (idempotencyPayload.current !== payload) {
+        idempotencyKey.current = `rcv-trf-${crypto.randomUUID()}`;
+        idempotencyPayload.current = payload;
+      }
       await receiveTransfer.mutateAsync({
         transferId,
         request: {
           quantity: numQty,
-          idempotencyKey,
+          idempotencyKey: idempotencyKey.current,
           operationalDate: opDate,
           postingDate: postDate
         }
@@ -85,6 +101,12 @@ export function ReceiveTransferModal({
           label={t("operations.operationalDate")}
           value={opDate}
           onChange={(val) => setOpDate(val ?? today)}
+        />
+
+        <LocalDateField
+          label={t("operations.postingDate")}
+          value={postDate}
+          onChange={(val) => setPostDate(val ?? today)}
         />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>

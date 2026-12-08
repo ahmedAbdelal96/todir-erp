@@ -8,7 +8,7 @@ import { useReceivePurchaseOrderMutation } from "../../hooks/use-purchasing-quer
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import { generateIdempotencyKey, isReceiptEligibleLine } from "../../utils.ts";
 import { useSupplierProfile } from "../../hooks/use-purchasing-queries.ts";
-import { useLocations, useWarehouses } from "../../../inventory/hooks/use-inventory-queries.ts";
+import { useLocations, useWarehouses } from "../../../inventory/public.ts";
 import type { PurchaseOrderView } from "../../types.ts";
 
 export interface ReceiveOrderModalProps {

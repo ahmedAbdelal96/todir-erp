@@ -6,7 +6,7 @@ import { LocalDateField } from "../../../../components/fields/local-date-field.t
 import { PurchasingProductDisplay } from "../../components/purchasing-product-display.tsx";
 import { useReceiveAndBillMutation } from "../../hooks/use-purchasing-queries.ts";
 import { useSupplierProfile } from "../../hooks/use-purchasing-queries.ts";
-import { useLocations, useWarehouses } from "../../../inventory/hooks/use-inventory-queries.ts";
+import { useLocations, useWarehouses } from "../../../inventory/public.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import { generateIdempotencyKey, isReceiptEligibleLine } from "../../utils.ts";
 import type { PurchaseOrderView } from "../../types.ts";
