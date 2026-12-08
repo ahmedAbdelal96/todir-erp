@@ -4,9 +4,9 @@
 
 The current acceptance package is [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Confirmed shell, history, date-language, Sales/Collections copy and mobile-context defects are corrected and visually inspected against fresh local evidence.
 
-Fresh real-stack results: Sales **2/2** (`01a254cc-761b-7aec-bfea-2d7bdec355d4`, 2,200 EGP, 7 evidence, zero unresolved references); Collections **5/5** (`01a254cd-7e73-7760-ad06-2cdee0922060`, 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references). Frontend unit/slice **321/321**, architecture/localization, typecheck, API drift **64 paths**, release controls **73/73**, frontend build, backend Release build **0/0** and Architecture **23/23** passed.
+Fresh real-stack results: Sales **3/3** (populated `01a254f4-467c-7b7a-a3d5-f50288c599fb`, 2,200 EGP, 7 evidence, 3 current-policy recommendations, zero unresolved references); Collections **5/5** (`01a254cd-7e73-7760-ad06-2cdee0922060`, 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references). Frontend unit/slice **321/321**, architecture/localization, typecheck, API drift **64 paths**, release controls **73/73**, frontend build, backend Release build **0/0** and Architecture **23/23** passed.
 
-The exact local screenshots and matching API/AnalysisWorker logs are in `artifacts/analysis-acceptance/product-ux-20261208/`. The next and only approval action is explicit Product Owner review; do not authorize production exposure or declare `MODULE COMPLETE`. The separate host-admin authentication limitation affecting the focused Analysis PostgreSQL test rerun is recorded in the package and does not reopen accepted backend engineering.
+The exact local screenshots and matching API/AnalysisWorker logs are in `artifacts/analysis-acceptance/product-ux-20261208/`. The next and only approval action is explicit Product Owner review; do not authorize production exposure or declare `MODULE COMPLETE`. The earlier host-admin authentication limitation is superseded by the recovered local admin connection and the complete Analysis **46/46** result, including 16 PostgreSQL cases.
 
 ## Final backend engineering handoff — 2026-12-08
 

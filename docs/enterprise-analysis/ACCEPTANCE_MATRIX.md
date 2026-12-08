@@ -9,8 +9,9 @@
 | Period selection | PASS | Sales presets and custom dates are explicit; changing them does not submit a run or duplicate context selection. |
 | Market language and financial meaning | PASS | Internal version/rule wording is removed from populated Sales/Collections surfaces; recommendation amounts are explicitly observed advisory amounts, not forecast savings or guaranteed impact. |
 | Mobile context and interaction | PASS | Fresh 390px Arabic screenshots show visible entity/branch context; exact accessible names, titles, keyboard focus and active tabs are asserted; document overflow is absent. |
-| Real Sales browser | PASS | `sales-intelligence-real-stack.spec.ts` **2/2** against local Vite/API/PostgreSQL/AnalysisWorker; run `01a254cc-761b-7aec-bfea-2d7bdec355d4`, 2,200 EGP, 7 evidence, zero unresolved references. |
+| Real Sales browser | PASS | `sales-intelligence-real-stack.spec.ts` **3/3** against local Vite/API/PostgreSQL/AnalysisWorker; populated run `01a254f4-467c-7b7a-a3d5-f50288c599fb`, 2,200 EGP, 7 evidence, 3 current-policy recommendations, zero unresolved references. Cancellation and failed-history assertions verify unavailable results show status only. |
 | Real Collections browser | PASS | `analysis-real-stack.spec.ts` **5/5** against local Vite/API/PostgreSQL/AnalysisWorker; run `01a254cd-7e73-7760-ad06-2cdee0922060`, exact 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references. |
+| Complete Analysis suite | PASS | **46/46**, including all 16 PostgreSQL integration cases, using separate local runtime/admin connections; filter snapshots, branch scope, authorization, pagination, RepeatableRead extraction and backward compatibility verified. |
 | Frontend quality gates | PASS | Unit/slice `321/321`, architecture/localization, typecheck, API drift `64 paths`, release controls `73/73`, production build. |
 | Current acceptance boundary | READY FOR EXPLICIT PRODUCT OWNER APPROVAL | Local non-production evidence only. No `MODULE COMPLETE`, production certification or fabricated human approval. |
 

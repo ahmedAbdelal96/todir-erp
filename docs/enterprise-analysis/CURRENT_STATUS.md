@@ -4,7 +4,7 @@
 
 **Authoritative status:** `READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL` (local non-production evidence only).
 
-The confirmed Product/UX findings are corrected at the shared shell, Sales and Collections owners. Fresh local real-stack evidence is recorded in [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Sales Playwright passed **2/2** and Collections Playwright passed **5/5** after the last relevant source correction. Fresh screenshots and matching API/AnalysisWorker logs are under `artifacts/analysis-acceptance/product-ux-20261208/`.
+The confirmed Product/UX findings are corrected at the shared shell, Sales and Collections owners. Fresh local real-stack evidence is recorded in [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Sales Playwright passed **3/3** and Collections Playwright passed **5/5** after the last relevant source correction. Fresh screenshots and matching API/AnalysisWorker logs are under `artifacts/analysis-acceptance/product-ux-20261208/`.
 
 - Shared navigation renders English labels in English mode while preserving Arabic business data.
 - History shows inclusive analyzed periods, authorized branch scope and execution dates.
@@ -13,6 +13,9 @@ The confirmed Product/UX findings are corrected at the shared shell, Sales and C
 - Mobile context is visibly discoverable, named, keyboard-focusable where interactive and free of horizontal overflow.
 - Sales publication `01a254cc-761b-7aec-bfea-2d7bdec355d4`: **2,200 EGP**, 7 evidence, zero unresolved references.
 - Collections publication `01a254cd-7e73-7760-ad06-2cdee0922060`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, zero unresolved references.
+- Final Sales populated publication `01a254f4-467c-7b7a-a3d5-f50288c599fb`: **2,200 EGP**, 7 evidence, 3 current-policy recommendations, zero unresolved references; cancellation companion `01a254f4-5cfd-7dfc-aaf0-34319925d486` remained cancelled with no result resources.
+- The complete Analysis suite passed **46/46**, including all 16 PostgreSQL integration cases, after recovering separate local runtime and admin connections. Snapshot filters, branch scope, authorization, pagination, repeatable-read extraction and backward compatibility passed; no volume reset, credential bypass or RLS change was used.
+- The historical five-recommendation fixture remains historical evidence. The final source oracle is unchanged; the current policy publication supports three recommendations and serializes no historical rule-candidate list that would justify reconstructing two additional rows.
 
 Frontend `321/321`, architecture/localization, typecheck, API drift `64 paths`, release controls `73/73`, frontend build, backend Release build (`0/0`) and backend Architecture `23/23` are PASS. Explicit Product Owner approval remains outstanding; production exposure and `MODULE COMPLETE` remain prohibited.
 

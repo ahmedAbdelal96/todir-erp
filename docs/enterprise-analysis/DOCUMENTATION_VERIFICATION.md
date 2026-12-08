@@ -1,5 +1,9 @@
 # Documentation verification
 
+## Final local verification — 2026-12-08
+
+The current acceptance package is bound to the final verified source SHA recorded in `manifest.json`. The complete Analysis suite passed **46/46**, including all 16 PostgreSQL integration cases, on the recovered local disposable database using separate runtime and admin connections. The final real-stack Sales browser suite passed **3/3** with populated summary/dimensions/recommendations/source details/history plus cancellation and failed-history status assertions; the populated run is `01a254f4-467c-7b7a-a3d5-f50288c599fb` and the Sales oracle is 2,200 EGP, 7 evidence, 3 current-policy recommendations and zero unresolved references. The earlier host-admin authentication limitation is historical and superseded. The historical five-recommendation fixture is retained as historical evidence; the current policy publication is not forced to reproduce its count.
+
 ## Final backend engineering closure — 2026-12-08
 
 The authoritative evidence is [sales-final-engineering-closure-20261207.md](evidence/collections-acceptance/sales-final-engineering-closure-20261207.md). It supersedes stale current claims for the final local gate: clean Subledger `42/42`, marker migration/lifecycle proof, Invoicing API `16/16`, and five fresh passing Invoicing p95 runs at `258.6ms`, `276.1ms`, `266.1ms`, `267.6ms`, and `268.2ms` against the unchanged `300ms` target. The package is ready for final human Product/UX acceptance; production exposure and `MODULE COMPLETE` remain prohibited.
