@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `ea2c88292ecd520e5933ff2e6d6164a8087812e5`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -22,10 +22,13 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 14. Purchasing receipt UI now uses the configured supplier warehouse when available, otherwise requires an explicit authorized warehouse and receiving location; it uses stable command identities across retry and no longer emits fabricated receipt identifiers.
 15. The forward-only `payload_hash` migration applied successfully on the isolated PostgreSQL acceptance database; the shared 15432 database was intentionally left untouched because its privileged password was unavailable.
 16. The real Purchasing receipt vertical proof passed QA-11/QA-11b 2/2, Purchasing 10/10, real API physical receipt 1/1, and procure-to-receipt workflow 1/1. The acceptance clone contains 8/8 hashed receipt links.
-17. The current post-change gates passed: Architecture 23/23, Inventory 16/16, API Release build with 0 warnings/0 errors, and DbMigrator Release build with 0 warnings/0 errors. Quality acceptance remains 28/28 with the local configured RabbitMQ credentials.
+17. At the earlier transfer checkpoint, Architecture 23/23, Inventory 16/16, API Release, and DbMigrator Release were green; that historical Quality result was 28/28. The current post-change Quality acceptance is 30/30 with the local configured RabbitMQ credentials, recorded in items 21–23 below.
 18. Sales/POS vertical evidence passed Sales identity/fulfillment 1/1, CrossOwner recovery 5/5, and the complete POS acceptance class 16/16 on a fresh migrated/seeded database. POS acceptance fixtures now use a fractional KG SKU, approved receipt cost/currency, `Return` operation semantics, and an explicit offline signing secret.
 19. The transfer receipt UI now preserves retry idempotency for an unchanged payload, rotates identity only after payload edits, exposes both dates, and rejects posting before operational date. Purchasing receipt screens now use Inventory's public frontend contract. Frontend typecheck, architecture, localization, API drift, frontend unit suite 321/321, Vite build, and real browser acceptance 2/2 passed after this change.
 20. Transfer receipt replay protection is now persisted server-side via `inventory-forward-fix-transfer-receipt-request-hash.sql`; the fresh `todir_transfer_acceptance_20261208` runtime applied 322 scripts, seeded successfully, and Inventory PostgreSQL tests passed 16/16 including exact replay and changed-date rejection. The database query recorded 1/1 valid receipt hashes.
+21. Restored `inventory-schema.sql` to the baseline blob from `2b9cd298`; DbMigrator accepts only the exact known intermediate checksum for that script, normalizes the recorded checksum while preserving migration identity and `applied_at`, and remains fail-closed for unknown changes.
+22. Added forward-only Purchasing over-receipt policy migrations. Fresh `todir_inventory_policy_fresh_20261208` and upgraded `todir_transfer_acceptance_20261208` both verified 324 scripts and retained the line invariants. The prior auto-named constraint was removed through the compatibility migration rather than rewriting history.
+23. Added QA-11c and QA-11d. Real PostgreSQL execution passed stale recovery/replay/conflict and policy admission/rejection coverage; focused QA-11b/QA-11c/QA-11d plus QA-12 passed, Inventory passed 16/16, Purchasing passed 10/10, and the full Quality acceptance rerun passed 30/30 with local RabbitMQ credentials.
 
 ## Current unfinished items
 
@@ -36,7 +39,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
 - Extend real-stack browser evidence from the verified forms/read journeys to committed mutations, refresh/retry recovery, and permission-revocation scenarios.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
-- Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and recovery after Purchasing completion failure; the current two-line atomic/replay oracle and changed-payload rejection are proven, but the full cross-owner financial oracle remains open.
+- Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and the full cross-owner financial oracle. Stale Purchasing completion recovery, exact replay/conflict, and policy admission are now proven; the broader owner-module and operational queue remains open.
 
 ## Next executable action
 

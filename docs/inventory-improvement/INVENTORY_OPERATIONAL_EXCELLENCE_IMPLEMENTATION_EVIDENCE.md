@@ -3,12 +3,12 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation source SHA: `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`.
+- Verified implementation source SHA: `ea2c88292ecd520e5933ff2e6d6164a8087812e5`.
 - Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
 - Database: disposable PostgreSQL database `todir_inventory_impl_20261208`; shared volumes were not reset.
-- Latest runtime database: disposable PostgreSQL database `todir_inventory_acceptance_20261208`; canonical migration and development seed completed with 320 ordered scripts and the seeded traceability lot.
+- Latest runtime database: disposable PostgreSQL database `todir_quality_acceptance_vertical_20261208`; canonical migration and development seed completed with 324 ordered scripts and the seeded traceability lot.
 - Runtime roles: PostgreSQL admin was used only for disposable setup/seed tests; application tests used the non-superuser runtime role with RLS.
 - Browser evidence: `artifacts/inventory-implementation-20261208/screenshots/`.
 
@@ -23,13 +23,22 @@
 | Catalog owner regression | `dotnet test backend/Tests/Modules/Catalog/CatalogTests.csproj -c Release --no-restore` — 18 passed, 0 failed |
 | FinanceBase owner regression | `dotnet test backend/Tests/Modules/FinanceBase/FinanceBaseTests.csproj -c Release --no-restore` — 35 passed, 0 failed |
 | Architecture | `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj -c Release --no-restore` — 23 passed, 0 failed |
-| Seed/migration | `dotnet test backend/Tests/SeedData/SeedDataTests.csproj -c Release --no-restore` — 9 passed, 0 failed |
+| Seed/migration | `dotnet test backend/Tests/SeedData/SeedDataTests.csproj -c Release --no-restore` — 9 passed, 0 failed; latest fresh/upgrade DbMigrator verification 324 scripts |
 | Frontend TypeScript | `pnpm run typecheck` — PASS |
 | Frontend architecture/localization | `pnpm run architecture:frontend` — PASS |
 | API drift | `pnpm run api:drift` — PASS; 64 API paths |
 | Frontend unit suite | `pnpm run test:frontend` — 321 passed, 0 failed |
 | Frontend Release build | `pnpm --dir frontend build` — PASS; existing chunk-size warnings only |
 | Real browser | `pnpm --dir frontend test:e2e tests/e2e/inventory-real-stack.spec.ts` — 2 passed in 31.1s on isolated PostgreSQL runtime; fresh screenshots inspected |
+
+The latest Purchasing recovery/policy closure was verified after source commit `ea2c8829` on local PostgreSQL 18, host port `15433`:
+
+- Migration compatibility: `inventory-schema.sql` working blob equals `git rev-parse 2b9cd298:backend/DbMigrator/Database/bootstrap/inventory-schema.sql` (`e1789fc7edfb4c0a8914ea2b986dd717518ea791`). The previously applied intermediate checksum `d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db` was normalized only for the exact `(inventory, inventory-schema.sql)` identity; the canonical checksum recorded afterward was `027542a14f92232efa2ad23c9840340d88747d606899b88c7be2ef8de6244d01` and `applied_at` was preserved. Unknown checksum changes still fail closed.
+- Fresh install: disposable `todir_inventory_policy_fresh_20261208` applied `purchasing-schema.sql`, both over-receipt forward fixes, and all 324 ordered scripts from 29 manifests. Upgrade: `todir_transfer_acceptance_20261208` applied both forward fixes without rewriting the baseline migration identity; both databases retained `purchase_order_line_cancelled_and_closed_limit_check` and no received-quantity upper-bound constraint.
+- `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c Release --no-build --filter "FullyQualifiedName~QualityBackendAcceptanceTests"` with local RabbitMQ `/erp-dev` credentials — **30 passed, 0 failed**. The first run without RabbitMQ credentials was 29/30 and failed only with broker `ACCESS_REFUSED`; it was not treated as acceptance evidence.
+- `QA-11c` — **PASS**: a wrapper forced a stale Purchasing version after Inventory committed; the original payload hash was retained, exact replay returned the same receipt IDs, changed quantity returned `purchasing.idempotency_conflict`, and Inventory operation/valuation/link counts stayed unchanged.
+- `QA-11d` — **PASS**: Tolerance admission validated within the configured 5% limit; a 6% overage returned `purchasing.over_receipt_not_allowed` with zero Inventory operations; Approval returned `purchasing.over_receipt_approval_required` before Inventory.
+- Focused post-change gates: QA-11b/QA-11c/QA-11d + QA-12 **2/2 selected run**, Inventory PostgreSQL **16/16**, Purchasing module **10/10**, API Release build **PASS**, DbMigrator Release build **PASS**, Architecture **23/23**. The full Quality rerun is the authoritative 30/30 result above.
 
 ## Latest continuation evidence
 
@@ -140,7 +149,7 @@ This section is the current evidence for the first vertical workflow. Earlier se
 - Migration: `purchasing-forward-fix-receipt-payload-hash.sql` applied through DbMigrator with separate admin/runtime credentials. The clone query recorded 8/8 receipt links with non-null 64-character payload hashes.
 - Focused executable proof: `dotnet test ...QualityBackendAcceptanceTests...` filtered to QA-11 and QA-11b passed 2/2. QA-11 proves the real Purchasing receipt creates Inventory movement and source linkage; QA-11b proves exact replay and changed-payload rejection for the same idempotency key.
 - Owner/API proof: Purchasing module tests passed 10/10; real API physical receipt passed 1/1; real procure-to-receipt workflow passed 1/1. The API route revalidates the Inventory-owned `inventory.receipt.confirm` permission for every requested warehouse branch or branchless legal-entity scope.
-- Regression proof: Quality backend acceptance passed 28/28 with the local RabbitMQ credentials; Inventory module tests passed 16/16; Architecture tests passed 23/23; API Release and DbMigrator Release builds passed with 0 warnings and 0 errors.
+- Regression proof: Quality backend acceptance passed 30/30 with the local RabbitMQ credentials; Inventory module tests passed 16/16; Architecture tests passed 23/23; API Release and DbMigrator Release builds passed with 0 warnings and 0 errors.
 - Corrections made after executable failures: added forward-only receipt payload hashing and replay conflict validation; corrected the stale test fixture permission to the canonical receipt-confirm permission; normalized non-valuated receipt cost before Inventory valuation; fixed nullable database scalar handling in the replay path.
 - Explicit boundary: this closes the first bounded Purchasing receipt slice, not the complete Inventory mission. Partial multi-line discrepancy handling, branch revocation, the full Quality/Inventory/Ledger financial reconciliation, and recovery after Purchasing completion failure remain mandatory open work. No cross-module atomicity claim is made from Inventory-only transaction coverage.
 
@@ -169,4 +178,12 @@ This section is the current evidence for the first vertical workflow. Earlier se
 - Persistence query: `transfer_receipts=1`, `hashed_receipts=1`, `valid_hashes=1` in `business_inventory.transfer_receipt`.
 - Build gates after the correction: Inventory, DbMigrator, and InventoryTests Release builds each passed with 0 warnings and 0 errors.
 - Boundary: this hardens transfer-receipt idempotency but does not by itself prove the complete transfer API/browser mutation journey, branch revocation, partial-dispatch recovery, financial owner integration, or the remaining Inventory mission oracles.
+
+## 2026-12-09 Purchasing recovery and policy closure — source `ea2c8829`
+
+- The baseline `inventory-schema.sql` was restored byte-for-byte to the previously applied baseline and was not rewritten to retain the transfer-hash column. The transfer-hash change remains in `inventory-forward-fix-transfer-receipt-request-hash.sql`.
+- DbMigrator contains a narrowly scoped checksum compatibility transition for the exact intermediate Inventory checksum. It updates only the recorded checksum, preserves migration identity and `applied_at`, and continues to reject arbitrary checksum drift.
+- Purchasing now validates configured `Disallow`, `Tolerance`, `Approval`, and `Allow` semantics before calling Quality or Inventory. The two forward-only Purchasing migrations remove the contradictory received upper bound while retaining non-negative quantities and the `cancelled + closed_short <= ordered` invariant. Over-received successful receipts are represented as `OverReceivedException`.
+- The stale recovery path passes the original receipt payload hash to `ApplyReceiptAsync` after refreshing only the current PO version. This prevents false idempotency conflicts without changing the public request contract.
+- This slice is accepted as an intermediate vertical result only. It does not close remaining INV-01–28, T01–T48, IN00–IN35, transfer custody/revocation, counting/scanner, owner-module financial integration, large-population or performance/user-effort requirements.
 
