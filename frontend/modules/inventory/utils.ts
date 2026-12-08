@@ -70,7 +70,7 @@ export function toQty(value: number | string | null | undefined, unitOfMeasure =
   };
 }
 
-export function toMoneyVal(amount: number | string | null | undefined, currency = "SAR"): MoneyValue {
+export function toMoneyVal(amount: number | string | null | undefined, currency = "—"): MoneyValue {
   return {
     amount: amount != null ? Number(amount).toFixed(2) : "0.00",
     currency

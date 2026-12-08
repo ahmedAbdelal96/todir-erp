@@ -138,6 +138,46 @@ export function useWarehouses(legalEntityId: string) {
   });
 }
 
+export function useInventoryLots(legalEntityId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "lots"],
+    queryFn: () => inventoryApi.listLots(legalEntityId),
+    staleTime: 10_000
+  });
+}
+
+export function useInventorySerials(legalEntityId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "serials"],
+    queryFn: () => inventoryApi.listSerials(legalEntityId),
+    staleTime: 10_000
+  });
+}
+
+export function useInventoryTransfers(legalEntityId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "transfers"],
+    queryFn: () => inventoryApi.listTransfers(legalEntityId),
+    staleTime: 10_000
+  });
+}
+
+export function useInventoryReservations(legalEntityId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "reservations"],
+    queryFn: () => inventoryApi.listReservations(legalEntityId),
+    staleTime: 10_000
+  });
+}
+
+export function useInventoryAdjustmentRequests(legalEntityId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "adjustments"],
+    queryFn: () => inventoryApi.listAdjustmentRequests(legalEntityId),
+    staleTime: 10_000
+  });
+}
+
 export function useLocations(legalEntityId: string, warehouseId?: string) {
   return useQuery({
     queryKey: ["inventory", legalEntityId, "warehouses", warehouseId, "locations"],
@@ -173,6 +213,14 @@ export function useStockBalances(
     queryKey: ["inventory", legalEntityId, "balances", params?.productVariantId, params?.warehouseId, params?.limit],
     queryFn: () => inventoryApi.getBalances(legalEntityId, params),
     enabled,
+    staleTime: 10_000
+  });
+}
+
+export function useStockBalanceSummary(legalEntityId: string, warehouseId?: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "balances-summary", warehouseId],
+    queryFn: () => inventoryApi.getBalanceSummary(legalEntityId, warehouseId),
     staleTime: 10_000
   });
 }
@@ -284,6 +332,8 @@ export function useInventoryMutations(legalEntityId: string) {
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "history"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "locator"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "negative-stock-conditions"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "transfers"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "reservations"] });
   };
 
   const receiveStock = useMutation({

@@ -142,6 +142,16 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     public Task<InventoryProfile> SaveProfileAsync(TenantId tenant, Guid actor, Guid entity, CreateInventoryProfileRequest request, Guid correlationId, CancellationToken ct) => repository.SaveProfileAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<TraceabilityRecord> CreateLotAsync(TenantId tenant, Guid actor, Guid entity, CreateLotRequest request, Guid correlationId, CancellationToken ct) => repository.CreateLotAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<TraceabilityRecord> CreateSerialAsync(TenantId tenant, Guid actor, Guid entity, CreateSerialRequest request, Guid correlationId, CancellationToken ct) => repository.CreateSerialAsync(tenant, actor, entity, request, correlationId, ct);
+    public async Task<IReadOnlyList<InventoryLotView>> ListLotsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>
+        await EnrichProductsAsync(await repository.ListLotsAsync(tenant, entity, limit, ct), tenant, entity, (row, identity) => row with { ProductDisplayName = identity.DisplayName, ProductSku = identity.Sku }, ct);
+    public async Task<IReadOnlyList<InventorySerialView>> ListSerialsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>
+        await EnrichProductsAsync(await repository.ListSerialsAsync(tenant, entity, limit, ct), tenant, entity, (row, identity) => row with { ProductDisplayName = identity.DisplayName, ProductSku = identity.Sku }, ct);
+    public async Task<IReadOnlyList<InventoryTransferView>> ListTransfersAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>
+        await EnrichProductsAsync(await repository.ListTransfersAsync(tenant, entity, limit, ct), tenant, entity, (row, identity) => row with { ProductDisplayName = identity.DisplayName, ProductSku = identity.Sku }, ct);
+    public async Task<IReadOnlyList<InventoryReservationView>> ListReservationsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>
+        await EnrichProductsAsync(await repository.ListReservationsAsync(tenant, entity, limit, ct), tenant, entity, (row, identity) => row with { ProductDisplayName = identity.DisplayName, ProductSku = identity.Sku }, ct);
+    public async Task<IReadOnlyList<AdjustmentRequestView>> ListAdjustmentRequestsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>
+        await EnrichProductsAsync(await repository.ListAdjustmentRequestsAsync(tenant, entity, limit, ct), tenant, entity, (row, identity) => row with { ProductDisplayName = identity.DisplayName, ProductSku = identity.Sku }, ct);
     public async Task<IReadOnlyList<InventoryBalanceView>> GetBalancesAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, int limit, CancellationToken ct)
     {
         var balances = await repository.GetBalancesAsync(tenant, entity, variantId, warehouseId, limit, ct);
@@ -160,6 +170,50 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             }
             : balance).ToArray();
     }
+
+    private async Task<IReadOnlyList<T>> EnrichProductsAsync<T>(
+        IReadOnlyList<T> rows,
+        TenantId tenant,
+        Guid entity,
+        Func<T, CatalogVariantIdentity, T> enrich,
+        CancellationToken ct)
+    {
+        if (rows.Count == 0 || catalog is null) return rows;
+        var variantIds = rows.Select(row => row switch
+        {
+            InventoryLotView lot => lot.ProductVariantId,
+            InventorySerialView serial => serial.ProductVariantId,
+            InventoryTransferView transfer => transfer.ProductVariantId,
+            InventoryReservationView reservation => reservation.ProductVariantId,
+            AdjustmentRequestView adjustment => adjustment.ProductVariantId,
+            _ => Guid.Empty
+        }).Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (variantIds.Length == 0) return rows;
+        var identities = await catalog.FindVariantsBatchAsync(tenant, variantIds, entity, ct);
+        var templateIds = identities.Values.Select(identity => identity.ProductTemplateId).Distinct().ToArray();
+        var references = templateIds.Length == 0
+            ? new Dictionary<Guid, CatalogProductTemplateReferences>()
+            : await catalog.GetProductTemplateReferencesBatchAsync(tenant, templateIds, entity, ct);
+        return rows.Select(row =>
+        {
+            var productVariantId = row switch
+            {
+                InventoryLotView lot => lot.ProductVariantId,
+                InventorySerialView serial => serial.ProductVariantId,
+                InventoryTransferView transfer => transfer.ProductVariantId,
+                InventoryReservationView reservation => reservation.ProductVariantId,
+                AdjustmentRequestView adjustment => adjustment.ProductVariantId,
+                _ => Guid.Empty
+            };
+            if (!identities.TryGetValue(productVariantId, out var identity)) return row;
+            var resolved = identity with
+            {
+                Sku = identity.Sku ?? (references.TryGetValue(identity.ProductTemplateId, out var template) ? template.ProductTemplateCode : null)
+            };
+            return enrich(row, resolved);
+        }).ToArray();
+    }
+    public Task<InventoryBalanceSummaryView> GetBalanceSummaryAsync(TenantId tenant, Guid entity, Guid? warehouseId, CancellationToken ct) => repository.GetBalanceSummaryAsync(tenant, entity, warehouseId, ct);
     public Task<InventoryMovementPage> GetMovementHistoryAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, Guid? locationId, Guid? lotId, Guid? serialId, Guid? sourceDocumentId, DateTimeOffset? beforeEffectiveAt, long? beforeSequence, Guid? beforeId, int limit, CancellationToken ct) => repository.GetMovementHistoryAsync(tenant, entity, variantId, warehouseId, locationId, lotId, serialId, sourceDocumentId, beforeEffectiveAt, beforeSequence, beforeId, limit, ct);
     public Task<IReadOnlyList<NegativeStockConditionView>> GetNegativeStockConditionsAsync(TenantId tenant, Guid entity, string? status, DateTimeOffset? beforeOpenedAt, Guid? beforeId, int limit, CancellationToken ct) => repository.GetNegativeStockConditionsAsync(tenant, entity, status, beforeOpenedAt, beforeId, limit, ct);
     public Task<IReadOnlyList<InventoryAsOfView>> GetStockAsOfAsync(TenantId tenant, Guid entity, DateTimeOffset asOf, Guid? variantId, Guid? warehouseId, int limit, CancellationToken ct) => repository.GetStockAsOfAsync(tenant, entity, asOf, variantId, warehouseId, limit, ct);

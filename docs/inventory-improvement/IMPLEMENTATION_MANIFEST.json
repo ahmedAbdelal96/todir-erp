@@ -1,0 +1,25 @@
+{
+  "capability": "inventory-operational-excellence",
+  "status": "NOT_COMPLETE",
+  "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
+  "sourceSha": "pending-delivery-commit",
+  "execution": "local-only",
+  "database": "todir_inventory_impl_20261208",
+  "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
+  "gates": {
+    "inventoryPostgres": "14/14",
+    "ledger": "56/56",
+    "catalog": "18/18",
+    "financeBase": "35/35",
+    "architecture": "23/23",
+    "seedData": "9/9",
+    "realBrowser": "2/2",
+    "frontendTypecheck": "PASS",
+    "frontendReleaseBuild": "PASS",
+    "apiReleaseBuild": "PASS"
+  },
+  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46"],
+  "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
+  "productionCertification": false,
+  "moduleComplete": false
+}

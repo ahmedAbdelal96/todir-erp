@@ -217,6 +217,7 @@ export function AppShell() {
   const recentTriggerRef = useRef<HTMLButtonElement>(null);
   const quickPopoverRef = useRef<HTMLDivElement>(null);
   const permCacheRef = useRef<Record<string, boolean>>({});
+  const loadSessionSequenceRef = useRef(0);
   const navigationPreferences = useNavigationPreferences(activeTenantId, activeIdentityId, screen === "authenticated");
   const displayPreferences = useUserDisplayPreferences(activeTenantId, activeIdentityId, screen === "authenticated");
   const theme = displayPreferences.preferences.theme;
@@ -350,6 +351,7 @@ export function AppShell() {
   };
 
   async function loadSession() {
+    const sequence = ++loadSessionSequenceRef.current;
     setScreen("loading");
     try {
       let response = await fetch("/api/v1/session/context", { headers: { "X-Correlation-Id": crypto.randomUUID() } });
@@ -357,10 +359,12 @@ export function AppShell() {
         await new Promise((resolve) => setTimeout(resolve, 2000 * (retries + 1)));
         response = await fetch("/api/v1/session/context", { headers: { "X-Correlation-Id": crypto.randomUUID() } });
       }
+      if (sequence !== loadSessionSequenceRef.current) return;
       if (response.status === 401) { queryClient.clear(); setActiveTenantId(""); setActiveIdentityId(""); window.sessionStorage.removeItem("erp.session.email"); setUserEmail("—"); setScreen("signed-out"); return; }
       if (response.status === 403) { setScreen("forbidden"); return; }
       if (!response.ok) throw new Error("session.load_failed");
       const session = await response.json() as Session;
+      if (sequence !== loadSessionSequenceRef.current) return;
       setSessionTiming(session.session ? { inactivityExpiresAt: session.session.inactivityExpiresAt, reauthenticationExpiresAt: session.session.reauthenticationExpiresAt } : null);
       const identityId = session.identityId || session.memberships?.[0]?.id || "";
       const membershipId = session.memberships?.[0]?.id || "";
@@ -392,6 +396,7 @@ export function AppShell() {
           legalEntityId: defaultEntity,
           branchId: defaultBranch
         });
+        if (sequence !== loadSessionSequenceRef.current) return;
         setEffectiveAccess(access);
         setPermissions(new PermissionSet(access.permissions));
       } catch {

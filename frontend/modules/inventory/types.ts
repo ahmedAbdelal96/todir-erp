@@ -106,6 +106,16 @@ export interface StockBalance {
   readonly lastMovementSequence: number;
 }
 
+export interface InventoryBalanceSummary {
+  readonly positionCount: number;
+  readonly variantCount: number;
+  readonly stockedVariantCount: number;
+  readonly reservedVariantCount: number;
+  readonly lowOrCriticalVariantCount: number;
+  readonly inTransitVariantCount: number;
+  readonly activeNegativeConditionCount: number;
+}
+
 export interface InventoryMovement {
   readonly id: string;
   readonly operationId: string;
@@ -229,6 +239,68 @@ export interface TraceabilityRecord {
   readonly status: string;
 }
 
+export interface InventoryLot {
+  readonly id: string;
+  readonly productVariantId: string;
+  readonly lotNumber: string;
+  readonly manufacturedOn?: string | null;
+  readonly expiresOn?: string | null;
+  readonly supplierReference?: string | null;
+  readonly status: string;
+  readonly quantity: number;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
+}
+
+export interface InventorySerial {
+  readonly id: string;
+  readonly productVariantId: string;
+  readonly serialNumber: string;
+  readonly status: string;
+  readonly currentWarehouseId?: string | null;
+  readonly currentWarehouseName?: string | null;
+  readonly currentLocationId?: string | null;
+  readonly currentLocationName?: string | null;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
+}
+
+export interface InventoryTransfer {
+  readonly id: string;
+  readonly productVariantId: string;
+  readonly sourceWarehouseId: string;
+  readonly sourceWarehouseName: string;
+  readonly destinationWarehouseId: string;
+  readonly destinationWarehouseName: string;
+  readonly mode: string;
+  readonly requestedQuantity: number;
+  readonly shippedQuantity: number;
+  readonly receivedQuantity: number;
+  readonly status: string;
+  readonly operationalDate: string;
+  readonly postingDate: string;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
+}
+
+export interface InventoryReservation {
+  readonly id: string;
+  readonly productVariantId: string;
+  readonly warehouseId: string;
+  readonly warehouseName: string;
+  readonly locationId?: string | null;
+  readonly requestedQuantity: number;
+  readonly reservedQuantity: number;
+  readonly sourceModule: string;
+  readonly sourceDocumentId: string;
+  readonly sourceLineId?: string | null;
+  readonly status: string;
+  readonly expiresAt?: string | null;
+  readonly createdAt: string;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
+}
+
 export interface AdjustmentRequest {
   readonly id: string;
   readonly legalEntityId: string;
@@ -245,6 +317,8 @@ export interface AdjustmentRequest {
   readonly createdBy: string;
   readonly approvedBy?: string | null;
   readonly postedOperationId?: string | null;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface InventoryPolicy {

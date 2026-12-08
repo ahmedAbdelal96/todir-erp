@@ -16,8 +16,13 @@ import type {
   EnterCountLineRequest,
   AddCountLineRequest,
   InventoryAsOf,
+  InventoryBalanceSummary,
   InventoryLocation,
   InventoryLocationSuggestion,
+  InventoryLot,
+  InventorySerial,
+  InventoryTransfer,
+  InventoryReservation,
   InventoryMovementPage,
   InventoryOperationResult,
   InventoryPolicy,
@@ -130,6 +135,12 @@ export const inventoryApi = {
       body: JSON.stringify(request)
     }),
 
+  listLots: (entityId: string, limit = 200): Promise<readonly InventoryLot[]> =>
+    httpClient<readonly InventoryLot[]>(entityPath(entityId, `/lots?limit=${limit}`)),
+
+  listSerials: (entityId: string, limit = 200): Promise<readonly InventorySerial[]> =>
+    httpClient<readonly InventorySerial[]>(entityPath(entityId, `/serials?limit=${limit}`)),
+
   // Balances & History
   getBalances: (
     entityId: string,
@@ -141,6 +152,11 @@ export const inventoryApi = {
     if (params?.limit) q.set("limit", String(params.limit));
     const suffix = q.toString() ? `?${q.toString()}` : "";
     return httpClient<readonly StockBalance[]>(entityPath(entityId, `/balances${suffix}`));
+  },
+
+  getBalanceSummary: (entityId: string, warehouseId?: string): Promise<InventoryBalanceSummary> => {
+    const suffix = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : "";
+    return httpClient<InventoryBalanceSummary>(entityPath(entityId, `/balances/summary${suffix}`));
   },
 
   getHistory: (
@@ -297,6 +313,9 @@ export const inventoryApi = {
       body: JSON.stringify(request)
     }),
 
+  listTransfers: (entityId: string, limit = 200): Promise<readonly InventoryTransfer[]> =>
+    httpClient<readonly InventoryTransfer[]>(entityPath(entityId, `/transfers?limit=${limit}`)),
+
   // Reservations
   reserveStock: (entityId: string, request: ReserveStockRequest): Promise<ReservationResult> =>
     httpClient<ReservationResult>(entityPath(entityId, "/reservations"), {
@@ -313,6 +332,12 @@ export const inventoryApi = {
     httpClient<boolean>(entityPath(entityId, `/reservations/${encodeURIComponent(reservationId)}/cancel`), {
       method: "POST"
     }),
+
+  listReservations: (entityId: string, limit = 200): Promise<readonly InventoryReservation[]> =>
+    httpClient<readonly InventoryReservation[]>(entityPath(entityId, `/reservations?limit=${limit}`)),
+
+  listAdjustmentRequests: (entityId: string, limit = 200): Promise<readonly AdjustmentRequest[]> =>
+    httpClient<readonly AdjustmentRequest[]>(entityPath(entityId, `/adjustment-requests?limit=${limit}`)),
 
   expireReservations: (entityId: string, limit?: number): Promise<number> => {
     const q = new URLSearchParams();

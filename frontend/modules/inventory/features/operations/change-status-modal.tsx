@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -8,6 +8,7 @@ import { InventoryProductPicker } from "../../components/inventory-product-picke
 import { useInventoryMutations, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { StockStatus, Warehouse } from "../../types.ts";
+import { useProductUoms } from "../../../catalog/public.ts";
 
 export interface ChangeStatusModalProps {
   readonly isOpen: boolean;
@@ -30,20 +31,29 @@ export function ChangeStatusModal({
   const today = new Date().toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses[0]?.id ?? ""));
+  const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
   const [locationId, setLocationId] = useState<string>("");
-  const [quantity, setQuantity] = useState<string>("1");
-  const [uomId, setUomId] = useState<string>("2b12a81b-ea82-a151-af7f-4c60a017f44d");
+  const [quantity, setQuantity] = useState<string>("");
+  const [uomId, setUomId] = useState<string>("");
   const [fromStatus, setFromStatus] = useState<StockStatus>("Available");
   const [toStatus, setToStatus] = useState<StockStatus>("QualityHold");
   const [opDate, setOpDate] = useState<string>(today);
   const [postDate, setPostDate] = useState<string>(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
+  const idempotencyKey = useRef(`stat-${crypto.randomUUID()}`);
 
   const selectedWarehouse = warehouses.find(w => w.id === warehouseId);
   const hasLocations = selectedWarehouse && selectedWarehouse.locationMode !== "WarehouseOnly";
   const { data: locations = [] } = useLocations(legalEntityId, hasLocations ? warehouseId : undefined);
+  const { data: productUoms = [] } = useProductUoms(productId, { legalEntityId });
+  useEffect(() => setUomId(productUoms.find(uom => uom.isBase && uom.status === "Active")?.uomId ?? ""), [productUoms]);
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `stat-${crypto.randomUUID()}`;
+    setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
+    setQuantity("");
+  }, [isOpen, initialWarehouseId, warehouses]);
 
   const { changeStockStatus } = useInventoryMutations(legalEntityId);
 
@@ -53,15 +63,18 @@ export function ChangeStatusModal({
     setSuccessInfo(null);
 
     const numQty = parseFloat(quantity);
+    if (!productId || !warehouseId || !uomId) {
+      setErrorMessage(t("errors.productRequired", { defaultValue: "اختر الصنف والمخزن ووحدة القياس." }));
+      return;
+    }
     if (isNaN(numQty) || numQty <= 0) {
       setErrorMessage(t("errors.quantityInvalid"));
       return;
     }
 
     try {
-      const idempotencyKey = `stat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const result = await changeStockStatus.mutateAsync({
-        productVariantId: productId || "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
+        productVariantId: productId,
         warehouseId,
         locationId: hasLocations && locationId ? locationId : null,
         enteredUomId: uomId,
@@ -70,7 +83,7 @@ export function ChangeStatusModal({
         toStatus,
         operationalDate: opDate,
         postingDate: postDate,
-        idempotencyKey
+        idempotencyKey: idempotencyKey.current
       });
 
       setSuccessInfo(`${t("operations.operationSuccess")} ${result.operationNumber}`);

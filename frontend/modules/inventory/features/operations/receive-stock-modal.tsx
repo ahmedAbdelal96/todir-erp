@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -36,18 +36,25 @@ export function ReceiveStockModal({
   const today = new Date().toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses[0]?.id ?? ""));
+  const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
   const [locationId, setLocationId] = useState<string>("");
-  const [quantity, setQuantity] = useState<string>("10");
+  const [quantity, setQuantity] = useState<string>("");
   const [opDate, setOpDate] = useState<string>(today);
   const [postDate, setPostDate] = useState<string>(today);
   const [unitCost, setUnitCost] = useState<string>("");
-  const [currency, setCurrency] = useState<string>("SAR");
-  const [sourceDoc, setSourceDoc] = useState<string>("");
+  const [currency, setCurrency] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const [requiresProfileSetup, setRequiresProfileSetup] = useState(false);
   const [isProfileSetupOpen, setIsProfileSetupOpen] = useState(false);
+  const idempotencyKey = useRef(`rcv-${crypto.randomUUID()}`);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `rcv-${crypto.randomUUID()}`;
+    setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
+    setQuantity("");
+  }, [isOpen, initialWarehouseId, warehouses]);
 
   const selectedWarehouse = warehouses.find(w => w.id === warehouseId);
   const hasLocations = selectedWarehouse && selectedWarehouse.locationMode !== "WarehouseOnly";
@@ -67,6 +74,10 @@ export function ReceiveStockModal({
       setErrorMessage(t("errors.productRequired"));
       return;
     }
+    if (!warehouseId) {
+      setErrorMessage(t("errors.warehouseRequired", { defaultValue: "اختر المخزن أولاً." }));
+      return;
+    }
     const baseUom = productUoms.find((uom) => uom.isBase && uom.status === "Active");
     if (!baseUom) {
       setErrorMessage(t("errors.uomConversionNotAvailable"));
@@ -78,7 +89,6 @@ export function ReceiveStockModal({
     }
 
     try {
-      const idempotencyKey = `rcv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const result = await receiveStock.mutateAsync({
         productVariantId: productId,
         warehouseId,
@@ -87,9 +97,8 @@ export function ReceiveStockModal({
         enteredQuantity: numQty,
         operationalDate: opDate,
         postingDate: postDate,
-        idempotencyKey,
+        idempotencyKey: idempotencyKey.current,
         sourceModule: "inventory",
-        sourceDocumentId: sourceDoc.trim() || null,
         unitCost: canReadCost && unitCost ? parseFloat(unitCost) : null,
         currencyCode: canReadCost && unitCost ? currency : null
       });
@@ -204,12 +213,6 @@ export function ReceiveStockModal({
             />
           </div>
         )}
-
-        <TextField
-          label={t("operations.sourceDocument")}
-          value={sourceDoc}
-          onChange={setSourceDoc}
-        />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
           <Button variant="secondary" onPress={onClose}>

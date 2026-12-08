@@ -6,6 +6,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { PostOpeningModal } from "./post-opening-modal.tsx";
+import { useMovementHistory } from "../../hooks/use-inventory-queries.ts";
 import { toQty } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
 
@@ -28,20 +29,18 @@ export function OpeningTab({ legalEntityId, warehouses, canReadCost }: OpeningTa
 
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
 
-  // Seeded / recorded opening batches
-  const [openingRecords, setOpeningRecords] = useState<readonly OpeningRecordView[]>([
-    {
-      id: "INV-SEED-OPEN-001",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      warehouseName: "المخزن الرئيسي (MAIN)",
-      quantity: 10,
-      legacyRef: "LEGACY-ERP-OPEN-001"
-    }
-  ]);
+  const historyQuery = useMovementHistory(legalEntityId, { limit: 200 });
+  const openingRecords: readonly OpeningRecordView[] = (historyQuery.data?.items ?? [])
+    .filter(item => item.movementType === "Opening")
+    .map(item => ({
+      id: item.operationId,
+      productVariantId: item.productVariantId,
+      warehouseName: warehouses.find(warehouse => warehouse.id === item.warehouseId)?.name ?? item.warehouseId,
+      quantity: item.signedBaseQuantity,
+      legacyRef: item.sourceDocumentId ?? "—"
+    }));
 
-  const handleOpeningPosted = (op: { id: string; productVariantId: string; warehouseName: string; quantity: number; legacyRef: string }) => {
-    setOpeningRecords(prev => [op, ...prev]);
-  };
+  const handleOpeningPosted = (_op: { id: string; productVariantId: string; warehouseName: string; quantity: number; legacyRef: string }) => undefined;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>

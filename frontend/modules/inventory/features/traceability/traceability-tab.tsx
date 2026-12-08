@@ -9,6 +9,7 @@ import { CreateLotModal } from "./create-lot-modal.tsx";
 import { CreateSerialModal } from "./create-serial-modal.tsx";
 import { LotDetailModal } from "./lot-detail-modal.tsx";
 import { SerialDetailModal } from "./serial-detail-modal.tsx";
+import { useInventoryLots, useInventorySerials } from "../../hooks/use-inventory-queries.ts";
 
 export interface LotView {
   readonly id: string;
@@ -19,6 +20,8 @@ export interface LotView {
   readonly supplierReference?: string | null;
   readonly status: "Active" | "ExpiringSoon" | "Expired";
   readonly quantity: number;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface SerialView {
@@ -29,6 +32,8 @@ export interface SerialView {
   readonly warehouseName: string;
   readonly locationName: string;
   readonly lifecycleStage: string;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface TraceabilityTabProps {
@@ -44,82 +49,19 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
   const [selectedLot, setSelectedLot] = useState<LotView | null>(null);
   const [selectedSerial, setSelectedSerial] = useState<SerialView | null>(null);
 
-  // Seeded / active lots
-  const [lots, setLots] = useState<readonly LotView[]>([
-    {
-      id: "lot-01",
-      lotNumber: "LOT-2026-MED-01",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      manufacturedOn: "2026-01-15",
-      expiresOn: "2027-01-15",
-      supplierReference: "PHARMA-SUP-88",
-      status: "Active",
-      quantity: 50
-    },
-    {
-      id: "lot-02",
-      lotNumber: "LOT-2026-MED-02",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      manufacturedOn: "2025-10-01",
-      expiresOn: "2026-11-10",
-      supplierReference: "PHARMA-SUP-88",
-      status: "ExpiringSoon",
-      quantity: 20
-    }
-  ]);
-
-  // Seeded / active serials
-  const [serials, setSerials] = useState<readonly SerialView[]>([
-    {
-      id: "sn-01",
-      serialNumber: "SN-90081-A",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      status: "Available",
-      warehouseName: "مركز توزيع القاهرة (CAIRO-DC)",
-      locationName: "رف أ-01",
-      lifecycleStage: "Received"
-    },
-    {
-      id: "sn-02",
-      serialNumber: "SN-90082-A",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      status: "Available",
-      warehouseName: "مركز توزيع القاهرة (CAIRO-DC)",
-      locationName: "رف أ-01",
-      lifecycleStage: "Received"
-    }
-  ]);
-
-  const handleLotCreated = (newLot: { id: string; number: string; expiry?: string }) => {
-    setLots(prev => [
-      {
-        id: newLot.id,
-        lotNumber: newLot.number,
-        productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-        manufacturedOn: "2026-10-28",
-        expiresOn: newLot.expiry ?? "2027-10-28",
-        supplierReference: "Direct Register",
-        status: "Active",
-        quantity: 10
-      },
-      ...prev
-    ]);
-  };
-
-  const handleSerialCreated = (newSerial: { id: string; reference: string }) => {
-    setSerials(prev => [
-      {
-        id: newSerial.id,
-        serialNumber: newSerial.reference,
-        productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-        status: "Available",
-        warehouseName: "المخزن الرئيسي (MAIN)",
-        locationName: "DEFAULT",
-        lifecycleStage: "Received"
-      },
-      ...prev
-    ]);
-  };
+  const lotsQuery = useInventoryLots(legalEntityId);
+  const serialsQuery = useInventorySerials(legalEntityId);
+  const lots: readonly LotView[] = (lotsQuery.data ?? []).map(lot => ({ ...lot, status: lot.status as LotView["status"] }));
+  const serials: readonly SerialView[] = (serialsQuery.data ?? []).map(serial => ({
+    ...serial,
+    warehouseName: serial.currentWarehouseName ?? "—",
+    locationName: serial.currentLocationName ?? "—",
+    lifecycleStage: serial.status,
+    productDisplayName: serial.productDisplayName ?? null,
+    productSku: serial.productSku ?? null
+  }));
+  const handleLotCreated = (_newLot: { id: string; number: string; expiry?: string }) => undefined;
+  const handleSerialCreated = (_newSerial: { id: string; reference: string }) => undefined;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -219,7 +161,7 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
                         </button>
                       </td>
                       <td style={{ padding: "0.75rem 1rem" }}>
-                        <InventoryProductDisplay productVariantId={lot.productVariantId} />
+                        <InventoryProductDisplay productVariantId={lot.productVariantId} displayName={lot.productDisplayName} sku={lot.productSku} />
                       </td>
                       <td style={{ padding: "0.75rem 1rem" }}>
                         {lot.manufacturedOn ? <LocalDateDisplay value={lot.manufacturedOn} /> : "—"}
@@ -296,7 +238,7 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
                       </button>
                     </td>
                     <td style={{ padding: "0.75rem 1rem" }}>
-                      <InventoryProductDisplay productVariantId={sn.productVariantId} />
+                        <InventoryProductDisplay productVariantId={sn.productVariantId} displayName={sn.productDisplayName} sku={sn.productSku} />
                     </td>
                     <td style={{ padding: "0.75rem 1rem" }}>{sn.warehouseName}</td>
                     <td style={{ padding: "0.75rem 1rem" }}>{sn.locationName}</td>

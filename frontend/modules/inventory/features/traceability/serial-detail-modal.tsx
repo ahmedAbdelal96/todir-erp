@@ -2,11 +2,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
-import { LocalDateDisplay } from "../../../../components/fields/local-date-display.tsx";
-import { QuantityDisplay } from "../../../../components/fields/quantity-display.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { InventoryStatusBadge } from "../../components/inventory-status-badge.tsx";
-import { toQty } from "../../utils.ts";
 import type { SerialView } from "./traceability-tab.tsx";
 
 export interface SerialDetailModalProps {
@@ -21,7 +18,7 @@ export function SerialDetailModal({
   serial
 }: SerialDetailModalProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
-  const samplePurchaseOrderDoc = "PO-2026-0089";
+
 
   return (
     <Dialog
@@ -66,7 +63,7 @@ export function SerialDetailModal({
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.product")}
             </span>
-            <InventoryProductDisplay productVariantId={serial.productVariantId} />
+            <InventoryProductDisplay productVariantId={serial.productVariantId} displayName={serial.productDisplayName} sku={serial.productSku} />
           </div>
           <div>
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
@@ -92,14 +89,14 @@ export function SerialDetailModal({
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.receivedSource")}
             </span>
-            <span>{t("sourceModules.purchasing")}{" "}{samplePurchaseOrderDoc}</span>
+            <span>{t("common.notAvailable")}</span>
           </div>
           <div>
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("stock.onHand")}
             </span>
             <strong>
-              <QuantityDisplay value={toQty(1)} />
+              {t("common.notAvailable")}
             </strong>
           </div>
         </div>
@@ -123,7 +120,7 @@ export function SerialDetailModal({
           >
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <span style={{ color: "var(--color-status-success)" }}>●</span>
-              <span><strong>{t("movementTypes.Receipt")}: </strong><LocalDateDisplay value="2026-10-01" /> — {t("sourceModules.purchasing")}{" "}{samplePurchaseOrderDoc}</span>
+              <span>{t("common.notAvailable")}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <span style={{ color: "var(--color-brand-primary)" }}>●</span>

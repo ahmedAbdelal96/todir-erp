@@ -8,7 +8,7 @@ import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { CreateAdjustmentModal } from "./create-adjustment-modal.tsx";
 import { InventoryProfileSetupModal } from "../operations/inventory-profile-setup-modal.tsx";
-import { useInventoryPolicy, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryPolicy, useInventoryMutations, useInventoryAdjustmentRequests } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { toQty } from "../../utils.ts";
 import type { AdjustmentDirection, AdjustmentReason, Warehouse } from "../../types.ts";
@@ -23,6 +23,8 @@ export interface AdjustmentItemView {
   readonly status: string;
   readonly creator?: string;
   readonly approver?: string | null;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface AdjustmentsTabProps {
@@ -51,53 +53,20 @@ export function AdjustmentsTab({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [profileSetupContext, setProfileSetupContext] = useState<{ productVariantId: string; warehouseId: string } | null>(null);
 
-  // Seeded / active adjustments representing the full approval lifecycle
-  const [adjustmentsList, setAdjustmentsList] = useState<readonly AdjustmentItemView[]>([
-    {
-      id: "ADJ-2026-004",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      warehouseName: "المستودع الرئيسي - الرياض (WH-MAIN)",
-      quantity: 5,
-      direction: "Increase",
-      reason: "FoundStock",
-      status: "Posted",
-      creator: "أحمد المحاسب",
-      approver: "مدير المستودع"
-    },
-    {
-      id: "ADJ-2026-003",
-      productVariantId: "SKU-ELEC-2002",
-      warehouseName: "مستودع التوزيع - جدة (WH-JED)",
-      quantity: 2,
-      direction: "Decrease",
-      reason: "Damage",
-      status: "Approved",
-      creator: "أحمد المحاسب",
-      approver: "مدير المستودع"
-    },
-    {
-      id: "ADJ-2026-002",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      warehouseName: "المستودع الرئيسي - الرياض (WH-MAIN)",
-      quantity: 1,
-      direction: "Decrease",
-      reason: "CountDifference",
-      status: "PendingApproval",
-      creator: "أحمد المحاسب",
-      approver: "—"
-    },
-    {
-      id: "ADJ-2026-001",
-      productVariantId: "SKU-OFFICE-1001",
-      warehouseName: "المستودع الرئيسي - الرياض (WH-MAIN)",
-      quantity: 3,
-      direction: "Increase",
-      reason: "DataCorrection",
-      status: "Draft",
-      creator: "أحمد المحاسب",
-      approver: "—"
-    }
-  ]);
+  const adjustmentQuery = useInventoryAdjustmentRequests(legalEntityId);
+  const adjustmentsList: readonly AdjustmentItemView[] = (adjustmentQuery.data ?? []).map(adjustment => ({
+    id: adjustment.id,
+    productVariantId: adjustment.productVariantId,
+    warehouseName: warehouses.find(warehouse => warehouse.id === adjustment.warehouseId)?.name ?? adjustment.warehouseId,
+    quantity: adjustment.quantity,
+    direction: adjustment.direction,
+    reason: adjustment.reason,
+    status: adjustment.status,
+    creator: adjustment.createdBy,
+    approver: adjustment.approvedBy ?? null,
+    productDisplayName: adjustment.productDisplayName ?? null,
+    productSku: adjustment.productSku ?? null
+  }));
 
   const { approveAdjustmentRequest, postAdjustmentRequest } = useInventoryMutations(legalEntityId);
 
@@ -110,15 +79,10 @@ export function AdjustmentsTab({
     if (warehouse) setProfileSetupContext({ productVariantId: adjustment.productVariantId, warehouseId: warehouse.id });
   };
 
-  const handleSubmitForApproval = (id: string) => {
-    setAdjustmentsList(prev => prev.map(a => a.id === id ? { ...a, status: "PendingApproval" } : a));
-  };
-
   const handleApprove = async (id: string) => {
     setErrorMessage(null);
     try {
       await approveAdjustmentRequest.mutateAsync(id);
-      setAdjustmentsList(prev => prev.map(a => a.id === id ? { ...a, status: "Approved", approver: "مدير المستودع" } : a));
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -132,7 +96,6 @@ export function AdjustmentsTab({
     setErrorMessage(null);
     try {
       await postAdjustmentRequest.mutateAsync(id);
-      setAdjustmentsList(prev => prev.map(a => a.id === id ? { ...a, status: "Posted" } : a));
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -151,14 +114,7 @@ export function AdjustmentsTab({
     reason: AdjustmentReason;
     status: string;
   }) => {
-    setAdjustmentsList(prev => [
-      {
-        ...item,
-        creator: "أحمد المحاسب",
-        approver: item.status === "Posted" ? "مدير المستودع" : "—"
-      },
-      ...prev
-    ]);
+    void item;
   };
 
   return (
@@ -267,7 +223,7 @@ export function AdjustmentsTab({
                 </td>
                 <td style={{ padding: "0.5rem 0.625rem", overflow: "hidden", verticalAlign: "middle" }}>
                   <div style={{ minWidth: 0, overflow: "hidden" }} title={adj.productVariantId}>
-                    <InventoryProductDisplay productVariantId={adj.productVariantId} />
+                    <InventoryProductDisplay productVariantId={adj.productVariantId} displayName={adj.productDisplayName} sku={adj.productSku} />
                   </div>
                 </td>
                 <td style={{ padding: "0.5rem 0.625rem", fontSize: "0.8125rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={adj.warehouseName}>{adj.warehouseName}</td>
@@ -306,9 +262,9 @@ export function AdjustmentsTab({
                 <td style={{ padding: "0.5rem 0.625rem", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden" }}>
                   <div style={{ display: "flex", gap: "0.375rem", justifyContent: "center" }}>
                     {adj.status === "Draft" && (
-                      <Button variant="secondary" size="compact" aria-label={t("adjustments.submitForApproval")} onPress={() => handleSubmitForApproval(adj.id)}>
-                        {t("adjustments.submitAction")}
-                      </Button>
+                      <span style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>
+                        {t("adjustments.draftNotice")}
+                      </span>
                     )}
                     {adj.status === "PendingApproval" && canApprove && (
                       <Button variant="primary" size="compact" aria-label={t("adjustments.approve")} onPress={() => handleApprove(adj.id)}>

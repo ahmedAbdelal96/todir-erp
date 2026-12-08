@@ -10,11 +10,12 @@ import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { ProductStockCardModal } from "../stock/product-stock-card-modal.tsx";
 import { toQty } from "../../utils.ts";
-import type { Warehouse, StockBalance, NegativeStockCondition } from "../../types.ts";
+import type { Warehouse, StockBalance, InventoryBalanceSummary, NegativeStockCondition } from "../../types.ts";
 
 export interface OverviewTabProps {
   readonly legalEntityId: string;
   readonly balances: readonly StockBalance[];
+  readonly balanceSummary: InventoryBalanceSummary | undefined;
   readonly warehouses: readonly Warehouse[];
   readonly negativeConditions: readonly NegativeStockCondition[];
   readonly canReadCost: boolean;
@@ -29,6 +30,7 @@ export interface OverviewTabProps {
 export function OverviewTab({
   legalEntityId,
   balances,
+  balanceSummary,
   warehouses,
   negativeConditions,
   canReadCost,
@@ -44,18 +46,17 @@ export function OverviewTab({
   const [search, setSearch] = useState("");
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
-  const itemsWithStockCount = new Set(balances.filter(b => b.onHandBaseQuantity > 0).map(b => b.productVariantId)).size;
-  const itemsWithReservationsCount = new Set(balances.filter(b => b.reservedBaseQuantity > 0).map(b => b.productVariantId)).size;
-  const lowOrCriticalCount = new Set(
-    balances
-      .filter(b => b.stockStatus === "Damaged" || b.stockStatus === "Quarantine" || b.availableBaseQuantity <= 0)
-      .map(b => b.productVariantId)
+  const itemsWithStockCount = balanceSummary?.stockedVariantCount ?? new Set(balances.filter(b => b.onHandBaseQuantity > 0).map(b => b.productVariantId)).size;
+  const itemsWithReservationsCount = balanceSummary?.reservedVariantCount ?? new Set(balances.filter(b => b.reservedBaseQuantity > 0).map(b => b.productVariantId)).size;
+  const lowOrCriticalCount = balanceSummary?.lowOrCriticalVariantCount ?? new Set(
+    balances.filter(b => b.stockStatus === "Damaged" || b.stockStatus === "Quarantine" || b.availableBaseQuantity <= 0).map(b => b.productVariantId)
   ).size;
-  const inTransitCount = new Set(
+  const inTransitCount = balanceSummary?.inTransitVariantCount ?? new Set(
     balances.filter(b => b.stockStatus === "InTransit").map(b => b.productVariantId)
   ).size;
 
   const activeNegatives = negativeConditions.filter(n => n.status === "Active");
+  const activeNegativeCount = balanceSummary?.activeNegativeConditionCount ?? activeNegatives.length;
 
   const filteredBalances = balances.filter(b => {
     if (!search) return true;
@@ -96,9 +97,9 @@ export function OverviewTab({
         />
         <InventoryKpiCard
           title={t("kpis.attentionNeeded")}
-          value={activeNegatives.length}
-          subtitle={activeNegatives.length > 0 ? t("kpis.negativeConditions") : t("kpis.noAttention")}
-          tone={activeNegatives.length > 0 ? "danger" : "default"}
+          value={activeNegativeCount}
+          subtitle={activeNegativeCount > 0 ? t("kpis.negativeConditions") : t("kpis.noAttention")}
+          tone={activeNegativeCount > 0 ? "danger" : "default"}
         />
       </div>
 

@@ -665,6 +665,89 @@ public sealed class InventoryPostgresIntegrationTests
             countWarehouse.Id, 100, default)).OnHandBaseQuantity);
     }
 
+    [Fact]
+    public async Task PhysicalCountSnapshotCreatesUniqueLinesForEveryBalance()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantA = Stable($"{tenantId:D}:variant:0001:default");
+        var variantB = Stable($"{tenantId:D}:variant:0007:default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"MC-{suffix[..8]}", "Multi-line count regression", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitA = await FindBaseUomAsync(dataSource, tenantId, variantA);
+        var unitB = await FindBaseUomAsync(dataSource, tenantId, variantB);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantA, warehouse.Id, null, unitA, 2m, today, today, $"inventory-count-a-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        await repository.OpenAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantB, warehouse.Id, null, unitB, 3m, today, today, $"inventory-count-b-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        var count = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Full"), Guid.CreateVersion7(), default);
+        var lines = await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, 100, default);
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(2, lines.Select(line => line.Id).Distinct().Count());
+        Assert.Equal(new[] { variantA, variantB }.OrderBy(id => id), lines.Select(line => line.ProductVariantId).OrderBy(id => id));
+    }
+
+    [Fact]
+    public async Task ReadPathsDoNotExpireReservationsOrWriteOutbox()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var warehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouseId, null, unitId, 2m, today, today,
+                $"inventory-read-no-write-seed-{Guid.NewGuid():N}", "inventory", null), Guid.CreateVersion7(), null, default);
+        var before = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        var reservation = await repository.ReserveAsync(tenant, actor, entityId,
+            new ReserveStockRequest(variantId, warehouseId, null, 1m, "inventory", Guid.CreateVersion7(), Guid.CreateVersion7(), $"inventory-read-no-write-{Guid.NewGuid():N}", DateTimeOffset.UtcNow.AddMinutes(-1)), Guid.CreateVersion7(), default);
+        var statusBefore = await GetReservationStatusAsync(dataSource, tenantId, reservation.ReservationId);
+        var afterReservation = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        await repository.GetBalancesAsync(tenant, entityId, variantId, warehouseId, 100, default);
+        await repository.GetBatchAvailabilityAsync(tenant,
+            new InventoryAvailabilityRequest(variantId, entityId, WarehouseIds: [warehouseId], IncludeReservations: true), default);
+        await repository.SuggestPickingAsync(tenant, entityId, variantId, warehouseId, 10, default);
+        var summary = await repository.GetBalanceSummaryAsync(tenant, entityId, warehouseId, default);
+        var lots = await repository.ListLotsAsync(tenant, entityId, 500, default);
+        var serials = await repository.ListSerialsAsync(tenant, entityId, 500, default);
+        var transfers = await repository.ListTransfersAsync(tenant, entityId, 500, default);
+        var reservations = await repository.ListReservationsAsync(tenant, entityId, 500, default);
+        var adjustments = await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default);
+        Assert.True(summary.PositionCount >= 1);
+        Assert.True(summary.VariantCount >= 1);
+        Assert.True(lots.Count <= 500);
+        Assert.True(serials.Count <= 500);
+        Assert.True(transfers.Count <= 500);
+        Assert.True(reservations.Count <= 500);
+        Assert.True(adjustments.Count <= 500);
+        Assert.Equal(statusBefore, await GetReservationStatusAsync(dataSource, tenantId, reservation.ReservationId));
+        var after = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        Assert.True(afterReservation.Outbox >= before.Outbox + 1);
+        Assert.Equal(afterReservation.Outbox, after.Outbox);
+    }
+
     private static async Task<Guid> FindBaseUomAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid variantId)
     {
         await using var connection = await dataSource.OpenConnectionAsync();

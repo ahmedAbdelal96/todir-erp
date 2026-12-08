@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -8,6 +8,7 @@ import { InventoryProductPicker } from "../../components/inventory-product-picke
 import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { Warehouse } from "../../types.ts";
+import { useProductUoms } from "../../../catalog/public.ts";
 
 export interface PostOpeningModalProps {
   readonly isOpen: boolean;
@@ -30,17 +31,25 @@ export function PostOpeningModal({
   const today = new Date().toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState("");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
-  const [quantity, setQuantity] = useState("100");
-  const [uomId, setUomId] = useState("2b12a81b-ea82-a151-af7f-4c60a017f44d");
+  const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
+  const [quantity, setQuantity] = useState("");
+  const [uomId, setUomId] = useState("");
   const [unitCost, setUnitCost] = useState("");
-  const [currency, setCurrency] = useState("SAR");
-  const [legacyRef, setLegacyRef] = useState("LEGACY-ERP-INV-001");
+  const [currency, setCurrency] = useState("");
   const [opDate, setOpDate] = useState(today);
   const [postDate, setPostDate] = useState(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const idempotencyKey = useRef(`open-${crypto.randomUUID()}`);
 
   const selectedWarehouse = warehouses.find(w => w.id === warehouseId);
+  const { data: productUoms = [] } = useProductUoms(productId, { legalEntityId });
+  useEffect(() => setUomId(productUoms.find(uom => uom.isBase && uom.status === "Active")?.uomId ?? ""), [productUoms]);
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `open-${crypto.randomUUID()}`;
+    setWarehouseId(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
+    setQuantity("");
+  }, [isOpen, warehouses]);
   const { postOpeningStock } = useInventoryMutations(legalEntityId);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -48,13 +57,16 @@ export function PostOpeningModal({
     setErrorMessage(null);
 
     const numQty = parseFloat(quantity);
+    if (!productId || !warehouseId || !uomId) {
+      setErrorMessage(t("errors.productRequired", { defaultValue: "اختر الصنف والمخزن ووحدة القياس." }));
+      return;
+    }
     if (isNaN(numQty) || numQty <= 0) {
       setErrorMessage(t("errors.quantityInvalid"));
       return;
     }
 
     try {
-      const idempotencyKey = `open-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const result = await postOpeningStock.mutateAsync({
         productVariantId: productId,
         warehouseId,
@@ -62,7 +74,7 @@ export function PostOpeningModal({
         enteredQuantity: numQty,
         operationalDate: opDate,
         postingDate: postDate,
-        idempotencyKey,
+        idempotencyKey: idempotencyKey.current,
         sourceModule: "inventory",
         unitCost: canReadCost && unitCost ? parseFloat(unitCost) : null,
         currencyCode: canReadCost && unitCost ? currency : null
@@ -74,7 +86,7 @@ export function PostOpeningModal({
           productVariantId: productId,
           warehouseName: selectedWarehouse?.name ?? "المخزن الرئيسي",
           quantity: numQty,
-          legacyRef
+          legacyRef: "—"
         });
       }
       onClose();
@@ -148,12 +160,6 @@ export function PostOpeningModal({
             />
           </div>
         )}
-
-        <TextField
-          label={t("opening.legacyReference")}
-          value={legacyRef}
-          onChange={setLegacyRef}
-        />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
           <Button variant="secondary" onPress={onClose}>

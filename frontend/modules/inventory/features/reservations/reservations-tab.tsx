@@ -6,7 +6,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { ReserveModal } from "./reserve-modal.tsx";
-import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryReservations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { toQty } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
@@ -19,7 +19,9 @@ export interface ReservationItem {
   readonly reserved: number;
   readonly source: string;
   readonly status: string;
-  readonly expiresAt?: string;
+  readonly expiresAt?: string | null;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface ReservationsTabProps {
@@ -33,18 +35,19 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Seeded / active reservation list
-  const [reservations, setReservations] = useState<readonly ReservationItem[]>([
-    {
-      id: "res-seed-001",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      warehouseName: "المخزن الرئيسي (MAIN)",
-      requested: 2,
-      reserved: 2,
-      source: "SO-2026-SEED-01",
-      status: "Active"
-    }
-  ]);
+  const reservationsQuery = useInventoryReservations(legalEntityId);
+  const reservations: readonly ReservationItem[] = (reservationsQuery.data ?? []).map(item => ({
+    id: item.id,
+    productVariantId: item.productVariantId,
+    warehouseName: item.warehouseName,
+    requested: item.requestedQuantity,
+    reserved: item.reservedQuantity,
+    source: `${item.sourceModule} · ${item.sourceDocumentId}`,
+    status: item.status,
+    expiresAt: item.expiresAt ?? null,
+    productDisplayName: item.productDisplayName ?? null,
+    productSku: item.productSku ?? null
+  }));
 
   const { releaseReservation, cancelReservation } = useInventoryMutations(legalEntityId);
 
@@ -52,7 +55,6 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
     setErrorMessage(null);
     try {
       await releaseReservation.mutateAsync(reservationId);
-      setReservations(prev => prev.map(r => r.id === reservationId ? { ...r, status: "Released" } : r));
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -63,27 +65,13 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
     setErrorMessage(null);
     try {
       await cancelReservation.mutateAsync(reservationId);
-      setReservations(prev => prev.map(r => r.id === reservationId ? { ...r, status: "Cancelled" } : r));
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
     }
   };
 
-  const handleCreated = (item: { id: string; requested: number; reserved: number }) => {
-    setReservations(prev => [
-      {
-        id: item.id,
-        productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-        warehouseName: warehouses[0]?.name ?? "المخزن الرئيسي",
-        requested: item.requested,
-        reserved: item.reserved,
-        source: "Manual Reservation",
-        status: "Active"
-      },
-      ...prev
-    ]);
-  };
+  const handleCreated = (_item: { id: string; requested: number; reserved: number }) => undefined;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -156,7 +144,7 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
               <tr key={res.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
                 <td style={{ padding: "0.75rem 1rem", fontWeight: 600 }}>{res.source}</td>
                 <td style={{ padding: "0.75rem 1rem" }}>
-                  <InventoryProductDisplay productVariantId={res.productVariantId} />
+                  <InventoryProductDisplay productVariantId={res.productVariantId} displayName={res.productDisplayName} sku={res.productSku} />
                 </td>
                 <td style={{ padding: "0.75rem 1rem" }}>{res.warehouseName}</td>
                 <td style={{ padding: "0.75rem 1rem", textAlign: "end" }}>

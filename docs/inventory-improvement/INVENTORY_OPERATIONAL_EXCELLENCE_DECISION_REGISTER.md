@@ -1,0 +1,13 @@
+# Inventory Operational Excellence — Decision Register
+
+| ID | Decision | State | Boundary |
+|---|---|---|---|
+| D01 | Preserve the existing modular-monolith ownership and source-of-truth contracts. | Frozen | Inventory owns stock truth; owner modules provide source identity and financial facts through capabilities/events. |
+| D02 | Use real server-owned bounded lists and a separate complete aggregate for overview counters. | Implemented | Detail pages are bounded; counters do not imply that the loaded page is the full population. |
+| D03 | Reservation expiry is not performed by read queries. | Implemented | Worker/explicit mutation transitions expiry; read paths remain read-only. |
+| D04 | Product identity is resolved through Catalog. | Implemented | No UI fallback product identity or hardcoded sample item is accepted. |
+| D05 | Physical-count line identity is unique per position. | Implemented | Snapshot creation uses a distinct database identity for each line in one transaction. |
+| D06 | Missing source lineage is displayed as unavailable. | Implemented | No fabricated purchase number, warehouse distribution, date, or source document. |
+| D07 | Historical FX, unknown historical origin, durable source tracking, and Service multi-charge identity remain governed deferrals/dependencies from the supplied specification. | Deferred/dependency | These are not silently implemented or used to waive mandatory Inventory correctness. |
+| D08 | The current delivery is a bounded implementation evidence package, not module completion or production certification. | Active | Explicit operational acceptance remains outstanding while mandatory oracle coverage is incomplete. |
+

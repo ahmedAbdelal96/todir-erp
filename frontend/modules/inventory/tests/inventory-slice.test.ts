@@ -19,9 +19,9 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
     assert.deepEqual(toQty(15.5), { value: "15.5", unitOfMeasure: "EA" });
     assert.deepEqual(toQty("20", "KG"), { value: "20", unitOfMeasure: "KG" });
     assert.deepEqual(toQty(undefined), { value: "0", unitOfMeasure: "EA" });
-    assert.deepEqual(toMoneyVal(150.75), { amount: "150.75", currency: "SAR" });
+    assert.deepEqual(toMoneyVal(150.75), { amount: "150.75", currency: "—" });
     assert.deepEqual(toMoneyVal("1200", "USD"), { amount: "1200.00", currency: "USD" });
-    assert.deepEqual(toMoneyVal(undefined), { amount: "0.00", currency: "SAR" });
+    assert.deepEqual(toMoneyVal(undefined), { amount: "0.00", currency: "—" });
   });
 
   it("summarizes available stock with exact decimal quantities for operational dialogs", () => {

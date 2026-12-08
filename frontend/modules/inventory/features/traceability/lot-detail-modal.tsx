@@ -20,7 +20,6 @@ export function LotDetailModal({
   lot
 }: LotDetailModalProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
-  const samplePurchaseOrderDoc = "PO-2026-0045";
 
   let badgeBg = "#dcfce7";
   let badgeColor = "#15803d";
@@ -90,7 +89,7 @@ export function LotDetailModal({
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.product")}
             </span>
-            <InventoryProductDisplay productVariantId={lot.productVariantId} />
+            <InventoryProductDisplay productVariantId={lot.productVariantId} displayName={lot.productDisplayName} sku={lot.productSku} />
           </div>
           <div>
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
@@ -122,7 +121,7 @@ export function LotDetailModal({
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.receivedSource")}
             </span>
-            <span>{t("sourceModules.purchasing")}{" "}{samplePurchaseOrderDoc}</span>
+            <span>{t("common.notAvailable")}</span>
           </div>
         </div>
 
@@ -137,21 +136,11 @@ export function LotDetailModal({
               border: "1px solid var(--color-border-subtle)",
               borderRadius: "var(--radius-sm)",
               backgroundColor: "var(--color-surface-card)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "0.8125rem"
+              fontSize: "0.8125rem",
+              color: "var(--color-content-muted)"
             }}
           >
-            <div>
-              <strong>{t("traceability.sampleWarehouse")}</strong>
-              <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
-                {t("traceability.sampleLocation")}
-              </span>
-            </div>
-            <span style={{ fontWeight: 700, color: "var(--color-brand-primary)" }}>
-              <QuantityDisplay value={toQty(lot.quantity)} />
-            </span>
+            {t("common.notAvailable")}
           </div>
         </div>
 
@@ -171,12 +160,12 @@ export function LotDetailModal({
             </thead>
             <tbody>
               <tr style={{ borderBottom: "1px solid var(--color-border-subtle)" }}>
-                <td style={{ padding: "0.5rem 0.75rem" }}><LocalDateDisplay value={lot.manufacturedOn ?? "2026-01-15"} /></td>
+                <td style={{ padding: "0.5rem 0.75rem" }}>{lot.manufacturedOn ? <LocalDateDisplay value={lot.manufacturedOn} /> : "—"}</td>
                 <td style={{ padding: "0.5rem 0.75rem" }}>{t("movementTypes.Receipt")}</td>
                 <td style={{ padding: "0.5rem 0.75rem", textAlign: "end", fontWeight: 600, color: "var(--color-status-success)" }}>
                   +{lot.quantity}
                 </td>
-                <td style={{ padding: "0.5rem 0.75rem" }}>{t("sourceModules.purchasing")}{" "}{samplePurchaseOrderDoc}</td>
+                <td style={{ padding: "0.5rem 0.75rem" }}>{t("common.notAvailable")}</td>
               </tr>
             </tbody>
           </table>

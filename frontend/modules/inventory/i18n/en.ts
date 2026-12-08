@@ -200,6 +200,7 @@ export const en = {
   },
   transfers: {
     title: "Warehouse & Location Transfers",
+    subtitle: "Create and track stock transfers between authorized warehouses and locations",
     newTransfer: "New Transfer",
     sourceWarehouse: "Source Warehouse",
     sourceAvailabilityTitle: "Current balance in source warehouse",
@@ -244,6 +245,7 @@ export const en = {
   },
   traceability: {
     title: "Lots & Serial Numbers Traceability",
+    subtitle: "Trace lot and serial movements, expiry dates, and current stock locations",
     lotsTab: "Production Lots & Batches",
     serialsTab: "Item Serial Numbers",
     addLot: "Register New Lot",
@@ -278,9 +280,7 @@ export const en = {
       Adjusted: "Adjusted",
       InTransit: "In Transit"
     },
-    receivedSource: "Receipt Source Document",
-    sampleWarehouse: "Main Warehouse - Riyadh",
-    sampleLocation: "Storage Location: Rack 1 Bin 1"
+    receivedSource: "Receipt Source Document"
   },
   counts: {
     title: "Physical Count Sessions",
@@ -355,6 +355,7 @@ export const en = {
     stockEffectPosted: "Posted - Stock updated",
     submitForApproval: "Submit for Approval",
     submitAction: "Submit",
+    draftNotice: "Draft — confirm from the adjustment workflow",
     completed: "Completed",
     approve: "Approve Adjustment",
     approveAction: "Approve",
@@ -556,6 +557,7 @@ export const en = {
     saving: "Saving...",
     posting: "Posting...",
     empty: "No data recorded yet.",
+    notAvailable: "Not available from this record",
     details: "Details",
     notes: "Notes",
     date: "Date",

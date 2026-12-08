@@ -8,7 +8,7 @@ import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { TransferModal } from "./transfer-modal.tsx";
 import { ReceiveTransferModal } from "./receive-transfer-modal.tsx";
-import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryTransfers } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { toQty } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
@@ -23,6 +23,8 @@ export interface TransferItemView {
   readonly shippedQuantity: number;
   readonly receivedQuantity: number;
   readonly status: string;
+  readonly productDisplayName?: string | null;
+  readonly productSku?: string | null;
 }
 
 export interface TransfersTabProps {
@@ -46,20 +48,20 @@ export function TransfersTab({
   const [receivingTransfer, setReceivingTransfer] = useState<{ id: string; remaining: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // In-transit transfers state or sample tracked transfers
-  const [transfersList, setTransfersList] = useState<readonly TransferItemView[]>([
-    {
-      id: "trf-seed-001",
-      productVariantId: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-      sourceWarehouseName: "المخزن الرئيسي (MAIN)",
-      destWarehouseName: "مركز توزيع القاهرة (CAIRO-DC)",
-      mode: "InTransit",
-      requestedQuantity: 5,
-      shippedQuantity: 5,
-      receivedQuantity: 2,
-      status: "PartiallyReceived"
-    }
-  ]);
+  const transfersQuery = useInventoryTransfers(legalEntityId);
+  const transfersList: readonly TransferItemView[] = (transfersQuery.data ?? []).map(transfer => ({
+    id: transfer.id,
+    productVariantId: transfer.productVariantId,
+    sourceWarehouseName: transfer.sourceWarehouseName,
+    destWarehouseName: transfer.destinationWarehouseName,
+    mode: transfer.mode,
+    requestedQuantity: transfer.requestedQuantity,
+    shippedQuantity: transfer.shippedQuantity,
+    receivedQuantity: transfer.receivedQuantity,
+    status: transfer.status,
+    productDisplayName: transfer.productDisplayName ?? null,
+    productSku: transfer.productSku ?? null
+  }));
 
   const { shipTransfer } = useInventoryMutations(legalEntityId);
 
@@ -67,7 +69,6 @@ export function TransfersTab({
     setErrorMessage(null);
     try {
       await shipTransfer.mutateAsync(transferId);
-      setTransfersList(prev => prev.map(tr => tr.id === transferId ? { ...tr, status: "Shipped", shippedQuantity: tr.requestedQuantity } : tr));
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -136,7 +137,7 @@ export function TransfersTab({
                 <tr key={tr.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
                   <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>{tr.id}</td>
                   <td style={{ padding: "0.75rem 1rem" }}>
-                    <InventoryProductDisplay productVariantId={tr.productVariantId} />
+                        <InventoryProductDisplay productVariantId={tr.productVariantId} displayName={tr.productDisplayName} sku={tr.productSku} />
                   </td>
                   <td style={{ padding: "0.75rem 1rem" }}>{tr.sourceWarehouseName}</td>
                   <td style={{ padding: "0.75rem 1rem" }}>{tr.destWarehouseName}</td>

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -28,10 +28,18 @@ export function ReserveModal({
   const { t } = useTranslation("inventory");
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
-  const [quantity, setQuantity] = useState("2");
-  const [sourceDoc, setSourceDoc] = useState("SO-2026-SEED-01");
+  const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
+  const [quantity, setQuantity] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const idempotencyKey = useRef(`res-${crypto.randomUUID()}`);
+  const manualDocumentId = useRef(crypto.randomUUID());
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `res-${crypto.randomUUID()}`;
+    manualDocumentId.current = crypto.randomUUID();
+    setWarehouseId(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
+    setQuantity("");
+  }, [isOpen, warehouses]);
 
   const { reserveStock } = useInventoryMutations(legalEntityId);
 
@@ -40,20 +48,23 @@ export function ReserveModal({
     setErrorMessage(null);
 
     const numQty = parseFloat(quantity);
+    if (!productId || !warehouseId) {
+      setErrorMessage(t("errors.productRequired", { defaultValue: "اختر الصنف والمخزن أولاً." }));
+      return;
+    }
     if (isNaN(numQty) || numQty <= 0) {
       setErrorMessage(t("errors.quantityInvalid"));
       return;
     }
 
     try {
-      const idempotencyKey = `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const result = await reserveStock.mutateAsync({
         productVariantId: productId,
         warehouseId,
         quantity: numQty,
         sourceModule: "inventory",
-        sourceDocumentId: "00000000-0000-0000-0000-000000000001",
-        idempotencyKey
+        sourceDocumentId: manualDocumentId.current,
+        idempotencyKey: idempotencyKey.current
       });
 
       if (onReservationCreated) {
@@ -111,12 +122,6 @@ export function ReserveModal({
           value={quantity}
           onChange={setQuantity}
           isRequired
-        />
-
-        <TextField
-          label={t("reservations.source")}
-          value={sourceDoc}
-          onChange={setSourceDoc}
         />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>

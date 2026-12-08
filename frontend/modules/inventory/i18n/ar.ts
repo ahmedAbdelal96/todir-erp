@@ -200,6 +200,7 @@ export const ar = {
   },
   transfers: {
     title: "التحويلات بين المستودعات والمواقع",
+    subtitle: "إنشاء ومتابعة التحويلات المخزنية بين المستودعات والمواقع المصرح بها",
     newTransfer: "إنشاء تحويل جديد",
     sourceWarehouse: "المستودع المصدر",
     sourceAvailabilityTitle: "الرصيد الحالي في المستودع المصدر",
@@ -244,6 +245,7 @@ export const ar = {
   },
   traceability: {
     title: "تتبع التشغيلات والأرقام التسلسلية",
+    subtitle: "تتبع حركات التشغيلات والأرقام التسلسلية وتواريخ الصلاحية ومواقع التخزين الحالية",
     lotsTab: "تشغيلات ودفعات الإنتاج",
     serialsTab: "الأرقام التسلسلية للقطع",
     addLot: "إضافة تشغيلة جديدة",
@@ -278,9 +280,7 @@ export const ar = {
       Adjusted: "تمت التسوية",
       InTransit: "في الطريق"
     },
-    receivedSource: "مستند الاستلام الأصلي",
-    sampleWarehouse: "المستودع الرئيسي - الرياض",
-    sampleLocation: "موقع التخزين: الرف 1 الخانة 1"
+    receivedSource: "مستند الاستلام الأصلي"
   },
   counts: {
     title: "جلسات الجرد الفعلي للمستودع",
@@ -355,6 +355,7 @@ export const ar = {
     stockEffectPosted: "مرحل - أثر على الرصيد الفعلي",
     submitForApproval: "إرسال للاعتماد",
     submitAction: "إرسال",
+    draftNotice: "مسودة — أكمل التأكيد من مسار التسوية",
     completed: "مكتمل",
     approve: "اعتماد التسوية",
     approveAction: "اعتماد",
@@ -556,6 +557,7 @@ export const ar = {
     saving: "جاري الحفظ...",
     posting: "جاري الترحيل...",
     empty: "لا توجد بيانات مسجلة حتى الآن.",
+    notAvailable: "غير متاح في هذا السجل",
     details: "التفاصيل",
     notes: "ملاحظات",
     date: "التاريخ",

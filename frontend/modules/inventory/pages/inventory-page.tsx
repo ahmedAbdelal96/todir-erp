@@ -32,6 +32,7 @@ import {
   useInventoryPermissions,
   useWarehouses,
   useStockBalances,
+  useStockBalanceSummary,
   useNegativeStockConditions,
   useInventoryPolicy
 } from "../hooks/use-inventory-queries.ts";
@@ -64,6 +65,7 @@ export function InventoryPage(): React.JSX.Element {
   // Queries
   const { data: warehouses = [] } = useWarehouses(legalEntityId);
   const { data: balances = [] } = useStockBalances(legalEntityId);
+  const { data: balanceSummary } = useStockBalanceSummary(legalEntityId);
   const { data: negativeConditions = [] } = useNegativeStockConditions(legalEntityId);
   const { data: policy } = useInventoryPolicy(legalEntityId);
 
@@ -195,6 +197,7 @@ export function InventoryPage(): React.JSX.Element {
           <OverviewTab
             legalEntityId={legalEntityId}
             balances={balances}
+            balanceSummary={balanceSummary}
             warehouses={warehouses}
             negativeConditions={negativeConditions}
             canReadCost={permissions.canReadCost}

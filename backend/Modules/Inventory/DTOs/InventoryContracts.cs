@@ -33,7 +33,8 @@ public sealed record CreateAdjustmentRequest(Guid ProductVariantId, Guid Warehou
 public sealed record AdjustmentRequestView(Guid Id, Guid LegalEntityId, Guid ProductVariantId, Guid WarehouseId,
     Guid? LocationId, decimal Quantity, AdjustmentDirection Direction, AdjustmentReason Reason,
     DateOnly OperationalDate, DateOnly PostingDate, AdjustmentApprovalMode ApprovalMode,
-    AdjustmentRequestStatus Status, Guid CreatedBy, Guid? ApprovedBy, Guid? PostedOperationId);
+    AdjustmentRequestStatus Status, Guid CreatedBy, Guid? ApprovedBy, Guid? PostedOperationId,
+    string? ProductDisplayName = null, string? ProductSku = null);
 public sealed record ReverseInventoryOperationRequest(Guid OperationId, DateOnly OperationalDate, DateOnly PostingDate,
     string IdempotencyKey);
 public sealed record ResolveInventoryScanRequest(string Code);
@@ -43,6 +44,8 @@ public sealed record InventoryBalanceView(Guid ProductVariantId, Guid WarehouseI
     string StockStatus, Guid? LotId, Guid? SerialId, decimal OnHandBaseQuantity,
     decimal ReservedBaseQuantity, decimal AvailableBaseQuantity, long Version, long LastMovementSequence,
     string? ProductDisplayName = null, string? ProductSku = null);
+public sealed record InventoryBalanceSummaryView(long PositionCount, long VariantCount, long StockedVariantCount,
+    long ReservedVariantCount, long LowOrCriticalVariantCount, long InTransitVariantCount, long ActiveNegativeConditionCount);
 public sealed record InventoryMovementView(Guid Id, Guid OperationId, long Sequence, Guid ProductVariantId, Guid WarehouseId,
     Guid LocationId, string StockStatus, Guid? LotId, Guid? SerialId, decimal EnteredQuantity, Guid EnteredUomId,
     decimal ConversionFactorSnapshot, decimal BaseQuantity, decimal SignedBaseQuantity, string MovementType,
@@ -69,6 +72,20 @@ public sealed record PhysicalCountsPage(IReadOnlyList<PhysicalCountListView> Ite
 public sealed record CreateLotRequest(Guid ProductVariantId, string LotNumber, DateOnly? ManufacturedOn, DateOnly? ExpiresOn, string? SupplierReference);
 public sealed record CreateSerialRequest(Guid ProductVariantId, string SerialNumber);
 public sealed record TraceabilityRecord(Guid Id, Guid ProductVariantId, string Reference, string Status);
+public sealed record InventoryLotView(Guid Id, Guid ProductVariantId, string LotNumber, DateOnly? ManufacturedOn,
+    DateOnly? ExpiresOn, string? SupplierReference, string Status, decimal Quantity,
+    string? ProductDisplayName = null, string? ProductSku = null);
+public sealed record InventorySerialView(Guid Id, Guid ProductVariantId, string SerialNumber, string Status,
+    Guid? CurrentWarehouseId, string? CurrentWarehouseName, Guid? CurrentLocationId, string? CurrentLocationName,
+    string? ProductDisplayName = null, string? ProductSku = null);
+public sealed record InventoryTransferView(Guid Id, Guid ProductVariantId, Guid SourceWarehouseId, string SourceWarehouseName,
+    Guid DestinationWarehouseId, string DestinationWarehouseName, string Mode, decimal RequestedQuantity,
+    decimal ShippedQuantity, decimal ReceivedQuantity, string Status, DateOnly OperationalDate, DateOnly PostingDate,
+    string? ProductDisplayName = null, string? ProductSku = null);
+public sealed record InventoryReservationView(Guid Id, Guid ProductVariantId, Guid WarehouseId, string WarehouseName,
+    Guid? LocationId, decimal RequestedQuantity, decimal ReservedQuantity, string SourceModule, Guid SourceDocumentId,
+    Guid? SourceLineId, string Status, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt,
+    string? ProductDisplayName = null, string? ProductSku = null);
 public sealed record CreateTransferRequest(Guid ProductVariantId, Guid SourceWarehouseId, Guid? SourceLocationId,
     Guid DestinationWarehouseId, Guid? DestinationLocationId, Guid EnteredUomId, decimal EnteredQuantity,
     string Mode, string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate,

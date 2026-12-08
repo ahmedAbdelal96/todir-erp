@@ -9,76 +9,14 @@ export interface ResolvedProduct {
   readonly barcode?: string | undefined;
 }
 
-export const KNOWN_INVENTORY_PRODUCTS: Record<string, ResolvedProduct> = {
-  "a6315416-cffe-bf52-bcf0-d5e590d3bf94": {
-    id: "a6315416-cffe-bf52-bcf0-d5e590d3bf94",
-    nameAr: "سائل تنظيف أرضيات 5 لتر",
-    nameEn: "Floor Cleaner Concentrated 5L",
-    sku: "SKU-CLEAN-005",
-    uom: "EA",
-    barcode: "62210010005"
-  },
-  "SKU-ELEC-2002": {
-    id: "SKU-ELEC-2002",
-    nameAr: "كابل نحاس معزول 2.5 مم",
-    nameEn: "Insulated Copper Cable 2.5mm",
-    sku: "SKU-ELEC-2002",
-    uom: "M",
-    barcode: "62210010002"
-  },
-  "prod-sku-001": {
-    id: "prod-sku-001",
-    nameAr: "سائل تنظيف أرضيات 5 لتر",
-    nameEn: "Floor Cleaner Concentrated 5L",
-    sku: "SKU-CLEAN-005",
-    uom: "EA",
-    barcode: "62210010005"
-  },
-  "SKU-OFFICE-1001": {
-    id: "SKU-OFFICE-1001",
-    nameAr: "ورق تصوير أبيض A4 وزن 80 جم",
-    nameEn: "A4 Copy Paper 80 gsm",
-    sku: "SKU-OFFICE-1001",
-    uom: "BOX",
-    barcode: "62210010001"
-  },
-  "SKU-SAFE-3003": {
-    id: "SKU-SAFE-3003",
-    nameAr: "قفازات حماية صناعية",
-    nameEn: "Industrial Safety Gloves",
-    sku: "SKU-SAFE-3003",
-    uom: "PACK",
-    barcode: "62210010003"
-  }
-};
-
 export function resolveInventoryProduct(variantId?: string | null, isAr = true): { name: string; sku: string; uom: string; barcode?: string | undefined } {
   if (!variantId) {
     return { name: "—", sku: "—", uom: "EA" };
   }
 
-  const known = KNOWN_INVENTORY_PRODUCTS[variantId];
-  if (known) {
-    return {
-      name: isAr ? known.nameAr : known.nameEn,
-      sku: known.sku,
-      uom: known.uom,
-      barcode: known.barcode
-    };
-  }
-
-  // Unknown identifiers must not be turned into invented names or SKU values.
-  if (variantId.includes("-") && variantId.length >= 32) {
-    return {
-      name: isAr ? "بيانات الصنف غير متاحة" : "Product data unavailable",
-      sku: "—",
-      uom: "EA"
-    };
-  }
-
   return {
-    name: variantId,
-    sku: variantId,
+    name: isAr ? "بيانات الصنف غير متاحة" : "Product data unavailable",
+    sku: "—",
     uom: "EA"
   };
 }

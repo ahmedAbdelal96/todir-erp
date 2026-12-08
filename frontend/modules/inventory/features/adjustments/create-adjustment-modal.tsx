@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -44,17 +44,24 @@ export function CreateAdjustmentModal({
   const today = new Date().toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
   const [locationId, setLocationId] = useState("");
   const [direction, setDirection] = useState<AdjustmentDirection>("Increase");
   const [reason, setReason] = useState<AdjustmentReason>("FoundStock");
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState("");
   const [opDate, setOpDate] = useState(today);
   const [postDate, setPostDate] = useState(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const [requiresProfileSetup, setRequiresProfileSetup] = useState(false);
   const [isProfileSetupOpen, setIsProfileSetupOpen] = useState(false);
+  const idempotencyKey = useRef(`adj-${crypto.randomUUID()}`);
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `adj-${crypto.randomUUID()}`;
+    setWarehouseId(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
+    setQuantity("");
+  }, [isOpen, warehouses]);
 
   const selectedWarehouse = warehouses.find(w => w.id === warehouseId);
   const hasLocations = selectedWarehouse && selectedWarehouse.locationMode !== "WarehouseOnly";
@@ -85,6 +92,10 @@ export function CreateAdjustmentModal({
       setErrorMessage(t("errors.productRequired"));
       return;
     }
+    if (!warehouseId) {
+      setErrorMessage(t("errors.warehouseRequired", { defaultValue: "اختر المخزن أولاً." }));
+      return;
+    }
     if (!baseUom) {
       setErrorMessage(t("errors.uomConversionNotAvailable"));
       return;
@@ -95,8 +106,6 @@ export function CreateAdjustmentModal({
     }
 
     try {
-      const idempotencyKey = `adj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
       if (isApprovalRequired) {
         const req = await createAdjustmentRequest.mutateAsync({
           productVariantId: productId,
@@ -108,14 +117,14 @@ export function CreateAdjustmentModal({
           reason,
           operationalDate: opDate,
           postingDate: postDate,
-          idempotencyKey
+            idempotencyKey: idempotencyKey.current
         });
 
         if (onAdjustmentCreated) {
           onAdjustmentCreated({
             id: req.id,
             productVariantId: productId,
-            warehouseName: selectedWarehouse?.name ?? "المخزن الرئيسي",
+            warehouseName: selectedWarehouse?.name ?? warehouseId,
             quantity: numQty,
             direction,
             reason,
@@ -133,14 +142,14 @@ export function CreateAdjustmentModal({
           reason,
           operationalDate: opDate,
           postingDate: postDate,
-          idempotencyKey
+          idempotencyKey: idempotencyKey.current
         });
 
         if (onAdjustmentCreated) {
           onAdjustmentCreated({
             id: res.operationId,
             productVariantId: productId,
-            warehouseName: selectedWarehouse?.name ?? "المخزن الرئيسي",
+            warehouseName: selectedWarehouse?.name ?? warehouseId,
             quantity: numQty,
             direction,
             reason,
