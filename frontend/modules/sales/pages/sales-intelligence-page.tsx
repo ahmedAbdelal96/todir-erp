@@ -1607,7 +1607,9 @@ export function SalesIntelligencePage(): React.JSX.Element {
                                   >
                                     {run.id === activeRunId
                                       ? t("intelligence.currentRunBadge")
-                                      : t("intelligence.openRunAction")}
+                                      : run.status === "Completed"
+                                        ? t("intelligence.openRunAction")
+                                        : t("intelligence.openStatusAction")}
                                   </Button>
                                 </TableCell>
                               </TableRow>
@@ -1678,7 +1680,9 @@ export function SalesIntelligencePage(): React.JSX.Element {
                     </TableCell>
                     <TableCell>
                       <Button variant="secondary" size="compact" onClick={() => selectRun(run.id)}>
-                        {t("intelligence.openRunAction")}
+                        {run.status === "Completed"
+                          ? t("intelligence.openRunAction")
+                          : t("intelligence.openStatusAction")}
                       </Button>
                     </TableCell>
                   </TableRow>

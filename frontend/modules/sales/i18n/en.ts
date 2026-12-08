@@ -415,6 +415,7 @@ export const en = {
     noHistoryBody: "No previous sales analysis has been run for this legal entity.",
     currentRunBadge: "Currently Open",
     openRunAction: "Open Result",
+    openStatusAction: "View Status",
     recommendationDrawerSubtitle: "Recommendation details and supporting evidence",
     channelDrawerSubtitle: "Channel performance details",
     policyLabel: "Policy",

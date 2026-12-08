@@ -415,6 +415,7 @@ export const ar = {
     noHistoryBody: "لم يُعرض أي تحليل مبيعات سابق لهذا الكيان.",
     currentRunBadge: "مفتوح حالياً",
     openRunAction: "عرض النتائج",
+    openStatusAction: "عرض الحالة",
     recommendationDrawerSubtitle: "تفاصيل التوصية والأدلة الداعمة",
     channelDrawerSubtitle: "تفاصيل أداء القناة",
     policyLabel: "السياسة",

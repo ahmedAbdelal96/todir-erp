@@ -98,10 +98,27 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(recommendations.length).toBeGreaterThan(0);
     expect(recommendations.every((item) => item.evidenceReferences.length > 0)).toBeTruthy();
 
+    await page.getByRole("tab", { name: "الملخص" }).click();
+    await expect(page.getByText("الملخص التنفيذي")).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-summary-ar.png"), fullPage: false });
+
+    await page.getByRole("tab", { name: "القنوات" }).click();
+    await expect(page.getByText("المبيعات حسب القناة")).toBeVisible();
+    await expect(page.getByText("نقاط البيع (مبيعات نقدية عامة)")).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-channels-ar.png"), fullPage: false });
+
+    await page.getByRole("tab", { name: "العملاء والمنتجات والفروع" }).click();
+    await expect(page.getByText("تحليل العملاء والمنتجات والفروع")).toBeVisible();
+    await expect(page.getByLabel("تصفية حسب البعد")).toContainText("العملاء");
+    await expect(page.getByLabel("تصفية حسب البعد")).toContainText("المنتجات");
+    await expect(page.getByLabel("تصفية حسب البعد")).toContainText("الفروع");
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-dimensions-ar.png"), fullPage: false });
+
     await expect(page.getByRole("tab", { name: /التوصيات/ })).toBeVisible();
     await page.getByRole("tab", { name: /التوصيات/ }).click();
     await expect(page.getByText("توصيات لتحسين المبيعات")).toBeVisible();
     await expect(page.getByText("مبلغ مرصود في بيانات المبيعات المحددة؛ لا يمثل توقعاً أو وفراً مضموناً.")).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-recommendations-ar.png"), fullPage: false });
     await page.getByRole("button", { name: "مراجعة التوصية" }).first().click();
     const reviewDialog = page.getByRole("dialog");
     await expect(reviewDialog.getByText("مراجعة التوصية")).toBeVisible();
@@ -112,6 +129,11 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(reviewedRecommendationsResponse.ok()).toBeTruthy();
     const reviewedRecommendations = (await reviewedRecommendationsResponse.json()) as Array<{ status: string }>;
     expect(reviewedRecommendations.some((item) => item.status === "Accepted")).toBeTruthy();
+
+    await page.getByRole("tab", { name: "تفاصيل الأرقام والمصادر" }).click();
+    await expect(page.getByText("تفاصيل الأرقام ومصادرها")).toBeVisible();
+    await expect(page.getByText("سجل الأدلة الداعمة")).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-source-details-ar.png"), fullPage: false });
 
     const historyResponse = await page.request.get(
       `/api/v1/analysis/runs?legalEntityId=${ENTITY_ID}&code=sales-intelligence&pageSize=20`,
@@ -174,6 +196,9 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
       const response = await page.request.get(`/api/v1/analysis/runs/${cancellationRunId}`, { headers: entityHeaders });
       return response.ok() ? ((await response.json()) as { status: string }).status : `HTTP-${response.status()}`;
     }, { timeout: 90_000 }).toMatch(/^(Cancelled|Completed)$/);
+    const cancellationStatusResponse = await page.request.get(`/api/v1/analysis/runs/${cancellationRunId}`, { headers: entityHeaders });
+    expect(cancellationStatusResponse.ok()).toBeTruthy();
+    expect((await cancellationStatusResponse.json() as { status: string }).status).toBe("Cancelled");
 
     const otherEntityHistory = await page.request.get(
       `/api/v1/analysis/runs?legalEntityId=${OTHER_ENTITY_ID}&code=sales-intelligence&pageSize=20`,
@@ -198,6 +223,11 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await expect(page.getByRole("columnheader", { name: "نطاق الفروع" })).toBeVisible();
     await expect(page.getByText(/من .* إلى .*/).first()).toBeVisible();
     await expect(page.getByText("جميع الفروع المصرح بها").last()).toBeVisible();
+    const cancelledHistoryRow = page.locator("tr").filter({ hasText: "ملغى" }).first();
+    await expect(cancelledHistoryRow).toBeVisible();
+    await expect(cancelledHistoryRow.getByRole("button", { name: "عرض النتائج" })).toHaveCount(0);
+    await expect(cancelledHistoryRow.getByRole("button", { name: "عرض الحالة" })).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-history-ar.png"), fullPage: false });
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-completed-ar.png"), fullPage: false });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId("sales-intelligence-page")).toBeVisible();
@@ -251,5 +281,35 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await page.getByRole("tab", { name: /التوصيات/ }).click();
     await expect(page.getByText("لا توجد معاملات مبيعات في هذه الفترة")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-empty-ar.png"), fullPage: false });
+  });
+
+  test("does not present a failed history run as an available result", async ({ page }) => {
+    await loginAs(page);
+    await page.route("**/api/v1/analysis/runs?*", async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as {
+        items?: Array<Record<string, unknown>>;
+        nextCursor?: string | null;
+      };
+      payload.items = [
+        ...(payload.items ?? []),
+        {
+          id: "00000000-0000-0000-0000-000000000503",
+          code: "sales-intelligence",
+          legalEntityId: ENTITY_ID,
+          status: "Failed",
+          requestedAt: "2026-12-08T09:00:00Z",
+          completedAt: null,
+          failureCode: "analysis.sales_source_unavailable",
+          warnings: []
+        }
+      ];
+      await route.fulfill({ response, json: payload });
+    });
+    await page.goto("/sales/analysis/intelligence");
+    const failedHistoryRow = page.locator("tr").filter({ hasText: "فشل" }).first();
+    await expect(failedHistoryRow).toBeVisible();
+    await expect(failedHistoryRow.getByRole("button", { name: "عرض النتائج" })).toHaveCount(0);
+    await expect(failedHistoryRow.getByRole("button", { name: "عرض الحالة" })).toBeVisible();
   });
 });
