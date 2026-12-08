@@ -40,6 +40,7 @@ The audit denominator remains the 29 canonical module packs in `docs/modules/`. 
 | API `/health` on `127.0.0.1:5089` | PASS | HTTP 200 `{"status":"ok"}`. |
 | API `/health/ready` on `127.0.0.1:5089` | PASS | HTTP 200 `{"status":"ready"}`. |
 | API `/health/live` on `127.0.0.1:5089` | PASS | HTTP 200 `{"status":"live"}`. |
+| Worker bounded startup probe | PARTIAL / FAIL | Worker initialized PostgreSQL/Quartz but RabbitMQ bus startup faulted and the durable outbox cycle reported a retryable transport-unavailable state; the probe was stopped. |
 | Focused Inventory `dotnet test` attempt | NOT EXECUTED | Testhost failed to connect within 90 seconds while a concurrent long-running Inventory test was already active; it was not terminated. Current Inventory checkpoint evidence remains bounded and separate. |
 | Frontend tests / architecture / localization | PASS in current Inventory checkpoint | 321 frontend tests and the listed static gates are preserved as checkpoint evidence; no new EOE frontend behavior was implemented in R1. |
 | Inventory PostgreSQL evidence | PASS for bounded scope | Current checkpoint records 17/17 on disposable PostgreSQL, plus Purchasing, Quality, Ledger, Catalog, FinanceBase, Architecture, Seed, and frontend evidence. It is not enterprise acceptance. |

@@ -16,7 +16,7 @@
 - Reconciled current Inventory evidence through the latest committed source and preserved its `NOT COMPLETE` boundary.
 - Corrected the missing Inventory OpenAPI routes/schemas without changing endpoint behavior. `pnpm run api:contract` passes all nine checked documents.
 - Full `backend/Backend.sln` Debug build passes with 0 warnings and 0 errors using `-p:MSBuildEnableWorkloadResolver=false`.
-- Local disposable runtime is restored: Docker PostgreSQL/RabbitMQ/Redis and supporting services are up; API `/health`, `/health/ready`, and `/health/live` on port 5089 each return HTTP 200.
+- Local disposable runtime is partially restored: Docker PostgreSQL/RabbitMQ/Redis and supporting services are up; API `/health`, `/health/ready`, and `/health/live` on port 5089 each return HTTP 200. A bounded Worker probe initialized PostgreSQL/Quartz but its RabbitMQ bus faulted and the outbox remained retryable; the probe process was stopped.
 - Expanded the competitor benchmark with official Odoo, ERPNext, Microsoft Business Central, SAP S/4HANA, SAP Business One, Daftra, SmartSky, Alrida, Bright ERP, and other regional sources; claims and limitations are recorded in the competitor matrix.
 - Closed the first-slice decisions for responsibility, approval ownership, notification durability, polling, retention boundary, and replenishment deferral.
 - Specified the first implementation mission without implementing it.
@@ -24,7 +24,7 @@
 ## Open evidence and next executable action
 
 1. Do not terminate the concurrent Inventory test. Its presence caused a separate testhost connection timeout during an EOE-focused test attempt; the current Inventory mission owns that test execution.
-2. Authenticated API/worker/browser journeys, R01–R18 full acceptance, performance/user-effort measurement, and Product/UX acceptance remain open.
+2. Authenticated API/browser journeys, successful Worker/RabbitMQ delivery, R01–R18 full acceptance, performance/user-effort measurement, and Product/UX acceptance remain open.
 3. Before P1, correct the platform approval unknown-owner fallback so it fails closed instead of selecting `expenses.approve`; preserve the current owner-specific Purchasing flow.
 4. Commit the reconciled EOE documentation as a separate documentation commit after `git diff --check` and final review. Do not push.
 
