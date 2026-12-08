@@ -115,6 +115,9 @@ public sealed class PurchasingService(
             throw new PurchasingException("purchasing.receipt_duplicate_line");
         var payloadHash = ReceiptPayloadHash(request);
         var replay = await repository.GetReceiptReplayAsync(tenant, entity, id, request.IdempotencyKey, payloadHash, ct); if (replay is not null) return replay;
+        await using var admissionLock = await repository.AcquireReceiptAdmissionLockAsync(tenant, entity, id, ct);
+        replay = await repository.GetReceiptReplayAsync(tenant, entity, id, request.IdempotencyKey, payloadHash, ct);
+        if (replay is not null) return replay;
         var order = await repository.GetAsync(tenant, entity, id, ct) ?? throw new PurchasingException("purchasing.po_not_found");
         if (order.State is PurchaseOrderStates.Draft or PurchaseOrderStates.PendingApproval or PurchaseOrderStates.Cancelled or PurchaseOrderStates.Closed) throw new PurchasingException("purchasing.receipt_not_allowed");
         if (inventory is null) throw new PurchasingException("purchasing.inventory_not_available");

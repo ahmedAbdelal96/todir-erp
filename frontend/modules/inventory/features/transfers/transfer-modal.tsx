@@ -88,7 +88,7 @@ export function TransferModal({
   const sourceAvailability = summarizeStockBalances(sourceAvailabilityBalances);
   const isTransferQuantityInsufficient = Boolean(productId) && !isSourceBalanceLoading && compareQuantities(quantity, sourceAvailability.availableBaseQuantity) > 0;
 
-  const { createTransfer } = useInventoryMutations(legalEntityId);
+  const { createTransfer, shipTransfer } = useInventoryMutations(legalEntityId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +113,7 @@ export function TransferModal({
     }
 
     try {
-      await createTransfer.mutateAsync({
+      const created = await createTransfer.mutateAsync({
         productVariantId: productId,
         sourceWarehouseId,
         sourceLocationId: hasSourceLocs && sourceLocationId ? sourceLocationId : null,
@@ -127,6 +127,12 @@ export function TransferModal({
         postingDate: postDate,
         sourceDocumentId: manualDocumentId.current
       });
+      // Instant transfers are one physical confirmation. The backend keeps the
+      // draft creation and stock mutation separate, so complete the second
+      // owner operation here while preserving the same stable intent on retry.
+      if (mode === "Instant") {
+        await shipTransfer.mutateAsync(created.transferId);
+      }
       onClose();
     } catch (err) {
       const mapped = mapInventoryError(err);
@@ -282,8 +288,8 @@ export function TransferModal({
           <Button variant="secondary" onPress={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" type="submit" isLoading={createTransfer.isPending}>
-            {createTransfer.isPending ? t("common.saving") : t("transfers.newTransfer")}
+          <Button variant="primary" type="submit" isLoading={createTransfer.isPending || shipTransfer.isPending}>
+            {createTransfer.isPending || shipTransfer.isPending ? t("common.saving") : t("transfers.newTransfer")}
           </Button>
         </div>
       </form>

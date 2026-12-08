@@ -1360,9 +1360,6 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                 if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.transfer_not_found");
                 transfer = new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), NullGuid(reader, 5), NullGuid(reader, 6), Enum.Parse<TransferMode>(reader.GetString(7)), reader.GetString(8), reader.GetDecimal(9), reader.GetDecimal(10), reader.GetDecimal(11), DateOnly.FromDateTime(reader.GetDateTime(12)), DateOnly.FromDateTime(reader.GetDateTime(13)), reader.GetString(14), reader.GetDecimal(15), reader.GetGuid(16), reader.GetDecimal(17));
             }
-            if (transfer.Mode != TransferMode.InTransit || transfer.Status is not ("Shipped" or "PartiallyReceived")) throw new InventoryException("inventory.transfer_not_receivable");
-            var remaining = transfer.ShippedQuantity - transfer.ReceivedQuantity;
-            if (request.Quantity > remaining) throw new InventoryException("inventory.transfer_receipt_exceeds_transit");
             await using (var existing = new NpgsqlCommand("select id,received_quantity,request_hash from business_inventory.transfer_receipt where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3 and idempotency_key=$4", context.Connection, context.Transaction))
             {
                 Add(existing, tenant.Value, entity, transferId, request.IdempotencyKey); await using var reader = await existing.ExecuteReaderAsync(token);
@@ -1374,6 +1371,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                     return new TransferResult(transferId, transfer.Status, transfer.RequestedQuantity, transfer.ShippedQuantity, transfer.ReceivedQuantity, true);
                 }
             }
+            if (transfer.Mode != TransferMode.InTransit || transfer.Status is not ("Shipped" or "PartiallyReceived")) throw new InventoryException("inventory.transfer_not_receivable");
+            var remaining = transfer.ShippedQuantity - transfer.ReceivedQuantity;
+            if (request.Quantity > remaining) throw new InventoryException("inventory.transfer_receipt_exceeds_transit");
             var transit = new StockPosition(tenant.Value, entity, transfer.ProductVariantId, transfer.SourceWarehouseId, transfer.SourceLocationId, StockStatus.InTransit, transfer.LotId, transfer.SerialId);
             var destination = new StockPosition(tenant.Value, entity, transfer.ProductVariantId, transfer.DestinationWarehouseId, transfer.DestinationLocationId, StockStatus.Available, transfer.LotId, transfer.SerialId);
             var transitBalance = await ReadBalanceForUpdateAsync(context, transit, token);

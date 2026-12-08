@@ -18,6 +18,47 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
     private static string ReceiptPayloadHash(ReceivePurchaseOrderRequest request) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json)))).ToLowerInvariant();
 
+    /// <summary>
+    /// Serializes receipt admission for one PO across the Purchasing and Inventory
+    /// capabilities. The session lock deliberately remains held until the caller
+    /// has either linked the Inventory result or observed the owner failure, so a
+    /// second command cannot pass policy against the same outstanding quantity.
+    /// </summary>
+    public async Task<IAsyncDisposable> AcquireReceiptAdmissionLockAsync(TenantId tenant, Guid entity, Guid orderId, CancellationToken ct)
+    {
+        var connection = await dataSource.OpenConnectionAsync(ct);
+        try
+        {
+            await SetTenantAsync(connection, null, tenant, ct);
+            await using var command = new NpgsqlCommand("select pg_advisory_lock(hashtextextended($1,0))", connection);
+            command.Parameters.AddWithValue($"purchasing-receipt:{tenant.Value:D}:{entity:D}:{orderId:D}");
+            await command.ExecuteScalarAsync(ct);
+            return new ReceiptAdmissionLock(connection, tenant.Value, entity, orderId);
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private sealed class ReceiptAdmissionLock(NpgsqlConnection connection, Guid tenantId, Guid entityId, Guid orderId) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await using var command = new NpgsqlCommand("select pg_advisory_unlock(hashtextextended($1,0))", connection);
+                command.Parameters.AddWithValue($"purchasing-receipt:{tenantId:D}:{entityId:D}:{orderId:D}");
+                await command.ExecuteScalarAsync();
+            }
+            finally
+            {
+                await connection.DisposeAsync();
+            }
+        }
+    }
+
     public async Task<Guid> CreateRequisitionAsync(TenantId tenant, Guid actor, CreatePurchaseRequisitionRequest request, CancellationToken ct)
     {
         if (request.LegalEntityId == Guid.Empty || request.SupplierPartyId == Guid.Empty || request.Lines is null || request.Lines.Count == 0 || request.Lines.Count > 500) throw new PurchasingException("purchasing.request_invalid");

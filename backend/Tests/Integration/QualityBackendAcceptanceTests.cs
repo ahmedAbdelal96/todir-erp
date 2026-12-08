@@ -441,6 +441,53 @@ public sealed class QualityBackendAcceptanceTests
         }
     }
 
+    [Fact(DisplayName = "QA-11e concurrent Purchasing receipts serialize admission and never orphan Inventory effects")]
+    public async Task Qa11eConcurrentPurchasingReceiptsSerializeAdmission()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var repository = factory.Services.GetRequiredService<Modules.Purchasing.Repositories.PurchasingRepository>();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var quality = factory.Services.GetRequiredService<QualityRepository>();
+        var before = await repository.GetSettingsAsync(AtlasTenant, AtlasEntity, CancellationToken.None);
+        try
+        {
+            await repository.SaveSettingsAsync(AtlasTenant, Guid.CreateVersion7(), new(AtlasEntity, before.ApprovalRequired, before.ApprovalThreshold, "Disallow", 0m, before.InvoiceWithoutReceipt, before.ThreeWayMatching, before.BuyerApproverSeparation, before.QuantityTolerance, before.PriceAbsoluteTolerance, before.PricePercentageTolerance, before.TaxTolerance, before.InvoiceEligibilityBasis), CancellationToken.None);
+            var candidateId = await ScalarAsync(connection, "select po.id from business_purchasing.purchase_order po join business_purchasing.purchase_order_line l on l.tenant_id=po.tenant_id and l.legal_entity_id=po.legal_entity_id and l.purchase_order_id=po.id where po.tenant_id=$1 and po.legal_entity_id=$2 and po.state in ('Approved','Open','PartiallyCompleted') and l.unit_code='EA' and l.ordered_quantity-l.cancelled_quantity-l.closed_short_quantity-l.received_quantity>=3 order by po.id limit 1", AtlasTenant.Value, AtlasEntity);
+            if (candidateId is not Guid candidateOrderId) throw new InvalidOperationException("QA-11e requires a seeded approved EA line with at least three units outstanding.");
+            var order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, candidateOrderId, false, CancellationToken.None) ?? throw new InvalidOperationException("QA-11e purchase order disappeared.");
+            var line = order.Lines.First(item => item.ProductVariantId is not null && item.UnitOfMeasureId is not null && item.UnitCode == "EA" && item.OrderedQuantity - item.CancelledQuantity - item.ClosedShortQuantity - item.ReceivedQuantity >= 3m);
+            var productVariantId = line.ProductVariantId ?? throw new InvalidOperationException("QA-11e line has no product variant.");
+            var unitOfMeasureId = line.UnitOfMeasureId ?? throw new InvalidOperationException("QA-11e line has no UOM.");
+            var (lotId, serialId) = await EnsureReceiptTrackingAsync(connection, inventory, productVariantId);
+            var warehouseId = (Guid)(await ScalarAsync(connection, "select id from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and status='Active' order by id limit 1", AtlasTenant.Value, AtlasEntity))!;
+            var locationId = (Guid)(await ScalarAsync(connection, "select default_location_id from business_inventory.warehouse where tenant_id=$1 and id=$2", AtlasTenant.Value, warehouseId))!;
+            var keyPrefix = $"qa-11e-concurrent:{Guid.CreateVersion7():D}";
+            var inspectionsBefore = await CountAsync(connection, "select count(*) from business_quality.inspection where tenant_id=$1 and source_document_id=$2 and event_type='Receiving'", AtlasTenant.Value, order.Id);
+            var requestA = new ReceivePurchaseOrderRequest(AtlasEntity, order.Version, keyPrefix + ":a", DateOnly.FromDateTime(DateTime.UtcNow.Date), DateOnly.FromDateTime(DateTime.UtcNow.Date), [new PurchaseReceiptLineRequest(line.Id, productVariantId, warehouseId, locationId, unitOfMeasureId, 2m, lotId, serialId)]);
+            var requestB = requestA with { IdempotencyKey = keyPrefix + ":b" };
+
+            var outcomes = await Task.WhenAll(
+                TryReceiptAsync(purchasing, order.Id, requestA),
+                TryReceiptAsync(purchasing, order.Id, requestB));
+
+            Assert.Equal(1, outcomes.Count(item => item.Success));
+            var rejected = Assert.Single(outcomes, item => !item.Success);
+            Assert.True(rejected.Error!.Code is "purchasing.over_receipt_not_allowed" or "purchasing.po_stale",
+                $"The serialized loser must be rejected by the outstanding-quantity or optimistic-version invariant, but was '{rejected.Error.Code}'.");
+            Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='purchasing' and idempotency_key like $3", AtlasTenant.Value, AtlasEntity, keyPrefix + ":%"));
+            Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key like $4", AtlasTenant.Value, AtlasEntity, order.Id, keyPrefix + ":%"));
+            Assert.Equal(inspectionsBefore + 1L, await CountAsync(connection, "select count(*) from business_quality.inspection where tenant_id=$1 and source_document_id=$2 and event_type='Receiving'", AtlasTenant.Value, order.Id));
+            var received = Convert.ToDecimal(await ScalarAsync(connection, "select received_quantity from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4", AtlasTenant.Value, AtlasEntity, order.Id, line.Id), CultureInfo.InvariantCulture);
+            Assert.InRange(received, 0m, line.OrderedQuantity - line.CancelledQuantity - line.ClosedShortQuantity);
+        }
+        finally
+        {
+            await repository.SaveSettingsAsync(AtlasTenant, Guid.CreateVersion7(), new(AtlasEntity, before.ApprovalRequired, before.ApprovalThreshold, before.OverReceiptPolicy, before.OverReceiptTolerance, before.InvoiceWithoutReceipt, before.ThreeWayMatching, before.BuyerApproverSeparation, before.QuantityTolerance, before.PriceAbsoluteTolerance, before.PricePercentageTolerance, before.TaxTolerance, before.InvoiceEligibilityBasis), CancellationToken.None);
+        }
+    }
+
     [Fact(DisplayName = "QA-12 supplier Return consumes QualityHold without releasing Available stock and replays exactly once")]
     public async Task Qa12SupplierReturnNeverLeaksRestrictedStock()
     {
@@ -1202,6 +1249,19 @@ public sealed class QualityBackendAcceptanceTests
         var warehouseId = (Guid)(await ScalarAsync(connection, "select id from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and status='Active' order by id limit 1", AtlasTenant.Value, AtlasEntity))!;
         var locationId = (Guid)(await ScalarAsync(connection, "select default_location_id from business_inventory.warehouse where tenant_id=$1 and id=$2", AtlasTenant.Value, warehouseId))!;
         return (order, line, warehouseId, locationId);
+    }
+
+    private static async Task<(bool Success, Modules.Purchasing.Entities.PurchasingException? Error)> TryReceiptAsync(PurchasingService purchasing, Guid orderId, ReceivePurchaseOrderRequest request)
+    {
+        try
+        {
+            await purchasing.ReceiveAsync(AtlasTenant, Guid.CreateVersion7(), AtlasEntity, orderId, request, Guid.CreateVersion7(), CancellationToken.None);
+            return (true, null);
+        }
+        catch (Modules.Purchasing.Entities.PurchasingException exception)
+        {
+            return (false, exception);
+        }
     }
 
     private static async Task<(Modules.Purchasing.DTOs.PurchaseOrderView Order, PurchaseOrderLineView Line, Guid WarehouseId, Guid LocationId)> ReadFreshFractionalPurchaseLineAsync(string connection, PurchasingService purchasing)

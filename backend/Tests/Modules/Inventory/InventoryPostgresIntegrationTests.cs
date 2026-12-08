@@ -810,6 +810,70 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task InstantAndInTransitTransfersConserveStockAndAreReplaySafe()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var sourceWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-main");
+        var destinationWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
+        var sourceLocationId = Stable($"{tenantId:D}:inventory:location-main-default");
+        var destinationLocationId = Stable($"{tenantId:D}:inventory:location-structured-default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var instantKey = $"inventory-instant-transfer-{suffix}";
+        var transitKey = $"inventory-transit-transfer-{suffix}";
+
+        var before = await repository.GetBalancesAsync(tenant, entityId, variantId, null, 500, default);
+        var sourceBefore = Assert.Single(before, item => item.WarehouseId == sourceWarehouseId && item.StockStatus == "Available").OnHandBaseQuantity;
+        var destinationBefore = before.Where(item => item.WarehouseId == destinationWarehouseId && item.StockStatus == "Available").Sum(item => item.OnHandBaseQuantity);
+
+        var instant = await repository.CreateTransferAsync(tenant, actor, entityId,
+            new CreateTransferRequest(variantId, sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId, unitId, 2m,
+                TransferMode.Instant.ToString(), instantKey, today, today), Guid.CreateVersion7(), default);
+        var instantApplied = await repository.ShipTransferAsync(tenant, actor, entityId, instant.TransferId, Guid.CreateVersion7(), null, default);
+        Assert.Equal("Received", instantApplied.Status);
+        var instantReplay = await repository.ShipTransferAsync(tenant, actor, entityId, instant.TransferId, Guid.CreateVersion7(), null, default);
+        Assert.True(instantReplay.IdempotentReplay);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.CreateTransferAsync(tenant, actor, entityId,
+            new CreateTransferRequest(variantId, sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId, unitId, 3m,
+                TransferMode.Instant.ToString(), instantKey, today, today), Guid.CreateVersion7(), default));
+
+        var transit = await repository.CreateTransferAsync(tenant, actor, entityId,
+            new CreateTransferRequest(variantId, sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId, unitId, 4m,
+                TransferMode.InTransit.ToString(), transitKey, today, today), Guid.CreateVersion7(), default);
+        Assert.Equal("Shipped", (await repository.ShipTransferAsync(tenant, actor, entityId, transit.TransferId, Guid.CreateVersion7(), null, default)).Status);
+        var partial = await repository.ReceiveTransferAsync(tenant, actor, entityId, transit.TransferId,
+            new ReceiveTransferRequest(1m, $"{transitKey}:receipt-1", today, today), Guid.CreateVersion7(), null, default);
+        Assert.Equal("PartiallyReceived", partial.Status);
+        var final = await repository.ReceiveTransferAsync(tenant, actor, entityId, transit.TransferId,
+            new ReceiveTransferRequest(3m, $"{transitKey}:receipt-2", today, today), Guid.CreateVersion7(), null, default);
+        Assert.Equal("Received", final.Status);
+        var finalReplay = await repository.ReceiveTransferAsync(tenant, actor, entityId, transit.TransferId,
+            new ReceiveTransferRequest(3m, $"{transitKey}:receipt-2", today, today), Guid.CreateVersion7(), null, default);
+        Assert.True(finalReplay.IdempotentReplay);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveTransferAsync(tenant, actor, entityId, transit.TransferId,
+            new ReceiveTransferRequest(2m, $"{transitKey}:receipt-2", today, today), Guid.CreateVersion7(), null, default));
+
+        var after = await repository.GetBalancesAsync(tenant, entityId, variantId, null, 500, default);
+        var sourceAfter = Assert.Single(after, item => item.WarehouseId == sourceWarehouseId && item.StockStatus == "Available").OnHandBaseQuantity;
+        var destinationAfter = after.Where(item => item.WarehouseId == destinationWarehouseId && item.StockStatus == "Available").Sum(item => item.OnHandBaseQuantity);
+        Assert.Equal(sourceBefore - 6m, sourceAfter);
+        Assert.Equal(destinationBefore + 6m, destinationAfter);
+        Assert.Equal(0m, after.Where(item => item.StockStatus == "InTransit").Sum(item => item.OnHandBaseQuantity));
+    }
+
+    [Fact]
     public async Task PurchaseReceiptBatchIsAtomicAndReplaySafe()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
