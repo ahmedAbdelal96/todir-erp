@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `0dc095f945a0334c05607d2e6ba681bf09ff2996`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `e6b7825df615c88aefe14b55918ddb745493dfd1`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -12,6 +12,7 @@ This status is bound to implementation source commit `0dc095f945a0334c05607d2e6b
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
 - Inventory PostgreSQL integration: 16/16, including same-warehouse distinct-location transfer validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
 - Purchasing vertical real-stack proof: QA-11 and QA-11b 2/2; Purchasing module tests 10/10; real API Purchasing physical receipt 1/1 and procure-to-receipt workflow 1/1. The new `payload_hash` migration applied and the acceptance clone recorded 8/8 hashed receipt links.
+- Sales/POS vertical proof: Sales identity authorization and fulfillment 1/1; cross-owner Sales/Payments/Support recovery 5/5; POS acceptance 16/16 on fresh canonical Development Seed database `todir_pos_full_acceptance_20261208`.
 - Quality backend acceptance: 28/28, including the real RabbitMQ Worker Inbox exactly-once case with the local configured RabbitMQ credentials.
 - Ledger: 56/56, including real broker-down/pending then broker-restored/published worker recovery.
 - Catalog: 18/18 with local admin/runtime connections.

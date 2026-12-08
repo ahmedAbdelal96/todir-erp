@@ -44,5 +44,5 @@ No scenario is marked PASS in P0. Passing static checks are recorded in the repo
 
 ## Current local reconciliation — 2026-12-08
 
-The current bounded Inventory delivery has executable local evidence for the first Purchasing receipt vertical slice at source `0dc095f945a0334c05607d2e6ba681bf09ff2996`: QA-11/QA-11b 2/2, Purchasing 10/10, real API receipt 1/1, procure-to-receipt 1/1, Inventory 16/16, Quality 28/28, and Architecture 23/23 on an isolated PostgreSQL runtime. This evidence does not promote the P0 scenarios to PASS and does not close the remaining Inventory Operational Excellence mission.
+The current bounded Inventory delivery has executable local evidence for Purchasing and Sales/POS vertical slices at source `e6b7825df615c88aefe14b55918ddb745493dfd`: QA-11/QA-11b 2/2, Purchasing 10/10, real API receipt 1/1, procure-to-receipt 1/1, Sales identity/fulfillment 1/1, CrossOwner recovery 5/5, POS 16/16, Inventory 16/16, Quality 28/28, and Architecture 23/23 on isolated PostgreSQL runtimes. This evidence does not promote the P0 scenarios to PASS and does not close the remaining Inventory Operational Excellence mission.
 
