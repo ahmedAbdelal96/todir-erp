@@ -317,6 +317,39 @@ public sealed class QualityBackendAcceptanceTests
         Assert.Equal("QualityHold", await StockStatusAsync(connection, new StockRef(line.ProductVariantId.Value, warehouseId, locationId, line.UnitOfMeasureId.Value, 0m), "QualityHold"));
     }
 
+    [Fact(DisplayName = "QA-11b Purchasing receipt replay is stable and changed payloads are rejected")]
+    public async Task Qa11bPurchasingReceiptReplayRejectsChangedPayload()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var quality = factory.Services.GetRequiredService<QualityRepository>();
+        var (order, line, warehouseId, locationId) = await ReadFreshPurchaseLineAsync(connection, purchasing);
+        await EnsureReceivingQualityPlanAsync(connection, quality, line.ProductVariantId!.Value);
+        await quality.SaveSupplierProfileAsync(AtlasTenant, Guid.CreateVersion7(), new(AtlasEntity, order.SupplierPartyId, ReceivingInspectionRequired: true), CancellationToken.None);
+        var (lotId, serialId) = await EnsureReceiptTrackingAsync(connection, inventory, line.ProductVariantId.Value);
+        var key = $"qa-11b-receipt:{Guid.CreateVersion7():D}";
+        var request = new ReceivePurchaseOrderRequest(AtlasEntity, order.Version, key,
+            DateOnly.FromDateTime(DateTime.UtcNow.Date), DateOnly.FromDateTime(DateTime.UtcNow.Date),
+            [new PurchaseReceiptLineRequest(line.Id, line.ProductVariantId.Value, warehouseId, locationId, line.UnitOfMeasureId!.Value, 1m, lotId, serialId)]);
+
+        var first = await purchasing.ReceiveAsync(AtlasTenant, Guid.CreateVersion7(), AtlasEntity, order.Id, request, Guid.CreateVersion7(), CancellationToken.None);
+        var replay = await purchasing.ReceiveAsync(AtlasTenant, Guid.CreateVersion7(), AtlasEntity, order.Id, request, Guid.CreateVersion7(), CancellationToken.None);
+
+        Assert.Equal(first.ReceiptIds, replay.ReceiptIds);
+        Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4", AtlasTenant.Value, AtlasEntity, order.Id, key));
+        Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4 and payload_hash is not null", AtlasTenant.Value, AtlasEntity, order.Id, key));
+
+        var changed = request with
+        {
+            Lines = [new PurchaseReceiptLineRequest(line.Id, line.ProductVariantId.Value, warehouseId, locationId, line.UnitOfMeasureId.Value, 2m, lotId, serialId)]
+        };
+        var exception = await Assert.ThrowsAsync<Modules.Purchasing.Entities.PurchasingException>(() =>
+            purchasing.ReceiveAsync(AtlasTenant, Guid.CreateVersion7(), AtlasEntity, order.Id, changed, Guid.CreateVersion7(), CancellationToken.None));
+        Assert.Equal("purchasing.idempotency_conflict", exception.Code);
+    }
+
     [Fact(DisplayName = "QA-12 supplier Return consumes QualityHold without releasing Available stock and replays exactly once")]
     public async Task Qa12SupplierReturnNeverLeaksRestrictedStock()
     {

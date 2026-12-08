@@ -663,6 +663,7 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("purchasing-forward-fix-closure.sql", StringComparison.Ordinal) => 11,
     _ when fileName.Equals("purchasing-forward-fix-runtime-permissions.sql", StringComparison.Ordinal) => 12,
     _ when fileName.Equals("purchasing-forward-fix-quality-return-idempotency.sql", StringComparison.Ordinal) => 13,
+    _ when fileName.Equals("purchasing-forward-fix-receipt-payload-hash.sql", StringComparison.Ordinal) => 14,
     // Calculation evidence adds columns to the statutory settings table; keep the
     // settings table migration ahead of it for fresh database bootstrap.
     _ when fileName.Equals("payroll-forward-fix-statutory-settings.sql", StringComparison.Ordinal) => 4,

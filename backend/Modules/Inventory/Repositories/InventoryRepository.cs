@@ -610,6 +610,14 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await command.ExecuteScalarAsync(ct) is Guid branch ? branch : null;
     }
 
+    public async Task<bool> WarehouseExistsAsync(TenantId tenant, Guid entity, Guid warehouseId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select exists(select 1 from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and id=$3)", connection);
+        Add(command, tenant.Value, entity, warehouseId);
+        return (bool)(await command.ExecuteScalarAsync(ct) ?? false);
+    }
+
     public async Task<Warehouse> ChangeWarehouseStatusAsync(TenantId tenant, Guid actor, Guid entity, Guid warehouseId,
         WarehouseStatus requestedStatus, Guid correlationId, CancellationToken ct)
     {
@@ -1598,6 +1606,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                 throw new InventoryException("inventory.ledger_posting_capability_required");
             if (storedProfile.Valuation == ValuationMode.Perpetual && request.OperationalDate < request.PostingDate)
                 throw new InventoryException("inventory.valued_backdating_requires_revaluation");
+            // Purchasing may carry the approved source price for traceability, but
+            // non-valuated stock must never turn that commercial value into an
+            // Inventory valuation input or an accounting amount.
+            if (storedProfile.Valuation == ValuationMode.NonValuated)
+                request = request with { UnitCost = null, CurrencyCode = null };
             await EnsureOperationalCutoffOpenAsync(context, tenant, entity, request.OperationalDate, token);
             await EnsurePostingDateOpenAsync(context, tenant, entity, request.OperationalDate, token);
             if (request.Status == StockStatus.InTransit)

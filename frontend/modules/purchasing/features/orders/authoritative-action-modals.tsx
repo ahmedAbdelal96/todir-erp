@@ -48,7 +48,7 @@ export function AuthoritativeReceiveAndBillModal({
   orderId,
   onCompleted
 }: AuthoritativeModalBaseProps & {
-  readonly onCompleted?: (receiptId: string, invoiceId: string) => void;
+  readonly onCompleted?: (receiptId: string | null, invoiceId: string) => void;
 }): React.JSX.Element | null {
   const { t } = useTranslation("purchasing");
   const { data: order, isLoading } = usePurchaseOrderDetail(legalEntityId, orderId ?? "");

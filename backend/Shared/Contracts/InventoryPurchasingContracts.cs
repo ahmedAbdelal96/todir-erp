@@ -7,6 +7,13 @@ public sealed record PurchaseReceiptLineResult(Guid PurchaseOrderLineId, Guid Re
 public sealed record PurchaseReturnRequest(Guid LegalEntityId, Guid ReturnRequestId, string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate, IReadOnlyList<PurchaseReturnLine> Lines, string FromStockStatus = "Available");
 public sealed record PurchaseReturnLine(Guid PurchaseOrderLineId, Guid ProductVariantId, Guid WarehouseId, Guid? LocationId, Guid UnitOfMeasureId, decimal Quantity, Guid? LotId, Guid? SerialId);
 
+public sealed record InventoryWarehouseScope(Guid WarehouseId, Guid LegalEntityId, Guid? BranchId);
+
+public interface IInventoryWarehouseScopeCapabilities
+{
+    Task<InventoryWarehouseScope?> GetWarehouseScopeAsync(Guid tenantId, Guid legalEntityId, Guid warehouseId, CancellationToken cancellationToken = default);
+}
+
 public interface IInventoryPurchasingCapabilities
 {
     Task<PurchaseReceiptResult> ReceivePurchaseAsync(Guid tenantId, Guid actorId, PurchaseReceiptRequest request, CancellationToken cancellationToken = default);

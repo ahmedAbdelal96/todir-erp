@@ -107,12 +107,33 @@ public sealed class PurchasingService(
 
     public async Task<Modules.Purchasing.DTOs.PurchaseReceiptResult> ReceiveAsync(TenantId tenant, Guid actor, Guid entity, Guid id, ReceivePurchaseOrderRequest request, Guid correlation, CancellationToken ct)
     {
-        if (request.LegalEntityId != entity || request.Lines.Count == 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new PurchasingException("purchasing.receipt_request_invalid");
-        var replay = await repository.GetReceiptReplayAsync(tenant, entity, id, request.IdempotencyKey, ct); if (replay is not null) return replay;
+        if (request.LegalEntityId != entity || request.Lines is null || request.Lines.Count is < 1 or > 500
+            || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200
+            || request.PostingDate < request.OperationalDate)
+            throw new PurchasingException("purchasing.receipt_request_invalid");
+        if (request.Lines.GroupBy(line => line.PurchaseOrderLineId).Any(group => group.Count() > 1))
+            throw new PurchasingException("purchasing.receipt_duplicate_line");
+        var payloadHash = ReceiptPayloadHash(request);
+        var replay = await repository.GetReceiptReplayAsync(tenant, entity, id, request.IdempotencyKey, payloadHash, ct); if (replay is not null) return replay;
         var order = await repository.GetAsync(tenant, entity, id, ct) ?? throw new PurchasingException("purchasing.po_not_found");
         if (order.State is PurchaseOrderStates.Draft or PurchaseOrderStates.PendingApproval or PurchaseOrderStates.Cancelled or PurchaseOrderStates.Closed) throw new PurchasingException("purchasing.receipt_not_allowed");
         if (inventory is null) throw new PurchasingException("purchasing.inventory_not_available");
         if (quality is null) throw new PurchasingException("purchasing.quality_capability_unavailable");
+        var orderLines = order.Lines.ToDictionary(line => line.Id);
+        foreach (var line in request.Lines)
+        {
+            if (line.Quantity <= 0m || line.ProductVariantId == Guid.Empty || line.UnitOfMeasureId == Guid.Empty || line.WarehouseId == Guid.Empty)
+                throw new PurchasingException("purchasing.receipt_line_invalid");
+            if (!orderLines.TryGetValue(line.PurchaseOrderLineId, out var orderLine))
+                throw new PurchasingException("purchasing.po_line_not_found");
+            if (orderLine.ProductVariantId != line.ProductVariantId || orderLine.UnitOfMeasureId != line.UnitOfMeasureId)
+                throw new PurchasingException("purchasing.receipt_source_line_mismatch");
+            if (orderLine.ProductVariantId is null || orderLine.UnitOfMeasureId is null)
+                throw new PurchasingException("purchasing.receipt_line_not_stock_tracked");
+            var outstanding = orderLine.OrderedQuantity - orderLine.CancelledQuantity - orderLine.ClosedShortQuantity - orderLine.ReceivedQuantity;
+            if (line.Quantity > outstanding)
+                throw new PurchasingException("purchasing.receipt_quantity_exceeds_outstanding");
+        }
         var qualityResolution = await quality.ResolvePurchaseReceiptAsync(tenant.Value, actor, request.LegalEntityId, id, order.SupplierPartyId, request.IdempotencyKey,
             request.Lines.Select(line => new Shared.Contracts.Quality.QualityReceiptLine(line.PurchaseOrderLineId, line.ProductVariantId, line.Quantity, line.LotId, line.SerialId)).ToArray(), ct);
         var initialStatuses = qualityResolution.InitialStockStatuses is { } perLine
@@ -125,8 +146,21 @@ public sealed class PurchasingService(
             return new Shared.Contracts.Inventory.PurchaseReceiptLine(line.PurchaseOrderLineId, line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity,
                 line.LotId, line.SerialId, initialStatuses.GetValueOrDefault(line.PurchaseOrderLineId, "Available"), orderLine?.UnitPrice, order.CurrencyCode);
         }).ToArray(), order.SupplierPartyId), ct);
-        return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request, result, correlation, ct);
+        try
+        {
+            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request, result, correlation, ct);
+        }
+        catch (PurchasingException exception) when (exception.Code == "purchasing.po_stale")
+        {
+            // Inventory already owns the durable idempotency result. Refresh only the
+            // Purchasing version so a concurrent receipt can be reconciled on retry.
+            var current = await repository.GetAsync(tenant, entity, id, ct) ?? throw new PurchasingException("purchasing.po_not_found");
+            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request with { Version = current.Version }, result, correlation, ct);
+        }
     }
+
+    private static string ReceiptPayloadHash(ReceivePurchaseOrderRequest request) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json)))).ToLowerInvariant();
 
     public async Task<Guid> ApproveAndBillAsync(TenantId tenant, Guid actor, Guid membership, Guid entity, Guid id, PurchaseOrderCommandRequest request, CreateSupplierInvoiceRequest invoice, Guid correlation, CancellationToken ct)
     {

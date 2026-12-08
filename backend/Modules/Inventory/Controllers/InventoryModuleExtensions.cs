@@ -23,6 +23,7 @@ public static class InventoryModuleExtensions
         services.AddSingleton<InventoryRepository>();
         services.AddSingleton<InventoryService>();
         services.AddSingleton<Shared.Contracts.Inventory.IInventoryCapabilities, InventoryCapabilityAdapter>();
+        services.AddSingleton<Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities>(provider => provider.GetRequiredService<InventoryService>());
         services.AddSingleton<IInventoryCapabilities>(provider => provider.GetRequiredService<InventoryService>());
         services.AddSingleton<Shared.Contracts.Inventory.IInventoryPurchasingCapabilities>(provider => provider.GetRequiredService<InventoryService>());
         services.AddSingleton<Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities>(provider => provider.GetRequiredService<InventoryService>());

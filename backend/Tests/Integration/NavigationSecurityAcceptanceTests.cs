@@ -2500,7 +2500,7 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 insert into platform.role_permission (tenant_id, role_id, permission_code)
                 values
                     ('{fixture.Tenant.Value}', '{roleOperatorA}', 'inventory.warehouse.manage'),
-                    ('{fixture.Tenant.Value}', '{roleOperatorA}', 'inventory.stock.receive'),
+                    ('{fixture.Tenant.Value}', '{roleOperatorA}', 'inventory.receipt.confirm'),
                     ('{fixture.Tenant.Value}', '{roleOperatorA}', 'ledger.configuration.manage'),
                     ('{fixture.Tenant.Value}', '{roleOperatorA}', 'ledger.account.manage'),
                     ('{fixture.Tenant.Value}', '{roleOperatorA}', 'ledger.account.read'),

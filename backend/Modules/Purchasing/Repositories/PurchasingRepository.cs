@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Core.Transactions;
 using Modules.Purchasing.DTOs;
@@ -13,6 +15,8 @@ namespace Modules.Purchasing.Repositories;
 public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvider clock, ITransactionalPlanningBudgetControlCapability? budgetControl = null, IPlatformApprovalCapability? approvals = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static string ReceiptPayloadHash(ReceivePurchaseOrderRequest request) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json)))).ToLowerInvariant();
 
     public async Task<Guid> CreateRequisitionAsync(TenantId tenant, Guid actor, CreatePurchaseRequisitionRequest request, CancellationToken ct)
     {
@@ -316,12 +320,17 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
 
     public Task<bool> IsApprovedAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct) => StateAsync(tenant, legalEntityId, id, "Approved", ct);
 
-    public async Task<PurchaseReceiptResult?> GetReceiptReplayAsync(TenantId tenant, Guid entity, Guid orderId, string idempotencyKey, CancellationToken ct)
+    public async Task<PurchaseReceiptResult?> GetReceiptReplayAsync(TenantId tenant, Guid entity, Guid orderId, string idempotencyKey, string payloadHash, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await SetTenantAsync(connection, null, tenant, ct);
-        await using var command = new NpgsqlCommand("select distinct receipt_id from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4 order by receipt_id", connection);
+        await using var command = new NpgsqlCommand("select distinct receipt_id, payload_hash from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4 order by receipt_id", connection);
         command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(entity); command.Parameters.AddWithValue(orderId); command.Parameters.AddWithValue(idempotencyKey);
-        var ids = new List<Guid>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) ids.Add(reader.GetGuid(0));
+        var ids = new List<Guid>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct))
+        {
+            ids.Add(reader.GetGuid(0));
+            if (!reader.IsDBNull(1) && !string.Equals(reader.GetString(1), payloadHash, StringComparison.Ordinal))
+                throw new PurchasingException("purchasing.idempotency_conflict");
+        }
         if (ids.Count == 0) return null; var order = await GetAsync(tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found"); return new(orderId, ids, order.Version, order.ReceiptState);
     }
 
@@ -354,9 +363,13 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenant, ct);
         var current = await ReadHeaderAsync(connection, transaction, tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found");
+        var replayHash = await ExecuteScalarAsync<string?>(connection, transaction, "select min(payload_hash) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4", ct, tenant.Value, entity, orderId, request.IdempotencyKey);
         var replayCount = await ExecuteScalarAsync<long>(connection, transaction, "select count(*) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4", ct, tenant.Value, entity, orderId, request.IdempotencyKey);
         if (replayCount > 0)
-        { await transaction.CommitAsync(ct); var replayed = await GetAsync(tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found"); return new(orderId, inventoryResult.ReceiptIds, replayed.Version, replayed.ReceiptState); }
+        {
+            if (replayHash is not null && !string.Equals(replayHash, ReceiptPayloadHash(request), StringComparison.Ordinal)) throw new PurchasingException("purchasing.idempotency_conflict");
+            await transaction.CommitAsync(ct); var replayed = await GetAsync(tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found"); return new(orderId, inventoryResult.ReceiptIds, replayed.Version, replayed.ReceiptState);
+        }
         if (current.Version != request.Version) throw new PurchasingException("purchasing.po_stale");
         var policy = await ReadReceiptPolicyAsync(connection, transaction, tenant, entity, ct);
         foreach (var received in inventoryResult.Lines)
@@ -375,7 +388,7 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
             if (alreadyReceived + received.Quantity > limit)
                 throw new PurchasingException(policy.Policy == "Approval" ? "purchasing.over_receipt_approval_required" : "purchasing.over_receipt_not_allowed");
             await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order_line set received_quantity=received_quantity+$5 where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4", ct, tenant.Value, entity, orderId, received.PurchaseOrderLineId, received.Quantity);
-            await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_order_receipt_link(tenant_id,legal_entity_id,purchase_order_id,receipt_id,receipt_line_id,idempotency_key,created_at) values($1,$2,$3,$4,$5,$6,now()) on conflict do nothing", ct, tenant.Value, entity, orderId, received.ReceiptId, received.PurchaseOrderLineId, request.IdempotencyKey);
+            await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_order_receipt_link(tenant_id,legal_entity_id,purchase_order_id,receipt_id,receipt_line_id,idempotency_key,payload_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,now()) on conflict do nothing", ct, tenant.Value, entity, orderId, received.ReceiptId, received.PurchaseOrderLineId, request.IdempotencyKey, ReceiptPayloadHash(request));
         }
         await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order set receipt_state=case when (select coalesce(sum(ordered_quantity-cancelled_quantity-closed_short_quantity-received_quantity),0) from business_purchasing.purchase_order_line where tenant_id=$1 and purchase_order_id=$3)=0 then 'Received' else 'PartiallyReceived' end,state=case when state in ('Approved','Open') then 'PartiallyCompleted' else state end,row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and row_version=$4", ct, tenant.Value, entity, orderId, request.Version);
         await AddHistoryAsync(connection, transaction, tenant, entity, orderId, current.State, "ReceiptLinked", "ReceiptLinked", actor, correlation, clock.GetUtcNow(), ct);
@@ -643,7 +656,7 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, TenantId tenant, CancellationToken ct) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,$2)", connection, transaction); command.Parameters.AddWithValue(tenant.Value.ToString("D")); command.Parameters.AddWithValue(transaction is not null); await command.ExecuteNonQueryAsync(ct); }
     private static async Task<int> ExecuteAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, CancellationToken ct, params object?[] values) { await using var command = new NpgsqlCommand(sql, connection, transaction); foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); return await command.ExecuteNonQueryAsync(ct); }
     private static async Task<T> ExecuteScalarAsync<T>(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, CancellationToken ct, params object?[] values)
-    { await using var command = new NpgsqlCommand(sql, connection, transaction); foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); return (T)(await command.ExecuteScalarAsync(ct) ?? default(T)!); }
+    { await using var command = new NpgsqlCommand(sql, connection, transaction); foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value); var result = await command.ExecuteScalarAsync(ct); return result is null or DBNull ? default! : (T)result; }
     private static async Task<PurchaseRequisitionView?> ReadRequisitionAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)
     {
         await using var header = new NpgsqlCommand("select id,legal_entity_id,supplier_party_id,currency_code,requested_date,state,approval_state,row_version,total_amount,approval_request_id from business_purchasing.purchase_requisition where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection, transaction); Add(header, tenant.Value, legalEntityId, id);

@@ -1,21 +1,21 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { PurchasingProductDisplay } from "../../components/purchasing-product-display.tsx";
 import { useReceiveAndBillMutation } from "../../hooks/use-purchasing-queries.ts";
+import { useSupplierProfile } from "../../hooks/use-purchasing-queries.ts";
+import { useLocations, useWarehouses } from "../../../inventory/hooks/use-inventory-queries.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import { generateIdempotencyKey, isReceiptEligibleLine } from "../../utils.ts";
 import type { PurchaseOrderView } from "../../types.ts";
-
-const DEFAULT_UOM = "EA";
 
 export interface ReceiveAndBillModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly order: PurchaseOrderView;
-  readonly onCompleted?: ((receiptId: string, invoiceId: string) => void) | undefined;
+  readonly onCompleted?: ((receiptId: string | null, invoiceId: string) => void) | undefined;
 }
 
 export function ReceiveAndBillModal({
@@ -33,8 +33,30 @@ export function ReceiveAndBillModal({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [workflowStatus, setWorkflowStatus] = useState<"idle" | "success" | "pendingRecovery">("idle");
-  const [resultReceiptId, setResultReceiptId] = useState<string | null>(null);
   const [resultInvoiceId, setResultInvoiceId] = useState<string | null>(null);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey("rcv-bill"));
+
+  const { data: supplierProfile } = useSupplierProfile(order.legalEntityId, order.supplierPartyId);
+  const { data: warehouses = [] } = useWarehouses(order.legalEntityId);
+  const { data: locations = [] } = useLocations(order.legalEntityId, selectedWarehouseId);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIdempotencyKey(generateIdempotencyKey("rcv-bill"));
+      return;
+    }
+    if (!selectedWarehouseId && supplierProfile?.defaultWarehouseId && warehouses.some((warehouse) => warehouse.id === supplierProfile.defaultWarehouseId && warehouse.status === "Active")) {
+      setSelectedWarehouseId(supplierProfile.defaultWarehouseId);
+    }
+  }, [isOpen, selectedWarehouseId, supplierProfile?.defaultWarehouseId, warehouses]);
+
+  useEffect(() => {
+    const configuredDefault = warehouses.find((warehouse) => warehouse.id === selectedWarehouseId)?.defaultLocationId;
+    const usableDefault = locations.some((location) => location.id === configuredDefault && location.active && location.canReceiveInto) ? (configuredDefault ?? "") : "";
+    setSelectedLocationId((current) => current && locations.some((location) => location.id === current && location.active && location.canReceiveInto) ? current : usableDefault);
+  }, [locations, selectedWarehouseId, warehouses]);
 
   // Split lines into authoritative stock-tracked physical items vs non-stock/service items
   const stockLines = order.lines.filter(isReceiptEligibleLine);
@@ -46,7 +68,18 @@ export function ReceiveAndBillModal({
     if (e) e.preventDefault();
     setErrorMessage(null);
 
-    const idempotencyKey = generateIdempotencyKey("rcv-bill");
+    if (!selectedWarehouseId) {
+      setErrorMessage(t("receipts.destinationWarehouseRequired"));
+      return;
+    }
+    if (!selectedLocationId) {
+      setErrorMessage(t("receipts.destinationLocationRequired"));
+      return;
+    }
+    if (stockLines.some((line) => !line.productVariantId || !line.unitOfMeasureId)) {
+      setErrorMessage(t("receipts.lineContextRequired"));
+      return;
+    }
 
     try {
       const rawInvoiceResult = await receiveAndBillMutation.mutateAsync({
@@ -59,8 +92,9 @@ export function ReceiveAndBillModal({
           lines: stockLines.map((l) => ({
             purchaseOrderLineId: l.id,
             productVariantId: l.productVariantId!,
-            warehouseId: "00000000-0000-0000-0000-000000000001",
-            unitOfMeasureId: l.unitOfMeasureId || "00000000-0000-0000-0000-000000000002",
+            warehouseId: selectedWarehouseId,
+            locationId: selectedLocationId,
+            unitOfMeasureId: l.unitOfMeasureId!,
             quantity: l.orderedQuantity
           }))
         },
@@ -81,16 +115,13 @@ export function ReceiveAndBillModal({
             supplierInvoiceNumber
           : String(rawInvoiceResult || supplierInvoiceNumber);
 
-      const receiptDoc = "RCV-2026-0001";
-      setResultReceiptId(receiptDoc);
-      setResultInvoiceId(supplierInvoiceNumber);
+      setResultInvoiceId(resolvedInvoiceId);
       setWorkflowStatus("success");
-      if (onCompleted) onCompleted(receiptDoc, resolvedInvoiceId);
+      if (onCompleted) onCompleted(null, resolvedInvoiceId);
     } catch (err) {
       const mapped = mapPurchasingError(err);
       if (mapped.code === "purchasing.invoice_pending") {
         setWorkflowStatus("pendingRecovery");
-        setResultReceiptId("RCV-2026-0001");
       } else {
         setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
       }
@@ -151,6 +182,26 @@ export function ReceiveAndBillModal({
                   }}
                 />
               </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-primary)" }}>
+                  {t("receipts.destinationWarehouse")} *
+                </label>
+                <select aria-label={t("receipts.destinationWarehouse")} value={selectedWarehouseId} onChange={(event) => { setSelectedWarehouseId(event.target.value); setSelectedLocationId(""); }} required style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}>
+                  <option value="">{t("common.select")}</option>
+                  {warehouses.filter((warehouse) => warehouse.status === "Active").map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} — {warehouse.name}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-primary)" }}>
+                  {t("receipts.destinationLocation")} *
+                </label>
+                <select aria-label={t("receipts.destinationLocation")} value={selectedLocationId} onChange={(event) => setSelectedLocationId(event.target.value)} required disabled={!selectedWarehouseId} style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}>
+                  <option value="">{t("common.select")}</option>
+                  {locations.filter((location) => location.active && location.canReceiveInto).map((location) => <option key={location.id} value={location.id}>{location.code} — {location.name}</option>)}
+                </select>
+              </div>
             </div>
 
             {/* Stocked Lines Section (Physical receipt + Invoicing) */}
@@ -189,7 +240,7 @@ export function ReceiveAndBillModal({
                 </div>
                 <ul style={{ margin: "0.5rem 0 0", paddingInlineStart: "1.25rem", fontSize: "0.8125rem", color: "var(--color-content-muted)" }}>
                   {stockLines.map((l) => {
-                    const lineUom = l.unitCode || DEFAULT_UOM;
+                    const lineUom = l.unitCode || "—";
                     return (
                       <li key={l.id} style={{ marginBottom: "0.25rem" }}>
                         <strong style={{ color: "var(--color-content-primary)" }}>{l.description}</strong> — {l.orderedQuantity} {lineUom}
@@ -236,7 +287,7 @@ export function ReceiveAndBillModal({
                 </div>
                 <ul style={{ margin: "0.5rem 0 0", paddingInlineStart: "1.25rem", fontSize: "0.8125rem", color: "var(--color-content-muted)" }}>
                   {serviceLines.map((l) => {
-                    const lineUom = l.unitCode || DEFAULT_UOM;
+                    const lineUom = l.unitCode || "—";
                     return (
                       <li key={l.id} style={{ marginBottom: "0.25rem" }}>
                         <strong style={{ color: "var(--color-content-primary)" }}>{l.description}</strong> — {l.orderedQuantity} {lineUom}
@@ -280,9 +331,6 @@ export function ReceiveAndBillModal({
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", marginTop: "0.5rem", fontSize: "0.875rem" }}>
                 <div>
-                  {t("receipts.receiptNumber")}: <strong style={{ fontFamily: "monospace" }}>{resultReceiptId}</strong>
-                </div>
-                <div>
                   {t("receipts.supplierInvoiceNumber")}: <strong style={{ fontFamily: "monospace" }}>{resultInvoiceId}</strong>
                 </div>
               </div>
@@ -316,9 +364,6 @@ export function ReceiveAndBillModal({
               <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-content-primary)" }}>
                 {t("receipts.pendingRecoveryDesc")}
               </p>
-              <div style={{ fontSize: "0.875rem", marginTop: "0.25rem" }}>
-                {t("receipts.receiptCompletedNumber")}: <strong style={{ fontFamily: "monospace" }}>{resultReceiptId}</strong>
-              </div>
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>

@@ -13,7 +13,7 @@ namespace Modules.Inventory.Services;
 
 /// <summary>Application boundary for Inventory workflows exposed to the API host.</summary>
 public sealed class InventoryService(InventoryRepository repository, ILedgerPostingEngine? ledgerPosting = null,
-    ILedgerControlBalanceRead? ledgerBalance = null, ICatalogCapabilities? catalog = null, TimeProvider? clock = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
+    ILedgerControlBalanceRead? ledgerBalance = null, ICatalogCapabilities? catalog = null, TimeProvider? clock = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
 {
     public Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(Guid tenantId, InventoryAvailabilityRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityAsync(new TenantId(tenantId), request, cancellationToken);
     public async Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request, CancellationToken cancellationToken = default)
@@ -341,6 +341,15 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ReverseInventoryOperationRequest(operationId, operationalDate, postingDate, idempotencyKey),
             Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
+    }
+
+    public async Task<Shared.Contracts.Inventory.InventoryWarehouseScope?> GetWarehouseScopeAsync(Guid tenantId, Guid legalEntityId, Guid warehouseId, CancellationToken cancellationToken = default)
+    {
+        var tenant = new TenantId(tenantId);
+        var branchId = await repository.GetWarehouseBranchAsync(tenant, legalEntityId, warehouseId, cancellationToken);
+        return await repository.WarehouseExistsAsync(tenant, legalEntityId, warehouseId, cancellationToken)
+            ? new Shared.Contracts.Inventory.InventoryWarehouseScope(warehouseId, legalEntityId, branchId)
+            : null;
     }
     public Task<TransferResult> CreateTransferAsync(TenantId tenant, Guid actor, Guid entity, CreateTransferRequest request, Guid correlationId, CancellationToken ct) => repository.CreateTransferAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<TransferResult> ShipTransferAsync(TenantId tenant, Guid actor, Guid entity, Guid transferId, Guid correlationId, string? traceParent, CancellationToken ct) => repository.ShipTransferAsync(tenant, actor, entity, transferId, correlationId, traceParent, ct);

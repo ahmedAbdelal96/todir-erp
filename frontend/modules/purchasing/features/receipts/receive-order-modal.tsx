@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -7,9 +7,9 @@ import { PurchasingProductDisplay } from "../../components/purchasing-product-di
 import { useReceivePurchaseOrderMutation } from "../../hooks/use-purchasing-queries.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import { generateIdempotencyKey, isReceiptEligibleLine } from "../../utils.ts";
+import { useSupplierProfile } from "../../hooks/use-purchasing-queries.ts";
+import { useLocations, useWarehouses } from "../../../inventory/hooks/use-inventory-queries.ts";
 import type { PurchaseOrderView } from "../../types.ts";
-
-const DEFAULT_UOM = "EA";
 
 export interface ReceiveOrderModalProps {
   readonly isOpen: boolean;
@@ -29,6 +29,29 @@ export function ReceiveOrderModal({
 
   const [operationalDate, setOperationalDate] = useState(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey("rcv"));
+
+  const { data: supplierProfile } = useSupplierProfile(order.legalEntityId, order.supplierPartyId);
+  const { data: warehouses = [] } = useWarehouses(order.legalEntityId);
+  const { data: locations = [] } = useLocations(order.legalEntityId, selectedWarehouseId);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIdempotencyKey(generateIdempotencyKey("rcv"));
+      return;
+    }
+    if (!selectedWarehouseId && supplierProfile?.defaultWarehouseId && warehouses.some((warehouse) => warehouse.id === supplierProfile.defaultWarehouseId && warehouse.status === "Active")) {
+      setSelectedWarehouseId(supplierProfile.defaultWarehouseId);
+    }
+  }, [isOpen, selectedWarehouseId, supplierProfile?.defaultWarehouseId, warehouses]);
+
+  useEffect(() => {
+    const configuredDefault = warehouses.find((warehouse) => warehouse.id === selectedWarehouseId)?.defaultLocationId;
+    const usableDefault = locations.some((location) => location.id === configuredDefault && location.active && location.canReceiveInto) ? (configuredDefault ?? "") : "";
+    setSelectedLocationId((current) => current && locations.some((location) => location.id === current && location.active && location.canReceiveInto) ? current : usableDefault);
+  }, [locations, selectedWarehouseId, warehouses]);
 
   // Authoritative physical stock-tracked lines only (services, non-stock goods, and ad-hoc lines are excluded from inventory receipt)
   const physicalLines = order.lines.filter(isReceiptEligibleLine);
@@ -43,6 +66,15 @@ export function ReceiveOrderModal({
     return init;
   });
 
+  useEffect(() => {
+    const next: Record<string, number> = {};
+    for (const line of physicalLines) {
+      const remaining = Math.max(0, line.orderedQuantity - line.receivedQuantity);
+      next[line.id] = remaining;
+    }
+    setLineQuantities(next);
+  }, [order.id]);
+
   const receiveMutation = useReceivePurchaseOrderMutation(order.legalEntityId, order.id);
 
   const handleReceive = async (e: React.FormEvent) => {
@@ -53,12 +85,24 @@ export function ReceiveOrderModal({
       setErrorMessage(t("receipts.noPhysicalLines"));
       return;
     }
+    if (!selectedWarehouseId) {
+      setErrorMessage(t("receipts.destinationWarehouseRequired"));
+      return;
+    }
+    if (!selectedLocationId) {
+      setErrorMessage(t("receipts.destinationLocationRequired"));
+      return;
+    }
+    if (physicalLines.some((line) => !line.productVariantId || !line.unitOfMeasureId)) {
+      setErrorMessage(t("receipts.lineContextRequired"));
+      return;
+    }
 
     // Over-receipt check on physical lines only
     for (const line of physicalLines) {
       const attempted = lineQuantities[line.id] ?? 0;
       const allowedRemaining = Math.max(0, line.orderedQuantity - line.receivedQuantity);
-      if (attempted > allowedRemaining) {
+      if (attempted <= 0 || attempted > allowedRemaining) {
         setErrorMessage(
           `${t("errors.overReceiptNotAllowed")}: ${t("orders.orderedQuantity")} (${line.orderedQuantity}) - ${t("orders.receivedQuantity")} (${line.receivedQuantity}) - ${t("orders.attempted")} (${attempted})`
         );
@@ -70,20 +114,21 @@ export function ReceiveOrderModal({
       const result = await receiveMutation.mutateAsync({
         legalEntityId: order.legalEntityId,
         version: order.version,
-        idempotencyKey: generateIdempotencyKey("rcv"),
+        idempotencyKey,
         operationalDate,
         postingDate: operationalDate,
         lines: physicalLines.map((l) => ({
           purchaseOrderLineId: l.id,
           productVariantId: l.productVariantId!,
-          warehouseId: "00000000-0000-0000-0000-000000000001",
-          unitOfMeasureId: l.unitOfMeasureId || "00000000-0000-0000-0000-000000000002",
+          warehouseId: selectedWarehouseId,
+          locationId: selectedLocationId,
+          unitOfMeasureId: l.unitOfMeasureId!,
           quantity: lineQuantities[l.id] ?? l.orderedQuantity
         }))
       });
 
       onClose();
-      if (onReceived) onReceived(result.receiptIds || ["RCV-2026-0001"]);
+      if (onReceived) onReceived(result.receiptIds);
     } catch (err) {
       const mapped = mapPurchasingError(err);
       setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
@@ -120,11 +165,21 @@ export function ReceiveOrderModal({
           </div>
           <div>
             <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-primary)" }}>
-              {t("receipts.destinationWarehouse")}
+              {t("receipts.destinationWarehouse")} *
             </label>
-            <div style={{ padding: "0.5rem 0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--color-surface-subtle)", fontSize: "0.875rem" }}>
-              {t("receipts.mainWarehouse")}
-            </div>
+            <select aria-label={t("receipts.destinationWarehouse")} value={selectedWarehouseId} onChange={(event) => { setSelectedWarehouseId(event.target.value); setSelectedLocationId(""); }} required style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}>
+              <option value="">{t("common.select")}</option>
+              {warehouses.filter((warehouse) => warehouse.status === "Active").map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} — {warehouse.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-primary)" }}>
+              {t("receipts.destinationLocation")} *
+            </label>
+            <select aria-label={t("receipts.destinationLocation")} value={selectedLocationId} onChange={(event) => setSelectedLocationId(event.target.value)} required disabled={!selectedWarehouseId} style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}>
+              <option value="">{t("common.select")}</option>
+              {locations.filter((location) => location.active && location.canReceiveInto).map((location) => <option key={location.id} value={location.id}>{location.code} — {location.name}</option>)}
+            </select>
           </div>
         </div>
 
@@ -140,7 +195,7 @@ export function ReceiveOrderModal({
             </div>
           ) : (
             physicalLines.map((line) => {
-              const lineUom = line.unitCode || DEFAULT_UOM;
+              const lineUom = line.unitCode || "—";
               const remaining = Math.max(0, line.orderedQuantity - line.receivedQuantity);
               return (
                 <div
@@ -168,8 +223,8 @@ export function ReceiveOrderModal({
                     </label>
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min="0.01"
+                      step="0.01"
                       value={lineQuantities[line.id] ?? remaining}
                       onChange={(e) => {
                         const val = parseFloat(e.target.value) || 0;
