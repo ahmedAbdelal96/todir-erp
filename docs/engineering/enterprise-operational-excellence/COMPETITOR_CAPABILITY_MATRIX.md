@@ -1,0 +1,16 @@
+# EOE-P0 Competitor Capability Matrix
+
+This comparison uses official product documentation for capability signals, not feature-count marketing. It informs design vocabulary and acceptance expectations; it does not override TODIR module decisions.
+
+| Capability signal | SAP S/4HANA My Inbox | Microsoft Business Central | ERPNext | TODIR implication |
+|---|---|---|---|---|
+| Central action inbox | My Inbox collects standard/custom workflow tasks and supports scenario tiles and task details ([official guide](https://help.sap.com/docs/SAP_S4HANA_ON-PREMISE/8308e6d301d54584a33cd04a9861bc52/f510145761df5e38e10000000a44147b.html)) | Requests to Approve page centralizes approval work ([official guide](https://learn.microsoft.com/en-us/dynamics365/business-central/across-how-use-approval-workflows)) | Workflow Actions provides a single place for pending actions ([official guide](https://docs.frappe.io/erpnext/workflow-actions)) | C03 requires a bounded, cross-module My Work contract rather than another module dashboard |
+| Actions and decision context | Approve/reject, claim/release/forward/suspend, comments, attachments, history, and links ([official actions](https://help.sap.com/docs/SAP_S4HANA_CLOUD/a630d57fc5004c6383e7a81efee7a8bb/4c73eda4ebff43a8a53f60bb552992fd.html)) | Bulk approve/reject/delegate, amount limits, overdue notifications, substitutes | Multiple approval levels, conditions, workflow actions ([official guide](https://docs.frappe.io/erpnext/workflows)) | Work items need explicit permitted actions, resource version, reason, and safe deep-linking |
+| Routing and delegation | Claim/release/forward and substitution rules are documented in My Inbox | Approval users, limits, delegates, and workflow setup are explicit ([notifications](https://learn.microsoft.com/en-au/dynamics365/business-central/across-setting-up-workflow-notifications), [workflows](https://learn.microsoft.com/en-ca/dynamics365/business-central/across-use-workflows)) | Workflow conditions and user action lists | Responsibility must be configured and time-bounded; permission and accountability stay separate |
+| Notification model | Task and workflow context are surfaced in the inbox | Approval notifications can be scheduled and sent to configured recipients | Notification Log and optional email/Slack delivery ([official guide](https://docs.frappe.io/erpnext/notifications)) | C02 needs semantic notifications, read state, delivery evidence, and retry/Unknown handling |
+| Operational UX | Mobile/desktop inbox, sort/filter/group, mass actions, history | Approval list with workflow status and user setup | Action list plus workflow state changes | TODIR should begin with a simple Arabic work queue, then add progressive disclosure |
+
+## Design conclusions
+
+The consistent market expectation is not merely “send email.” It is a durable, explainable action surface with routing, context, decision history, delegation, and failure visibility. TODIR should preserve owner-module authority while adding platform coordination contracts. External delivery must remain behind the Communication boundary, and the first vertical slice should prove in-app work and notification semantics before adding channels.
+
