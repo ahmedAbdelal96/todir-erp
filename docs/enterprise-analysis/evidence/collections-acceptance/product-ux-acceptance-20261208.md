@@ -4,7 +4,7 @@
 
 **READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL — local non-production evidence only.**
 
-This package is the current Product/UX acceptance boundary for the backend release already accepted by Analysis leadership. It does not declare `MODULE COMPLETE`, production certification, or human approval. The final verification is bound to the local `dev` source at `5fcfb58c2d886a1770f6dd26f2b99e857383ec1d`; the final documentation push SHA is recorded in the manifest and delivery report.
+This package is the current Product/UX acceptance boundary for the backend release already accepted by Analysis leadership. It does not declare `MODULE COMPLETE`, production certification, or human approval. The final verification is bound to the local `dev` source at `5fcfb58c2d886a1770f6dd26f2b99e857383ec1d`; the final documentation push SHA is reported with delivery verification.
 
 ## Real-stack execution
 
