@@ -1,46 +1,67 @@
-# EOE-P0 Operational Responsibility and Work Routing Design
+# EOE-P0-R1 Operational Responsibility and Work Routing Design
 
 ## Governing decision
 
-Responsibility is business accountability, not permission. Identity authenticates, membership identifies a tenant person, roles and scopes authorize, and a responsibility assignment answers “who should act or be informed?” An assignment must never grant access. Every action revalidates authorization, tenant, legal entity, branch/resource scope, policy version, and resource version.
+Responsibility is business accountability, not permission. Identity authenticates, membership identifies a tenant person, roles/scopes authorize, and an assignment answers “who should act or be informed?” Every display, deep-link, notification, claim, and action revalidates tenant, legal entity, branch/resource scope, current permission, policy version, and owner resource version.
 
-## Source precedence
+## Ownership and precedence
 
-1. Explicit owner on the resource, such as a support case, project task, or configured buyer.
-2. Owner-module responsibility for the resource and event, with typed scope.
-3. Effective-dated policy approver or team pool within the same tenant/entity/branch.
-4. Verified HR manager only where the HR relationship is active and the workflow explicitly permits it.
-5. No implicit administrator, job-title inference, permission broadcast, or cross-entity fallback.
+Keep business facts in their owner modules. Existing evidence includes CRM opportunity owners/teams, Projects task/team assignment, Support case owner/inbox, Service work-order assignment, Purchasing requisition creator/approver, and Inventory warehouse legal-entity/branch context. Inventory warehouse responsibility is not currently a warehouse ACL and must not be invented as one.
 
-An unresolved or ambiguous route becomes a durable routing exception visible to an authorized administrator. It is not silently broadcast and does not fabricate an owner.
+Routing precedence is deterministic:
+
+1. explicit owner on the resource;
+2. resource-specific typed responsibility;
+3. branch/entity responsibility;
+4. eligible policy approver within trusted scope;
+5. effective backup/delegate;
+6. no route → durable configuration exception visible only to authorized administrators.
+
+More-specific rules override defaults only within their authorized scope. An exclusive tie is an ambiguity exception; a pool may contain several eligible members. Multiple matching paths deduplicate by `(tenant, membership, occurrence, work type, resource)`, so one member receives one semantic occurrence.
 
 ## Contract shape
 
-The future contract should carry a stable responsibility key, owner module, typed resource reference, scope (`tenant`, `legal_entity`, `branch`, or owner-defined resource), assignee kind (`membership`, `team`, or `pool`), primary/backup/escalation semantics, effective dates, priority, policy version, and audit actor. The contract must reject free-text recipients and arbitrary event expressions.
+The coordination contract carries responsibility key, owner module, typed resource reference, trusted scope, assignee kind (`membership`, `team`, or `pool`), primary/backup/escalation semantics, effective dates, policy version, and audit actor. It rejects free-text recipients and arbitrary event expressions. Owner adapters validate resource existence/scope and return typed routing results; the platform does not read owner tables directly.
 
-Resolution is deterministic: filter by tenant and trusted resource scope, discard inactive/effective-dated assignments, verify current permission, deduplicate one membership reached by multiple paths, and fail closed on an exclusive ambiguity. A pool may legitimately contain several eligible members. Revalidation happens before display, deep-link, notification delivery, claim, and decision.
+Assignment never grants permission. A revoked/offboarded member loses actionable work while protected audit history remains. A branchless warehouse remains legal-entity scoped. No administrator/broadcast fallback and no cross-entity escalation are allowed.
 
-## Inventory and Purchasing scenarios
+## First implementation boundary
 
-- **Inventory receipt:** the Inventory owner resolves the warehouse/receipt responsibility from the trusted warehouse and legal-entity context. Branchless warehouses remain legal-entity scoped; the browser cannot supply a substitute branch. Receipt completion remains owned by Inventory and its stock/financial invariants.
-- **Low-stock signal:** the Inventory owner determines the metric and threshold source; the route points to a replenishment owner or configured team. It does not infer a recipient from every user who can read stock.
-- **Purchasing requisition:** Purchasing owns the requisition lifecycle and approval policy. A responsibility adapter resolves the eligible buyer/approver and sends a work item that carries the requisition resource version and policy version. Finance or HR data is consumed through approved capabilities only.
-- **Transfer/revocation:** after warehouse, branch, membership, or assignment changes, pending work is re-evaluated. Unauthorized users lose actionable access while protected audit evidence remains.
+P1 uses Purchasing requisition approval only. Purchasing owns requisition lifecycle and the command `DecideRequisitionAsync`; the current eligible decision permission is `purchasing.request.approve` on the trusted legal entity or a valid scoped delegation. Platform Approval coordinates request/decision records but does not choose a generic assignee. The platform approval unknown-owner default to `expenses.approve` is a pre-P1 fail-closed correction prerequisite.
 
-## Architecture boundary
+Inventory receipt/transfer remains an existing owner capability under the concurrent Inventory mission. Low-stock/replenishment is deferred because no authoritative threshold, metric, UOM, recovery, or pending-supply policy was found.
 
-Owner modules remain the source of truth. Each owner exposes a typed responsibility/work adapter; the platform coordinates a catalogue, routing result, notification intent, and work projection only where the contract requires it. The platform must not query module tables or recreate module state. A durable projection may be retried and rebuilt from owner events, but it cannot become the source of stock, purchasing, or approval truth.
+## Setup and UX specification
 
-The first implementation should use one Inventory event and one Purchasing event to prove the contract. It should not create a universal workflow designer, a second HR hierarchy, or a generic table that bypasses owner modules.
+### Responsibility setup
+
+- Entry point: authorized Company Settings → Responsibilities, a dedicated route; no mixed list/form screen.
+- List view: filter by module, responsibility key, legal entity, branch, status, and effective date; show business labels, not internal IDs.
+- Create/edit: explicit primary action opens a focused dialog for a small assignment or a dedicated workspace for bulk assignment. Required fields are business concepts: duty, scope, person/team, effective start, optional end, and backup where policy permits.
+- Validation: inactive membership, mismatched entity/branch, overlapping exclusive assignments, missing owner key, and unauthorized scope are blocking errors with plain Arabic/English recovery copy.
+- Review: show “assignment does not grant access” and a link to existing permission administration; never silently change roles.
+
+### Warehouse and non-HR setup
+
+Warehouse responsibility is configured only when an owner workflow requires it, using trusted warehouse/entity context. It does not create a new warehouse permission scope. If HR is absent, an authorized administrator may assign an eligible membership/team directly; no manager relationship is fabricated. If a manager relationship is used, effective dates and suspension/offboarding are enforced.
+
+### Missing or ambiguous routing
+
+The user sees a safe “Needs setup” state with business resource, scope, and next setup action. They do not see another person’s private contact details, raw IDs, or a broadcast. Authorized administrators see the routing exception, matched candidates/count, policy version, and audit trail; ordinary users see only the non-actionable reason.
+
+### Work and approval review
+
+My Work is a dedicated queue with `assigned to me`, `available to my team`, and `overdue` views where authorized. Approval detail shows source document, reason, scope, requester, amount/summary as permitted, current status, and one primary action. Approve/reject requires an explicit confirmation where the owner policy requires it. A stale, revoked, or already-decided item becomes a clear non-actionable state and offers safe refresh/source navigation.
+
+All states are specified: loading skeleton, populated list, empty (“لا توجد أعمال مستحقة”), error with retry, stale/refresh banner, unauthorized/no-access, and routing exception. Arabic is RTL-first with enterprise vocabulary; English remains LTR-safe. Desktop and mobile preserve focus order, visible keyboard focus, touch target size, no horizontal overflow, and no technical leakage.
 
 ## Required invariants
 
-- tenant context is mandatory; missing context denies access;
-- legal-entity and branch scope come from trusted owner data;
+- missing tenant context denies access;
+- owner data, not browser filters, supplies entity/branch/resource scope;
 - assignment never changes authorization;
-- every action includes and validates an owner resource version;
-- policy and assignment changes are effective-dated and auditable;
-- no recipient produces a visible routing exception, not a broadcast;
-- external delivery receives minimal content and is never treated as permission;
-- retry and duplicate delivery are safe through semantic occurrence identity.
-
+- every owner action validates current resource and policy version;
+- effective dates and policy changes are auditable;
+- no recipient becomes no visible broadcast;
+- external delivery is minimal and never permission;
+- retries and duplicate events are safe through semantic occurrence identity.

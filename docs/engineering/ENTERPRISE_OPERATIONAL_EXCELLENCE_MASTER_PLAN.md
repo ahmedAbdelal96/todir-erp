@@ -1,10 +1,10 @@
 # TODIR — Enterprise Operational Excellence
 ## Master development plan and responsibility-routing design
 
-**Revision:** 0.1 — evidence-backed planning baseline; NOT an implementation-ready release specification for every phase.
-**Date:** 2026-12-08. **Repository:** ahmedAbdelal96/todir-erp. **Inspected dev SHA:** `2333459fb48b2b0499c2394a0df67f894cf21e0f`.
+**Revision:** 0.2 — EOE-P0-R1 reconciled closure register and implementation-readiness baseline.
+**Date:** 2026-12-09. **Repository:** ahmedAbdelal96/todir-erp. **Inspected dev SHA:** `7232f5688a14e103cc023b6eb3969eabe80de55a`.
 **Product direction:** deepen existing ERP capabilities; pause new commercial modules for this program. Preserve existing module ownership and MVP decisions. Proposed home: `docs/engineering/ENTERPRISE_OPERATIONAL_EXCELLENCE_MASTER_PLAN.md` (reconcile with current repository docs before committing).
-**Scope:** planning, source inspection, and the EOE-P0 evidence reconciliation recorded in the addendum below. Runtime and full-stack proof remain incomplete. Product Owner agreed to the program direction; design choices below remain recommendations pending the applicable decision gates. Do not treat this plan as approval for implementation or full-project audit closure.
+**Scope:** planning, source inspection, EOE-P0-R1 reconciliation, decision closure, and the execution-ready first mission recorded below. Runtime and full-stack proof remain incomplete. P1–P7 functional implementation remains out of scope. Do not treat this plan as approval for full-project audit closure.
 
 ## 1. Product objectives and non-goals
 
@@ -14,7 +14,7 @@ Read root `AGENTS.md`, scoped backend/frontend manuals, `PRODUCT_ENGINEERING_PRI
 
 ## 2. Evidence register: inspected code versus unresolved proof
 
-All paths below are relative to the pinned SHA unless explicitly marked earlier inspection. Link pattern: `https://github.com/ahmedAbdelal96/todir-erp/blob/2333459fb48b2b0499c2394a0df67f894cf21e0f/<path>`.
+All paths below are relative to the pinned source SHA unless explicitly marked earlier inspection. Link pattern: `https://github.com/ahmedAbdelal96/todir-erp/blob/7232f5688a14e103cc023b6eb3969eabe80de55a/<path>`. The OpenAPI correction is committed separately at `4d98df82` and changes documentation only.
 
 | ID | Source | Observed behavior / limitation | Required next proof |
 |---|---|---|---|
@@ -124,16 +124,41 @@ For every requirement row maintain `requirement → source/owner → current cod
 1. Identify existing owner responsibility assignments and where a missing generic assignment fact should live; verify HR-independent routing and setup UX.
 2. Confirm reorder policy owner/metric and warehouse ACL requirements; no new threshold or permission type until owner reconciliation.
 3. Audit every approval caller and the exact decision/assignment/delegation/branch contracts; define owner-specific migration and separation of duties.
-4. Select first production-worthy vertical slice: recommended Inventory low-stock/receipt plus Purchasing requisition (subject to current source and inventory mandatory closure), then one additional owner integration to prove reusable design.
+4. Select first production-worthy vertical slice: responsibility-aware Purchasing purchase-requisition approval plus durable in-app notification/My Work. Low-stock/replenishment is explicitly deferred until its owner, metric, threshold, and recovery policy are approved; no threshold exists in the current Inventory/Catalog/Purchasing/Planning source.
 5. Decide notification mandatory/optional, escalation, retention and channel privacy by event type; define status transition tests and no-recipient handling.
 6. Establish baseline and target performance/user-effort measurements; benchmark competitor flows from official current documentation, not marketing feature counts.
 7. Reconcile existing docs and latest CI/operational checkpoints; commit versioned spec only after decisions and evidence are consistent.
 
-**Current delivery status: NOT COMPLETE (EOE-P0 documentation is reconciled, but runtime proof, API drift correction, and the full acceptance chain remain open).** This file is a program baseline and responsibility-routing design; the current evidence, corrected assumptions, and first mission are recorded in the EOE-P0 directory. P1–P7 implementation was not started.
+**Current delivery status: NOT COMPLETE (EOE-P0-R1 documentation and decision closure are delivered; full acceptance, authenticated browser proof, performance measurement, and P1 implementation remain open).** This file is a program baseline and responsibility-routing design; the current evidence, corrected assumptions, and first mission are recorded in the EOE-P0 directory. P1–P7 implementation was not started.
 
-## 11. EOE-P0 execution addendum — 2026-12-08
+## 12. EOE-P0-R1 closure register — 2026-12-09
 
-This addendum supersedes stale statements above where the current repository evidence differs. It is the durable index for the audit deliverables:
+This register supersedes contradictory statements in the 2026-12-08 addendum. It does not authorize P1–P7 implementation.
+
+| Closure item | R1 disposition | Evidence / remaining limit |
+|---|---|---|
+| Inventory source/test mismatch | Reconciled in the current source baseline | `7232f568`; full `Backend.sln` build passes 0 warnings/0 errors. The concurrent Inventory mission still owns its uncommitted files and remaining tests. |
+| Inventory API contract drift | Corrected | `docs/api/inventory-openapi.json`, commit `4d98df82`; `api:contract` validates all nine OpenAPI documents and 46 Inventory paths. Endpoint behavior was not changed. |
+| Analysis/build baseline | Corrected for source readiness | Full backend build passes with `MSBuildEnableWorkloadResolver=false`; this is not runtime or production evidence. |
+| Runtime restoration | Partially proven | Disposable local stack is running; API `/health`, `/health/ready`, and `/health/live` on port 5089 return 200. Authenticated journeys and worker delivery remain unexecuted in R1. |
+| Responsibility ownership | Closed as a design decision | Owner modules remain authoritative; platform coordinates typed routing metadata/results. Assignment never grants permission. See the routing design. |
+| Approval routing | Closed for first slice, with a prerequisite | Purchasing owns requisition state and commands; platform approval coordinates. Unknown owner-module fallback to `expenses.approve` remains a fail-closed correction prerequisite before P1. |
+| Replenishment | Explicitly deferred | No authoritative threshold/policy was found. The first mission does not invent low-stock semantics. |
+| Notifications and My Work | Closed for first-slice direction | Durable in-app state and bounded polling first; external channels and realtime are deferred. Work remains owner-derived, not a universal duplicate task table. |
+| Governance review | No new governance file required | Existing root/backend/frontend manuals and activated architecture skills already cover ownership, authorization, tenant isolation, bounded work, session safety, and evidence discipline. |
+| Product acceptance | Open | R01–R18, current authenticated browser evidence, user-effort study, and performance budgets are not all proven. |
+
+### R1 delivery boundary
+
+The first executable mission is now `Responsibility-aware Purchasing purchase-requisition approval + durable in-app Notification/My Work`. It is specified, not implemented. It owns the smallest reusable contract: Purchasing exposes the requisition lifecycle and current resource/policy version; Platform Approval preserves decision/delegation integrity; Platform Notification/My Work stores durable recipient state and a bounded owner-derived work view; the frontend presents Arabic-first, RTL-safe, high-contrast work and approval states. Inventory receipt/transfer remains an existing owner capability and concurrent mission, while replenishment remains deferred.
+
+### Evidence limits
+
+The current local API process was started with a disposable database and a runtime-only credential override because the development settings file contains a value that does not match the RabbitMQ container password. The settings file was not changed. A long-running concurrent Inventory test caused a separate testhost connection timeout; it was not terminated. Therefore the truthful program status remains `NOT COMPLETE`.
+
+## 11. EOE-P0 historical execution addendum — 2026-12-08
+
+This section records the historical P0 snapshot. The R1 closure register in §12 is the current index and supersedes any check result below that changed after the historical snapshot:
 
 - `docs/engineering/enterprise-operational-excellence/CURRENT_STATE_AND_REPOSITORY_RECONCILIATION.md`
 - `docs/engineering/enterprise-operational-excellence/MODULE_MATURITY_ASSESSMENT.md`
@@ -154,7 +179,7 @@ This addendum supersedes stale statements above where the current repository evi
 - The frontend shell has command palette and context selectors, but no unified notification or My Work surface.
 - Notification delivery and platform approvals exist as partial foundations, not complete enterprise work routing.
 - Static architecture, database policy, migration policy, frontend architecture, localization, API drift, root TypeScript, and 321 frontend tests passed.
-- OpenAPI contract validation fails for the missing Inventory lots GET path. Backend full build is not green on this checkout because AnalysisWorker exhausts host memory and current Inventory working-tree state leaves two test references unresolved. Backend testhosts and application listeners were not available for runtime proof.
+- At the historical SHA, OpenAPI contract validation failed for a missing Inventory lots GET path, the full build was constrained by AnalysisWorker memory, and runtime listeners were unavailable. R1 corrected the documentation drift and source-build result; see §12 and the current reconciliation document.
 
 ### Scope protection
 

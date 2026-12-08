@@ -1,48 +1,33 @@
-# EOE-P0 Acceptance and Verification Matrix
+# EOE-P0-R1 Acceptance and Verification Matrix
 
-Statuses in this P0 document are evidence statuses, not implementation claims: `SOURCE DESIGN`, `PARTIAL`, `UNVERIFIED`, `BLOCKED`, or `DEFERRED`.
+Statuses are evidence states, not module-completion claims. `PASS (bounded)` means the existing owner capability passed its stated bounded oracle; it does not pass the full EOE journey. `DESIGN` means the oracle is specified but not implemented. `NOT EXECUTED` means the required proof is still open. `DEFERRED` is approved scope outside this mission.
 
-| ID | Required scenario | Oracle / proof | Current status |
-|---|---|---|---|
-| R01 | Tenant isolation | Two tenants; query, deep-link, notification, and work item cannot cross | UNVERIFIED — runtime unavailable |
-| R02 | Legal-entity and branch isolation | Same user across entities/branches sees only trusted scope | UNVERIFIED — runtime unavailable |
-| R03 | Responsibility resolution | Explicit owner, pool, backup, ambiguity, no-owner exception | SOURCE DESIGN |
-| R04 | Notification dedupe | Redelivered event creates one semantic notification | SOURCE DESIGN |
-| R05 | Notification failure recovery | Crash after claim, retryable failure, Unknown provider result, operator visibility | SOURCE DESIGN |
-| R06 | My Work filtering | Only current authorized work appears; stale/revoked item is non-actionable | SOURCE DESIGN |
-| R07 | Approval decision integrity | Requester cannot decide own request; resource/policy version is revalidated | PARTIAL — current platform capability exists; unified work proof absent |
-| R08 | Delegation/substitution | Effective dates, scope, and audit are enforced | PARTIAL — capability exists; runtime proof absent |
-| R09 | Inventory receipt | Stock, batch/lot, cost, branch/entity, and audit invariants remain true | PARTIAL — Purchasing receipt vertical proof is current; full owner-module financial and authorization matrix remains open |
-| R10 | Low-stock routing | Trusted metric/threshold routes to configured replenishment owner | SOURCE DESIGN — threshold decision unresolved |
-| R11 | Purchasing requisition | Approval policy and responsibility route to eligible buyer/approver | PARTIAL — module workflow exists; unified work absent |
-| R12 | Routing change safety | Transfer/revocation suppresses unauthorized pending actions | SOURCE DESIGN |
-| R13 | Arabic RTL UX | Glossary, RTL, readable status/action, no technical leakage | UNVERIFIED — real browser unavailable |
-| R14 | Responsive work queue | Mobile and desktop preserve action clarity and no overflow | UNVERIFIED — real browser unavailable |
-| R15 | Search permission boundary | Global search is bounded, tenant-scoped, and authorization-filtered | DEFERRED to P4 |
-| R16 | Traceability | Resource, work, notification, decision, and delivery timeline is append-only and explainable | SOURCE DESIGN |
-| R17 | Go-live readiness | Missing assignments/policies/integrations are explicit blockers | DEFERRED to P5 |
-| R18 | Reliability/performance | Retry, bounded query, indexes, concurrency, and operational budgets pass on real stack | BLOCKED — services/test hosts unavailable |
+| ID | Requirement / phase | Oracle | Fixture / expected result | Procedure / environment | Artifact | Status |
+|---|---|---|---|---|---|---|
+| R01 | Tenant isolation / P1 | Two tenants query the same work reference | Only the owning tenant receives count, notification, work, and action result; deep-link is denied | Authenticated disposable PostgreSQL/API/browser with two tenants | Request/response and DB assertions | NOT EXECUTED |
+| R02 | Legal entity and branch isolation / P1 | Same member across entities/branches | Only trusted owner scope is visible; assignment does not widen access | Two legal entities, branch and branchless warehouse; authenticated API | Isolation test and audit rows | NOT EXECUTED |
+| R03 | Responsibility resolution / P1 | Explicit owner, pool, backup, ambiguity, no owner | Precedence is deterministic; exclusive ambiguity/no route creates an authorized routing exception, never broadcast | Purchasing requisition seed variants | Routing result and exception evidence | DESIGN |
+| R04 | Notification dedupe / P1 | Redelivered semantic occurrence | One recipient/occurrence notification despite repeated outbox delivery; independent memberships do not share state | PostgreSQL + RabbitMQ redelivery | Unique-key and recipient-state assertions | DESIGN |
+| R05 | Notification failure recovery / P2 | Crash after claim, retryable failure, Unknown outcome | Lease/fencing recovers stale work; retry is bounded; Unknown is reconciled without duplicate external operation | Worker integration with broker/provider seam | Worker logs, delivery rows, reconciliation result | NOT EXECUTED |
+| R06 | My Work filtering / P1 | Assigned, eligible pool, completed, revoked, stale items | Only current permitted work appears; read state never completes business work; completed/revoked item disappears or becomes non-actionable | Purchasing requisition state matrix + authenticated API/browser | Work list and action responses | DESIGN |
+| R07 | Approval decision integrity / P1 | Requester self-approval, stale version, duplicate action | Unauthorized/self/stale action is rejected; one valid decision changes owner state once | Purchasing routes + Platform Approval on disposable DB | HTTP/problem details and DB state | PARTIAL — current owner/platform source and bounded tests exist; unified work proof open |
+| R08 | Delegation/substitution / P2 | Effective, expired, out-of-scope delegation | Only effective delegation is eligible; all decisions remain audited | Platform approval/delegation fixture | Decision/audit rows | PARTIAL — source capability exists; runtime proof open |
+| R09 | Inventory receipt / existing owner evidence | Purchase receipt, partial/final receipt, replay and transfer invariants | Stock and receipt state remain truthful; duplicate and changed payload are safe | Current Inventory disposable PostgreSQL checkpoint | 17/17 bounded Inventory evidence and Purchasing/Quality proofs | PASS (bounded) |
+| R10 | Replenishment routing / future mission | Approved available-stock metric and threshold | Threshold entry/recovery, reservation, transfer, reversal and in-transit semantics route once and recover correctly | No implementation authorized until owner/policy decision | Approved policy + executable test fixture | DEFERRED — no authoritative policy found |
+| R11 | Purchasing requisition / P1 | Submit, approve, reject, stale, unauthorized, owner binding | Purchasing owns lifecycle; approval permission/delegation and resource/policy versions are revalidated | Existing Purchasing routes and disposable PostgreSQL | Requisition/approval state and API proof | PARTIAL — owner workflow exists; P1 work projection open |
+| R12 | Routing change safety / P1 | Reassignment/revocation between list and action | Displayed item becomes denied/non-actionable; audit remains | Authenticated API with assignment/permission change | Before/after action and audit evidence | DESIGN |
+| R13 | Arabic RTL UX / P1 | Populated, loading, empty, error, stale, unauthorized | Arabic glossary, RTL, high contrast, no technical IDs, no mixed form/list, safe source navigation | Real frontend/API/browser at desktop and mobile widths | Fresh inspected screenshots/video and accessibility result | NOT EXECUTED |
+| R14 | Responsive work queue / P1 | Desktop/mobile queue and approval detail | No horizontal overflow; primary action remains obvious; keyboard focus is visible | Real browser with RTL and LTR locales | Fresh inspected browser evidence | NOT EXECUTED |
+| R15 | Search permission boundary / P4 | Search across tenant/entity/resource | Only authorized records and safe labels are returned | Search implementation and bounded query fixture | Search/API evidence | DEFERRED to P4 |
+| R16 | Traceability / P1–P2 | Resource → approval → work → notification → action | Append-only actor/time/policy/resource timeline is explainable and secret-free | Disposable DB plus owner/platform integration | Timeline assertions and audit export | DESIGN |
+| R17 | Go-live readiness / P5 | Missing assignment/policy/integration | Authorized admin sees explicit blocker and owner; setup fails closed | Readiness cockpit mission | Browser evidence and readiness report | DEFERRED to P5 |
+| R18 | Reliability/performance / P1–P7 | Bounded query, concurrency, retry, p50/p95/p99, recovery lag | Budgets pass on representative PostgreSQL and no N+1/duplicate action occurs | Disposable PostgreSQL/RabbitMQ; proposed initial budgets: unread ≤500ms p95, list ≤1.5s p95, approval action ≤2s excluding network | Query plans, timings, worker metrics | NOT EXECUTED |
 
-## Gate mapping
+## Existing verification evidence
 
-| Capability gate | Required scenarios |
-|---|---|
-| C01 routing | R03, R10, R12 |
-| C02 notifications | R04, R05, R13 |
-| C03 My Work/approvals | R06, R07, R08, R11 |
-| C04 policies | R07, R10, R11, R17 |
-| C05 search | R15 |
-| C06 documents/sharing | R16 plus module-specific document proofs |
-| C07 traceability | R12, R16 |
-| C08 workspaces | R06, R13, R14 |
-| C09 intelligence | R16, R17, Analysis evidence reconciliation |
-| C10 productivity | R13, R14, module task timing |
-| C11 go-live | R03, R08, R10, R17 |
-| C12 reliability/security/performance | R01, R02, R04, R05, R07, R18 |
+- `pnpm run api:contract`: PASS after commit `4d98df82`; nine documents validate.
+- Full `backend/Backend.sln` Debug build: PASS, 0 warnings and 0 errors at source baseline `7232f568`.
+- Current Inventory checkpoint: bounded 17/17 PostgreSQL evidence, Purchasing/Quality/Ledger/Catalog/FinanceBase/Architecture/Seed evidence, and 321 frontend tests. It remains `NOT COMPLETE` for its wider mission.
+- Local API health: `/health`, `/health/ready`, and `/health/live` each returned HTTP 200 on port 5089. This is liveness/readiness only, not authenticated business acceptance.
 
-No scenario is marked PASS in P0. Passing static checks are recorded in the repository reconciliation document but do not replace these acceptance journeys.
-
-## Current local reconciliation — 2026-12-08
-
-The current bounded Inventory delivery has executable local evidence for Purchasing and Sales/POS vertical slices at source `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`: QA-11/QA-11b 2/2, Purchasing 10/10, real API receipt 1/1, procure-to-receipt 1/1, Sales identity/fulfillment 1/1, CrossOwner recovery 5/5, POS 16/16, Inventory 16/16, Quality 28/28, Architecture 23/23, frontend unit 321/321, frontend architecture/localization/API drift, and real browser 2/2 on isolated PostgreSQL runtimes. Transfer receipt replay hashing, exact replay, changed-date rejection, and visible posting-date validation are now covered in source. This evidence does not promote the P0 scenarios to PASS and does not close the remaining Inventory Operational Excellence mission.
-
+No `PASS` in this matrix authorizes `MODULE COMPLETE`; the first mission still requires fresh implementation and product/UX acceptance evidence after its last change.

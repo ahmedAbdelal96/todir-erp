@@ -1,6 +1,6 @@
 # EOE-P0 Module Maturity Assessment
 
-Maturity is assessed against the full chain `pack → ownership/schema → backend → seed → frontend → tests → runtime proof → product acceptance`. A source file, passing unit test, or route is not completion evidence.
+Maturity is assessed against the full chain `pack → ownership/schema → backend → seed → frontend → tests → runtime proof → product acceptance`. A source file, passing unit test, or route is not completion evidence. This R1 reconciliation is bound to source `7232f5688a14e103cc023b6eb3969eabe80de55a`; it does not promote any module to completion.
 
 Legend: **Y** = source evidence; **P** = partial/represented elsewhere; **N** = not found; **U** = unverified runtime/product proof; **D** = approved deferred scope.
 
@@ -46,4 +46,11 @@ Legend: **Y** = source evidence; **P** = partial/represented elsewhere; **N** = 
 | Sample | Runtime fixture module | Not a product maturity item |
 
 The denominator is intentionally not reduced because a module has no E2E test, because frontend ownership is represented in another slice, or because runtime evidence was unavailable. Every non-deferred row remains below `MODULE COMPLETE` until the missing acceptance chain is proven.
+
+## R1 corrections
+
+- Inventory remains present but `NOT COMPLETE`; its current bounded checkpoint evidence is preserved without being promoted to enterprise acceptance.
+- Purchasing remains present with owner approval workflow and is the first implementation target for the separate P1 mission; unified responsibility/work projection is not yet implemented.
+- Analysis is present as backend module, worker, routes, typed contracts, and consumers; stale evidence claiming otherwise is superseded.
+- Platform Approval and Notifications are enabling capabilities, not standalone product modules; their current source presence does not prove unified My Work, worker recovery, or authenticated isolation.
 
