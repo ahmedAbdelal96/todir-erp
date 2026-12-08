@@ -2,21 +2,23 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `f3b3776c26939fb319a758143cacfb770081c22f`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `0dc095f945a0334c05607d2e6ba681bf09ff2996`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
-- Local disposable PostgreSQL databases: historical `todir_inventory_impl_20261208`; latest `todir_inventory_acceptance_20261208`.
-- Canonical migration/seed path completed locally; the database currently contains 321 applied migration rows across 30 module identifiers.
+- Local disposable PostgreSQL databases: `todir_purchasing_vertical_20261208` and its isolated acceptance clone `todir_quality_acceptance_vertical_20261208`, PostgreSQL 18 on host port 15433. The shared 15432 volume was not modified.
+- Canonical DbMigrator and Development Seed completed locally on the disposable database: 321 ordered scripts from 29 module manifests, Development Seed version 2026-10-10, runtime role `erp_app` and separate admin role.
 - Latest real API + PostgreSQL + Vite + Chromium rerun is not accepted as complete: the mobile/English test passed, while the desktop test was unstable on the local host. The prior 2/2 result is historical and superseded by the latest source/seed change.
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
 - Inventory PostgreSQL integration: 16/16, including same-warehouse distinct-location transfer validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
+- Purchasing vertical real-stack proof: QA-11 and QA-11b 2/2; Purchasing module tests 10/10; real API Purchasing physical receipt 1/1 and procure-to-receipt workflow 1/1. The new `payload_hash` migration applied and the acceptance clone recorded 8/8 hashed receipt links.
+- Quality backend acceptance: 28/28, including the real RabbitMQ Worker Inbox exactly-once case with the local configured RabbitMQ credentials.
 - Ledger: 56/56, including real broker-down/pending then broker-restored/published worker recovery.
 - Catalog: 18/18 with local admin/runtime connections.
 - FinanceBase: 35/35.
 - Architecture: 23/23.
 - SeedData: 9/9 with disposable databases and migration lease coverage.
-- API Release build, Purchasing Release build, and API composition tests (5/5) passed. The latest frontend typecheck was not verified after the UOM-control changes because the TypeScript runtime failed host allocation with `VirtualAlloc ... errno=1455`; the prior frontend build/typecheck evidence is historical and superseded for final acceptance.
+- API, DbMigrator, and Integration Release builds passed; API composition tests (5/5) and Architecture tests (23/23) passed. Frontend Release build passed. Frontend typecheck remains not green because the current dependency declaration set reports external `ag-grid` and `react-aria-components` diagnostics; no diagnostic was reported from the changed Purchasing receipt files.
 
 ## Engineering corrections included
 
@@ -30,10 +32,12 @@ This status is bound to implementation source commit `f3b3776c26939fb319a758143c
 - App-shell session loading ignores stale pre-login responses so a valid login is not overwritten by an earlier 401 response.
 - Transfer creation now requires explicit source data, uses Catalog UOMs, preserves dialog-intent identities for retry safety, displays both operational and posting dates, and permits same-warehouse movement only between distinct locations.
 - The canonical development seed includes a zero-balance lot record for traceability acceptance without changing the existing stock balance oracle.
+- Purchasing receipt commands now carry a canonical payload hash for stable header replay and changed-payload rejection; the migration is forward-only and the baseline schema was left immutable.
+- Purchasing-triggered receipt routes now verify Inventory's canonical `inventory.receipt.confirm` permission at every requested warehouse branch or branchless legal-entity scope. Non-valuated stock ignores commercial PO cost when entering Inventory; perpetual valuation still receives the approved source cost/currency for Ledger valuation.
 
 ## Mandatory work still open
 
 The implementation specification requires independent executable proof for every T01–T48 oracle, every IN00–IN35 requirement, all INV-01–28 dispositions, affected owner-module financial workflows, branch/warehouse transition authorization and revocation, large-count and >500-position behavior, and calibrated performance/user-effort measurements. Those have not all been executed in this closure run. The evidence document records the exact disposition instead of claiming a blanket pass.
 
-Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. The unstable desktop browser rerun and the host memory failure during the final typecheck remain verification gaps, not approved deferrals.
+Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. The unstable desktop browser rerun and the unresolved external frontend declaration diagnostics remain verification gaps, not approved deferrals. The full Inventory mission is still open beyond this first vertical workflow; no production capacity or module completion is claimed.
 

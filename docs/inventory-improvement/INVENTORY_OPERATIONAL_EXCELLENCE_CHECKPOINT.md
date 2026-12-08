@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `f3b3776c26939fb319a758143cacfb770081c22f`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `0dc095f945a0334c05607d2e6ba681bf09ff2996`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -20,6 +20,9 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 12. Added visible Catalog-owned UOM selection to receive, issue, status-change, and opening forms; blank warehouse/UOM choices remain explicit rather than arbitrary defaults.
 13. Began the first vertical Purchasing receipt slice: receipt commands now validate source line/product/UOM identity, outstanding quantity, payload-hash replay, and posting-date order; API receipt routes also revalidate Inventory receipt permission at each distinct warehouse branch or branchless legal-entity scope.
 14. Purchasing receipt UI now uses the configured supplier warehouse when available, otherwise requires an explicit authorized warehouse and receiving location; it uses stable command identities across retry and no longer emits fabricated receipt identifiers.
+15. The forward-only `payload_hash` migration applied successfully on the isolated PostgreSQL acceptance database; the shared 15432 database was intentionally left untouched because its privileged password was unavailable.
+16. The real Purchasing receipt vertical proof passed QA-11/QA-11b 2/2, Purchasing 10/10, real API physical receipt 1/1, and procure-to-receipt workflow 1/1. The acceptance clone contains 8/8 hashed receipt links.
+17. The current post-change gates passed: Architecture 23/23, Inventory 16/16, API Release build with 0 warnings/0 errors, and DbMigrator Release build with 0 warnings/0 errors. Quality acceptance remains 28/28 with the local configured RabbitMQ credentials.
 
 ## Current unfinished items
 
@@ -31,10 +34,9 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Stabilize and rerun the complete desktop real-stack browser journey after the latest seed/runtime change; the latest run had one passing mobile test but the desktop test was not a reliable pass on this host.
 - Re-run frontend typecheck and a current frontend Release build after the latest UOM-control changes. The latest typecheck attempt failed at the host runtime with `VirtualAlloc ... errno=1455`; it produced no TypeScript diagnostic and is not a source pass.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
-- Apply and verify `purchasing-forward-fix-receipt-payload-hash.sql` on the disposable PostgreSQL database. The current runtime proof is pending because the available `erp_app` credential cannot run DbMigrator and the local privileged PostgreSQL connection password is unavailable; do not apply the migration manually or weaken credentials.
-- Complete the real Purchasing → Quality → Inventory → Ledger receipt oracle, including partial multi-line receipt, changed-payload rejection, branch revocation, and recovery after Purchasing completion failure.
+- Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and recovery after Purchasing completion failure; the current two-line atomic/replay oracle and changed-payload rejection are proven, but the full cross-owner financial oracle remains open.
 
 ## Next executable action
 
-Continue with an isolated fixture matrix for the remaining mandatory oracles; do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Continue with the next complete vertical workflow, beginning with the remaining receipt edge matrix above and then Sales fulfillment. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 

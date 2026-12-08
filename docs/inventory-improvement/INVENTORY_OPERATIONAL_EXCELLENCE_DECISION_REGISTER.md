@@ -10,4 +10,5 @@
 | D06 | Missing source lineage is displayed as unavailable. | Implemented | No fabricated purchase number, warehouse distribution, date, or source document. |
 | D07 | Historical FX, unknown historical origin, durable source tracking, and Service multi-charge identity remain governed deferrals/dependencies from the supplied specification. | Deferred/dependency | These are not silently implemented or used to waive mandatory Inventory correctness. |
 | D08 | The current delivery is a bounded implementation evidence package, not module completion or production certification. | Active | Explicit operational acceptance remains outstanding while mandatory oracle coverage is incomplete. |
+| D09 | Close the first Purchasing receipt vertical slice only within its proven boundary. | Active | Payload-hash replay, changed-payload rejection, source identity, Inventory receipt permission revalidation, non-valuated cost normalization, and the real QA/API proofs are current; the full Purchasing → Quality → Inventory → Ledger oracle and remaining vertical workflows remain open. |
 

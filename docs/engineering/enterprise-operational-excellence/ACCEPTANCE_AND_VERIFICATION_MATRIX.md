@@ -12,7 +12,7 @@ Statuses in this P0 document are evidence statuses, not implementation claims: `
 | R06 | My Work filtering | Only current authorized work appears; stale/revoked item is non-actionable | SOURCE DESIGN |
 | R07 | Approval decision integrity | Requester cannot decide own request; resource/policy version is revalidated | PARTIAL — current platform capability exists; unified work proof absent |
 | R08 | Delegation/substitution | Effective dates, scope, and audit are enforced | PARTIAL — capability exists; runtime proof absent |
-| R09 | Inventory receipt | Stock, batch/lot, cost, branch/entity, and audit invariants remain true | UNVERIFIED — current Inventory worktree/build issue |
+| R09 | Inventory receipt | Stock, batch/lot, cost, branch/entity, and audit invariants remain true | PARTIAL — Purchasing receipt vertical proof is current; full owner-module financial and authorization matrix remains open |
 | R10 | Low-stock routing | Trusted metric/threshold routes to configured replenishment owner | SOURCE DESIGN — threshold decision unresolved |
 | R11 | Purchasing requisition | Approval policy and responsibility route to eligible buyer/approver | PARTIAL — module workflow exists; unified work absent |
 | R12 | Routing change safety | Transfer/revocation suppresses unauthorized pending actions | SOURCE DESIGN |
@@ -41,4 +41,8 @@ Statuses in this P0 document are evidence statuses, not implementation claims: `
 | C12 reliability/security/performance | R01, R02, R04, R05, R07, R18 |
 
 No scenario is marked PASS in P0. Passing static checks are recorded in the repository reconciliation document but do not replace these acceptance journeys.
+
+## Current local reconciliation — 2026-12-08
+
+The current bounded Inventory delivery has executable local evidence for the first Purchasing receipt vertical slice at source `0dc095f945a0334c05607d2e6ba681bf09ff2996`: QA-11/QA-11b 2/2, Purchasing 10/10, real API receipt 1/1, procure-to-receipt 1/1, Inventory 16/16, Quality 28/28, and Architecture 23/23 on an isolated PostgreSQL runtime. This evidence does not promote the P0 scenarios to PASS and does not close the remaining Inventory Operational Excellence mission.
 

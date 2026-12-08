@@ -129,3 +129,15 @@ No mutation p50/p95/p99 baseline, 1/20/100-line effort study, 1,000+ count run, 
 - No new financial formula, tax policy, or owner-module posting behavior was invented.
 - No GitHub Actions, cloud environment, production deployment, shared-volume reset, credential reset, or RLS weakening was used.
 
+## 2026-12-08 Purchasing receipt vertical closure — source `0dc095f945a0334c05607d2e6ba681bf09ff2996`
+
+This section is the current evidence for the first vertical workflow. Earlier sections remain historical and are not silently promoted to current proof.
+
+- Runtime: disposable PostgreSQL 18 container `todir-purchasing-vertical-20261208`, host port `15433`, database `todir_purchasing_vertical_20261208`, with isolated clone `todir_quality_acceptance_vertical_20261208`. Canonical DbMigrator applied 321 ordered scripts from 29 module manifests; Development Seed version `2026-10-10` completed. The shared PostgreSQL volume on port `15432` was not modified.
+- Migration: `purchasing-forward-fix-receipt-payload-hash.sql` applied through DbMigrator with separate admin/runtime credentials. The clone query recorded 8/8 receipt links with non-null 64-character payload hashes.
+- Focused executable proof: `dotnet test ...QualityBackendAcceptanceTests...` filtered to QA-11 and QA-11b passed 2/2. QA-11 proves the real Purchasing receipt creates Inventory movement and source linkage; QA-11b proves exact replay and changed-payload rejection for the same idempotency key.
+- Owner/API proof: Purchasing module tests passed 10/10; real API physical receipt passed 1/1; real procure-to-receipt workflow passed 1/1. The API route revalidates the Inventory-owned `inventory.receipt.confirm` permission for every requested warehouse branch or branchless legal-entity scope.
+- Regression proof: Quality backend acceptance passed 28/28 with the local RabbitMQ credentials; Inventory module tests passed 16/16; Architecture tests passed 23/23; API Release and DbMigrator Release builds passed with 0 warnings and 0 errors.
+- Corrections made after executable failures: added forward-only receipt payload hashing and replay conflict validation; corrected the stale test fixture permission to the canonical receipt-confirm permission; normalized non-valuated receipt cost before Inventory valuation; fixed nullable database scalar handling in the replay path.
+- Explicit boundary: this closes the first bounded Purchasing receipt slice, not the complete Inventory mission. Partial multi-line discrepancy handling, branch revocation, the full Quality/Inventory/Ledger financial reconciliation, and recovery after Purchasing completion failure remain mandatory open work. No cross-module atomicity claim is made from Inventory-only transaction coverage.
+
