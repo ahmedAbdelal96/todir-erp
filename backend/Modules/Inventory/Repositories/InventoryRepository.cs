@@ -1349,6 +1349,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (request.Quantity <= 0m || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 || request.PostingDate < request.OperationalDate)
             throw new InventoryException("inventory.transfer_receipt_invalid");
         var now = clock.GetUtcNow();
+        var requestHash = Hash(new { transferId, request.Quantity, request.OperationalDate, request.PostingDate });
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
             await LockIdempotencyAsync(context, tenant.Value, entity, $"transfer:{transferId:D}", request.IdempotencyKey, token);
@@ -1362,12 +1363,14 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             if (transfer.Mode != TransferMode.InTransit || transfer.Status is not ("Shipped" or "PartiallyReceived")) throw new InventoryException("inventory.transfer_not_receivable");
             var remaining = transfer.ShippedQuantity - transfer.ReceivedQuantity;
             if (request.Quantity > remaining) throw new InventoryException("inventory.transfer_receipt_exceeds_transit");
-            await using (var existing = new NpgsqlCommand("select id,received_quantity from business_inventory.transfer_receipt where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3 and idempotency_key=$4", context.Connection, context.Transaction))
+            await using (var existing = new NpgsqlCommand("select id,received_quantity,request_hash from business_inventory.transfer_receipt where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3 and idempotency_key=$4", context.Connection, context.Transaction))
             {
                 Add(existing, tenant.Value, entity, transferId, request.IdempotencyKey); await using var reader = await existing.ExecuteReaderAsync(token);
                 if (await reader.ReadAsync(token))
                 {
-                    if (reader.GetDecimal(1) != request.Quantity) throw new InventoryException("inventory.idempotency_conflict");
+                    if (reader.GetDecimal(1) != request.Quantity
+                        || (!reader.IsDBNull(2) && !string.Equals(reader.GetString(2).Trim(), requestHash, StringComparison.Ordinal)))
+                        throw new InventoryException("inventory.idempotency_conflict");
                     return new TransferResult(transferId, transfer.Status, transfer.RequestedQuantity, transfer.ShippedQuantity, transfer.ReceivedQuantity, true);
                 }
             }
@@ -1391,8 +1394,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             var status = received == transfer.ShippedQuantity ? "Received" : "PartiallyReceived";
             await using (var update = new NpgsqlCommand("update business_inventory.inventory_transfer set received_quantity=$4,status=$5,version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction))
             { Add(update, tenant.Value, entity, transferId, received, status); await update.ExecuteNonQueryAsync(token); }
-            await using (var receipt = new NpgsqlCommand("insert into business_inventory.transfer_receipt(tenant_id,id,legal_entity_id,transfer_id,operation_id,received_quantity,idempotency_key,actor_id,received_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)", context.Connection, context.Transaction))
-            { Add(receipt, tenant.Value, Guid.CreateVersion7(), entity, transferId, operationId, request.Quantity, request.IdempotencyKey, actor, now); await receipt.ExecuteNonQueryAsync(token); }
+            await using (var receipt = new NpgsqlCommand("insert into business_inventory.transfer_receipt(tenant_id,id,legal_entity_id,transfer_id,operation_id,received_quantity,idempotency_key,request_hash,actor_id,received_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", context.Connection, context.Transaction))
+            { Add(receipt, tenant.Value, Guid.CreateVersion7(), entity, transferId, operationId, request.Quantity, request.IdempotencyKey, requestHash, actor, now); await receipt.ExecuteNonQueryAsync(token); }
             await InsertTransferEventAsync(context, tenant.Value, entity, transferId, status, request.Quantity, actor, now, token);
             await AuditAsync(context, tenant.Value, entity, actor, "transfer.received", "InventoryTransfer", transferId, correlationId, now, token);
             context.AddOutbox(new(Guid.CreateVersion7(), "StockTransferredV1", JsonSerializer.Serialize(new { transferId, operationId, status, quantity = request.Quantity }), tenant, now, correlationId, operationId, "inventory", traceParent));

@@ -177,8 +177,9 @@ CREATE TABLE business_inventory.inventory_transfer (
 CREATE TABLE business_inventory.transfer_receipt (
   tenant_id uuid NOT NULL, id uuid NOT NULL, legal_entity_id uuid NOT NULL, transfer_id uuid NOT NULL,
   operation_id uuid NOT NULL, received_quantity numeric(20,6) NOT NULL CHECK(received_quantity>0),
-  idempotency_key varchar(200) NOT NULL, actor_id uuid NOT NULL, received_at timestamptz NOT NULL,
+  idempotency_key varchar(200) NOT NULL, request_hash char(64), actor_id uuid NOT NULL, received_at timestamptz NOT NULL,
   PRIMARY KEY(tenant_id,id), UNIQUE(tenant_id,transfer_id,idempotency_key),
+  CHECK(request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$'),
   FOREIGN KEY(tenant_id,legal_entity_id,transfer_id) REFERENCES business_inventory.inventory_transfer(tenant_id,legal_entity_id,id),
   FOREIGN KEY(tenant_id,legal_entity_id,operation_id) REFERENCES business_inventory.inventory_operation(tenant_id,legal_entity_id,id)
 );

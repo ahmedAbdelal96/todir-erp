@@ -150,6 +150,11 @@ public sealed class InventoryPostgresIntegrationTests
         var received = await repository.ReceiveTransferAsync(tenant, actorId, entityId, transfer.TransferId,
             new ReceiveTransferRequest(0.5m, $"inventory-pg-transfer-receipt-{suffix}", today, today), Guid.CreateVersion7(), null, default);
         Assert.Equal(0.5m, received.ReceivedQuantity);
+        var receiptReplay = await repository.ReceiveTransferAsync(tenant, actorId, entityId, transfer.TransferId,
+            new ReceiveTransferRequest(0.5m, $"inventory-pg-transfer-receipt-{suffix}", today, today), Guid.CreateVersion7(), null, default);
+        Assert.True(receiptReplay.IdempotentReplay);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveTransferAsync(tenant, actorId, entityId, transfer.TransferId,
+            new ReceiveTransferRequest(0.5m, $"inventory-pg-transfer-receipt-{suffix}", today, today.AddDays(1)), Guid.CreateVersion7(), null, default));
         var transferredBalances = await repository.GetBalancesAsync(tenant, entityId, productVariantId, null, 500, default);
         Assert.Equal(2m, Assert.Single(transferredBalances, row => row.WarehouseId == warehouseId && row.StockStatus == "Available" && row.LotId == lot.Id).OnHandBaseQuantity);
         Assert.Equal(0.5m, Assert.Single(transferredBalances, row => row.StockStatus == "InTransit" && row.LotId == lot.Id).OnHandBaseQuantity);
