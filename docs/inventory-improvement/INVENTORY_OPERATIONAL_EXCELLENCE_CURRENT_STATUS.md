@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `ea2c88292ecd520e5933ff2e6d6164a8087812e5`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the documentation/checksum delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `f8bce6e47449d43fe0fd311f9f3a8bf98ba4de44`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the documentation/checksum delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -10,7 +10,7 @@ This status is bound to implementation source commit `ea2c88292ecd520e5933ff2e6d
 - Canonical DbMigrator and Development Seed completed locally on the disposable database. The latest fresh/upgrade verification applied or verified 324 ordered scripts from 29 module manifests, Development Seed version 2026-10-10, runtime role `erp_app` and separate admin role.
 - Latest real API + PostgreSQL + Vite + Chromium rerun passed 2/2 on the isolated database after the transfer-retry correction; the desktop and mobile/English journeys were both inspected.
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
-- Inventory PostgreSQL integration: 16/16, including same-warehouse distinct-location transfer validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
+- Inventory PostgreSQL integration: 17/17 on fresh `todir_inventory_final_20261209b`, including actual Instant/InTransit stock mutation, partial receipt, stable replay/changed-payload rejection, same-warehouse distinct-location validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
 - Purchasing vertical real-stack proof: QA-11 and QA-11b 2/2; Purchasing module tests 10/10; real API Purchasing physical receipt 1/1 and procure-to-receipt workflow 1/1. The new `payload_hash` migration applied and the acceptance clone recorded 8/8 hashed receipt links.
 - Sales/POS vertical proof: Sales identity authorization and fulfillment 1/1; cross-owner Sales/Payments/Support recovery 5/5; POS acceptance 16/16 on fresh canonical Development Seed database `todir_pos_full_acceptance_20261208`.
 - Quality backend acceptance: 30/30, including the real RabbitMQ Worker Inbox exactly-once case with the local configured RabbitMQ credentials and the new Purchasing recovery/policy cases.
@@ -40,10 +40,12 @@ This status is bound to implementation source commit `ea2c88292ecd520e5933ff2e6d
 - Purchasing stale-receipt recovery now carries the original business-intent payload hash while refreshing only the concurrency version. Real PostgreSQL QA-11c proves stale completion recovery, exact original replay, changed-payload rejection, and unchanged Inventory effects.
 - Purchasing over-receipt admission now runs under a locked Purchasing policy check before Quality/Inventory effects. A forward-only migration removes only the contradictory received-quantity upper-bound constraint, retains non-negative and cancelled/closed limits, and QA-11d proves Tolerance admission, Tolerance rejection, Approval-required rejection, and zero Inventory operations on rejected requests.
 - The restored canonical `inventory-schema.sql` matches the previously applied baseline blob (`2b9cd298`); the known intermediate checksum is normalized only for that exact Inventory script/checksum, while unknown checksum changes remain fail-closed. Fresh install and upgrade runtimes verified the transfer-hash migration and 324-script manifest.
+- Receipt admission now holds a tenant/entity/PO-scoped PostgreSQL advisory lock through policy, Quality, Inventory, and Purchasing completion, then rechecks replay under the lock. QA-11e proves two distinct concurrent commands cannot both consume the same outstanding quantity or create orphan Inventory/Quality effects.
+- Transfer receipt replay is resolved before status/remaining-quantity rejection, so an exact retry after final receipt is idempotent while a changed payload with the same key remains rejected. The Instant transfer UI completes the backend draft-plus-ship contract in one user confirmation and preserves retry identity.
 
 ## Mandatory work still open
 
 The implementation specification requires independent executable proof for every T01–T48 oracle, every IN00–IN35 requirement, all INV-01–28 dispositions, affected owner-module financial workflows, branch/warehouse transition authorization and revocation, large-count and >500-position behavior, and calibrated performance/user-effort measurements. Those have not all been executed in this closure run. The evidence document records the exact disposition instead of claiming a blanket pass. The Purchasing receipt recovery/policy slice is closed; the broader Inventory mission remains open.
 
-Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. The unstable desktop browser rerun and the unresolved external frontend declaration diagnostics remain verification gaps, not approved deferrals. The full Inventory mission is still open beyond this first vertical workflow; no production capacity or module completion is claimed.
+Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. Real browser mutation/retry and transition-revocation evidence, physical counting, owner integrations, large-population/performance/user-effort work, and the complete T01–T48/IN00–IN35 matrix remain open. The full Inventory mission is still open; no production capacity or module completion is claimed.
 

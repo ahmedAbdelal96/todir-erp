@@ -3,7 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation source SHA: `ea2c88292ecd520e5933ff2e6d6164a8087812e5`.
+- Verified implementation source SHA: `f8bce6e47449d43fe0fd311f9f3a8bf98ba4de44`.
 - Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
@@ -17,7 +17,7 @@
 | Gate | Command/result |
 |---|---|
 | API Release build | `dotnet build backend/Api/Api.csproj -c Release --no-restore` — PASS |
-| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-restore` with the disposable runtime connection — 16 passed, 0 failed |
+| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-build --logger console;verbosity=minimal` with fresh `todir_inventory_final_20261209b` — 17 passed, 0 failed |
 | API composition | `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c Release --no-restore --filter FullyQualifiedName~ApiCompositionTests` with the disposable runtime database and seed credentials — 5 passed, 0 failed |
 | Ledger owner regression | `dotnet test backend/Tests/Modules/Ledger/LedgerTests.csproj -c Release --no-restore` — 56 passed, 0 failed |
 | Catalog owner regression | `dotnet test backend/Tests/Modules/Catalog/CatalogTests.csproj -c Release --no-restore` — 18 passed, 0 failed |
@@ -74,7 +74,7 @@ The screenshots were regenerated after the last frontend correction and visually
 |---|---|---|
 | INV-01 | Corrected; real lots/serials API and browser traceability rows | `ListLotsAsync`, `ListSerialsAsync`, Playwright traceability assertion |
 | INV-02 | Corrected for fabricated values; detail lineage still needs full mutation fixture | detail modal source review + browser traceability |
-| INV-03 | Corrected demo/local lifecycle; full ship/receive transition fixture remains open | bounded transfers API + truthful empty browser state |
+| INV-03 | Backend Instant/InTransit dispatch and partial/final receipt mutation is proven; browser transition, multi-line custody, and authorization lifecycle remain open | `InstantAndInTransitTransfersConserveStockAndAreReplaySafe`, Inventory 17/17 |
 | INV-04 | Corrected demo/local lifecycle; full owner-linked reservation lifecycle remains open | bounded reservations API + Inventory 16/16 |
 | INV-05 | Corrected demo/local lifecycle; approval/posting separation needs independent matrix | bounded adjustment API + Inventory 16/16 |
 | INV-06 | Corrected fake opening list; full posting evidence remains open | movement-history-backed opening tab |
@@ -82,7 +82,7 @@ The screenshots were regenerated after the last frontend correction and visually
 | INV-08 | Visible Catalog-owned UOM selection added to affected forms; frozen conversion end-to-end owner fixture remains open | Catalog 18/18; Inventory 16/16; no complete owner fixture |
 | INV-09 | Corrected constant source identity in manual reservation form; source-linked lifecycle open | code review + typecheck |
 | INV-10 | Removed hardcoded SAR/quantity defaults; cost-owner and non-valuated owner fixtures open | code review + browser form evidence |
-| INV-11 | Stable client command identities added to affected forms; lost-response/conflict matrix open | Inventory 16/16; no full cross-owner retry matrix |
+| INV-11 | Purchasing receipt admission is serialized for the covered PO contract; broader cross-owner lost-response/conflict matrix remains open | QA-11e concurrent race, Inventory 17/17 |
 | INV-12 | Corrected and reproduced by PostgreSQL test | `PhysicalCountSnapshotCreatesUniqueLinesForEveryBalance`, Inventory 16/16 |
 | INV-13 | Not fully closed; transfer identity/position edge matrix open | repository path exists; no complete executable oracle |
 | INV-14 | Not fully closed; branch/warehouse transition authorization and revocation open | existing guards preserved; no complete API matrix |
@@ -97,7 +97,7 @@ The screenshots were regenerated after the last frontend correction and visually
 | INV-23 | Not fully closed; authorized disposition path open | expiry guard preserved; no global relaxation |
 | INV-24 | Corrected fail-closed mixed-currency aggregation; complete ledger/date reconciliation open | Inventory 16/16 + FinanceBase 35/35 |
 | INV-25 | Not fully closed; owner promised-date fixture open | no fabricated date added |
-| INV-26 | Corrected arbitrary form defaults and exposed explicit Catalog UOM choices; current frontend compilation remains unverified | inspected source + historical browser evidence; latest typecheck host OOM |
+| INV-26 | Corrected arbitrary form defaults and exposed explicit Catalog UOM choices; current frontend compilation is verified | typecheck, frontend architecture, localization, API drift, unit suite 321/321, Release build |
 | INV-27 | Real-stack test remains partial: latest mobile/English run passed, desktop rerun was unstable; historical 2/2 is superseded | latest local Playwright evidence |
 | INV-28 | Partially closed; full cost redaction/revocation/warehouse scope matrix open | architecture 23/23 and existing guards; no blanket claim |
 
@@ -186,4 +186,13 @@ This section is the current evidence for the first vertical workflow. Earlier se
 - Purchasing now validates configured `Disallow`, `Tolerance`, `Approval`, and `Allow` semantics before calling Quality or Inventory. The two forward-only Purchasing migrations remove the contradictory received upper bound while retaining non-negative quantities and the `cancelled + closed_short <= ordered` invariant. Over-received successful receipts are represented as `OverReceivedException`.
 - The stale recovery path passes the original receipt payload hash to `ApplyReceiptAsync` after refreshing only the current PO version. This prevents false idempotency conflicts without changing the public request contract.
 - This slice is accepted as an intermediate vertical result only. It does not close remaining INV-01–28, T01–T48, IN00–IN35, transfer custody/revocation, counting/scanner, owner-module financial integration, large-population or performance/user-effort requirements.
+
+## 2026-12-09 Receipt admission and transfer mutation continuation — source `f8bce6e47449d43fe0fd311f9f3a8bf98ba4de44`
+
+- Concurrent admission command: `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c Release --no-build --filter 'FullyQualifiedName~QualityBackendAcceptanceTests.Qa11' --logger 'console;verbosity=normal' --nologo`, with `TODIR_DATABASE_CONNECTION` bound to `todir_quality_acceptance_vertical_20261208` on local PostgreSQL 15433 and RabbitMQ `/erp-dev`; result **5/5 passed** (QA-11, QA-11b, QA-11c, QA-11d, QA-11e).
+- QA-11e used two distinct idempotency keys against the same seeded PO quantity. The tenant/entity/PO-scoped PostgreSQL advisory admission lock was held through policy, Quality, Inventory, and Purchasing completion; exactly one command committed and the loser was rejected as a valid stale/over-receipt outcome. The fixture asserted one Purchasing Inventory operation, one receipt link, one Receiving inspection increment, and no excess received quantity.
+- Transfer mutation command: `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-build --logger 'console;verbosity=minimal' --nologo`, with `TODIR_INVENTORY_TEST_CONNECTION` bound to fresh `todir_inventory_final_20261209b` on local PostgreSQL 15433; result **17/17 passed** in approximately 6 seconds. The fresh database was migrated and seeded through the canonical DbMigrator (324 ordered scripts, Development Seed 2026-10-10). A rerun against the previously mutated `todir_inventory_final_20261209` correctly failed with `inventory.insufficient_stock`; it is not acceptance evidence.
+- `InstantAndInTransitTransfersConserveStockAndAreReplaySafe` proved actual Instant stock movement, InTransit dispatch into custody, partial receipt, final receipt, exact replay after completion, changed-payload rejection, and source/destination conservation. The completed-transfer repository correction performs idempotency lookup before status rejection; it does not relax quantity or lifecycle validation.
+- Frontend correction: the Instant transfer modal now calls the existing `shipTransfer` capability after successful creation, in the same explicit confirmation flow. Existing frontend checks after this change remained green: typecheck, frontend architecture/localization, API drift (64 paths), unit suite 321/321, and Vite Release build. This is not browser mutation evidence; the current browser journey remains a read/form proof and must be extended for final operational acceptance.
+- No shared PostgreSQL 15432 data, credentials, RLS, GitHub Actions, or external infrastructure was changed. The 2026-12-08 full Quality 30/30 and earlier owner-suite results remain historical accepted evidence; the latest focused QA-11 result is the current post-change receipt evidence.
 

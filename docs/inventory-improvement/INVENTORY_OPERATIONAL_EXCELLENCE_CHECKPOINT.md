@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `ea2c88292ecd520e5933ff2e6d6164a8087812e5`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `f8bce6e47449d43fe0fd311f9f3a8bf98ba4de44`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -29,6 +29,10 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 21. Restored `inventory-schema.sql` to the baseline blob from `2b9cd298`; DbMigrator accepts only the exact known intermediate checksum for that script, normalizes the recorded checksum while preserving migration identity and `applied_at`, and remains fail-closed for unknown changes.
 22. Added forward-only Purchasing over-receipt policy migrations. Fresh `todir_inventory_policy_fresh_20261208` and upgraded `todir_transfer_acceptance_20261208` both verified 324 scripts and retained the line invariants. The prior auto-named constraint was removed through the compatibility migration rather than rewriting history.
 23. Added QA-11c and QA-11d. Real PostgreSQL execution passed stale recovery/replay/conflict and policy admission/rejection coverage; focused QA-11b/QA-11c/QA-11d plus QA-12 passed, Inventory passed 16/16, Purchasing passed 10/10, and the full Quality acceptance rerun passed 30/30 with local RabbitMQ credentials.
+24. Added QA-11e. A real PostgreSQL concurrent receipt fixture with two distinct command identities competing for the same outstanding PO quantity passed 5/5 focused QA-11 cases: one command commits and the other is rejected without duplicate receipt links, Inventory operations, or Receiving inspections.
+25. Added a tenant/entity/PO-scoped PostgreSQL advisory admission lock that remains held through policy, Quality, Inventory, and Purchasing completion, with replay rechecked after lock acquisition. This closes the previously unproven admission race for the covered receipt contract.
+26. Added the actual Inventory transfer mutation regression. On fresh seeded database `todir_inventory_final_20261209b`, Instant transfer stock is conserved, InTransit dispatch creates custody in transit, partial receipt and final receipt conserve quantity, exact replay is idempotent after completion, and changed payloads are rejected; Inventory passed 17/17.
+27. Corrected completed-transfer replay ordering in the Inventory repository and wired Instant transfer UI creation to the existing ship capability so one confirmation performs the full Instant operation while preserving retry safety. Frontend typecheck, architecture, localization, API drift, unit tests, and Release build remain green.
 
 ## Current unfinished items
 
@@ -37,11 +41,11 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Execute branch/warehouse transition authorization, cost-redaction, revocation, and cross-entity API tests.
 - Execute large-count, >500-position, bounded batch, performance, and user-effort measurements.
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
-- Extend real-stack browser evidence from the verified forms/read journeys to committed mutations, refresh/retry recovery, and permission-revocation scenarios.
+- Extend real-stack browser evidence from the verified forms/read journeys to committed mutations, refresh/retry recovery, and permission-revocation scenarios; the backend transfer mutation proof is not a browser acceptance substitute.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
-- Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and the full cross-owner financial oracle. Stale Purchasing completion recovery, exact replay/conflict, and policy admission are now proven; the broader owner-module and operational queue remains open.
+- Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and the full cross-owner financial oracle. Stale Purchasing completion recovery, exact replay/conflict, policy admission, and concurrent admission are now proven; the broader owner-module and operational queue remains open.
 
 ## Next executable action
 
-Continue with the next complete vertical workflow, beginning with the remaining receipt edge matrix above and then warehouse/location transfer mutations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Continue with the next complete vertical workflow: actual browser transfer transitions and authorization/revocation, then physical counting and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
