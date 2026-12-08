@@ -3,6 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
+- Verified implementation SHA: `dc3e6de850a0788baeaeaa895abcc36bde05e660` (documentation-only binding follows; source implementation is unchanged).
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
 - Database: disposable PostgreSQL database `todir_inventory_impl_20261208`; shared volumes were not reset.

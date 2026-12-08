@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to the implementation work started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation commit `dc3e6de850a0788baeaeaa895abcc36bde05e660`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. The source implementation is unchanged by the documentation-binding commit that follows. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
