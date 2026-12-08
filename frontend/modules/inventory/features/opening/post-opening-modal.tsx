@@ -126,8 +126,26 @@ export function PostOpeningModal({
             onChange={(e) => setWarehouseId(e.target.value)}
             style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
           >
+            <option value="">{t("common.select")}</option>
             {warehouses.map(w => (
               <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            {t("operations.uom")}
+          </label>
+          <select
+            value={uomId}
+            onChange={(e) => setUomId(e.target.value)}
+            aria-label={t("operations.uom")}
+            style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
+          >
+            <option value="">{t("common.select")}</option>
+            {productUoms.filter((uom) => uom.status === "Active").map((uom) => (
+              <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>
             ))}
           </select>
         </div>

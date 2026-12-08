@@ -744,6 +744,16 @@ public sealed class InventoryPostgresIntegrationTests
         var reservations = await repository.ListReservationsAsync(tenant, entityId, 500, default);
         var adjustments = await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default);
         Assert.True(summary.PositionCount >= 1);
+        var firstBalancePage = await repository.GetBalancesPageAsync(tenant, entityId, variantId, warehouseId, null, 1, default);
+        Assert.InRange(firstBalancePage.Items.Count, 0, 1);
+        if (firstBalancePage.HasMore)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(firstBalancePage.NextCursor));
+            var secondBalancePage = await repository.GetBalancesPageAsync(tenant, entityId, variantId, warehouseId, firstBalancePage.NextCursor, 1, default);
+            Assert.DoesNotContain(secondBalancePage.Items, item => firstBalancePage.Items.Any(first =>
+                first.ProductVariantId == item.ProductVariantId && first.WarehouseId == item.WarehouseId && first.LocationId == item.LocationId
+                && first.StockStatus == item.StockStatus && first.LotId == item.LotId && first.SerialId == item.SerialId));
+        }
         Assert.True(summary.VariantCount >= 1);
         Assert.True(lots.Count <= 500);
         Assert.True(serials.Count <= 500);
@@ -794,6 +804,74 @@ public sealed class InventoryPostgresIntegrationTests
                 TransferMode.Instant.ToString(), $"inventory-same-location-transfer-{suffix}", today, today), Guid.CreateVersion7(), default));
     }
 
+    [Fact]
+    public async Task PurchaseReceiptBatchIsAtomicAndReplaySafe()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var productVariantId = Stable($"{tenantId:D}:variant:0001:default");
+        var warehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
+        var locationId = Stable($"{tenantId:D}:inventory:location-bin-a-01");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, productVariantId);
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledgerRepository = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledgerRepository));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        var before = (await repository.GetBalancesAsync(tenant, entityId, productVariantId, warehouseId, 500, default))
+            .Where(row => row.LocationId == locationId && row.StockStatus == StockStatus.Available.ToString())
+            .Sum(row => row.OnHandBaseQuantity);
+        var invalidBatch = new[]
+        {
+            new ConfirmStockMovementRequest(productVariantId, warehouseId, locationId, unitId, 2m, today, today,
+                $"purchasing-batch-invalid-{suffix}:1", "purchasing", Guid.CreateVersion7()),
+            new ConfirmStockMovementRequest(productVariantId, warehouseId, locationId, Guid.Empty, 3m, today, today,
+                $"purchasing-batch-invalid-{suffix}:2", "purchasing", Guid.CreateVersion7())
+        };
+        await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveBatchAsync(tenant, actorId, entityId,
+            invalidBatch, Guid.CreateVersion7(), default));
+        var afterRollback = (await repository.GetBalancesAsync(tenant, entityId, productVariantId, warehouseId, 500, default))
+            .Where(row => row.LocationId == locationId && row.StockStatus == StockStatus.Available.ToString())
+            .Sum(row => row.OnHandBaseQuantity);
+        Assert.Equal(before, afterRollback);
+
+        var validBatch = new[]
+        {
+            new ConfirmStockMovementRequest(productVariantId, warehouseId, locationId, unitId, 2m, today, today,
+                $"purchasing-batch-valid-{suffix}:1", "purchasing", Guid.CreateVersion7()),
+            new ConfirmStockMovementRequest(productVariantId, warehouseId, locationId, unitId, 3m, today, today,
+                $"purchasing-batch-valid-{suffix}:2", "purchasing", Guid.CreateVersion7())
+        };
+        var committed = await repository.ReceiveBatchAsync(tenant, actorId, entityId, validBatch, Guid.CreateVersion7(), default);
+        Assert.Equal(2, committed.Count);
+        Assert.All(committed, result => Assert.False(result.IdempotentReplay));
+        var afterCommit = (await repository.GetBalancesAsync(tenant, entityId, productVariantId, warehouseId, 500, default))
+            .Where(row => row.LocationId == locationId && row.StockStatus == StockStatus.Available.ToString())
+            .Sum(row => row.OnHandBaseQuantity);
+        Assert.Equal(before + 5m, afterCommit);
+
+        var replay = await repository.ReceiveBatchAsync(tenant, actorId, entityId, validBatch, Guid.CreateVersion7(), default);
+        Assert.Equal(committed.Select(result => result.OperationId), replay.Select(result => result.OperationId));
+        Assert.All(replay, result => Assert.True(result.IdempotentReplay));
+        var afterReplay = (await repository.GetBalancesAsync(tenant, entityId, productVariantId, warehouseId, 500, default))
+            .Where(row => row.LocationId == locationId && row.StockStatus == StockStatus.Available.ToString())
+            .Sum(row => row.OnHandBaseQuantity);
+        Assert.Equal(afterCommit, afterReplay);
+
+        var service = new InventoryService(repository, ledgerRepository, ledgerRepository, catalog, TimeProvider.System);
+        var returnOperationId = await service.ReceiveReturnAsync(tenantId, actorId,
+            new Todir.Inventory.Contracts.InventoryReturnRequest(productVariantId, entityId, warehouseId, locationId,
+                unitId, 1m, "sales", Guid.CreateVersion7(), Guid.CreateVersion7(), $"inventory-return-{suffix}", today, today), default);
+        Assert.Equal("Return", await ReadOperationTypeAsync(dataSource, tenantId, entityId, returnOperationId));
+    }
+
     private static async Task<Guid> FindBaseUomAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid variantId)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
@@ -806,6 +884,17 @@ public sealed class InventoryPostgresIntegrationTests
         command.Parameters.AddWithValue(tenantId);
         command.Parameters.AddWithValue(variantId);
         return await command.ExecuteScalarAsync() as Guid? ?? throw new InvalidOperationException("Seeded product has no active base unit.");
+    }
+
+    private static async Task<string> ReadOperationTypeAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid entityId, Guid operationId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var context = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection);
+        context.Parameters.AddWithValue(tenantId.ToString("D"));
+        await context.ExecuteNonQueryAsync();
+        await using var command = new NpgsqlCommand("select operation_type from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(entityId); command.Parameters.AddWithValue(operationId);
+        return (string?)await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("Inventory return operation was not persisted.");
     }
 
     private static async Task AssertTenantRlsAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid variantId)

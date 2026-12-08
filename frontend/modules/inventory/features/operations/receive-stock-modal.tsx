@@ -39,6 +39,7 @@ export function ReceiveStockModal({
   const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
   const [locationId, setLocationId] = useState<string>("");
   const [quantity, setQuantity] = useState<string>("");
+  const [uomId, setUomId] = useState<string>("");
   const [opDate, setOpDate] = useState<string>(today);
   const [postDate, setPostDate] = useState<string>(today);
   const [unitCost, setUnitCost] = useState<string>("");
@@ -60,6 +61,9 @@ export function ReceiveStockModal({
   const hasLocations = selectedWarehouse && selectedWarehouse.locationMode !== "WarehouseOnly";
   const { data: locations = [] } = useLocations(legalEntityId, hasLocations ? warehouseId : undefined);
   const { data: productUoms = [] } = useProductUoms(productId, { legalEntityId });
+  useEffect(() => {
+    setUomId(productUoms.find((uom) => uom.isBase && uom.status === "Active")?.uomId ?? "");
+  }, [productUoms]);
 
   const { receiveStock } = useInventoryMutations(legalEntityId);
 
@@ -78,8 +82,7 @@ export function ReceiveStockModal({
       setErrorMessage(t("errors.warehouseRequired", { defaultValue: "اختر المخزن أولاً." }));
       return;
     }
-    const baseUom = productUoms.find((uom) => uom.isBase && uom.status === "Active");
-    if (!baseUom) {
+    if (!uomId) {
       setErrorMessage(t("errors.uomConversionNotAvailable"));
       return;
     }
@@ -93,7 +96,7 @@ export function ReceiveStockModal({
         productVariantId: productId,
         warehouseId,
         locationId: hasLocations && locationId ? locationId : null,
-        enteredUomId: baseUom.uomId,
+        enteredUomId: uomId,
         enteredQuantity: numQty,
         operationalDate: opDate,
         postingDate: postDate,
@@ -156,10 +159,28 @@ export function ReceiveStockModal({
             onChange={(e) => setWarehouseId(e.target.value)}
             style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
           >
+            <option value="">{t("common.select")}</option>
             {warehouses.map(w => (
               <option key={w.id} value={w.id}>
                 {w.code} - {w.name}
               </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            {t("operations.uom")}
+          </label>
+          <select
+            value={uomId}
+            onChange={(e) => setUomId(e.target.value)}
+            aria-label={t("operations.uom")}
+            style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
+          >
+            <option value="">{t("common.select")}</option>
+            {productUoms.filter((uom) => uom.status === "Active").map((uom) => (
+              <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>
             ))}
           </select>
         </div>

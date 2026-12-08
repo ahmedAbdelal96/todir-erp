@@ -44,6 +44,7 @@ public sealed record InventoryBalanceView(Guid ProductVariantId, Guid WarehouseI
     string StockStatus, Guid? LotId, Guid? SerialId, decimal OnHandBaseQuantity,
     decimal ReservedBaseQuantity, decimal AvailableBaseQuantity, long Version, long LastMovementSequence,
     string? ProductDisplayName = null, string? ProductSku = null);
+public sealed record InventoryBalancesPage(IReadOnlyList<InventoryBalanceView> Items, bool HasMore, string? NextCursor);
 public sealed record InventoryBalanceSummaryView(long PositionCount, long VariantCount, long StockedVariantCount,
     long ReservedVariantCount, long LowOrCriticalVariantCount, long InTransitVariantCount, long ActiveNegativeConditionCount);
 public sealed record InventoryMovementView(Guid Id, Guid OperationId, long Sequence, Guid ProductVariantId, Guid WarehouseId,

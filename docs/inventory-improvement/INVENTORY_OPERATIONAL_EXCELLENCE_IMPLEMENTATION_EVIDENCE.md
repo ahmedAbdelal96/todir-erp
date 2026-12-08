@@ -3,7 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified continuation source SHA: `244becbbe18630d8ff6188b2439b889676051bde`.
+- Verified continuation source SHA: `1daec2e5d9d78160e767998fd9ac7b2f88ff0d16`.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
 - Database: disposable PostgreSQL database `todir_inventory_impl_20261208`; shared volumes were not reset.
@@ -16,14 +16,15 @@
 | Gate | Command/result |
 |---|---|
 | API Release build | `dotnet build backend/Api/Api.csproj -c Release --no-restore` — PASS |
-| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-restore` with `TODIR_INVENTORY_TEST_CONNECTION` — 15 passed, 0 failed |
+| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-restore` with the disposable runtime connection — 16 passed, 0 failed |
+| API composition | `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c Release --no-restore --filter FullyQualifiedName~ApiCompositionTests` with the disposable runtime database and seed credentials — 5 passed, 0 failed |
 | Ledger owner regression | `dotnet test backend/Tests/Modules/Ledger/LedgerTests.csproj -c Release --no-restore` — 56 passed, 0 failed |
 | Catalog owner regression | `dotnet test backend/Tests/Modules/Catalog/CatalogTests.csproj -c Release --no-restore` — 18 passed, 0 failed |
 | FinanceBase owner regression | `dotnet test backend/Tests/Modules/FinanceBase/FinanceBaseTests.csproj -c Release --no-restore` — 35 passed, 0 failed |
 | Architecture | `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj -c Release --no-restore` — 23 passed, 0 failed |
 | Seed/migration | `dotnet test backend/Tests/SeedData/SeedDataTests.csproj -c Release --no-restore` — 9 passed, 0 failed |
-| Frontend TypeScript | `pnpm --dir frontend run typecheck` — PASS |
-| Frontend Release build | `pnpm --dir frontend run build` — PASS; Vite emitted existing large-chunk warnings only |
+| Frontend TypeScript | Latest post-change attempt — NOT VERIFIED: TypeScript runtime failed host allocation (`VirtualAlloc ... errno=1455`); no TypeScript diagnostic was produced |
+| Frontend Release build | Historical PASS before the latest UOM-control edits; current post-change build remains to be rerun on a stable host |
 | Real browser | Latest local reruns: mobile/English test passed; the desktop test did not produce a reliable final pass (one run exited Chromium with code `3221226505`, another timed out loading the direct traceability route). The earlier 2/2 result is retained as historical evidence only and is superseded for final acceptance by this latest source/seed change. |
 
 ## Latest continuation evidence
@@ -32,6 +33,10 @@
 - The transfer dialog now opens with blank product/warehouse/quantity/UOM choices, Catalog-owned UOMs, explicit location choices where applicable, visible operational/posting dates, one stable idempotency key per dialog intent, and a stable source document identity.
 - `dotnet build backend/DbMigrator/DbMigrator.csproj -c Release --no-restore` passed after adding the canonical zero-balance `LOT-SEED-001` traceability fixture. The existing stock oracle is unchanged.
 - `pnpm --dir frontend run build` passed before the final browser reruns; the subsequent typecheck attempt terminated with a host memory allocation failure (`VirtualAlloc ... errno=1455`), not a TypeScript diagnostic. It must be rerun on a stable host before acceptance.
+- The latest backend/API verification also passed `Purchasing` Release build, API composition 5/5, and Architecture 23/23 after the bounded balance-page and transactional receipt changes.
+- The transactional Purchasing receipt regression proves invalid multi-line batches roll back, valid two-line batches commit once, exact replay returns the same operation identities, and return intake persists the `Return` operation purpose. This does not replace the remaining owner-module financial and custody fixtures.
+- The bounded balance page uses a stable identity cursor and limit+1 continuation; the read-path regression proves page continuation without duplicate positions and without read-side expiry/outbox writes.
+- Receive, issue, status-change, and opening forms now expose Catalog-owned UOM selection and explicit blank warehouse/UOM options. Current frontend compilation remains unverified because of the host allocation failure above.
 
 The first Catalog and SeedData attempts intentionally failed because the test-specific local connection variables were absent. They were not source failures; reruns with the approved disposable admin/runtime connections passed completely. No credentials are included in this evidence.
 
@@ -57,30 +62,30 @@ The screenshots were regenerated after the last frontend correction and visually
 | INV-01 | Corrected; real lots/serials API and browser traceability rows | `ListLotsAsync`, `ListSerialsAsync`, Playwright traceability assertion |
 | INV-02 | Corrected for fabricated values; detail lineage still needs full mutation fixture | detail modal source review + browser traceability |
 | INV-03 | Corrected demo/local lifecycle; full ship/receive transition fixture remains open | bounded transfers API + truthful empty browser state |
-| INV-04 | Corrected demo/local lifecycle; full owner-linked reservation lifecycle remains open | bounded reservations API + Inventory 14/14 |
-| INV-05 | Corrected demo/local lifecycle; approval/posting separation needs independent matrix | bounded adjustment API + Inventory 14/14 |
+| INV-04 | Corrected demo/local lifecycle; full owner-linked reservation lifecycle remains open | bounded reservations API + Inventory 16/16 |
+| INV-05 | Corrected demo/local lifecycle; approval/posting separation needs independent matrix | bounded adjustment API + Inventory 16/16 |
 | INV-06 | Corrected fake opening list; full posting evidence remains open | movement-history-backed opening tab |
 | INV-07 | Corrected UI fallback identity and Catalog lookup; alternate-UOM authorization fixture open | frontend typecheck/build + Inventory/Catalog suites |
-| INV-08 | Corrected fixed UOM selection in affected forms; frozen conversion end-to-end open | Catalog 18/18; no complete owner fixture |
+| INV-08 | Visible Catalog-owned UOM selection added to affected forms; frozen conversion end-to-end owner fixture remains open | Catalog 18/18; Inventory 16/16; no complete owner fixture |
 | INV-09 | Corrected constant source identity in manual reservation form; source-linked lifecycle open | code review + typecheck |
 | INV-10 | Removed hardcoded SAR/quantity defaults; cost-owner and non-valuated owner fixtures open | code review + browser form evidence |
-| INV-11 | Stable client command identities added to affected forms; lost-response/conflict matrix open | Inventory 14/14; no full cross-owner retry matrix |
-| INV-12 | Corrected and reproduced by PostgreSQL test | `PhysicalCountSnapshotCreatesUniqueLinesForEveryBalance`, Inventory 14/14 |
+| INV-11 | Stable client command identities added to affected forms; lost-response/conflict matrix open | Inventory 16/16; no full cross-owner retry matrix |
+| INV-12 | Corrected and reproduced by PostgreSQL test | `PhysicalCountSnapshotCreatesUniqueLinesForEveryBalance`, Inventory 16/16 |
 | INV-13 | Not fully closed; transfer identity/position edge matrix open | repository path exists; no complete executable oracle |
 | INV-14 | Not fully closed; branch/warehouse transition authorization and revocation open | existing guards preserved; no complete API matrix |
-| INV-15 | Corrected summary/detail split; >500-position last-row fixture open | `GetBalanceSummaryAsync`, bounded list API, Inventory 14/14 |
-| INV-16 | Corrected read-side mutation; worker expiry exact-once fixture open | `ReadPathsDoNotExpireReservationsOrWriteOutbox`, Inventory 14/14 |
-| INV-17 | Partially corrected with bounded owner lists; complete batched multi-variant contract open | list endpoints and bounded tests |
+| INV-15 | Corrected summary/detail split and added stable-cursor bounded balance page; >500-position last-row fixture remains open | `GetBalanceSummaryAsync`, `GetBalancesPageAsync`, Inventory 16/16 |
+| INV-16 | Corrected read-side mutation; worker expiry exact-once fixture open | `ReadPathsDoNotExpireReservationsOrWriteOutbox`, Inventory 16/16 |
+| INV-17 | Partially corrected with bounded owner lists and atomic multi-line receipt contract; complete multi-variant owner fixture remains open | bounded page/receipt tests; no complete owner fixture |
 | INV-18 | Not fully closed; Sales/POS alternate-UOM source identity fixture open | existing contracts preserved |
 | INV-19 | Not fully closed; valued Purchasing/Manufacturing source-owner fixture open | FinanceBase 35/35; no complete owner fixture |
-| INV-20 | Not fully closed; return purpose/lineage fixture open | no unsupported claim |
+| INV-20 | Return intake now persists explicit `Return` purpose; complete correction/lineage owner fixture remains open | Inventory 16/16 targeted regression |
 | INV-21 | Not fully closed; count approval/cutoff separation matrix open | existing policy paths preserved |
 | INV-22 | Not fully closed; blind/batch/large-count workflow open | real count collision correction only |
 | INV-23 | Not fully closed; authorized disposition path open | expiry guard preserved; no global relaxation |
-| INV-24 | Corrected fail-closed mixed-currency aggregation; complete ledger/date reconciliation open | Inventory 14/14 + FinanceBase 35/35 |
+| INV-24 | Corrected fail-closed mixed-currency aggregation; complete ledger/date reconciliation open | Inventory 16/16 + FinanceBase 35/35 |
 | INV-25 | Not fully closed; owner promised-date fixture open | no fabricated date added |
-| INV-26 | Corrected arbitrary form defaults | browser mobile form + frontend typecheck/build |
-| INV-27 | Corrected by adding an unmocked real-stack test | 2/2 Playwright |
+| INV-26 | Corrected arbitrary form defaults and exposed explicit Catalog UOM choices; current frontend compilation remains unverified | inspected source + historical browser evidence; latest typecheck host OOM |
+| INV-27 | Real-stack test remains partial: latest mobile/English run passed, desktop rerun was unstable; historical 2/2 is superseded | latest local Playwright evidence |
 | INV-28 | Partially closed; full cost redaction/revocation/warehouse scope matrix open | architecture 23/23 and existing guards; no blanket claim |
 
 ## T01–T48 oracle reconciliation
@@ -95,12 +100,13 @@ The screenshots were regenerated after the last frontend correction and visually
 | T16 | PASS — multi-position snapshot created two unique lines and preserved both variants. |
 | T17–T21 | NOT RUN as complete count/approval/concurrency workflows. |
 | T22 | PARTIAL — read paths proved no expiry write/outbox mutation; exact expiry worker transition oracle not run. |
-| T23 | PARTIAL — aggregate and bounded detail separation implemented; >500-position fixture not run. |
+| T23 | PARTIAL — aggregate and stable-cursor bounded detail separation implemented; >500-position fixture not run. |
 | T24–T26 | PARTIAL — RLS and existing guard suites pass; complete branch/warehouse/cost/revocation API matrix not run. |
 | T27–T33 | NOT RUN as complete source-owner financial workflows. |
 | T34 | PARTIAL — mixed-currency fail-closed aggregation corrected; independent mixed-unit/currency oracle not run. |
 | T35–T37 | PARTIAL — truthful empty state, real read paths, and simple/complex form paths are covered; failure/restart/effort matrix not run. |
-| T38–T40 | NOT RUN. |
+| T38 | PARTIAL — two-line receipt atomicity and exact replay are proven; the complete 20-line/high-cardinality oracle is not run. |
+| T39–T40 | NOT RUN. |
 | T41 | PARTIAL — fresh disposable migration/seed and lease tests pass; forward-upgrade proof not rerun in this delivery. |
 | T42 | PRESERVED BASELINE — Sales 2,200 EGP and Collections exact oracle are existing accepted evidence; not rerun by this Inventory-specific fixture. |
 | T43 | PARTIAL — affected owner suites listed above pass; disabled optional-module runtime matrix not run. |

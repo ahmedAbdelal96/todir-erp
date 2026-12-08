@@ -342,6 +342,30 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     public Task<InventoryOperationResult> ReceiveAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) =>
         ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Receipt, correlationId, traceParent, ct);
 
+    public Task<InventoryOperationResult> ReturnAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
+        Guid correlationId, string? traceParent, CancellationToken ct) =>
+        ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Return, correlationId, traceParent, ct);
+
+    /// <summary>
+    /// Confirms a bounded source document as one inventory transaction. Every line keeps its
+    /// own idempotency identity, while the document either commits all movements or none.
+    /// </summary>
+    public async Task<IReadOnlyList<InventoryOperationResult>> ReceiveBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        IReadOnlyList<ConfirmStockMovementRequest> requests, Guid correlationId, CancellationToken ct)
+    {
+        if (requests.Count is < 1 or > 500)
+            throw new InventoryException("inventory.batch_line_count_invalid");
+
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            var results = new List<InventoryOperationResult>(requests.Count);
+            foreach (var request in requests)
+                results.Add(await ConfirmMovementInTransactionAsync(context, tenant, actor, entity, request,
+                    MovementKind.Receipt, correlationId, null, token));
+            return results;
+        }, ct);
+    }
+
     public async Task<InventoryOperationResult> IssueAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false, Guid? reservationId = null, bool allowRestrictedStatus = false)
     {
         await ExpireReservationsAsync(tenant, entity, 500, correlationId, ct);
@@ -701,6 +725,34 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (!await reader.ReadAsync(ct)) return new(0, 0, 0, 0, 0, 0, 0);
         return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3),
             reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6));
+    }
+
+    public async Task<InventoryBalancesPage> GetBalancesPageAsync(TenantId tenant, Guid entity, Guid? productVariantId,
+        Guid? warehouseId, string? cursor, int limit, CancellationToken ct)
+    {
+        if (limit is < 1 or > 500) throw new InventoryException("inventory.page_size_invalid");
+        Guid? cursorId = null;
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            try { cursorId = Guid.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(cursor))); }
+            catch (FormatException) { throw new InventoryException("inventory.page_cursor_invalid"); }
+        }
+
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,on_hand_base_quantity,reserved_base_quantity,greatest(0,on_hand_base_quantity-reserved_base_quantity),version,last_movement_sequence from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or product_variant_id=$3) and ($4::uuid is null or warehouse_id=$4) and ($5::uuid is null or id>$5) and on_hand_base_quantity<>0 order by id limit $6", connection);
+        Add(command, tenant.Value, entity, productVariantId ?? (object)DBNull.Value, warehouseId ?? (object)DBNull.Value,
+            cursorId ?? (object)DBNull.Value, limit + 1);
+        var rows = new List<(Guid Id, InventoryBalanceView Item)>(limit + 1);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add((reader.GetGuid(0), new(reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), NullGuid(reader, 5), NullGuid(reader, 6),
+                reader.GetDecimal(7), reader.GetDecimal(8), reader.GetDecimal(9), reader.GetInt64(10), reader.GetInt64(11))));
+        var hasMore = rows.Count > limit;
+        if (hasMore) rows.RemoveAt(rows.Count - 1);
+        var nextCursor = hasMore && rows.Count > 0
+            ? Convert.ToBase64String(Encoding.UTF8.GetBytes(rows[^1].Id.ToString("D")))
+            : null;
+        return new(rows.Select(row => row.Item).ToArray(), hasMore, nextCursor);
     }
 
     public async Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(TenantId tenant, InventoryAvailabilityRequest request, CancellationToken ct)
@@ -1486,9 +1538,19 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }, ct);
     }
 
-    private async Task<InventoryOperationResult> ConfirmMovementAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
+    private Task<InventoryOperationResult> ConfirmMovementAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
         MovementKind kind, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false,
         Guid? reservationId = null, int? adjustmentSign = null, string? reasonCode = null, Guid? adjustmentRequestId = null, bool allowRestrictedStatus = false)
+    {
+        return transactions.ExecuteAsync(tenant, (context, token) => ConfirmMovementInTransactionAsync(context, tenant, actor, entity, request,
+            kind, correlationId, traceParent, token, canOverrideNegativeStock, reservationId, adjustmentSign, reasonCode,
+            adjustmentRequestId, allowRestrictedStatus), ct);
+    }
+
+    private async Task<InventoryOperationResult> ConfirmMovementInTransactionAsync(ITransactionContext context, TenantId tenant,
+        Guid actor, Guid entity, ConfirmStockMovementRequest request, MovementKind kind, Guid correlationId, string? traceParent,
+        CancellationToken token, bool canOverrideNegativeStock = false, Guid? reservationId = null, int? adjustmentSign = null,
+        string? reasonCode = null, Guid? adjustmentRequestId = null, bool allowRestrictedStatus = false)
     {
         var sourceModule = string.IsNullOrWhiteSpace(request.SourceModule) ? "inventory" : request.SourceModule.Trim().ToLowerInvariant();
         if (request.IdempotencyKey.Length is < 1 or > 200) throw new InventoryException("inventory.idempotency_key_invalid");
@@ -1498,8 +1560,6 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             : JsonSerializer.Serialize(new { Request = request with { SourceModule = sourceModule }, reservationId, adjustmentSign, reasonCode });
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hashInput))).ToLowerInvariant();
 
-        return await transactions.ExecuteAsync(tenant, async (context, token) =>
-        {
             await using (var idempotencyLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", context.Connection, context.Transaction))
             {
                 idempotencyLock.Parameters.AddWithValue($"inventory:{tenant.Value:D}:{entity:D}:{sourceModule}:{request.IdempotencyKey}");
@@ -1695,7 +1755,6 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             });
             context.AddOutbox(new(Guid.CreateVersion7(), eventType, payload, tenant, now, correlationId, operationId, "inventory", traceParent));
             return new InventoryOperationResult(operationId, operationNumber, "Confirmed", [movementId], false);
-        }, ct);
     }
 
     private async Task<NpgsqlConnection> OpenTenantAsync(TenantId tenant, CancellationToken ct)

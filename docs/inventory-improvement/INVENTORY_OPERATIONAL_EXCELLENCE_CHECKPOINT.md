@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The verified implementation commit is `dc3e6de850a0788baeaeaa895abcc36bde05e660`.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest governed source SHA is `1daec2e5d9d78160e767998fd9ac7b2f88ff0d16`; this checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -15,6 +15,9 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 7. Corrected same-warehouse transfers so distinct source and destination locations are valid while identical locations remain rejected; the PostgreSQL regression now covers both cases.
 8. Removed remaining transfer-form fabrication: warehouses, quantity, UOM, locations, posting date, stable idempotency identity, and source document identity are now explicit or Catalog-derived.
 9. Added a canonical zero-balance lot to the development seed so traceability acceptance has an owner-created record without changing the existing stock oracle. Reapplied the seed successfully to `todir_inventory_acceptance_20261208`.
+10. Added an atomic multi-line Purchasing receipt path with per-line stable idempotency identities, source-frozen unit cost/currency, all-or-nothing rollback, and replay-safe results; the real PostgreSQL regression also proves a return is persisted with `Return` purpose.
+11. Added a bounded cursor-based balance page API ordered by stable balance identity, with no N+1 requery, and covered page continuation in the real PostgreSQL read-path test.
+12. Added visible Catalog-owned UOM selection to receive, issue, status-change, and opening forms; blank warehouse/UOM choices remain explicit rather than arbitrary defaults.
 
 ## Current unfinished items
 
@@ -24,6 +27,8 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Execute large-count, >500-position, bounded batch, performance, and user-effort measurements.
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
 - Stabilize and rerun the complete desktop real-stack browser journey after the latest seed/runtime change; the latest run had one passing mobile test but the desktop test was not a reliable pass on this host.
+- Re-run frontend typecheck and a current frontend Release build after the latest UOM-control changes. The latest typecheck attempt failed at the host runtime with `VirtualAlloc ... errno=1455`; it produced no TypeScript diagnostic and is not a source pass.
+- Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
 
 ## Next executable action
 

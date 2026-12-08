@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to continuation source commit `244becbbe18630d8ff6188b2439b889676051bde`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to source commit `1daec2e5d9d78160e767998fd9ac7b2f88ff0d16`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -10,13 +10,13 @@ This status is bound to continuation source commit `244becbbe18630d8ff6188b2439b
 - Canonical migration/seed path completed locally; the database currently contains 321 applied migration rows across 30 module identifiers.
 - Latest real API + PostgreSQL + Vite + Chromium rerun is not accepted as complete: the mobile/English test passed, while the desktop test was unstable on the local host. The prior 2/2 result is historical and superseded by the latest source/seed change.
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
-- Inventory PostgreSQL integration: 15/15, including same-warehouse distinct-location transfer validation.
+- Inventory PostgreSQL integration: 16/16, including same-warehouse distinct-location transfer validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
 - Ledger: 56/56, including real broker-down/pending then broker-restored/published worker recovery.
 - Catalog: 18/18 with local admin/runtime connections.
 - FinanceBase: 35/35.
 - Architecture: 23/23.
 - SeedData: 9/9 with disposable databases and migration lease coverage.
-- API Release build, frontend typecheck, and frontend Release build passed.
+- API Release build, Purchasing Release build, and API composition tests (5/5) passed. The latest frontend typecheck was not verified after the UOM-control changes because the TypeScript runtime failed host allocation with `VirtualAlloc ... errno=1455`; the prior frontend build/typecheck evidence is historical and superseded for final acceptance.
 
 ## Engineering corrections included
 

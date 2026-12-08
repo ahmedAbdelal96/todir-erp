@@ -214,6 +214,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         }).ToArray();
     }
     public Task<InventoryBalanceSummaryView> GetBalanceSummaryAsync(TenantId tenant, Guid entity, Guid? warehouseId, CancellationToken ct) => repository.GetBalanceSummaryAsync(tenant, entity, warehouseId, ct);
+    public Task<InventoryBalancesPage> GetBalancesPageAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, string? cursor, int limit, CancellationToken ct) => repository.GetBalancesPageAsync(tenant, entity, variantId, warehouseId, cursor, limit, ct);
     public Task<InventoryMovementPage> GetMovementHistoryAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, Guid? locationId, Guid? lotId, Guid? serialId, Guid? sourceDocumentId, DateTimeOffset? beforeEffectiveAt, long? beforeSequence, Guid? beforeId, int limit, CancellationToken ct) => repository.GetMovementHistoryAsync(tenant, entity, variantId, warehouseId, locationId, lotId, serialId, sourceDocumentId, beforeEffectiveAt, beforeSequence, beforeId, limit, ct);
     public Task<IReadOnlyList<NegativeStockConditionView>> GetNegativeStockConditionsAsync(TenantId tenant, Guid entity, string? status, DateTimeOffset? beforeOpenedAt, Guid? beforeId, int limit, CancellationToken ct) => repository.GetNegativeStockConditionsAsync(tenant, entity, status, beforeOpenedAt, beforeId, limit, ct);
     public Task<IReadOnlyList<InventoryAsOfView>> GetStockAsOfAsync(TenantId tenant, Guid entity, DateTimeOffset asOf, Guid? variantId, Guid? warehouseId, int limit, CancellationToken ct) => repository.GetStockAsOfAsync(tenant, entity, asOf, variantId, warehouseId, limit, ct);
@@ -233,18 +234,23 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     }
     public async Task<Shared.Contracts.Inventory.PurchaseReceiptResult> ReceivePurchaseAsync(Guid tenantId, Guid actorId, Shared.Contracts.Inventory.PurchaseReceiptRequest request, CancellationToken cancellationToken = default)
     {
-        var receipts = new List<Guid>();
-        var lines = new List<Shared.Contracts.Inventory.PurchaseReceiptLineResult>();
-        foreach (var line in request.Lines)
+        if (request.Lines.Count is < 1 or > 500 || string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            || request.Lines.Select(line => line.PurchaseOrderLineId).Distinct().Count() != request.Lines.Count)
+            throw new InventoryException("inventory.purchase_receipt_request_invalid");
+
+        var requests = request.Lines.Select(line =>
         {
-            var result = await repository.ReceiveAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
-                new ConfirmStockMovementRequest(line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity,
-                    request.OperationalDate, request.PostingDate, request.IdempotencyKey + ":" + line.PurchaseOrderLineId.ToString("D"), "purchasing", request.PurchaseOrderId,
-                    Enum.TryParse<StockStatus>(line.InitialStockStatus, true, out var status) && status != StockStatus.InTransit ? status : throw new InventoryException("inventory.receipt_status_invalid"), line.LotId, line.SerialId, SupplierPartyId: request.SupplierPartyId), Guid.CreateVersion7(), null, cancellationToken);
-            receipts.Add(result.OperationId);
-            lines.Add(new(line.PurchaseOrderLineId, result.OperationId, line.Quantity));
-        }
-        return new(receipts, lines, false);
+            if (!Enum.TryParse<StockStatus>(line.InitialStockStatus, true, out var status) || status == StockStatus.InTransit)
+                throw new InventoryException("inventory.receipt_status_invalid");
+            return new ConfirmStockMovementRequest(line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity,
+                request.OperationalDate, request.PostingDate, request.IdempotencyKey + ":" + line.PurchaseOrderLineId.ToString("D"), "purchasing", request.PurchaseOrderId,
+                status, line.LotId, line.SerialId, line.UnitCost, line.CurrencyCode, SupplierPartyId: request.SupplierPartyId);
+        }).ToArray();
+        var results = await repository.ReceiveBatchAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
+            requests, Guid.CreateVersion7(), cancellationToken);
+        return new(results.Select(result => result.OperationId).ToArray(),
+            request.Lines.Zip(results, (line, result) => new Shared.Contracts.Inventory.PurchaseReceiptLineResult(line.PurchaseOrderLineId, result.OperationId, line.Quantity)).ToArray(),
+            results.All(result => result.IdempotentReplay));
     }
 
     public async Task<IReadOnlyList<Guid>> ReturnPurchaseAsync(Guid tenantId, Guid actorId, Shared.Contracts.Inventory.PurchaseReturnRequest request, CancellationToken cancellationToken = default)
@@ -320,7 +326,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     {
         if (!Enum.TryParse<StockStatus>(request.StockStatus, true, out var status))
             throw new InventoryException("inventory.return_stock_status_invalid");
-        var result = await repository.ReceiveAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
+        var result = await repository.ReturnAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
             new ConfirmStockMovementRequest(request.ProductVariantId, request.WarehouseId, request.LocationId,
                 request.EnteredUomId, request.Quantity, request.OperationalDate, request.PostingDate,
                 request.IdempotencyKey, request.SourceModule, request.SourceDocumentId, status,

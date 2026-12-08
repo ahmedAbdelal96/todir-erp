@@ -184,6 +184,7 @@ public sealed class ApiCompositionTests : DatabaseIntegrationTestBase
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/products/{productVariantId}/putaway-suggestion", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/products/{productVariantId}/picking-suggestions", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/balances", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/balances/page", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/history", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/receipts/confirm", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/issues/confirm", out _));
