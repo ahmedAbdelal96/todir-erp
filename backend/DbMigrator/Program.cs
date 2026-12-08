@@ -269,6 +269,17 @@ await using (var runtimeLookup = new NpgsqlCommand("select checksum from platfor
     }
 }
 
+// A short-lived Inventory correction accidentally shipped a schema-byte change
+// before its forward migration. The known checksum transition below is a
+// governed compatibility path for databases that applied that intermediate
+// byteset; it preserves the original script identity and applied_at while
+// normalizing only the recorded checksum to the restored canonical baseline.
+// Arbitrary checksum changes remain fail-closed.
+var knownMigrationChecksumTransitions = new Dictionary<(string ModuleId, string ScriptName), HashSet<string>>
+{
+    [("inventory", "inventory-schema.sql")] = ["d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db"]
+};
+
 // Migration identity is the module plus file name. Normalize previously stored
 // repository-relative keys once, preserving their checksum and applied time.
 foreach (var script in scripts)
@@ -282,7 +293,19 @@ foreach (var script in scripts)
     canonicalLookup.Parameters.AddWithValue(moduleId); canonicalLookup.Parameters.AddWithValue(scriptName);
     var appliedChecksum = (string?)await canonicalLookup.ExecuteScalarAsync();
     if (appliedChecksum is not null && !string.Equals(appliedChecksum, checksum, StringComparison.Ordinal))
-        throw new InvalidOperationException($"Migration checksum changed for {scriptName}; create a forward-fix migration instead.");
+    {
+        if (!knownMigrationChecksumTransitions.TryGetValue((moduleId, scriptName), out var knownChecksums)
+            || !knownChecksums.Contains(appliedChecksum))
+            throw new InvalidOperationException($"Migration checksum changed for {scriptName}; create a forward-fix migration instead.");
+
+        await using var normalizeKnownChecksum = new NpgsqlCommand("update platform_migration.applied_script set checksum=$1 where module_id=$2 and script_name=$3", connection);
+        normalizeKnownChecksum.Parameters.AddWithValue(checksum);
+        normalizeKnownChecksum.Parameters.AddWithValue(moduleId);
+        normalizeKnownChecksum.Parameters.AddWithValue(scriptName);
+        await normalizeKnownChecksum.ExecuteNonQueryAsync();
+        Console.WriteLine($"Normalized known intermediate checksum for {scriptName}; migration identity and applied_at preserved.");
+        appliedChecksum = checksum;
+    }
 
     foreach (var previousName in previousNames.Distinct(StringComparer.Ordinal))
     {
@@ -665,6 +688,8 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("purchasing-forward-fix-quality-return-idempotency.sql", StringComparison.Ordinal) => 13,
     _ when fileName.Equals("purchasing-forward-fix-receipt-payload-hash.sql", StringComparison.Ordinal) => 14,
     _ when fileName.Equals("inventory-forward-fix-transfer-receipt-request-hash.sql", StringComparison.Ordinal) => 15,
+    _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy.sql", StringComparison.Ordinal) => 16,
+    _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy-compat.sql", StringComparison.Ordinal) => 17,
     // Calculation evidence adds columns to the statutory settings table; keep the
     // settings table migration ahead of it for fresh database bootstrap.
     _ when fileName.Equals("payroll-forward-fix-statutory-settings.sql", StringComparison.Ordinal) => 4,

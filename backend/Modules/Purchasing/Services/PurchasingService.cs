@@ -130,10 +130,12 @@ public sealed class PurchasingService(
                 throw new PurchasingException("purchasing.receipt_source_line_mismatch");
             if (orderLine.ProductVariantId is null || orderLine.UnitOfMeasureId is null)
                 throw new PurchasingException("purchasing.receipt_line_not_stock_tracked");
-            var outstanding = orderLine.OrderedQuantity - orderLine.CancelledQuantity - orderLine.ClosedShortQuantity - orderLine.ReceivedQuantity;
-            if (line.Quantity > outstanding)
-                throw new PurchasingException("purchasing.receipt_quantity_exceeds_outstanding");
         }
+        // Admission is checked by Purchasing immediately before the owner-module
+        // effects. The check uses the configured over-receipt policy; a fixed
+        // outstanding-quantity guard here would incorrectly defeat Tolerance and
+        // Allow settings and would duplicate the policy in the service layer.
+        await repository.ValidateReceiptPolicyAsync(tenant, entity, id, request, ct);
         var qualityResolution = await quality.ResolvePurchaseReceiptAsync(tenant.Value, actor, request.LegalEntityId, id, order.SupplierPartyId, request.IdempotencyKey,
             request.Lines.Select(line => new Shared.Contracts.Quality.QualityReceiptLine(line.PurchaseOrderLineId, line.ProductVariantId, line.Quantity, line.LotId, line.SerialId)).ToArray(), ct);
         var initialStatuses = qualityResolution.InitialStockStatuses is { } perLine
@@ -148,14 +150,14 @@ public sealed class PurchasingService(
         }).ToArray(), order.SupplierPartyId), ct);
         try
         {
-            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request, result, correlation, ct);
+            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request, result, correlation, ct, payloadHash);
         }
         catch (PurchasingException exception) when (exception.Code == "purchasing.po_stale")
         {
             // Inventory already owns the durable idempotency result. Refresh only the
             // Purchasing version so a concurrent receipt can be reconciled on retry.
             var current = await repository.GetAsync(tenant, entity, id, ct) ?? throw new PurchasingException("purchasing.po_not_found");
-            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request with { Version = current.Version }, result, correlation, ct);
+            return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request with { Version = current.Version }, result, correlation, ct, payloadHash);
         }
     }
 

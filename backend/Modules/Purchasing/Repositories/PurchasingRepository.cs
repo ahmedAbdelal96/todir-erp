@@ -359,15 +359,62 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         await ExecuteAsync(connection, null, "update business_purchasing.purchase_order_workflow set state=$5,invoice_id=coalesce($6,invoice_id),last_error=$7,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and workflow_type='ReceiveAndBill' and idempotency_key=$4", ct, tenant.Value, entity, orderId, idempotencyKey, state, invoiceId, error);
     }
 
-    public async Task<PurchaseReceiptResult> ApplyReceiptAsync(TenantId tenant, Guid actor, Guid entity, Guid orderId, ReceivePurchaseOrderRequest request, Shared.Contracts.Inventory.PurchaseReceiptResult inventoryResult, Guid correlation, CancellationToken ct)
+    public async Task ValidateReceiptPolicyAsync(TenantId tenant, Guid entity, Guid orderId, ReceivePurchaseOrderRequest request, CancellationToken ct)
     {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+
+        await using (var orderCommand = new NpgsqlCommand("select row_version from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", connection, transaction))
+        {
+            orderCommand.Parameters.AddWithValue(tenant.Value);
+            orderCommand.Parameters.AddWithValue(entity);
+            orderCommand.Parameters.AddWithValue(orderId);
+            var version = await orderCommand.ExecuteScalarAsync(ct);
+            if (version is null or DBNull) throw new PurchasingException("purchasing.po_not_found");
+            if (Convert.ToInt64(version, CultureInfo.InvariantCulture) != request.Version) throw new PurchasingException("purchasing.po_stale");
+        }
+
+        var policy = await ReadReceiptPolicyAsync(connection, transaction, tenant, entity, ct);
+        foreach (var line in request.Lines)
+        {
+            await using var lineCommand = new NpgsqlCommand("select ordered_quantity,cancelled_quantity,closed_short_quantity,received_quantity from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4 for update", connection, transaction);
+            lineCommand.Parameters.AddWithValue(tenant.Value);
+            lineCommand.Parameters.AddWithValue(entity);
+            lineCommand.Parameters.AddWithValue(orderId);
+            lineCommand.Parameters.AddWithValue(line.PurchaseOrderLineId);
+            await using var reader = await lineCommand.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) throw new PurchasingException("purchasing.po_line_not_found");
+            var ordered = reader.GetDecimal(0);
+            var cancelled = reader.GetDecimal(1);
+            var shorted = reader.GetDecimal(2);
+            var received = reader.GetDecimal(3);
+            await reader.CloseAsync();
+
+            var baseLimit = ordered - cancelled - shorted;
+            var limit = policy.Policy switch
+            {
+                "Allow" => decimal.MaxValue,
+                "Tolerance" => baseLimit * (1m + policy.Tolerance),
+                _ => baseLimit
+            };
+            if (received + line.Quantity > limit)
+                throw new PurchasingException(policy.Policy == "Approval" ? "purchasing.over_receipt_approval_required" : "purchasing.over_receipt_not_allowed");
+        }
+
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task<PurchaseReceiptResult> ApplyReceiptAsync(TenantId tenant, Guid actor, Guid entity, Guid orderId, ReceivePurchaseOrderRequest request, Shared.Contracts.Inventory.PurchaseReceiptResult inventoryResult, Guid correlation, CancellationToken ct, string? originalPayloadHash = null)
+    {
+        var payloadHash = originalPayloadHash ?? ReceiptPayloadHash(request);
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenant, ct);
         var current = await ReadHeaderAsync(connection, transaction, tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found");
         var replayHash = await ExecuteScalarAsync<string?>(connection, transaction, "select min(payload_hash) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4", ct, tenant.Value, entity, orderId, request.IdempotencyKey);
         var replayCount = await ExecuteScalarAsync<long>(connection, transaction, "select count(*) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and idempotency_key=$4", ct, tenant.Value, entity, orderId, request.IdempotencyKey);
         if (replayCount > 0)
         {
-            if (replayHash is not null && !string.Equals(replayHash, ReceiptPayloadHash(request), StringComparison.Ordinal)) throw new PurchasingException("purchasing.idempotency_conflict");
+            if (replayHash is not null && !string.Equals(replayHash, payloadHash, StringComparison.Ordinal)) throw new PurchasingException("purchasing.idempotency_conflict");
             await transaction.CommitAsync(ct); var replayed = await GetAsync(tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found"); return new(orderId, inventoryResult.ReceiptIds, replayed.Version, replayed.ReceiptState);
         }
         if (current.Version != request.Version) throw new PurchasingException("purchasing.po_stale");
@@ -388,9 +435,9 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
             if (alreadyReceived + received.Quantity > limit)
                 throw new PurchasingException(policy.Policy == "Approval" ? "purchasing.over_receipt_approval_required" : "purchasing.over_receipt_not_allowed");
             await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order_line set received_quantity=received_quantity+$5 where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4", ct, tenant.Value, entity, orderId, received.PurchaseOrderLineId, received.Quantity);
-            await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_order_receipt_link(tenant_id,legal_entity_id,purchase_order_id,receipt_id,receipt_line_id,idempotency_key,payload_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,now()) on conflict do nothing", ct, tenant.Value, entity, orderId, received.ReceiptId, received.PurchaseOrderLineId, request.IdempotencyKey, ReceiptPayloadHash(request));
+            await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_order_receipt_link(tenant_id,legal_entity_id,purchase_order_id,receipt_id,receipt_line_id,idempotency_key,payload_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,now()) on conflict do nothing", ct, tenant.Value, entity, orderId, received.ReceiptId, received.PurchaseOrderLineId, request.IdempotencyKey, payloadHash);
         }
-        await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order set receipt_state=case when (select coalesce(sum(ordered_quantity-cancelled_quantity-closed_short_quantity-received_quantity),0) from business_purchasing.purchase_order_line where tenant_id=$1 and purchase_order_id=$3)=0 then 'Received' else 'PartiallyReceived' end,state=case when state in ('Approved','Open') then 'PartiallyCompleted' else state end,row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and row_version=$4", ct, tenant.Value, entity, orderId, request.Version);
+        await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order set receipt_state=case when exists (select 1 from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and received_quantity > ordered_quantity-cancelled_quantity-closed_short_quantity) then 'OverReceivedException' when (select coalesce(sum(ordered_quantity-cancelled_quantity-closed_short_quantity-received_quantity),0) from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3)=0 then 'Received' else 'PartiallyReceived' end,state=case when state in ('Approved','Open') then 'PartiallyCompleted' else state end,row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and row_version=$4", ct, tenant.Value, entity, orderId, request.Version);
         await AddHistoryAsync(connection, transaction, tenant, entity, orderId, current.State, "ReceiptLinked", "ReceiptLinked", actor, correlation, clock.GetUtcNow(), ct);
         await AddOutboxAsync(connection, transaction, tenant, "PurchaseOrderReceiptLinkedV1", new { purchaseOrderId = orderId, receiptIds = inventoryResult.ReceiptIds, idempotencyKey = request.IdempotencyKey }, correlation, ct);
         await transaction.CommitAsync(ct);
