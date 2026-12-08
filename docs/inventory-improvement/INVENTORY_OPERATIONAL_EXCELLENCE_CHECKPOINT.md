@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -25,6 +25,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 17. The current post-change gates passed: Architecture 23/23, Inventory 16/16, API Release build with 0 warnings/0 errors, and DbMigrator Release build with 0 warnings/0 errors. Quality acceptance remains 28/28 with the local configured RabbitMQ credentials.
 18. Sales/POS vertical evidence passed Sales identity/fulfillment 1/1, CrossOwner recovery 5/5, and the complete POS acceptance class 16/16 on a fresh migrated/seeded database. POS acceptance fixtures now use a fractional KG SKU, approved receipt cost/currency, `Return` operation semantics, and an explicit offline signing secret.
 19. The transfer receipt UI now preserves retry idempotency for an unchanged payload, rotates identity only after payload edits, exposes both dates, and rejects posting before operational date. Purchasing receipt screens now use Inventory's public frontend contract. Frontend typecheck, architecture, localization, API drift, frontend unit suite 321/321, Vite build, and real browser acceptance 2/2 passed after this change.
+20. Transfer receipt replay protection is now persisted server-side via `inventory-forward-fix-transfer-receipt-request-hash.sql`; the fresh `todir_transfer_acceptance_20261208` runtime applied 322 scripts, seeded successfully, and Inventory PostgreSQL tests passed 16/16 including exact replay and changed-date rejection. The database query recorded 1/1 valid receipt hashes.
 
 ## Current unfinished items
 

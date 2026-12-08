@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -36,6 +36,7 @@ This status is bound to implementation source commit `2b9cd298f8a0115bd7801a1454
 - Purchasing receipt commands now carry a canonical payload hash for stable header replay and changed-payload rejection; the migration is forward-only and the baseline schema was left immutable.
 - Purchasing-triggered receipt routes now verify Inventory's canonical `inventory.receipt.confirm` permission at every requested warehouse branch or branchless legal-entity scope. Non-valuated stock ignores commercial PO cost when entering Inventory; perpetual valuation still receives the approved source cost/currency for Ledger valuation.
 - Transfer receipt retries now preserve the same idempotency key for the same quantity/date payload and rotate it only when the user changes that payload; the posting date is visible and validated against the operational date. Purchasing receipt screens now consume Inventory only through its public frontend boundary.
+- Transfer receipt persistence now stores a request hash through a forward-only migration. The real PostgreSQL regression proves exact replay and changed-date rejection for the same idempotency key; the acceptance database contains 1/1 valid persisted transfer receipt hashes.
 
 ## Mandatory work still open
 

@@ -3,7 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation source SHA: `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`.
+- Verified implementation source SHA: `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`.
 - Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
@@ -161,4 +161,12 @@ This section is the current evidence for the first vertical workflow. Earlier se
 - Architecture correction: Purchasing receipt screens now import Inventory hooks through `inventory/public.ts`; `pnpm run architecture:frontend` passed boundary, fixture, and localization checks.
 - Current frontend gates after this source change: `pnpm run typecheck` PASS; `pnpm run architecture:frontend` PASS; `pnpm run api:drift` PASS for 64 API paths; `pnpm run test:frontend` PASS 321/321; `pnpm --dir frontend build` PASS with only existing chunk-size warnings.
 - Boundary: this closes only the transfer-form retry and frontend boundary defects. It does not prove a committed multi-line transfer mutation, authorization revocation, physical-count acceptance, owner-module financial integration, complete T01–T48/IN00–IN35 coverage, or module completion.
+
+## 2026-12-08 Transfer receipt backend replay closure — source `cbf45bf2226f635ace81ba21a53e54bd7ddb8d10`
+
+- Disposable runtime: `todir_transfer_acceptance_20261208` on the owned PostgreSQL container host port `15433`; shared port `15432` and its volume were untouched. Canonical DbMigrator applied 322 ordered scripts from 29 manifests, including `inventory-forward-fix-transfer-receipt-request-hash.sql`; Development Seed version `2026-10-10` completed with separate admin/runtime credentials.
+- Focused owner regression: `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj --configuration Release --no-build --nologo` passed `16/16` in 5 seconds. The transfer case now proves exact replay with the same quantity/dates/key and rejects a changed posting date with the same key.
+- Persistence query: `transfer_receipts=1`, `hashed_receipts=1`, `valid_hashes=1` in `business_inventory.transfer_receipt`.
+- Build gates after the correction: Inventory, DbMigrator, and InventoryTests Release builds each passed with 0 warnings and 0 errors.
+- Boundary: this hardens transfer-receipt idempotency but does not by itself prove the complete transfer API/browser mutation journey, branch revocation, partial-dispatch recovery, financial owner integration, or the remaining Inventory mission oracles.
 
