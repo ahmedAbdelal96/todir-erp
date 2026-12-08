@@ -2,15 +2,15 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation commit `dc3e6de850a0788baeaeaa895abcc36bde05e660`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. The source implementation is unchanged by the documentation-binding commit that follows. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to continuation source commit `244becbbe18630d8ff6188b2439b889676051bde`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
-- Local disposable PostgreSQL database: `todir_inventory_impl_20261208`.
+- Local disposable PostgreSQL databases: historical `todir_inventory_impl_20261208`; latest `todir_inventory_acceptance_20261208`.
 - Canonical migration/seed path completed locally; the database currently contains 321 applied migration rows across 30 module identifiers.
-- Real API + PostgreSQL + Vite + Chromium journey passed: 2/2.
+- Latest real API + PostgreSQL + Vite + Chromium rerun is not accepted as complete: the mobile/English test passed, while the desktop test was unstable on the local host. The prior 2/2 result is historical and superseded by the latest source/seed change.
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
-- Inventory PostgreSQL integration: 14/14.
+- Inventory PostgreSQL integration: 15/15, including same-warehouse distinct-location transfer validation.
 - Ledger: 56/56, including real broker-down/pending then broker-restored/published worker recovery.
 - Catalog: 18/18 with local admin/runtime connections.
 - FinanceBase: 35/35.
@@ -28,10 +28,12 @@ This status is bound to implementation commit `dc3e6de850a0788baeaeaa895abcc36bd
 - Opening, traceability, transfer, reservation, and adjustment surfaces no longer use local demo rows or local-only lifecycle state.
 - Traceability details no longer display fabricated purchase references, warehouse distributions, dates, or quantities; unavailable lineage is stated explicitly.
 - App-shell session loading ignores stale pre-login responses so a valid login is not overwritten by an earlier 401 response.
+- Transfer creation now requires explicit source data, uses Catalog UOMs, preserves dialog-intent identities for retry safety, displays both operational and posting dates, and permits same-warehouse movement only between distinct locations.
+- The canonical development seed includes a zero-balance lot record for traceability acceptance without changing the existing stock balance oracle.
 
 ## Mandatory work still open
 
 The implementation specification requires independent executable proof for every T01–T48 oracle, every IN00–IN35 requirement, all INV-01–28 dispositions, affected owner-module financial workflows, branch/warehouse transition authorization and revocation, large-count and >500-position behavior, and calibrated performance/user-effort measurements. Those have not all been executed in this closure run. The evidence document records the exact disposition instead of claiming a blanket pass.
 
-Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects.
+Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. The unstable desktop browser rerun and the host memory failure during the final typecheck remain verification gaps, not approved deferrals.
 

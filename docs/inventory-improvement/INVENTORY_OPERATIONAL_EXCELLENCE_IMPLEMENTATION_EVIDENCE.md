@@ -3,10 +3,11 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation SHA: `dc3e6de850a0788baeaeaa895abcc36bde05e660` (documentation-only binding follows; source implementation is unchanged).
+- Verified continuation source SHA: `244becbbe18630d8ff6188b2439b889676051bde`.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
 - Database: disposable PostgreSQL database `todir_inventory_impl_20261208`; shared volumes were not reset.
+- Latest runtime database: disposable PostgreSQL database `todir_inventory_acceptance_20261208`; canonical migration and development seed completed with 320 ordered scripts and the seeded traceability lot.
 - Runtime roles: PostgreSQL admin was used only for disposable setup/seed tests; application tests used the non-superuser runtime role with RLS.
 - Browser evidence: `artifacts/inventory-implementation-20261208/screenshots/`.
 
@@ -15,7 +16,7 @@
 | Gate | Command/result |
 |---|---|
 | API Release build | `dotnet build backend/Api/Api.csproj -c Release --no-restore` — PASS |
-| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-restore` — 14 passed, 0 failed |
+| Inventory PostgreSQL | `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release --no-restore` with `TODIR_INVENTORY_TEST_CONNECTION` — 15 passed, 0 failed |
 | Ledger owner regression | `dotnet test backend/Tests/Modules/Ledger/LedgerTests.csproj -c Release --no-restore` — 56 passed, 0 failed |
 | Catalog owner regression | `dotnet test backend/Tests/Modules/Catalog/CatalogTests.csproj -c Release --no-restore` — 18 passed, 0 failed |
 | FinanceBase owner regression | `dotnet test backend/Tests/Modules/FinanceBase/FinanceBaseTests.csproj -c Release --no-restore` — 35 passed, 0 failed |
@@ -23,7 +24,14 @@
 | Seed/migration | `dotnet test backend/Tests/SeedData/SeedDataTests.csproj -c Release --no-restore` — 9 passed, 0 failed |
 | Frontend TypeScript | `pnpm --dir frontend run typecheck` — PASS |
 | Frontend Release build | `pnpm --dir frontend run build` — PASS; Vite emitted existing large-chunk warnings only |
-| Real browser | `pnpm --dir frontend exec playwright test tests/e2e/inventory-real-stack.spec.ts --config=playwright.config.ts --reporter=line` — 2 passed, 0 failed |
+| Real browser | Latest local reruns: mobile/English test passed; the desktop test did not produce a reliable final pass (one run exited Chromium with code `3221226505`, another timed out loading the direct traceability route). The earlier 2/2 result is retained as historical evidence only and is superseded for final acceptance by this latest source/seed change. |
+
+## Latest continuation evidence
+
+- Same-warehouse transfer validation was exercised by `SameWarehouseDistinctLocationsAreValidTransferPositions`: distinct locations are accepted and identical source/destination locations are rejected.
+- The transfer dialog now opens with blank product/warehouse/quantity/UOM choices, Catalog-owned UOMs, explicit location choices where applicable, visible operational/posting dates, one stable idempotency key per dialog intent, and a stable source document identity.
+- `dotnet build backend/DbMigrator/DbMigrator.csproj -c Release --no-restore` passed after adding the canonical zero-balance `LOT-SEED-001` traceability fixture. The existing stock oracle is unchanged.
+- `pnpm --dir frontend run build` passed before the final browser reruns; the subsequent typecheck attempt terminated with a host memory allocation failure (`VirtualAlloc ... errno=1455`), not a TypeScript diagnostic. It must be rerun on a stable host before acceptance.
 
 The first Catalog and SeedData attempts intentionally failed because the test-specific local connection variables were absent. They were not source failures; reruns with the approved disposable admin/runtime connections passed completely. No credentials are included in this evidence.
 
@@ -34,6 +42,7 @@ The Playwright test used real authentication, real API responses, real PostgreSQ
 - [Arabic overview](../../artifacts/inventory-implementation-20261208/screenshots/01-overview-ar.png): server aggregate KPIs and populated balance table.
 - [Arabic balances](../../artifacts/inventory-implementation-20261208/screenshots/02-balances-ar.png): bounded authoritative balance details.
 - [Arabic locator](../../artifacts/inventory-implementation-20261208/screenshots/03-locator-ar.png): real locator workspace.
+- [Arabic transfer form](../../artifacts/inventory-implementation-20261208/screenshots/04-transfer-modal-ar.png): blank, source-driven transfer form with explicit dates and no arbitrary warehouse/quantity/UOM defaults.
 - [Arabic transfers](../../artifacts/inventory-implementation-20261208/screenshots/04-transfers-ar.png): truthful empty state because no transfer record exists in the fixture.
 - [Arabic traceability](../../artifacts/inventory-implementation-20261208/screenshots/05-traceability-ar.png): real lot rows with Catalog-resolved product labels/SKUs and actual dates/statuses.
 - [Arabic mobile receive](../../artifacts/inventory-implementation-20261208/screenshots/06-receive-mobile-ar.png): required fields are blank/explicit; no invented quantity, warehouse, UOM, source, or currency.
