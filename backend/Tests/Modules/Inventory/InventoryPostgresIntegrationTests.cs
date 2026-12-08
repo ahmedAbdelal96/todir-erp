@@ -685,6 +685,14 @@ public sealed class InventoryPostgresIntegrationTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var warehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
             new CreateWarehouseRequest($"MC-{suffix[..8]}", "Multi-line count regression", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        foreach (var variantId in new[] { variantA, variantB })
+        {
+            if (!await HasInventoryProfileAsync(dataSource, tenantId, entityId, variantId))
+                await repository.SaveProfileAsync(tenant, actor, entityId,
+                    new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                        ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, warehouse.Id, ReservationMode.Disabled),
+                    Guid.CreateVersion7(), default);
+        }
         var unitA = await FindBaseUomAsync(dataSource, tenantId, variantA);
         var unitB = await FindBaseUomAsync(dataSource, tenantId, variantB);
         await repository.ReceiveAsync(tenant, actor, entityId,
@@ -746,6 +754,44 @@ public sealed class InventoryPostgresIntegrationTests
         var after = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
         Assert.True(afterReservation.Outbox >= before.Outbox + 1);
         Assert.Equal(afterReservation.Outbox, after.Outbox);
+    }
+
+    [Fact]
+    public async Task SameWarehouseDistinctLocationsAreValidTransferPositions()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"TR-{suffix[..8]}", "Transfer locations", LocationTrackingMode.Locations, null), Guid.CreateVersion7(), default);
+        var source = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"SRC-{suffix[..8]}", "Source", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var destination = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"DST-{suffix[..8]}", "Destination", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, source.Id, unitId, 4m, today, today,
+                $"inventory-same-warehouse-receipt-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+
+        var transfer = await repository.CreateTransferAsync(tenant, actor, entityId,
+            new CreateTransferRequest(variantId, warehouse.Id, source.Id, warehouse.Id, destination.Id, unitId, 2m,
+                TransferMode.Instant.ToString(), $"inventory-same-warehouse-transfer-{suffix}", today, today), Guid.CreateVersion7(), default);
+        Assert.Equal("Draft", transfer.Status);
+
+        await Assert.ThrowsAsync<InventoryException>(() => repository.CreateTransferAsync(tenant, actor, entityId,
+            new CreateTransferRequest(variantId, warehouse.Id, source.Id, warehouse.Id, source.Id, unitId, 1m,
+                TransferMode.Instant.ToString(), $"inventory-same-location-transfer-{suffix}", today, today), Guid.CreateVersion7(), default));
     }
 
     private static async Task<Guid> FindBaseUomAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid variantId)

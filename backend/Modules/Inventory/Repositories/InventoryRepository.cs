@@ -1215,10 +1215,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                     return new TransferResult(reader.GetGuid(0), reader.GetString(2), reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5), true);
                 }
             }
-            await using (var warehouseCheck = new NpgsqlCommand("select count(*) from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and id=any($3) and status='Active'", context.Connection, context.Transaction))
+            await using (var warehouseCheck = new NpgsqlCommand("select count(distinct id) from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and id=any($3) and status='Active'", context.Connection, context.Transaction))
             {
                 Add(warehouseCheck, tenant.Value, entity, new[] { request.SourceWarehouseId, request.DestinationWarehouseId });
-                if ((long)(await warehouseCheck.ExecuteScalarAsync(token) ?? 0L) != 2) throw new InventoryException("inventory.warehouse_not_found_or_inactive");
+                var expectedWarehouseCount = request.SourceWarehouseId == request.DestinationWarehouseId ? 1L : 2L;
+                if ((long)(await warehouseCheck.ExecuteScalarAsync(token) ?? 0L) != expectedWarehouseCount) throw new InventoryException("inventory.warehouse_not_found_or_inactive");
             }
             var source = new StockPosition(tenant.Value, entity, request.ProductVariantId, request.SourceWarehouseId, sourceLocation, StockStatus.Available, request.LotId, request.SerialId);
             var destination = new StockPosition(tenant.Value, entity, request.ProductVariantId, request.DestinationWarehouseId, destinationLocation, StockStatus.Available, request.LotId, request.SerialId);

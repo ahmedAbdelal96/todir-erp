@@ -64,6 +64,15 @@ test.describe("Inventory operational excellence real stack", () => {
 
     await page.goto("/inventory/transfers");
     await expect(page.getByText("التحويلات المستودعية", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: /إنشاء تحويل جديد/ }).click();
+    const transferDialog = page.getByRole("dialog");
+    await expect(transferDialog).toBeVisible();
+    await expect(transferDialog.getByRole("textbox").first()).toHaveValue("");
+    const transferSelects = transferDialog.getByRole("combobox");
+    await expect(transferSelects.nth(2)).toHaveValue("");
+    await expect(transferSelects.nth(3)).toHaveValue("");
+    await capture(page, "04-transfer-modal-ar.png", false);
+    await page.keyboard.press("Escape");
     await capture(page, "04-transfers-ar.png");
 
     await page.goto("/inventory/traceability");

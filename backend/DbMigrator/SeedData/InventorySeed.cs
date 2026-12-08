@@ -36,6 +36,12 @@ public static class InventorySeed
         await EnsureProfileAsync(context, tenant, entity, actor, 5, advancedWarehouse, "StockTracked", "Quantity", "Perpetual", "FIFO", "Disallow", "Advisory", now, ct);
         await EnsureProfileAsync(context, tenant, entity, actor, 17, simpleWarehouse, "NonStocked", "Quantity", "NonValuated", null, "Disallow", "Disabled", now, ct);
 
+        // Keep the canonical seed useful for traceability acceptance: the lot is
+        // a real owner-owned record, while its zero balance does not alter the
+        // existing stock oracle.
+        var seededLot = Id(tenant, "inventory-lot-product-2");
+        await context.ExecuteAsync("insert into business_inventory.lot(tenant_id,id,legal_entity_id,product_variant_id,lot_number,manufactured_on,expires_on,supplier_reference,status,created_at) values($1,$2,$3,$4,'LOT-SEED-001',$5,$6,'SEED-SUPPLIER','Active',$7) on conflict(tenant_id,legal_entity_id,product_variant_id,lot_number) do update set manufactured_on=excluded.manufactured_on,expires_on=excluded.expires_on,supplier_reference=excluded.supplier_reference,status='Active'", ct, tenant, seededLot, entity, SeedIds.Variant(tenant, 2, "default"), new DateOnly(2026, 9, 1), new DateOnly(2027, 9, 1), now);
+
         var product = SeedIds.Variant(tenant, 1, "default");
         var uom = SeedIds.Uom(tenant, "PACK");
         var openingOperation = Id(tenant, "inventory-opening-main");

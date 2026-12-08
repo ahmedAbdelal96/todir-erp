@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -9,6 +9,7 @@ import { InventoryAvailabilityPanel } from "../../components/inventory-availabil
 import { useInventoryMutations, useLocations, useStockBalances } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { compareQuantities, summarizeStockBalances } from "../../utils.ts";
+import { useProductUoms } from "../../../catalog/public.ts";
 import type { TransferMode, Warehouse } from "../../types.ts";
 
 export interface TransferModalProps {
@@ -30,16 +31,35 @@ export function TransferModal({
   const today = new Date().toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [sourceWarehouseId, setSourceWarehouseId] = useState(warehouses[0]?.id ?? "");
+  const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [sourceLocationId, setSourceLocationId] = useState("");
-  const [destWarehouseId, setDestWarehouseId] = useState(warehouses[1]?.id ?? (warehouses[0]?.id ?? ""));
+  const [destWarehouseId, setDestWarehouseId] = useState("");
   const [destLocationId, setDestLocationId] = useState("");
   const [mode, setMode] = useState<TransferMode>("Instant");
-  const [quantity, setQuantity] = useState("5");
-  const [uomId, setUomId] = useState("2b12a81b-ea82-a151-af7f-4c60a017f44d");
+  const [quantity, setQuantity] = useState("");
+  const [uomId, setUomId] = useState("");
   const [opDate, setOpDate] = useState(today);
   const [postDate, setPostDate] = useState(today);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const idempotencyKey = useRef(`trf-${crypto.randomUUID()}`);
+  const manualDocumentId = useRef(crypto.randomUUID());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `trf-${crypto.randomUUID()}`;
+    manualDocumentId.current = crypto.randomUUID();
+    setProductId(initialProductVariantId ?? "");
+    setSourceWarehouseId("");
+    setSourceLocationId("");
+    setDestWarehouseId("");
+    setDestLocationId("");
+    setMode("Instant");
+    setQuantity("");
+    setUomId("");
+    setOpDate(today);
+    setPostDate(today);
+    setErrorMessage(null);
+  }, [isOpen, initialProductVariantId]);
 
   const sourceWh = warehouses.find(w => w.id === sourceWarehouseId);
   const hasSourceLocs = sourceWh && sourceWh.locationMode !== "WarehouseOnly";
@@ -48,6 +68,11 @@ export function TransferModal({
   const destWh = warehouses.find(w => w.id === destWarehouseId);
   const hasDestLocs = destWh && destWh.locationMode !== "WarehouseOnly";
   const { data: destLocs = [] } = useLocations(legalEntityId, hasDestLocs ? destWarehouseId : undefined);
+  const { data: productUoms = [] } = useProductUoms(productId, { legalEntityId });
+  const activeProductUoms = productUoms.filter(uom => uom.status === "Active");
+  useEffect(() => {
+    setUomId(activeProductUoms.find(uom => uom.isBase)?.uomId ?? "");
+  }, [productUoms]);
 
   const sourceBalanceParams = productId && sourceWarehouseId
     ? { productVariantId: productId, warehouseId: sourceWarehouseId }
@@ -70,13 +95,24 @@ export function TransferModal({
     setErrorMessage(null);
 
     const numQty = parseFloat(quantity);
+    if (!productId || !sourceWarehouseId || !destWarehouseId || !uomId) {
+      setErrorMessage(t("errors.productRequired"));
+      return;
+    }
+    if (sourceWarehouseId === destWarehouseId && (!sourceLocationId || !destLocationId || sourceLocationId === destLocationId)) {
+      setErrorMessage(t("errors.transferLocationsRequired"));
+      return;
+    }
     if (isNaN(numQty) || numQty <= 0) {
       setErrorMessage(t("errors.quantityInvalid"));
       return;
     }
+    if (postDate < opDate) {
+      setErrorMessage(t("errors.postingBeforeOperationInvalid"));
+      return;
+    }
 
     try {
-      const idempotencyKey = `trf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       await createTransfer.mutateAsync({
         productVariantId: productId,
         sourceWarehouseId,
@@ -86,9 +122,10 @@ export function TransferModal({
         enteredUomId: uomId,
         enteredQuantity: numQty,
         mode,
-        idempotencyKey,
+        idempotencyKey: idempotencyKey.current,
         operationalDate: opDate,
-        postingDate: postDate
+        postingDate: postDate,
+        sourceDocumentId: manualDocumentId.current
       });
       onClose();
     } catch (err) {
@@ -139,9 +176,10 @@ export function TransferModal({
             </label>
             <select
               value={sourceWarehouseId}
-              onChange={(e) => setSourceWarehouseId(e.target.value)}
+              onChange={(e) => { setSourceWarehouseId(e.target.value); setSourceLocationId(""); }}
               style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
             >
+              <option value="">{t("common.select")}</option>
               {warehouses.map(w => (
                 <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
               ))}
@@ -153,15 +191,51 @@ export function TransferModal({
             </label>
             <select
               value={destWarehouseId}
-              onChange={(e) => setDestWarehouseId(e.target.value)}
+              onChange={(e) => { setDestWarehouseId(e.target.value); setDestLocationId(""); }}
               style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
             >
+              <option value="">{t("common.select")}</option>
               {warehouses.map(w => (
                 <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
               ))}
             </select>
           </div>
         </div>
+
+        {(hasSourceLocs || hasDestLocs) && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            {hasSourceLocs && (
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  {t("transfers.sourceLocation")}
+                </label>
+                <select
+                  value={sourceLocationId}
+                  onChange={(e) => setSourceLocationId(e.target.value)}
+                  style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
+                >
+                  <option value="">{t("common.select")}</option>
+                  {sourceLocs.map(location => <option key={location.id} value={location.id}>{location.code} - {location.name}</option>)}
+                </select>
+              </div>
+            )}
+            {hasDestLocs && (
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  {t("transfers.destLocation")}
+                </label>
+                <select
+                  value={destLocationId}
+                  onChange={(e) => setDestLocationId(e.target.value)}
+                  style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
+                >
+                  <option value="">{t("common.select")}</option>
+                  {destLocs.map(location => <option key={location.id} value={location.id}>{location.code} - {location.name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
 
         <InventoryAvailabilityPanel
           title={t("transfers.sourceAvailabilityTitle")}
@@ -178,10 +252,29 @@ export function TransferModal({
             onChange={setQuantity}
             isRequired
           />
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+              {t("operations.uom")}
+            </label>
+            <select
+              value={uomId}
+              onChange={(e) => setUomId(e.target.value)}
+              required
+              style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
+            >
+              <option value="">{t("common.select")}</option>
+              {activeProductUoms.map(uom => <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>)}
+            </select>
+          </div>
           <LocalDateField
             label={t("operations.operationalDate")}
             value={opDate}
             onChange={(val) => setOpDate(val ?? today)}
+          />
+          <LocalDateField
+            label={t("operations.postingDate")}
+            value={postDate}
+            onChange={(val) => setPostDate(val ?? today)}
           />
         </div>
 
