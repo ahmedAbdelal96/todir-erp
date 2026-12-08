@@ -18,6 +18,7 @@ export interface CountsTabProps {
   readonly warehouses: readonly Warehouse[];
   readonly canCreate?: boolean;
   readonly canEnter?: boolean;
+  readonly canApprove?: boolean;
   readonly canPost?: boolean;
 }
 
@@ -26,12 +27,14 @@ export function CountsTab({
   warehouses,
   canCreate: propCanCreate,
   canEnter: propCanEnter,
+  canApprove: propCanApprove,
   canPost: propCanPost
 }: CountsTabProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
   const permissions = useInventoryPermissions();
   const canCreate = propCanCreate ?? permissions.canCreateCount;
   const canEnter = propCanEnter ?? permissions.canEnterCount;
+  const canApprove = propCanApprove ?? permissions.canApproveCount;
   const canPost = propCanPost ?? permissions.canPostCount;
 
   const [isNewCountOpen, setIsNewCountOpen] = useState(false);
@@ -146,6 +149,7 @@ export function CountsTab({
           totalLines={selectedCount.lines}
           countedLines={selectedCount.countedLines}
           canPost={canPost}
+          canApprove={canApprove}
           canEnter={canEnter}
           onCountPosted={() => void refetch()}
         />

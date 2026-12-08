@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -29,9 +29,25 @@ export function CreateCountModal({
 
   const { createPhysicalCount } = useInventoryMutations(legalEntityId);
 
+  useEffect(() => {
+    const firstWarehouse = warehouses[0];
+    if (!isOpen || !firstWarehouse) {
+      return;
+    }
+
+    if (!warehouseId || !warehouses.some(warehouse => warehouse.id === warehouseId)) {
+      setWarehouseId(firstWarehouse.id);
+    }
+  }, [isOpen, warehouseId, warehouses]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (!warehouseId) {
+      setErrorMessage(t("counts.warehouseRequired"));
+      return;
+    }
 
     try {
       const result = await createPhysicalCount.mutateAsync({

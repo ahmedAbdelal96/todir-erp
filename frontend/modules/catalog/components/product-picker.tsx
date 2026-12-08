@@ -84,6 +84,7 @@ export function ProductPicker({
     if (!key) return;
     const selected = products.find((p) => p.defaultVariantId === String(key));
     if (selected) {
+      setSearchTerm(selected.displayName);
       onChange?.({
         variantId: selected.defaultVariantId,
         templateId: selected.id,
@@ -96,6 +97,7 @@ export function ProductPicker({
   };
 
   const handleSelectSummary = (summary: ProductSummary) => {
+    setSearchTerm(summary.displayName);
     onChange?.({
       variantId: summary.defaultVariantId,
       templateId: summary.id,
@@ -113,6 +115,7 @@ export function ProductPicker({
     setResolveError(null);
     try {
       const resolved = await catalogApi.resolve(scannerInput.trim());
+      setSearchTerm(resolved.displayName);
       onChange?.({
         variantId: resolved.variantId,
         templateId: resolved.templateId,

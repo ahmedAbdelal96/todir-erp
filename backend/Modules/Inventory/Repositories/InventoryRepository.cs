@@ -1045,6 +1045,102 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }, ct);
     }
 
+    public async Task<EnterCountLinesBatchResult> EnterPhysicalCountLinesBatchAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
+        EnterCountLinesBatchRequest request, Guid correlationId, CancellationToken ct)
+    {
+        if (request.Lines is null || request.Lines.Count is < 1 or > 100)
+            throw new InventoryException("inventory.count_batch_size_invalid");
+        if (request.Lines.Select(line => line.LineId).Distinct().Count() != request.Lines.Count)
+            throw new InventoryException("inventory.count_batch_duplicate_line");
+
+        var now = clock.GetUtcNow();
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            string status;
+            await using (var count = new NpgsqlCommand("select status from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction))
+            {
+                Add(count, tenant.Value, entity, countId); status = (string?)await count.ExecuteScalarAsync(token) ?? throw new InventoryException("inventory.count_not_found");
+            }
+            if (status is not ("Draft" or "Counting")) throw new InventoryException("inventory.count_not_editable");
+
+            var errors = new List<CountLineEntryError>();
+            var lines = new Dictionary<Guid, (Guid ProductVariantId, Guid? SerialId, decimal Expected)>();
+            var ids = request.Lines.Select(line => line.LineId).ToArray();
+            await using (var command = new NpgsqlCommand("select id,product_variant_id,serial_id,expected_quantity from business_inventory.count_line where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and id=any($4)", context.Connection, context.Transaction))
+            {
+                Add(command, tenant.Value, entity, countId, ids); await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token)) lines[reader.GetGuid(0)] = new(reader.GetGuid(1), NullGuid(reader, 2), reader.GetDecimal(3));
+            }
+
+            foreach (var item in request.Lines)
+            {
+                if (item.CountedBaseQuantity < 0m) { errors.Add(new(item.LineId, "inventory.count_quantity_invalid")); continue; }
+                if (!lines.TryGetValue(item.LineId, out var line)) { errors.Add(new(item.LineId, "inventory.count_line_not_editable")); continue; }
+                var profile = await GetProfileInTransactionAsync(context, tenant.Value, entity, line.ProductVariantId, token)
+                    ?? throw new InventoryException("inventory.profile_not_found");
+                if (profile.Tracking == TrackingMode.Serial && (line.SerialId is null || line.Expected is not (0m or 1m) || item.CountedBaseQuantity is not (0m or 1m)))
+                    errors.Add(new(item.LineId, "inventory.serial_count_must_identify_one_unit"));
+                else if (profile.Tracking != TrackingMode.Serial && line.SerialId is not null)
+                    errors.Add(new(item.LineId, "inventory.traceability_not_enabled"));
+            }
+
+            if (errors.Count > 0) return new EnterCountLinesBatchResult(await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token), errors);
+
+            foreach (var item in request.Lines)
+            {
+                var line = lines[item.LineId];
+                await using var update = new NpgsqlCommand("update business_inventory.count_line set counted_quantity=$5,counted_unit_cost=$6,difference_quantity=$5-expected_quantity,entered_by=$7,entered_at=$8 where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and id=$4", context.Connection, context.Transaction);
+                Add(update, tenant.Value, entity, countId, item.LineId, item.CountedBaseQuantity, item.CountedUnitCost ?? (object)DBNull.Value, actor, now);
+                await update.ExecuteNonQueryAsync(token);
+            }
+            await using (var updateStatus = new NpgsqlCommand("update business_inventory.physical_count set status='Counting',version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction))
+            { Add(updateStatus, tenant.Value, entity, countId); await updateStatus.ExecuteNonQueryAsync(token); }
+            await AuditAsync(context, tenant.Value, entity, actor, "physical_count.lines_entered", "PhysicalCount", countId, correlationId, now, token);
+            return new EnterCountLinesBatchResult(await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token), []);
+        }, ct);
+    }
+
+    public async Task<PhysicalCountView> SubmitPhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid correlationId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            string status;
+            await using (var count = new NpgsqlCommand("select status from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction))
+            { Add(count, tenant.Value, entity, countId); status = (string?)await count.ExecuteScalarAsync(token) ?? throw new InventoryException("inventory.count_not_found"); }
+            if (status is "Approved" or "PendingApproval") return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
+            if (status == "Posted") return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
+            if (status is not ("Draft" or "Counting")) throw new InventoryException("inventory.count_not_submittable");
+            var state = await ReadCountSubmissionStateAsync(context, tenant.Value, entity, countId, now, token);
+            if (!state.HasLines || state.Incomplete) throw new InventoryException("inventory.count_lines_incomplete");
+            var policy = await ReadInventoryPolicyInTransactionAsync(context, tenant.Value, entity, token);
+            var next = state.HasVariance && policy.ApprovalMode == AdjustmentApprovalMode.ApprovalRequired ? "PendingApproval" : "Approved";
+            await using var update = new NpgsqlCommand("update business_inventory.physical_count set status=$4,submitted_by=$5,submitted_at=$6,version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
+            Add(update, tenant.Value, entity, countId, next, actor, now); await update.ExecuteNonQueryAsync(token);
+            await AuditAsync(context, tenant.Value, entity, actor, "physical_count.submitted", "PhysicalCount", countId, correlationId, now, token);
+            return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
+        }, ct);
+    }
+
+    public async Task<PhysicalCountView> ApprovePhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid correlationId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            string status; Guid createdBy;
+            await using (var count = new NpgsqlCommand("select status,created_by from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction))
+            { Add(count, tenant.Value, entity, countId); await using var reader = await count.ExecuteReaderAsync(token); if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.count_not_found"); status = reader.GetString(0); createdBy = reader.GetGuid(1); }
+            if (status == "Approved") return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
+            if (status != "PendingApproval") throw new InventoryException("inventory.count_not_pending_approval");
+            var policy = await ReadInventoryPolicyInTransactionAsync(context, tenant.Value, entity, token);
+            if (policy.SeparationOfDuties && createdBy == actor) throw new InventoryException("inventory.count_creator_cannot_approve");
+            await using var update = new NpgsqlCommand("update business_inventory.physical_count set status='Approved',approved_by=$4,approved_at=$5,version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
+            Add(update, tenant.Value, entity, countId, actor, now); await update.ExecuteNonQueryAsync(token);
+            await AuditAsync(context, tenant.Value, entity, actor, "physical_count.approved", "PhysicalCount", countId, correlationId, now, token);
+            return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
+        }, ct);
+    }
+
     public async Task<PhysicalCountLineView> AddPhysicalCountLineAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
         AddCountLineRequest request, Guid correlationId, CancellationToken ct)
     {
@@ -1113,11 +1209,18 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return new PhysicalCountsPage(items, totalCount, page, pageSize);
     }
 
-    public async Task<PhysicalCountLinesPage> GetPhysicalCountLinesAsync(TenantId tenant, Guid entity, Guid countId, string? search, int page, int pageSize, CancellationToken ct)
+    public async Task<PhysicalCountLinesPage> GetPhysicalCountLinesAsync(TenantId tenant, Guid entity, Guid countId, string? search, int page, int pageSize, CancellationToken ct, bool revealBlindExpected = true)
     {
         page = Math.Clamp(page, 1, 100000);
         pageSize = Math.Clamp(pageSize, 1, 100);
         await using var connection = await OpenTenantAsync(tenant, ct);
+        string countMode;
+        await using (var modeCommand = new NpgsqlCommand("select count_mode from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection))
+        {
+            Add(modeCommand, tenant.Value, entity, countId);
+            countMode = (string?)await modeCommand.ExecuteScalarAsync(ct) ?? throw new InventoryException("inventory.count_not_found");
+        }
+        var redactBlindExpected = string.Equals(countMode, "Blind", StringComparison.OrdinalIgnoreCase) && !revealBlindExpected;
         Guid[]? matchingVariants = null;
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1143,7 +1246,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         command.Parameters.AddWithValue((page - 1) * pageSize);
         var result = new List<PhysicalCountLineView>(pageSize);
         await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), NullGuid(reader, 5), NullGuid(reader, 6), reader.GetDecimal(7), reader.IsDBNull(8) ? null : reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetDecimal(9), NullGuid(reader, 10), reader.IsDBNull(11) ? null : reader.GetFieldValue<DateTimeOffset>(11)));
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), NullGuid(reader, 5), NullGuid(reader, 6), redactBlindExpected ? null : reader.GetDecimal(7), redactBlindExpected || reader.IsDBNull(8) ? null : reader.GetDecimal(8), redactBlindExpected || reader.IsDBNull(9) ? null : reader.GetDecimal(9), NullGuid(reader, 10), reader.IsDBNull(11) ? null : reader.GetFieldValue<DateTimeOffset>(11)));
         await reader.DisposeAsync();
 
         var variantIds = result.Select(line => line.ProductVariantId).Distinct().ToArray();
@@ -1183,18 +1286,24 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             await using (var count = new NpgsqlCommand("select warehouse_id,status,snapshot_at from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction))
             { Add(count, tenant.Value, entity, countId); await using var reader = await count.ExecuteReaderAsync(token); if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.count_not_found"); warehouseId = reader.GetGuid(0); status = reader.GetString(1); snapshot = reader.GetFieldValue<DateTimeOffset>(2); }
             if (status == "Posted") return await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token);
-            if (status is not ("Counting" or "Draft")) throw new InventoryException("inventory.count_not_postable");
+            if (status == "PendingApproval") throw new InventoryException("inventory.count_approval_required");
+            if (status is not ("Counting" or "Draft" or "Approved")) throw new InventoryException("inventory.count_not_postable");
             var lines = new List<CountLineRecord>();
             await using (var command = new NpgsqlCommand("select id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,expected_quantity,counted_quantity,counted_unit_cost,entered_at from business_inventory.count_line where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 order by id for update", context.Connection, context.Transaction))
             { Add(command, tenant.Value, entity, countId); await using var reader = await command.ExecuteReaderAsync(token); while (await reader.ReadAsync(token)) lines.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), Enum.Parse<StockStatus>(reader.GetString(4)), NullGuid(reader, 5), NullGuid(reader, 6), reader.GetDecimal(7), reader.IsDBNull(8) ? null : reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetDecimal(9), reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10))); }
             if (lines.Count == 0 || lines.Any(line => line.Counted is null)) throw new InventoryException("inventory.count_lines_incomplete");
+            var policy = await ReadInventoryPolicyInTransactionAsync(context, tenant.Value, entity, token);
+            var submission = await ReadCountSubmissionStateAsync(context, tenant.Value, entity, countId, now, token);
+            if (policy.ApprovalMode == AdjustmentApprovalMode.ApprovalRequired && submission.HasVariance && status != "Approved")
+                throw new InventoryException("inventory.count_approval_required");
+            await EnsureOperationalCutoffOpenAsync(context, tenant, entity, DateOnly.FromDateTime(now.UtcDateTime), token);
             var totalVariance = 0m; var posted = 0;
             foreach (var line in lines)
             {
                 var position = new StockPosition(tenant.Value, entity, line.ProductVariantId, line.WarehouseId, line.LocationId, line.Status, line.LotId, line.SerialId);
                 var balance = await ReadBalanceForUpdateAsync(context, position, token);
                 var movementSinceSnapshot = 0m;
-                await using (var movementSum = new NpgsqlCommand("select coalesce(sum(signed_base_quantity),0) from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4 and location_id=$5 and stock_status=$6 and lot_id is not distinct from $7::uuid and serial_id is not distinct from $8::uuid and effective_at>$9 and effective_at<=$10", context.Connection, context.Transaction))
+                await using (var movementSum = new NpgsqlCommand("select coalesce(sum(signed_base_quantity),0) from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4 and location_id=$5 and stock_status=$6 and lot_id is not distinct from $7::uuid and serial_id is not distinct from $8::uuid and created_at>$9 and created_at<=$10", context.Connection, context.Transaction))
                 { Add(movementSum, tenant.Value, entity, line.ProductVariantId, line.WarehouseId, line.LocationId, line.Status.ToString(), line.LotId ?? (object)DBNull.Value, line.SerialId ?? (object)DBNull.Value, snapshot, line.EnteredAt ?? now); movementSinceSnapshot = (decimal)(await movementSum.ExecuteScalarAsync(token) ?? 0m); }
                 var expectedAtCount = line.Expected + movementSinceSnapshot;
                 var delta = line.Counted!.Value - expectedAtCount; totalVariance += delta;
@@ -1816,6 +1925,32 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (cutoff is DateOnly date && operationalDate < date) throw new InventoryException("inventory.before_operational_cutoff");
     }
 
+    private static async Task<(bool HasLines, bool Incomplete, bool HasVariance)> ReadCountSubmissionStateAsync(
+        ITransactionContext context, Guid tenant, Guid entity, Guid countId, DateTimeOffset now, CancellationToken ct)
+    {
+        const string sql = """
+            select
+              exists(select 1 from business_inventory.count_line l where l.tenant_id=$1 and l.legal_entity_id=$2 and l.count_id=$3),
+              exists(select 1 from business_inventory.count_line l where l.tenant_id=$1 and l.legal_entity_id=$2 and l.count_id=$3 and l.counted_quantity is null),
+              exists(select 1 from business_inventory.count_line l where l.tenant_id=$1 and l.legal_entity_id=$2 and l.count_id=$3 and l.counted_quantity is not null and l.counted_quantity <> l.expected_quantity + coalesce((select sum(m.signed_base_quantity) from business_inventory.stock_movement_entry m where m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.product_variant_id=l.product_variant_id and m.warehouse_id=l.warehouse_id and m.location_id=l.location_id and m.stock_status=l.stock_status and m.lot_id is not distinct from l.lot_id and m.serial_id is not distinct from l.serial_id and m.created_at>c.snapshot_at and m.created_at<=coalesce(l.entered_at,$4)),0))
+            from business_inventory.physical_count c
+            where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3
+            """;
+        await using var command = new NpgsqlCommand(sql, context.Connection, context.Transaction);
+        Add(command, tenant, entity, countId, now); await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InventoryException("inventory.count_not_found");
+        return (reader.GetBoolean(0), reader.GetBoolean(1), reader.GetBoolean(2));
+    }
+
+    private static async Task<CountPolicy> ReadInventoryPolicyInTransactionAsync(ITransactionContext context, Guid tenant, Guid entity, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("select adjustment_approval_mode,separation_of_duties,operational_cutoff_date from business_inventory.inventory_policy where tenant_id=$1 and legal_entity_id=$2", context.Connection, context.Transaction);
+        Add(command, tenant, entity); await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct)
+            ? new(Enum.Parse<AdjustmentApprovalMode>(reader.GetString(0)), reader.GetBoolean(1), reader.IsDBNull(2) ? null : reader.GetFieldValue<DateOnly>(2))
+            : new(AdjustmentApprovalMode.DirectConfirm, true, null);
+    }
+
     private static async Task<bool> SeparationOfDutiesAsync(ITransactionContext context, Guid tenant, Guid entity, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("select coalesce(separation_of_duties,true) from business_inventory.inventory_policy where tenant_id=$1 and legal_entity_id=$2", context.Connection, context.Transaction);
@@ -1831,7 +1966,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     private static async Task<PhysicalCountView> GetPhysicalCountAsync(ITransactionContext context, Guid tenant, Guid entity, Guid countId, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("select c.count_number,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity),0) from business_inventory.physical_count c left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.count_id=c.id where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3 group by c.count_number,c.status", context.Connection, context.Transaction);
+        await using var command = new NpgsqlCommand("select c.count_number,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity - coalesce((select sum(m.signed_base_quantity) from business_inventory.stock_movement_entry m where m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.product_variant_id=l.product_variant_id and m.warehouse_id=l.warehouse_id and m.location_id=l.location_id and m.stock_status=l.stock_status and m.lot_id is not distinct from l.lot_id and m.serial_id is not distinct from l.serial_id and m.created_at>c.snapshot_at and m.created_at<=coalesce(l.entered_at,c.created_at)),0)),0) from business_inventory.physical_count c left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.count_id=c.id where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3 group by c.count_number,c.status", context.Connection, context.Transaction);
         Add(command, tenant, entity, countId); await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new InventoryException("inventory.count_not_found");
         return new PhysicalCountView(countId, reader.GetString(0), reader.GetString(1), checked((int)reader.GetInt64(2)), checked((int)reader.GetInt64(3)), reader.GetDecimal(4));
@@ -1938,6 +2073,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     private sealed record CountLineRecord(Guid Id, Guid ProductVariantId, Guid WarehouseId, Guid LocationId, StockStatus Status,
         Guid? LotId, Guid? SerialId, decimal Expected, decimal? Counted, decimal? CountedUnitCost, DateTimeOffset? EnteredAt);
+    private sealed record CountPolicy(AdjustmentApprovalMode ApprovalMode, bool SeparationOfDuties, DateOnly? OperationalCutoffDate);
     private sealed record ReversalMovement(Guid Id, Guid ProductVariantId, Guid WarehouseId, Guid LocationId,
         StockStatus Status, Guid? LotId, Guid? SerialId, decimal EnteredQuantity, Guid EnteredUomId,
         decimal ConversionFactor, decimal BaseQuantity, decimal SignedBaseQuantity, DateOnly OperationalDate,

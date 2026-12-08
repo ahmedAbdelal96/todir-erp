@@ -236,6 +236,6 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
     };
 
     assert.equal(count.varianceQuantity, -2);
-    assert.equal(countLine.difference, countLine.counted! - countLine.expected);
+    assert.equal(countLine.difference, countLine.counted! - countLine.expected!);
   });
 });

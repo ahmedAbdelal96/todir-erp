@@ -100,4 +100,93 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByRole("link", { name: "المخزون المستودعي", exact: true })).toHaveCount(0);
     await capture(page, "07-overview-mobile-en.png");
   });
+
+  test("commits an instant transfer through the real browser workflow", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/transfers");
+    await expect(page.getByText("التحويلات بين المستودعات والمواقع", { exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: /إنشاء تحويل جديد/ }).click();
+    const transferDialog = page.getByRole("dialog");
+    await expect(transferDialog).toBeVisible();
+
+    const productPicker = transferDialog.getByRole("combobox", { name: "الصنف*", exact: true });
+    await productPicker.fill("EG-2-0001");
+    await expect(page.getByRole("option").filter({ hasText: "EG-2-0001" }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click();
+
+    const selectors = transferDialog.getByRole("combobox");
+    await selectors.nth(2).selectOption({ label: "MAIN - المخزن الرئيسي" });
+    await selectors.nth(3).selectOption({ label: "CAIRO-DC - مركز توزيع القاهرة" });
+    const uomSelect = selectors.last();
+    await uomSelect.selectOption({ index: 1 });
+    await transferDialog.getByLabel("الكمية", { exact: true }).fill("1");
+    const invalidFields = await transferDialog.locator("input:invalid, select:invalid").evaluateAll(elements => elements.map(element => ({
+      tag: element.tagName,
+      type: (element as HTMLInputElement).type,
+      name: (element as HTMLInputElement).name,
+      ariaLabel: element.getAttribute("aria-label"),
+      value: (element as HTMLInputElement).value
+    })));
+    expect(invalidFields).toEqual([]);
+
+    const createResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST");
+    const shipResponse = page.waitForResponse(response => response.url().includes("/transfers/") && response.url().endsWith("/ship") && response.request().method() === "POST");
+    await transferDialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click();
+    const createdTransfer = await (await createResponse).json() as { transferId: string };
+    const shipResult = await shipResponse;
+    expect(shipResult.status()).toBe(200);
+    const shippedTransfer = await shipResult.json() as { status: string };
+    expect(shippedTransfer.status).toBe("Received");
+    await expect(transferDialog).toBeHidden();
+
+    // Reconcile from the persisted source after the two-step instant operation.
+    // This also proves a lost UI refresh cannot present a draft as completed.
+    await page.reload();
+    await expect(page.getByText("التحويلات بين المستودعات والمواقع", { exact: true }).first()).toBeVisible();
+    const transferRow = page.getByRole("row").filter({ hasText: createdTransfer.transferId });
+    await expect(transferRow).toBeVisible({ timeout: 15_000 });
+    await expect(transferRow).toContainText("تم الاستلام");
+    await capture(page, "09-transfer-instant-ar.png", false);
+  });
+
+  test("counting persists inline batch entry across refresh", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/counts");
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createDialog = page.getByRole("dialog");
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+    await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createdCount = await (await createCountResponse).json() as { number: string; lines: number };
+    expect(createdCount.lines).toBeGreaterThan(0);
+    await expect(createDialog).toBeHidden();
+
+    const countRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(countRow).toBeVisible({ timeout: 15_000 });
+    await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    const detailDialog = page.getByRole("dialog");
+    await expect(detailDialog.getByText("إدخال نتائج الجرد", { exact: true })).toBeVisible();
+    const quantityInputs = detailDialog.locator('input[type="number"]');
+    await expect(quantityInputs.first()).toBeVisible();
+    await quantityInputs.first().fill("0");
+    const batchEntryResponse = page.waitForResponse(response => response.url().includes("/entries") && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true }).click();
+    expect((await batchEntryResponse).status()).toBe(200);
+    await expect(detailDialog.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true })).toBeEnabled();
+    await detailDialog.getByRole("button", { name: "إغلاق", exact: true }).click();
+
+    await page.reload();
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+    const refreshedCountRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await refreshedCountRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    const reopened = page.getByRole("dialog");
+    await expect(reopened.locator('input[type="number"]').first()).toHaveValue("0");
+    await capture(page, "08-count-inline-batch-ar.png", false);
+  });
 });

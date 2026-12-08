@@ -215,7 +215,7 @@ export interface PhysicalCountLine {
   readonly stockStatus: string;
   readonly lotId?: string | null;
   readonly serialId?: string | null;
-  readonly expected: number;
+  readonly expected?: number | null;
   readonly counted?: number | null;
   readonly difference?: number | null;
   readonly enteredBy?: string | null;
@@ -528,6 +528,24 @@ export interface CreatePhysicalCountRequest {
 export interface EnterCountLineRequest {
   readonly countedBaseQuantity: number;
   readonly countedUnitCost?: number | null;
+}
+
+export interface EnterCountLineBatchItem extends EnterCountLineRequest {
+  readonly lineId: string;
+}
+
+export interface EnterCountLinesBatchRequest {
+  readonly lines: readonly EnterCountLineBatchItem[];
+}
+
+export interface CountLineEntryError {
+  readonly lineId: string;
+  readonly code: string;
+}
+
+export interface EnterCountLinesBatchResult {
+  readonly summary: PhysicalCount;
+  readonly errors: readonly CountLineEntryError[];
 }
 
 export interface AddCountLineRequest {

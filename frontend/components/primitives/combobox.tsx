@@ -149,6 +149,7 @@ export function ComboBox<T extends object = ComboBoxOption>({
     <AriaComboBox
       {...props}
       menuTrigger={menuTrigger}
+      inputValue={currentSearchTerm}
       onInputChange={handleInputChange}
       {...(isEffectiveDisabled !== undefined ? { isDisabled: isEffectiveDisabled } : {})}
       {...(isRequired !== undefined ? { isRequired } : {})}

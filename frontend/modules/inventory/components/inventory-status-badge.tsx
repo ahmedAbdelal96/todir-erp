@@ -57,6 +57,15 @@ export function InventoryStatusBadge({ status, type = "stock" }: InventoryStatus
     } else if (status === "InProgress") {
       tone = "warning";
       key = "counts.statuses.InProgress";
+    } else if (status === "Counting") {
+      tone = "warning";
+      key = "counts.statuses.Counting";
+    } else if (status === "PendingApproval") {
+      tone = "warning";
+      key = "counts.statuses.PendingApproval";
+    } else if (status === "Approved") {
+      tone = "info";
+      key = "counts.statuses.Approved";
     } else if (status === "Completed") {
       tone = "info";
       key = "counts.statuses.Completed";
@@ -82,6 +91,9 @@ export function InventoryStatusBadge({ status, type = "stock" }: InventoryStatus
     } else if (status === "PartiallyReceived") {
       tone = "info";
       key = "transfers.statuses.PartiallyReceived";
+    } else if (status === "Received") {
+      tone = "success";
+      key = "transfers.statuses.Received";
     } else if (status === "Completed") {
       tone = "success";
       key = "transfers.statuses.Completed";

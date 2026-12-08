@@ -20,6 +20,8 @@ import type {
   CreateTransferRequest,
   CreateWarehouseRequest,
   EnterCountLineRequest,
+  EnterCountLinesBatchRequest,
+  ResolveInventoryScanRequest,
   AddCountLineRequest,
   MoveLocationRequest,
   ReceiveTransferRequest,
@@ -83,6 +85,7 @@ export function useInventoryPermissions() {
       canReleaseReservation: canPerformAction(effectiveAccess, "inventory.reservation.release", "inventory"),
       canCreateCount: canPerformAction(effectiveAccess, "inventory.count.create", "inventory"),
       canEnterCount: canPerformAction(effectiveAccess, "inventory.count.enter", "inventory"),
+      canApproveCount: canPerformAction(effectiveAccess, "inventory.count.approve", "inventory"),
       canPostCount: canPerformAction(effectiveAccess, "inventory.count.post", "inventory"),
       canCreateAdjustment: canPerformAction(effectiveAccess, "inventory.adjustment.create", "inventory"),
       canApproveAdjustment: canPerformAction(effectiveAccess, "inventory.adjustment.approve", "inventory"),
@@ -114,6 +117,7 @@ export function useInventoryPermissions() {
     canReleaseReservation: permSet ? permSet.hasPermission("inventory.reservation.release") : true,
     canCreateCount: permSet ? permSet.hasPermission("inventory.count.create") : true,
     canEnterCount: permSet ? permSet.hasPermission("inventory.count.enter") : true,
+    canApproveCount: permSet ? permSet.hasPermission("inventory.count.approve") : true,
     canPostCount: permSet ? permSet.hasPermission("inventory.count.post") : true,
     canCreateAdjustment: permSet ? permSet.hasPermission("inventory.adjustment.create") : true,
     canApproveAdjustment: permSet ? permSet.hasPermission("inventory.adjustment.approve") : true,
@@ -496,11 +500,39 @@ export function useInventoryMutations(legalEntityId: string) {
     }
   });
 
+  const resolveScan = useMutation({
+    mutationFn: (request: ResolveInventoryScanRequest) => inventoryApi.resolveScan(legalEntityId, request)
+  });
+
   const enterPhysicalCountLine = useMutation({
     mutationFn: ({ countId, lineId, request }: { countId: string; lineId: string; request: EnterCountLineRequest }) =>
       inventoryApi.enterPhysicalCountLine(legalEntityId, countId, lineId, request),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId, "lines"] });
+    }
+  });
+
+  const enterPhysicalCountLinesBatch = useMutation({
+    mutationFn: ({ countId, request }: { countId: string; request: EnterCountLinesBatchRequest }) =>
+      inventoryApi.enterPhysicalCountLinesBatch(legalEntityId, countId, request),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId] });
+    }
+  });
+
+  const submitPhysicalCount = useMutation({
+    mutationFn: ({ countId }: { countId: string }) => inventoryApi.submitPhysicalCount(legalEntityId, countId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId] });
+    }
+  });
+
+  const approvePhysicalCount = useMutation({
+    mutationFn: ({ countId }: { countId: string }) => inventoryApi.approvePhysicalCount(legalEntityId, countId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId] });
     }
   });
 
@@ -548,7 +580,11 @@ export function useInventoryMutations(legalEntityId: string) {
     createLot,
     createSerial,
     createPhysicalCount,
+    resolveScan,
     enterPhysicalCountLine,
+    enterPhysicalCountLinesBatch,
+    submitPhysicalCount,
+    approvePhysicalCount,
     addPhysicalCountLine,
     postPhysicalCount
   };

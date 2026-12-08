@@ -941,6 +941,146 @@ public sealed class InventoryPostgresIntegrationTests
         Assert.Equal("Return", await ReadOperationTypeAsync(dataSource, tenantId, entityId, returnOperationId));
     }
 
+    [Fact]
+    public async Task PhysicalCountBatchBlindAndApprovalControlsUseRealPostgres()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0007:default");
+        var creatorId = Stable($"{tenantId:D}:identity:admin");
+        var approverId = Stable($"{tenantId:D}:identity:count-approver");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, creatorId, entityId,
+            new CreateWarehouseRequest($"CNT-{suffix[..8]}", "Physical count controls", LocationTrackingMode.WarehouseOnly, null),
+            Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+
+        try
+        {
+            await repository.SavePolicyAsync(tenant, creatorId, entityId,
+                new UpdateInventoryPolicyRequest(AdjustmentApprovalMode.ApprovalRequired, true, null), Guid.CreateVersion7(), default);
+            await repository.OpenAsync(tenant, creatorId, entityId,
+                new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 10m, today, today,
+                    $"inventory-count-control-opening-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+
+            var count = await repository.CreatePhysicalCountAsync(tenant, creatorId, entityId,
+                new CreatePhysicalCountRequest(warehouse.Id, "Simple"), Guid.CreateVersion7(), default);
+            var line = Assert.Single(await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, 100, default));
+            var invalidBatch = await repository.EnterPhysicalCountLinesBatchAsync(tenant, creatorId, entityId, count.Id,
+                new EnterCountLinesBatchRequest([new(line.Id, 8m), new(Guid.NewGuid(), 3m)]), Guid.CreateVersion7(), default);
+            Assert.Single(invalidBatch.Errors, error => error.Code == "inventory.count_line_not_editable");
+            Assert.Equal(0, invalidBatch.Summary.CountedLines);
+
+            var entered = await repository.EnterPhysicalCountLinesBatchAsync(tenant, creatorId, entityId, count.Id,
+                new EnterCountLinesBatchRequest([new(line.Id, 8m)]), Guid.CreateVersion7(), default);
+            Assert.Empty(entered.Errors);
+            Assert.Equal(1, entered.Summary.CountedLines);
+            var beforeRejectedPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+            var rejected = await Assert.ThrowsAsync<InventoryException>(() => repository.PostPhysicalCountAsync(tenant, creatorId, entityId,
+                count.Id, $"inventory-count-control-post-{suffix}", Guid.CreateVersion7(), null, default));
+            Assert.Equal("inventory.count_approval_required", rejected.Code);
+            Assert.Equal(beforeRejectedPost, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+
+            var submitted = await repository.SubmitPhysicalCountAsync(tenant, creatorId, entityId, count.Id, Guid.CreateVersion7(), default);
+            Assert.Equal("PendingApproval", submitted.Status);
+            var creatorApproval = await Assert.ThrowsAsync<InventoryException>(() => repository.ApprovePhysicalCountAsync(tenant, creatorId, entityId, count.Id, Guid.CreateVersion7(), default));
+            Assert.Equal("inventory.count_creator_cannot_approve", creatorApproval.Code);
+            var approved = await repository.ApprovePhysicalCountAsync(tenant, approverId, entityId, count.Id, Guid.CreateVersion7(), default);
+            Assert.Equal("Approved", approved.Status);
+            var posted = await repository.PostPhysicalCountAsync(tenant, approverId, entityId, count.Id,
+                $"inventory-count-control-post-{suffix}", Guid.CreateVersion7(), null, default);
+            Assert.Equal("Posted", posted.Status);
+            Assert.Equal(-2m, posted.VarianceQuantity);
+            var afterPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+            var replay = await repository.PostPhysicalCountAsync(tenant, approverId, entityId, count.Id,
+                $"inventory-count-control-post-{suffix}", Guid.CreateVersion7(), null, default);
+            Assert.Equal("Posted", replay.Status);
+            Assert.Equal(afterPost, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+
+            var blind = await repository.CreatePhysicalCountAsync(tenant, creatorId, entityId,
+                new CreatePhysicalCountRequest(warehouse.Id, "Blind"), Guid.CreateVersion7(), default);
+            var hidden = await repository.GetPhysicalCountLinesAsync(tenant, entityId, blind.Id, null, 1, 100, default, false);
+            var revealed = await repository.GetPhysicalCountLinesAsync(tenant, entityId, blind.Id, null, 1, 100, default, true);
+            Assert.Single(hidden.Items);
+            Assert.Null(hidden.Items[0].Expected);
+            Assert.Null(hidden.Items[0].Difference);
+            Assert.Equal(8m, revealed.Items[0].Expected);
+        }
+        finally
+        {
+            await repository.SavePolicyAsync(tenant, creatorId, entityId,
+                new UpdateInventoryPolicyRequest(AdjustmentApprovalMode.DirectConfirm, true, null), Guid.CreateVersion7(), default);
+        }
+    }
+
+    [Fact]
+    public async Task PhysicalCountHandlesThousandPositionsAndMovementReconciliation()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0007:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"BIG-{suffix[..8]}", "Large count acceptance", LocationTrackingMode.Locations, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var locations = new List<Guid>(1000);
+        for (var index = 0; index < 1000; index++)
+        {
+            var location = await repository.CreateLocationAsync(tenant, actorId, entityId,
+                new CreateLocationRequest(warehouse.Id, null, $"BIN-{index:0000}-{suffix[..4]}", $"Count bin {index + 1}", "Bin", null, true, true, true),
+                Guid.CreateVersion7(), default);
+            locations.Add(location.Id);
+            await repository.ReceiveAsync(tenant, actorId, entityId,
+                new ConfirmStockMovementRequest(variantId, warehouse.Id, location.Id, unitId, 1m, today, today,
+                    $"inventory-large-count-{suffix}-{index}", "inventory", null), Guid.CreateVersion7(), null, default);
+        }
+
+        var count = await repository.CreatePhysicalCountAsync(tenant, actorId, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Full"), Guid.CreateVersion7(), default);
+        var lines = new List<PhysicalCountLineView>();
+        for (var page = 1; page <= 10; page++)
+            lines.AddRange((await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, null, page, 100, default)).Items);
+        Assert.Equal(1000, lines.Count);
+        var movementLocation = locations[0];
+        await repository.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, movementLocation, unitId, 1m, today, today,
+                $"inventory-large-count-movement-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+
+        foreach (var batch in lines.Chunk(100))
+        {
+            var entries = batch.Select(line => new EnterCountLineBatchItem(line.Id,
+                line.LocationId == movementLocation ? 2m : 1m)).ToArray();
+            var result = await repository.EnterPhysicalCountLinesBatchAsync(tenant, actorId, entityId, count.Id,
+                new EnterCountLinesBatchRequest(entries), Guid.CreateVersion7(), default);
+            Assert.Empty(result.Errors);
+        }
+
+        var posted = await repository.PostPhysicalCountAsync(tenant, actorId, entityId, count.Id,
+            $"inventory-large-count-post-{suffix}", Guid.CreateVersion7(), null, default);
+        Assert.Equal("Posted", posted.Status);
+        Assert.Equal(0m, posted.VarianceQuantity);
+        Assert.Equal(1000, posted.CountedLines);
+    }
+
     private static async Task<Guid> FindBaseUomAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid variantId)
     {
         await using var connection = await dataSource.OpenConnectionAsync();

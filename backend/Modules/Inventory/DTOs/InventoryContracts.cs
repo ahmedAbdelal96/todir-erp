@@ -61,9 +61,13 @@ public sealed record ProductLocatorView(Guid ProductVariantId, Guid WarehouseId,
     string LocationPath, string StockStatus, Guid? LotId, Guid? SerialId, decimal OnHand, decimal Reserved, decimal Available);
 public sealed record CreatePhysicalCountRequest(Guid WarehouseId, string Mode = "Full");
 public sealed record EnterCountLineRequest(decimal CountedBaseQuantity, decimal? CountedUnitCost = null);
+public sealed record EnterCountLineBatchItem(Guid LineId, decimal CountedBaseQuantity, decimal? CountedUnitCost = null);
+public sealed record EnterCountLinesBatchRequest(IReadOnlyList<EnterCountLineBatchItem> Lines);
+public sealed record CountLineEntryError(Guid LineId, string Code);
+public sealed record EnterCountLinesBatchResult(PhysicalCountView Summary, IReadOnlyList<CountLineEntryError> Errors);
 public sealed record AddCountLineRequest(Guid ProductVariantId, Guid LocationId, string StockStatus = "Available", Guid? LotId = null, Guid? SerialId = null);
 public sealed record PhysicalCountLineView(Guid Id, Guid ProductVariantId, Guid WarehouseId, Guid LocationId, string StockStatus,
-    Guid? LotId, Guid? SerialId, decimal Expected, decimal? Counted, decimal? Difference, Guid? EnteredBy, DateTimeOffset? EnteredAt,
+    Guid? LotId, Guid? SerialId, decimal? Expected, decimal? Counted, decimal? Difference, Guid? EnteredBy, DateTimeOffset? EnteredAt,
     string? ProductDisplayName = null, string? ProductSku = null, string? BaseUomCode = null);
 public sealed record PhysicalCountLinesPage(IReadOnlyList<PhysicalCountLineView> Items, int TotalCount, int Page, int PageSize);
 public sealed record PhysicalCountView(Guid Id, string Number, string Status, int Lines, int CountedLines, decimal VarianceQuantity);

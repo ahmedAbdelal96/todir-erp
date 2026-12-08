@@ -10,6 +10,8 @@ import type {
   CreateLocationRequest,
   CreateLotRequest,
   CreatePhysicalCountRequest,
+  EnterCountLinesBatchRequest,
+  EnterCountLinesBatchResult,
   CreateSerialRequest,
   CreateTransferRequest,
   CreateWarehouseRequest,
@@ -395,6 +397,18 @@ export const inventoryApi = {
       method: "PUT",
       body: JSON.stringify(request)
     }),
+
+  enterPhysicalCountLinesBatch: (entityId: string, countId: string, request: EnterCountLinesBatchRequest): Promise<EnterCountLinesBatchResult> =>
+    httpClient<EnterCountLinesBatchResult>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/entries`), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  submitPhysicalCount: (entityId: string, countId: string): Promise<PhysicalCount> =>
+    httpClient<PhysicalCount>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/submit`), { method: "POST" }),
+
+  approvePhysicalCount: (entityId: string, countId: string): Promise<PhysicalCount> =>
+    httpClient<PhysicalCount>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/approve`), { method: "POST" }),
 
   postPhysicalCount: (entityId: string, countId: string, idempotencyKey?: string): Promise<PhysicalCount> =>
     httpClient<PhysicalCount>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/post`), {
