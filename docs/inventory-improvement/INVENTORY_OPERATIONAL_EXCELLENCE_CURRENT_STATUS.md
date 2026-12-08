@@ -2,13 +2,13 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `e6b7825df615c88aefe14b55918ddb745493dfd1`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`, started from `19b6db52769bb1a392632315ea55eac8fbe1ee1e`; the final documentation delivery commit is reported separately. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
 - Local disposable PostgreSQL databases: `todir_purchasing_vertical_20261208` and its isolated acceptance clone `todir_quality_acceptance_vertical_20261208`, PostgreSQL 18 on host port 15433. The shared 15432 volume was not modified.
 - Canonical DbMigrator and Development Seed completed locally on the disposable database: 321 ordered scripts from 29 module manifests, Development Seed version 2026-10-10, runtime role `erp_app` and separate admin role.
-- Latest real API + PostgreSQL + Vite + Chromium rerun is not accepted as complete: the mobile/English test passed, while the desktop test was unstable on the local host. The prior 2/2 result is historical and superseded by the latest source/seed change.
+- Latest real API + PostgreSQL + Vite + Chromium rerun passed 2/2 on the isolated database after the transfer-retry correction; the desktop and mobile/English journeys were both inspected.
 - Arabic desktop, Arabic mobile form, English mobile navigation, real balance summary, real traceability rows, real route subtitles, and no document overflow were inspected.
 - Inventory PostgreSQL integration: 16/16, including same-warehouse distinct-location transfer validation, atomic two-line Purchasing receipt/replay, and explicit Return operation purpose.
 - Purchasing vertical real-stack proof: QA-11 and QA-11b 2/2; Purchasing module tests 10/10; real API Purchasing physical receipt 1/1 and procure-to-receipt workflow 1/1. The new `payload_hash` migration applied and the acceptance clone recorded 8/8 hashed receipt links.
@@ -19,7 +19,7 @@ This status is bound to implementation source commit `e6b7825df615c88aefe14b5591
 - FinanceBase: 35/35.
 - Architecture: 23/23.
 - SeedData: 9/9 with disposable databases and migration lease coverage.
-- API, DbMigrator, and Integration Release builds passed; API composition tests (5/5) and Architecture tests (23/23) passed. Frontend Release build passed. Frontend typecheck remains not green because the current dependency declaration set reports external `ag-grid` and `react-aria-components` diagnostics; no diagnostic was reported from the changed Purchasing receipt files.
+- API, DbMigrator, and Integration Release builds passed; API composition tests (5/5) and Architecture tests (23/23) passed. Frontend typecheck, frontend architecture, localization, API drift, frontend unit suite (321/321), and Frontend Release build passed. The Vite build emitted only existing chunk-size warnings.
 
 ## Engineering corrections included
 
@@ -35,6 +35,7 @@ This status is bound to implementation source commit `e6b7825df615c88aefe14b5591
 - The canonical development seed includes a zero-balance lot record for traceability acceptance without changing the existing stock balance oracle.
 - Purchasing receipt commands now carry a canonical payload hash for stable header replay and changed-payload rejection; the migration is forward-only and the baseline schema was left immutable.
 - Purchasing-triggered receipt routes now verify Inventory's canonical `inventory.receipt.confirm` permission at every requested warehouse branch or branchless legal-entity scope. Non-valuated stock ignores commercial PO cost when entering Inventory; perpetual valuation still receives the approved source cost/currency for Ledger valuation.
+- Transfer receipt retries now preserve the same idempotency key for the same quantity/date payload and rotate it only when the user changes that payload; the posting date is visible and validated against the operational date. Purchasing receipt screens now consume Inventory only through its public frontend boundary.
 
 ## Mandatory work still open
 

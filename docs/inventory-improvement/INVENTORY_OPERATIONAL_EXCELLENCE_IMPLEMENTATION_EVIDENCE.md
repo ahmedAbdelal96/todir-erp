@@ -3,7 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation source SHA: `f3b3776c26939fb319a758143cacfb770081c22f`.
+- Verified implementation source SHA: `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`.
 - Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
@@ -24,20 +24,23 @@
 | FinanceBase owner regression | `dotnet test backend/Tests/Modules/FinanceBase/FinanceBaseTests.csproj -c Release --no-restore` — 35 passed, 0 failed |
 | Architecture | `dotnet test backend/Tests/Architecture/ArchitectureTests.csproj -c Release --no-restore` — 23 passed, 0 failed |
 | Seed/migration | `dotnet test backend/Tests/SeedData/SeedDataTests.csproj -c Release --no-restore` — 9 passed, 0 failed |
-| Frontend TypeScript | Latest post-change attempt — NOT VERIFIED: TypeScript runtime failed host allocation (`VirtualAlloc ... errno=1455`); no TypeScript diagnostic was produced |
-| Frontend Release build | Historical PASS before the latest UOM-control edits; current post-change build remains to be rerun on a stable host |
-| Real browser | Latest local reruns: mobile/English test passed; the desktop test did not produce a reliable final pass (one run exited Chromium with code `3221226505`, another timed out loading the direct traceability route). The earlier 2/2 result is retained as historical evidence only and is superseded for final acceptance by this latest source/seed change. |
+| Frontend TypeScript | `pnpm run typecheck` — PASS |
+| Frontend architecture/localization | `pnpm run architecture:frontend` — PASS |
+| API drift | `pnpm run api:drift` — PASS; 64 API paths |
+| Frontend unit suite | `pnpm run test:frontend` — 321 passed, 0 failed |
+| Frontend Release build | `pnpm --dir frontend build` — PASS; existing chunk-size warnings only |
+| Real browser | `pnpm --dir frontend test:e2e tests/e2e/inventory-real-stack.spec.ts` — 2 passed in 31.1s on isolated PostgreSQL runtime; fresh screenshots inspected |
 
 ## Latest continuation evidence
 
 - Same-warehouse transfer validation was exercised by `SameWarehouseDistinctLocationsAreValidTransferPositions`: distinct locations are accepted and identical source/destination locations are rejected.
 - The transfer dialog now opens with blank product/warehouse/quantity/UOM choices, Catalog-owned UOMs, explicit location choices where applicable, visible operational/posting dates, one stable idempotency key per dialog intent, and a stable source document identity.
 - `dotnet build backend/DbMigrator/DbMigrator.csproj -c Release --no-restore` passed after adding the canonical zero-balance `LOT-SEED-001` traceability fixture. The existing stock oracle is unchanged.
-- `pnpm --dir frontend run build` passed before the final browser reruns; the subsequent typecheck attempt terminated with a host memory allocation failure (`VirtualAlloc ... errno=1455`), not a TypeScript diagnostic. It must be rerun on a stable host before acceptance.
+- `pnpm --dir frontend build` and `pnpm run typecheck` passed after the transfer retry and public-boundary corrections.
 - The latest backend/API verification also passed `Purchasing` Release build, API composition 5/5, and Architecture 23/23 after the bounded balance-page and transactional receipt changes.
 - The transactional Purchasing receipt regression proves invalid multi-line batches roll back, valid two-line batches commit once, exact replay returns the same operation identities, and return intake persists the `Return` operation purpose. This does not replace the remaining owner-module financial and custody fixtures.
 - The bounded balance page uses a stable identity cursor and limit+1 continuation; the read-path regression proves page continuation without duplicate positions and without read-side expiry/outbox writes.
-- Receive, issue, status-change, and opening forms now expose Catalog-owned UOM selection and explicit blank warehouse/UOM options. Current frontend compilation remains unverified because of the host allocation failure above.
+- Receive, issue, status-change, and opening forms expose Catalog-owned UOM selection and explicit blank warehouse/UOM options. Transfer receipt retries preserve idempotency for unchanged payloads and expose posting-date validation.
 
 The first Catalog and SeedData attempts intentionally failed because the test-specific local connection variables were absent. They were not source failures; reruns with the approved disposable admin/runtime connections passed completely. No credentials are included in this evidence.
 
@@ -149,4 +152,13 @@ This section is the current evidence for the first vertical workflow. Earlier se
 - Fixture corrections were contract-preserving: fractional quantity now uses seeded `EG-2-0005` (`KG`) instead of `EG-2-0001` (`PACK`); Perpetual receipts provide explicit `unitCost=1 EGP`; return reconciliation asserts Inventory `Return`; offline package proof supplies the documented signing secret. These changes expose and verify existing domain rules rather than relaxing them.
 - Initial full POS run on a reused acceptance database was not accepted because prior mutating cases contaminated shared state and exposed missing test setup. A fresh database rerun after the fixture corrections is the authoritative `16/16` result.
 - Boundary: this proves the Sales/POS slice and does not close remaining Purchasing financial reconciliation, Warehouse/Location transfer, physical count, Manufacturing/Service/Projects/FixedAssets integration, full T01–T48/IN00–IN35 coverage, performance/user-effort envelope, or final operational acceptance.
+
+## 2026-12-08 Transfer retry and frontend boundary closure — source `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`
+
+- Real browser command: `pnpm --dir frontend test:e2e tests/e2e/inventory-real-stack.spec.ts` with `TODIR_DATABASE_CONNECTION` bound to `todir_pos_full_acceptance_20261208` on host port `15433`; result `2 passed (31.1s)`. The run used real authentication, API, PostgreSQL data, Vite, and Chromium with one worker.
+- Visual evidence: fresh `01-overview-ar.png`, `04-transfer-modal-ar.png`, `06-receive-mobile-ar.png`, and `07-overview-mobile-en.png` were inspected. The transfer form shows no arbitrary warehouse/quantity/UOM values; both operational and posting dates are visible. English navigation is English while seeded Arabic business data remains preserved. No document overflow was observed in the mobile journey.
+- Reliability correction: `ReceiveTransferModal` retains one idempotency key across retry for the same quantity and date payload, rotates the key only when payload values change, and validates `postingDate >= operationalDate`. This protects a committed receipt from duplicate creation after a lost response while allowing a deliberate changed payload to be a new command.
+- Architecture correction: Purchasing receipt screens now import Inventory hooks through `inventory/public.ts`; `pnpm run architecture:frontend` passed boundary, fixture, and localization checks.
+- Current frontend gates after this source change: `pnpm run typecheck` PASS; `pnpm run architecture:frontend` PASS; `pnpm run api:drift` PASS for 64 API paths; `pnpm run test:frontend` PASS 321/321; `pnpm --dir frontend build` PASS with only existing chunk-size warnings.
+- Boundary: this closes only the transfer-form retry and frontend boundary defects. It does not prove a committed multi-line transfer mutation, authorization revocation, physical-count acceptance, owner-module financial integration, complete T01–T48/IN00–IN35 coverage, or module completion.
 

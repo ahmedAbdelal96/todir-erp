@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `e6b7825df615c88aefe14b55918ddb745493dfd1`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest implementation source SHA is `2b9cd298f8a0115bd7801a14542c4052c70d7e4d`; the final documentation delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -24,6 +24,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 16. The real Purchasing receipt vertical proof passed QA-11/QA-11b 2/2, Purchasing 10/10, real API physical receipt 1/1, and procure-to-receipt workflow 1/1. The acceptance clone contains 8/8 hashed receipt links.
 17. The current post-change gates passed: Architecture 23/23, Inventory 16/16, API Release build with 0 warnings/0 errors, and DbMigrator Release build with 0 warnings/0 errors. Quality acceptance remains 28/28 with the local configured RabbitMQ credentials.
 18. Sales/POS vertical evidence passed Sales identity/fulfillment 1/1, CrossOwner recovery 5/5, and the complete POS acceptance class 16/16 on a fresh migrated/seeded database. POS acceptance fixtures now use a fractional KG SKU, approved receipt cost/currency, `Return` operation semantics, and an explicit offline signing secret.
+19. The transfer receipt UI now preserves retry idempotency for an unchanged payload, rotates identity only after payload edits, exposes both dates, and rejects posting before operational date. Purchasing receipt screens now use Inventory's public frontend contract. Frontend typecheck, architecture, localization, API drift, frontend unit suite 321/321, Vite build, and real browser acceptance 2/2 passed after this change.
 
 ## Current unfinished items
 
@@ -32,12 +33,11 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Execute branch/warehouse transition authorization, cost-redaction, revocation, and cross-entity API tests.
 - Execute large-count, >500-position, bounded batch, performance, and user-effort measurements.
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
-- Stabilize and rerun the complete desktop real-stack browser journey after the latest seed/runtime change; the latest run had one passing mobile test but the desktop test was not a reliable pass on this host.
-- Re-run frontend typecheck and a current frontend Release build after the latest UOM-control changes. The latest typecheck attempt failed at the host runtime with `VirtualAlloc ... errno=1455`; it produced no TypeScript diagnostic and is not a source pass.
+- Extend real-stack browser evidence from the verified forms/read journeys to committed mutations, refresh/retry recovery, and permission-revocation scenarios.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
 - Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and recovery after Purchasing completion failure; the current two-line atomic/replay oracle and changed-payload rejection are proven, but the full cross-owner financial oracle remains open.
 
 ## Next executable action
 
-Continue with the next complete vertical workflow, beginning with the remaining receipt edge matrix above and then Sales fulfillment. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Continue with the next complete vertical workflow, beginning with the remaining receipt edge matrix above and then warehouse/location transfer mutations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
