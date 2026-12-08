@@ -776,6 +776,7 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
     [Fact]
     public async Task ManagerVarianceAndOfflineConflictWorkflowsAreAuthorizedAuditedAndIdempotent()
     {
+        Environment.SetEnvironmentVariable("TODIR_POS_OFFLINE_SIGNING_SECRET", "pos-offline-acceptance-secret");
         var connectionString = Required("TODIR_DATABASE_CONNECTION");
         var adminConnectionString = Required("TODIR_P04_ADMIN_CONNECTION");
         await using var admin = new NpgsqlConnection(adminConnectionString);
@@ -971,14 +972,16 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         var locationId = warehouse.GetProperty("defaultLocationId").GetGuid();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        var weightedCatalog = await GetJsonAsync(client, "/api/v1/pos/catalog/barcode/EG-2-0001?legalEntityId=" + AtlasEntity.ToString("D"));
+        // EG-2-0005 is a seeded fractional KG variant; EG-2-0001 is a PACK and
+        // must reject the deliberately fractional quantity used by this oracle.
+        var weightedCatalog = await GetJsonAsync(client, "/api/v1/pos/catalog/barcode/EG-2-0005?legalEntityId=" + AtlasEntity.ToString("D"));
         var weightedVariantId = weightedCatalog.GetProperty("productVariantId").GetGuid();
         var weightedUomId = weightedCatalog.GetProperty("baseUomId").GetGuid();
-        using var weightedReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = weightedVariantId, warehouseId, locationId, enteredUomId = weightedUomId, enteredQuantity = 5m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-weighted-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available" });
+        using var weightedReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = weightedVariantId, warehouseId, locationId, enteredUomId = weightedUomId, enteredQuantity = 5m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-weighted-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available", unitCost = 1m, currencyCode = "EGP" });
         Assert.True(weightedReceipt.StatusCode == HttpStatusCode.Created, await weightedReceipt.Content.ReadAsStringAsync());
         using var weightedCartResponse = await PostJsonAsync(client, "/api/v1/pos/carts", new { sessionId, currencyCode = "EGP", customerPartyId });
         var weightedCartId = (await ReadJsonAsync(weightedCartResponse)).GetProperty("id").GetGuid();
-        using var weightedScan = await PostJsonAsync(client, $"/api/v1/pos/carts/{weightedCartId:D}/scan", new { skuOrBarcode = "EG-2-0001", quantity = 2.5m, legalEntityId = AtlasEntity, priceListId });
+        using var weightedScan = await PostJsonAsync(client, $"/api/v1/pos/carts/{weightedCartId:D}/scan", new { skuOrBarcode = "EG-2-0005", quantity = 2.5m, legalEntityId = AtlasEntity, priceListId });
         Assert.Equal(HttpStatusCode.Created, weightedScan.StatusCode);
         var weightedBody = await ReadJsonAsync(weightedScan);
         Assert.Equal(2, weightedBody.GetProperty("version").GetInt32());
@@ -992,7 +995,7 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         using var lotCreate = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/lots", new { productVariantId = lotVariantId, lotNumber = $"POS-LOT-{Guid.CreateVersion7():N}", manufacturedOn = today, expiresOn = today.AddYears(1), supplierReference = "POS acceptance" });
         Assert.True(lotCreate.StatusCode == HttpStatusCode.Created, await lotCreate.Content.ReadAsStringAsync());
         var lotId = (await ReadJsonAsync(lotCreate)).GetProperty("id").GetGuid();
-        using var lotReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = lotVariantId, warehouseId, locationId, enteredUomId = lotUomId, enteredQuantity = 2m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-lot-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available", lotId });
+        using var lotReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = lotVariantId, warehouseId, locationId, enteredUomId = lotUomId, enteredQuantity = 2m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-lot-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available", lotId, unitCost = 1m, currencyCode = "EGP" });
         Assert.True(lotReceipt.StatusCode == HttpStatusCode.Created, await lotReceipt.Content.ReadAsStringAsync());
         var lotCart = await CreateAndScanAsync(client, sessionId, customerPartyId, priceListId, "EG-1-0002", lotId, null);
         var lotCheckout = await CheckoutCashAsync(client, lotCart.CartId, lotCart.Total, cashAccountId);
@@ -1010,7 +1013,7 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         using var serialCreate = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/serials", new { productVariantId = serialVariantId, serialNumber = $"POS-SERIAL-{Guid.CreateVersion7():N}" });
         Assert.True(serialCreate.StatusCode == HttpStatusCode.Created, await serialCreate.Content.ReadAsStringAsync());
         var serialId = (await ReadJsonAsync(serialCreate)).GetProperty("id").GetGuid();
-        using var serialReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = serialVariantId, warehouseId, locationId, enteredUomId = serialUomId, enteredQuantity = 1m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-serial-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available", serialId });
+        using var serialReceipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new { productVariantId = serialVariantId, warehouseId, locationId, enteredUomId = serialUomId, enteredQuantity = 1m, operationalDate = today, postingDate = today, idempotencyKey = $"pos-serial-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-acceptance", status = "Available", serialId, unitCost = 1m, currencyCode = "EGP" });
         Assert.True(serialReceipt.StatusCode == HttpStatusCode.Created, await serialReceipt.Content.ReadAsStringAsync());
         var serialCart = await CreateAndScanAsync(client, sessionId, customerPartyId, priceListId, "EG-2-0003", null, serialId);
         var serialCheckout = await CheckoutCashAsync(client, serialCart.CartId, serialCart.Total, cashAccountId);
@@ -1068,7 +1071,9 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
             idempotencyKey = $"pos-race-receipt-{Guid.CreateVersion7():N}",
             sourceModule = "pos-acceptance",
             status = "Available",
-            serialId
+            serialId,
+            unitCost = 1m,
+            currencyCode = "EGP"
         });
         Assert.Equal(HttpStatusCode.Created, receipt.StatusCode);
         var cartA = await CreateAndScanAsync(clientA, sessionId, customerPartyId, priceListId, "EG-2-0003", null, serialId);
@@ -1134,7 +1139,7 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         Assert.Equal(1, conflicts);
         Assert.Single(returnIds);
         Assert.Equal(1L, await ScalarAsync(admin, "select count(*) from business_pos.pos_return_line where tenant_id=$1 and original_sale_line_id=$2 and quantity=1", AtlasTenant, saleLineId));
-        Assert.Equal(1L, await ScalarAsync(admin, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and source_document_id=$2 and operation_type='Receipt' and status='Confirmed'", AtlasTenant, saleLineId));
+        Assert.Equal(1L, await ScalarAsync(admin, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and source_document_id=$2 and operation_type='Return' and status='Confirmed'", AtlasTenant, saleLineId));
     }
 
     private static async Task<Guid> InsertBranchAsync(NpgsqlConnection admin, Guid tenant, Guid legalEntity, string code)
