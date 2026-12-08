@@ -5,7 +5,20 @@ namespace Modules.Analysis;
 public sealed record AnalysisDefinitionDto(string Code, int Version, string DisplayNameAr, string DisplayNameEn, string Status);
 public sealed record CreateAnalysisRunRequest(Guid LegalEntityId, Guid? BranchId, IReadOnlyCollection<Guid>? PartyIds, DateOnly? AsOfDate, DateOnly? DueBefore, int? PageSize,
     string Code = "collections-hygiene", DateOnly? FromDate = null, DateOnly? ToDate = null, string DateBasis = "DocumentDate");
-public sealed record AnalysisRunDto(Guid Id, string Code, string Status, Guid LegalEntityId, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt, IReadOnlyList<string> Warnings, string? FailureCode = null);
+public sealed record AnalysisRunDto(
+    Guid Id,
+    string Code,
+    string Status,
+    Guid LegalEntityId,
+    DateTimeOffset RequestedAt,
+    DateTimeOffset? CompletedAt,
+    IReadOnlyList<string> Warnings,
+    string? FailureCode = null,
+    Guid? BranchId = null,
+    string? FromDate = null,
+    string? ToDate = null,
+    string? DueBefore = null,
+    string? DateBasis = null);
 public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
 public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt, SalesAnalysisDetailsDto? Sales = null, IReadOnlyList<AnalysisSourceMetadataDto>? SourceMetadata = null);
 public sealed record AnalysisMetricDto(string Code, string LabelAr, string Currency, decimal Amount, long Count);

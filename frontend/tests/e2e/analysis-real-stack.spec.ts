@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
-const ARTIFACTS = path.resolve(process.cwd(), "../artifacts/analysis-acceptance/real-stack");
+const ARTIFACTS = path.resolve(process.cwd(), "../artifacts/analysis-acceptance/product-ux-20261208/collections");
 const ATLAS_MAIN_ENTITY_ID = "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const ATLAS_SECONDARY_ENTITY_ID = "d8eb39bb-b048-7c5d-bacd-e3a923eee21c";
 const PASSWORD =
@@ -68,7 +68,7 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     await page.screenshot({ path: path.join(ARTIFACTS, "01-initial-workspace.png"), fullPage: false });
 
     // Filter change and reload must never trigger POST /runs
-    await page.getByLabel("احتساب التأخير قبل تاريخ").fill("2026-12-02");
+    await page.getByLabel("تاريخ المراجعة").fill("2026-12-02");
     await page.reload();
     await expect(page.getByRole("heading", { name: "أولويات متابعة التحصيل" })).toBeVisible();
 
@@ -133,6 +133,14 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     expect(authResult.definitionVersion).toBe(3);
 
     const expectedByCode = new Map(authResult.metrics.map((m) => [m.code, m]));
+    const expectedAmounts: Record<string, number> = {
+      gross_open_debit: 622815,
+      gross_due_debit: 622815,
+      gross_overdue_debit: 622815,
+      open_credit_balance: 30550,
+      signed_net_open_position: 592265,
+      signed_net_due_position: 592265
+    };
     for (const code of [
       "gross_open_debit",
       "gross_due_debit",
@@ -143,6 +151,7 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     ]) {
       const m = expectedByCode.get(code);
       expect(m, `Missing authoritative metric ${code}`).toBeTruthy();
+      expect(Number(m!.amount)).toBe(expectedAmounts[code]);
       const formattedNumber = Number(m!.amount).toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
@@ -218,6 +227,9 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     await expect(page.getByText("مؤجلة").first()).toBeVisible();
     await expect(page.getByText("مرفوضة").first()).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "05b-persisted-review-outcome.png"), fullPage: false });
+    await expect(page.getByRole("columnheader", { name: "تاريخ المراجعة" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "نطاق الفروع" })).toBeVisible();
+    await expect(page.getByText("لقطة مالية محفوظة")).toBeVisible();
 
     // Real 409 optimistic-concurrency conflict & recovery (simulated stale version or concurrent update)
     const fourthOpenRec = authRecs[3]!;
@@ -241,6 +253,7 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     await expect(page.getByText(/exceeded the review threshold|remains after a partial settlement/).first()).toBeVisible();
     const enBodyText = await page.locator("main").first().innerText();
     expect(enBodyText).not.toMatch(/\d+\.\d{4,}\s+EGP/);
+    await expect(page.locator("aside")).not.toContainText(/[\u0600-\u06ff]/);
     await page.screenshot({ path: path.join(ARTIFACTS, "10-completed-workspace-en.png"), fullPage: false });
 
     // Switch back to Arabic and verify actual 390px mobile workflow (recommendations, evidence, review)
@@ -248,7 +261,26 @@ test.describe("Collections analysis EA-P3 final real-stack acceptance", () => {
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("heading", { name: "أولويات متابعة التحصيل" })).toBeVisible();
+    const mobileContext = page.getByTestId("mobile-context-summary");
+    await expect(mobileContext).toBeVisible();
+    await expect(mobileContext).toContainText("الكيان القانوني");
+    await expect(mobileContext).toContainText("الفرع");
+    await expect(page.getByLabel("الكيان القانوني", { exact: true })).toHaveAttribute("title", "الكيان القانوني");
+    const branchControl = page.locator("#branch-select");
+    if (await branchControl.count()) {
+      await expect(branchControl).toHaveAttribute("title", "الفرع");
+      await branchControl.focus();
+      await expect(branchControl).toBeFocused();
+    } else {
+      await expect(page.locator('.context-pinned[aria-label="الفرع"]')).toHaveAttribute("title", /.+/);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
+    const mobileTabList = page.getByRole("tablist", { name: "أقسام نتيجة التحليل" });
+    await expect(mobileTabList).toBeVisible();
+    const firstMobileTab = mobileTabList.getByRole("tab").first();
+    await firstMobileTab.focus();
+    await expect(firstMobileTab).toBeFocused();
+    await page.screenshot({ path: path.join(ARTIFACTS, "11-mobile-ar-390-workspace.png"), fullPage: false });
     await page.getByRole("button", { name: "عرض الدليل" }).first().click();
     await expect(page.getByText("المستندات المؤيدة المرتبطة")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "11-mobile-ar-390-workflow.png"), fullPage: false });

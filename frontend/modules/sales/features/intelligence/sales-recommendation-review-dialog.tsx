@@ -79,6 +79,9 @@ export function SalesRecommendationReviewDialog({
               />
             </strong>
           </div>
+          <div style={{ color: "var(--color-content-muted)", fontSize: "0.75rem", lineHeight: 1.45 }}>
+            {t("intelligence.recommendationAmountNotice")}
+          </div>
 
           <div>
             <label

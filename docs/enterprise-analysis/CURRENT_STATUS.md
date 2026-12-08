@@ -1,5 +1,23 @@
 # Current status
 
+## Final Product/UX acceptance package — 2026-12-08
+
+**Authoritative status:** `READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL` (local non-production evidence only).
+
+The confirmed Product/UX findings are corrected at the shared shell, Sales and Collections owners. Fresh local real-stack evidence is recorded in [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Sales Playwright passed **2/2** and Collections Playwright passed **5/5** after the last relevant source correction. Fresh screenshots and matching API/AnalysisWorker logs are under `artifacts/analysis-acceptance/product-ux-20261208/`.
+
+- Shared navigation renders English labels in English mode while preserving Arabic business data.
+- History shows inclusive analyzed periods, authorized branch scope and execution dates.
+- Presets/custom dates are explicit and do not auto-run analysis.
+- Sales/Collections market language removes internal version/rule wording and labels recommendation amounts as observed advisory amounts, not guaranteed savings.
+- Mobile context is visibly discoverable, named, keyboard-focusable where interactive and free of horizontal overflow.
+- Sales publication `01a254cc-761b-7aec-bfea-2d7bdec355d4`: **2,200 EGP**, 7 evidence, zero unresolved references.
+- Collections publication `01a254cd-7e73-7760-ad06-2cdee0922060`: **622,815 / 30,550 / 592,265 EGP**, 39 evidence, 35 recommendations, zero unresolved references.
+
+Frontend `321/321`, architecture/localization, typecheck, API drift `64 paths`, release controls `73/73`, frontend build, backend Release build (`0/0`) and backend Architecture `23/23` are PASS. Explicit Product Owner approval remains outstanding; production exposure and `MODULE COMPLETE` remain prohibited.
+
+The prior backend closure section and all older environment-blocked statements below are historical records and do not override this current Product/UX status.
+
 ## Final backend engineering closure — 2026-12-08
 
 **Authoritative status:** `READY_FOR_FINAL_HUMAN_ACCEPTANCE`.

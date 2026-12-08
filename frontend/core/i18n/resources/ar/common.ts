@@ -1,7 +1,7 @@
 export const ar = {
   language: { arabic: "العربية", english: "الإنجليزية", switchToArabic: "التبديل إلى العربية", switchToEnglish: "التبديل إلى الإنجليزية" },
   shell: {
-    workspace: "مساحة العمل", legalEntity: "الكيان القانوني", branch: "الفرع", emptyWorkspace: "اختر مساحة عمل للبدء",
+    workspace: "مساحة العمل", legalEntity: "الكيان القانوني", branch: "الفرع", contextSummary: "سياق مساحة العمل", emptyWorkspace: "اختر مساحة عمل للبدء",
     updatingContext: "جارٍ تحديث السياق", signOut: "تسجيل الخروج", modules: "الوحدات والخدمات", administrator: "مسؤول النظام",
     collapseSidebar: "عرض القائمة الجانبية كأيقونات فقط", expandSidebar: "إظهار أسماء الوحدات في القائمة الجانبية",
     enterFullscreen: "عرض النظام بملء الشاشة", exitFullscreen: "الخروج من وضع ملء الشاشة",

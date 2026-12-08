@@ -53,3 +53,7 @@ The supported local Sales setting is now 10,000 total-run facts, proven by track
 ## Final review rule
 
 If any source, configuration or documentation changes after these checks, repeat the affected link, manifest, checksum and acceptance review before delivery.
+# Current verification boundary — 2026-12-08
+
+The authoritative Product/UX acceptance package is [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Its Sales `2/2` and Collections `5/5` results, exact local run IDs, screenshots and API/AnalysisWorker logs supersede earlier December 4 screenshots/logs for current Product/UX claims. Historical records remain retained and are not current evidence.
+

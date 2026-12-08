@@ -1,7 +1,7 @@
 export const en = {
   language: { arabic: "Arabic", english: "English", switchToArabic: "Switch to Arabic", switchToEnglish: "Switch to English" },
   shell: {
-    workspace: "Workspace", legalEntity: "Legal entity", branch: "Branch", emptyWorkspace: "Choose a workspace to begin",
+    workspace: "Workspace", legalEntity: "Legal entity", branch: "Branch", contextSummary: "Workspace context", emptyWorkspace: "Choose a workspace to begin",
     updatingContext: "Updating context", signOut: "Sign out", modules: "Modules & services", administrator: "System administrator",
     collapseSidebar: "Show sidebar icons only", expandSidebar: "Show sidebar labels",
     enterFullscreen: "Enter full screen", exitFullscreen: "Exit full screen",

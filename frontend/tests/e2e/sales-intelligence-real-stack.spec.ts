@@ -5,7 +5,7 @@ import path from "node:path";
 const ENTITY_ID = "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const OTHER_ENTITY_ID = "bbdcc188-1acc-805e-8721-f43308540a4d";
 const PASSWORD = process.env["TODIR_ACCEPTANCE_PASSWORD"] ?? "TodirDev2026!";
-const ARTIFACTS = path.resolve(process.cwd(), "../artifacts/analysis-acceptance/sales-runtime-local-20261204-realstack");
+const ARTIFACTS = path.resolve(process.cwd(), "../artifacts/analysis-acceptance/product-ux-20261208/sales");
 
 test.describe("Sales Intelligence local real-stack acceptance", () => {
   test.describe.configure({ mode: "serial" });
@@ -45,6 +45,9 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await expect(page.getByTestId("sales-intelligence-page")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     expect(runPosts).toBe(0);
+    await page.getByTestId("sales-intel-period-preset").selectOption("currentMonth");
+    await expect(page.getByTestId("sales-intel-period-preset")).toHaveValue("currentMonth");
+    await page.getByTestId("sales-intel-period-preset").selectOption("custom");
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-initial-ar.png"), fullPage: false });
 
     const branchScope = page.getByLabel("نطاق الفرع");
@@ -80,6 +83,9 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
       expect.objectContaining({ channel: "NamedPos", currency: "EGP", netSales: 700 }),
       expect.objectContaining({ channel: "UnknownLegacyOrigin", currency: "EGP", netSales: 1000 })
     ]));
+    await expect(page.getByRole("tab", { name: /التوصيات/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/الفترة الحالية: .*الفترة السابقة:/)).toBeVisible();
+    await expect(page.getByText(/ما قبل/)).toHaveCount(0);
 
     const evidenceResponse = await page.request.get(`/api/v1/analysis/runs/${runId}/evidence?pageSize=500`, { headers: entityHeaders });
     expect(evidenceResponse.ok()).toBeTruthy();
@@ -95,6 +101,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     await expect(page.getByRole("tab", { name: /التوصيات/ })).toBeVisible();
     await page.getByRole("tab", { name: /التوصيات/ }).click();
     await expect(page.getByText("توصيات لتحسين المبيعات")).toBeVisible();
+    await expect(page.getByText("مبلغ مرصود في بيانات المبيعات المحددة؛ لا يمثل توقعاً أو وفراً مضموناً.")).toBeVisible();
     await page.getByRole("button", { name: "مراجعة التوصية" }).first().click();
     const reviewDialog = page.getByRole("dialog");
     await expect(reviewDialog.getByText("مراجعة التوصية")).toBeVisible();
@@ -111,8 +118,13 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
       { headers: entityHeaders }
     );
     expect(historyResponse.ok()).toBeTruthy();
-    const history = (await historyResponse.json()) as { items: Array<{ id: string; code: string }> };
+    const history = (await historyResponse.json()) as { items: Array<{ id: string; code: string; fromDate?: string; toDate?: string; branchId?: string | null }> };
     expect(history.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: runId, code: "sales-intelligence" })]));
+    expect(history.items.find((item) => item.id === runId)).toMatchObject({
+      fromDate: "2026-12-01",
+      toDate: "2026-12-03"
+    });
+    expect(Object.prototype.hasOwnProperty.call(history.items.find((item) => item.id === runId), "branchId")).toBeTruthy();
 
     const idempotencyBody = {
       code: "sales-intelligence",
@@ -182,16 +194,36 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
 
     await page.getByRole("tab", { name: /التحليلات السابقة/ }).click();
     await expect(page.getByText("التحليلات السابقة")).toBeVisible();
+    await expect(page.getByText("الفترة محل التحليل")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "نطاق الفروع" })).toBeVisible();
+    await expect(page.getByText(/من .* إلى .*/).first()).toBeVisible();
+    await expect(page.getByText("جميع الفروع المصرح بها").last()).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-completed-ar.png"), fullPage: false });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId("sales-intelligence-page")).toBeVisible();
+    const mobileContext = page.getByTestId("mobile-context-summary");
+    await expect(mobileContext).toBeVisible();
+    await expect(mobileContext).toContainText("الكيان القانوني");
+    await expect(mobileContext).toContainText("الفرع");
+    await expect(page.getByLabel("الكيان القانوني", { exact: true })).toHaveAttribute("title", "الكيان القانوني");
+    const branchControl = page.locator("#branch-select");
+    if (await branchControl.count()) {
+      await expect(branchControl).toHaveAttribute("title", "الفرع");
+      await branchControl.focus();
+      await expect(branchControl).toBeFocused();
+    } else {
+      await expect(page.locator('.context-pinned[aria-label="الفرع"]')).toHaveAttribute("title", /.+/);
+    }
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-mobile-ar.png"), fullPage: false });
     expect(await page.locator("body").evaluate((body) => body.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
+    await expect(page.getByTestId("sales-analysis-tabs")).toBeVisible();
+    await expect(page.getByTestId("sales-analysis-tabs").getByRole("tab", { name: /التحليلات السابقة/ })).toHaveAttribute("aria-selected", "true");
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     await expect(page.getByRole("heading", { name: "Sales Analysis", exact: true })).toBeVisible();
+    await expect(page.locator("aside")).not.toContainText(/[\u0600-\u06ff]/);
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-desktop-en.png"), fullPage: false });
   });
 
@@ -217,7 +249,7 @@ test.describe("Sales Intelligence local real-stack acceptance", () => {
     expect(recommendationsResponse.ok()).toBeTruthy();
     expect(await recommendationsResponse.json()).toEqual([]);
     await page.getByRole("tab", { name: /التوصيات/ }).click();
-    await expect(page.getByText(/لا توجد معاملات مبيعات في هذه الفترة|لا توجد ملاحظات تستدعي إجراءً|حُجبت التوصيات لعدم اكتمال البيانات|التوصيات معطلة بالسياسة الحالية/)).toBeVisible();
+    await expect(page.getByText("لا توجد معاملات مبيعات في هذه الفترة")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS, "sales-real-empty-ar.png"), fullPage: false });
   });
 });

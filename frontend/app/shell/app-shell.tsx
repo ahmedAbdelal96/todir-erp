@@ -157,6 +157,14 @@ function formatBranchLabel(code: string, name: string, entityName?: string, isAr
   return `${cleanName || name} (${code})`;
 }
 
+function englishNavigationFallback(labelKey: string): string {
+  const value = labelKey.split(".").pop() ?? labelKey;
+  return value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[-_]/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function getSafeOAuthReturnUrl(): URL | null {
   const raw = new URLSearchParams(window.location.search).get("oauth_return");
   if (!raw) return null;
@@ -523,6 +531,13 @@ export function AppShell() {
     readonly icon: string;
   };
 
+  const getDestinationLabel = (dest: { readonly labelKey: string; readonly fallbackLabel: string }): string => {
+    const translated = t(`navigation:${dest.labelKey}`, { defaultValue: dest.fallbackLabel });
+    const missing = translated === "النص غير متاح" || translated === "Text unavailable" || translated === dest.labelKey;
+    if (language === "en" && (missing || /[\u0600-\u06ff]/.test(translated))) return englishNavigationFallback(dest.labelKey);
+    return direction.charCodeAt(0) === 114 && missing ? dest.fallbackLabel : translated;
+  };
+
   const resolveQuickItem = (key: string): QuickItem | undefined => {
     const mod = modules.find(item => item.id === key);
     if (mod) {
@@ -538,7 +553,7 @@ export function AppShell() {
       return {
         id: dest.id,
         path: dest.path,
-        label: dest.fallbackLabel,
+        label: getDestinationLabel(dest),
         icon: dest.icon
       };
     }
@@ -675,6 +690,7 @@ export function AppShell() {
               <select
                 id="entity-select"
                 aria-label={labels.entity}
+                title={labels.entity}
                 value={legalEntity}
                 onChange={(event) => void switchOrganization(event.target.value, "")}
                 className="context-pill-select"
@@ -705,6 +721,7 @@ export function AppShell() {
               <select
                 id="branch-select"
                 aria-label={labels.branch}
+                title={labels.branch}
                 value={branch}
                 onChange={(event) => void switchOrganization(legalEntity, event.target.value)}
                 className="context-pill-select"
@@ -736,6 +753,8 @@ export function AppShell() {
           <button
             type="button"
             className="topbar-lang-btn"
+            aria-label={labels.language}
+            title={labels.language}
             onClick={() => {
               const next = language === "ar" ? "en" : "ar";
               void changeLanguage(next);
@@ -776,6 +795,20 @@ export function AppShell() {
                 : <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />}
             </svg>
           </button>
+        </div>
+        <div className="mobile-context-summary" data-testid="mobile-context-summary" aria-label={t("common:shell.contextSummary")}>
+          <span>{labels.entity}: {formatEntityLabel(activeLegalEntity?.code || companyName, activeLegalEntity?.name ?? companyName)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{labels.branch}: {branch
+            ? formatBranchLabel(
+                branches.find((item) => item.id === branch)?.code ?? "",
+                branches.find((item) => item.id === branch)?.name ?? "",
+                activeLegalEntity?.name,
+                language === "ar"
+              )
+            : soleActiveBranch
+              ? formatBranchLabel(soleActiveBranch.code, soleActiveBranch.name, activeLegalEntity?.name, language === "ar")
+              : labels.branch}</span>
         </div>
       </header>
 
@@ -835,6 +868,7 @@ export function AppShell() {
                               {taskDestinations.map(dest => {
                                 const isDestActive = location.pathname === dest.path || (dest.path === item.path && location.pathname === item.path);
                                 const isDestFavorite = navigationPreferences.snapshot.favorites.includes(dest.id);
+                                const destinationLabel = getDestinationLabel(dest);
                                 return (
                                   <div
                                     key={dest.id}
@@ -863,12 +897,12 @@ export function AppShell() {
                                         transition: "all 0.12s ease"
                                       }}
                                     >
-                                      <span>{dest.fallbackLabel}</span>
+                                      <span>{destinationLabel}</span>
                                     </NavLink>
                                     <button
                                       type="button"
-                                      aria-label={t(isDestFavorite ? "common:shell.removeFavorite" : "common:shell.addFavorite", { name: dest.fallbackLabel })}
-                                      title={t(isDestFavorite ? "common:shell.removeFavorite" : "common:shell.addFavorite", { name: dest.fallbackLabel })}
+                                      aria-label={t(isDestFavorite ? "common:shell.removeFavorite" : "common:shell.addFavorite", { name: destinationLabel })}
+                                      title={t(isDestFavorite ? "common:shell.removeFavorite" : "common:shell.addFavorite", { name: destinationLabel })}
                                       className={`sidebar-favorite-toggle ${isDestFavorite ? "is-favorite" : ""}`}
                                       aria-pressed={isDestFavorite}
                                       disabled={navigationPreferences.isSavingFavorite}

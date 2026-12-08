@@ -87,6 +87,42 @@ function defaultPeriod(): { readonly fromDate: string; readonly toDate: string }
   return { fromDate: toIsoDate(from), toDate: toIsoDate(to) };
 }
 
+type SalesPeriodPreset = "last30" | "currentMonth" | "previousMonth" | "custom";
+
+function dateOnlyToUtc(value: string): Date {
+  return new Date(`${value}T00:00:00Z`);
+}
+
+function formatBusinessDate(value: string, locale: "ar" | "en"): string {
+  const parsed = dateOnlyToUtc(value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  }).format(parsed);
+}
+
+function previousMonthPeriod(now = new Date()): { readonly fromDate: string; readonly toDate: string } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const from = new Date(Date.UTC(year, month - 1, 1));
+  const to = new Date(Date.UTC(year, month, 0));
+  return { fromDate: toIsoDate(from), toDate: toIsoDate(to) };
+}
+
+function currentMonthPeriod(now = new Date()): { readonly fromDate: string; readonly toDate: string } {
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return { fromDate: toIsoDate(from), toDate: toIsoDate(to) };
+}
+
+function inclusiveRange(fromDate: string, toDateExclusive: string, locale: "ar" | "en"): string {
+  const end = dateOnlyToUtc(toDateExclusive);
+  end.setUTCDate(end.getUTCDate() - 1);
+  return `${formatBusinessDate(fromDate, locale)} — ${formatBusinessDate(toIsoDate(end), locale)}`;
+}
+
 function getRunStatusIntent(
   status: AnalysisRun["status"]
 ): "neutral" | "info" | "success" | "warning" | "danger" {
@@ -210,6 +246,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
   const defaults = useMemo(() => defaultPeriod(), []);
   const [fromDate, setFromDate] = useState(defaults.fromDate);
   const [toDate, setToDate] = useState(defaults.toDate);
+  const [periodPreset, setPeriodPreset] = useState<SalesPeriodPreset>("last30");
   const [branchScopeMode, setBranchScopeMode] = useState<"all" | "activeBranch">(branchScope.initialMode);
   const [drawerSelection, setDrawerSelection] = useState<SalesIntelligenceDrawerSelection>(null);
   const [reviewTarget, setReviewTarget] = useState<AnalysisRecommendation | null>(null);
@@ -371,6 +408,21 @@ export function SalesIntelligencePage(): React.JSX.Element {
     () => computePreviousPeriodPreview(fromDate, toDate),
     [fromDate, toDate]
   );
+
+  const selectPeriodPreset = (preset: SalesPeriodPreset) => {
+    setPeriodPreset(preset);
+    const next = preset === "last30"
+      ? defaults
+      : preset === "currentMonth"
+        ? currentMonthPeriod()
+        : preset === "previousMonth"
+          ? previousMonthPeriod()
+          : null;
+    if (next) {
+      setFromDate(next.fromDate);
+      setToDate(next.toDate);
+    }
+  };
 
   const selectRun = (runId: string) => {
     const next = new URLSearchParams(searchParams);
@@ -571,6 +623,33 @@ export function SalesIntelligencePage(): React.JSX.Element {
           description={t("intelligence.setupSubtitle")}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <label htmlFor="sales-intel-period-preset" style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                {t("intelligence.periodPresetLabel")}
+              </label>
+              <select
+                id="sales-intel-period-preset"
+                data-testid="sales-intel-period-preset"
+                aria-label={t("intelligence.periodPresetLabel")}
+                value={periodPreset}
+                onChange={(event) => selectPeriodPreset(event.target.value as SalesPeriodPreset)}
+                style={{
+                  alignSelf: "flex-start",
+                  minWidth: "12rem",
+                  padding: "0.5rem 0.75rem",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--color-border-strong)",
+                  background: "var(--color-surface-card)",
+                  color: "var(--color-content-primary)"
+                }}
+              >
+                <option value="last30">{t("intelligence.periodPresets.last30")}</option>
+                <option value="currentMonth">{t("intelligence.periodPresets.currentMonth")}</option>
+                <option value="previousMonth">{t("intelligence.periodPresets.previousMonth")}</option>
+                <option value="custom">{t("intelligence.periodPresets.custom")}</option>
+              </select>
+            </div>
+
             <div
               style={{
                 display: "grid",
@@ -619,7 +698,10 @@ export function SalesIntelligencePage(): React.JSX.Element {
                   id="sales-intel-from-date"
                   type="date"
                   value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
+                  onChange={(e) => {
+                    setPeriodPreset("custom");
+                    setFromDate(e.target.value);
+                  }}
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -642,7 +724,10 @@ export function SalesIntelligencePage(): React.JSX.Element {
                   id="sales-intel-to-date"
                   type="date"
                   value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
+                  onChange={(e) => {
+                    setPeriodPreset("custom");
+                    setToDate(e.target.value);
+                  }}
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -669,8 +754,8 @@ export function SalesIntelligencePage(): React.JSX.Element {
               >
                 {t("intelligence.comparisonExplanation", {
                   days: periodPreview.dayCount,
-                  from: periodPreview.comparisonFrom,
-                  to: periodPreview.comparisonTo
+                  from: formatBusinessDate(periodPreview.comparisonFrom, locale),
+                  to: formatBusinessDate(periodPreview.comparisonTo, locale)
                 })}
               </div>
             ) : null}
@@ -829,10 +914,8 @@ export function SalesIntelligencePage(): React.JSX.Element {
                 <div>{t(`intelligence.reliability.${overallReliability}.body`)}</div>
                 <div style={{ fontSize: "0.8125rem" }}>
                   {t("intelligence.analysisWindowSummary", {
-                    currentFrom: details.currentFrom,
-                    currentToExclusive: details.currentToExclusive,
-                    comparisonFrom: details.comparisonFrom,
-                    comparisonToExclusive: details.comparisonToExclusive,
+                    currentRange: inclusiveRange(details.currentFrom, details.currentToExclusive, locale),
+                    comparisonRange: inclusiveRange(details.comparisonFrom, details.comparisonToExclusive, locale),
                     dateBasis: t(`intelligence.dateBasis${details.dateBasis}`, {
                       defaultValue: details.dateBasis
                     })
@@ -842,7 +925,7 @@ export function SalesIntelligencePage(): React.JSX.Element {
             </Alert>
 
             <Tabs selectedKey={activeTab} onSelectionChange={(key) => updateViewParameter("tab", String(key), "overview")}>
-              <TabList aria-label={t("intelligence.title")}>
+              <TabList aria-label={t("intelligence.title")} data-testid="sales-analysis-tabs">
                 <Tab id="overview">{t("intelligence.tabs.overview")}</Tab>
                 <Tab id="channels">{t("intelligence.tabs.channels")}</Tab>
                 <Tab id="dimensions">{t("intelligence.tabs.dimensions")}</Tab>
@@ -1266,6 +1349,9 @@ export function SalesIntelligencePage(): React.JSX.Element {
                       />
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                        <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}>
+                          {t("intelligence.recommendationAmountNotice")}
+                        </p>
                         <Table>
                           <TableHeader>
                             <TableRow>
@@ -1476,6 +1562,8 @@ export function SalesIntelligencePage(): React.JSX.Element {
                           <TableHeader>
                             <TableRow>
                               <TableHead>{t("intelligence.statusColumn")}</TableHead>
+                              <TableHead>{t("intelligence.periodColumn")}</TableHead>
+                              <TableHead>{t("intelligence.scopeColumn")}</TableHead>
                               <TableHead>{t("intelligence.requestedAtLabel")}</TableHead>
                               <TableHead>{t("intelligence.completedAtLabel")}</TableHead>
                               <TableHead>{t("intelligence.actionsColumn")}</TableHead>
@@ -1491,6 +1579,19 @@ export function SalesIntelligencePage(): React.JSX.Element {
                                     })}
                                     intent={getRunStatusIntent(run.status)}
                                   />
+                                </TableCell>
+                                <TableCell>
+                                  {run.fromDate && run.toDate
+                                    ? t("intelligence.periodRange", {
+                                        from: formatBusinessDate(run.fromDate, locale),
+                                        to: formatBusinessDate(run.toDate, locale)
+                                      })
+                                    : "—"}
+                                </TableCell>
+                                <TableCell>
+                                  {run.branchId
+                                    ? authorizedBranches.find((branch) => branch.id === run.branchId)?.name ?? t("intelligence.authorizedBranchScope")
+                                    : t("intelligence.allAuthorizedBranches")}
                                 </TableCell>
                                 <TableCell>
                                   <DateTimeDisplay value={run.requestedAt} />
@@ -1538,6 +1639,8 @@ export function SalesIntelligencePage(): React.JSX.Element {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("intelligence.statusColumn")}</TableHead>
+                  <TableHead>{t("intelligence.periodColumn")}</TableHead>
+                  <TableHead>{t("intelligence.scopeColumn")}</TableHead>
                   <TableHead>{t("intelligence.requestedAtLabel")}</TableHead>
                   <TableHead>{t("intelligence.completedAtLabel")}</TableHead>
                   <TableHead>{t("intelligence.actionsColumn")}</TableHead>
@@ -1553,6 +1656,19 @@ export function SalesIntelligencePage(): React.JSX.Element {
                         })}
                         intent={getRunStatusIntent(run.status)}
                       />
+                    </TableCell>
+                    <TableCell>
+                      {run.fromDate && run.toDate
+                        ? t("intelligence.periodRange", {
+                            from: formatBusinessDate(run.fromDate, locale),
+                            to: formatBusinessDate(run.toDate, locale)
+                          })
+                        : "—"}
+                    </TableCell>
+                    <TableCell>
+                      {run.branchId
+                        ? authorizedBranches.find((branch) => branch.id === run.branchId)?.name ?? t("intelligence.authorizedBranchScope")
+                        : t("intelligence.allAuthorizedBranches")}
                     </TableCell>
                     <TableCell>
                       <DateTimeDisplay value={run.requestedAt} />

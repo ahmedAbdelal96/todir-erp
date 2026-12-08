@@ -102,12 +102,6 @@ export function SalesIntelligenceDetailDrawer({
               })}
               intent={getStatusIntent(selection.item.status)}
             />
-            {selection.item.policyVersion ? (
-              <StatusBadge
-                label={`${t("intelligence.policyLabel")}: ${selection.item.policyVersion}`}
-                intent="neutral"
-              />
-            ) : null}
           </div>
 
           <div
@@ -126,6 +120,9 @@ export function SalesIntelligenceDetailDrawer({
                 value={{ amount: String(selection.item.amount), currency: selection.item.currency }}
                 displayCurrencyCode
               />
+            </div>
+            <div style={{ marginTop: "0.35rem", color: "var(--color-content-muted)", fontSize: "0.75rem", lineHeight: 1.45 }}>
+              {t("intelligence.recommendationAmountNotice")}
             </div>
           </div>
 

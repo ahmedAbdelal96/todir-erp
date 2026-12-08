@@ -17,6 +17,11 @@ export interface AnalysisRun {
   readonly completedAt?: string | null;
   readonly warnings: readonly string[];
   readonly failureCode?: string | null;
+  readonly branchId?: string | null;
+  readonly fromDate?: string | null;
+  readonly toDate?: string | null;
+  readonly dueBefore?: string | null;
+  readonly dateBasis?: string | null;
 }
 
 export interface AnalysisRunPage {

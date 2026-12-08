@@ -91,6 +91,16 @@ const money = (amount: string | number | null | undefined, currency: string) => 
   />
 );
 
+function formatBusinessDate(value: string, isArabic: boolean): string {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat(isArabic ? "ar-EG-u-nu-latn" : "en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  }).format(parsed);
+}
+
 function getRunStatusIntent(
   status: AnalysisRun["status"]
 ): "neutral" | "info" | "success" | "warning" | "danger" {
@@ -123,6 +133,7 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
   const tenantId = effectiveAccess?.tenantId || tenant?.tenantId || subledgerScope.tenantId || "";
   const legalEntityId =
     effectiveAccess?.legalEntityId || legalEntity?.legalEntityId || subledgerScope.legalEntityId || "";
+  const authorizedBranches = (outletCtx?.branches ?? []).filter((branch) => branch.legalEntityId === legalEntityId);
   const actorId = userContext?.userId || "anon";
   const membershipId = effectiveAccess?.membershipId || "nomem";
   const [params, setParams] = useSearchParams();
@@ -931,9 +942,9 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
                   <DateTimeDisplay value={result.data.publishedAt} type="datetime" />
                 </strong>
               </span>
-              <span style={{ color: "var(--color-content-muted, #64748b)" }}>
-                {t("collectionsAnalysis.definitionVersionLabel", { version: result.data.definitionVersion })}
-              </span>
+                <span style={{ color: "var(--color-content-muted, #64748b)" }}>
+                  {t("collectionsAnalysis.savedSnapshotDescription")}
+                </span>
             </div>
           )}
         </div>
@@ -1787,6 +1798,8 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
             <Table density="compact" isStriped>
               <TableHeader>
                 <TableRow>
+                  <TableHead style={{ minWidth: "160px" }}>{t("collectionsAnalysis.analysisDate")}</TableHead>
+                  <TableHead style={{ minWidth: "180px" }}>{t("collectionsAnalysis.branchScope")}</TableHead>
                   <TableHead style={{ minWidth: "185px" }}>{t("collectionsAnalysis.requestedAt")}</TableHead>
                   <TableHead style={{ minWidth: "130px" }}>{t("collectionsAnalysis.status")}</TableHead>
                   <TableHead style={{ minWidth: "185px" }}>{t("collectionsAnalysis.completedAt")}</TableHead>
@@ -1796,6 +1809,14 @@ export function CollectionsAnalysisPage(): React.JSX.Element {
               <TableBody>
                 {visibleHistoryRows.map((run) => (
                   <TableRow key={run.id} isSelected={run.id === selectedRunId}>
+                    <TableCell>
+                      {run.dueBefore ? formatBusinessDate(run.dueBefore, isArabic) : "—"}
+                    </TableCell>
+                    <TableCell>
+                      {run.branchId
+                        ? authorizedBranches.find((branch) => branch.id === run.branchId)?.name ?? t("collectionsAnalysis.authorizedHistoricalBranch")
+                        : t("collectionsAnalysis.allAuthorizedBranches")}
+                    </TableCell>
                     <TableCell>
                       <DateTimeDisplay value={run.requestedAt} type="datetime" />
                     </TableCell>

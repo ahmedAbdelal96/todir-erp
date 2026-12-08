@@ -1,5 +1,19 @@
 # P1 acceptance matrix
 
+## Current Product/UX acceptance — 2026-12-08
+
+| Gate | Result | Evidence / exact boundary |
+|---|---|---|
+| Shared navigation localization | PASS | English mode renders English navigation labels across the shared shell; Arabic business data remains unchanged. |
+| History business context | PASS | Sales and Collections history expose inclusive analyzed period, authorized branch scope, request date and completion date without opening each result. |
+| Period selection | PASS | Sales presets and custom dates are explicit; changing them does not submit a run or duplicate context selection. |
+| Market language and financial meaning | PASS | Internal version/rule wording is removed from populated Sales/Collections surfaces; recommendation amounts are explicitly observed advisory amounts, not forecast savings or guaranteed impact. |
+| Mobile context and interaction | PASS | Fresh 390px Arabic screenshots show visible entity/branch context; exact accessible names, titles, keyboard focus and active tabs are asserted; document overflow is absent. |
+| Real Sales browser | PASS | `sales-intelligence-real-stack.spec.ts` **2/2** against local Vite/API/PostgreSQL/AnalysisWorker; run `01a254cc-761b-7aec-bfea-2d7bdec355d4`, 2,200 EGP, 7 evidence, zero unresolved references. |
+| Real Collections browser | PASS | `analysis-real-stack.spec.ts` **5/5** against local Vite/API/PostgreSQL/AnalysisWorker; run `01a254cd-7e73-7760-ad06-2cdee0922060`, exact 622,815 / 30,550 / 592,265 EGP, 39 evidence, 35 recommendations, zero unresolved references. |
+| Frontend quality gates | PASS | Unit/slice `321/321`, architecture/localization, typecheck, API drift `64 paths`, release controls `73/73`, production build. |
+| Current acceptance boundary | READY FOR EXPLICIT PRODUCT OWNER APPROVAL | Local non-production evidence only. No `MODULE COMPLETE`, production certification or fabricated human approval. |
+
 ## Final backend engineering closure — 2026-12-08
 
 | Gate | Result | Evidence / exact boundary |
