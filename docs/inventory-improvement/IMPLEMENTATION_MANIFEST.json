@@ -2,7 +2,7 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "1daec2e5d9d78160e767998fd9ac7b2f88ff0d16",
+  "sourceSha": "f3b3776c26939fb319a758143cacfb770081c22f",
   "execution": "local-only",
   "database": "todir_inventory_acceptance_20261208",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",

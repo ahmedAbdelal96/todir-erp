@@ -3,7 +3,8 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified continuation source SHA: `1daec2e5d9d78160e767998fd9ac7b2f88ff0d16`.
+- Verified implementation source SHA: `f3b3776c26939fb319a758143cacfb770081c22f`.
+- Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
 - Database: disposable PostgreSQL database `todir_inventory_impl_20261208`; shared volumes were not reset.
