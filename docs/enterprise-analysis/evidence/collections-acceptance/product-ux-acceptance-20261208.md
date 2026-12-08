@@ -12,7 +12,7 @@ All journeys used local Vite, Release API, Release AnalysisWorker, Docker Postgr
 
 | Journey | Result | Exact run / database evidence |
 |---|---|---|
-| Sales populated Arabic/English/mobile/history/review/isolation | PASS | `sales-intelligence-real-stack.spec.ts` **2/2**; populated publication `01a254cc-761b-7aec-bfea-2d7bdec355d4`; `2,200 EGP`, `7` persisted evidence rows, `0` unresolved evidence references; Sales sources remained complete for the demonstrated fixture. |
+| Sales populated Arabic/English/mobile/history/review/isolation | PASS | `sales-intelligence-real-stack.spec.ts` **2/2**; populated publication `01a254cc-761b-7aec-bfea-2d7bdec355d4`; `2,200 EGP`, `7` persisted evidence rows, `3` current-policy analyzer recommendations, `0` unresolved evidence references; Sales sources remained complete for the demonstrated fixture. The previously accepted backend record of 5 recommendations is retained as historical evidence and was not changed or reinterpreted in this Product/UX gate. |
 | Sales empty/suppressed state | PASS | Same real-stack suite; the 2035 empty period remained a distinct empty/suppressed state and did not fabricate recommendations. |
 | Collections populated/review/evidence/history/security/mobile | PASS | `analysis-real-stack.spec.ts` **5/5**; populated publication `01a254cd-7e73-7760-ad06-2cdee0922060`; `622,815 EGP` gross debit, `30,550 EGP` open credit, `592,265 EGP` signed net, `39` evidence, `35` recommendations, `0` unresolved evidence references. |
 | Collections empty, forbidden, failed and cancelled states | PASS | Same real-stack suite; actual secondary-entity empty state, restricted-role denial, simulated failed-resource state and cancellation were each asserted separately. |
