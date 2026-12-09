@@ -3,7 +3,7 @@
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
-- Verified implementation source SHA: `e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a`.
+- Verified implementation source SHA: `2c834d66543c754edc52975883a55e2eef6e434b`.
 - Final documentation delivery commit is recorded in the final delivery report; it contains no production-code changes beyond this verified implementation source.
 - Verification date: 2026-12-08, Africa/Cairo.
 - Execution mode: local Windows machine only.
@@ -246,12 +246,13 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Fresh runtime: `todir_inventory_scan_replay_20261209`, canonical DbMigrator and Development Seed, **327 ordered scripts**. Focused `PhysicalCountScanResolvesAcrossTheSessionAndRejectsAmbiguousMatches` passed **1/1** with ambiguity, successful scan, exact replay, and changed-payload rejection. Full Inventory PostgreSQL suite passed **21/21** in approximately 50 seconds.
 - Acceptance boundary: durable scanner replay is now proven at the backend/database layer. Real browser lost-response simulation, transfer multi-line custody/revocation, scoped actor permissions, remaining owner integrations, performance/user-effort, and complete T01–T48/IN00–IN35 acceptance remain open. No module completion or production capacity is claimed.
 
-## 2026-12-09 Multi-line transfer documents — source `e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a`
+## 2026-12-09 Multi-line transfer documents — source `2c834d66543c754edc52975883a55e2eef6e434b`
 
 - Added `inventory_transfer_document` and `inventory_transfer_document_line` through the forward-only `inventory-forward-fix-transfer-documents.sql` migration. Both tables use tenant RLS, forced RLS, stable composite ownership keys, and explicit header/line identities. Existing `inventory_transfer` and `transfer_receipt` records remain the movement and custody source of truth.
 - Added additive API contracts for document creation, retrieval, and source-side document shipping. Each line is validated against Catalog/UOM/Inventory tracking rules before persistence. Document idempotency rejects changed payloads and exact replay returns the same header and line identities.
 - Document shipping is explicitly recoverable per line: if a later line cannot ship, already shipped lines remain visible and retry does not duplicate stock. Existing per-line receipt transitions update the document line and header custody status.
 - Focused real-stack proof: `todir_inventory_transfer_doc_20261209b`, **328 ordered scripts**, Development Seed 2026-10-10, separate admin/runtime roles, `MultiLineTransferDocumentHasStableLinesAndRecoverableShipping` **PASS 1/1**. Inventory and API Release builds **PASS with 0 warnings/errors**.
 - A full Inventory-suite rerun was attempted on fresh `todir_inventory_transfer_doc_20261209d` after this change. Docker Desktop became unavailable and Npgsql reported `Exception while reading from stream`; subsequent Docker commands returned `Docker Desktop is unable to start`. This is recorded as **INTERRUPTED**, not PASS. The prior 21/21 suite remains historical evidence for the earlier source and does not replace the required post-change full gate.
+- The focused fixture was then corrected to create its own source/destination warehouses and receive two units locally, avoiding contamination of canonical seed stock. The corrected focused test passed **1/1** and the test project built with 0 warnings/errors. A new fresh-suite attempt on `todir_inventory_transfer_doc_20261209f` reached seed but PostgreSQL was terminated with `57P01`; Docker then became unavailable again. The full post-correction suite remains **unverified**.
 
 

@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `2c834d66543c754edc52975883a55e2eef6e434b`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -27,7 +27,7 @@ This status is bound to implementation source commit `e3b1184c4e73937bf21fd5bff5
 - After this authorization correction, a fresh `todir_inventory_scope_20261209` runtime applied/verified 325 scripts and the Inventory PostgreSQL suite passed 19/19. API composition passed 5/5 and Architecture passed 23/23 after the same source change.
 - Physical counts now persist an optional location scope. Creation validates that the selected location belongs to the active warehouse and can hold stock, snapshots only that location's balances, and returns the scope name in the session list. Existing warehouse-wide counts remain compatible. The forward-only migration was applied on fresh and seeded PostgreSQL runtimes with RLS restored to `FORCE` before completion.
 - Latest clean source verification on `todir_inventory_scan_replay_20261209`: canonical DbMigrator applied/verified 327 ordered scripts, Inventory PostgreSQL passed 21/21 (including session-scan ambiguity, replay/no-double-count, scoped-location, and 1,000-position cases). The same command identity replays without increasing counted quantity; a changed quantity with that identity is rejected. API and InventoryTests Release builds passed with 0 warnings/errors.
-- Multi-line transfer document focused verification on `todir_inventory_transfer_doc_20261209b`: canonical DbMigrator applied/verified 328 ordered scripts and the real PostgreSQL fixture passed 1/1. It proved two durable lines, exact document replay, changed-payload rejection, one-command document shipping, and persisted `Received` line/header status. The document is explicitly recoverable when line shipping is interrupted; existing line receipt updates now reconcile document custody status. A complete post-change Inventory-suite rerun was attempted on fresh `todir_inventory_transfer_doc_20261209d` but Docker Desktop stopped responding (`Docker Desktop is unable to start`), so that run is recorded as interrupted rather than passed.
+- Multi-line transfer document focused verification on `todir_inventory_transfer_doc_20261209b`: canonical DbMigrator applied/verified 328 ordered scripts and the real PostgreSQL fixture passed 1/1. It proved two durable lines, exact document replay, changed-payload rejection, one-command document shipping, and persisted `Received` line/header status. The test now creates and receives its own source warehouse stock so it cannot contaminate shared seed fixtures. A fresh post-correction full-suite attempt on `todir_inventory_transfer_doc_20261209f` was interrupted during seed when Docker terminated PostgreSQL (`57P01`) and then the Docker API disappeared; it is recorded as interrupted rather than passed.
 
 ## Engineering corrections included
 

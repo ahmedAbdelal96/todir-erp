@@ -2,12 +2,12 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a",
+  "sourceSha": "2c834d66543c754edc52975883a55e2eef6e434b",
   "execution": "local-only",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-change full-suite attempt: todir_inventory_transfer_doc_20261209d interrupted by Docker Desktop failure; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
   "gates": {
-    "inventoryPostgres": "focused multi-line transfer 1/1 on todir_inventory_transfer_doc_20261209b; post-change full-suite rerun interrupted by Docker Desktop failure and is not a pass",
+    "inventoryPostgres": "focused multi-line transfer 1/1 on todir_inventory_transfer_doc_20261209b; fixture isolation correction builds cleanly, while the post-correction full-suite rerun was interrupted during fresh Docker seed by Docker Desktop failure and is not a pass",
     "apiComposition": "5/5",
     "ledger": "56/56",
     "catalog": "18/18",
@@ -36,7 +36,7 @@
     "frontendReleaseBuild": "PASS after location-scope UI (Vite build; existing chunk-size warnings only)",
     "apiReleaseBuild": "PASS"
   },
-  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "session-wide scan browser mutation proof", "post-e3b1184c full Inventory suite and affected runtime gates after Docker recovery"],
+  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "session-wide scan browser mutation proof", "post-2c834d66 full Inventory suite and affected runtime gates after Docker recovery"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false
