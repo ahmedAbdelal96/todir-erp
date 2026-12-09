@@ -16,6 +16,7 @@ import type {
   CreateTransferRequest,
   CreateWarehouseRequest,
   EnterCountLineRequest,
+  EnterPhysicalCountScanRequest,
   AddCountLineRequest,
   InventoryAsOf,
   InventoryBalanceSummary,
@@ -38,6 +39,7 @@ import type {
   PhysicalCountsPage,
   PhysicalCountLine,
   PhysicalCountLinesPage,
+  PhysicalCountScanResult,
   ProductLocatorItem,
   ReceiveTransferRequest,
   ReservationResult,
@@ -400,6 +402,12 @@ export const inventoryApi = {
 
   enterPhysicalCountLinesBatch: (entityId: string, countId: string, request: EnterCountLinesBatchRequest): Promise<EnterCountLinesBatchResult> =>
     httpClient<EnterCountLinesBatchResult>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/entries`), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  scanPhysicalCount: (entityId: string, countId: string, request: EnterPhysicalCountScanRequest): Promise<PhysicalCountScanResult> =>
+    httpClient<PhysicalCountScanResult>(entityPath(entityId, `/counts/${encodeURIComponent(countId)}/scan`), {
       method: "POST",
       body: JSON.stringify(request)
     }),

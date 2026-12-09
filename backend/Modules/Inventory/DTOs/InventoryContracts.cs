@@ -38,6 +38,8 @@ public sealed record AdjustmentRequestView(Guid Id, Guid LegalEntityId, Guid Pro
 public sealed record ReverseInventoryOperationRequest(Guid OperationId, DateOnly OperationalDate, DateOnly PostingDate,
     string IdempotencyKey);
 public sealed record ResolveInventoryScanRequest(string Code);
+public sealed record EnterPhysicalCountScanRequest(string Code, decimal Quantity = 1m);
+public sealed record PhysicalCountScanResult(PhysicalCountView Summary, Guid LineId);
 public sealed record InventoryOperationResult(Guid OperationId, string OperationNumber, string Status,
     IReadOnlyList<Guid> MovementIds, bool IdempotentReplay);
 public sealed record InventoryBalanceView(Guid ProductVariantId, Guid WarehouseId, Guid LocationId,

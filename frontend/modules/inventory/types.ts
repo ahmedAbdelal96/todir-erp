@@ -234,6 +234,16 @@ export interface PhysicalCountLinesPage {
   readonly pageSize: number;
 }
 
+export interface EnterPhysicalCountScanRequest {
+  readonly code: string;
+  readonly quantity?: number;
+}
+
+export interface PhysicalCountScanResult {
+  readonly summary: PhysicalCount;
+  readonly lineId: string;
+}
+
 export interface TraceabilityRecord {
   readonly id: string;
   readonly productVariantId: string;

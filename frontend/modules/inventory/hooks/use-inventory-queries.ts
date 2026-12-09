@@ -21,6 +21,7 @@ import type {
   CreateWarehouseRequest,
   EnterCountLineRequest,
   EnterCountLinesBatchRequest,
+  EnterPhysicalCountScanRequest,
   ResolveInventoryScanRequest,
   AddCountLineRequest,
   MoveLocationRequest,
@@ -520,6 +521,16 @@ export function useInventoryMutations(legalEntityId: string) {
     }
   });
 
+  const scanPhysicalCount = useMutation({
+    mutationFn: ({ countId, request }: { countId: string; request: EnterPhysicalCountScanRequest }) =>
+      inventoryApi.scanPhysicalCount(legalEntityId, countId, request),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "counts", variables.countId, "lines"] });
+      invalidateStock();
+    }
+  });
+
   const submitPhysicalCount = useMutation({
     mutationFn: ({ countId }: { countId: string }) => inventoryApi.submitPhysicalCount(legalEntityId, countId),
     onSuccess: (_, variables) => {
@@ -583,6 +594,7 @@ export function useInventoryMutations(legalEntityId: string) {
     resolveScan,
     enterPhysicalCountLine,
     enterPhysicalCountLinesBatch,
+    scanPhysicalCount,
     submitPhysicalCount,
     approvePhysicalCount,
     addPhysicalCountLine,

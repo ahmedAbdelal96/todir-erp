@@ -149,6 +149,21 @@ const INVENTORY_ERROR_DEFINITIONS: Record<string, { messageKey: string; fallback
     fallbackEn: "This count session has already been posted.",
     fallbackAr: "تم ترحيل جلسة الجرد الفعلي هذه بالفعل."
   },
+  "inventory.scan_not_found": {
+    messageKey: "errors.scanNotFound",
+    fallbackEn: "No active product or traceability record matches this code.",
+    fallbackAr: "لا يوجد صنف أو سجل تتبع نشط يطابق هذا الكود."
+  },
+  "inventory.scan_not_in_count": {
+    messageKey: "errors.scanNotInCount",
+    fallbackEn: "The scanned item is not part of this count session.",
+    fallbackAr: "الصنف الممسوح ليس ضمن جلسة الجرد هذه."
+  },
+  "inventory.scan_ambiguous": {
+    messageKey: "errors.scanAmbiguous",
+    fallbackEn: "This code matches more than one item in the count session. Scan a more specific lot or serial code.",
+    fallbackAr: "هذا الكود يطابق أكثر من صنف في جلسة الجرد. امسح رقم التشغيلة أو الرقم التسلسلي الأدق."
+  },
   "inventory.adjustment_request_not_found": {
     messageKey: "errors.adjustmentRequestNotFound",
     fallbackEn: "The adjustment request was not found.",

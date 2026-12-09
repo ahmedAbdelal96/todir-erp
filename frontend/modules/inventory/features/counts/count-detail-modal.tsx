@@ -74,7 +74,7 @@ export function CountDetailModal({
   }, [countId, totalLines, countedLines, countStatus]);
 
   const { data, isLoading, isFetching, isError, refetch } = usePhysicalCountLines(legalEntityId, countId, { page, pageSize, search });
-  const { enterPhysicalCountLinesBatch, submitPhysicalCount, approvePhysicalCount, postPhysicalCount, resolveScan } = useInventoryMutations(legalEntityId);
+  const { enterPhysicalCountLinesBatch, scanPhysicalCount, submitPhysicalCount, approvePhysicalCount, postPhysicalCount } = useInventoryMutations(legalEntityId);
   const lines = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.totalCount ?? 0) / pageSize));
   const remainingLines = Math.max(0, progress.totalLines - progress.countedLines);
@@ -129,19 +129,11 @@ export function CountDetailModal({
     if (!code) return;
     setErrorMessage(null);
     try {
-      const result = await resolveScan.mutateAsync({ code });
+      const result = await scanPhysicalCount.mutateAsync({ countId, request: { code, quantity: 1 } });
       setScanCode("");
-      const line = result?.productVariantId ? lines.find((item) => item.productVariantId === result.productVariantId) : undefined;
-      if (!line) {
-        setErrorMessage(t("counts.scanNotOnPage"));
-        return;
-      }
-      setDrafts((current) => {
-        const currentValue = current[line.id]?.trim() ?? "";
-        const nextValue = currentValue === "" ? 1 : Number(currentValue) + 1;
-        return { ...current, [line.id]: String(nextValue) };
-      });
-      setRowErrors((current) => ({ ...current, [line.id]: "" }));
+      setProgress({ totalLines: result.summary.lines, countedLines: result.summary.countedLines, status: result.summary.status });
+      setRowErrors({});
+      await refetch();
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -213,7 +205,7 @@ export function CountDetailModal({
         {!isPosted && remainingLines > 0 && <div style={{ padding: "0.625rem", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem", color: "#92400e" }}>{t("counts.enterAllLinesBeforePosting")}</div>}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(14rem, 22rem)", gap: "0.75rem", alignItems: "end" }}>
           <SearchField value={searchInput} onChange={setSearchInput} onSearch={(value) => { setPage(1); setSearch(value.trim()); }} placeholder={t("counts.searchLinesPlaceholder")} isPending={isFetching} ariaLabel={t("counts.searchLinesPlaceholder")} />
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}><TextField label={t("counts.scanPlaceholder")} value={scanCode} onChange={setScanCode} placeholder={t("counts.scanPlaceholder")} isDisabled={!canEnter || isPosted} /><Button variant="secondary" onPress={() => void handleScan()} isLoading={resolveScan.isPending} isDisabled={!canEnter || isPosted}>{t("counts.scanAction")}</Button></div>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}><TextField label={t("counts.scanPlaceholder")} value={scanCode} onChange={setScanCode} placeholder={t("counts.scanPlaceholder")} isDisabled={!canEnter || isPosted} /><Button variant="secondary" onPress={() => void handleScan()} isLoading={scanPhysicalCount.isPending} isDisabled={!canEnter || isPosted}>{t("counts.scanAction")}</Button></div>
         </div>
         {!isPosted && canEnter && <div style={{ display: "flex", justifyContent: "flex-end" }}><Button variant="secondary" onPress={() => void handleSave()} isLoading={enterPhysicalCountLinesBatch.isPending}>{t("counts.saveVisibleEntries")}</Button></div>}
         {isLoading ? <LoadingState variant="skeleton" skeletonRows={6} /> : isError ? <ErrorState message={t("counts.linesLoadError")} onRetry={() => void refetch()} isRetrying={isFetching} /> : lines.length === 0 ? <EmptyState title={t("counts.noMatchingLines")} /> : (

@@ -756,6 +756,52 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task PhysicalCountScanResolvesAcrossTheSessionAndRejectsAmbiguousMatches()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0002:default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var service = new InventoryService(repository, ledger, ledger, catalog, TimeProvider.System);
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"SCN-{suffix[..8]}", "Session scan warehouse", LocationTrackingMode.Locations, null), Guid.CreateVersion7(), default);
+        var first = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"SCAN-A-{suffix[..8]}", "Scan location A", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var second = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"SCAN-B-{suffix[..8]}", "Scan location B", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var lot = await repository.CreateLotAsync(tenant, actor, entityId,
+            new CreateLotRequest(variantId, $"SCN-{suffix}", today.AddDays(-1), today.AddDays(365), "session-scan"), Guid.CreateVersion7(), default);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, first.Id, unitId, 2m, today, today, $"inventory-scan-a-{suffix}", "inventory", null, LotId: lot.Id), Guid.CreateVersion7(), null, default);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, second.Id, unitId, 3m, today, today, $"inventory-scan-b-{suffix}", "inventory", null, LotId: lot.Id), Guid.CreateVersion7(), null, default);
+
+        var fullCount = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Full"), Guid.CreateVersion7(), default);
+        var ambiguous = await Assert.ThrowsAsync<InventoryException>(() => service.ScanPhysicalCountAsync(tenant, actor, entityId,
+            fullCount.Id, new EnterPhysicalCountScanRequest("EG-1-0002"), Guid.CreateVersion7(), default));
+        Assert.Equal("inventory.scan_ambiguous", ambiguous.Code);
+
+        var scopedCount = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Cycle", first.Id), Guid.CreateVersion7(), default);
+        var scanned = await service.ScanPhysicalCountAsync(tenant, actor, entityId, scopedCount.Id,
+            new EnterPhysicalCountScanRequest("EG-1-0002"), Guid.CreateVersion7(), default);
+        Assert.Equal(1, scanned.Summary.CountedLines);
+        Assert.Equal(first.Id, Assert.Single(await repository.GetPhysicalCountLinesAsync(tenant, entityId, scopedCount.Id, 100, default)).LocationId);
+    }
+
+    [Fact]
     public async Task ReadPathsDoNotExpireReservationsOrWriteOutbox()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")

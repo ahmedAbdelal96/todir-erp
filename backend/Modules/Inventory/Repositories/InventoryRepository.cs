@@ -1062,6 +1062,53 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }, ct);
     }
 
+    public async Task<PhysicalCountScanResult> EnterPhysicalCountScanAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
+        InventoryScanResult scan, decimal quantity, Guid correlationId, CancellationToken ct)
+    {
+        if (quantity <= 0m) throw new InventoryException("inventory.quantity_invalid");
+        var now = clock.GetUtcNow();
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            string status;
+            await using (var count = new NpgsqlCommand("select status from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", context.Connection, context.Transaction))
+            {
+                Add(count, tenant.Value, entity, countId);
+                status = (string?)await count.ExecuteScalarAsync(token) ?? throw new InventoryException("inventory.count_not_found");
+            }
+            if (status is not ("Draft" or "Counting")) throw new InventoryException("inventory.count_not_editable");
+
+            const string lineSql = "select id,product_variant_id,serial_id,expected_quantity,coalesce(counted_quantity,0) from business_inventory.count_line where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and (case when $4='Product' then product_variant_id=$5::uuid when $4 in ('Lot','Serial') then ($4='Lot' and lot_id=$5::uuid) or ($4='Serial' and serial_id=$5::uuid) when $4='Location' then location_id=$5::uuid else false end) order by id limit 2";
+            var candidates = new List<(Guid Id, Guid ProductVariantId, Guid? SerialId, decimal Expected, decimal Counted)>();
+            await using (var lines = new NpgsqlCommand(lineSql, context.Connection, context.Transaction))
+            {
+                Add(lines, tenant.Value, entity, countId, scan.Kind, scan.RecordId);
+                await using var reader = await lines.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token))
+                    candidates.Add((reader.GetGuid(0), reader.GetGuid(1), NullGuid(reader, 2), reader.GetDecimal(3), reader.GetDecimal(4)));
+            }
+            if (candidates.Count == 0) throw new InventoryException("inventory.scan_not_in_count");
+            if (candidates.Count > 1) throw new InventoryException("inventory.scan_ambiguous");
+            var line = candidates[0];
+            var profile = await GetProfileInTransactionAsync(context, tenant.Value, entity, line.ProductVariantId, token)
+                ?? throw new InventoryException("inventory.profile_not_found");
+            var nextQuantity = line.Counted + quantity;
+            if (profile.Tracking == TrackingMode.Serial && (line.SerialId is null || nextQuantity is not (0m or 1m)))
+                throw new InventoryException("inventory.serial_count_must_identify_one_unit");
+            await using (var update = new NpgsqlCommand("update business_inventory.count_line set counted_quantity=$5,difference_quantity=$5-expected_quantity,entered_by=$6,entered_at=$7 where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and id=$4", context.Connection, context.Transaction))
+            {
+                Add(update, tenant.Value, entity, countId, line.Id, nextQuantity, actor, now);
+                if (await update.ExecuteNonQueryAsync(token) != 1) throw new InventoryException("inventory.count_line_not_editable");
+            }
+            await using (var updateStatus = new NpgsqlCommand("update business_inventory.physical_count set status='Counting',version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3 and status in ('Draft','Counting')", context.Connection, context.Transaction))
+            {
+                Add(updateStatus, tenant.Value, entity, countId);
+                await updateStatus.ExecuteNonQueryAsync(token);
+            }
+            await AuditAsync(context, tenant.Value, entity, actor, "physical_count.scan_entered", "CountLine", line.Id, correlationId, now, token);
+            return new PhysicalCountScanResult(await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token), line.Id);
+        }, ct);
+    }
+
     public async Task<EnterCountLinesBatchResult> EnterPhysicalCountLinesBatchAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
         EnterCountLinesBatchRequest request, Guid correlationId, CancellationToken ct)
     {

@@ -132,6 +132,17 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         return await repository.ResolveOwnedScanAsync(tenant, legalEntityId, normalized, cancellationToken);
     }
 
+    public async Task<PhysicalCountScanResult> ScanPhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
+        EnterPhysicalCountScanRequest request, Guid correlationId, CancellationToken ct)
+    {
+        if (catalog is null) throw new InventoryException("inventory.catalog_read_capability_required");
+        var code = request.Code?.Trim() ?? string.Empty;
+        if (code.Length is < 1 or > 160 || request.Quantity <= 0m) throw new InventoryException("inventory.scan_code_invalid");
+        var scan = await ResolveScanAsync(tenant.Value, entity, code, ct)
+            ?? throw new InventoryException("inventory.scan_not_found");
+        return await repository.EnterPhysicalCountScanAsync(tenant, actor, entity, countId, scan, request.Quantity, correlationId, ct);
+    }
+
     public Task<Warehouse> CreateWarehouseAsync(TenantId tenant, Guid actor, Guid entity, CreateWarehouseRequest request, Guid correlationId, CancellationToken ct) => repository.CreateWarehouseAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<IReadOnlyList<Warehouse>> ListWarehousesAsync(TenantId tenant, Guid entity, CancellationToken ct) => repository.ListWarehousesAsync(tenant, entity, ct);
     public Task<Warehouse> ChangeWarehouseStatusAsync(TenantId tenant, Guid actor, Guid entity, Guid warehouseId, WarehouseStatus status, Guid correlationId, CancellationToken ct) => repository.ChangeWarehouseStatusAsync(tenant, actor, entity, warehouseId, status, correlationId, ct);
@@ -363,6 +374,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     public Task<PhysicalCountLinesPage> GetPhysicalCountLinesAsync(TenantId tenant, Guid entity, Guid countId, string? search, int page, int pageSize, CancellationToken ct, bool revealBlindExpected = true) => repository.GetPhysicalCountLinesAsync(tenant, entity, countId, search, page, pageSize, ct, revealBlindExpected);
     public Task<PhysicalCountLineView> AddPhysicalCountLineAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, AddCountLineRequest request, Guid correlationId, CancellationToken ct) => repository.AddPhysicalCountLineAsync(tenant, actor, entity, countId, request, correlationId, ct);
     public Task<PhysicalCountView> EnterPhysicalCountLineAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid lineId, EnterCountLineRequest request, Guid correlationId, CancellationToken ct) => repository.EnterPhysicalCountLineAsync(tenant, actor, entity, countId, lineId, request, correlationId, ct);
+    public Task<PhysicalCountScanResult> EnterPhysicalCountScanAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, EnterPhysicalCountScanRequest request, Guid correlationId, CancellationToken ct) => ScanPhysicalCountAsync(tenant, actor, entity, countId, request, correlationId, ct);
     public Task<EnterCountLinesBatchResult> EnterPhysicalCountLinesBatchAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, EnterCountLinesBatchRequest request, Guid correlationId, CancellationToken ct) => repository.EnterPhysicalCountLinesBatchAsync(tenant, actor, entity, countId, request, correlationId, ct);
     public Task<PhysicalCountView> SubmitPhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid correlationId, CancellationToken ct) => repository.SubmitPhysicalCountAsync(tenant, actor, entity, countId, correlationId, ct);
     public Task<PhysicalCountView> ApprovePhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid correlationId, CancellationToken ct) => repository.ApprovePhysicalCountAsync(tenant, actor, entity, countId, correlationId, ct);
