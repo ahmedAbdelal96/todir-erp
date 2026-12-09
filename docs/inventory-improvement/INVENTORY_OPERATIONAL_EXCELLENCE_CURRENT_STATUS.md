@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `4858777d70783c6d48257cd4f606733b0fbd0280`, started from baseline `7232f5688a14e103cc023b6eb3969eabe80de55a`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `962ec9f12f50a2c3484af21855d978413d86ad1a`, started from baseline `7232f5688a14e103cc023b6eb3969eabe80de55a`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -23,6 +23,8 @@ This status is bound to implementation source commit `4858777d70783c6d48257cd4f6
 - Physical-count controls are implemented and covered by real PostgreSQL: blind reads redact expected/counted/difference, batch entry is bounded and all-or-nothing with row errors, submit/approve separation-of-duties is enforced, posting checks policy/submission/cutoff, and same-day post-snapshot movements are reconciled without mutating the raw difference column.
 - Fresh local counting runtime `todir_inventory_counting_20261209b` applied and verified 325 ordered scripts; the 1,000-position count oracle passed 1/1 in approximately 65 seconds. The full Inventory PostgreSQL suite passed 19/19 on the fresh `todir_inventory_full_20261209` runtime.
 - Real browser acceptance on the fresh local stack passed 4/4: populated overview/workspaces, real forms with English navigation/mobile layout, committed Instant transfer with persisted `Received` status after refresh, and inline batch count entry with zero quantity persisted after refresh. Fresh Arabic transfer and count screenshots were inspected.
+- Transfer creation, shipment and receipt transitions now resolve the persisted source/destination warehouse before authorization: create requires both warehouse scopes, ship requires the source scope, receive requires the destination scope, and physical-count mutations re-resolve the count warehouse before each command. This closes the previously generic entity-only transition guard in the route layer.
+- After this authorization correction, a fresh `todir_inventory_scope_20261209` runtime applied/verified 325 scripts and the Inventory PostgreSQL suite passed 19/19. API composition passed 5/5 and Architecture passed 23/23 after the same source change.
 
 ## Engineering corrections included
 
@@ -51,5 +53,5 @@ This status is bound to implementation source commit `4858777d70783c6d48257cd4f6
 
 The implementation specification requires independent executable proof for every T01–T48 oracle, every IN00–IN35 requirement, all INV-01–28 dispositions, affected owner-module financial workflows, branch/warehouse transition authorization and revocation, large-count and >500-position behavior, and calibrated performance/user-effort measurements. Those have not all been executed in this closure run. The evidence document records the exact disposition instead of claiming a blanket pass. The Purchasing receipt recovery/policy slice is closed; the broader Inventory mission remains open.
 
-Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. Real browser retry/revocation evidence, transfer multi-line custody, blind/scoped count approval journeys, owner integrations, large-population/performance/user-effort work, and the complete T01–T48/IN00–IN35 matrix remain open. The full Inventory mission is still open; no production capacity or module completion is claimed.
+Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. Real browser retry/revocation evidence for scoped actors, transfer multi-line custody, blind/scoped count approval browser journeys, owner integrations, large-population/performance/user-effort work, and the complete T01–T48/IN00–IN35 matrix remain open. The full Inventory mission is still open; no production capacity or module completion is claimed.
 

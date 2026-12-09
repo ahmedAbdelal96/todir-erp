@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `4858777d70783c6d48257cd4f606733b0fbd0280`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `962ec9f12f50a2c3484af21855d978413d86ad1a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -35,6 +35,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 27. Corrected completed-transfer replay ordering in the Inventory repository and wired Instant transfer UI creation to the existing ship capability so one confirmation performs the full Instant operation while preserving retry safety. Frontend typecheck, architecture, localization, API drift, unit tests, and Release build remain green.
 28. Implemented bounded physical-count controls: nullable expected values, inline batch entry (1–100 rows), explicit zero versus uncounted values, durable server-side progress, blind-read redaction, submit/approve separation of duties, policy/cutoff checks, and movement reconciliation based on post-snapshot movement creation time. Fresh PostgreSQL evidence passed the 1,000-position oracle 1/1 and the full Inventory suite 19/19; fresh and upgrade runtimes verified 325 ordered scripts.
 29. Corrected the shared ProductPicker/ComboBox selection display and transfer status localization after a real browser failure. The real local API/PostgreSQL/Vite/Chromium run now passes 4/4, including a committed Instant transfer that reloads to `تم الاستلام` and inline count entry that reloads with an explicit `0`. Fresh Arabic transfer and count screenshots were inspected.
+30. Corrected route-level warehouse authorization for transfer and physical-count transitions. Creation checks both source and destination warehouses; shipment re-resolves and checks source scope; receipt re-resolves and checks destination scope; count mutations re-resolve the persisted count warehouse before authorization. Fresh `todir_inventory_scope_20261209` migration/seed verified 325 scripts and Inventory PostgreSQL passed 19/19 after this source change; API composition 5/5 and Architecture 23/23 also passed.
 
 ## Current unfinished items
 
@@ -49,5 +50,5 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 
 ## Next executable action
 
-Continue with the next complete vertical workflow: transfer retry/authorization/revocation and multi-line custody, then blind/scoped physical counting approval and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Continue with the next complete vertical workflow: scoped-actor transfer retry/revocation and multi-line custody, then blind/scoped physical counting approval and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
