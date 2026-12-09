@@ -244,6 +244,23 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return rows;
     }
 
+    public async Task<(Guid SourceWarehouseId, Guid DestinationWarehouseId)?> GetTransferWarehouseIdsAsync(TenantId tenant, Guid entity, Guid transferId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select source_warehouse_id,destination_warehouse_id from business_inventory.inventory_transfer where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, transferId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
+    }
+
+    public async Task<Guid?> GetPhysicalCountWarehouseIdAsync(TenantId tenant, Guid entity, Guid countId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select warehouse_id from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, countId);
+        return await command.ExecuteScalarAsync(ct) as Guid?;
+    }
+
     public async Task<IReadOnlyList<InventoryReservationView>> ListReservationsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct)
     {
         if (limit is < 1 or > 500) throw new InventoryException("inventory.page_size_invalid");
