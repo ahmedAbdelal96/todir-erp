@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `7d849263dd1598e39f980ffdb20a31cedd1087ef`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -39,6 +39,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 31. Added an optional persisted physical-count location scope. The create contract validates an active stock-holding location under the selected warehouse, snapshots only that location, exposes the scope name in the session list, and preserves warehouse-wide behavior when omitted. Fresh `todir_inventory_scope_location_full_20261209` applied/verified 326 scripts; Inventory PostgreSQL passed 20/20, including the scoped-location oracle, with RLS still forced on `physical_count` and `location`.
 32. Added a session-scoped physical-count scan command. The backend resolves the code through Catalog/Inventory, locks the count session, matches only persisted lines, rejects zero matches and ambiguous product/location matches, increments the selected line durably, and returns only aggregate progress plus the matched line identity. The frontend now posts directly to the count-session endpoint and refreshes progress/lines, so a scan is no longer limited to the currently loaded page. Fresh `todir_inventory_scan_accept_20261209` applied/verified 326 scripts; the focused ambiguity/session-scope oracle passed 1/1 and the full Inventory suite passed 21/21.
 33. Added durable scan command identity and request hashing. `CommandId` is persisted per count session with a payload hash; exact network replay returns the prior line/result without incrementing, while a changed payload with the same identity is rejected. The browser retains the command identity after a failed/lost response so retry is safe, and generates a new identity for a genuinely new physical scan. Fresh `todir_inventory_scan_replay_20261209` applied/verified 327 scripts; the focused replay oracle and full Inventory suite passed.
+34. Added an Inventory-owned multi-line transfer document contract. A forward-only migration creates RLS-protected durable document and line identities while retaining existing per-line transfer operations as the custody source of truth. Document creation validates every line, persists stable child identities, supports exact replay and changed-payload rejection, and document shipping is explicitly recoverable line-by-line; existing receipt transitions update document custody status. The focused real PostgreSQL fixture passed 1/1 on `todir_inventory_transfer_doc_20261209b`. Inventory/API Release builds passed with 0 warnings/errors. A subsequent full-suite run was interrupted by Docker Desktop becoming unavailable and is not accepted as a full gate.
 
 ## Current unfinished items
 
@@ -48,10 +49,11 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Execute large-count, >500-position, bounded batch, performance, and user-effort measurements.
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
 - Extend real-stack browser evidence from the verified committed Instant mutation to retry recovery and permission-revocation scenarios; the current browser run does not prove multi-line custody or revocation.
+- Run the new multi-line document through the real API/browser with source-only and destination-only actors, revocation between transitions, partial receipt, lost-response recovery, and cost-redaction checks.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
 - Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and the full cross-owner financial oracle. Stale Purchasing completion recovery, exact replay/conflict, policy admission, and concurrent admission are now proven; the broader owner-module and operational queue remains open.
 
 ## Next executable action
 
-Continue with the next complete vertical workflow: scoped-actor transfer retry/revocation and multi-line custody, then dedicated blind/scoped count approval and session-wide scan browser evidence, followed by remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Recover the local Docker/PostgreSQL runtime, rerun the complete Inventory suite against a fresh seeded database after `e3b1184c4e73937bf21fd5bff54b1c4fa4a2d67a`, then execute multi-line partial-receipt/revocation browser proof. Continue with blind/scoped count browser evidence and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
