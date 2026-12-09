@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `962ec9f12f50a2c3484af21855d978413d86ad1a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `9e417f1378e896556c28b9c58d5aa2350e6902ba`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -36,6 +36,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 28. Implemented bounded physical-count controls: nullable expected values, inline batch entry (1–100 rows), explicit zero versus uncounted values, durable server-side progress, blind-read redaction, submit/approve separation of duties, policy/cutoff checks, and movement reconciliation based on post-snapshot movement creation time. Fresh PostgreSQL evidence passed the 1,000-position oracle 1/1 and the full Inventory suite 19/19; fresh and upgrade runtimes verified 325 ordered scripts.
 29. Corrected the shared ProductPicker/ComboBox selection display and transfer status localization after a real browser failure. The real local API/PostgreSQL/Vite/Chromium run now passes 4/4, including a committed Instant transfer that reloads to `تم الاستلام` and inline count entry that reloads with an explicit `0`. Fresh Arabic transfer and count screenshots were inspected.
 30. Corrected route-level warehouse authorization for transfer and physical-count transitions. Creation checks both source and destination warehouses; shipment re-resolves and checks source scope; receipt re-resolves and checks destination scope; count mutations re-resolve the persisted count warehouse before authorization. Fresh `todir_inventory_scope_20261209` migration/seed verified 325 scripts and Inventory PostgreSQL passed 19/19 after this source change; API composition 5/5 and Architecture 23/23 also passed.
+31. Added an optional persisted physical-count location scope. The create contract validates an active stock-holding location under the selected warehouse, snapshots only that location, exposes the scope name in the session list, and preserves warehouse-wide behavior when omitted. Fresh `todir_inventory_scope_location_full_20261209` applied/verified 326 scripts; Inventory PostgreSQL passed 20/20, including the scoped-location oracle, with RLS still forced on `physical_count` and `location`.
 
 ## Current unfinished items
 
@@ -50,5 +51,5 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 
 ## Next executable action
 
-Continue with the next complete vertical workflow: scoped-actor transfer retry/revocation and multi-line custody, then blind/scoped physical counting approval and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Continue with the next complete vertical workflow: scoped-actor transfer retry/revocation and multi-line custody, then dedicated blind/scoped count approval browser evidence and remaining owner integrations. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
