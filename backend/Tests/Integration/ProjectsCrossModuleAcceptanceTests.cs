@@ -279,12 +279,14 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                 Convert.ToInt64(await ScalarAsync(connectionString,
                     "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3",
                     AtlasTenant.Value, project.Id, expense.Id.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
-            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
-                "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2 and status='Applied'",
-                AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture));
-            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
-                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
-                AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () =>
+                Convert.ToInt64(await ScalarAsync(connectionString,
+                    "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2 and status='Applied'",
+                    AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.True(await EventuallyAsync(async () =>
+                Convert.ToInt64(await ScalarAsync(connectionString,
+                    "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                    AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
 
             await bus.Publish(message);
             await Task.Delay(1500);
