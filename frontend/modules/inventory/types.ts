@@ -236,6 +236,7 @@ export interface PhysicalCountLinesPage {
 
 export interface EnterPhysicalCountScanRequest {
   readonly code: string;
+  readonly commandId: string;
   readonly quantity?: number;
 }
 

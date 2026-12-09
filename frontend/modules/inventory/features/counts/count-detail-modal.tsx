@@ -61,6 +61,7 @@ export function CountDetailModal({
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState({ totalLines, countedLines, status: countStatus });
+  const pendingScan = useRef<{ code: string; quantity: number; commandId: string } | null>(null);
   const postKey = useRef(`count-post-${countId}`);
   const pageSize = 50;
 
@@ -71,6 +72,7 @@ export function CountDetailModal({
     setRowErrors({});
     setErrorMessage(null);
     postKey.current = `count-post-${countId}`;
+    pendingScan.current = null;
   }, [countId, totalLines, countedLines, countStatus]);
 
   const { data, isLoading, isFetching, isError, refetch } = usePhysicalCountLines(legalEntityId, countId, { page, pageSize, search });
@@ -129,8 +131,13 @@ export function CountDetailModal({
     if (!code) return;
     setErrorMessage(null);
     try {
-      const result = await scanPhysicalCount.mutateAsync({ countId, request: { code, quantity: 1 } });
+      const pending = pendingScan.current?.code === code && pendingScan.current.quantity === 1
+        ? pendingScan.current
+        : { code, quantity: 1, commandId: `count-scan-${crypto.randomUUID()}` };
+      pendingScan.current = pending;
+      const result = await scanPhysicalCount.mutateAsync({ countId, request: pending });
       setScanCode("");
+      pendingScan.current = null;
       setProgress({ totalLines: result.summary.lines, countedLines: result.summary.countedLines, status: result.summary.status });
       setRowErrors({});
       await refetch();

@@ -137,10 +137,12 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     {
         if (catalog is null) throw new InventoryException("inventory.catalog_read_capability_required");
         var code = request.Code?.Trim() ?? string.Empty;
-        if (code.Length is < 1 or > 160 || request.Quantity <= 0m) throw new InventoryException("inventory.scan_code_invalid");
+        var commandId = request.CommandId?.Trim() ?? string.Empty;
+        if (code.Length is < 1 or > 160 || commandId.Length is < 1 or > 200 || request.Quantity <= 0m)
+            throw new InventoryException("inventory.scan_code_invalid");
         var scan = await ResolveScanAsync(tenant.Value, entity, code, ct)
             ?? throw new InventoryException("inventory.scan_not_found");
-        return await repository.EnterPhysicalCountScanAsync(tenant, actor, entity, countId, scan, request.Quantity, correlationId, ct);
+        return await repository.EnterPhysicalCountScanAsync(tenant, actor, entity, countId, scan, code, commandId, request.Quantity, correlationId, ct);
     }
 
     public Task<Warehouse> CreateWarehouseAsync(TenantId tenant, Guid actor, Guid entity, CreateWarehouseRequest request, Guid correlationId, CancellationToken ct) => repository.CreateWarehouseAsync(tenant, actor, entity, request, correlationId, ct);

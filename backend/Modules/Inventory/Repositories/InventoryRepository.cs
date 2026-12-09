@@ -1063,9 +1063,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     }
 
     public async Task<PhysicalCountScanResult> EnterPhysicalCountScanAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
-        InventoryScanResult scan, decimal quantity, Guid correlationId, CancellationToken ct)
+        InventoryScanResult scan, string scanCode, string commandId, decimal quantity, Guid correlationId, CancellationToken ct)
     {
         if (quantity <= 0m) throw new InventoryException("inventory.quantity_invalid");
+        if (commandId.Length is < 1 or > 200) throw new InventoryException("inventory.idempotency_key_invalid");
+        var requestHash = Hash(new { Code = scanCode, Quantity = quantity });
         var now = clock.GetUtcNow();
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
@@ -1074,6 +1076,19 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             {
                 Add(count, tenant.Value, entity, countId);
                 status = (string?)await count.ExecuteScalarAsync(token) ?? throw new InventoryException("inventory.count_not_found");
+            }
+            await using (var existing = new NpgsqlCommand("select line_id,request_hash from business_inventory.physical_count_scan_command where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and command_id=$4", context.Connection, context.Transaction))
+            {
+                Add(existing, tenant.Value, entity, countId, commandId);
+                await using var reader = await existing.ExecuteReaderAsync(token);
+                if (await reader.ReadAsync(token))
+                {
+                    if (!string.Equals(reader.GetString(1).Trim(), requestHash, StringComparison.Ordinal))
+                        throw new InventoryException("inventory.idempotency_conflict");
+                    var lineId = reader.GetGuid(0);
+                    await reader.DisposeAsync();
+                    return new PhysicalCountScanResult(await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token), lineId);
+                }
             }
             if (status is not ("Draft" or "Counting")) throw new InventoryException("inventory.count_not_editable");
 
@@ -1103,6 +1118,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             {
                 Add(updateStatus, tenant.Value, entity, countId);
                 await updateStatus.ExecuteNonQueryAsync(token);
+            }
+            await using (var command = new NpgsqlCommand("insert into business_inventory.physical_count_scan_command(tenant_id,id,legal_entity_id,count_id,line_id,command_id,request_hash,scan_code,quantity,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", context.Connection, context.Transaction))
+            {
+                Add(command, tenant.Value, Guid.CreateVersion7(), entity, countId, line.Id, commandId, requestHash, scanCode, quantity, actor, now);
+                await command.ExecuteNonQueryAsync(token);
             }
             await AuditAsync(context, tenant.Value, entity, actor, "physical_count.scan_entered", "CountLine", line.Id, correlationId, now, token);
             return new PhysicalCountScanResult(await GetPhysicalCountAsync(context, tenant.Value, entity, countId, token), line.Id);

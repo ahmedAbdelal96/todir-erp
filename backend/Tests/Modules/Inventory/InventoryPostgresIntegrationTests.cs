@@ -790,15 +790,22 @@ public sealed class InventoryPostgresIntegrationTests
         var fullCount = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
             new CreatePhysicalCountRequest(warehouse.Id, "Full"), Guid.CreateVersion7(), default);
         var ambiguous = await Assert.ThrowsAsync<InventoryException>(() => service.ScanPhysicalCountAsync(tenant, actor, entityId,
-            fullCount.Id, new EnterPhysicalCountScanRequest("EG-1-0002"), Guid.CreateVersion7(), default));
+            fullCount.Id, new EnterPhysicalCountScanRequest("EG-1-0002", $"scan-ambiguous-{suffix}"), Guid.CreateVersion7(), default));
         Assert.Equal("inventory.scan_ambiguous", ambiguous.Code);
 
         var scopedCount = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
             new CreatePhysicalCountRequest(warehouse.Id, "Cycle", first.Id), Guid.CreateVersion7(), default);
         var scanned = await service.ScanPhysicalCountAsync(tenant, actor, entityId, scopedCount.Id,
-            new EnterPhysicalCountScanRequest("EG-1-0002"), Guid.CreateVersion7(), default);
+            new EnterPhysicalCountScanRequest("EG-1-0002", $"scan-replay-{suffix}"), Guid.CreateVersion7(), default);
         Assert.Equal(1, scanned.Summary.CountedLines);
         Assert.Equal(first.Id, Assert.Single(await repository.GetPhysicalCountLinesAsync(tenant, entityId, scopedCount.Id, 100, default)).LocationId);
+        var replay = await service.ScanPhysicalCountAsync(tenant, actor, entityId, scopedCount.Id,
+            new EnterPhysicalCountScanRequest("EG-1-0002", $"scan-replay-{suffix}"), Guid.CreateVersion7(), default);
+        Assert.Equal(scanned.LineId, replay.LineId);
+        Assert.Equal(1, replay.Summary.CountedLines);
+        var changedPayload = await Assert.ThrowsAsync<InventoryException>(() => service.ScanPhysicalCountAsync(tenant, actor, entityId, scopedCount.Id,
+            new EnterPhysicalCountScanRequest("EG-1-0002", $"scan-replay-{suffix}", 2m), Guid.CreateVersion7(), default));
+        Assert.Equal("inventory.idempotency_conflict", changedPayload.Code);
     }
 
     [Fact]
