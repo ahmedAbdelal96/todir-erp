@@ -266,4 +266,9 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Added a real Playwright route test using the seeded Arabic inventory workflow and `EG-1-0002`. The first scan request was allowed to reach the API and its response was intentionally dropped after processing; the browser retry reused the retained command identity. The replay returned **HTTP 200**, preserved the count-session line total, and reported **exactly one counted line**. Targeted real-stack Playwright: **1/1 PASS** on the local PostgreSQL runtime `todir_inventory_transfer_doc_20261209f` after the Debug API was rebuilt from the current source.
 - This is browser proof for lost-response replay/no-double-counting. It does not close the remaining blind/scoped approval journeys, transfer actor revocation journey, or the broader T01–T48/IN00–IN35 matrix.
 
+## 2026-12-09 Final Inventory browser slice — source `716296564bac6a7abec85032d0e213e5014854fa`
+
+- Removed internal transfer UUIDs from the user-facing transfer list; actions continue to use the stable internal identity without exposing it as a business reference. The transfer browser assertion now identifies the newest committed row by persisted business state rather than reading a UUID from the screen.
+- Fresh runtime `todir_inventory_browser_20261209h`, canonical Development Seed 2026-10-10, separate admin/runtime credentials, **328 ordered scripts**. Complete real-stack Chromium file `tests/e2e/inventory-real-stack.spec.ts`: **5/5 PASS** in 40.2 seconds. The prior 1/5 result on `todir_inventory_transfer_doc_20261209f` was caused by repeated test mutations exhausting disposable stock and is retained as historical fixture contamination evidence; it is not used as acceptance.
+
 

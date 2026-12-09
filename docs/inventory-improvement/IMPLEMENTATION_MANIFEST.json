@@ -2,9 +2,9 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "03a29f332732fbf385e361ccffa484a4c666767b",
+  "sourceSha": "716296564bac6a7abec85032d0e213e5014854fa",
   "execution": "local-only",
-  "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
+  "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; browser acceptance: todir_inventory_browser_20261209h; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
   "gates": {
     "inventoryPostgres": "22/22 on fresh todir_inventory_transfer_doc_20261209f after fixture isolation correction; includes focused multi-line transfer document, durable scan replay, scoped location and 1,000-position count cases",
@@ -33,10 +33,10 @@
     "frontendLocalization": "PASS",
     "frontendApiDrift": "PASS (64 API paths)",
     "frontendUnit": "321/321",
-    "frontendReleaseBuild": "PASS after location-scope UI (Vite build; existing chunk-size warnings only)",
+    "frontendReleaseBuild": "PASS after location-scope UI and transfer identifier redaction (Vite build; existing chunk-size warnings only)",
     "apiReleaseBuild": "PASS"
   },
-  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "session-wide scan browser mutation proof", "post-03a29f33 affected owner/runtime gates beyond Inventory suite"],
+  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "blind-count approval browser journey", "post-71629656 affected owner/runtime gates beyond Inventory suite"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false
