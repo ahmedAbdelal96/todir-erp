@@ -192,6 +192,34 @@ test.describe("Inventory operational excellence real stack", () => {
     await capture(page, "08-count-inline-batch-ar.png", false);
   });
 
+  test("renders a populated blind count without revealing book quantities", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/counts");
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createDialog = page.getByRole("dialog");
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    await createDialog.locator("select").last().selectOption("Blind");
+    await expect(createDialog.getByText("جرد أعمى - الكمية الدفترية محجوبة عن موظف العد لضمان النزاهة", { exact: true })).toBeVisible();
+
+    const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+    await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createdCount = await (await createCountResponse).json() as { number: string; lines: number };
+    expect(createdCount.lines).toBeGreaterThan(0);
+
+    const countRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(countRow).toBeVisible({ timeout: 15_000 });
+    await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    const detailDialog = page.getByRole("dialog");
+    await expect(detailDialog.getByText("جرد أعمى - الكمية الدفترية محجوبة عن موظف العد لضمان النزاهة", { exact: true })).toBeVisible();
+    await expect(detailDialog.getByRole("columnheader", { name: "الكمية الدفترية", exact: true })).toHaveCount(0);
+    await expect(detailDialog.getByRole("columnheader", { name: "الفرق", exact: true })).toHaveCount(0);
+    await capture(page, "10-count-blind-ar.png", false);
+  });
+
   test("replays a lost-response barcode scan without double counting", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
