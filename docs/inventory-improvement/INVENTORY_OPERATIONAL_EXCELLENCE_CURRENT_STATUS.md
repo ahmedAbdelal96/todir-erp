@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `263c8b94f0a3bcc26f6abbed784fa3aeafa98d86`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `7d849263dd1598e39f980ffdb20a31cedd1087ef`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -26,7 +26,7 @@ This status is bound to implementation source commit `263c8b94f0a3bcc26f6abbed78
 - Transfer creation, shipment and receipt transitions now resolve the persisted source/destination warehouse before authorization: create requires both warehouse scopes, ship requires the source scope, receive requires the destination scope, and physical-count mutations re-resolve the count warehouse before each command. This closes the previously generic entity-only transition guard in the route layer.
 - After this authorization correction, a fresh `todir_inventory_scope_20261209` runtime applied/verified 325 scripts and the Inventory PostgreSQL suite passed 19/19. API composition passed 5/5 and Architecture passed 23/23 after the same source change.
 - Physical counts now persist an optional location scope. Creation validates that the selected location belongs to the active warehouse and can hold stock, snapshots only that location's balances, and returns the scope name in the session list. Existing warehouse-wide counts remain compatible. The forward-only migration was applied on fresh and seeded PostgreSQL runtimes with RLS restored to `FORCE` before completion.
-- Latest clean source verification on `todir_inventory_scan_accept_20261209`: canonical DbMigrator applied/verified 326 ordered scripts, Inventory PostgreSQL passed 21/21 (including the scoped-location, session-wide scan ambiguity, and 1,000-position cases). The scan oracle rejected a product code matching two count lines and accepted the same code in a location-scoped session, persisting progress without depending on the current UI page. API and InventoryTests Release builds passed with 0 warnings/errors; the prior frontend typecheck/architecture/localization/unit/build gates remain valid because no further frontend source change followed them.
+- Latest clean source verification on `todir_inventory_scan_replay_20261209`: canonical DbMigrator applied/verified 327 ordered scripts, Inventory PostgreSQL passed 21/21 (including session-scan ambiguity, replay/no-double-count, scoped-location, and 1,000-position cases). The same command identity replays without increasing counted quantity; a changed quantity with that identity is rejected. API and InventoryTests Release builds passed with 0 warnings/errors.
 
 ## Engineering corrections included
 
