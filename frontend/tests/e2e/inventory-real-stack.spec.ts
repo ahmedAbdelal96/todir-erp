@@ -189,4 +189,53 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(reopened.locator('input[type="number"]').first()).toHaveValue("0");
     await capture(page, "08-count-inline-batch-ar.png", false);
   });
+
+  test("replays a lost-response barcode scan without double counting", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/counts");
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createDialog = page.getByRole("dialog");
+    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+    await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createdCount = await (await createCountResponse).json() as { number: string; lines: number };
+    expect(createdCount.lines).toBeGreaterThan(0);
+
+    const countRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(countRow).toBeVisible({ timeout: 15_000 });
+    await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    const detailDialog = page.getByRole("dialog");
+    await expect(detailDialog.getByText("إدخال نتائج الجرد", { exact: true })).toBeVisible();
+
+    let intercepted = false;
+    await page.route(/\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts\/[^/]+\/scan$/, async route => {
+      if (intercepted) {
+        await route.continue();
+        return;
+      }
+      intercepted = true;
+      const response = await route.fetch();
+      await response.body();
+      await route.abort("connectionreset");
+    });
+
+    const scanInput = detailDialog.getByPlaceholder("امسح الباركود أو كود الصنف", { exact: true });
+    await scanInput.fill("EG-1-0002");
+    await detailDialog.getByRole("button", { name: "تطبيق المسح", exact: true }).click();
+    await expect.poll(() => intercepted).toBe(true);
+
+    const replayResponse = page.waitForResponse(response => response.url().includes("/scan") && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "تطبيق المسح", exact: true }).click();
+    const replay = await replayResponse;
+    const replayBodyText = await replay.text();
+    expect(replay.status(), `${replay.url()} ${replayBodyText}`).toBe(200);
+    const replayBody = JSON.parse(replayBodyText) as { summary: { countedLines: number; lines: number } };
+    expect(replayBody.summary.lines).toBe(createdCount.lines);
+    expect(replayBody.summary.countedLines).toBe(1);
+    await expect(scanInput).toHaveValue("");
+    await page.unroute(/\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts\/[^/]+\/scan$/);
+  });
 });
