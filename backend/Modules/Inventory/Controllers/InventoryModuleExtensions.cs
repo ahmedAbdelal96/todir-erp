@@ -138,8 +138,8 @@ public static class InventoryModuleExtensions
                 await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.create", entityId, request.SourceWarehouseId, ct),
                 await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.create", entityId, request.DestinationWarehouseId, ct)), lifecycle, entityId,
                 () => repository.CreateTransferDocumentAsync(new TenantId(Tenant(http)), Actor(http), entityId, request, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.transfer.create");
-        group.MapGet("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
-            await Execute(http, await AccessAnyAsync(http, subjects, authorizer, ["inventory.stock.read", "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive"], entityId, ct), () => repository.GetTransferDocumentAsync(new TenantId(Tenant(http)), entityId, documentId, ct))).RequireModuleRead("inventory");
+        group.MapGet("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            await Execute(http, await TransferDocumentReadAccessAsync(http, inventory, subjects, authorizer, entityId, documentId, ct), () => repository.GetTransferDocumentAsync(new TenantId(Tenant(http)), entityId, documentId, ct))).RequireModuleRead("inventory");
         group.MapPost("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}/ship", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await TransferDocumentAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.ship", entityId, documentId, useSourceWarehouse: true, ct), lifecycle, entityId,
                 () => repository.ShipTransferDocumentAsync(new TenantId(Tenant(http)), Actor(http), entityId, documentId, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.ship");
@@ -222,6 +222,29 @@ public static class InventoryModuleExtensions
         if (warehouses is null) return await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
         var warehouseId = useSourceWarehouse ? warehouses.Value.SourceWarehouseId : warehouses.Value.DestinationWarehouseId;
         return await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, warehouseId, ct);
+    }
+
+    private static async Task<Access?> TransferDocumentReadAccessAsync(HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects,
+        IPermissionAuthorizer authorizer, Guid entityId, Guid documentId, CancellationToken ct)
+    {
+        var tenant = TryGetTenant(http);
+        if (tenant is null) return null;
+        var warehouses = await repository.GetTransferDocumentWarehouseIdsAsync(tenant.Value, entityId, documentId, ct);
+        if (warehouses is null)
+            return await AccessAnyAsync(http, subjects, authorizer, ["inventory.stock.read", "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive"], entityId, ct);
+
+        Access? denied = null;
+        var permissions = new[] { "inventory.stock.read", "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive" };
+        foreach (var warehouseId in new[] { warehouses.Value.SourceWarehouseId, warehouses.Value.DestinationWarehouseId }.Distinct())
+        foreach (var permission in permissions)
+        {
+            var access = await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, warehouseId, ct);
+            if (access is null) continue;
+            denied ??= access;
+            if (access.Allowed) return access;
+        }
+
+        return denied;
     }
 
     private static TenantId? TryGetTenant(HttpContext http) =>
