@@ -2,7 +2,7 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "125fd8dbcb0e6fc8013a8c14cb153a86bd2ca9ce",
+  "sourceSha": "73fbd24718bd486ed72feac35d6cc807bc564a82",
   "execution": "local-only",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
@@ -23,6 +23,8 @@
     "qualityBackend": "30/30",
     "salesFulfillment": "identity/fulfillment 1/1; CrossOwner recovery 5/5",
     "serviceCrossModule": "2/2 on dedicated todir_service_acceptance_20261209m with local PostgreSQL runtime role",
+    "projectsSupplierActual": "1/1 focused on todir_inventory_transfer_doc_20261209j after adding the required Planning budget policy/bucket/reconciliation fixture before Purchasing admission",
+    "projectsWorkerIntegration": "1/1 focused on todir_inventory_transfer_doc_20261209j with local RabbitMQ credentials; cost fact, Applied integration evidence, Inbox processing and duplicate replay are verified",
     "posAcceptance": "16/16 on fresh migrated/seeded database",
     "receiptPayloadHashMigration": "PASS; 8/8 receipt links hashed on acceptance clone",
     "transferReceiptRequestHashMigration": "PASS; 1/1 persisted transfer receipts hashed on fresh acceptance database",
@@ -38,7 +40,7 @@
     "frontendReleaseBuild": "PASS after location-scope UI and transfer identifier redaction (Vite build; existing chunk-size warnings only)",
     "apiReleaseBuild": "PASS"
   },
-  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "blind-count approval browser journey", "Projects PJ15 planning budget bucket fixture/integration failure", "Projects PJ45 RabbitMQ credential acceptance failure", "post-125fd8db affected owner/runtime gates beyond Inventory suite"],
+  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "multi-line transfer browser and destination-actor custody proof", "location-scope browser mutation proof", "blind-count approval browser journey", "post-73fbd247 affected owner/runtime gates beyond Inventory suite"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false
