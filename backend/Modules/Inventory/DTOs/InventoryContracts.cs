@@ -59,7 +59,7 @@ public sealed record NegativeStockConditionView(Guid Id, Guid ProductVariantId, 
     Guid OpenedByMovementId, Guid LastSeenMovementId, Guid? ResolvedByMovementId, DateTimeOffset OpenedAt, DateTimeOffset? ResolvedAt);
 public sealed record ProductLocatorView(Guid ProductVariantId, Guid WarehouseId, string WarehouseCode, Guid LocationId,
     string LocationPath, string StockStatus, Guid? LotId, Guid? SerialId, decimal OnHand, decimal Reserved, decimal Available);
-public sealed record CreatePhysicalCountRequest(Guid WarehouseId, string Mode = "Full");
+public sealed record CreatePhysicalCountRequest(Guid WarehouseId, string Mode = "Full", Guid? LocationScopeId = null);
 public sealed record EnterCountLineRequest(decimal CountedBaseQuantity, decimal? CountedUnitCost = null);
 public sealed record EnterCountLineBatchItem(Guid LineId, decimal CountedBaseQuantity, decimal? CountedUnitCost = null);
 public sealed record EnterCountLinesBatchRequest(IReadOnlyList<EnterCountLineBatchItem> Lines);
@@ -70,9 +70,10 @@ public sealed record PhysicalCountLineView(Guid Id, Guid ProductVariantId, Guid 
     Guid? LotId, Guid? SerialId, decimal? Expected, decimal? Counted, decimal? Difference, Guid? EnteredBy, DateTimeOffset? EnteredAt,
     string? ProductDisplayName = null, string? ProductSku = null, string? BaseUomCode = null);
 public sealed record PhysicalCountLinesPage(IReadOnlyList<PhysicalCountLineView> Items, int TotalCount, int Page, int PageSize);
-public sealed record PhysicalCountView(Guid Id, string Number, string Status, int Lines, int CountedLines, decimal VarianceQuantity);
+public sealed record PhysicalCountView(Guid Id, string Number, string Status, int Lines, int CountedLines, decimal VarianceQuantity,
+    Guid? LocationScopeId = null);
 public sealed record PhysicalCountListView(Guid Id, string Number, Guid WarehouseId, string WarehouseName, string Mode,
-    string Status, int Lines, int CountedLines, decimal VarianceQuantity);
+    string Status, int Lines, int CountedLines, decimal VarianceQuantity, string? LocationScopeName = null);
 public sealed record PhysicalCountsPage(IReadOnlyList<PhysicalCountListView> Items, int TotalCount, int Page, int PageSize);
 public sealed record CreateLotRequest(Guid ProductVariantId, string LotNumber, DateOnly? ManufacturedOn, DateOnly? ExpiresOn, string? SupplierReference);
 public sealed record CreateSerialRequest(Guid ProductVariantId, string SerialNumber);

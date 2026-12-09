@@ -192,11 +192,13 @@ export interface PhysicalCount {
   readonly lines: number;
   readonly countedLines: number;
   readonly varianceQuantity: number;
+  readonly locationScopeId?: string | null;
 }
 
 export interface PhysicalCountListItem extends PhysicalCount {
   readonly warehouseId: string;
   readonly warehouseName: string;
+  readonly locationScopeName?: string | null;
   readonly mode: string;
 }
 
@@ -523,6 +525,7 @@ export interface ResolveInventoryScanRequest {
 export interface CreatePhysicalCountRequest {
   readonly warehouseId: string;
   readonly mode?: PhysicalCountMode | string;
+  readonly locationScopeId?: string | null;
 }
 
 export interface EnterCountLineRequest {

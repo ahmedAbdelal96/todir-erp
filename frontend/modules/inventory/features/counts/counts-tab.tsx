@@ -103,7 +103,7 @@ export function CountsTab({
                 <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>
                   {cnt.number}
                 </td>
-                <td style={{ padding: "0.75rem 1rem" }}>{cnt.warehouseName}</td>
+                <td style={{ padding: "0.75rem 1rem" }}>{cnt.locationScopeName ? `${cnt.warehouseName} · ${cnt.locationScopeName}` : cnt.warehouseName}</td>
                 <td style={{ padding: "0.75rem 1rem" }}>
                   {t(`counts.modes.${cnt.mode}` as any, { defaultValue: cnt.mode })}
                 </td>

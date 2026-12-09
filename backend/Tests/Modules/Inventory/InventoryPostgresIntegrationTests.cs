@@ -713,6 +713,49 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task PhysicalCountLocationScopeCapturesOnlyTheSelectedLocation()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"CS-{suffix[..8]}", "Scoped count warehouse", LocationTrackingMode.Locations, null), Guid.CreateVersion7(), default);
+        var source = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"COUNT-A-{suffix[..8]}", "Count scope A", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var outsideScope = await repository.CreateLocationAsync(tenant, actor, entityId,
+            new CreateLocationRequest(warehouse.Id, null, $"COUNT-B-{suffix[..8]}", "Count scope B", "Bin", null, true, true, true), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, source.Id, unitId, 4m, today, today,
+                $"inventory-scoped-count-a-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, outsideScope.Id, unitId, 7m, today, today,
+                $"inventory-scoped-count-b-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+
+        var count = await repository.CreatePhysicalCountAsync(tenant, actor, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Cycle", source.Id), Guid.CreateVersion7(), default);
+        Assert.Equal(source.Id, count.LocationScopeId);
+        var lines = await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, 100, default);
+        var line = Assert.Single(lines);
+        Assert.Equal(source.Id, line.LocationId);
+        Assert.Equal(4m, line.Expected);
+
+        var page = await repository.GetPhysicalCountsAsync(tenant, entityId, warehouse.Id, null, 1, 25, default);
+        Assert.Equal("Count scope A", Assert.Single(page.Items).LocationScopeName);
+    }
+
+    [Fact]
     public async Task ReadPathsDoNotExpireReservationsOrWriteOutbox()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")

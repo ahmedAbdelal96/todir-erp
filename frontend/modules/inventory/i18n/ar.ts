@@ -315,6 +315,8 @@ export const ar = {
     countNumber: "رقم جلسة الجرد",
     warehouse: "المستودع المستهدف",
     warehouseRequired: "اختر المستودع المستهدف قبل بدء الجرد.",
+    locationScope: "نطاق الموقع",
+    entireWarehouse: "المستودع بالكامل",
     mode: "نمط الجرد",
     status: "حالة الجلسة",
     totalLines: "إجمالي الأصناف",

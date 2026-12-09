@@ -1020,16 +1020,16 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         var id = Guid.CreateVersion7(); var now = clock.GetUtcNow(); var number = $"CNT-{now:yyyyMMdd}-{id.ToString("N")[16..].ToUpperInvariant()}";
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
-            await using (var check = new NpgsqlCommand("select exists(select 1 from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and id=$3 and status='Active')", context.Connection, context.Transaction))
-            { Add(check, tenant.Value, entity, request.WarehouseId); if (!(bool)(await check.ExecuteScalarAsync(token) ?? false)) throw new InventoryException("inventory.warehouse_not_found_or_inactive"); }
-            await using (var count = new NpgsqlCommand("insert into business_inventory.physical_count(tenant_id,id,legal_entity_id,count_number,warehouse_id,status,count_mode,snapshot_at,created_by,created_at,version) values($1,$2,$3,$4,$5,'Draft',$6,$7,$8,$7,1)", context.Connection, context.Transaction))
-            { Add(count, tenant.Value, id, entity, number, request.WarehouseId, mode.ToString(), now, actor); await count.ExecuteNonQueryAsync(token); }
+            await using (var check = new NpgsqlCommand("select exists(select 1 from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and id=$3 and status='Active') and ($4::uuid is null or exists(select 1 from business_inventory.location where tenant_id=$1 and legal_entity_id=$2 and warehouse_id=$3 and id=$4::uuid and status='Active' and can_hold_stock))", context.Connection, context.Transaction))
+            { Add(check, tenant.Value, entity, request.WarehouseId, request.LocationScopeId ?? (object)DBNull.Value); if (!(bool)(await check.ExecuteScalarAsync(token) ?? false)) throw new InventoryException("inventory.warehouse_or_location_not_found_or_inactive"); }
+            await using (var count = new NpgsqlCommand("insert into business_inventory.physical_count(tenant_id,id,legal_entity_id,count_number,warehouse_id,location_scope_id,status,count_mode,snapshot_at,created_by,created_at,version) values($1,$2,$3,$4,$5,$6,'Draft',$7,$8,$9,$8,1)", context.Connection, context.Transaction))
+            { Add(count, tenant.Value, id, entity, number, request.WarehouseId, request.LocationScopeId ?? (object)DBNull.Value, mode.ToString(), now, actor); await count.ExecuteNonQueryAsync(token); }
             var lines = 0;
-            await using (var insertLines = new NpgsqlCommand("insert into business_inventory.count_line(tenant_id,id,count_id,legal_entity_id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,expected_quantity) select tenant_id,gen_random_uuid(),$4,legal_entity_id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,on_hand_base_quantity from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and warehouse_id=$3 and on_hand_base_quantity<>0", context.Connection, context.Transaction))
-            { Add(insertLines, tenant.Value, entity, request.WarehouseId, id); lines = await insertLines.ExecuteNonQueryAsync(token); }
+            await using (var insertLines = new NpgsqlCommand("insert into business_inventory.count_line(tenant_id,id,count_id,legal_entity_id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,expected_quantity) select tenant_id,gen_random_uuid(),$4,legal_entity_id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,on_hand_base_quantity from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and warehouse_id=$3 and ($5::uuid is null or location_id=$5::uuid) and on_hand_base_quantity<>0", context.Connection, context.Transaction))
+            { Add(insertLines, tenant.Value, entity, request.WarehouseId, id, request.LocationScopeId ?? (object)DBNull.Value); lines = await insertLines.ExecuteNonQueryAsync(token); }
             await AuditAsync(context, tenant.Value, entity, actor, "physical_count.created", "PhysicalCount", id, correlationId, now, token);
             context.AddOutbox(new(Guid.CreateVersion7(), "PhysicalCountStartedV1", JsonSerializer.Serialize(new { countId = id, request.WarehouseId, mode = mode.ToString(), lines }), tenant, now, correlationId, id, "inventory"));
-            return new PhysicalCountView(id, number, "Draft", lines, 0, 0m);
+            return new PhysicalCountView(id, number, "Draft", lines, 0, 0m, request.LocationScopeId);
         }, ct);
     }
 
@@ -1209,7 +1209,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
         var limitParameter = (warehouseId.HasValue ? 1 : 0) + (normalizedStatus is not null ? 1 : 0) + 3;
         var offsetParameter = limitParameter + 1;
-        var sql = $"select c.id,c.count_number,c.warehouse_id,w.name,c.count_mode,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity),0) from business_inventory.physical_count c join business_inventory.warehouse w on w.tenant_id=c.tenant_id and w.legal_entity_id=c.legal_entity_id and w.id=c.warehouse_id left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.legal_entity_id=c.legal_entity_id and l.count_id=c.id{filter} group by c.id,c.count_number,c.warehouse_id,w.name,c.count_mode,c.status,c.created_at order by c.created_at desc,c.id desc limit ${limitParameter} offset ${offsetParameter}";
+        var sql = $"select c.id,c.count_number,c.warehouse_id,w.name,c.count_mode,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity),0),scope.name from business_inventory.physical_count c join business_inventory.warehouse w on w.tenant_id=c.tenant_id and w.legal_entity_id=c.legal_entity_id and w.id=c.warehouse_id left join business_inventory.location scope on scope.tenant_id=c.tenant_id and scope.legal_entity_id=c.legal_entity_id and scope.warehouse_id=c.warehouse_id and scope.id=c.location_scope_id left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.legal_entity_id=c.legal_entity_id and l.count_id=c.id{filter} group by c.id,c.count_number,c.warehouse_id,w.name,c.count_mode,c.status,c.created_at,scope.name order by c.created_at desc,c.id desc limit ${limitParameter} offset ${offsetParameter}";
         await using var command = new NpgsqlCommand(sql, connection);
         Add(command, tenant.Value, entity);
         if (warehouseId.HasValue) command.Parameters.AddWithValue(warehouseId.Value);
@@ -1221,7 +1221,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         while (await reader.ReadAsync(ct))
         {
             items.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetGuid(2), reader.GetString(3), reader.GetString(4), reader.GetString(5),
-                checked((int)reader.GetInt64(6)), checked((int)reader.GetInt64(7)), reader.GetDecimal(8)));
+                checked((int)reader.GetInt64(6)), checked((int)reader.GetInt64(7)), reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
         return new PhysicalCountsPage(items, totalCount, page, pageSize);
     }
@@ -1983,10 +1983,10 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     private static async Task<PhysicalCountView> GetPhysicalCountAsync(ITransactionContext context, Guid tenant, Guid entity, Guid countId, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("select c.count_number,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity - coalesce((select sum(m.signed_base_quantity) from business_inventory.stock_movement_entry m where m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.product_variant_id=l.product_variant_id and m.warehouse_id=l.warehouse_id and m.location_id=l.location_id and m.stock_status=l.stock_status and m.lot_id is not distinct from l.lot_id and m.serial_id is not distinct from l.serial_id and m.created_at>c.snapshot_at and m.created_at<=coalesce(l.entered_at,c.created_at)),0)),0) from business_inventory.physical_count c left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.count_id=c.id where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3 group by c.count_number,c.status", context.Connection, context.Transaction);
+        await using var command = new NpgsqlCommand("select c.count_number,c.status,count(l.id),count(l.counted_quantity),coalesce(sum(l.difference_quantity - coalesce((select sum(m.signed_base_quantity) from business_inventory.stock_movement_entry m where m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.product_variant_id=l.product_variant_id and m.warehouse_id=l.warehouse_id and m.location_id=l.location_id and m.stock_status=l.stock_status and m.lot_id is not distinct from l.lot_id and m.serial_id is not distinct from l.serial_id and m.created_at>c.snapshot_at and m.created_at<=coalesce(l.entered_at,c.created_at)),0)),0),c.location_scope_id from business_inventory.physical_count c left join business_inventory.count_line l on l.tenant_id=c.tenant_id and l.count_id=c.id where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3 group by c.count_number,c.status,c.location_scope_id", context.Connection, context.Transaction);
         Add(command, tenant, entity, countId); await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new InventoryException("inventory.count_not_found");
-        return new PhysicalCountView(countId, reader.GetString(0), reader.GetString(1), checked((int)reader.GetInt64(2)), checked((int)reader.GetInt64(3)), reader.GetDecimal(4));
+        return new PhysicalCountView(countId, reader.GetString(0), reader.GetString(1), checked((int)reader.GetInt64(2)), checked((int)reader.GetInt64(3)), reader.GetDecimal(4), NullGuid(reader, 5));
     }
 
     private async Task ApplyValuationReversalAsync(ITransactionContext context, TenantId tenant, Guid actor, Guid entity,

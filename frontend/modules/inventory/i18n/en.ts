@@ -315,6 +315,8 @@ export const en = {
     countNumber: "Count Session Number",
     warehouse: "Target Warehouse",
     warehouseRequired: "Choose a target warehouse before starting the count.",
+    locationScope: "Location scope",
+    entireWarehouse: "Entire warehouse",
     mode: "Count Mode",
     status: "Session Status",
     totalLines: "Total Items",
