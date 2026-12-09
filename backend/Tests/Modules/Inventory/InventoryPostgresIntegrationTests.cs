@@ -722,6 +722,10 @@ public sealed class InventoryPostgresIntegrationTests
         var tenant = new TenantId(tenantId);
         var entityId = Stable($"{tenantId:D}:legal-entity");
         var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var sourceWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-main");
+        var destinationWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
+        var sourceLocationId = Stable($"{tenantId:D}:inventory:location-main-default");
+        var destinationLocationId = Stable($"{tenantId:D}:inventory:location-structured-default");
         var actor = Stable($"{tenantId:D}:identity:admin");
         var coordinator = new NpgsqlTransactionCoordinator(dataSource);
         var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
@@ -979,10 +983,6 @@ public sealed class InventoryPostgresIntegrationTests
         var tenant = new TenantId(tenantId);
         var entityId = Stable($"{tenantId:D}:legal-entity");
         var variantId = Stable($"{tenantId:D}:variant:0001:default");
-        var sourceWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-main");
-        var destinationWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
-        var sourceLocationId = Stable($"{tenantId:D}:inventory:location-main-default");
-        var destinationLocationId = Stable($"{tenantId:D}:inventory:location-structured-default");
         var actor = Stable($"{tenantId:D}:identity:admin");
         var coordinator = new NpgsqlTransactionCoordinator(dataSource);
         var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
@@ -991,7 +991,14 @@ public sealed class InventoryPostgresIntegrationTests
         var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var key = $"inventory-transfer-document-{Guid.NewGuid():N}";
-        var request = new CreateTransferDocumentRequest(sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId,
+        var sourceWarehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"DOC-SRC-{Guid.NewGuid():N}"[..16], "Document source", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var destinationWarehouse = await repository.CreateWarehouseAsync(tenant, actor, entityId,
+            new CreateWarehouseRequest($"DOC-DST-{Guid.NewGuid():N}"[..16], "Document destination", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, sourceWarehouse.Id, sourceWarehouse.DefaultLocationId, unitId, 2m,
+                today, today, $"inventory-transfer-document-receipt-{Guid.NewGuid():N}", "inventory", null), Guid.CreateVersion7(), null, default);
+        var request = new CreateTransferDocumentRequest(sourceWarehouse.Id, sourceWarehouse.DefaultLocationId, destinationWarehouse.Id, destinationWarehouse.DefaultLocationId,
             TransferMode.Instant.ToString(), key, today, today,
             [new TransferDocumentLineRequest(variantId, unitId, 1m), new TransferDocumentLineRequest(variantId, unitId, 1m)]);
 
