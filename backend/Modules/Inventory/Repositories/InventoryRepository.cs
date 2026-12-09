@@ -262,6 +262,15 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
     }
 
+    public async Task<(Guid TransferId, Guid DestinationWarehouseId)?> GetTransferDocumentLineWarehouseIdsAsync(TenantId tenant, Guid entity, Guid documentId, Guid lineId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select l.transfer_id,d.destination_warehouse_id from business_inventory.inventory_transfer_document_line l join business_inventory.inventory_transfer_document d on d.tenant_id=l.tenant_id and d.legal_entity_id=l.legal_entity_id and d.id=l.document_id where l.tenant_id=$1 and l.legal_entity_id=$2 and l.document_id=$3 and l.id=$4", connection);
+        Add(command, tenant.Value, entity, documentId, lineId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
+    }
+
     public async Task<Guid?> GetPhysicalCountWarehouseIdAsync(TenantId tenant, Guid entity, Guid countId, CancellationToken ct)
     {
         await using var connection = await OpenTenantAsync(tenant, ct);
@@ -1574,6 +1583,15 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await GetTransferDocumentAsync(tenant, entity, documentId, ct);
     }
 
+    public async Task<TransferDocumentView> ReceiveTransferDocumentLineAsync(TenantId tenant, Guid actor, Guid entity, Guid documentId, Guid lineId,
+        ReceiveTransferRequest request, Guid correlationId, string? traceParent, CancellationToken ct)
+    {
+        var line = await GetTransferDocumentLineWarehouseIdsAsync(tenant, entity, documentId, lineId, ct)
+            ?? throw new InventoryException("inventory.transfer_document_line_not_found");
+        await ReceiveTransferAsync(tenant, actor, entity, line.TransferId, request, correlationId, traceParent, ct);
+        return await GetTransferDocumentAsync(tenant, entity, documentId, ct);
+    }
+
     private async Task<IReadOnlyList<(Guid TransferId, int LineNumber)>> GetTransferDocumentLineIdsAsync(TenantId tenant, Guid entity, Guid documentId, CancellationToken ct)
     {
         await using var connection = await OpenTenantAsync(tenant, ct);
@@ -1586,13 +1604,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     private static async Task UpdateTransferDocumentStatusAsync(ITransactionContext context, Guid tenant, Guid entity, Guid documentId, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=$3", context.Connection, context.Transaction);
+        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_or(l.status='Received') and not bool_and(l.status='Received') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=$3", context.Connection, context.Transaction);
         Add(command, tenant, entity, documentId); await command.ExecuteNonQueryAsync(ct);
     }
 
     private static async Task UpdateTransferDocumentStatusForTransferAsync(ITransactionContext context, Guid tenant, Guid entity, Guid transferId, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=(select document_id from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3)", context.Connection, context.Transaction);
+        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_or(l.status='Received') and not bool_and(l.status='Received') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=(select document_id from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3)", context.Connection, context.Transaction);
         Add(command, tenant, entity, transferId); await command.ExecuteNonQueryAsync(ct);
     }
 

@@ -143,6 +143,9 @@ public static class InventoryModuleExtensions
         group.MapPost("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}/ship", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await TransferDocumentAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.ship", entityId, documentId, useSourceWarehouse: true, ct), lifecycle, entityId,
                 () => repository.ShipTransferDocumentAsync(new TenantId(Tenant(http)), Actor(http), entityId, documentId, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.ship");
+        group.MapPost("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}/lines/{lineId:guid}/receipts", async (Guid entityId, Guid documentId, Guid lineId, ReceiveTransferRequest request, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+            await ExecuteMutation(http, await TransferDocumentLineAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.receive", entityId, documentId, lineId, ct), lifecycle, entityId,
+                () => repository.ReceiveTransferDocumentLineAsync(new TenantId(Tenant(http)), Actor(http), entityId, documentId, lineId, request, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.receive");
         group.MapPost("/legal-entities/{entityId:guid}/reservations", async (Guid entityId, ReserveStockRequest request, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await AccessAsync(http, subjects, authorizer, "inventory.reservation.create", entityId, ct), lifecycle, entityId, () => repository.ReserveAsync(new TenantId(Tenant(http)), Actor(http), entityId, request with { SourceModule = "inventory" }, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.reservation.create");
         group.MapGet("/legal-entities/{entityId:guid}/reservations", async (Guid entityId, int? limit, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
@@ -222,6 +225,17 @@ public static class InventoryModuleExtensions
         if (warehouses is null) return await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
         var warehouseId = useSourceWarehouse ? warehouses.Value.SourceWarehouseId : warehouses.Value.DestinationWarehouseId;
         return await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, warehouseId, ct);
+    }
+
+    private static async Task<Access?> TransferDocumentLineAccessAsync(HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects,
+        IPermissionAuthorizer authorizer, string permission, Guid entityId, Guid documentId, Guid lineId, CancellationToken ct)
+    {
+        var tenant = TryGetTenant(http);
+        if (tenant is null) return null;
+        var line = await repository.GetTransferDocumentLineWarehouseIdsAsync(tenant.Value, entityId, documentId, lineId, ct);
+        return line is { } value
+            ? await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, value.DestinationWarehouseId, ct)
+            : await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
     }
 
     private static async Task<Access?> TransferDocumentReadAccessAsync(HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects,

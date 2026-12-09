@@ -999,7 +999,7 @@ public sealed class InventoryPostgresIntegrationTests
             new ConfirmStockMovementRequest(variantId, sourceWarehouse.Id, sourceWarehouse.DefaultLocationId, unitId, 2m,
                 today, today, $"inventory-transfer-document-receipt-{Guid.NewGuid():N}", "inventory", null), Guid.CreateVersion7(), null, default);
         var request = new CreateTransferDocumentRequest(sourceWarehouse.Id, sourceWarehouse.DefaultLocationId, destinationWarehouse.Id, destinationWarehouse.DefaultLocationId,
-            TransferMode.Instant.ToString(), key, today, today,
+            TransferMode.InTransit.ToString(), key, today, today,
             [new TransferDocumentLineRequest(variantId, unitId, 1m), new TransferDocumentLineRequest(variantId, unitId, 1m)]);
 
         var created = await repository.CreateTransferDocumentAsync(tenant, actor, entityId, request, Guid.CreateVersion7(), default);
@@ -1013,11 +1013,26 @@ public sealed class InventoryPostgresIntegrationTests
             request with { Lines = [new TransferDocumentLineRequest(variantId, unitId, 2m), new TransferDocumentLineRequest(variantId, unitId, 1m)] }, Guid.CreateVersion7(), default));
 
         var shipped = await repository.ShipTransferDocumentAsync(tenant, actor, entityId, created.Id, Guid.CreateVersion7(), null, default);
-        Assert.Equal("Received", shipped.Status);
-        Assert.All(shipped.Lines, line => Assert.Equal("Received", line.Status));
-        Assert.All(shipped.Lines, line => Assert.Equal(line.RequestedQuantity, line.ReceivedQuantity));
+        Assert.Equal("Shipped", shipped.Status);
+        Assert.All(shipped.Lines, line => Assert.Equal("Shipped", line.Status));
+        var firstLine = shipped.Lines[0];
+        var partial = await repository.ReceiveTransferDocumentLineAsync(tenant, actor, entityId, created.Id, firstLine.Id,
+            new ReceiveTransferRequest(0.5m, $"{key}:line-1-partial", today, today), Guid.CreateVersion7(), null, default);
+        Assert.Equal("PartiallyReceived", partial.Status);
+        Assert.Equal("PartiallyReceived", partial.Lines[0].Status);
+        Assert.Equal(0.5m, partial.Lines[0].ReceivedQuantity);
+        var completed = await repository.ReceiveTransferDocumentLineAsync(tenant, actor, entityId, created.Id, firstLine.Id,
+            new ReceiveTransferRequest(0.5m, $"{key}:line-1-final", today, today), Guid.CreateVersion7(), null, default);
+        Assert.Equal("PartiallyReceived", completed.Status);
+        Assert.Equal("Received", completed.Lines[0].Status);
+        var secondLine = completed.Lines[1];
+        var final = await repository.ReceiveTransferDocumentLineAsync(tenant, actor, entityId, created.Id, secondLine.Id,
+            new ReceiveTransferRequest(1m, $"{key}:line-2", today, today), Guid.CreateVersion7(), null, default);
+        Assert.Equal("Received", final.Status);
+        Assert.All(final.Lines, line => Assert.Equal("Received", line.Status));
+        Assert.All(final.Lines, line => Assert.Equal(line.RequestedQuantity, line.ReceivedQuantity));
         var persisted = await repository.GetTransferDocumentAsync(tenant, entityId, created.Id, default);
-        Assert.Equal(shipped.Lines.Select(line => line.TransferId), persisted.Lines.Select(line => line.TransferId));
+        Assert.Equal(final.Lines.Select(line => line.TransferId), persisted.Lines.Select(line => line.TransferId));
     }
 
     [Fact]
