@@ -253,6 +253,15 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
     }
 
+    public async Task<(Guid SourceWarehouseId, Guid DestinationWarehouseId)?> GetTransferDocumentWarehouseIdsAsync(TenantId tenant, Guid entity, Guid documentId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select source_warehouse_id,destination_warehouse_id from business_inventory.inventory_transfer_document where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, documentId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
+    }
+
     public async Task<Guid?> GetPhysicalCountWarehouseIdAsync(TenantId tenant, Guid entity, Guid countId, CancellationToken ct)
     {
         await using var connection = await OpenTenantAsync(tenant, ct);
@@ -1433,6 +1442,173 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }, ct);
     }
 
+    public async Task<TransferDocumentView> CreateTransferDocumentAsync(TenantId tenant, Guid actor, Guid entity,
+        CreateTransferDocumentRequest request, Guid correlationId, CancellationToken ct)
+    {
+        if (!Enum.TryParse<TransferMode>(request.Mode, true, out var mode)
+            || request.IdempotencyKey.Length is < 1 or > 200
+            || request.PostingDate < request.OperationalDate
+            || request.Lines is null or { Count: < 2 or > 100 })
+            throw new InventoryException("inventory.transfer_document_request_invalid");
+
+        var effectiveAt = new DateTimeOffset(request.OperationalDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var sourceLocation = await ResolveLocationAsync(tenant, entity, request.SourceWarehouseId, request.SourceLocationId, effectiveAt, canPick: true, ct);
+        var destinationLocation = await ResolveLocationAsync(tenant, entity, request.DestinationWarehouseId, request.DestinationLocationId, effectiveAt, canPick: false, ct);
+        if (request.SourceWarehouseId == request.DestinationWarehouseId && sourceLocation == destinationLocation)
+            throw new InventoryException("inventory.transfer_same_location");
+
+        var prepared = new List<(TransferDocumentLineRequest Request, InventoryProfile Profile, decimal BaseQuantity, decimal Factor)>();
+        foreach (var line in request.Lines)
+        {
+            if (line.EnteredQuantity <= 0m) throw new InventoryException("inventory.transfer_document_request_invalid");
+            var variant = await catalog.FindVariantAsync(tenant, line.ProductVariantId, entity, ct)
+                ?? throw new InventoryException("inventory.catalog_variant_not_found");
+            if (variant.Status != "Active" || variant.Nature == "Service") throw new InventoryException("inventory.product_not_stock_tracked");
+            var profile = await GetProfileAsync(tenant, entity, line.ProductVariantId, ct)
+                ?? throw new InventoryException("inventory.profile_not_found");
+            var conversion = await quantityConversion.ConvertAsync(tenant, line.ProductVariantId, line.EnteredUomId, line.EnteredQuantity, effectiveAt, entity, ct)
+                ?? throw new InventoryException("inventory.uom_conversion_not_available");
+            if (profile.Tracking == TrackingMode.Lot && line.LotId is null || profile.Tracking == TrackingMode.Serial && line.SerialId is null)
+                throw new InventoryException("inventory.traceability_required");
+            if (profile.Tracking == TrackingMode.Quantity && (line.LotId is not null || line.SerialId is not null))
+                throw new InventoryException("inventory.traceability_not_enabled");
+            if (line.SerialId is not null && conversion.BaseQuantity != 1m)
+                throw new InventoryException("inventory.serial_quantity_must_be_one");
+            prepared.Add((line, profile, conversion.BaseQuantity, conversion.FactorToBase));
+        }
+
+        var now = clock.GetUtcNow();
+        var requestHash = Hash(new
+        {
+            request.SourceWarehouseId, sourceLocation, request.DestinationWarehouseId, destinationLocation,
+            mode, request.OperationalDate, request.PostingDate,
+            Lines = prepared.Select(x => new { x.Request.ProductVariantId, x.Request.EnteredUomId, x.Request.EnteredQuantity, x.Request.LotId, x.Request.SerialId, x.BaseQuantity, x.Factor })
+        });
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await LockIdempotencyAsync(context, tenant.Value, entity, "inventory-transfer-document", request.IdempotencyKey, token);
+            await using (var existing = new NpgsqlCommand("select id,request_hash from business_inventory.inventory_transfer_document where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", context.Connection, context.Transaction))
+            {
+                Add(existing, tenant.Value, entity, request.IdempotencyKey);
+                await using var reader = await existing.ExecuteReaderAsync(token);
+                if (await reader.ReadAsync(token))
+                {
+                    if (!string.Equals(reader.GetString(1).Trim(), requestHash, StringComparison.Ordinal))
+                        throw new InventoryException("inventory.idempotency_conflict");
+                    var replayId = reader.GetGuid(0);
+                    await reader.DisposeAsync();
+                    var replay = await ReadTransferDocumentAsync(context, tenant.Value, entity, replayId, token);
+                    return replay with { IdempotentReplay = true };
+                }
+            }
+
+            var documentId = Guid.CreateVersion7();
+            await using (var header = new NpgsqlCommand("insert into business_inventory.inventory_transfer_document(tenant_id,id,legal_entity_id,source_warehouse_id,source_location_id,destination_warehouse_id,destination_location_id,transfer_mode,status,idempotency_key,request_hash,actor_id,operational_date,posting_date,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,'Draft',$9,$10,$11,$12,$13,$14)", context.Connection, context.Transaction))
+            {
+                Add(header, tenant.Value, documentId, entity, request.SourceWarehouseId, sourceLocation, request.DestinationWarehouseId, destinationLocation,
+                    mode.ToString(), request.IdempotencyKey, requestHash, actor, request.OperationalDate, request.PostingDate, now);
+                await header.ExecuteNonQueryAsync(token);
+            }
+            for (var index = 0; index < prepared.Count; index++)
+            {
+                var line = prepared[index];
+                var transferId = Guid.CreateVersion7();
+                var lineKey = $"{request.IdempotencyKey}:{index + 1:D4}";
+                var lineHash = Hash(new { documentId, index, line.Request.ProductVariantId, line.Request.EnteredQuantity, line.BaseQuantity, line.Request.LotId, line.Request.SerialId });
+                var source = new StockPosition(tenant.Value, entity, line.Request.ProductVariantId, request.SourceWarehouseId, sourceLocation, StockStatus.Available, line.Request.LotId, line.Request.SerialId);
+                var destination = new StockPosition(tenant.Value, entity, line.Request.ProductVariantId, request.DestinationWarehouseId, destinationLocation, StockStatus.Available, line.Request.LotId, line.Request.SerialId);
+                InventoryInvariants.CreateTransfer(source, destination, line.BaseQuantity, mode == TransferMode.InTransit);
+                await using (var transfer = new NpgsqlCommand("insert into business_inventory.inventory_transfer(tenant_id,id,legal_entity_id,product_variant_id,source_warehouse_id,source_location_id,destination_warehouse_id,destination_location_id,lot_id,serial_id,transfer_mode,status,requested_quantity,entered_quantity,entered_uom_id,conversion_factor_snapshot,source_module,source_document_id,idempotency_key,request_hash,actor_id,operational_date,posting_date,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'Draft',$12,$13,$14,$15,'inventory-document',$16,$17,$18,$19,$20,$21,$22)", context.Connection, context.Transaction))
+                {
+                    Add(transfer, tenant.Value, transferId, entity, line.Request.ProductVariantId, request.SourceWarehouseId, sourceLocation,
+                        request.DestinationWarehouseId, destinationLocation, line.Request.LotId ?? (object)DBNull.Value, line.Request.SerialId ?? (object)DBNull.Value,
+                        mode.ToString(), line.BaseQuantity, line.Request.EnteredQuantity, line.Request.EnteredUomId, line.Factor, documentId, lineKey, lineHash, actor,
+                        request.OperationalDate, request.PostingDate, now);
+                    await transfer.ExecuteNonQueryAsync(token);
+                }
+                await InsertTransferEventAsync(context, tenant.Value, entity, transferId, "Created", line.BaseQuantity, actor, now, token);
+                await using (var documentLine = new NpgsqlCommand("insert into business_inventory.inventory_transfer_document_line(tenant_id,id,legal_entity_id,document_id,line_number,transfer_id,product_variant_id,requested_quantity,status) values($1,$2,$3,$4,$5,$6,$7,$8,'Draft')", context.Connection, context.Transaction))
+                {
+                    Add(documentLine, tenant.Value, Guid.CreateVersion7(), entity, documentId, index + 1, transferId, line.Request.ProductVariantId, line.BaseQuantity);
+                    await documentLine.ExecuteNonQueryAsync(token);
+                }
+            }
+            await AuditAsync(context, tenant.Value, entity, actor, "transfer_document.created", "InventoryTransferDocument", documentId, correlationId, now, token);
+            return await ReadTransferDocumentAsync(context, tenant.Value, entity, documentId, token);
+        }, ct);
+    }
+
+    public async Task<TransferDocumentView> GetTransferDocumentAsync(TenantId tenant, Guid entity, Guid documentId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id,source_warehouse_id,destination_warehouse_id,transfer_mode,status,operational_date,posting_date from business_inventory.inventory_transfer_document where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, documentId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InventoryException("inventory.transfer_document_not_found");
+        var header = (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.GetString(4), reader.GetFieldValue<DateOnly>(5), reader.GetFieldValue<DateOnly>(6));
+        await reader.DisposeAsync();
+        await using var linesCommand = new NpgsqlCommand("select id,line_number,transfer_id,product_variant_id,requested_quantity,shipped_quantity,received_quantity,status from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and document_id=$3 order by line_number", connection);
+        Add(linesCommand, tenant.Value, entity, documentId);
+        var lines = new List<TransferDocumentLineView>();
+        await using var linesReader = await linesCommand.ExecuteReaderAsync(ct);
+        while (await linesReader.ReadAsync(ct)) lines.Add(new(linesReader.GetGuid(0), linesReader.GetInt32(1), linesReader.GetGuid(2), linesReader.GetGuid(3), linesReader.GetDecimal(4), linesReader.GetDecimal(5), linesReader.GetDecimal(6), linesReader.GetString(7)));
+        return new(documentId, header.Item2, header.Item3, header.Item4, header.Item5, header.Item6, header.Item7, lines);
+    }
+
+    public async Task<TransferDocumentView> ShipTransferDocumentAsync(TenantId tenant, Guid actor, Guid entity, Guid documentId, Guid correlationId, string? traceParent, CancellationToken ct)
+    {
+        var lineIds = await GetTransferDocumentLineIdsAsync(tenant, entity, documentId, ct);
+        if (lineIds.Count == 0) throw new InventoryException("inventory.transfer_document_not_found");
+        foreach (var line in lineIds)
+        {
+            var result = await ShipTransferAsync(tenant, actor, entity, line.TransferId, correlationId, traceParent, ct);
+            await transactions.ExecuteAsync(tenant, async (context, token) =>
+            {
+                await using var update = new NpgsqlCommand("update business_inventory.inventory_transfer_document_line set shipped_quantity=$5,received_quantity=$6,status=$7 where tenant_id=$1 and legal_entity_id=$2 and document_id=$3 and transfer_id=$4", context.Connection, context.Transaction);
+                Add(update, tenant.Value, entity, documentId, line.TransferId, result.ShippedQuantity, result.ReceivedQuantity, result.Status);
+                await update.ExecuteNonQueryAsync(token);
+                await UpdateTransferDocumentStatusAsync(context, tenant.Value, entity, documentId, token);
+                return true;
+            }, ct);
+        }
+        return await GetTransferDocumentAsync(tenant, entity, documentId, ct);
+    }
+
+    private async Task<IReadOnlyList<(Guid TransferId, int LineNumber)>> GetTransferDocumentLineIdsAsync(TenantId tenant, Guid entity, Guid documentId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select transfer_id,line_number from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and document_id=$3 order by line_number", connection);
+        Add(command, tenant.Value, entity, documentId);
+        var result = new List<(Guid, int)>(); await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) result.Add((reader.GetGuid(0), reader.GetInt32(1)));
+        return result;
+    }
+
+    private static async Task UpdateTransferDocumentStatusAsync(ITransactionContext context, Guid tenant, Guid entity, Guid documentId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=$3", context.Connection, context.Transaction);
+        Add(command, tenant, entity, documentId); await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task UpdateTransferDocumentStatusForTransferAsync(ITransactionContext context, Guid tenant, Guid entity, Guid transferId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("update business_inventory.inventory_transfer_document d set status=(select case when bool_and(l.status='Received') then 'Received' when bool_or(l.status='PartiallyReceived') then 'PartiallyReceived' when bool_and(l.status in ('Shipped','Received')) then 'Shipped' when bool_or(l.status in ('Shipped','Received','PartiallyReceived')) then 'PartiallyShipped' else 'Draft' end from business_inventory.inventory_transfer_document_line l where l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id and l.document_id=d.id),version=version+1 where d.tenant_id=$1 and d.legal_entity_id=$2 and d.id=(select document_id from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3)", context.Connection, context.Transaction);
+        Add(command, tenant, entity, transferId); await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<TransferDocumentView> ReadTransferDocumentAsync(ITransactionContext context, Guid tenant, Guid entity, Guid documentId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("select source_warehouse_id,destination_warehouse_id,transfer_mode,status,operational_date,posting_date from business_inventory.inventory_transfer_document where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
+        Add(command, tenant, entity, documentId); await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InventoryException("inventory.transfer_document_not_found");
+        var header = (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetFieldValue<DateOnly>(4), reader.GetFieldValue<DateOnly>(5));
+        await reader.DisposeAsync();
+        await using var linesCommand = new NpgsqlCommand("select id,line_number,transfer_id,product_variant_id,requested_quantity,shipped_quantity,received_quantity,status from business_inventory.inventory_transfer_document_line where tenant_id=$1 and legal_entity_id=$2 and document_id=$3 order by line_number", context.Connection, context.Transaction);
+        Add(linesCommand, tenant, entity, documentId); var lines = new List<TransferDocumentLineView>(); await using var linesReader = await linesCommand.ExecuteReaderAsync(ct);
+        while (await linesReader.ReadAsync(ct)) lines.Add(new(linesReader.GetGuid(0), linesReader.GetInt32(1), linesReader.GetGuid(2), linesReader.GetGuid(3), linesReader.GetDecimal(4), linesReader.GetDecimal(5), linesReader.GetDecimal(6), linesReader.GetString(7)));
+        return new(documentId, header.Item1, header.Item2, header.Item3, header.Item4, header.Item5, header.Item6, lines);
+    }
+
     public async Task<TransferResult> CreateTransferAsync(TenantId tenant, Guid actor, Guid entity, CreateTransferRequest request, Guid correlationId, CancellationToken ct)
     {
         if (!Enum.TryParse<TransferMode>(request.Mode, true, out var mode) || request.SourceWarehouseId == request.DestinationWarehouseId && request.SourceLocationId == request.DestinationLocationId)
@@ -1589,6 +1765,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             { Add(update, tenant.Value, entity, transferId, received, status); await update.ExecuteNonQueryAsync(token); }
             await using (var receipt = new NpgsqlCommand("insert into business_inventory.transfer_receipt(tenant_id,id,legal_entity_id,transfer_id,operation_id,received_quantity,idempotency_key,request_hash,actor_id,received_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", context.Connection, context.Transaction))
             { Add(receipt, tenant.Value, Guid.CreateVersion7(), entity, transferId, operationId, request.Quantity, request.IdempotencyKey, requestHash, actor, now); await receipt.ExecuteNonQueryAsync(token); }
+            await using (var documentLine = new NpgsqlCommand("update business_inventory.inventory_transfer_document_line set shipped_quantity=$4,received_quantity=$5,status=$6 where tenant_id=$1 and legal_entity_id=$2 and transfer_id=$3", context.Connection, context.Transaction))
+            { Add(documentLine, tenant.Value, entity, transferId, transfer.ShippedQuantity, received, status); await documentLine.ExecuteNonQueryAsync(token); }
+            await UpdateTransferDocumentStatusForTransferAsync(context, tenant.Value, entity, transferId, token);
             await InsertTransferEventAsync(context, tenant.Value, entity, transferId, status, request.Quantity, actor, now, token);
             await AuditAsync(context, tenant.Value, entity, actor, "transfer.received", "InventoryTransfer", transferId, correlationId, now, token);
             context.AddOutbox(new(Guid.CreateVersion7(), "StockTransferredV1", JsonSerializer.Serialize(new { transferId, operationId, status, quantity = request.Quantity }), tenant, now, correlationId, operationId, "inventory", traceParent));

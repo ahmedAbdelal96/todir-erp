@@ -133,6 +133,16 @@ public static class InventoryModuleExtensions
             await ExecuteMutation(http, await TransferAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.ship", entityId, transferId, useSourceWarehouse: true, ct), lifecycle, entityId, () => repository.ShipTransferAsync(new TenantId(Tenant(http)), Actor(http), entityId, transferId, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.ship");
         group.MapPost("/legal-entities/{entityId:guid}/transfers/{transferId:guid}/receipts", async (Guid entityId, Guid transferId, ReceiveTransferRequest request, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await TransferAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.receive", entityId, transferId, useSourceWarehouse: false, ct), lifecycle, entityId, () => repository.ReceiveTransferAsync(new TenantId(Tenant(http)), Actor(http), entityId, transferId, request, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.receive");
+        group.MapPost("/legal-entities/{entityId:guid}/transfer-documents", async (Guid entityId, CreateTransferDocumentRequest request, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+            await ExecuteMutation(http, CombineAccess(
+                await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.create", entityId, request.SourceWarehouseId, ct),
+                await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.create", entityId, request.DestinationWarehouseId, ct)), lifecycle, entityId,
+                () => repository.CreateTransferDocumentAsync(new TenantId(Tenant(http)), Actor(http), entityId, request, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.transfer.create");
+        group.MapGet("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            await Execute(http, await AccessAnyAsync(http, subjects, authorizer, ["inventory.stock.read", "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive"], entityId, ct), () => repository.GetTransferDocumentAsync(new TenantId(Tenant(http)), entityId, documentId, ct))).RequireModuleRead("inventory");
+        group.MapPost("/legal-entities/{entityId:guid}/transfer-documents/{documentId:guid}/ship", async (Guid entityId, Guid documentId, HttpContext http, InventoryService repository, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+            await ExecuteMutation(http, await TransferDocumentAccessAsync(http, inventory, subjects, authorizer, "inventory.transfer.ship", entityId, documentId, useSourceWarehouse: true, ct), lifecycle, entityId,
+                () => repository.ShipTransferDocumentAsync(new TenantId(Tenant(http)), Actor(http), entityId, documentId, Correlation(http), Activity(http), ct))).RequireModuleMutation("inventory", "inventory.transfer.ship");
         group.MapPost("/legal-entities/{entityId:guid}/reservations", async (Guid entityId, ReserveStockRequest request, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await AccessAsync(http, subjects, authorizer, "inventory.reservation.create", entityId, ct), lifecycle, entityId, () => repository.ReserveAsync(new TenantId(Tenant(http)), Actor(http), entityId, request with { SourceModule = "inventory" }, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.reservation.create");
         group.MapGet("/legal-entities/{entityId:guid}/reservations", async (Guid entityId, int? limit, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
@@ -201,6 +211,17 @@ public static class InventoryModuleExtensions
         return warehouseId is { } id
             ? await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, id, ct)
             : await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
+    }
+
+    private static async Task<Access?> TransferDocumentAccessAsync(HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects,
+        IPermissionAuthorizer authorizer, string permission, Guid entityId, Guid documentId, bool useSourceWarehouse, CancellationToken ct)
+    {
+        var tenant = TryGetTenant(http);
+        if (tenant is null) return null;
+        var warehouses = await repository.GetTransferDocumentWarehouseIdsAsync(tenant.Value, entityId, documentId, ct);
+        if (warehouses is null) return await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
+        var warehouseId = useSourceWarehouse ? warehouses.Value.SourceWarehouseId : warehouses.Value.DestinationWarehouseId;
+        return await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, warehouseId, ct);
     }
 
     private static TenantId? TryGetTenant(HttpContext http) =>
@@ -309,7 +330,7 @@ public sealed class InventoryModuleManifestProvider : IModuleManifestProvider
 {
     public ModuleManifest Manifest { get; } = new("inventory", "1.0.0", 1, "L2", "module", false, "tenant",
         new(["platform-kernel", "catalog", "finbase"], []),
-        new("business_inventory", ["warehouse", "movement_sequence", "location", "product_inventory_profile", "lot", "serial", "inventory_operation", "stock_movement_entry", "stock_balance", "reservation", "reservation_allocation", "reservation_event", "inventory_transfer", "transfer_receipt", "transfer_event", "valuation_entry", "cost_layer", "cost_layer_consumption", "cost_state", "physical_count", "count_line", "inventory_audit", "inventory_policy", "inventory_adjustment_request"]),
+        new("business_inventory", ["warehouse", "movement_sequence", "location", "product_inventory_profile", "lot", "serial", "inventory_operation", "stock_movement_entry", "stock_balance", "reservation", "reservation_allocation", "reservation_event", "inventory_transfer", "inventory_transfer_document", "inventory_transfer_document_line", "transfer_receipt", "transfer_event", "valuation_entry", "cost_layer", "cost_layer_consumption", "cost_state", "physical_count", "count_line", "inventory_audit", "inventory_policy", "inventory_adjustment_request"]),
         ["inventory.stock.read", "inventory.history.read", "inventory.cost.read", "inventory.valuation.read", "inventory.receipt.create", "inventory.receipt.confirm", "inventory.receipt.reverse", "inventory.issue.create", "inventory.issue.confirm", "inventory.issue.reverse", "inventory.stock.negative.override", "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive", "inventory.transfer.reverse", "inventory.reservation.create", "inventory.reservation.release", "inventory.reservation.override", "inventory.count.create", "inventory.count.enter", "inventory.count.approve", "inventory.count.post", "inventory.adjustment.create", "inventory.adjustment.approve", "inventory.adjustment.post", "inventory.revaluation.manage", "inventory.warehouse.manage", "inventory.location.manage", "inventory.profile.manage", "inventory.policy.manage", "inventory.traceability.manage", "inventory.opening.manage", "inventory.opening.post", "inventory.reconciliation.read", "inventory.audit.view"],
         new(["inventory.availability", "inventory.reservations", "inventory.receipts", "inventory.issues", "inventory.transfers", "inventory.history", "inventory.valuation"], ["catalog.product", "catalog.quantity-conversion", "finbase.money", "ledger.semantic-facts", "platform.transaction-coordination", "platform.outbox"]),
         new(["StockReceivedV1", "StockIssuedV1", "StockTransferredV1", "ReservationCreatedV1", "ReservationReleasedV1", "StockAdjustedV1", "PhysicalCountPostedV1", "InventoryProfileChangedV1"], []), new(true, "blocked_if_dependents"));

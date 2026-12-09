@@ -970,6 +970,50 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task MultiLineTransferDocumentHasStableLinesAndRecoverableShipping()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0001:default");
+        var sourceWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-main");
+        var destinationWarehouseId = Stable($"{tenantId:D}:inventory:warehouse-structured");
+        var sourceLocationId = Stable($"{tenantId:D}:inventory:location-main-default");
+        var destinationLocationId = Stable($"{tenantId:D}:inventory:location-structured-default");
+        var actor = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var key = $"inventory-transfer-document-{Guid.NewGuid():N}";
+        var request = new CreateTransferDocumentRequest(sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId,
+            TransferMode.Instant.ToString(), key, today, today,
+            [new TransferDocumentLineRequest(variantId, unitId, 1m), new TransferDocumentLineRequest(variantId, unitId, 1m)]);
+
+        var created = await repository.CreateTransferDocumentAsync(tenant, actor, entityId, request, Guid.CreateVersion7(), default);
+        Assert.Equal("Draft", created.Status);
+        Assert.Equal(2, created.Lines.Count);
+        Assert.Equal(2, created.Lines.Select(line => line.LineNumber).Distinct().Count());
+        var replay = await repository.CreateTransferDocumentAsync(tenant, actor, entityId, request, Guid.CreateVersion7(), default);
+        Assert.True(replay.IdempotentReplay);
+        Assert.Equal(created.Id, replay.Id);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.CreateTransferDocumentAsync(tenant, actor, entityId,
+            request with { Lines = [new TransferDocumentLineRequest(variantId, unitId, 2m), new TransferDocumentLineRequest(variantId, unitId, 1m)] }, Guid.CreateVersion7(), default));
+
+        var shipped = await repository.ShipTransferDocumentAsync(tenant, actor, entityId, created.Id, Guid.CreateVersion7(), null, default);
+        Assert.Equal("Received", shipped.Status);
+        Assert.All(shipped.Lines, line => Assert.Equal("Received", line.Status));
+        Assert.All(shipped.Lines, line => Assert.Equal(line.RequestedQuantity, line.ReceivedQuantity));
+        var persisted = await repository.GetTransferDocumentAsync(tenant, entityId, created.Id, default);
+        Assert.Equal(shipped.Lines.Select(line => line.TransferId), persisted.Lines.Select(line => line.TransferId));
+    }
+
+    [Fact]
     public async Task PurchaseReceiptBatchIsAtomicAndReplaySafe()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")

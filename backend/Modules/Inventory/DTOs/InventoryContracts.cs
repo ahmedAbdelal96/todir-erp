@@ -106,3 +106,13 @@ public sealed record ReservationResult(Guid ReservationId, Guid ProductVariantId
     decimal RequestedQuantity, decimal ReservedQuantity, string Status, bool IdempotentReplay);
 public sealed record TransferResult(Guid TransferId, string Status, decimal RequestedQuantity,
     decimal ShippedQuantity, decimal ReceivedQuantity, bool IdempotentReplay);
+public sealed record TransferDocumentLineRequest(Guid ProductVariantId, Guid EnteredUomId, decimal EnteredQuantity,
+    Guid? LotId = null, Guid? SerialId = null);
+public sealed record CreateTransferDocumentRequest(Guid SourceWarehouseId, Guid? SourceLocationId,
+    Guid DestinationWarehouseId, Guid? DestinationLocationId, string Mode, string IdempotencyKey,
+    DateOnly OperationalDate, DateOnly PostingDate, IReadOnlyList<TransferDocumentLineRequest> Lines);
+public sealed record TransferDocumentLineView(Guid Id, int LineNumber, Guid TransferId, Guid ProductVariantId,
+    decimal RequestedQuantity, decimal ShippedQuantity, decimal ReceivedQuantity, string Status);
+public sealed record TransferDocumentView(Guid Id, Guid SourceWarehouseId, Guid DestinationWarehouseId,
+    string Mode, string Status, DateOnly OperationalDate, DateOnly PostingDate,
+    IReadOnlyList<TransferDocumentLineView> Lines, bool IdempotentReplay = false);
