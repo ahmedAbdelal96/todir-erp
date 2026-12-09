@@ -647,6 +647,22 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         var customer = await FindPartyAsync(connectionString, AtlasTenant);
         var supplier = await FindPartyAsync(connectionString, AtlasTenant, "Supplier");
         var project = await projectService.CreateAsync(AtlasTenant, actor, actor, new(AtlasEntity, $"PJ15-REAL-{Guid.NewGuid():N}", "CustomerProject", customer, null, new(2026, 1, 1), null, BillingModel: "CostPlus", CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the PJ15 Planning fixture.");
+        var planVersionId = (Guid)(await ScalarAsync(adminConnectionString,
+            "select id from business_planning.plan_version where tenant_id=$1 and state='Published' order by id limit 1", AtlasTenant.Value))!;
+        var policyId = Guid.CreateVersion7();
+        var bucketId = Guid.CreateVersion7();
+        var policyName = $"PJ15 supplier actual {policyId:N}";
+        await ExecuteAdminAsync(adminConnectionString,
+            "insert into business_planning.budget_control_policy(tenant_id,id,legal_entity_id,name,mode,basis,threshold_percent,active,control_horizon,carryforward_mode,negative_budget_allowed,shadow_mode,opening_reconciled,effective_from) values($1,$2,$3,$4,'Warn','ActualOpenCommitmentProposed',100,true,'Monthly','None',false,false,true,'2026-01-01')",
+            AtlasTenant.Value, policyId, AtlasEntity, policyName);
+        await ExecuteAdminAsync(adminConnectionString,
+            "insert into business_planning.budget_control_bucket(tenant_id,id,policy_id,plan_version_id,legal_entity_id,period_start,metric_code,dimension_key,original_budget,currency_code) values($1,$2,$3,$4,$5,'2026-01-01','OPEX','{}'::jsonb,100000,'EGP')",
+            AtlasTenant.Value, bucketId, policyId, planVersionId, AtlasEntity);
+        await ExecuteAdminAsync(adminConnectionString,
+            "insert into business_planning.budget_control_owner_reconciliation(tenant_id,id,bucket_id,state,source_count,expected_actual,expected_commitment,expected_precommitment,discrepancy_amount,source_watermark,completed_at,requested_by) values($1,$2,$3,'Succeeded',0,0,0,0,0,$4,now(),$5)",
+            AtlasTenant.Value, Guid.CreateVersion7(), bucketId, $"pj15-fixture:{bucketId:D}", actor);
         var purchaseOrderId = await purchasing.CreateAsync(AtlasTenant, actor, new(AtlasEntity, null, supplier, "EGP", new(2026, 1, 15), null, false,
             [new PurchaseOrderLineRequest(null, null, "EA", "Supplier project actual", 2m, 500m, "Approved project test price")], project.Id, null, "Supplier"), true, Guid.CreateVersion7(), CancellationToken.None);
         var draftOrder = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
