@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `253f144d7ee59c9ed9dfa0798c350d3797c05fbc`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `03a29f332732fbf385e361ccffa484a4c666767b`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -29,6 +29,7 @@ This status is bound to implementation source commit `253f144d7ee59c9ed9dfa0798c
 - Latest clean source verification on `todir_inventory_scan_replay_20261209`: canonical DbMigrator applied/verified 327 ordered scripts, Inventory PostgreSQL passed 21/21 (including session-scan ambiguity, replay/no-double-count, scoped-location, and 1,000-position cases). The same command identity replays without increasing counted quantity; a changed quantity with that identity is rejected. API and InventoryTests Release builds passed with 0 warnings/errors.
 - Multi-line transfer document verification on `todir_inventory_transfer_doc_20261209f`: canonical DbMigrator applied/verified 328 ordered scripts and the corrected real PostgreSQL Inventory suite passed 22/22. It includes two durable lines, exact document replay, changed-payload rejection, recoverable document shipping, persisted `Received` custody status, durable scan replay, scoped location behavior and the 1,000-position count case. The earlier Docker interruption during seed is retained as historical recovery evidence, not as the current result.
 - Transfer-document detail reads now re-resolve the persisted source and destination warehouses and allow access only when the actor has an applicable read/transfer permission at either authorized warehouse; entity-only permission no longer exposes a document across unrelated branch scopes. API Composition passed 5/5 against `todir_inventory_transfer_doc_20261209f` with `SEED_DEFAULT_PASSWORD` configured.
+- Fresh real-stack Chromium proof added for the session scanner: on the canonical seeded UI, a newly created count scans `EG-1-0002`, the first processed HTTP response is deliberately lost after server completion, and the retry returns 200 with exactly one counted line. This confirms durable command replay without double counting; targeted Playwright passed 1/1 after rebuilding the Debug API used by the harness.
 
 ## Engineering corrections included
 

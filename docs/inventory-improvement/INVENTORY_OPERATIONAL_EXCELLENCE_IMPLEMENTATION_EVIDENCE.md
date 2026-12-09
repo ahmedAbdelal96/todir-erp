@@ -261,4 +261,9 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Corrected the transfer-document detail GET boundary so it resolves the persisted source and destination warehouses and checks the actor against the permitted read/transfer permissions at those warehouse scopes. A branch/entity-scoped actor is no longer granted detail access solely by a legal-entity permission. The response contract contains quantities and custody status only; no unit cost or valuation fields are exposed, preserving cost protection.
 - Local API Composition ran against `todir_inventory_transfer_doc_20261209f` with `TODIR_DATABASE_CONNECTION` and `SEED_DEFAULT_PASSWORD=TodirDev2026!`: **5/5 PASS**. API Release build remained **0 warnings / 0 errors**.
 
+## 2026-12-09 Scanner browser replay — source `03a29f332732fbf385e361ccffa484a4c666767b`
+
+- Added a real Playwright route test using the seeded Arabic inventory workflow and `EG-1-0002`. The first scan request was allowed to reach the API and its response was intentionally dropped after processing; the browser retry reused the retained command identity. The replay returned **HTTP 200**, preserved the count-session line total, and reported **exactly one counted line**. Targeted real-stack Playwright: **1/1 PASS** on the local PostgreSQL runtime `todir_inventory_transfer_doc_20261209f` after the Debug API was rebuilt from the current source.
+- This is browser proof for lost-response replay/no-double-counting. It does not close the remaining blind/scoped approval journeys, transfer actor revocation journey, or the broader T01–T48/IN00–IN35 matrix.
+
 

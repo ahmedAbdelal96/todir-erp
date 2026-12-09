@@ -43,6 +43,7 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 35. Isolated the multi-line transfer fixture from shared Development Seed stock by creating its own warehouses and receipt. The focused test still passes 1/1 after the correction. A fresh full-suite rerun was attempted on `todir_inventory_transfer_doc_20261209f`; Docker terminated PostgreSQL during seed (`57P01`) and then the Docker API disappeared. This is an environment interruption, not accepted full-suite evidence.
 36. Recovered Docker Desktop by starting the installed local binary and resumed the disposable PostgreSQL container. The fresh `todir_inventory_transfer_doc_20261209f` database completed canonical migration/seed at 328 scripts, and the post-correction Inventory suite passed 22/22, including the new multi-line transfer document test. The earlier interruption is retained as historical recovery evidence; 22/22 is the authoritative current Inventory result.
 37. Corrected transfer-document detail authorization: the GET route now resolves both persisted warehouse ends and requires an applicable permission at either end, preserving entity and branch scope and avoiding cost-bearing data expansion. API Composition passed 5/5 against the same local 328-script runtime after the correction.
+38. Added a real Chromium regression for scanner lost-response recovery. Against `todir_inventory_transfer_doc_20261209f`, the browser created a fresh count, submitted `EG-1-0002`, lost the first processed response, retried the same retained command identity, and received 200 with `countedLines=1`; targeted Playwright passed 1/1.
 
 ## Current unfinished items
 
@@ -58,5 +59,5 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 
 ## Next executable action
 
-Execute multi-line partial-receipt/revocation API and browser proof with source-only and destination-only actors, then continue with blind/scoped count browser evidence and remaining owner integrations. The fresh post-correction Inventory suite is authoritative at 22/22 on `todir_inventory_transfer_doc_20261209f`; do not rerun it without a regression reason. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Execute multi-line partial-receipt/revocation API and browser proof with source-only and destination-only actors, then continue with blind/scoped count browser evidence and remaining owner integrations. Scanner lost-response recovery is now proven in the real browser; the fresh post-correction Inventory suite remains authoritative at 22/22 on `todir_inventory_transfer_doc_20261209f`. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
