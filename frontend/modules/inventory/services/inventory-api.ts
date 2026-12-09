@@ -13,6 +13,7 @@ import type {
   EnterCountLinesBatchRequest,
   EnterCountLinesBatchResult,
   CreateSerialRequest,
+  CreateTransferDocumentRequest,
   CreateTransferRequest,
   CreateWarehouseRequest,
   EnterCountLineRequest,
@@ -49,6 +50,7 @@ import type {
   StockBalance,
   TraceabilityRecord,
   TransferResult,
+  TransferDocumentView,
   UpdateInventoryPolicyRequest,
   Warehouse
 } from "../types.ts";
@@ -313,6 +315,23 @@ export const inventoryApi = {
 
   receiveTransfer: (entityId: string, transferId: string, request: ReceiveTransferRequest): Promise<TransferResult> =>
     httpClient<TransferResult>(entityPath(entityId, `/transfers/${encodeURIComponent(transferId)}/receipts`), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  createTransferDocument: (entityId: string, request: CreateTransferDocumentRequest): Promise<TransferDocumentView> =>
+    httpClient<TransferDocumentView>(entityPath(entityId, "/transfer-documents"), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  shipTransferDocument: (entityId: string, documentId: string): Promise<TransferDocumentView> =>
+    httpClient<TransferDocumentView>(entityPath(entityId, `/transfer-documents/${encodeURIComponent(documentId)}/ship`), {
+      method: "POST"
+    }),
+
+  receiveTransferDocumentLine: (entityId: string, documentId: string, lineId: string, request: ReceiveTransferRequest): Promise<TransferDocumentView> =>
+    httpClient<TransferDocumentView>(entityPath(entityId, `/transfer-documents/${encodeURIComponent(documentId)}/lines/${encodeURIComponent(lineId)}/receipts`), {
       method: "POST",
       body: JSON.stringify(request)
     }),

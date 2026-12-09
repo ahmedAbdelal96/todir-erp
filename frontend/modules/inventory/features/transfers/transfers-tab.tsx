@@ -7,6 +7,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { TransferModal } from "./transfer-modal.tsx";
+import { MultiLineTransferModal } from "./multi-line-transfer-modal.tsx";
 import { ReceiveTransferModal } from "./receive-transfer-modal.tsx";
 import { useInventoryMutations, useInventoryTransfers } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
@@ -45,6 +46,7 @@ export function TransfersTab({
   const { t } = useTranslation("inventory");
 
   const [isNewTransferOpen, setIsNewTransferOpen] = useState(false);
+  const [isMultiLineTransferOpen, setIsMultiLineTransferOpen] = useState(false);
   const [receivingTransfer, setReceivingTransfer] = useState<{ id: string; remaining: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -106,9 +108,14 @@ export function TransfersTab({
           </span>
         </div>
         {canCreate && (
-          <Button variant="primary" onPress={() => setIsNewTransferOpen(true)}>
-            + {t("transfers.newTransfer")}
-          </Button>
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            <Button variant="primary" onPress={() => setIsNewTransferOpen(true)}>
+              + {t("transfers.newTransfer")}
+            </Button>
+            <Button variant="secondary" onPress={() => setIsMultiLineTransferOpen(true)}>
+              + {t("transfers.newMultiLineTransfer")}
+            </Button>
+          </div>
         )}
       </div>
 
@@ -180,6 +187,15 @@ export function TransfersTab({
         <TransferModal
           isOpen={isNewTransferOpen}
           onClose={() => setIsNewTransferOpen(false)}
+          legalEntityId={legalEntityId}
+          warehouses={warehouses}
+        />
+      )}
+
+      {isMultiLineTransferOpen && (
+        <MultiLineTransferModal
+          isOpen={isMultiLineTransferOpen}
+          onClose={() => setIsMultiLineTransferOpen(false)}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
         />

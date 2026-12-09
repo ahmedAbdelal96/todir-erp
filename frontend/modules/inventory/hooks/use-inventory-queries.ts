@@ -17,6 +17,7 @@ import type {
   CreateLotRequest,
   CreatePhysicalCountRequest,
   CreateSerialRequest,
+  CreateTransferDocumentRequest,
   CreateTransferRequest,
   CreateWarehouseRequest,
   EnterCountLineRequest,
@@ -409,6 +410,22 @@ export function useInventoryMutations(legalEntityId: string) {
     onSuccess: invalidateStock
   });
 
+  const createTransferDocument = useMutation({
+    mutationFn: (request: CreateTransferDocumentRequest) => inventoryApi.createTransferDocument(legalEntityId, request),
+    onSuccess: invalidateStock
+  });
+
+  const shipTransferDocument = useMutation({
+    mutationFn: (documentId: string) => inventoryApi.shipTransferDocument(legalEntityId, documentId),
+    onSuccess: invalidateStock
+  });
+
+  const receiveTransferDocumentLine = useMutation({
+    mutationFn: ({ documentId, lineId, request }: { documentId: string; lineId: string; request: ReceiveTransferRequest }) =>
+      inventoryApi.receiveTransferDocumentLine(legalEntityId, documentId, lineId, request),
+    onSuccess: invalidateStock
+  });
+
   const reserveStock = useMutation({
     mutationFn: (request: ReserveStockRequest) => inventoryApi.reserveStock(legalEntityId, request),
     onSuccess: invalidateStock
@@ -577,6 +594,9 @@ export function useInventoryMutations(legalEntityId: string) {
     createTransfer,
     shipTransfer,
     receiveTransfer,
+    createTransferDocument,
+    shipTransferDocument,
+    receiveTransferDocumentLine,
     reserveStock,
     releaseReservation,
     cancelReservation,

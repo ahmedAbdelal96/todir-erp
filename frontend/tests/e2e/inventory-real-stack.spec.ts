@@ -153,6 +153,59 @@ test.describe("Inventory operational excellence real stack", () => {
     await capture(page, "09-transfer-instant-ar.png", false);
   });
 
+  test("creates, ships and partially receives a multi-line transfer in the browser", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/transfers");
+    await expect(page.getByText("التحويلات بين المستودعات والمواقع", { exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: /إنشاء تحويل متعدد الأصناف/ }).click();
+    const documentDialog = page.getByRole("dialog");
+    await expect(documentDialog).toBeVisible();
+    await documentDialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption({ label: "MAIN - المخزن الرئيسي" });
+    await documentDialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption({ label: "CAIRO-DC - مركز توزيع القاهرة" });
+
+    for (const lineNumber of [1, 2]) {
+      const product = documentDialog.getByRole("combobox", { name: new RegExp(`السطر ${lineNumber}`) });
+      await product.fill("EG-2-0001");
+      await expect(page.getByRole("option").filter({ hasText: "EG-2-0001" }).first()).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click();
+      await expect(documentDialog.getByLabel(new RegExp(`الكمية ${lineNumber}`))).toBeVisible();
+      await documentDialog.getByLabel(new RegExp(`الكمية ${lineNumber}`)).fill("1");
+      await expect(documentDialog.getByLabel(new RegExp(`وحدة القياس ${lineNumber}`))).not.toHaveValue("");
+    }
+
+    const createResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfer-documents$/.test(response.url()) && response.request().method() === "POST");
+    const shipResponse = page.waitForResponse(response => response.url().includes("/transfer-documents/") && response.url().endsWith("/ship") && response.request().method() === "POST");
+    await documentDialog.getByRole("button", { name: "إنشاء وشحن التحويل", exact: true }).click();
+    const createResult = await createResponse;
+    const createBody = await createResult.text();
+    expect(createResult.status(), `${createBody} request=${createResult.request().postData() ?? ""}`).toBe(201);
+    const created = JSON.parse(createBody) as { id: string; lines: readonly { id: string; status: string }[] };
+    expect(created.lines).toHaveLength(2);
+    expect((await shipResponse).status()).toBe(200);
+    await expect(documentDialog).toBeHidden();
+
+    await page.reload();
+    await expect(page.getByText("التحويلات بين المستودعات والمواقع", { exact: true }).first()).toBeVisible();
+    const transferRows = page.getByRole("row").filter({ hasText: "EG-2-0001" }).filter({ hasText: "المخزن الرئيسي" }).filter({ hasText: "مركز توزيع القاهرة" });
+    const inTransitRows = transferRows.filter({ hasText: "تم الشحن وفي الطريق" });
+    await expect.poll(async () => await transferRows.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(async () => await inTransitRows.count()).toBeGreaterThanOrEqual(2);
+    await transferRows.first().getByRole("button", { name: "استلام التحويل", exact: true }).click();
+    const receiveDialog = page.getByRole("dialog");
+    await receiveDialog.getByLabel(/الكمية المستلمة/).fill("0.25");
+    const receiveResponse = page.waitForResponse(response => response.url().includes("/receipts") && response.request().method() === "POST");
+    await receiveDialog.getByRole("button", { name: "استلام التحويل", exact: true }).click();
+    expect((await receiveResponse).status()).toBe(200);
+
+    await page.reload();
+    await expect.poll(async () => await transferRows.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    await expect(transferRows.nth(0)).toContainText("مستلم جزئياً");
+    await expect(transferRows.nth(1)).toContainText("تم الشحن وفي الطريق");
+    await capture(page, "12-transfer-multi-line-partial-ar.png", false);
+  });
+
   test("counting persists inline batch entry across refresh", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -192,6 +245,51 @@ test.describe("Inventory operational excellence real stack", () => {
     await capture(page, "08-count-inline-batch-ar.png", false);
   });
 
+  test("creates a populated location-scoped count and persists its inline entry", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/counts");
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createDialog = page.getByRole("dialog");
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByRole("combobox").first().selectOption({ label: "CAIRO-DC - مركز توزيع القاهرة" });
+
+    const locationScope = createDialog.locator("select").nth(1);
+    await expect(locationScope).toBeVisible();
+    await locationScope.selectOption({ label: "DEFAULT - موقع افتراضي" });
+
+    const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+    await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createdCount = await (await createCountResponse).json() as { number: string; lines: number };
+    expect(createdCount.lines).toBeGreaterThan(0);
+    await expect(createDialog).toBeHidden();
+
+    const countRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(countRow).toBeVisible({ timeout: 15_000 });
+    await expect(countRow).toContainText("موقع افتراضي");
+    await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+
+    const detailDialog = page.getByRole("dialog");
+    await expect(detailDialog.getByText("إدخال نتائج الجرد", { exact: true })).toBeVisible();
+    const quantityInputs = detailDialog.locator('input[type="number"]');
+    await expect(quantityInputs).toHaveCount(1);
+    await quantityInputs.first().fill("0");
+    const batchEntryResponse = page.waitForResponse(response => response.url().includes("/entries") && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true }).click();
+    expect((await batchEntryResponse).status()).toBe(200);
+    await detailDialog.getByRole("button", { name: "إغلاق", exact: true }).click();
+
+    await page.reload();
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+    const refreshedCountRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(refreshedCountRow).toContainText("موقع افتراضي");
+    await refreshedCountRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    await expect(page.getByRole("dialog").locator('input[type="number"]')).toHaveValue("0");
+    await capture(page, "11-count-location-scoped-ar.png", false);
+  });
+
   test("renders a populated blind count without revealing book quantities", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -228,7 +326,7 @@ test.describe("Inventory operational excellence real stack", () => {
 
     await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
     const createDialog = page.getByRole("dialog");
-    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    await createDialog.getByRole("combobox").first().selectOption({ label: "CAIRO-DC - مركز توزيع القاهرة" });
     const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
     await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
     const createdCount = await (await createCountResponse).json() as { number: string; lines: number };

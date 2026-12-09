@@ -607,6 +607,49 @@ export interface ReceiveTransferRequest {
   readonly postingDate: string;
 }
 
+export interface TransferDocumentLineRequest {
+  readonly productVariantId: string;
+  readonly enteredUomId: string;
+  readonly enteredQuantity: number;
+  readonly lotId?: string | null;
+  readonly serialId?: string | null;
+}
+
+export interface CreateTransferDocumentRequest {
+  readonly sourceWarehouseId: string;
+  readonly sourceLocationId?: string | null;
+  readonly destinationWarehouseId: string;
+  readonly destinationLocationId?: string | null;
+  readonly mode: TransferMode | string;
+  readonly idempotencyKey: string;
+  readonly operationalDate: string;
+  readonly postingDate: string;
+  readonly lines: readonly TransferDocumentLineRequest[];
+}
+
+export interface TransferDocumentLineView {
+  readonly id: string;
+  readonly lineNumber: number;
+  readonly transferId: string;
+  readonly productVariantId: string;
+  readonly requestedQuantity: number;
+  readonly shippedQuantity: number;
+  readonly receivedQuantity: number;
+  readonly status: string;
+}
+
+export interface TransferDocumentView {
+  readonly id: string;
+  readonly sourceWarehouseId: string;
+  readonly destinationWarehouseId: string;
+  readonly mode: string;
+  readonly status: string;
+  readonly operationalDate: string;
+  readonly postingDate: string;
+  readonly lines: readonly TransferDocumentLineView[];
+  readonly idempotentReplay?: boolean;
+}
+
 export interface ReserveStockRequest {
   readonly productVariantId: string;
   readonly warehouseId: string;
