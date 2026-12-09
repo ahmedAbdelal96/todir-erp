@@ -51,6 +51,8 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 
 43. Corrected the PJ15 fixture on source `3b22e57c75accaffcbaa5f31d05a5ad2347c2d62` by creating the required Planning budget policy, bucket and successful owner reconciliation before Purchasing admission. Focused `RealSupplierInvoiceActualReconcilesProjectCommitment` passed **1/1** on `todir_inventory_transfer_doc_20261209j`. The focused PJ45 run initially passed broker authentication with the local provisioned RabbitMQ credentials but exposed an assertion race: the cost fact was committed before the separate integration evidence/Inbox writes became visible. The acceptance test now waits for the authoritative Applied evidence and processed Inbox state, and the rerun passed **1/1** on source `73fbd24718bd486ed72feac35d6cc807bc564a82`.
 
+44. Added and executed `InventoryTransferAuthorizationAcceptanceTests.MultiLineTransferRequiresSourceAndDestinationRolesAndHonorsRevocation` against `todir_inventory_transfer_doc_20261209j`. The real API test passed **1/1** on source `7e6192a4a855b0a8b001fa25fe574c4328ed3e64`: source-only shipment succeeded, source-only receipt was forbidden, destination-only receipt succeeded, destination permission revocation was enforced before a second receipt, cross-entity access was forbidden, and cost/valuation fields were absent from the document response.
+
 ## Current unfinished items
 
 - Complete independent T01–T48 execution and IN00–IN35 reconciliation.
@@ -59,11 +61,11 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 - Execute large-count, >500-position, bounded batch, performance, and user-effort measurements.
 - Perform fresh forward-upgrade and full affected-module regression where not listed as passed in the evidence.
 - Extend real-stack browser evidence from the verified committed Instant mutation to retry recovery and permission-revocation scenarios; the current browser run does not prove multi-line custody or revocation.
-- Run the new multi-line document through the real API/browser with source-only and destination-only actors, revocation between transitions, partial receipt, lost-response recovery, and cost-redaction checks.
+- Run the new multi-line document through the real browser for custody/partial receipt/lost-response proof and retain the already-completed backend API actor, revocation and cost-redaction evidence.
 - Reconcile the new batch/return and bounded-page behavior with the complete owner-module fixture matrix; the current tests are targeted proofs, not completion of all T01–T48/IN00–IN35 requirements.
 - Expand the real Purchasing → Quality → Inventory → Ledger receipt oracle to cover partial multi-line receipt, branch revocation, and the full cross-owner financial oracle. Stale Purchasing completion recovery, exact replay/conflict, policy admission, and concurrent admission are now proven; the broader owner-module and operational queue remains open.
 
 ## Next executable action
 
-Execute multi-line partial-receipt/revocation API and browser proof with source-only and destination-only actors, then continue the remaining owner integrations. Scanner lost-response recovery, the complete six-test Inventory browser file, Service 2/2, Projects PJ15 1/1 and Projects PJ45 1/1 are proven on fresh local runtimes. The fresh post-partial-receipt Inventory suite remains authoritative at 22/22 on `todir_inventory_transfer_doc_20261209j`. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
+Execute multi-line transfer browser custody proof and populated location-scoped count browser mutation, then continue the remaining owner integrations. Scanner lost-response recovery, the complete six-test Inventory browser file, backend transfer actor/revocation 1/1, Service 2/2, Projects PJ15 1/1 and Projects PJ45 1/1 are proven on fresh local runtimes. The fresh post-partial-receipt Inventory suite remains authoritative at 22/22 on `todir_inventory_transfer_doc_20261209j`. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
