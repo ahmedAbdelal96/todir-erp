@@ -256,4 +256,9 @@ This section supersedes only the earlier browser/form limitation for the covered
 - The focused fixture was then corrected to create its own source/destination warehouses and receive two units locally, avoiding contamination of canonical seed stock. The corrected focused test passed **1/1** and the test project built with 0 warnings/errors. A new fresh-suite attempt on `todir_inventory_transfer_doc_20261209f` reached seed but PostgreSQL was terminated with `57P01`; Docker then became unavailable again. The full post-correction suite remains **unverified**.
 - Docker Desktop was recovered by starting the installed local binary and resuming the disposable PostgreSQL container. Fresh `todir_inventory_transfer_doc_20261209f` migration/seed completed at **328 ordered scripts** with Development Seed 2026-10-10, and the corrected full Inventory PostgreSQL suite passed **22/22** in approximately 51 seconds. This is the authoritative post-change Inventory result; the earlier `57P01` interruption remains historical only.
 
+## 2026-12-09 Transfer-document read authorization — source `253f144d7ee59c9ed9dfa0798c350d3797c05fbc`
+
+- Corrected the transfer-document detail GET boundary so it resolves the persisted source and destination warehouses and checks the actor against the permitted read/transfer permissions at those warehouse scopes. A branch/entity-scoped actor is no longer granted detail access solely by a legal-entity permission. The response contract contains quantities and custody status only; no unit cost or valuation fields are exposed, preserving cost protection.
+- Local API Composition ran against `todir_inventory_transfer_doc_20261209f` with `TODIR_DATABASE_CONNECTION` and `SEED_DEFAULT_PASSWORD=TodirDev2026!`: **5/5 PASS**. API Release build remained **0 warnings / 0 errors**.
+
 

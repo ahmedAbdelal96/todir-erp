@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `2c834d66543c754edc52975883a55e2eef6e434b`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `253f144d7ee59c9ed9dfa0798c350d3797c05fbc`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -28,6 +28,7 @@ This status is bound to implementation source commit `2c834d66543c754edc52975883
 - Physical counts now persist an optional location scope. Creation validates that the selected location belongs to the active warehouse and can hold stock, snapshots only that location's balances, and returns the scope name in the session list. Existing warehouse-wide counts remain compatible. The forward-only migration was applied on fresh and seeded PostgreSQL runtimes with RLS restored to `FORCE` before completion.
 - Latest clean source verification on `todir_inventory_scan_replay_20261209`: canonical DbMigrator applied/verified 327 ordered scripts, Inventory PostgreSQL passed 21/21 (including session-scan ambiguity, replay/no-double-count, scoped-location, and 1,000-position cases). The same command identity replays without increasing counted quantity; a changed quantity with that identity is rejected. API and InventoryTests Release builds passed with 0 warnings/errors.
 - Multi-line transfer document verification on `todir_inventory_transfer_doc_20261209f`: canonical DbMigrator applied/verified 328 ordered scripts and the corrected real PostgreSQL Inventory suite passed 22/22. It includes two durable lines, exact document replay, changed-payload rejection, recoverable document shipping, persisted `Received` custody status, durable scan replay, scoped location behavior and the 1,000-position count case. The earlier Docker interruption during seed is retained as historical recovery evidence, not as the current result.
+- Transfer-document detail reads now re-resolve the persisted source and destination warehouses and allow access only when the actor has an applicable read/transfer permission at either authorized warehouse; entity-only permission no longer exposes a document across unrelated branch scopes. API Composition passed 5/5 against `todir_inventory_transfer_doc_20261209f` with `SEED_DEFAULT_PASSWORD` configured.
 
 ## Engineering corrections included
 
