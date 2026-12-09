@@ -134,7 +134,7 @@ test.describe("Inventory operational excellence real stack", () => {
     const createResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST");
     const shipResponse = page.waitForResponse(response => response.url().includes("/transfers/") && response.url().endsWith("/ship") && response.request().method() === "POST");
     await transferDialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click();
-    const createdTransfer = await (await createResponse).json() as { transferId: string };
+    await createResponse;
     const shipResult = await shipResponse;
     expect(shipResult.status()).toBe(200);
     const shippedTransfer = await shipResult.json() as { status: string };
@@ -145,7 +145,9 @@ test.describe("Inventory operational excellence real stack", () => {
     // This also proves a lost UI refresh cannot present a draft as completed.
     await page.reload();
     await expect(page.getByText("التحويلات بين المستودعات والمواقع", { exact: true }).first()).toBeVisible();
-    const transferRow = page.getByRole("row").filter({ hasText: createdTransfer.transferId });
+    // Transfers are ordered newest-first. The first data row is the persisted
+    // command just committed; the UI deliberately does not expose its UUID.
+    const transferRow = page.getByRole("row").nth(1);
     await expect(transferRow).toBeVisible({ timeout: 15_000 });
     await expect(transferRow).toContainText("تم الاستلام");
     await capture(page, "09-transfer-instant-ar.png", false);
@@ -223,7 +225,7 @@ test.describe("Inventory operational excellence real stack", () => {
     });
 
     const scanInput = detailDialog.getByPlaceholder("امسح الباركود أو كود الصنف", { exact: true });
-    await scanInput.fill("EG-1-0002");
+    await scanInput.fill("EG-2-0001");
     await detailDialog.getByRole("button", { name: "تطبيق المسح", exact: true }).click();
     await expect.poll(() => intercepted).toBe(true);
 

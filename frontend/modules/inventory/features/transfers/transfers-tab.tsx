@@ -119,7 +119,6 @@ export function TransfersTab({
         <InventoryDataTable minWidth="900px" ariaLabel={t("transfers.title")}>
           <thead>
             <tr style={{ backgroundColor: "var(--color-surface-subtle, #f8fafc)", borderBottom: "1px solid var(--color-border-default)" }}>
-              <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("transfers.transferId")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("operations.product")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("transfers.sourceWarehouse")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("transfers.destWarehouse")}</th>
@@ -135,7 +134,6 @@ export function TransfersTab({
               const remaining = Math.max(0, tr.shippedQuantity - tr.receivedQuantity);
               return (
                 <tr key={tr.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
-                  <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>{tr.id}</td>
                   <td style={{ padding: "0.75rem 1rem" }}>
                         <InventoryProductDisplay productVariantId={tr.productVariantId} displayName={tr.productDisplayName} sku={tr.productSku} />
                   </td>
