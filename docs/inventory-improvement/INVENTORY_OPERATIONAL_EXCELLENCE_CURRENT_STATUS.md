@@ -2,7 +2,7 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-This status is bound to implementation source commit `716296564bac6a7abec85032d0e213e5014854fa`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `5a846813dd67039de87ebf8fb6caad3549ea23d8`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -31,6 +31,7 @@ This status is bound to implementation source commit `716296564bac6a7abec85032d0
 - Transfer-document detail reads now re-resolve the persisted source and destination warehouses and allow access only when the actor has an applicable read/transfer permission at either authorized warehouse; entity-only permission no longer exposes a document across unrelated branch scopes. API Composition passed 5/5 against `todir_inventory_transfer_doc_20261209f` with `SEED_DEFAULT_PASSWORD` configured.
 - Fresh real-stack Chromium proof added for the session scanner: on the canonical seeded UI, a newly created count scans `EG-1-0002`, the first processed HTTP response is deliberately lost after server completion, and the retry returns 200 with exactly one counted line. This confirms durable command replay without double counting; targeted Playwright passed 1/1 after rebuilding the Debug API used by the harness.
 - Fresh disposable browser runtime `todir_inventory_browser_20261209h` applied/verified 328 scripts and the complete `inventory-real-stack.spec.ts` passed **5/5** after the final UI/test correction. It covered Arabic populated workspaces, English mobile navigation, committed Instant transfer after refresh, inline count persistence, and lost-response scanner replay. The transfer table no longer renders internal transfer UUIDs; internal IDs remain command identities only.
+- The document-owned receipt route now supports destination-side partial receipt without exposing movement identities: a fresh two-line PostgreSQL fixture shipped both lines, received one line in two quantities, then received the second, and reconciled header/line custody to `Received`. The corrected fresh `todir_inventory_transfer_doc_20261209j` run passed **22/22** Inventory tests; API Composition passed **5/5** on the same 328-script runtime. The earlier reused `todir_inventory_transfer_doc_20261209i` 21/22 result was contaminated by its prior mutation and is not acceptance evidence.
 
 ## Engineering corrections included
 
