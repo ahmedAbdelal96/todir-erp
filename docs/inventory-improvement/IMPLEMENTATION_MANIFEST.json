@@ -2,12 +2,12 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "9e417f1378e896556c28b9c58d5aa2350e6902ba",
+  "sourceSha": "263c8b94f0a3bcc26f6abbed784fa3aeafa98d86",
   "execution": "local-only",
-  "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
+  "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; transfer retry: todir_transfer_retry_20261209; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
   "gates": {
-    "inventoryPostgres": "20/20 on fresh todir_inventory_scope_location_full_20261209 after location-scope correction; scoped-location oracle 1/1 on todir_inventory_scope_location_20261209; 1,000-position count 1/1 on the full runtime",
+    "inventoryPostgres": "21/21 on fresh todir_inventory_scan_accept_20261209 after session-scan correction; session-scan oracle 1/1, scoped-location oracle covered, and 1,000-position count 1/1",
     "apiComposition": "5/5",
     "ledger": "56/56",
     "catalog": "18/18",
@@ -36,7 +36,7 @@
     "frontendReleaseBuild": "PASS after location-scope UI (Vite build; existing chunk-size warnings only)",
     "apiReleaseBuild": "PASS"
   },
-  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "location-scope browser mutation proof"],
+  "unresolvedMandatoryOracles": ["T01-T15", "T17-T21", "T23-T33", "T38-T40", "T45-T46", "location-scope browser mutation proof", "session-wide scan browser mutation proof"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false
