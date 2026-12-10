@@ -178,6 +178,11 @@ public sealed class InventoryPostgresIntegrationTests
         var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
             new CreateWarehouseRequest($"T17-{suffix[..8]}", "T17 count reconciliation", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
         var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        if (!await HasInventoryProfileAsync(dataSource, tenantId, entityId, variantId))
+            await repository.SaveProfileAsync(tenant, actorId, entityId,
+                new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled),
+                Guid.CreateVersion7(), default);
         await repository.ReceiveAsync(tenant, actorId, entityId,
             new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 20m, today, today,
                 $"inventory-t17-receipt-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
