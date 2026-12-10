@@ -136,3 +136,21 @@ The requirement-by-requirement queue is persisted in
 rows and 36 IN rows. The next executable row is the first `NOT RUN` financial
 or UOM oracle; no grouped test count may close a row.
 
+## Current continuation — 2026-12-10
+
+Source checkpoint: `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9` (full SHA is recorded in the implementation
+manifest). The fresh `todir_inventory_closure_20261210ac` focused run passed
+2/2, and the fresh `todir_inventory_closure_20261210ad` canonical migration /
+seed plus complete Inventory suite passed **29/29 in 1:08**. The new exact
+count timing and zero-variance fixture closes bounded T17/T20; the same run
+adds serial over-issue rejection and original/reversal movement lineage for
+bounded T15/IN24, while preserving the bounded T47/IN19/IN22/IN23 evidence.
+
+The next executable action remains the open cross-owner financial fixture
+(T30/T33/IN19 expansion), followed by shortage/disposition, browser
+revocation/recovery, IN33 workload measurement and the IN34 disposable drill.
+The Quality/Purchasing broad rerun on `todir_quality_acceptance_ae` was not
+accepted because repeated PostgreSQL connection-open timeouts occurred during
+the per-test application-factory sequence; no result from that run was promoted.
+Status remains `NOT_COMPLETE`.
+

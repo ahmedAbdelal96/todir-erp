@@ -6,7 +6,7 @@ Status: `NOT COMPLETE — implementation evidence delivered for the verified bou
 
 This is the authoritative current continuation record and supersedes earlier
 intermediate checkpoint wording where it conflicts. It is bound to source
-commit `7bd121c3` (full SHA recorded in the manifest after commit). No
+commit `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9` (full SHA recorded in the manifest after commit). No
 production code, database volume, GitHub Actions workflow, or production
 environment was changed outside the governed local disposable runtime.
 
@@ -70,13 +70,31 @@ operational-effort oracles. This continuation closes the listed Inventory
 count-line lineage and browser acceptance gaps; it does not promote unrelated
 partial evidence to PASS or authorize module/production completion.
 
+## Latest local closure evidence — 2026-12-10
+
+- Fresh `todir_inventory_closure_20261210ac` passed the two focused PostgreSQL
+  fixtures **2/2** after the final source change: the independent count timing
+  oracle and the valued FIFO/lineage fixture.
+- Fresh `todir_inventory_closure_20261210ad` completed **328/328** migration and
+  seed scripts, then the complete Inventory project passed **29/29 in 1:08**
+  with runtime role `erp_app`. This is the current Inventory baseline after
+  source `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9`.
+- The bounded ledger now records T15, T17, T20, T47, IN19, IN22, IN23 and IN24
+  as `PASS (bounded)`. These dispositions do not close the broader owner-module,
+  period, multi-currency, browser or performance requirements.
+- Fresh `todir_quality_acceptance_ae` completed 328/328 seed. Its broad
+  Quality/Purchasing class run was not accepted: repeated PostgreSQL
+  connection-open timeouts occurred while the test process created per-test
+  application factories; the owned run was stopped after the same symptom
+  repeated. No financial result was promoted from it.
+
 The individual closure ledger is now [INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md](INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md).
 It contains one row for each INV-01–28, T01–T48 and IN00–IN35 requirement,
 including the exact oracle, current production evidence, missing action,
 disposition and tested source SHA. `NOT RUN`, `PARTIAL` and `OWNER ACCEPTANCE
 REQUIRED` rows remain the active execution queue.
 
-This status is bound to implementation source commit `7bd121c3db0823bd68aed63178de8c3b9cecf38a`, started from baseline `942007df1e020795f2ef2346dc2ef5829b459dc2`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9`, started from baseline `942007df1e020795f2ef2346dc2ef5829b459dc2`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 

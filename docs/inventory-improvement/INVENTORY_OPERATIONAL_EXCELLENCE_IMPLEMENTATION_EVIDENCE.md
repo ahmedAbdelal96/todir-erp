@@ -395,4 +395,26 @@ This section supersedes only the earlier browser/form limitation for the covered
   `QualityHold`, total on-hand remained 100 with Available 85; releasing 5
   restored Available 90 and left QualityHold 10.
 
+## 2026-12-10 Integrated closure continuation — source `d4c6b8db`
+
+- Added the independent `PhysicalCountReconcilesPostSnapshotMovementAndZeroVarianceWithoutExtraMovement`
+  PostgreSQL oracle. On fresh `todir_inventory_closure_20261210ac`, the focused
+  run passed **2/2** with the valued FIFO/lineage fixture: expected 20, issue 3,
+  entered 16, variance -1 and final on-hand 16; the second count entered 16,
+  posted variance 0, preserved movement-history cardinality and left on-hand 16.
+- The full fresh `todir_inventory_closure_20261210ad` run passed **29/29 in
+  1:08** after canonical **328/328** migration/seed. The serial path now also
+  asserts that a consumed serial cannot be issued a second time. The valued
+  reversal path queries history and proves the original Receipt movement remains
+  beside a separate Reversal movement, with the Ledger reversal fact present.
+- These results are the current exact evidence for bounded T15, T17, T20, T47,
+  IN19, IN22, IN23 and IN24. They do not prove the open Purchasing/Manufacturing
+  valuation contract, cross-period reversal, multi-currency, browser
+  revocation/recovery, performance or IN34 drill requirements.
+- `todir_quality_acceptance_ae` completed the canonical seed, but the broad
+  Quality/Purchasing class run was not accepted: repeated 15-second Npgsql
+  connection-open timeouts occurred during the per-test factory sequence. The
+  owned process was stopped after the repeated symptom; this is recorded as an
+  environment/runtime acceptance gap, not a PASS or a waived product failure.
+
 
