@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `14f972436edae0dd0318a271089d1dd7fc72b495`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `66f5f455079947ecd59d796d3d2f04ea949fb2dd`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -100,6 +100,16 @@ Fresh evidence:
   local PostgreSQL, local Vite preview, and no financial/authentication mocks.
 - API Release build: PASS with `DisableApiPortCleanup=true` because the
   already-running governed API owned port 5080. Architecture: **23/23**.
+- Sequential frontend TypeScript verification passed with
+  `GOMAXPROCS=1` and `NODE_OPTIONS=--max-old-space-size=768` after the current
+  E2E changes. Current owner-module regressions also passed: Manufacturing
+  **16/16**, FixedAssets **3/3**, Planning **6/6**, Accounting **8/8**,
+  Projects **22/22**, and Service **5/5** against the disposable local
+  PostgreSQL runtime where a connection guard was required.
+- Filtered Inventory costing and closure unit regression passed **10/10**;
+  this confirms current costing/period-invariant unit behavior but does not
+  close the remaining independent valuation, reconciliation, or scale
+  oracles.
 
 Remaining executable queue (not closed by this checkpoint): reconcile every
 INV/T/IN row against its exact oracle; finish remaining owner-module financial
@@ -107,4 +117,9 @@ fixtures and browser revocation/recovery journeys; run prescribed large
 population, performance and user-effort measurements; and execute the final
 affected-module regression/release gates. Current delivery status is
 `NOT_COMPLETE`.
+
+The requirement-by-requirement queue is persisted in
+`INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md` with 28 INV rows, 48 T
+rows and 36 IN rows. The next executable row is the first `NOT RUN` financial
+or UOM oracle; no grouped test count may close a row.
 

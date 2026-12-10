@@ -31,8 +31,13 @@ environment was changed outside the governed local disposable runtime.
   fixture. API Release build passed with `DisableApiPortCleanup=true` because
   the already-running local API owned the governed port; Architecture passed
   **23/23**. Frontend Release build remains PASS; the later E2E-only test-file
-  change was exercised by the 9/9 browser run. A standalone TypeScript
-  typecheck retry was host-memory limited and produced no source diagnostics.
+  change was exercised by the 9/9 browser run. A sequential TypeScript
+  verification with `GOMAXPROCS=1` and `NODE_OPTIONS=--max-old-space-size=768`
+  passed cleanly after the current source changes. Manufacturing 16/16,
+  FixedAssets 3/3, Planning 6/6, Accounting 8/8, Projects 22/22 and Service
+  5/5 owner-module regression suites also passed against the disposable local
+  runtime. The filtered Inventory costing/closure unit suite passed 10/10.
+  These are regression gates and do not replace the exact open T/IN oracles.
 
 The mission remains `NOT COMPLETE`: the original broad INV-01–28, T01–T48 and
 IN00–IN35 queue still contains unexecuted owner-integration, performance and
@@ -40,7 +45,13 @@ operational-effort oracles. This continuation closes the listed Inventory
 count-line lineage and browser acceptance gaps; it does not promote unrelated
 partial evidence to PASS or authorize module/production completion.
 
-This status is bound to implementation source commit `14f972436edae0dd0318a271089d1dd7fc72b495`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+The individual closure ledger is now [INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md](INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md).
+It contains one row for each INV-01–28, T01–T48 and IN00–IN35 requirement,
+including the exact oracle, current production evidence, missing action,
+disposition and tested source SHA. `NOT RUN`, `PARTIAL` and `OWNER ACCEPTANCE
+REQUIRED` rows remain the active execution queue.
+
+This status is bound to implementation source commit `66f5f455079947ecd59d796d3d2f04ea949fb2dd`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
