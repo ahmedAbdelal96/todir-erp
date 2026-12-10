@@ -464,6 +464,9 @@ public sealed class QualityBackendAcceptanceTests
                 new CreateInventoryProfileRequest(productVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
                     ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled),
                 Guid.CreateVersion7(), CancellationToken.None);
+            await EnsureReceivingQualityPlanAsync(connection, quality, productVariantId);
+            await quality.SaveSupplierProfileAsync(AtlasTenant, Guid.CreateVersion7(),
+                new(AtlasEntity, order.SupplierPartyId, ReceivingInspectionRequired: true), CancellationToken.None);
             var (lotId, serialId) = await EnsureReceiptTrackingAsync(connection, inventory, productVariantId);
             var warehouseId = (Guid)(await ScalarAsync(connection, "select id from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and status='Active' order by id limit 1", AtlasTenant.Value, AtlasEntity))!;
             var locationId = (Guid)(await ScalarAsync(connection, "select default_location_id from business_inventory.warehouse where tenant_id=$1 and id=$2", AtlasTenant.Value, warehouseId))!;
