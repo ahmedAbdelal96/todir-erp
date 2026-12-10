@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `ee25b8456dca96f453bd83425040fb7d7e526e76`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `62f83216be22c4e02bab505c591792923abbad81`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -114,6 +114,9 @@ Fresh evidence:
   scripts and the complete Inventory test project passed **24/24** after the
   closure source correction. The current FIFO/Moving Average vectors and
   baseline-relative transfer conservation are included in this run.
+- The 1,000-position case additionally paged all balance rows in ten bounded
+  pages and verified the final position; targeted acceptance passed **1/1** in
+  **44 seconds**.
 - Published `docs/runbooks/inventory-operational-recovery.md` with the seven
   required incident procedures and the prohibition on manual SQL stock
   correction; IN34 still needs a disposable drill.

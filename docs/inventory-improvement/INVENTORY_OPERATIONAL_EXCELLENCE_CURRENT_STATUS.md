@@ -6,7 +6,7 @@ Status: `NOT COMPLETE — implementation evidence delivered for the verified bou
 
 This is the authoritative current continuation record and supersedes earlier
 intermediate checkpoint wording where it conflicts. It is bound to source
-commit `ee25b845` (full SHA recorded in the manifest after commit). No
+commit `62f83216` (full SHA recorded in the manifest after commit). No
 production code, database volume, GitHub Actions workflow, or production
 environment was changed outside the governed local disposable runtime.
 
@@ -44,6 +44,9 @@ environment was changed outside the governed local disposable runtime.
   correction. The exact FIFO and Moving Average vectors are included in the
   10/10 costing suite. The transfer fixture compares its pre-existing
   in-transit baseline, avoiding false failure on a reused seeded database.
+- The same fresh runtime's large-count case now pages the balance projection
+  across ten batches and verifies all 1,000 positions plus the final row;
+  targeted acceptance passed **1/1** in **44 seconds**.
 - The canonical [Inventory Operational Recovery Runbook](../runbooks/inventory-operational-recovery.md)
   is published and covers projection, valuation, transfer, opening import,
   recalculation/rebuild and RLS incidents. IN34 remains partial until a
@@ -61,7 +64,7 @@ including the exact oracle, current production evidence, missing action,
 disposition and tested source SHA. `NOT RUN`, `PARTIAL` and `OWNER ACCEPTANCE
 REQUIRED` rows remain the active execution queue.
 
-This status is bound to implementation source commit `ee25b8456dca96f453bd83425040fb7d7e526e76`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `62f83216be22c4e02bab505c591792923abbad81`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 

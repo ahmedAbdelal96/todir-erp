@@ -345,7 +345,7 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Final frontend/repository gates after the source change: `pnpm run typecheck` PASS; `pnpm run architecture:frontend` PASS; `pnpm run localization:verify` PASS; `pnpm run api:drift` PASS for **64 API paths**; `pnpm run test:frontend` **321/321**; `pnpm --dir frontend build` PASS with existing chunk-size warnings; `pnpm run release:gates` **73 controls validated**; `pnpm run database:migration-policy` **331 SQL files validated**.
 - Acceptance boundary: this closes multi-line browser shipment/partial receipt and populated location-scope browser mutation for the covered seed. Blind approval/posting, browser permission revocation/retry, remaining owner-module financial fixtures, large-population/performance/user-effort and complete T01–T48/IN00–IN35 execution remain mandatory. Status remains `NOT_COMPLETE`; no production capacity or module completion is claimed.
 
-## 2026-12-10 Individual closure execution — source `ee25b8456dca96f453bd83425040fb7d7e526e76`
+## 2026-12-10 Individual closure execution — source `62f83216be22c4e02bab505c591792923abbad81`
 
 - Fresh local disposable PostgreSQL database `todir_inventory_closure_20261210v`
   was created without touching the shared 15432 database or existing volumes.
@@ -368,5 +368,8 @@ This section supersedes only the earlier browser/form limitation for the covered
   stock correction and covers projection/valuation mismatch, stuck custody,
   failed opening import, recalculation/rebuild and RLS response. IN34 remains
   partial pending a disposable incident drill.
+- The large-count fixture also pages the balance projection in ten bounded
+  pages and asserts all 1,000 positions plus the final row; targeted run
+  passed **1/1** in **44 seconds**.
 
 
