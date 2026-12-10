@@ -934,6 +934,15 @@ public sealed class InventoryPostgresIntegrationTests
         var instantKey = $"inventory-instant-transfer-{suffix}";
         var transitKey = $"inventory-transit-transfer-{suffix}";
 
+        // Keep this invariant independent from the mutable Development Seed
+        // balance. Other acceptance cases legitimately consume the same seeded
+        // SKU, so the transfer conservation oracle must create its own stock
+        // before taking the before-snapshot.
+        await repository.ReceiveAsync(tenant, actor, entityId,
+            new ConfirmStockMovementRequest(variantId, sourceWarehouseId, sourceLocationId, unitId, 10m,
+                today, today, $"inventory-transfer-fixture-{suffix}", "inventory", null),
+            Guid.CreateVersion7(), null, default);
+
         var before = await repository.GetBalancesAsync(tenant, entityId, variantId, null, 500, default);
         var sourceBefore = Assert.Single(before, item => item.WarehouseId == sourceWarehouseId && item.StockStatus == "Available").OnHandBaseQuantity;
         var destinationBefore = before.Where(item => item.WarehouseId == destinationWarehouseId && item.StockStatus == "Available").Sum(item => item.OnHandBaseQuantity);
@@ -1125,6 +1134,11 @@ public sealed class InventoryPostgresIntegrationTests
             new CreateWarehouseRequest($"CNT-{suffix[..8]}", "Physical count controls", LocationTrackingMode.WarehouseOnly, null),
             Guid.CreateVersion7(), default);
         var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        if (!await HasInventoryProfileAsync(dataSource, tenantId, entityId, variantId))
+            await repository.SaveProfileAsync(tenant, creatorId, entityId,
+                new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, warehouse.Id, ReservationMode.Disabled),
+                Guid.CreateVersion7(), default);
 
         try
         {
@@ -1162,6 +1176,7 @@ public sealed class InventoryPostgresIntegrationTests
                 $"inventory-count-control-post-{suffix}", Guid.CreateVersion7(), null, default);
             Assert.Equal("Posted", posted.Status);
             Assert.Equal(-2m, posted.VarianceQuantity);
+            Assert.Equal(1L, await CountPostedCountLinesAsync(dataSource, tenantId, entityId, count.Id));
             var afterPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
             var replay = await repository.PostPhysicalCountAsync(tenant, approverId, entityId, count.Id,
                 $"inventory-count-control-post-{suffix}", Guid.CreateVersion7(), null, default);
@@ -1353,6 +1368,21 @@ public sealed class InventoryPostgresIntegrationTests
         command.Parameters.AddWithValue(tenantId);
         command.Parameters.AddWithValue(reservationId);
         command.Parameters.AddWithValue(eventType);
+        return (long)(await command.ExecuteScalarAsync() ?? 0L);
+    }
+
+    private static async Task<long> CountPostedCountLinesAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid entityId, Guid countId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            tenantContext.Parameters.AddWithValue(tenantId.ToString("D"));
+            await tenantContext.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand("select count(*) from business_inventory.count_line where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and posted_operation_id is not null", connection);
+        command.Parameters.AddWithValue(tenantId);
+        command.Parameters.AddWithValue(entityId);
+        command.Parameters.AddWithValue(countId);
         return (long)(await command.ExecuteScalarAsync() ?? 0L);
     }
 

@@ -1440,6 +1440,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                     await MoveSerialAsync(context, tenant.Value, entity, line.ProductVariantId, serialId,
                         signed > 0m ? "OnHand" : "Issued", signed > 0m ? line.WarehouseId : null,
                         signed > 0m ? line.LocationId : null, token);
+                await using (var link = new NpgsqlCommand("update business_inventory.count_line set posted_operation_id=$4 where tenant_id=$1 and legal_entity_id=$2 and count_id=$3 and id=$5", context.Connection, context.Transaction))
+                { Add(link, tenant.Value, entity, countId, operationId, line.Id); await link.ExecuteNonQueryAsync(token); }
                 await AuditAsync(context, tenant.Value, entity, actor, "stock.count_adjustment_posted", "InventoryOperation", operationId, correlationId, now, token);
                 context.AddOutbox(new(Guid.CreateVersion7(), "StockAdjustedV1", JsonSerializer.Serialize(new { operationId, movementId, countId, productVariantId = line.ProductVariantId, delta = signed }), tenant, now, correlationId, operationId, "inventory", traceParent)); posted++;
             }

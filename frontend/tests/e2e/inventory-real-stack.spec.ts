@@ -10,14 +10,14 @@ if (!password) {
 const screenshotDirectory = path.resolve(process.cwd(), "../artifacts/inventory-implementation-20261208/screenshots");
 fs.mkdirSync(screenshotDirectory, { recursive: true });
 
-async function login(page: Page): Promise<void> {
+async function loginAs(page: Page, email = "admin@atlas.com"): Promise<void> {
   await page.goto("/inventory");
   const loginHeading = page.getByRole("heading", { name: /تسجيل الدخول|Sign in/, exact: true });
   const arabicInventoryHeading = page.getByRole("heading", { name: "المخزون المستودعي", exact: true });
   const englishInventoryHeading = page.getByRole("heading", { name: "Warehouse Inventory", exact: true });
   await expect(loginHeading.or(arabicInventoryHeading).or(englishInventoryHeading)).toBeVisible();
   if (await loginHeading.isVisible().catch(() => false)) {
-    await page.getByPlaceholder("name@company.com", { exact: true }).fill("admin@atlas.com");
+    await page.getByPlaceholder("name@company.com", { exact: true }).fill(email);
     await page.getByPlaceholder("••••••••••••", { exact: true }).fill(password!);
     const loginResponse = page.waitForResponse(response => response.url().includes("/api/v1/auth/login"));
     await page.getByRole("button", { name: /تسجيل الدخول|Sign in/, exact: true }).click();
@@ -37,6 +37,10 @@ async function login(page: Page): Promise<void> {
   }
 }
 
+async function login(page: Page): Promise<void> {
+  await loginAs(page);
+}
+
 async function capture(page: Page, name: string, fullPage = true): Promise<void> {
   await page.screenshot({ path: path.join(screenshotDirectory, name), fullPage });
 }
@@ -50,12 +54,12 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByText("أصناف بها حجوزات", { exact: true })).toBeVisible();
     await expect(page.getByText("تحويلات في الطريق", { exact: true })).toBeVisible();
     await expect(page.getByRole("table", { name: "أرصدة المخزون" })).toBeVisible();
-    expect(await page.getByRole("row").count()).toBeGreaterThan(1);
+    await expect.poll(async () => await page.getByRole("row").count(), { timeout: 15_000 }).toBeGreaterThan(1);
     await capture(page, "01-overview-ar.png");
 
     await page.getByRole("tab", { name: "أرصدة المخزون", exact: true }).click();
     await expect(page.getByRole("table", { name: "أرصدة المخزون" })).toBeVisible();
-    expect(await page.getByRole("row").count()).toBeGreaterThan(1);
+    await expect.poll(async () => await page.getByRole("row").count(), { timeout: 15_000 }).toBeGreaterThan(1);
     await capture(page, "02-balances-ar.png");
 
     await page.getByRole("tab", { name: "محدد مواقع الأصناف", exact: true }).click();
@@ -316,6 +320,79 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(detailDialog.getByRole("columnheader", { name: "الكمية الدفترية", exact: true })).toHaveCount(0);
     await expect(detailDialog.getByRole("columnheader", { name: "الفرق", exact: true })).toHaveCount(0);
     await capture(page, "10-count-blind-ar.png", false);
+  });
+
+  test("completes blind count approval and posting with an independent approver", async ({ page, browser }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto("/inventory/counts");
+    await expect(page.getByText("جلسات الجرد الفعلي للمستودع", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createDialog = page.getByRole("dialog");
+    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    await createDialog.locator("select").last().selectOption("Blind");
+    const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+    await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
+    const createdCount = await (await createCountResponse).json() as { id: string; number: string; lines: number };
+    expect(createdCount.lines).toBeGreaterThan(0);
+
+    const countRow = page.getByRole("row").filter({ hasText: createdCount.number });
+    await expect(countRow).toBeVisible({ timeout: 15_000 });
+    await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+    const detailDialog = page.getByRole("dialog");
+    await expect(detailDialog.getByText("جرد أعمى - الكمية الدفترية محجوبة عن موظف العد لضمان النزاهة", { exact: true })).toBeVisible();
+
+    const quantityInputs = detailDialog.locator('input[type="number"]');
+    await expect(quantityInputs.first()).toBeVisible({ timeout: 15_000 });
+    const visibleLineCount = await quantityInputs.count();
+    expect(visibleLineCount).toBeGreaterThan(0);
+    for (let index = 0; index < visibleLineCount; index += 1) {
+      // The disposable seed has eight available units and two reserved units;
+      // six is an independent physical result that preserves the reservation
+      // invariant while still producing a real approval-required variance.
+      await quantityInputs.nth(index).fill("6");
+    }
+    const batchEntryResponse = page.waitForResponse(response => response.url().includes("/entries") && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true }).click();
+    expect((await batchEntryResponse).status()).toBe(200);
+    const submitResponse = page.waitForResponse(response => response.url().endsWith(`/counts/${createdCount.id}/submit`) && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "إرسال الجرد للمراجعة", exact: true }).click();
+    expect((await submitResponse).status()).toBe(200);
+    await expect(detailDialog.getByRole("status")).toContainText("هذا الجرد يحتاج إلى اعتماد مستقل قبل الترحيل.");
+
+    // The creator cannot approve their own blind count. Prove the separation
+    // rule at the real API boundary before using the independent approver.
+    const selfApprovalResponse = page.waitForResponse(response => response.url().endsWith(`/counts/${createdCount.id}/approve`) && response.request().method() === "POST");
+    await detailDialog.getByRole("button", { name: "اعتماد الجرد", exact: true }).click();
+    expect((await selfApprovalResponse).status()).toBeGreaterThanOrEqual(400);
+
+    const approverPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await loginAs(approverPage, "inventory-approver@atlas.com");
+      await approverPage.goto("/inventory/counts");
+      const approverRow = approverPage.getByRole("row").filter({ hasText: createdCount.number });
+      await expect(approverRow).toBeVisible({ timeout: 15_000 });
+      await approverRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click();
+      const approverDialog = approverPage.getByRole("dialog");
+      await expect(approverDialog.getByRole("button", { name: "اعتماد الجرد", exact: true })).toBeVisible();
+      const approvalResponse = approverPage.waitForResponse(response => response.url().endsWith(`/counts/${createdCount.id}/approve`) && response.request().method() === "POST");
+      await approverDialog.getByRole("button", { name: "اعتماد الجرد", exact: true }).click();
+      expect((await approvalResponse).status()).toBe(200);
+      await expect(approverDialog.getByRole("button", { name: "ترحيل الجرد واعتماد التسويات", exact: true })).toBeVisible();
+
+      const postResponse = approverPage.waitForResponse(response => response.url().endsWith(`/counts/${createdCount.id}/post`) && response.request().method() === "POST");
+      await approverDialog.getByRole("button", { name: "ترحيل الجرد واعتماد التسويات", exact: true }).click();
+      expect((await postResponse).status()).toBe(200);
+      await expect(approverDialog).toBeHidden();
+
+      await approverPage.reload();
+      const postedRow = approverPage.getByRole("row").filter({ hasText: createdCount.number });
+      await expect(postedRow).toContainText("مرحل ومكتمل");
+      await capture(approverPage, "13-count-blind-approved-posted-ar.png", false);
+    } finally {
+      await approverPage.close();
+    }
   });
 
   test("replays a lost-response barcode scan without double counting", async ({ page }) => {
