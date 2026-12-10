@@ -152,5 +152,11 @@ revocation/recovery, IN33 workload measurement and the IN34 disposable drill.
 The Quality/Purchasing broad rerun on `todir_quality_acceptance_ae` was not
 accepted because repeated PostgreSQL connection-open timeouts occurred during
 the per-test application-factory sequence; no result from that run was promoted.
+Docker recovery is also externally blocked: `com.docker.service` is `Stopped`,
+`docker version/ps` hang, TCP port 15433 is reachable but Npgsql cannot open a
+session, and `Start-Service -Name com.docker.service` fails with `Cannot open
+'com.docker.service' service on computer '.'`. The minimum intervention is an
+interactive Administrator start/recovery of Docker Desktop; shared volumes,
+credentials and RLS were not changed.
 Status remains `NOT_COMPLETE`.
 

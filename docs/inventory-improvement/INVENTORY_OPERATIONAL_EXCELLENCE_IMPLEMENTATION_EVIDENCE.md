@@ -416,5 +416,15 @@ This section supersedes only the earlier browser/form limitation for the covered
   connection-open timeouts occurred during the per-test factory sequence. The
   owned process was stopped after the repeated symptom; this is recorded as an
   environment/runtime acceptance gap, not a PASS or a waived product failure.
+- Local recovery evidence: launching `C:\Program Files\Docker\Docker\Docker Desktop.exe`
+  did not restore the engine; `com.docker.service` remained `Stopped`, and
+  `docker version` / `docker ps` hung until the owned commands were stopped.
+  `Test-NetConnection 127.0.0.1 -Port 15433` returned TCP reachable, but a
+  direct Npgsql admin open timed out. The exact attempted administrative
+  operation `Start-Service -Name com.docker.service` failed with
+  `Cannot open 'com.docker.service' service on computer '.'`. The minimum
+  external intervention is an interactive Administrator start/recovery of the
+  Docker Desktop service; no volume reset, credential change or RLS bypass is
+  required.
 
 
