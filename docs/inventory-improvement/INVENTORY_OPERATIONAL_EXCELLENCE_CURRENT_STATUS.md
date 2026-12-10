@@ -6,7 +6,7 @@ Status: `NOT COMPLETE — implementation evidence delivered for the verified bou
 
 This is the authoritative current continuation record and supersedes earlier
 intermediate checkpoint wording where it conflicts. It is bound to source
-commit `62f83216` (full SHA recorded in the manifest after commit). No
+commit `7bd121c3` (full SHA recorded in the manifest after commit). No
 production code, database volume, GitHub Actions workflow, or production
 environment was changed outside the governed local disposable runtime.
 
@@ -25,6 +25,18 @@ environment was changed outside the governed local disposable runtime.
   were inspected after the run. The Arabic screens show truthful custody and
   `مرحل ومكتمل`; the English mobile screen shows the responsive shell and
   preserved Arabic business data without Arabic navigation labels.
+- Fresh disposable runtime `todir_inventory_closure_20261210aa` completed
+  canonical migration/seed at **328/328** scripts and the complete Inventory
+  PostgreSQL suite passed **28/28 in 53 seconds** with the `erp_app` runtime
+  role. This is the current post-change baseline and includes exact T01/T02/T04/
+  T12 fixtures plus valued Inventory/Ledger reconciliation assertions.
+- T01/T02/T04/T12 targeted PostgreSQL oracles passed on clean disposable fixtures:
+  exact 70/20/50 reservation availability then 70 free after release; frozen
+  carton factor 12 through reservation/issue/return; and one-of-two concurrent
+  issue admission leaving 2 on-hand/free; and quality hold/release preserved
+  total 100 while changing Available 85→90 and QualityHold 15→10. T47, IN19, IN22 and IN23 are now
+  independently evidenced by the clean valued fixture and are marked bounded
+  PASS in the individual ledger.
 - Fresh disposable runtime `todir_inventory_acceptance_20261210x` passed the
   Inventory PostgreSQL suite **22/22** using `erp_app`, including the new
   posted-count-line lineage assertion and the independent transfer-stock
@@ -64,7 +76,7 @@ including the exact oracle, current production evidence, missing action,
 disposition and tested source SHA. `NOT RUN`, `PARTIAL` and `OWNER ACCEPTANCE
 REQUIRED` rows remain the active execution queue.
 
-This status is bound to implementation source commit `62f83216be22c4e02bab505c591792923abbad81`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `7bd121c3db0823bd68aed63178de8c3b9cecf38a`, started from baseline `942007df1e020795f2ef2346dc2ef5829b459dc2`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 

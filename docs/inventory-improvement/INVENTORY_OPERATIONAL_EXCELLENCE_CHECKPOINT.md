@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `62f83216be22c4e02bab505c591792923abbad81`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `7bd121c3db0823bd68aed63178de8c3b9cecf38a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -55,6 +55,9 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 45. Added the real multi-line transfer browser workflow: the dedicated modal collects two Catalog-backed lines, explicit source/destination warehouses and dates, creates a durable InTransit document, ships it with the existing capability, and preserves one explicit user confirmation. Fresh `todir_inventory_browser_20261209p` browser evidence passed **8/8**; the journey partially received the newest transfer line and verified the sibling line remained in transit after refresh.
 46. Added the populated location-scoped count browser journey. Fresh browser evidence selected `CAIRO-DC - مركز توزيع القاهرة` and `DEFAULT - موقع افتراضي`, created a non-empty session, persisted explicit zero through the batch endpoint, refreshed, and reopened the same scoped session with the zero visible. Screenshot `11-count-location-scoped-ar.png` was inspected.
 47. Reran the complete real-stack Inventory browser file on a fresh seeded runtime after the final fixture corrections: **8/8 passed in 45.9 seconds**. Reran the full Inventory PostgreSQL suite on fresh `todir_inventory_test_20261209r` using runtime `erp_app`: **22/22 passed in 50 seconds**. The final frontend gates after the source change were typecheck PASS, architecture/localization PASS, API drift PASS for 64 paths, unit **321/321**, Vite Release build PASS, release gates **73/73**, and migration policy **331 SQL files validated**.
+
+48. Added independent PostgreSQL fixtures for T01, T02 and T04, plus exact valued Inventory/Ledger reconciliation assertions for T47, IN19, IN22 and IN23. On clean `todir_inventory_closure_20261210z`, canonical migration/seed completed **328/328** and the complete Inventory project passed **27/27 in 50 seconds** using `erp_app`. T02 separately passed **1/1** on clean `todir_inventory_closure_20261210y` after adding reservation-through-carton issue coverage.
+49. Added the independent T12 quality-hold/release conservation fixture. Clean `todir_inventory_closure_20261210aa` completed **328/328** migration/seed and the current full Inventory project passed **28/28 in 53 seconds** with `erp_app`; T12 records total 100, Available 85 then 90, and QualityHold 15 then 10.
 
 ## Current unfinished items
 

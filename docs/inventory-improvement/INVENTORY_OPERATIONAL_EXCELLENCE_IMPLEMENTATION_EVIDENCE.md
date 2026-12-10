@@ -345,7 +345,7 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Final frontend/repository gates after the source change: `pnpm run typecheck` PASS; `pnpm run architecture:frontend` PASS; `pnpm run localization:verify` PASS; `pnpm run api:drift` PASS for **64 API paths**; `pnpm run test:frontend` **321/321**; `pnpm --dir frontend build` PASS with existing chunk-size warnings; `pnpm run release:gates` **73 controls validated**; `pnpm run database:migration-policy` **331 SQL files validated**.
 - Acceptance boundary: this closes multi-line browser shipment/partial receipt and populated location-scope browser mutation for the covered seed. Blind approval/posting, browser permission revocation/retry, remaining owner-module financial fixtures, large-population/performance/user-effort and complete T01–T48/IN00–IN35 execution remain mandatory. Status remains `NOT_COMPLETE`; no production capacity or module completion is claimed.
 
-## 2026-12-10 Individual closure execution — source `62f83216be22c4e02bab505c591792923abbad81`
+## Historical 2026-12-10 individual closure execution — source `62f83216be22c4e02bab505c591792923abbad81`
 
 - Fresh local disposable PostgreSQL database `todir_inventory_closure_20261210v`
   was created without touching the shared 15432 database or existing volumes.
@@ -371,5 +371,28 @@ This section supersedes only the earlier browser/form limitation for the covered
 - The large-count fixture also pages the balance projection in ten bounded
   pages and asserts all 1,000 positions plus the final row; targeted run
   passed **1/1** in **44 seconds**.
+
+## 2026-12-10 Exact quantity, status and valuation closure — source `7bd121c3db0823bd68aed63178de8c3b9cecf38a`
+
+- Added three independent PostgreSQL acceptance fixtures to
+  `InventoryPostgresIntegrationTests`: T01 exact receipt/issue/reservation and
+  release availability, T02 frozen Catalog UOM factor 12 through reservation,
+  carton issue and return, and T04 two-command issue concurrency.
+- Clean disposable runtime `todir_inventory_closure_20261210aa` completed the
+  canonical 328-script migration and Development Seed. The full Inventory
+  project passed **28/28 in 53 seconds** with `erp_app`; the test process did
+  not use the admin connection.
+- Exact results: T01 `on-hand=70, reserved=20, free=50`, then
+  `on-hand=70, reserved=0, free=70`; T02 reservation/issue/return each used
+  12 base units and all movement rows stored factor 12; T04 admitted one of
+  two competing issues of 8 from free 10 and left `on-hand/free=2/2`.
+- The valued fixture now asserts `Reconciled`, EGP, equal Inventory/Ledger
+  carrying values, zero difference, and signed valued movement quantity 1
+  (receipt 2 less issue 1). This is the bounded evidence recorded for T47,
+  IN19, IN22 and IN23; owner-module production/output, period-lock,
+  multi-currency and scale matrices remain open.
+- T12 quality-status fixture passed on clean PostgreSQL: after moving 15 to
+  `QualityHold`, total on-hand remained 100 with Available 85; releasing 5
+  restored Available 90 and left QualityHold 10.
 
 

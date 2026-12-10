@@ -8,7 +8,7 @@ an adjacent test count never promotes a row to PASS. `PASS (bounded)` means
 the exact behavior named in the row has executable evidence, while a broader
 requirement still has an explicit gap. `PARTIAL`, `NOT RUN`, and `OWNER
 ACCEPTANCE REQUIRED` remain open work. Current implementation assessment SHA:
-`62f83216be22c4e02bab505c591792923abbad81`. Documentation/push SHA is
+`7bd121c3db0823bd68aed63178de8c3b9cecf38a`. Documentation/push SHA is
 reported by the final Git verification because a commit cannot contain its
 own hash.
 
@@ -49,10 +49,10 @@ own hash.
 
 | ID | Exact oracle | Current evidence | Required executable action / gap | Disposition | Tested source SHA |
 |---|---|---|---|---|---|
-| T01 | Receipt 100, issue 30, reserve 20 → on-hand 70, reserved 20, free 50; release → free 70. | Related movement/reservation tests only. | Independent fixture with exact expected values. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
-| T02 | Carton 12 base units; reserve/issue/return use exactly 12, with frozen factor. | Catalog UOM contracts and POS suite. | Exact four-owner UOM fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
+| T01 | Receipt 100, issue 30, reserve 20 → on-hand 70, reserved 20, free 50; release → free 70. | `ReceiptIssueReserveAndReleaseMatchExactAvailabilityOracle` passed on clean PostgreSQL: 70/20/50, then 70/0/70. | No gap for the stated quantity/reservation oracle; broader owner-source reservation lifecycle remains open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
+| T02 | Carton 12 base units; reserve/issue/return use exactly 12, with frozen factor. | `ProductUomFactorTwelveIsFrozenAcrossCartonReceiptIssueAndReturn` passed on clean PostgreSQL: factor 12, reservation 12 base units, carton issue/return 12 base units, and all three history rows snapshot factor 12. | No gap for the stated conversion oracle; broader POS/Sales owner matrix remains open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | T03 | Exact lost-response replay is same operation; changed payload conflicts. | Transfer/scanner replay pass; receipt/issue matrix absent. | Run receipt, issue, transfer, count and owner retry fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
-| T04 | Concurrent issues 8 from free 10 permit exactly one completion. | Purchasing concurrency is separate; no exact Inventory issue race. | Two-command PostgreSQL issue race. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
+| T04 | Concurrent issues 8 from free 10 permit exactly one completion. | `ConcurrentIssuesOfEightFromFreeTenCommitExactlyOnce` passed on clean PostgreSQL: one command committed, one rejected, final on-hand/free 2/2. | No gap for the stated Inventory issue race; broader cross-owner concurrency remains open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | T05 | FIFO 10@5 + 10@7; issue 12 → cost 64, carry 56. | `InventoryCostingTests.FifoAcceptanceVectorUsesApprovedBusinessValues` asserts cost 64, quantity 8, carrying value 56; fresh PostgreSQL FIFO fixture also asserts the corresponding 960 carrying-value result for 100/120 layers. | Ledger fact/control reconciliation remains open. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | T06 | Moving average 10@5 + 10@7; issue 12 → value 72, carry 48. | `InventoryCostingTests.MovingAverageAcceptanceVectorUsesApprovedBusinessValues` asserts value 72, quantity 8, carrying value 48 and average 6. | Valued owner/Ledger reconciliation remains open. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | T07 | Non-valuated quantity has no fabricated zero financial value; service is non-stock. | Non-valuated paths exist; no exact independent fixture. | Prove API/Ledger absence with two products. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
@@ -60,7 +60,7 @@ own hash.
 | T09 | Same warehouse, distinct locations allowed; identical resolved position rejected. | PostgreSQL 22/22. | None for stated oracle. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | T10 | Ship 10, receive 6 then 4; transit/destination quantities and replay exact. | Multi-line/partial/final receipt PostgreSQL and browser pass. | None for covered document path. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | T11 | Destination shortage/damage retains real outstanding custody or approved disposition. | No shortage/damage disposition fixture. | Execute partial shortage/damage fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
-| T12 | Quality hold 15/100 then release 5 preserves total and changes free 85→90. | Quality suite only; no exact Inventory fixture. | Execute hold/release quantity reconciliation. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
+| T12 | Quality hold 15/100 then release 5 preserves total and changes free 85→90. | `QualityHoldAndReleasePreserveTotalAndAdjustFreeQuantity` passed on clean PostgreSQL: total 100, Available 85/90, QualityHold 15/10. | No gap for the stated status conservation oracle; authorized disposition and owner quality matrices remain open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | T13 | Expired lot normal pick denied; authorized scrap changes quantity with evidence. | Normal expiry guard retained. | Execute authorized disposition fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T14 | Lot/serial without receipt has zero on-hand and truthful identity/dates. | Real traceability read path; no create/no-receipt oracle. | Execute create/reload/second-session fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T15 | Serial receives/dispatches once; duplicate/over-quantity rejected; history complete. | Serial contracts exist; exact lifecycle not run. | Execute serial lifecycle fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
@@ -95,7 +95,7 @@ own hash.
 | T44 | Arabic/English desktop/mobile, scanner/keyboard, market wording, focus and result states work. | Arabic/English screenshots and 9/9 browser flow pass. | Complete keyboard/ambiguous/error/focus matrix. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T45 | Interrupted session/lost connection has durable state/retry without false success. | Lost-response scanner replay passes; transfer retry backend exists. | Browser transfer permission/lost-response recovery. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T46 | Measure inputs/clicks/re-entry/confirmations/time for 1/20/100 lines; no repeated known fields/approvals. | No accepted measurement record. | Controlled local user-effort study. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
-| T47 | Signed movement sum equals balances and valued entries reconcile to control balance/date/currency. | Movement/balance invariants are tested in bounded Inventory cases. | Independent signed/valued Ledger reconciliation. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
+| T47 | Signed movement sum equals balances and valued entries reconcile to control balance/date/currency. | Clean PostgreSQL `ReceiptReplayIssueAndBalanceUseRealPostgresAndCatalogConversions` asserts `Reconciled`, EGP, zero difference, InventoryValue=LedgerValue, and signed valued history net quantity 1 (receipt 2 less issue 1). | Scale, period-lock and cross-owner valuation matrices remain open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | T48 | Concurrent operational/analytical reads use read-only snapshot, no expiry writes/blocking and bounded coverage. | Read-side no-write regression passes. | Concurrent workload and latency/lock measurement. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 
 ## IN00–IN35 canonical exit gates
@@ -121,11 +121,11 @@ own hash.
 | IN16 | Physical count supports simple, scoped and live operation without global freeze. | Inline, scoped, blind and 1,000-position browser proof. | Live simultaneous movement oracle. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN17 | Adjustments always leave movement/reason/approval history. | Count posted-line operation lineage is now persisted/asserted. | General adjustment queue and audit fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN18 | Opening quantity/value and traceability imports are idempotent. | Opening read path exists. | Actual import/idempotency fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
-| IN19 | Valuation entries separate quantity and value truth. | Valuation contracts exist. | Valued owner integration oracle. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
+| IN19 | Valuation entries separate quantity and value truth. | Clean PostgreSQL valued receipt/issue fixture asserts quantity, carrying value, currency and separate valuation/Ledger roles; no fabricated non-valuated value is introduced. | Manufacturing/Purchasing owner financial fixtures remain open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | IN20 | Moving Average golden vectors/property tests pass at scale. | Exact approved 10@5 + 10@7 → issue 12 vector passes with 72 consumption, 48 carrying value and average 6. | Property/scale workload and Ledger reconciliation remain open. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN21 | FIFO golden vectors/property tests pass at scale. | Exact approved 10@5 + 10@7 → issue 12 vector passes with 64 consumption, 56 carrying value and 8 units in the 7-cost layer. | Property/scale workload and Ledger reconciliation remain open. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
-| IN22 | Inventory emits semantic Facts; Ledger creates Journal Entries. | Ledger owner suite and Inventory outbox contracts exist. | Actual valued receipt/output fact-to-Journal fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
-| IN23 | Carrying value reconciles to GL control balance. | No current independent reconciliation record. | Exact value/GL control fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
+| IN22 | Inventory emits semantic Facts; Ledger creates Journal Entries. | Clean PostgreSQL fixture asserts `InventoryReceiptValued` and `InventoryIssueValued` facts with two matching Ledger roles each, plus persisted outbox evidence. | Owner output/receipt matrix remains open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
+| IN23 | Carrying value reconciles to GL control balance. | Clean PostgreSQL reconciliation returns `Reconciled`, EGP, equal InventoryValue/LedgerValue and Difference 0. | Period and multi-currency reconciliation matrix remains open. | PASS (bounded) | 7bd121c3db0823bd68aed63178de8c3b9cecf38a |
 | IN24 | Cost correction/revaluation never rewrites original Movement. | Immutable movement architecture exists. | Actual correction/revaluation fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN25 | Backdating/period locks are deterministic and controlled. | Posting dates exist in forms/contracts. | Period lock/backdate fixture. | NOT RUN | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN26 | Optional Putaway disabled mode adds no burden. | No new mandatory putaway workflow added. | Toggle-off acceptance fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
@@ -139,7 +139,7 @@ own hash.
 | IN34 | Runbooks cover projection/value mismatch, stuck transfer, opening failure, recalculation, rebuild and RLS incident; no manual SQL stock correction. | Published [inventory operational recovery runbook](../runbooks/inventory-operational-recovery.md) covers all seven incidents, forward business recovery, RLS checks and explicitly prohibits manual SQL stock correction. | Execute a tabletop/real disposable incident drill and bind before/after evidence. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN35 | Product Architect, Warehouse Lead, Senior Accountant, Backend/Frontend Leads, Performance Engineer and QA/Security sign off before pilot. | Human operational approval is intentionally not fabricated. | Obtain explicit human signoff after technical gates. | OWNER ACCEPTANCE REQUIRED | 62f83216be22c4e02bab505c591792923abbad81 |
 
-## Current execution evidence (2026-12-10, source `62f83216be22c4e02bab505c591792923abbad81`)
+## Historical execution evidence (2026-12-10, source `62f83216be22c4e02bab505c591792923abbad81`)
 
 - Fresh disposable database `todir_inventory_closure_20261210v` was created
   through the local PostgreSQL container, migrated and seeded by the canonical
@@ -182,7 +182,7 @@ used as acceptance evidence.
 
 ## Current closure execution additions (2026-12-10)
 
-The following local checks were executed against source `62f83216be22c4e02bab505c591792923abbad81` after the latest bounded Inventory changes. They are regression evidence for owner modules and tooling; they do not promote an exact T/IN oracle unless that oracle's independent fixture and expected result are also recorded in its row above.
+The following local checks were executed against historical source `62f83216be22c4e02bab505c591792923abbad81` after the then-current bounded Inventory changes. They remain historical regression evidence for owner modules and tooling; they do not promote an exact T/IN oracle unless that oracle's independent fixture and expected result is also recorded in its row above.
 
 | Check | Command / environment | Result |
 |---|---|---|
@@ -201,3 +201,16 @@ The 1,000-position test was additionally extended to page the balance
 projection in ten bounded pages and assert all 1,000 positions, including the
 final position after the first page. The targeted rerun passed **1/1** in
 **44 seconds**; this is bounded T23 evidence, not a production capacity claim.
+
+## Current execution evidence (2026-12-10, source `7bd121c3db0823bd68aed63178de8c3b9cecf38a`)
+
+- Fresh disposable runtime `todir_inventory_closure_20261210y` completed
+  canonical migration/seed at **328/328** scripts using separate `postgres`
+  admin and `erp_app` runtime credentials. The independent T02 fixture passed
+  **1/1** after proving a 12-unit reservation, a one-carton issue through that
+  reservation, one-carton return, and factor-12 movement snapshots.
+- Fresh disposable runtime `todir_inventory_closure_20261210aa` completed
+  canonical migration/seed at **328/328** scripts. The complete Inventory test
+  project passed **28/28** in **53 seconds** with the runtime role `erp_app`,
+  including T01, T02, T04, T12 and the valued Inventory/Ledger reconciliation
+  assertions. No admin connection was used by the test process.
