@@ -67,7 +67,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var supplier = await ReadSupplierAsync(connection);
         var purchaseId = await purchasing.CreateAsync(Tenant, actor,
             new CreatePurchaseOrderRequest(Entity, null, supplier, "EGP", today, null, false,
-                [new PurchaseOrderLineRequest(component.VariantId, component.UomId, "EA", "T30 valued component", 1m, 25m, "T30 independent fixture")], BudgetBucketId: budgetBucketId),
+                [new PurchaseOrderLineRequest(component.VariantId, component.UomId, "EA", "T30 valued component", 10m, 2.5m, "T30 independent fixture")], BudgetBucketId: budgetBucketId),
             canOverridePrice: true, Guid.CreateVersion7(), CancellationToken.None);
         var purchase = await purchasing.GetAsync(Tenant, Entity, purchaseId, true, CancellationToken.None) ?? throw new InvalidOperationException("T30 valued purchase order was not readable.");
         if (purchase.State == "Draft")
@@ -83,15 +83,15 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
 
         var receipt = await purchasing.ReceiveAsync(Tenant, actor, Entity, purchase.Id,
             new ReceivePurchaseOrderRequest(Entity, purchase.Version, $"t30-receipt:{Guid.CreateVersion7():D}", today, today,
-                [new PurchaseReceiptLineRequest(purchasedLine.Id, purchasedProduct, warehouse.WarehouseId, warehouse.LocationId, purchasedUom, 1m, LotId: purchasedLot, SerialId: purchasedSerial)]),
+                [new PurchaseReceiptLineRequest(purchasedLine.Id, purchasedProduct, warehouse.WarehouseId, warehouse.LocationId, purchasedUom, 10m, LotId: purchasedLot, SerialId: purchasedSerial)]),
             Guid.CreateVersion7(), CancellationToken.None);
         Assert.NotEmpty(receipt.ReceiptIds);
 
         var purchaseOperation = await ReadOperationAsync(connection, "purchasing", purchase.Id);
-        Assert.Equal(1m, purchaseOperation.BaseQuantity);
+        Assert.Equal(10m, purchaseOperation.BaseQuantity);
         Assert.Equal(25m, purchaseOperation.ValuationAmount);
         Assert.Equal("EGP", purchaseOperation.CurrencyCode);
-        Assert.Equal(purchasedLine.UnitPrice, await ReadPurchaseNetLineAsync(connection, purchasedLine.Id));
+        Assert.Equal(25m, await ReadPurchaseNetLineAsync(connection, purchasedLine.Id));
 
         // Manufacturing owns the BOM/order lifecycle while Inventory owns physical and valuation effects.
         var plant = (Guid)(await ScalarAsync(connection, "select id from business_manufacturing.plant where tenant_id=$1 and legal_entity_id=$2 and state='Active' order by id limit 1", Tenant.Value, Entity))!;
@@ -103,33 +103,43 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var definition = await manufacturing.CreateDefinitionAsync(Tenant, actor,
             new CreateProductionDefinitionRequest(Entity, plant, output.VariantId, "Discrete", version.Id, null, null, today, null, null, null), CancellationToken.None);
         var order = await manufacturing.CreateProductionOrderAsync(Tenant, actor,
-            new CreateProductionOrderRequest(Entity, plant, output.VariantId, 1m, "KG", today, ProductionDefinitionId: definition.Id), Guid.CreateVersion7(), CancellationToken.None);
+            new CreateProductionOrderRequest(Entity, plant, output.VariantId, 10m, "KG", today, ProductionDefinitionId: definition.Id), Guid.CreateVersion7(), CancellationToken.None);
         order = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, order.Id, "release", order.RowVersion, Guid.CreateVersion7(), CancellationToken.None);
         order = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, order.Id, "start", order.RowVersion, Guid.CreateVersion7(), CancellationToken.None);
         var requirement = Assert.Single(await manufacturing.ListMaterialsAsync(Tenant, order.Id, CancellationToken.None));
 
         await execution.RecordMaterialAsync(Tenant, actor, order.Id,
-            new MaterialActionRequest(requirement.Id, 1m, "EA", "Reserved", $"t30-reserve:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId),
+            new MaterialActionRequest(requirement.Id, 10m, "EA", "Reserved", $"t30-reserve:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId),
             Guid.CreateVersion7(), CancellationToken.None);
         var reservationId = (Guid)(await ScalarAsync(connection, "select id from business_inventory.reservation where tenant_id=$1 and source_document_id=$2 and source_line_id=$3 and status='Active' order by created_at desc limit 1", Tenant.Value, order.Id, requirement.Id))!;
         var issueKey = $"t30-issue:{Guid.CreateVersion7():N}";
         await execution.RecordMaterialAsync(Tenant, actor, order.Id,
-            new MaterialActionRequest(requirement.Id, 1m, "EA", "Issued", issueKey, WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId, InventoryReservationId: reservationId),
+            new MaterialActionRequest(requirement.Id, 10m, "EA", "Issued", issueKey, WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId, InventoryReservationId: reservationId),
             Guid.CreateVersion7(), CancellationToken.None);
         await execution.RecordMaterialAsync(Tenant, actor, order.Id,
-            new MaterialActionRequest(requirement.Id, 1m, "EA", "Consumed", $"t30-consume:{Guid.CreateVersion7():N}"), Guid.CreateVersion7(), CancellationToken.None);
-        var outputResult = await execution.ReportOutputAsync(Tenant, actor, order.Id,
-            new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-output:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId),
+            new MaterialActionRequest(requirement.Id, 10m, "EA", "Consumed", $"t30-consume:{Guid.CreateVersion7():N}"), Guid.CreateVersion7(), CancellationToken.None);
+        var firstOutput = await execution.ReportOutputAsync(Tenant, actor, order.Id,
+            new OutputReportRequest(6m, "KG", IdempotencyKey: $"t30-output-first:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var secondOutput = await execution.ReportOutputAsync(Tenant, actor, order.Id,
+            new OutputReportRequest(4m, "KG", IdempotencyKey: $"t30-output-second:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId),
             Guid.CreateVersion7(), CancellationToken.None);
 
         var materialOperation = await ReadOperationAsync(connection, "manufacturing", order.Id, issueKey);
-        Assert.Equal(1m, materialOperation.BaseQuantity);
+        Assert.Equal(10m, materialOperation.BaseQuantity);
         Assert.Equal(25m, materialOperation.ValuationAmount);
         Assert.Equal(25m, await ScalarDecimalAsync(connection, "select coalesce(sum(amount),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2 and cost_category='Material'", Tenant.Value, order.Id));
-        Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and id=$2 and inventory_receipt_status='Committed'", Tenant.Value, outputResult.Id));
+        Assert.Equal(2L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed'", Tenant.Value, order.Id));
+        Assert.Equal(15m, await ScalarDecimalAsync(connection, "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, firstOutput.Id));
+        Assert.Equal(10m, await ScalarDecimalAsync(connection, "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, secondOutput.Id));
+        Assert.Equal(25m, await ScalarDecimalAsync(connection, "select coalesce(sum(final_value),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed'", Tenant.Value, order.Id));
 
-        var balanced = await ScalarDecimalAsync(connection, "select coalesce(sum(abs(debit_total-credit_total)),0) from (select f.id,coalesce(sum(l.debit),0) debit_total,coalesce(sum(l.credit),0) credit_total from finance_ledger.accounting_fact f left join finance_ledger.journal_entry e on e.tenant_id=f.tenant_id and e.fact_id=f.id left join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.journal_entry_id=e.id where f.tenant_id=$1 and (f.source_reference=$2 or f.source_reference=$3 or f.source_reference=$4) group by f.id) facts", Tenant.Value, purchaseOperation.OperationId.ToString("D"), materialOperation.OperationId.ToString("D"), outputResult.Id.ToString("D"));
+        var balanced = await ScalarDecimalAsync(connection, "select coalesce(sum(abs(debit_total-credit_total)),0) from (select f.id,coalesce(sum(l.debit),0) debit_total,coalesce(sum(l.credit),0) credit_total from finance_ledger.accounting_fact f left join finance_ledger.journal_entry e on e.tenant_id=f.tenant_id and e.fact_id=f.id left join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.journal_entry_id=e.id where f.tenant_id=$1 and (f.source_reference=$2 or f.source_reference=$3 or f.source_reference=$4 or f.source_reference=$5) group by f.id) facts", Tenant.Value, purchaseOperation.OperationId.ToString("D"), materialOperation.OperationId.ToString("D"), firstOutput.Id.ToString("D"), secondOutput.Id.ToString("D"));
         Assert.Equal(0m, balanced);
+        var sourceFacts = await CountAsync(connection, "select count(*) from finance_ledger.accounting_fact f where f.tenant_id=$1 and (exists(select 1 from business_inventory.stock_movement_entry m where m.tenant_id=f.tenant_id and m.id::text=f.source_reference and m.operation_id in ($2,$3)) or exists(select 1 from business_inventory.inventory_operation o join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.operation_id=o.id where o.tenant_id=f.tenant_id and o.source_module='manufacturing' and o.source_document_id=$4 and m.id::text=f.source_reference))", Tenant.Value, purchaseOperation.OperationId, materialOperation.OperationId, order.Id);
+        Assert.True(sourceFacts >= 2, $"Expected persisted source Ledger facts for receipt and production issue/output; actual={sourceFacts}.");
+        var sourceJournals = await CountAsync(connection, "select count(distinct e.id) from finance_ledger.journal_entry e join finance_ledger.accounting_fact f on f.tenant_id=e.tenant_id and f.id=e.fact_id where f.tenant_id=$1 and (exists(select 1 from business_inventory.stock_movement_entry m where m.tenant_id=f.tenant_id and m.id::text=f.source_reference and m.operation_id in ($2,$3)) or exists(select 1 from business_inventory.inventory_operation o join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.operation_id=o.id where o.tenant_id=f.tenant_id and o.source_module='manufacturing' and o.source_document_id=$4 and m.id::text=f.source_reference))", Tenant.Value, purchaseOperation.OperationId, materialOperation.OperationId, order.Id);
+        Assert.True(sourceJournals >= 2, $"Expected non-empty journal entries for source facts; actual={sourceJournals}.");
     }
 
     [Fact(DisplayName = "T33 valued inventory reversal crosses a closed period with exact Ledger reconciliation")]

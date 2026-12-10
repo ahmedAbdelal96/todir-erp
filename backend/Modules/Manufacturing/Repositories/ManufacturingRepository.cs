@@ -747,15 +747,30 @@ public sealed partial class ManufacturingRepository(
         return await GetProductionCostInContextAsync(context, tenant.Value, orderId, token);
     }, ct);
 
+    public Task<(decimal AllocatedValue, decimal AllocatedQuantity)> GetCommittedGoodOutputTotalsAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        await using var command = Command(context, "select coalesce(sum(final_value),0),coalesce(sum(quantity),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and output_type='Good' and inventory_receipt_status='Committed'", tenant.Value, orderId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return (0m, 0m);
+        return (reader.GetDecimal(0), reader.GetDecimal(1));
+    }, ct);
+
     public Task<ManufacturingProductionFact?> GetProductionFactAsync(Guid tenantId, Guid productionOrderId, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(new TenantId(tenantId), async (context, token) =>
     {
-        await using var command = Command(context, "select legal_entity_id,plant_id,number,product_variant_id,completed_qty,coalesce((select sum(amount) from business_manufacturing.production_actual_cost_fact f where f.tenant_id=o.tenant_id and f.production_order_id=o.id),0),need_date from business_manufacturing.production_order o where tenant_id=$1 and id=$2", tenantId, productionOrderId); await using var reader = await command.ExecuteReaderAsync(token); if (!await reader.ReadAsync(token)) return null; return new ManufacturingProductionFact(tenantId, reader.GetGuid(0), reader.GetGuid(1), productionOrderId, reader.GetString(2), reader.GetGuid(3), reader.GetDecimal(4), reader.GetDecimal(5), "EGP", reader.GetFieldValue<DateOnly>(6));
+        await using var command = Command(context, "select o.legal_entity_id,o.plant_id,o.number,o.product_variant_id,o.completed_qty,coalesce(sum(f.amount),0),coalesce(min(f.currency_code),le.base_currency_code),count(distinct f.currency_code),o.need_date from business_manufacturing.production_order o join platform.legal_entity le on le.tenant_id=o.tenant_id and le.id=o.legal_entity_id left join business_manufacturing.production_actual_cost_fact f on f.tenant_id=o.tenant_id and f.production_order_id=o.id where o.tenant_id=$1 and o.id=$2 group by o.legal_entity_id,o.plant_id,o.number,o.product_variant_id,o.completed_qty,le.base_currency_code,o.need_date", tenantId, productionOrderId); await using var reader = await command.ExecuteReaderAsync(token); if (!await reader.ReadAsync(token)) return null; if (reader.GetInt64(7) > 1) throw new ManufacturingException("manufacturing.cost_currency_mixed"); return new ManufacturingProductionFact(tenantId, reader.GetGuid(0), reader.GetGuid(1), productionOrderId, reader.GetString(2), reader.GetGuid(3), reader.GetDecimal(4), reader.GetDecimal(5), reader.GetString(6).Trim(), reader.GetFieldValue<DateOnly>(8));
     }, cancellationToken);
 
     private static async Task<ProductionCostResponse> GetProductionCostInContextAsync(ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token)
     {
         var order = await ReadOrderAsync(context, tenant, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
-        await using var command = Command(context, "select coalesce(sum(amount) filter(where cost_category='Material'),0),coalesce(sum(amount) filter(where cost_category='Labor'),0),coalesce(sum(amount) filter(where cost_category='Machine'),0),coalesce(sum(amount) filter(where cost_category='Overhead'),0),coalesce(sum(amount) filter(where cost_category='Subcontract'),0),coalesce(sum(amount),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2", tenant, orderId); await using var reader = await command.ExecuteReaderAsync(token); await reader.ReadAsync(token); var material = reader.GetDecimal(0); var labor = reader.GetDecimal(1); var machine = reader.GetDecimal(2); var overhead = reader.GetDecimal(3); var subcontract = reader.GetDecimal(4); var total = reader.GetDecimal(5); return new ProductionCostResponse(orderId, "EGP", material, labor, machine, overhead, subcontract, total, order.CompletedQty == 0 ? 0 : total / order.CompletedQty);
+        var configuredCurrency = await ScalarAsync<string?>(context, "select base_currency_code from platform.legal_entity where tenant_id=$1 and id=$2", token, tenant, order.LegalEntityId);
+        if (string.IsNullOrWhiteSpace(configuredCurrency)) throw new ManufacturingException("manufacturing.legal_entity_currency_missing");
+        await using var command = Command(context, "select currency_code,coalesce(sum(amount) filter(where cost_category='Material'),0),coalesce(sum(amount) filter(where cost_category='Labor'),0),coalesce(sum(amount) filter(where cost_category='Machine'),0),coalesce(sum(amount) filter(where cost_category='Overhead'),0),coalesce(sum(amount) filter(where cost_category='Subcontract'),0),coalesce(sum(amount),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2 group by currency_code order by currency_code", tenant, orderId); await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return new ProductionCostResponse(orderId, configuredCurrency.Trim().ToUpperInvariant(), 0m, 0m, 0m, 0m, 0m, 0m, 0m);
+        var currency = reader.GetString(0).Trim().ToUpperInvariant();
+        var material = reader.GetDecimal(1); var labor = reader.GetDecimal(2); var machine = reader.GetDecimal(3); var overhead = reader.GetDecimal(4); var subcontract = reader.GetDecimal(5); var total = reader.GetDecimal(6);
+        if (await reader.ReadAsync(token)) throw new ManufacturingException("manufacturing.cost_currency_mixed");
+        return new ProductionCostResponse(orderId, currency, material, labor, machine, overhead, subcontract, total, order.CompletedQty == 0 ? 0 : total / order.CompletedQty);
     }
 
     private async Task<ProductionOrderResponse> CreateProductionOrderInContextAsync(ITransactionContext context, TenantId tenant, Guid actor, CreateProductionOrderRequest request, Guid correlationId, CancellationToken token)

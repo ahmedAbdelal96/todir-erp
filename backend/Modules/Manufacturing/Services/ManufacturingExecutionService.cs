@@ -106,12 +106,22 @@ public sealed class ManufacturingExecutionService(ManufacturingRepository reposi
         var outputProductVariantId = request.ProductVariantId ?? order.ProductVariantId;
         await repository.ValidateOutputRequestAsync(tenant, orderId, outputProductVariantId, request.Quantity, request.OutputType, ct);
         var accumulatedCost = await repository.GetProductionCostAsync(tenant, orderId, ct);
-        // Before the first output, CompletedQty is still zero. Use the accumulated
-        // WIP cost over this output quantity so perpetual Inventory receives an
-        // explicit valuation snapshot instead of failing closed on a missing cost.
-        var outputUnitCost = accumulatedCost.TotalCost > 0m && request.Quantity > 0m
-            ? decimal.Round(accumulatedCost.TotalCost / request.Quantity, 6, MidpointRounding.ToEven)
-            : accumulatedCost.UnitCost;
+        var outputUnitCost = accumulatedCost.UnitCost;
+        if (request.OutputType == "Good" && accumulatedCost.TotalCost > 0m)
+        {
+            // Allocate only the currently unallocated WIP across the remaining
+            // good output. Dividing cumulative WIP by each partial report would
+            // capitalize the same cost again on every report. The remaining-cost
+            // basis also handles additional material consumed between reports.
+            var allocated = await repository.GetCommittedGoodOutputTotalsAsync(tenant, orderId, ct);
+            var remainingCost = accumulatedCost.TotalCost - allocated.AllocatedValue;
+            var remainingQuantity = order.OrderedQty - allocated.AllocatedQuantity;
+            if (remainingCost < 0m || remainingQuantity <= 0m)
+                throw new ManufacturingException("manufacturing.output_cost_exceeds_approved");
+            outputUnitCost = decimal.Round(remainingCost / remainingQuantity, 6, MidpointRounding.ToEven);
+            if (outputUnitCost * request.Quantity > remainingCost)
+                outputUnitCost = decimal.Floor((remainingCost / request.Quantity) * 1_000_000m) / 1_000_000m;
+        }
         var operationId = await ResolveInventoryOperationAsync(tenant.Value, order.LegalEntityId, orderId, request.IdempotencyKey,
             () => inventory.ReceiveAsync(tenant.Value, actor, new InventoryMovementRequest(outputProductVariantId, order.LegalEntityId, request.WarehouseId.Value, request.LocationId, request.Quantity, request.EnteredUomId.Value, request.ConversionFactorSnapshot, "manufacturing", orderId, request.IdempotencyKey, order.NeedDate, order.NeedDate, "ProductionOutput", request.LotId, request.SerialId, outputUnitCost > 0m ? outputUnitCost : null, outputUnitCost > 0m ? accumulatedCost.CurrencyCode : null), ct), ct);
         var evidence = await inventory.GetOperationSnapshotAsync(tenant.Value, order.LegalEntityId, operationId, ct)

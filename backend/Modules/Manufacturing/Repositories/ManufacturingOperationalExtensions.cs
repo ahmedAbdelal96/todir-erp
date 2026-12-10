@@ -215,8 +215,18 @@ public sealed partial class ManufacturingRepository
         {
             if (request.AllocatedAmount < 0 || request.AllocationValue < 0 || request.AllocationBasis is not ("FixedValue" or "Percentage" or "Residual") || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.output_allocation_invalid");
             if (await ScalarAsync<Guid?>(context, "select id from business_manufacturing.production_output where tenant_id=$1 and id=$2 and production_order_id=$3", token, tenant.Value, request.OutputId, orderId) is null) throw new ManufacturingException("manufacturing.output_not_found");
-            var id = await ScalarAsync<Guid?>(context, "select id from business_manufacturing.production_cost_allocation where tenant_id=$1 and idempotency_key=$2", token, tenant.Value, request.IdempotencyKey) ?? Guid.CreateVersion7();
             var currency = request.CurrencyCode.Trim().ToUpperInvariant();
+            // Serialize all allocations for one order. Without the row lock two
+            // residual allocations can observe the same remaining WIP and both
+            // commit, exceeding the approved production cost.
+            _ = await ScalarAsync<Guid>(context, "select id from business_manufacturing.production_order where tenant_id=$1 and id=$2 for update", token, tenant.Value, orderId);
+            var existing = await ReadOutputAllocationAsync(context, tenant.Value, request.IdempotencyKey, token);
+            if (existing is not null)
+            {
+                if (existing.OutputId != request.OutputId || existing.AllocationBasis != request.AllocationBasis || existing.AllocationValue != request.AllocationValue || existing.CurrencyCode != currency || existing.AllocatedAmount != request.AllocatedAmount && request.AllocationBasis == "FixedValue") throw new ManufacturingException("manufacturing.idempotency_conflict");
+                return existing;
+            }
+            var id = Guid.CreateVersion7();
             var total = await ScalarAsync<decimal>(context, "select coalesce(sum(amount) filter (where currency_code=$3),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2", token, tenant.Value, orderId, currency);
             var alreadyAllocated = await ScalarAsync<decimal>(context, "select coalesce(sum(allocated_amount),0) from business_manufacturing.production_cost_allocation where tenant_id=$1 and production_order_id=$2 and currency_code=$3 and idempotency_key<>$4", token, tenant.Value, orderId, currency, request.IdempotencyKey);
             var allocatedAmount = request.AllocatedAmount;
@@ -234,6 +244,13 @@ public sealed partial class ManufacturingRepository
             await AuditAsync(context, tenant.Value, "ProductionCostAllocation", id, "created", actor, null, request, token);
             return new OutputCostAllocationResponse(id, orderId, request.OutputId, request.AllocationBasis, request.AllocationValue, allocatedAmount, currency, request.IdempotencyKey);
         }, ct);
+
+    private static async Task<OutputCostAllocationResponse?> ReadOutputAllocationAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token)
+    {
+        await using var command = Command(context, "select id,production_order_id,output_id,allocation_basis,allocation_value,allocated_amount,currency_code,idempotency_key from business_manufacturing.production_cost_allocation where tenant_id=$1 and idempotency_key=$2", tenant, key);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token) ? new OutputCostAllocationResponse(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.GetDecimal(4), reader.GetDecimal(5), reader.GetString(6).Trim(), reader.GetString(7)) : null;
+    }
 
     public Task<ManufacturingProjectContext?> GetProjectContextAsync(TenantId tenant, Guid orderId, CancellationToken ct) =>
         coordinator.ExecuteAsync(tenant, async (context, token) =>
@@ -262,7 +279,8 @@ public sealed partial class ManufacturingRepository
     private static async Task RefreshVarianceAsync(ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token)
     {
         decimal plannedMaterial = 0m, plannedLabor = 0m, plannedMachine = 0m, plannedOverhead = 0m, plannedSubcontract = 0m;
-        string currency = "EGP";
+        var currency = await ScalarAsync<string?>(context, "select le.base_currency_code from business_manufacturing.production_order o join platform.legal_entity le on le.tenant_id=o.tenant_id and le.id=o.legal_entity_id where o.tenant_id=$1 and o.id=$2", token, tenant, orderId)
+            ?? throw new ManufacturingException("manufacturing.legal_entity_currency_missing");
         await using (var planned = Command(context, "select currency_code,material_cost,labor_cost,machine_cost,overhead_cost,subcontract_cost from business_manufacturing.production_planned_cost_snapshot where tenant_id=$1 and production_order_id=$2", tenant, orderId))
         await using (var reader = await planned.ExecuteReaderAsync(token))
         {
