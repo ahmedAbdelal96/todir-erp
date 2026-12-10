@@ -6,7 +6,7 @@ Status: `NOT COMPLETE — implementation evidence delivered for the verified bou
 
 This is the authoritative current continuation record and supersedes earlier
 intermediate checkpoint wording where it conflicts. It is bound to source
-commit `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9` (full SHA recorded in the manifest after commit). No
+commit `0dd6a8b5ac67b24896b2aed3cd51bb75bbd3c9e7` (full SHA recorded in the manifest after commit). No
 production code, database volume, GitHub Actions workflow, or production
 environment was changed outside the governed local disposable runtime.
 
@@ -94,7 +94,7 @@ including the exact oracle, current production evidence, missing action,
 disposition and tested source SHA. `NOT RUN`, `PARTIAL` and `OWNER ACCEPTANCE
 REQUIRED` rows remain the active execution queue.
 
-This status is bound to implementation source commit `d4c6b8db3d3e08743756ce1b1e82db40e94ea4f9`, started from baseline `942007df1e020795f2ef2346dc2ef5829b459dc2`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
+This status is bound to implementation source commit `0dd6a8b5ac67b24896b2aed3cd51bb75bbd3c9e7`, started from baseline `942007df1e020795f2ef2346dc2ef5829b459dc2`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope
 
@@ -158,4 +158,26 @@ This status is bound to implementation source commit `d4c6b8db3d3e08743756ce1b1e
 The implementation specification requires independent executable proof for every T01–T48 oracle, every IN00–IN35 requirement, all INV-01–28 dispositions, affected owner-module financial workflows, branch/warehouse transition authorization and revocation, large-count and >500-position behavior, and calibrated performance/user-effort measurements. Those have not all been executed in this closure run. The evidence document records the exact disposition instead of claiming a blanket pass. The Purchasing receipt recovery/policy slice is closed; the broader Inventory mission remains open.
 
 Approved/deferred capabilities remain separate from mandatory work: historical FX, unproven historical origin, durable change tracking, and Service multi-charge billing are governed dependencies/deferrals from the supplied specification. They are not used as waivers for executable Inventory defects. Real browser retry/revocation evidence for scoped actors, blind/scoped count approval, and the complete session-wide barcode journey remains open, as do owner integrations, large-population/performance/user-effort work, and the complete T01–T48/IN00–IN35 matrix. The 8/8 browser run now proves multi-line shipment/partial receipt and location-scoped mutation; it does not claim browser permission revocation or blind approval. The full Inventory mission is still open; no production capacity or module completion is claimed.
+
+## Runtime recovery and cross-owner continuation — 2026-12-10
+
+The administrator restart restored the existing Docker-backed disposable runtime.
+WSL 2 reports `docker-desktop` running; Docker `desktop-linux` answers with
+client/server **29.2.1**; PostgreSQL 18.6 is ready on port **15433**; and
+separate admin/runtime probes passed. Runtime `erp_app` can read owned Inventory
+data under tenant context while access to `platform_migration` is denied as
+designed. Existing containers, volumes, credentials and RLS were preserved.
+
+Fresh final-source evidence: QA-11 Purchasing/Quality focused acceptance **5/5**
+on `todir_quality_acceptance_20261210ah`; Manufacturing P0 owner suite **2/2**
+on `todir_mfg_p0_20261210ai`; valued Inventory/Ledger/reversal fixture **1/1**
+on `todir_inventory_closure_20261210ai`; and the Ledger closed-period,
+next-period reversal and duplicate-concurrency fixture **1/1** on
+`todir_mfg_p0_20261210ai`.
+
+These results update T30/T33/IN19/IN25 to truthful partial/bounded evidence;
+they do not establish the combined Purchasing valuation contract or an
+Inventory-owner cross-period reversal. Browser revocation/recovery, IN33
+performance and effort measurements, IN34 drills and the remaining individual
+ledger rows remain open. Status remains `NOT_COMPLETE`.
 

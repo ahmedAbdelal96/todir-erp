@@ -172,3 +172,31 @@ volume change or database mutation was performed. The exact remaining external
 intervention is Docker engine recovery or supplying the existing authorized
 native disposable-runtime credentials.
 
+## Runtime recovery and financial continuation — 2026-12-10
+
+Source checkpoint: `0dd6a8b5ac67b24896b2aed3cd51bb75bbd3c9e7`.
+
+Docker/WSL/PostgreSQL recovery is complete on the existing disposable runtime:
+WSL `docker-desktop` is running, Docker `desktop-linux` responds at client/server
+29.2.1, PostgreSQL 18.6 accepts connections on port 15433, separate admin and
+`erp_app` authentication passed, Inventory runtime table access passed, and
+runtime access to `platform_migration` was denied as designed. Existing
+containers and volumes were preserved.
+
+Current executable evidence:
+
+- QA-11 filtered Purchasing/Quality acceptance: **5/5** on fresh
+  `todir_quality_acceptance_20261210ah`.
+- Manufacturing P0 owner acceptance: **2/2** on fresh
+  `todir_mfg_p0_20261210ai`.
+- Valued Inventory/Ledger reconciliation and reversal lineage: **1/1** on
+  fresh `todir_inventory_closure_20261210ai`.
+- Ledger closed-period/next-period reversal and duplicate-concurrency fixture:
+  **1/1** on `todir_mfg_p0_20261210ai`.
+
+These results reduce the T30/T33/IN19/IN25 gaps but do not close the combined
+Purchasing valuation contract or the Inventory-owner cross-period fixture.
+The next executable queue remains the combined owner-source financial fixture,
+browser revocation/recovery, IN33 calibrated workloads, IN34 disposable drills,
+and final affected regression/release gates. Status remains `NOT_COMPLETE`.
+

@@ -445,4 +445,39 @@ This section supersedes only the earlier browser/form limitation for the covered
   recovery or provision of the already-governed native PostgreSQL credentials,
   followed by the existing T30/T33 and Closure Ledger queue.
 
+## 2026-12-10 Runtime recovery and cross-owner continuation — source `0dd6a8b5ac67b24896b2aed3cd51bb75bbd3c9e7`
+
+- The authorized Docker runtime is healthy without relying on
+  `com.docker.service`: WSL 2 reports `docker-desktop` running, the
+  `desktop-linux` context responds with Docker client/server `29.2.1`, and the
+  existing `todir-inventory-acceptance-20261210` container was started without
+  changing volumes, credentials or RLS. PostgreSQL 18.6 reached
+  `accepting connections` on host port `15433`.
+- Separate authenticated probes passed: admin `postgres` connected to the
+  server, runtime `erp_app` connected to `todir_inventory_closure_20261210ad`,
+  runtime role access read an Inventory table under tenant context, and a
+  runtime query of `platform_migration` was denied as expected.
+- The fresh `todir_quality_acceptance_20261210ah` seed completed **328/328**.
+  `QualityBackendAcceptanceTests` QA-11 filtered acceptance passed **5/5** in
+  **31 seconds**, including concurrent Purchasing admission, stale-completion
+  recovery, exact replay/changed-payload rejection, policy admission before
+  Inventory, and no orphan Inventory/Quality effects.
+- The fresh `todir_mfg_p0_20261210ai` seed completed **328/328**;
+  `ManufacturingP0PostgresAcceptanceTests` passed **2/2**. The fresh
+  `InventoryPostgresIntegrationTests.ReceiptReplayIssueAndBalanceUseRealPostgresAndCatalogConversions`
+  run on `todir_inventory_closure_20261210ai` passed **1/1**, proving the
+  valued Inventory/Ledger EGP reconciliation, signed quantity, original and
+  reversal lineage, and exact replay/rollback assertions.
+- The fresh Ledger fixture
+  `ReversalRejectsClosedOriginalDateAndConcurrentDuplicate` passed **1/1** on
+  `todir_mfg_p0_20261210ai`: reversal into the closed original period was
+  rejected, a valid next-period reversal succeeded, and concurrent duplicate
+  reversal admitted only one result. This is owner-period evidence for T33 and
+  IN25, not a blanket Inventory cross-period PASS.
+- The active queue remains open for the combined Purchasing valuation fixture,
+  Inventory-owner cross-period reversal binding, browser revocation/recovery,
+  IN33 performance and effort workloads, IN34 disposable drills, and the
+  remaining T/IN/INV rows. No production-capacity or module-complete claim is
+  made.
+
 
