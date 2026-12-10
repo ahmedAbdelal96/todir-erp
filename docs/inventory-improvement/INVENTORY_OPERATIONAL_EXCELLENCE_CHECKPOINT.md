@@ -72,3 +72,39 @@ Implement the supplied Inventory Operational Excellence implementation specifica
 
 Execute the blind-count approval/posting browser journey and browser-level revocation/retry cases, then continue the remaining owner integrations, large-population/performance/user-effort measurements, and the complete T01–T48/IN00–IN35 queue. Scanner lost-response recovery, the complete eight-test Inventory browser file, backend transfer actor/revocation 1/1, Service 2/2, Projects PJ15 1/1 and Projects PJ45 1/1 are proven on fresh local runtimes. The fresh runtime-role Inventory suite remains authoritative at 22/22 on `todir_inventory_test_20261209r`. Do not label the current bounded implementation as module completion until each unresolved row has executable evidence or an exact locked dependency. The current checkpoint remains `NOT COMPLETE`.
 
+# Current continuation — 2026-12-10
+
+Source checkpoint: `66f5f455` (full SHA is recorded in the implementation
+manifest). This entry is current; the numbered entries below are retained as
+historical evidence.
+
+Completed in this continuation:
+
+- Linked every posted physical-count line to the actual adjustment operation
+  in `PostPhysicalCountAsync`; PostgreSQL acceptance now asserts the persisted
+  lineage rather than only the aggregate status.
+- Made transfer conservation independent from mutable Development Seed stock
+  by receiving a dedicated fixture quantity before the before-snapshot.
+- Added executable browser acceptance for independent blind-count approval and
+  actual posting, including creator self-approval rejection, refresh/status
+  proof, and the persisted Arabic evidence screenshot.
+- Stabilized populated overview/balance assertions with bounded polling rather
+  than a timing-sensitive immediate row count.
+
+Fresh evidence:
+
+- `todir_inventory_acceptance_20261210x`: canonical migration/seed; Inventory
+  PostgreSQL **22/22** with runtime role `erp_app`.
+- `todir_inventory_acceptance_20261210z`: canonical migration/seed and the
+  complete real-stack browser file **9/9 in 34.8s**, one worker, local API,
+  local PostgreSQL, local Vite preview, and no financial/authentication mocks.
+- API Release build: PASS with `DisableApiPortCleanup=true` because the
+  already-running governed API owned port 5080. Architecture: **23/23**.
+
+Remaining executable queue (not closed by this checkpoint): reconcile every
+INV/T/IN row against its exact oracle; finish remaining owner-module financial
+fixtures and browser revocation/recovery journeys; run prescribed large
+population, performance and user-effort measurements; and execute the final
+affected-module regression/release gates. Current delivery status is
+`NOT_COMPLETE`.
+

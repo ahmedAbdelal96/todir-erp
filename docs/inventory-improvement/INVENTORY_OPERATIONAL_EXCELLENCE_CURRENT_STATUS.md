@@ -2,6 +2,44 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
+## Current continuation (2026-12-10, local)
+
+This is the authoritative current continuation record and supersedes earlier
+intermediate checkpoint wording where it conflicts. It is bound to source
+commit `66f5f455` (full SHA recorded in the manifest after commit). No
+production code, database volume, GitHub Actions workflow, or production
+environment was changed outside the governed local disposable runtime.
+
+- Fresh disposable PostgreSQL runtime `todir_inventory_acceptance_20261210z`
+  completed the canonical 328-script migration/seed path with separate admin
+  and `erp_app` roles. The browser API used this runtime through local port
+  `15433`.
+- The complete real-stack Inventory Playwright file passed **9/9** in **34.8s**
+  with one Chromium worker and no financial/authentication mocks. This includes
+  populated Arabic workspaces, English mobile navigation, instant transfer,
+  multi-line shipment plus partial receipt, inline/location-scoped counts,
+  blind-count redaction, independent blind-count approval and actual posting,
+  and lost-response scanner replay without double counting.
+- Fresh browser screenshots `12-transfer-multi-line-partial-ar.png`,
+  `13-count-blind-approved-posted-ar.png`, and `07-overview-mobile-en.png`
+  were inspected after the run. The Arabic screens show truthful custody and
+  `مرحل ومكتمل`; the English mobile screen shows the responsive shell and
+  preserved Arabic business data without Arabic navigation labels.
+- Fresh disposable runtime `todir_inventory_acceptance_20261210x` passed the
+  Inventory PostgreSQL suite **22/22** using `erp_app`, including the new
+  posted-count-line lineage assertion and the independent transfer-stock
+  fixture. API Release build passed with `DisableApiPortCleanup=true` because
+  the already-running local API owned the governed port; Architecture passed
+  **23/23**. Frontend Release build remains PASS; the later E2E-only test-file
+  change was exercised by the 9/9 browser run. A standalone TypeScript
+  typecheck retry was host-memory limited and produced no source diagnostics.
+
+The mission remains `NOT COMPLETE`: the original broad INV-01–28, T01–T48 and
+IN00–IN35 queue still contains unexecuted owner-integration, performance and
+operational-effort oracles. This continuation closes the listed Inventory
+count-line lineage and browser acceptance gaps; it does not promote unrelated
+partial evidence to PASS or authorize module/production completion.
+
 This status is bound to implementation source commit `14f972436edae0dd0318a271089d1dd7fc72b495`, started from baseline `9dfb718df07d8ff29cee761853fb024c99149c1f`; the documentation/checksum delivery commit and final pushed SHA are recorded after the final documentation gate. It does not declare `MODULE COMPLETE`, production readiness, or production capacity.
 
 ## Verified scope

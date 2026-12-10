@@ -1,5 +1,36 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Current continuation evidence — 2026-12-10
+
+The current evidence is bound to source commit `66f5f455` (full SHA is recorded
+in `IMPLEMENTATION_MANIFEST.json`) and supersedes earlier current-scope claims
+where they conflict. All execution was local against disposable PostgreSQL;
+the shared database volume and production environments were not modified.
+
+- `todir_inventory_acceptance_20261210x`: canonical 328-script migration/seed;
+  `InventoryPostgresIntegrationTests` **22/22** with `erp_app`. This includes
+  independent transfer stock setup, multi-line custody/replay, scanner replay,
+  location scope, 1,000-position count, blind controls, and persisted
+  `count_line.posted_operation_id` lineage.
+- `todir_inventory_acceptance_20261210z`: real API + PostgreSQL + Vite
+  preview + Chromium acceptance **9/9 in 34.8 seconds**, one worker. The
+  browser journeys cover populated workspaces, English mobile navigation,
+  instant transfer, multi-line shipment/partial receipt, inline and scoped
+  counting, blind-data redaction, independent approval/posting, and lost-
+  response barcode replay without double counting.
+- Inspected fresh screenshots: `07-overview-mobile-en.png`,
+  `12-transfer-multi-line-partial-ar.png`, and
+  `13-count-blind-approved-posted-ar.png`.
+- API Release build PASS (the running governed API retained port 5080 and the
+  build used `DisableApiPortCleanup=true`); Architecture **23/23**. The
+  frontend E2E file itself executed successfully; a separate post-change
+  TypeScript typecheck retry was limited by host commit memory and is not
+  reported as a new PASS.
+
+The authoritative disposition remains `NOT_COMPLETE`. These results close
+only the verified bounded continuation; they do not close all INV-01–28,
+T01–T48 or IN00–IN35 requirements.
+
 ## Evidence identity
 
 - Starting SHA: `19b6db52769bb1a392632315ea55eac8fbe1ee1e`.
