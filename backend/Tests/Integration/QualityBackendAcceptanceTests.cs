@@ -460,6 +460,10 @@ public sealed class QualityBackendAcceptanceTests
             var line = order.Lines.First(item => item.ProductVariantId is not null && item.UnitOfMeasureId is not null && item.UnitCode == "EA" && item.OrderedQuantity - item.CancelledQuantity - item.ClosedShortQuantity - item.ReceivedQuantity >= 3m);
             var productVariantId = line.ProductVariantId ?? throw new InvalidOperationException("QA-11e line has no product variant.");
             var unitOfMeasureId = line.UnitOfMeasureId ?? throw new InvalidOperationException("QA-11e line has no UOM.");
+            await inventory.SaveProfileAsync(AtlasTenant, Guid.CreateVersion7(), AtlasEntity,
+                new CreateInventoryProfileRequest(productVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled),
+                Guid.CreateVersion7(), CancellationToken.None);
             var (lotId, serialId) = await EnsureReceiptTrackingAsync(connection, inventory, productVariantId);
             var warehouseId = (Guid)(await ScalarAsync(connection, "select id from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and status='Active' order by id limit 1", AtlasTenant.Value, AtlasEntity))!;
             var locationId = (Guid)(await ScalarAsync(connection, "select default_location_id from business_inventory.warehouse where tenant_id=$1 and id=$2", AtlasTenant.Value, warehouseId))!;
