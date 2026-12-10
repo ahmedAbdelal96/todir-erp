@@ -105,8 +105,15 @@ public sealed class ManufacturingExecutionService(ManufacturingRepository reposi
         if (request.OutputType is not ("Good" or "CoProduct" or "ByProduct")) throw new ManufacturingException("manufacturing.output_type_invalid");
         var outputProductVariantId = request.ProductVariantId ?? order.ProductVariantId;
         await repository.ValidateOutputRequestAsync(tenant, orderId, outputProductVariantId, request.Quantity, request.OutputType, ct);
+        var accumulatedCost = await repository.GetProductionCostAsync(tenant, orderId, ct);
+        // Before the first output, CompletedQty is still zero. Use the accumulated
+        // WIP cost over this output quantity so perpetual Inventory receives an
+        // explicit valuation snapshot instead of failing closed on a missing cost.
+        var outputUnitCost = accumulatedCost.TotalCost > 0m && request.Quantity > 0m
+            ? decimal.Round(accumulatedCost.TotalCost / request.Quantity, 6, MidpointRounding.ToEven)
+            : accumulatedCost.UnitCost;
         var operationId = await ResolveInventoryOperationAsync(tenant.Value, order.LegalEntityId, orderId, request.IdempotencyKey,
-            () => inventory.ReceiveAsync(tenant.Value, actor, new InventoryMovementRequest(outputProductVariantId, order.LegalEntityId, request.WarehouseId.Value, request.LocationId, request.Quantity, request.EnteredUomId.Value, request.ConversionFactorSnapshot, "manufacturing", orderId, request.IdempotencyKey, order.NeedDate, order.NeedDate, "ProductionOutput", request.LotId, request.SerialId), ct), ct);
+            () => inventory.ReceiveAsync(tenant.Value, actor, new InventoryMovementRequest(outputProductVariantId, order.LegalEntityId, request.WarehouseId.Value, request.LocationId, request.Quantity, request.EnteredUomId.Value, request.ConversionFactorSnapshot, "manufacturing", orderId, request.IdempotencyKey, order.NeedDate, order.NeedDate, "ProductionOutput", request.LotId, request.SerialId, outputUnitCost > 0m ? outputUnitCost : null, outputUnitCost > 0m ? accumulatedCost.CurrencyCode : null), ct), ct);
         var evidence = await inventory.GetOperationSnapshotAsync(tenant.Value, order.LegalEntityId, operationId, ct)
             ?? throw new ManufacturingException("manufacturing.inventory_operation_unknown");
         if (!string.Equals(evidence.Status, "Confirmed", StringComparison.Ordinal)) throw new ManufacturingException("manufacturing.inventory_operation_not_confirmed");
