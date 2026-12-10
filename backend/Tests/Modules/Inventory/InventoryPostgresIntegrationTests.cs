@@ -144,7 +144,7 @@ public sealed class InventoryPostgresIntegrationTests
         Assert.Equal(12m, productUom.FactorToBase);
         await repository.SaveProfileAsync(tenant, actorId, entityId,
             new CreateInventoryProfileRequest(product.DefaultVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
-                ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled), Guid.CreateVersion7(), default);
+                ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Enforced), Guid.CreateVersion7(), default);
         var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
             new CreateWarehouseRequest($"T02-{suffix[..8]}", "T02 carton warehouse", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
 
@@ -153,9 +153,14 @@ public sealed class InventoryPostgresIntegrationTests
                 $"inventory-t02-receipt-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
         var afterReceipt = Assert.Single(await repository.GetBalancesAsync(tenant, entityId, product.DefaultVariantId, warehouse.Id, 100, default));
         Assert.Equal(12m, afterReceipt.OnHandBaseQuantity);
+        var reservation = await repository.ReserveAsync(tenant, actorId, entityId,
+            new ReserveStockRequest(product.DefaultVariantId, warehouse.Id, null, 12m, "inventory", Guid.CreateVersion7(),
+                Guid.CreateVersion7(), $"inventory-t02-reserve-{suffix}"), Guid.CreateVersion7(), default);
+        var reserved = Assert.Single(await repository.GetBalancesAsync(tenant, entityId, product.DefaultVariantId, warehouse.Id, 100, default));
+        Assert.Equal(12m, reserved.ReservedBaseQuantity);
         var issue = await repository.IssueAsync(tenant, actorId, entityId,
             new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.Id, null, cartonUom.Id, 1m, today, today,
-                $"inventory-t02-issue-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+                $"inventory-t02-issue-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default, reservationId: reservation.ReservationId);
         Assert.Single(issue.MovementIds);
         var returned = await repository.ReturnAsync(tenant, actorId, entityId,
             new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.Id, null, cartonUom.Id, 1m, today, today,
