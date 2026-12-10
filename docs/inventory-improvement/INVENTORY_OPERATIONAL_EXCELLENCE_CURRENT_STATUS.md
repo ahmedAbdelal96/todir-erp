@@ -2,7 +2,25 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
-## Current financial/performance closure — 2026-12-10
+## Current authoritative continuation — 2026-12-11
+
+The final tested source is `d60f8914f0dd69b298841d9844e9096670a93483`.
+Manufacturing valuation now allocates remaining approved Good-output WIP
+instead of reusing cumulative cost for each partial report, rejects an already
+overallocated state, and removes the remaining Manufacturing variance fallback
+to hardcoded EGP. On `todir_inventory_owner_20261211c`, T30, T33 and T46 each
+passed **1/1** after the source build; T30 persisted 6-unit output at 15 EGP
+and 4-unit output at 10 EGP, with Posted source facts and non-empty balanced
+journals. On fresh `todir_inventory_closure_20261211d`, the complete Inventory
+suite passed **29/29**. Manufacturing unit tests passed **16/16**.
+
+The delivery remains `NOT_COMPLETE`. The 500-line workload is a bounded local
+measurement rather than capacity certification; IN33/IN34, employee effort,
+browser revocation/recovery, the remaining owner integrations and IN35 human
+operational approval remain open. IN29 remains a governed, non-blocking
+deferral.
+
+## Historical bounded closure — 2026-12-10
 
 The current tested source is `4c470662cac43fc15de3c8b64a02bdf64900e5bc`.
 Fresh local PostgreSQL evidence now closes the bounded T30 and T33 owner

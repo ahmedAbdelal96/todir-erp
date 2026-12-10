@@ -1,5 +1,35 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Current financial-correctness continuation — 2026-12-11
+
+This is the authoritative post-change evidence for source commit
+`d60f8914f0dd69b298841d9844e9096670a93483`; older sections remain historical.
+All runs were local against disposable PostgreSQL on the existing Docker
+container; no shared volume, credential, RLS policy, production environment or
+GitHub workflow was changed.
+
+- Manufacturing partial-output valuation now allocates only the currently
+  unallocated Good-output WIP across the remaining ordered quantity. This
+  prevents the cumulative-cost/current-report-quantity error and fails closed
+  if committed output already exceeds approved cost. Additional cost between
+  reports is included in the remaining-cost basis. The Manufacturing variance
+  fallback now uses the configured legal-entity base currency instead of
+  hardcoded EGP.
+- Fresh runtime `todir_inventory_owner_20261211c`: canonical migration and
+  Development Seed completed **328/328**; T30 passed **1/1**, T33 passed
+  **1/1**, and T46/IN33 passed **1/1** after the final source build. T30
+  persisted Good output values **15 + 10 = 25 EGP** for 6 + 4 units. Owner
+  inspection found four Posted Inventory Ledger facts (receipt, issue, and two
+  output receipts), each with a non-empty two-line balanced journal.
+- Fresh runtime `todir_inventory_closure_20261211d`: canonical migration and
+  seed completed **328/328** and the complete Inventory suite passed
+  **29/29** with the `erp_app` runtime role. A contaminated rerun on the
+  T33-mutated database produced `inventory.period_locked` in 16 cases and is
+  retained as a non-acceptance diagnostic; the fresh run is authoritative.
+- Manufacturing unit regression passed **16/16**. The authoritative status
+  remains `NOT_COMPLETE`; IN33, IN34, browser authorization/recovery, the
+  remaining owner matrix and IN35 human operational approval are still open.
+
 ## Current continuation evidence — 2026-12-10
 
 The current evidence is bound to source commit
@@ -31,7 +61,7 @@ The authoritative disposition remains `NOT_COMPLETE`. These results close
 only the verified bounded continuation; they do not close all INV-01–28,
 T01–T48 or IN00–IN35 requirements.
 
-## Current financial/performance closure — 2026-12-10
+## Historical financial/performance closure — 2026-12-10
 
 This section is bound to tested source commit
 `4c470662cac43fc15de3c8b64a02bdf64900e5bc` and supersedes the older source

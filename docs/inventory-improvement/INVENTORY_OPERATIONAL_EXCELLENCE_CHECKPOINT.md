@@ -1,5 +1,29 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Current continuation — 2026-12-11
+
+Current tested source: `d60f8914f0dd69b298841d9844e9096670a93483`.
+
+Completed in this continuation:
+
+- Corrected Manufacturing Good-output valuation to allocate remaining approved
+  WIP across remaining output and to fail closed on over-allocation; removed
+  the remaining variance currency fallback to hardcoded EGP.
+- Fresh `todir_inventory_owner_20261211c` canonical migration/seed **328/328**;
+  T30 **1/1**, T33 **1/1**, and T46/IN33 **1/1** after the final source build.
+  T30 persisted output values 15 + 10 = 25 EGP and four Posted facts with
+  non-empty balanced journals.
+- Fresh `todir_inventory_closure_20261211d` canonical migration/seed
+  **328/328** and Inventory **29/29** with `erp_app`; Manufacturing unit
+  regression **16/16**.
+
+The next executable actions remain the broader additional-cost/alternate-UOM/
+configured-currency/co-product and concurrent-output matrix, calibrated query/
+lock and employee-effort measurements, browser revocation/recovery, IN34
+incident drills, remaining owner integrations and final affected gates. The
+mission remains `NOT_COMPLETE`; IN29 is a non-blocking deferral and IN35 is a
+separate human operational gate.
+
 ## Current continuation — 2026-12-10
 
 Current tested source: `4c470662cac43fc15de3c8b64a02bdf64900e5bc`.
@@ -30,7 +54,7 @@ separate human acceptance gate. The mission is still `NOT COMPLETE`.
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `7bd121c3db0823bd68aed63178de8c3b9cecf38a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `d60f8914f0dd69b298841d9844e9096670a93483`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
