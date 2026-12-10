@@ -2,9 +2,9 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "0dd6a8b5ac67b24896b2aed3cd51bb75bbd3c9e7",
+  "sourceSha": "4c470662cac43fc15de3c8b64a02bdf64900e5bc",
   "execution": "local-only",
-  "currentClosureRuntime": "todir_inventory_closure_20261210ai",
+  "currentClosureRuntime": "todir_inventory_owner_20261210av",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
   "closureLedger": "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md",
@@ -54,7 +54,16 @@
     "inventoryRecoveryRunbook": "Published docs/runbooks/inventory-operational-recovery.md; tabletop/disposable incident drill remains open",
     "apiReleaseBuild": "PASS"
   },
-  "unresolvedMandatoryOracles": ["combined Purchasing and Manufacturing valuation/lineage fixture", "Inventory-owner cross-period reversal binding", "remaining INV/T/IN matrix reconciliation", "browser permission-revocation and selected recovery journeys", "large-population/performance/user-effort measurements", "IN34 disposable recovery drills", "final affected-module regression and release gates"],
+  "latestClosureEvidence": {
+    "sourceSha": "4c470662cac43fc15de3c8b64a02bdf64900e5bc",
+    "t30": "PASS 1/1 on todir_inventory_owner_20261210au; valued Purchasing receipt, Manufacturing consumption/output and Ledger/Inventory reconciliation",
+    "t33": "PASS 1/1 on todir_inventory_owner_20261210at; closed-period rejection and later-period Inventory reversal",
+    "t46In33": "PASS 1/1 bounded on todir_inventory_owner_20261210ap; 1/20/100/500-line timings, 8 hot-product commands and EXPLAIN ANALYZE BUFFERS",
+    "inventorySuite": "PASS 29/29 on todir_inventory_owner_20261210av with erp_app after source 4c470662cac43fc15de3c8b64a02bdf64900e5bc",
+    "in34": "PARTIAL; governed inventory balance rebuild on todir_inventory_owner_20261210ap committed with changed rows 0",
+    "localEnvelope": "500-line Inventory batch measured 28409.3 ms; not production capacity"
+  },
+  "unresolvedMandatoryOracles": ["remaining INV/T/IN matrix reconciliation", "browser permission-revocation and selected recovery journeys", "large-population/performance/user-effort measurements", "IN34 disposable recovery drills", "final affected-module regression and release gates"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false

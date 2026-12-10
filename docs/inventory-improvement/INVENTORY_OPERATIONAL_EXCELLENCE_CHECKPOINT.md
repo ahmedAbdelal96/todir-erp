@@ -1,5 +1,33 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Current continuation — 2026-12-10
+
+Current tested source: `4c470662cac43fc15de3c8b64a02bdf64900e5bc`.
+
+Completed in this continuation:
+
+- T30 passed **1/1** on fresh `todir_inventory_owner_20261210au` through a
+  valued Purchasing order, Planning budget admission, receipt, Manufacturing
+  consumption/output and Ledger/Inventory reconciliation.
+- T33 passed **1/1** on fresh `todir_inventory_owner_20261210at`, proving
+  closed-period rejection and a later-period Inventory reversal with signed
+  compensation.
+- T46/IN33 bounded workload passed **1/1** on
+  `todir_inventory_owner_20261210ap`: 1/20/100/500-line measurements,
+  eight hot-product concurrent commands and a real `EXPLAIN ANALYZE BUFFERS`
+  plan were captured. The 500-line transaction measured 28.4 seconds and is
+  recorded as a conservative local limit, not production capacity.
+- IN34's governed Inventory balance rebuild executed on the disposable runtime
+  and committed with zero changed rows; the full incident drill matrix remains
+  open.
+
+Next executable action: continue the remaining individual ledger rows,
+including browser revocation/recovery, T40/T48 concurrent count/read
+measurements, the prescribed larger IN33 envelope and user-effort capture,
+remaining owner integrations, affected-module regressions and final release
+gates. IN29 remains a non-blocking deferred capability and IN35 remains a
+separate human acceptance gate. The mission is still `NOT COMPLETE`.
+
 ## Authorized scope
 
 Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `7bd121c3db0823bd68aed63178de8c3b9cecf38a`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.

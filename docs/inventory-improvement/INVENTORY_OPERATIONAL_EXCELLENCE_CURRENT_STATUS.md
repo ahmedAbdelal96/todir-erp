@@ -2,6 +2,26 @@
 
 Status: `NOT COMPLETE — implementation evidence delivered for the verified bounded scope`
 
+## Current financial/performance closure — 2026-12-10
+
+The current tested source is `4c470662cac43fc15de3c8b64a02bdf64900e5bc`.
+Fresh local PostgreSQL evidence now closes the bounded T30 and T33 owner
+fixtures: valued Purchasing receipt → Manufacturing consumption/output and an
+Inventory reversal across a closed source period into a later Ledger period
+both passed **1/1**. The T46/IN33 bounded workload also passed **1/1** and
+measured 1/20/100/500-line receipt batches at 495.6/1,626.4/6,192.5/28,409.3
+ms, plus eight concurrent hot-product commands and an indexed stock-history
+query plan. This establishes a local envelope only; it is not production
+capacity and does not complete IN33's larger matrix or the required click/
+re-entry/confirmation study. The governed Inventory balance rebuild command
+ran against the disposable runtime and committed with changed rows **0**;
+IN34 therefore remains PARTIAL pending the complete incident drill matrix.
+
+The authoritative status remains `NOT COMPLETE`: browser revocation/recovery,
+remaining individual INV/T/IN rows, full IN33/T46 effort evidence, broader
+owner integrations and IN35 human operational approval remain open. No
+production certification or `MODULE COMPLETE` claim is made.
+
 ## Current continuation (2026-12-10, local)
 
 This is the authoritative current continuation record and supersedes earlier

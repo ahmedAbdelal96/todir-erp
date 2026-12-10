@@ -2,8 +2,8 @@
 
 ## Current continuation evidence — 2026-12-10
 
-The current evidence is bound to source commit `66f5f455` (full SHA is recorded
-in `IMPLEMENTATION_MANIFEST.json`) and supersedes earlier current-scope claims
+The current evidence is bound to source commit
+`4c470662cac43fc15de3c8b64a02bdf64900e5bc` and supersedes earlier current-scope claims
 where they conflict. All execution was local against disposable PostgreSQL;
 the shared database volume and production environments were not modified.
 
@@ -30,6 +30,56 @@ the shared database volume and production environments were not modified.
 The authoritative disposition remains `NOT_COMPLETE`. These results close
 only the verified bounded continuation; they do not close all INV-01–28,
 T01–T48 or IN00–IN35 requirements.
+
+## Current financial/performance closure — 2026-12-10
+
+This section is bound to tested source commit
+`4c470662cac43fc15de3c8b64a02bdf64900e5bc` and supersedes the older source
+identifiers above for the rows it covers.
+
+- T30: `dotnet test backend/Tests/Integration/IntegrationTests.csproj -c
+  Release --no-build --nologo --filter
+  'FullyQualifiedName~InventoryOwnerFinancialAcceptanceTests.T30Integrated'`
+  passed **1/1** on fresh disposable `todir_inventory_owner_20261210au`.
+  The fixture created a valued Purchasing order under the configured Planning
+  budget policy, approved it, received one component at 25 EGP through the
+  Purchasing owner contract, consumed it in Manufacturing, reported one KG of
+  output, and asserted immutable Inventory valuation, Manufacturing material
+  cost/output commitment, and balanced Ledger source facts. The seed/migration
+  run applied **328/328** scripts with separate `postgres` setup and `erp_app`
+  runtime credentials.
+- T33: the same focused command with `T33CrossPeriod` passed **1/1** on fresh
+  `todir_inventory_owner_20261210at`. The fixture closed the 2026 source
+  period, rejected an in-period Inventory reversal, created an open 2031
+  period through the Ledger owner, and accepted the cross-period Inventory
+  reversal with signed movement/value compensation and zero Ledger imbalance.
+- T46/IN33 bounded measurement: the focused `T46In33` command passed **1/1**
+  on `todir_inventory_owner_20261210ap`, using the runtime role and real
+  `InventoryRepository.ReceiveBatchAsync`. One run measured 1/20/100/500-line
+  batches at **495.6 / 1,626.4 / 6,192.5 / 28,409.3 ms**, followed by eight
+  concurrent hot-product commands with eight distinct committed operation
+  identities. `EXPLAIN (ANALYZE, BUFFERS)` returned a bounded backward index
+  scan with 0.096 ms execution time for the stock-history page. This is a
+  conservative local operating-envelope measurement, not production capacity;
+  IN33 remains open because the prescribed million-scale, broker-outage,
+  rollback and full p50/p95/p99/user-effort matrix was not completed.
+- IN34: the governed disposable recovery command
+  `dotnet run --project backend/DbMigrator/DbMigrator.csproj -c Release
+  --no-restore -- --rebuild-inventory-balances
+  c9fea3c8-249d-f150-a53a-84f5a891c82b
+  aad8a34b-344c-9e5b-8d58-57f182fc6528` completed on
+  `todir_inventory_owner_20261210ap` with **changed rows: 0** after migration
+  verification. No stock or movement rows were edited manually. IN34 remains
+  PARTIAL because the complete incident drill matrix is still open.
+- Final affected Inventory regression after the T30/T33 source changes:
+  `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release
+  --no-restore --nologo --logger 'console;verbosity=minimal'` passed **29/29**
+  on fresh `todir_inventory_owner_20261210av` with `erp_app`.
+- Failed disposable attempts are not acceptance evidence: the first valued T30
+  attempt was rejected by the real Planning budget-control contract, and a
+  reused T33 database correctly rejected a second reversal after the original
+  had already been closed/reversed. Both were corrected by using the governed
+  bucket/approval fixture and fresh databases.
 
 ## Evidence identity
 
