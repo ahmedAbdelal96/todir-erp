@@ -25,6 +25,20 @@ public sealed class InventoryCostingTests
     }
 
     [Fact]
+    public void MovingAverageAcceptanceVectorUsesApprovedBusinessValues()
+    {
+        var state = InventoryCosting.ReceiveMovingAverage(Empty, 10m, 5m);
+        state = InventoryCosting.ReceiveMovingAverage(state, 10m, 7m);
+
+        var (afterIssue, consumption) = InventoryCosting.IssueMovingAverage(state, 12m);
+
+        Assert.Equal(72m, consumption.Value);
+        Assert.Equal(8m, afterIssue.Quantity);
+        Assert.Equal(48m, afterIssue.CarryingValue);
+        Assert.Equal(6m, afterIssue.AverageUnitCost);
+    }
+
+    [Fact]
     public void FifoConsumesOldestLayersAndLeavesExactRemainder()
     {
         var first = Guid.CreateVersion7();
@@ -40,6 +54,24 @@ public sealed class InventoryCostingTests
         Assert.Single(afterIssue.Layers);
         Assert.Equal(8m, afterIssue.Layers[0].RemainingQuantity);
         Assert.Equal(120m, afterIssue.Layers[0].UnitCost);
+    }
+
+    [Fact]
+    public void FifoAcceptanceVectorUsesApprovedBusinessValues()
+    {
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var state = InventoryCosting.ReceiveFifo(Empty, first, 10m, 5m, new DateOnly(2026, 1, 1));
+        state = InventoryCosting.ReceiveFifo(state, second, 10m, 7m, new DateOnly(2026, 1, 2));
+
+        var (afterIssue, consumption) = InventoryCosting.IssueFifo(state, 12m);
+
+        Assert.Equal(64m, consumption.Value);
+        Assert.Equal(8m, afterIssue.Quantity);
+        Assert.Equal(56m, afterIssue.CarryingValue);
+        Assert.Single(afterIssue.Layers);
+        Assert.Equal(8m, afterIssue.Layers[0].RemainingQuantity);
+        Assert.Equal(7m, afterIssue.Layers[0].UnitCost);
     }
 
     [Fact]

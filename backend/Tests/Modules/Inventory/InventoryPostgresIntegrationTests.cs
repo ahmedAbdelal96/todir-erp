@@ -327,6 +327,7 @@ public sealed class InventoryPostgresIntegrationTests
         var fifoAfterIssue = await capabilities.GetValuationAsync(tenantId, new InventoryValuationQuery(entityId, fifoVariantId, today), default);
         Assert.NotNull(fifoAfterIssue);
         Assert.Equal(fifoAfterReceipts.Quantity - 12m, fifoAfterIssue.Quantity);
+        Assert.Equal(960m, fifoAfterIssue.CarryingValue - (fifoBefore?.CarryingValue ?? 0m));
         var (remainingLayerQuantity, remainingLayerValue) = await GetLayerTotalsAsync(dataSource, tenantId, entityId, fifoVariantId);
         Assert.Equal(fifoAfterIssue.Quantity, remainingLayerQuantity);
         Assert.Equal(fifoAfterIssue.CarryingValue, remainingLayerValue);
@@ -351,7 +352,6 @@ public sealed class InventoryPostgresIntegrationTests
         Assert.NotNull(fifoAfterConcurrentReceipts);
         Assert.Equal(fifoBeforeConcurrentReceipts.Quantity + 2m, fifoAfterConcurrentReceipts.Quantity);
         Assert.Equal(fifoBeforeConcurrentReceipts.CarryingValue + 270m, fifoAfterConcurrentReceipts.CarryingValue);
-
         var productScan = await capabilities.ResolveScanAsync(tenantId, entityId, "EG-1-0002", default);
         Assert.Equal("Product", productScan?.Kind);
         Assert.Equal(productVariantId, productScan?.ProductVariantId);
@@ -946,6 +946,7 @@ public sealed class InventoryPostgresIntegrationTests
         var before = await repository.GetBalancesAsync(tenant, entityId, variantId, null, 500, default);
         var sourceBefore = Assert.Single(before, item => item.WarehouseId == sourceWarehouseId && item.StockStatus == "Available").OnHandBaseQuantity;
         var destinationBefore = before.Where(item => item.WarehouseId == destinationWarehouseId && item.StockStatus == "Available").Sum(item => item.OnHandBaseQuantity);
+        var inTransitBefore = before.Where(item => item.StockStatus == "InTransit").Sum(item => item.OnHandBaseQuantity);
 
         var instant = await repository.CreateTransferAsync(tenant, actor, entityId,
             new CreateTransferRequest(variantId, sourceWarehouseId, sourceLocationId, destinationWarehouseId, destinationLocationId, unitId, 2m,
@@ -979,7 +980,7 @@ public sealed class InventoryPostgresIntegrationTests
         var destinationAfter = after.Where(item => item.WarehouseId == destinationWarehouseId && item.StockStatus == "Available").Sum(item => item.OnHandBaseQuantity);
         Assert.Equal(sourceBefore - 6m, sourceAfter);
         Assert.Equal(destinationBefore + 6m, destinationAfter);
-        Assert.Equal(0m, after.Where(item => item.StockStatus == "InTransit").Sum(item => item.OnHandBaseQuantity));
+        Assert.Equal(inTransitBefore, after.Where(item => item.StockStatus == "InTransit").Sum(item => item.OnHandBaseQuantity));
     }
 
     [Fact]
