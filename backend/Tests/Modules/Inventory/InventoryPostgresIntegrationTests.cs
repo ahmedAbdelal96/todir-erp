@@ -159,6 +159,60 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task PhysicalCountReconcilesPostSnapshotMovementAndZeroVarianceWithoutExtraMovement()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0007:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"T17-{suffix[..8]}", "T17 count reconciliation", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        await repository.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 20m, today, today,
+                $"inventory-t17-receipt-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        var count = await repository.CreatePhysicalCountAsync(tenant, actorId, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Simple"), Guid.CreateVersion7(), default);
+        var line = Assert.Single(await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, 100, default));
+        Assert.Equal(20m, line.Expected);
+        await repository.IssueAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 3m, today, today,
+                $"inventory-t17-issue-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        await repository.EnterPhysicalCountLineAsync(tenant, actorId, entityId, count.Id, line.Id,
+            new EnterCountLineRequest(16m), Guid.CreateVersion7(), default);
+        var posted = await repository.PostPhysicalCountAsync(tenant, actorId, entityId, count.Id,
+            $"inventory-t17-post-{suffix}", Guid.CreateVersion7(), null, default);
+        Assert.Equal(-1m, posted.VarianceQuantity);
+        Assert.Equal(16m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+
+        var zeroCount = await repository.CreatePhysicalCountAsync(tenant, actorId, entityId,
+            new CreatePhysicalCountRequest(warehouse.Id, "Simple"), Guid.CreateVersion7(), default);
+        var zeroLine = Assert.Single(await repository.GetPhysicalCountLinesAsync(tenant, entityId, zeroCount.Id, 100, default));
+        Assert.Equal(16m, zeroLine.Expected);
+        await repository.EnterPhysicalCountLineAsync(tenant, actorId, entityId, zeroCount.Id, zeroLine.Id,
+            new EnterCountLineRequest(16m), Guid.CreateVersion7(), default);
+        var beforeZeroHistory = await repository.GetMovementHistoryAsync(tenant, entityId, variantId, warehouse.Id,
+            null, null, null, null, null, null, null, 100, default);
+        var zeroPosted = await repository.PostPhysicalCountAsync(tenant, actorId, entityId, zeroCount.Id,
+            $"inventory-t20-post-{suffix}", Guid.CreateVersion7(), null, default);
+        var afterZeroHistory = await repository.GetMovementHistoryAsync(tenant, entityId, variantId, warehouse.Id,
+            null, null, null, null, null, null, null, 100, default);
+        Assert.Equal(0m, zeroPosted.VarianceQuantity);
+        Assert.Equal(beforeZeroHistory.Items.Count, afterZeroHistory.Items.Count);
+        Assert.Equal(16m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+    }
+
+    [Fact]
     public async Task ProductUomFactorTwelveIsFrozenAcrossCartonReceiptIssueAndReturn()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
@@ -492,6 +546,10 @@ public sealed class InventoryPostgresIntegrationTests
         Assert.Equal(valuationBefore?.Quantity ?? 0m, afterReceiptReversal.Quantity);
         Assert.Equal(valuationBefore?.CarryingValue ?? 0m, afterReceiptReversal.CarryingValue);
         Assert.Equal("InventoryValuationReversal", (await GetInventoryLedgerRolesAsync(dataSource, tenantId, entityId, valuedReceiptReversal.MovementIds[0])).FactType);
+        var receiptHistoryAfterReversal = await repository.GetMovementHistoryAsync(tenant, entityId, valuedVariantId, valuedWarehouseId,
+            null, null, null, null, null, null, null, 100, default);
+        Assert.Contains(receiptHistoryAfterReversal.Items, item => item.Id == valuedReceiptResult.MovementIds[0] && item.MovementType == "Receipt");
+        Assert.Contains(receiptHistoryAfterReversal.Items, item => item.Id == valuedReceiptReversal.MovementIds[0] && item.MovementType == "Reversal");
         await Assert.ThrowsAsync<InventoryException>(() => repository.ReverseOperationAsync(tenant, actorId, entityId,
             new ReverseInventoryOperationRequest(valuedReceiptResult.OperationId, today, today, $"inventory-pg-valued-receipt-double-reversal-{suffix}"),
             Guid.CreateVersion7(), null, default));
@@ -588,6 +646,9 @@ public sealed class InventoryPostgresIntegrationTests
             new ConfirmStockMovementRequest(serialVariantId, warehouseId, binId, serialUomId, 1m, today, today,
                 $"inventory-pg-serial-issue-{suffix}", "inventory", null, SerialId: serial.Id), Guid.CreateVersion7(), null, default);
         Assert.Single(serialIssue.MovementIds);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.IssueAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(serialVariantId, warehouseId, binId, serialUomId, 1m, today, today,
+                $"inventory-pg-serial-overissue-{suffix}", "inventory", null, SerialId: serial.Id), Guid.CreateVersion7(), null, default));
         var serialRaceNumber = $"SN-RACE-{suffix}";
         var serialRace = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
         {
