@@ -1238,6 +1238,17 @@ public sealed class InventoryPostgresIntegrationTests
         for (var page = 1; page <= 10; page++)
             lines.AddRange((await repository.GetPhysicalCountLinesAsync(tenant, entityId, count.Id, null, page, 100, default)).Items);
         Assert.Equal(1000, lines.Count);
+        var balanceRows = new List<InventoryBalanceView>();
+        string? balanceCursor = null;
+        do
+        {
+            var balancePage = await repository.GetBalancesPageAsync(tenant, entityId, variantId, warehouse.Id, balanceCursor, 100, default);
+            balanceRows.AddRange(balancePage.Items);
+            balanceCursor = balancePage.HasMore ? balancePage.NextCursor : null;
+        }
+        while (balanceCursor is not null);
+        Assert.Equal(1000, balanceRows.Count);
+        Assert.NotEqual(Guid.Empty, balanceRows[^1].LocationId);
         var movementLocation = locations[0];
         await repository.ReceiveAsync(tenant, actorId, entityId,
             new ConfirmStockMovementRequest(variantId, warehouse.Id, movementLocation, unitId, 1m, today, today,
