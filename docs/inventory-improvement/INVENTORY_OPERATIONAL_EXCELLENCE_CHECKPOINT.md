@@ -160,3 +160,15 @@ interactive Administrator start/recovery of Docker Desktop; shared volumes,
 credentials and RLS were not changed.
 Status remains `NOT_COMPLETE`.
 
+## Resume verification — 2026-12-10
+
+The administrator restart did not restore an executable disposable runtime.
+Docker processes are present, but `docker --context desktop-linux info` hangs and
+`com.docker.service` is still `Stopped`. Native PostgreSQL 17/18 was inspected
+as a safe alternative: Npgsql reached ports 5432/5433 but rejected both
+`postgres` and `erp_app` with `28P01` under the previously authorized password;
+native `pg_hba.conf` requires `scram-sha-256`. No credential reset, RLS change,
+volume change or database mutation was performed. The exact remaining external
+intervention is Docker engine recovery or supplying the existing authorized
+native disposable-runtime credentials.
+

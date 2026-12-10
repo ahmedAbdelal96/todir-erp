@@ -427,4 +427,22 @@ This section supersedes only the earlier browser/form limitation for the covered
   Docker Desktop service; no volume reset, credential change or RLS bypass is
   required.
 
+## Resume runtime verification — 2026-12-10
+
+- After the administrator restart, Docker Desktop processes were present and
+  responsive, but `docker context ls` showed the active `desktop-linux` named
+  pipe and `docker --context desktop-linux info` still hung. `com.docker.service`
+  remained `Stopped`; no container/volume operation was attempted.
+- The governed native alternatives were inspected without changing them.
+  PostgreSQL 17/18 services reported `Running`, but their listener ownership
+  was inconsistent with service state. Direct Npgsql probes reached native
+  ports 5432 and 5433, then failed closed with `28P01` for both `postgres` and
+  `erp_app` using the previously authorized disposable password. The native
+  `pg_hba.conf` requires `scram-sha-256`; no credential reset or bypass was
+  attempted.
+- Consequently, no new owner, browser, performance or recovery acceptance was
+  executed after resume. The next executable action remains Docker engine
+  recovery or provision of the already-governed native PostgreSQL credentials,
+  followed by the existing T30/T33 and Closure Ledger queue.
+
 
