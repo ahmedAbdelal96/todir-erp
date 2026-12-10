@@ -345,4 +345,28 @@ This section supersedes only the earlier browser/form limitation for the covered
 - Final frontend/repository gates after the source change: `pnpm run typecheck` PASS; `pnpm run architecture:frontend` PASS; `pnpm run localization:verify` PASS; `pnpm run api:drift` PASS for **64 API paths**; `pnpm run test:frontend` **321/321**; `pnpm --dir frontend build` PASS with existing chunk-size warnings; `pnpm run release:gates` **73 controls validated**; `pnpm run database:migration-policy` **331 SQL files validated**.
 - Acceptance boundary: this closes multi-line browser shipment/partial receipt and populated location-scope browser mutation for the covered seed. Blind approval/posting, browser permission revocation/retry, remaining owner-module financial fixtures, large-population/performance/user-effort and complete T01–T48/IN00–IN35 execution remain mandatory. Status remains `NOT_COMPLETE`; no production capacity or module completion is claimed.
 
+## 2026-12-10 Individual closure execution — source `ee25b8456dca96f453bd83425040fb7d7e526e76`
+
+- Fresh local disposable PostgreSQL database `todir_inventory_closure_20261210v`
+  was created without touching the shared 15432 database or existing volumes.
+  Canonical DbMigrator/Development Seed completed **328/328** scripts with
+  separate admin/runtime credentials.
+- `dotnet test backend/Tests/Modules/Inventory/InventoryTests.csproj -c Release
+  --no-restore --nologo --logger 'console;verbosity=minimal'` passed **24/24**
+  on the fresh runtime. The run includes PostgreSQL reservation concurrency,
+  expiry exactly-once, read no-write, FIFO/Moving Average, Ledger fact,
+  reversal, lot/serial, count, scanner, transfer and custody assertions.
+- The filtered costing suite passed **10/10**, including the independent
+  T05 FIFO vector (10@5 + 10@7, issue 12 = cost 64/carry 56) and T06 Moving
+  Average vector (value 72/carry 48/average 6).
+- The transfer conservation fixture now compares the pre-existing in-transit
+  baseline, avoiding a false zero assumption on a reused disposable database.
+  The stale z rerun exposed six pre-existing in-transit units and was not
+  accepted; the fresh v run is the current result.
+- The Inventory recovery runbook is published at
+  `docs/runbooks/inventory-operational-recovery.md`. It prohibits manual SQL
+  stock correction and covers projection/valuation mismatch, stuck custody,
+  failed opening import, recalculation/rebuild and RLS response. IN34 remains
+  partial pending a disposable incident drill.
+
 

@@ -2,7 +2,7 @@
 
 ## Authorized scope
 
-Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `66f5f455079947ecd59d796d3d2f04ea949fb2dd`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
+Implement the supplied Inventory Operational Excellence implementation specification from starting SHA `19b6db52769bb1a392632315ea55eac8fbe1ee1e`, preserve owner-module boundaries, run local PostgreSQL/API/Worker/frontend verification, and maintain truthful evidence. The latest verified implementation source SHA is `ee25b8456dca96f453bd83425040fb7d7e526e76`; the documentation/checksum delivery commit is reported separately. This checkpoint remains `NOT COMPLETE` until the remaining mandatory oracles are executed.
 
 ## Completed and verified
 
@@ -110,6 +110,13 @@ Fresh evidence:
   this confirms current costing/period-invariant unit behavior but does not
   close the remaining independent valuation, reconciliation, or scale
   oracles.
+- Fresh `todir_inventory_closure_20261210v` migration/seed completed **328/328**
+  scripts and the complete Inventory test project passed **24/24** after the
+  closure source correction. The current FIFO/Moving Average vectors and
+  baseline-relative transfer conservation are included in this run.
+- Published `docs/runbooks/inventory-operational-recovery.md` with the seven
+  required incident procedures and the prohibition on manual SQL stock
+  correction; IN34 still needs a disposable drill.
 
 Remaining executable queue (not closed by this checkpoint): reconcile every
 INV/T/IN row against its exact oracle; finish remaining owner-module financial
