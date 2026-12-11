@@ -19,7 +19,7 @@ Before writing or modifying any frontend code, the agent must strictly execute:
 2. **Strict Separation of Concerns (Browse vs Enter vs Inspect)**:
    - Tables and lists are exclusively for browsing and status assessment; never mix inline forms with tables.
    - Quick entry (1-4 fields) -> centered Modal Dialog (`Dialog`).
-   - Medium entry / line items (5-12 fields) -> Side Drawer.
+   - Medium entry / line items (5-12 fields) -> focused Dialog or dedicated creation route, chosen for the actual task.
    - Large documents / multi-stage (13+ fields) -> dedicated creation page with stepper.
    - Clicking a table row MUST open the Detail Drawer (preserving URL filters, pagination, and scroll position).
 3. **Arabic-First, RTL-Native & Market Vocabulary Charter**:
@@ -828,11 +828,12 @@ pnpm --filter frontend exec playwright test --workers=4
 # 8. Check for any trailing whitespace or formatting errors
 git diff --check
 
-# 9. Verify STRICT frontend boundary isolation (Must be completely empty!)
+# 9. For frontend-only missions, verify STRICT frontend boundary isolation (must be empty).
+# For an explicitly combined mission, review authorized backend changes under backend gates instead.
 git diff -- backend
 ```
 
-A passing build alone is NEVER completion. Full compliance with the UX archetypes, natural Arabic copy, prevention of accidental overflow, RTL bidirectional isolation, and automated tests is mandatory. Reconcile all required documented acceptance scenarios with real browser evidence and fix any frontend-owned failure before claiming `FRONTEND COMPLETE`. Deliver `FRONTEND COMPLETE` with integrated Product/UX evidence and ready for human Product acceptance; the human Product Owner's approval remains necessary for `MODULE COMPLETE`.
+A passing build alone is NEVER completion. Gate 9 requires an empty backend diff only for frontend-only missions; in an explicitly combined mission, inspect and verify the authorized backend diff through its owning gates. Full compliance with the UX archetypes, natural Arabic copy, prevention of accidental overflow, RTL bidirectional isolation, and automated tests is mandatory. Reconcile all required documented acceptance scenarios with real browser evidence and fix any frontend-owned failure before claiming `FRONTEND COMPLETE`. Deliver `FRONTEND COMPLETE` with integrated Product/UX evidence and ready for human Product acceptance; the human Product Owner's approval remains necessary for `MODULE COMPLETE`.
 
 ---
 

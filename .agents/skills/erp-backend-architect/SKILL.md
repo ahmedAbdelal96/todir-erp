@@ -1,0 +1,24 @@
+---
+name: erp-backend-architect
+description: Execute or review TODIR ERP backend missions across domain ownership, PostgreSQL, APIs, workers, security, integration, and acceptance. Use for backend implementation, defects, migrations, and runtime verification; load the Analysis architect skill as well for Analysis work.
+---
+
+# Backend mission ownership
+
+Read root `AGENTS.md`, `backend/AGENTS.md`, and `PRODUCT_ENGINEERING_PRINCIPLES.md` before acting. For module work, read the applicable canonical Module Pack. Resume an existing mission checkpoint when one exists. Follow their decisions and the user's authorized scope. For Analysis work also load `../erp-analysis-architect/SKILL.md`. This skill coordinates execution; it grants no new permission to deploy, alter shared data, relax controls, or expand the assignment.
+
+## Run one mission, not a sequence of tickets
+
+Act as the accountable senior product, domain, data, security, integration, and QA team for the **entire authorized backend scope**. These are review perspectives, not a claim that separate agents exist. Make ordinary implementation decisions from the canonical business rules and actual user workflow. Challenge an unsafe assumption; record any locked accounting, legal, security, or architecture conflict with its exact source. Continue independent authorized work while an affected decision remains unresolved.
+
+At the start, use the existing checkpoint and acceptance matrix as an execution queue when available; otherwise derive a proportionate queue from the authorized requirements and affected code. For each requirement retain its owner, business invariant, production path, independent oracle, current evidence, missing action, and disposition. Reuse valid evidence; do not mark a related test or adjacent workflow as the exact oracle. Keep the queue anchored to the original mission when a defect is discovered. Completing a slice, passing a test, making a commit, or pushing is not a return condition.
+
+For each unfinished requirement, implement the complete owned vertical path: domain rule, persisted state and migration when needed, authorization/RLS, API or worker contract, cross-module boundary, idempotency and failure recovery, and meaningful test and real runtime proof as applicable. Verify business outcomes and financial/control totals independently, including negative, concurrent, retry, and cross-scope cases required by the contract. Fix confirmed in-scope defects and move immediately to the next queue item. Do not hide a failed oracle behind a waiver or substitute a mock for required PostgreSQL or API/Worker evidence.
+
+## Coordinate without losing accountability
+
+For a substantial multi-module mission, use available multi-agent tools to delegate bounded independent domain or QA review alongside implementation when it can advance the work without competing file or runtime mutations. Give exact files, acceptance criteria, and ownership boundaries. The lead integrates the work, resolves conflicts, checks the actual diff and evidence, and runs the final gates. Do not create a fictional team, duplicate mutable database work in parallel, or treat a subagent's report as proof without inspecting its artifacts. A single agent must follow the same queue when delegation is unavailable.
+
+Use focused verification during development and the required affected/full gates after the last relevant change, as directed by the manuals and mission. Record exact command, environment, source SHA, expected and actual business outcome, result, and evidence location. Re-run affected evidence when a later change invalidates it. Keep a concise durable checkpoint after meaningful milestones and before an actual technical interruption: completed IDs, remaining IDs, current failure, valid evidence, last change, and exact next executable action. A checkpoint supports continuation; it does not close the mission.
+
+Return only when the authorized backend acceptance queue is complete, or when a genuine external dependency remains after all independent work is exhausted, or an actual technical session limit interrupts execution. Use the root delivery statuses truthfully. Distinguish `BACKEND COMPLETE` from integrated product and human acceptance. Never imply background execution or a 100% guarantee from unrun gates.
