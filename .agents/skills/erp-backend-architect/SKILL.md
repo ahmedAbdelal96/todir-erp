@@ -15,6 +15,14 @@ At the start, use the existing checkpoint and acceptance matrix as an execution 
 
 Before editing, record which root/scoped manuals, canonical pack sections, applicable skills, and existing decision/checkpoint files were actually read. Map their mandatory rules to the acceptance queue and resolve contradictions before choosing an implementation. Before final delivery, audit each applicable rule against the diff and executed evidence; an unchecked instruction is unfinished work, not an assumed PASS. This receipt must reflect files really opened, not a boilerplate assertion.
 
+## Fast execution without scope cuts
+
+After the one-pass assessment, start the highest-risk critical-path implementation immediately. Keep the whole acceptance queue, but execute it in dependency order; do not turn each item into a separate owner round-trip. Batch independent read-only inspection, builds, and tests in parallel where resources allow. For substantial authorized missions, delegate disjoint module work or independent oracle review to available agents; keep migrations, shared-database mutations, and conflicting files serialized. Do not wait for sidecar work unless the next critical-path step depends on it.
+
+Reuse the running Development API, database, broker, build outputs, and seeded data when the oracle is non-destructive. Create one clean disposable database for a bounded group of tests only when the oracle needs isolation, migrations, or mutation safety. Build and seed it once, run the relevant test group, then clean it once. Do not provision infrastructure for every test.
+
+Run focused tests against each correction, group related gates after coherent changes, and run the prescribed full final gates once after the last relevant change. If a command fails, inspect its output and logs immediately; never rerun unchanged. Avoid repeated full-tree discovery, repeated compilation, broad test groups unrelated to the changed paths, speculative benchmarks, and status-only commits. Preserve the complete acceptance scope and required evidence.
+
 For each unfinished requirement, implement the complete owned vertical path: domain rule, persisted state and migration when needed, authorization/RLS, API or worker contract, cross-module boundary, idempotency and failure recovery, and meaningful test and real runtime proof as applicable. Verify business outcomes and financial/control totals independently, including negative, concurrent, retry, and cross-scope cases required by the contract. Fix confirmed in-scope defects and move immediately to the next queue item. Do not hide a failed oracle behind a waiver or substitute a mock for required PostgreSQL or API/Worker evidence.
 
 ## Coordinate without losing accountability
