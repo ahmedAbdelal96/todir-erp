@@ -11,6 +11,10 @@ Exactly three active `AGENTS.md` instruction files govern this repository: `/AGE
 - **Mandatory Frontend Skill Activation**: For ANY frontend task, screen, component, form, table, workflow, or localization modification, the agent MUST mandatorily load, activate, and follow the `erp-frontend-architect` skill (`.agents/skills/erp-frontend-architect/SKILL.md`). Every frontend change must pass its Discovery Gate, Pre-Code Card, UX Laws, and Domain Safety checks.
 - For work spanning both areas, read both scoped files. These scoped files add area rules; this root file always remains mandatory.
 
+### Mandatory skill execution gate
+
+Before any repository change, load every applicable skill named above and follow its actual workflow. Backend-only work loads `erp-backend-architect`; frontend-only work loads `erp-frontend-architect`; combined work loads both; Analysis work additionally loads `erp-analysis-architect`. Read the corresponding scoped manual first. Do not treat mentioning a skill, finding its path, or writing a checklist as activation: consult its instructions before choosing the implementation and use its required gates during execution. For a substantial mission, add a brief skill/manual receipt to the existing checkpoint or acceptance evidence, then audit the final diff and results against those instructions. Do not create a parallel governance document. If a skill resource is unavailable, resolve that before changing code; do not silently proceed as though it was followed.
+
 ## Mandatory Product & Engineering Principles
 
 Before making any product, business, architecture, or
