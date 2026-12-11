@@ -83,7 +83,7 @@ function Wait-Postgres {
 
 function Start-Postgres {
     param([string]$Name, [string]$Data, [string]$Wal, [int]$HostPort, [string]$Base, [switch]$Recovery)
-    $args = @("run", "-d", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_DB=postgres", "-p", "${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal")
+    $args = @("run", "-d", "--rm", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_DB=postgres", "-p", "127.0.0.1:${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal")
     if (-not [string]::IsNullOrWhiteSpace($Base)) { $args += @("--mount", "type=bind,source=$Base,target=/base") }
     $args += @($PostgresImage, "-c", "listen_addresses=*", "-c", "max_connections=100")
     if (-not $Recovery) { $args += @("-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_command=test ! -f /wal/%f && dd if=%p of=/wal/%f bs=16M conv=sync") }
@@ -121,7 +121,7 @@ function Configure-RecoveryTarget {
 
 function Start-RecoveryTarget {
     param([string]$Name, [string]$Data, [string]$Wal, [int]$HostPort)
-    $args = @("run", "-d", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-p", "${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal", $PostgresImage, "-c", "listen_addresses=*")
+    $args = @("run", "-d", "--rm", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-p", "127.0.0.1:${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal", $PostgresImage, "-c", "listen_addresses=*")
     Invoke-DockerChecked $args | Out-Null
 }
 
@@ -181,6 +181,9 @@ function Invoke-ApiHealthSmoke {
 }
 
 try {
+    $storageDrive = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($storageRoot))
+    $available = ([IO.DriveInfo]::new($storageDrive)).AvailableFreeSpace
+    if ($available -lt 10GB) { throw "Recovery acceptance requires at least 10 GB free on $storageDrive; available $([math]::Round($available / 1GB, 2)) GB." }
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker is required for the isolated recovery drill." }
     Start-Postgres $origin $originData $archive $port $baseData
     if (-not $SkipApplicationMigration) {

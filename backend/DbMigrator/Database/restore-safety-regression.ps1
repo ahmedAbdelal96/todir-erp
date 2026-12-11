@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$EvidenceRoot = (Join-Path (Get-Location) ("artifacts/recovery-safety-" + [Guid]::NewGuid().ToString('N'))),
-    [string]$PostgresImage = "postgres:18"
+    [string]$PostgresImage = "postgres:18",
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,48}$')]
+    [string]$TestId = ("recovery-safety-" + [Guid]::NewGuid().ToString('N'))
 )
 
 Set-StrictMode -Version Latest
@@ -13,11 +15,13 @@ $allowedRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot "artifacts"))
 if (-not ($evidence.StartsWith($allowedRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))) { throw "EvidenceRoot must be under the ignored repository artifacts directory." }
 if (Test-Path -LiteralPath $evidence) { throw "EvidenceRoot already exists; refusing to reuse safety evidence." }
 New-Item -ItemType Directory -Force -Path $evidence | Out-Null
-$testId = "recovery-$([Guid]::NewGuid().ToString('N'))"
+$testId = $TestId
 $ownerPath = Join-Path $evidence ".todir-recovery-owner"
 Set-Content -LiteralPath $ownerPath -Value $testId -NoNewline
-$storageRoot = Join-Path ([IO.Path]::GetTempPath()) $testId
-$container = "recovery-safety-$($testId.Substring($testId.Length - 12))"
+$storageBase = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'todir-erp-acceptance'))
+$storageRoot = [IO.Path]::GetFullPath((Join-Path $storageBase $testId))
+$storageOwner = Join-Path $storageRoot '.recovery-safety-owner'
+$container = "recovery-safety-$($testId -replace '[^a-zA-Z0-9_.-]', '-')"
 $unrecognized = "$container-unrecognized"
 $port = 19000 + (Get-Random -Minimum 100 -Maximum 700)
 $existingDatabase = "recovery_verify_$([Guid]::NewGuid().ToString('N'))"
@@ -53,8 +57,32 @@ function Invoke-ExpectedFailure {
 }
 
 try {
+    $storageDrive = [IO.Path]::GetPathRoot($storageBase)
+    $available = ([IO.DriveInfo]::new($storageDrive)).AvailableFreeSpace
+    if ($available -lt 10GB) { throw "Acceptance requires at least 10 GB free on $storageDrive; available $([math]::Round($available / 1GB, 2)) GB." }
+    if (Test-Path -LiteralPath $storageRoot) {
+        if (-not (Test-Path -LiteralPath $storageOwner -PathType Leaf) -or (Get-Content -Raw -LiteralPath $storageOwner) -ne $testId) { throw "Refusing to reuse storage without the matching test-ID marker: $storageRoot" }
+    }
+    $stale = @(& docker ps -a --filter "name=^/$container$" --format '{{.Names}}')
+    foreach ($name in $stale) {
+        $staleDetails = ((& docker inspect $name --format '{{json .}}' 2>$null) | ConvertFrom-Json)
+        $owner = $staleDetails.Config.Labels.'todir.recovery.test'
+        if ($owner -ne $testId) { throw "Refusing to remove a stale container without matching test ID: $name" }
+        $staleVolumes = @($staleDetails.Mounts | Where-Object { $_.Type -eq 'volume' })
+        if ($staleVolumes | Where-Object { $_.Name -notmatch '^[a-f0-9]{64}$' -or $_.Destination -ne '/var/lib/postgresql' }) { throw "Refusing to remove an unrecognized volume from stale container $name" }
+        & docker rm --force $name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Failed to remove stale owned container: $name" }
+        foreach ($volume in $staleVolumes) {
+            $users = @(& docker ps -a --filter "volume=$($volume.Name)" --format '{{.Names}}')
+            if ($users.Count -ne 0) { throw "Stale disposable volume is still attached: $($volume.Name)" }
+            & docker volume rm $volume.Name | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed to remove stale disposable volume: $($volume.Name)" }
+        }
+    }
+    if (Test-Path -LiteralPath $storageRoot) { Remove-Item -LiteralPath $storageRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $storageRoot | Out-Null
-    Invoke-DockerChecked @("run", "-d", "--name", $container, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-e", "POSTGRES_PASSWORD=postgres", "-p", "${port}:5432", $PostgresImage) | Out-Null
+    Set-Content -LiteralPath $storageOwner -Value $testId -NoNewline
+    Invoke-DockerChecked @("run", "-d", "--rm", "--name", $container, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "--mount", "type=bind,source=$storageRoot,target=/var/lib/postgresql", "-e", "POSTGRES_PASSWORD=postgres", "-p", "127.0.0.1:${port}:5432", $PostgresImage) | Out-Null
     $containerCreated = $true; Wait-Postgres
     $version = ((Invoke-DockerChecked @("exec", $container, "postgres", "--version")) -join " ").Trim(); $results.postgresVersion = $version
     Invoke-Sql "create schema recovery_test; create table recovery_test.recovery_probe(id integer primary key); insert into recovery_test.recovery_probe values (1); create table recovery_test.tenant_probe(id integer primary key); alter table recovery_test.tenant_probe enable row level security; alter table recovery_test.tenant_probe force row level security; insert into recovery_test.tenant_probe values (1);" | Out-Null
@@ -108,5 +136,7 @@ finally {
     if ($unrecognizedCreated) { & docker rm --force $unrecognized 2>$null | Out-Null }
     if ($existingCreated -and $containerCreated) { try { Invoke-DockerChecked @("exec", $container, "dropdb", "--username=postgres", $existingDatabase) | Out-Null } catch { } }
     if ($containerCreated) { & docker rm --force $container 2>$null | Out-Null }
-    if (Test-Path -LiteralPath $storageRoot) { Remove-Item -LiteralPath $storageRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $storageRoot) {
+        if ((Test-Path -LiteralPath $storageOwner -PathType Leaf) -and (Get-Content -Raw -LiteralPath $storageOwner) -eq $testId) { Remove-Item -LiteralPath $storageRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
