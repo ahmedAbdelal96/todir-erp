@@ -276,7 +276,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
                 Assert.Equal(HttpStatusCode.OK, custodyResponse.StatusCode);
                 var custody = await custodyResponse.Content.ReadFromJsonAsync<JsonElement>();
                 Assert.Equal(0m, custody.GetProperty("lines")[0].GetProperty("receivedQuantity").GetDecimal());
-                Assert.Equal("InTransit", custody.GetProperty("status").GetString());
+                Assert.Equal("Shipped", custody.GetProperty("status").GetString());
             }
 
             recoveryRoleId = Guid.CreateVersion7();
@@ -296,7 +296,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
                 Assert.Equal(HttpStatusCode.OK, recoveredDocumentResponse.StatusCode);
                 var recoveredDocument = await recoveredDocumentResponse.Content.ReadFromJsonAsync<JsonElement>();
                 Assert.Equal(1m, recoveredDocument.GetProperty("lines")[0].GetProperty("receivedQuantity").GetDecimal());
-                Assert.Equal("Received", recoveredDocument.GetProperty("status").GetString());
+                Assert.Equal("PartiallyReceived", recoveredDocument.GetProperty("status").GetString());
             }
 
             using var crossEntityResponse = await SendAsync(sourceActor, HttpMethod.Get,

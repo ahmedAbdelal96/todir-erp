@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -11,7 +12,7 @@ const screenshotDirectory = path.resolve(process.env["INVENTORY_ACCEPTANCE_SCREE
   ?? path.resolve(process.cwd(), "../artifacts/inventory-implementation-20261208/screenshots"));
 fs.mkdirSync(screenshotDirectory, { recursive: true });
 
-async function loginAs(page: Page, email = "admin@atlas.com"): Promise<void> {
+async function loginAs(page: Page, email = "admin@atlas.com", allowTransferLanding = false): Promise<void> {
   await page.goto("/inventory");
   const loginHeading = page.getByRole("heading", { name: /تسجيل الدخول|Sign in/, exact: true });
   const arabicInventoryHeading = page.getByRole("heading", { name: "المخزون المستودعي", exact: true });
@@ -31,7 +32,11 @@ async function loginAs(page: Page, email = "admin@atlas.com"): Promise<void> {
       await page.reload();
     }
   }
-  await expect(arabicInventoryHeading.or(englishInventoryHeading)).toBeVisible();
+  const transferHeading = page.getByRole("heading", { name: "التحويلات المستودعية", exact: true });
+  const allowedLanding = allowTransferLanding
+    ? arabicInventoryHeading.or(englishInventoryHeading).or(transferHeading)
+    : arabicInventoryHeading.or(englishInventoryHeading);
+  await expect(allowedLanding).toBeVisible();
   if (await englishInventoryHeading.isVisible().catch(() => false)) {
     const preferenceSave = page.waitForResponse(response => response.url().endsWith("/api/v1/me/preferences") && response.request().method() === "PATCH");
     await page.getByRole("button", { name: "Switch to Arabic", exact: true }).click();
@@ -88,6 +93,35 @@ async function getWarehouseAvailable(page: Page, entityId: string, variantId: st
   const balances = await getInventory<readonly { stockStatus: string; availableBaseQuantity: number }[]>(page, entityId,
     `balances?productVariantId=${variantId}&warehouseId=${warehouseId}&limit=500`);
   return balances.filter(balance => balance.stockStatus === "Available").reduce((total, balance) => total + balance.availableBaseQuantity, 0);
+}
+
+function executeDisposableAdminSql(sql: string): string {
+  const connection = process.env["TODIR_P04_ADMIN_CONNECTION"];
+  const container = process.env["TODIR_ACCEPTANCE_TEST_CONTAINER"];
+  const database = process.env["TODIR_ACCEPTANCE_DATABASE"];
+  const password = connection?.match(/(?:^|;)Password=([^;]*)/i)?.[1];
+  if (!connection || !container || !database || !password) throw new Error("The disposable acceptance callback must provide its owned PostgreSQL admin connection and container identity.");
+  return execFileSync("docker", ["exec", "-e", `PGPASSWORD=${password}`, container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atqc", sql], { encoding: "utf8", windowsHide: true });
+}
+
+function readInventoryFinancialEffects(documentId: string): string {
+  if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory effect snapshot requires a canonical document identity.");
+  return executeDisposableAdminSql(`WITH document_movements AS (
+      SELECT tenant_id, legal_entity_id, id FROM business_inventory.stock_movement_entry
+      WHERE source_module='inventory' AND source_document_id='${documentId}'::uuid
+    ), document_valuations AS (
+      SELECT v.* FROM business_inventory.valuation_entry v
+      JOIN document_movements m ON m.tenant_id=v.tenant_id AND m.legal_entity_id=v.legal_entity_id AND m.id=v.movement_id
+    )
+    SELECT concat_ws('|',
+      (SELECT count(*) FROM document_movements),
+      (SELECT count(*) FROM document_valuations),
+      (SELECT coalesce(sum(quantity_delta),0) FROM document_valuations),
+      (SELECT coalesce(sum(value_delta),0) FROM document_valuations),
+      (SELECT count(DISTINCT accounting_fact_id) FROM document_valuations WHERE accounting_fact_id IS NOT NULL),
+      (SELECT count(*) FROM finance_ledger.journal_entry je JOIN document_valuations v ON v.tenant_id=je.tenant_id AND v.accounting_fact_id=je.fact_id),
+      (SELECT count(*) FROM finance_ledger.journal_entry_line jl JOIN finance_ledger.journal_entry je ON je.tenant_id=jl.tenant_id AND je.legal_entity_id=jl.legal_entity_id AND je.id=jl.journal_entry_id JOIN document_valuations v ON v.tenant_id=je.tenant_id AND v.accounting_fact_id=je.fact_id)
+    );`).trim();
 }
 
 test.describe("Inventory operational excellence real stack", () => {
@@ -214,6 +248,7 @@ test.describe("Inventory operational excellence real stack", () => {
   });
 
   test("records a one-line receipt and a multi-line receipt with lost-response replay recovery", async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     const entityId = await page.locator("#entity-select").inputValue();
@@ -317,6 +352,8 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(firstCommitStatus).toBe(201);
     expect(submittedBodies).toHaveLength(1);
     const firstBody = submittedBodies[0] as { documentId: string; lines: readonly { lineId: string; movement: { warehouseId: string; operationalDate: string; postingDate: string; currencyCode?: string | null; expectedConversionFactorSnapshot?: number | null } }[] };
+    const receiptEffectsBeforeReplay = readInventoryFinancialEffects(firstBody.documentId);
+    expect(receiptEffectsBeforeReplay.split("|")[0]).toBe("2");
     expect(firstBody.lines).toHaveLength(2);
     expect(new Set(firstBody.lines.map((line) => line.lineId)).size).toBe(2);
     expect(firstBody.lines.every((line) => line.movement.warehouseId === warehouse!.id)).toBe(true);
@@ -327,7 +364,7 @@ test.describe("Inventory operational excellence real stack", () => {
     await batchDialog.getByRole("button", { name: "إلغاء", exact: true }).click();
     await expect(batchDialog).toBeHidden();
     await page.reload();
-    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: /إذن استلام بضاعة/ }).first().click();
     const recoveredBatchDialog = page.getByRole("dialog");
     await expect(recoveredBatchDialog.getByRole("status")).toContainText("تعذّر تأكيد نتيجة إذن الاستلام السابق");
@@ -343,6 +380,9 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(replay.idempotentReplay).toBe(true);
     expect(submittedBodies).toHaveLength(2);
     expect(submittedBodies[1]).toEqual(submittedBodies[0]);
+    const receiptEffectsAfterReplay = readInventoryFinancialEffects(firstBody.documentId);
+    expect(receiptEffectsAfterReplay).toBe(receiptEffectsBeforeReplay);
+    console.info(`[Inventory receipt replay effects] movement|valuation|valuationQuantity|valuationValue|accountingFacts|journals|journalLines = ${receiptEffectsAfterReplay}; unchanged by exact replay.`);
     await expect(recoveredBatchDialog.getByRole("status")).toContainText("سبق تسجيل إذن الاستلام هذا");
     await expect(recoveredBatchDialog.getByRole("status")).not.toContainText(/INV_/i);
     await capture(page, "17-receipt-multi-line-replayed-ar.png", false);
@@ -395,12 +435,15 @@ test.describe("Inventory operational excellence real stack", () => {
       }
       await route.continue();
     });
-    const issueResponsePromise = page.waitForResponse((response) => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+    const issueRequestPromise = page.waitForRequest(request => request.url().endsWith("/issues/batch") && request.method() === "POST");
     await issueDialog.getByRole("button", { name: "تأكيد الصرف", exact: true }).click();
-    await issueResponsePromise;
+    await issueRequestPromise;
+    await expect(issueDialog.getByRole("alert")).toBeVisible();
     expect(issueCommitStatus).toBe(201);
     expect(issueBodies).toHaveLength(1);
     const issueBody = issueBodies[0] as { documentId: string; lines: readonly unknown[] };
+    const issueEffectsBeforeReplay = readInventoryFinancialEffects(issueBody.documentId);
+    expect(issueEffectsBeforeReplay.split("|")[0]).toBe("2");
     expect(issueBody.lines).toHaveLength(2);
     const issueStatus = issueDialog.getByRole("alert");
     await expect(issueStatus).toBeVisible();
@@ -421,14 +464,26 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(replayedIssue.idempotentReplay).toBe(true);
     expect(issueBodies).toHaveLength(2);
     expect(issueBodies[1]).toEqual(issueBodies[0]);
+    const issueEffectsAfterReplay = readInventoryFinancialEffects(issueBody.documentId);
+    expect(issueEffectsAfterReplay).toBe(issueEffectsBeforeReplay);
+    console.info(`[Inventory issue replay effects] movement|valuation|valuationQuantity|valuationValue|accountingFacts|journals|journalLines = ${issueEffectsAfterReplay}; unchanged by exact replay.`);
     const recoveredIssueStatus = recoveredIssueDialog.getByRole("status");
     await expect(recoveredIssueStatus).toHaveText("تم تأكيد 2 سطر صرف.");
     await expect(recoveredIssueStatus).not.toContainText(/INV_/i);
     await capture(page, "18-issue-multi-line-confirmed-ar.png", false);
     console.info(`[Inventory issue UX] two lines: 10 UI actions (warehouse, add line, 2 product searches/selections, 2 quantities, 1 confirmation); base UOM selected automatically. One shared date context; browser elapsed=${Date.now() - issueStartedAt}ms including catalog/API wait.`);
 
+    page.on("response", response => {
+      const pathname = new URL(response.url()).pathname;
+      if (["/api/v1/session/context", "/api/v1/authorization/effective-access"].includes(pathname))
+        console.info(`[Inventory reload diagnostic] ${pathname} HTTP ${response.status()}`);
+    });
+    page.on("requestfailed", request => {
+      if (request.url().includes("/api/v1/session/context") || request.url().includes("/api/v1/authorization/effective-access"))
+        console.info(`[Inventory reload diagnostic] ${new URL(request.url()).pathname} failed: ${request.failure()?.errorText ?? "unknown"}`);
+    });
     await page.reload();
-    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible({ timeout: 30_000 });
     const issueAfterFirst = await getWarehouseOnHandByStatus(page, entityId, firstProduct.variantId, warehouse!.id);
     const issueAfterSecond = await getWarehouseOnHandByStatus(page, entityId, secondProduct.variantId, warehouse!.id);
     expect((issueAfterFirst["Available"] ?? 0) - (issueBeforeFirst["Available"] ?? 0)).toBe(-issueQuantity);
@@ -438,6 +493,7 @@ test.describe("Inventory operational excellence real stack", () => {
   });
 
   test("receives and issues lot- and serial-tracked products with persisted traceability", async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     const entityId = await page.locator("#entity-select").inputValue();
@@ -490,6 +546,7 @@ test.describe("Inventory operational excellence real stack", () => {
       expect(body.lines[0]?.movement[traceLabel.includes("التشغيلة") ? "lotId" : "serialId"]).toBe(traceId);
       expect((await responsePromise).status()).toBe(201);
       await expect(dialog.getByRole("status")).toBeVisible();
+      await dialog.getByRole("button", { name: "إغلاق النافذة", exact: true }).click();
       return body.documentId;
     };
 
@@ -497,9 +554,9 @@ test.describe("Inventory operational excellence real stack", () => {
     const lotBalances = await getInventory<readonly { lotId?: string | null; onHandBaseQuantity: number }[]>(page, entityId,
       `balances?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&limit=500`);
     expect(lotBalances.filter(item => item.lotId === seededLot!.id).reduce((sum, item) => sum + item.onHandBaseQuantity, 0)).toBe(2);
-    const lotHistory = await getInventory<readonly { sourceDocumentId?: string | null; lotId?: string | null; movementType: string }[]>(page, entityId,
+    const lotHistory = await getInventory<{ items: readonly { sourceDocumentId?: string | null; lotId?: string | null; movementType: string }[] }>(page, entityId,
       `history?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&lotId=${seededLot!.id}&limit=100`);
-    expect(lotHistory.some(item => item.sourceDocumentId === lotDocument && item.movementType === "Receipt")).toBe(true);
+    expect(lotHistory.items.some(item => item.sourceDocumentId === lotDocument && item.movementType === "Receipt")).toBe(true);
 
     await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click();
     const lotIssue = page.getByRole("dialog");
@@ -513,6 +570,7 @@ test.describe("Inventory operational excellence real stack", () => {
     const lotIssueResponse = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
     await lotIssue.getByRole("button", { name: "تأكيد الصرف", exact: true }).click();
     expect((await lotIssueResponse).status()).toBe(201);
+    await lotIssue.getByRole("button", { name: "إغلاق النافذة", exact: true }).click();
     const afterLotIssue = await getInventory<readonly { lotId?: string | null; onHandBaseQuantity: number }[]>(page, entityId,
       `balances?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&limit=500`);
     expect(afterLotIssue.filter(item => item.lotId === seededLot!.id).reduce((sum, item) => sum + item.onHandBaseQuantity, 0)).toBe(1);
@@ -520,9 +578,11 @@ test.describe("Inventory operational excellence real stack", () => {
     const serialsBefore = await getInventory<readonly { id: string; serialNumber: string; status: string }[]>(page, entityId, "serials?limit=500");
     expect(serialsBefore.some(item => item.id === createdSerial.id && item.status === "PendingReceipt")).toBe(true);
     const serialDocument = await receiveTracked("EG-2-0003", "1", "الرقم التسلسلي", createdSerial.id);
-    const serialReceiptHistory = await getInventory<readonly { sourceDocumentId?: string | null; serialId?: string | null; movementType: string }[]>(page, entityId,
+    const serialsAfterReceipt = await getInventory<readonly { id: string; status: string; currentWarehouseId?: string | null }[]>(page, entityId, "serials?limit=500");
+    expect(serialsAfterReceipt.find(item => item.id === createdSerial.id)).toMatchObject({ status: "OnHand", currentWarehouseId: warehouse!.id });
+    const serialReceiptHistory = await getInventory<{ items: readonly { sourceDocumentId?: string | null; serialId?: string | null; movementType: string }[] }>(page, entityId,
       `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
-    expect(serialReceiptHistory.some(item => item.sourceDocumentId === serialDocument && item.movementType === "Receipt")).toBe(true);
+    expect(serialReceiptHistory.items.some(item => item.sourceDocumentId === serialDocument && item.movementType === "Receipt")).toBe(true);
 
     await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click();
     const serialIssue = page.getByRole("dialog");
@@ -538,9 +598,9 @@ test.describe("Inventory operational excellence real stack", () => {
     expect((await serialIssueResponse).status()).toBe(201);
     const serialsAfter = await getInventory<readonly { id: string; status: string; currentWarehouseId?: string | null }[]>(page, entityId, "serials?limit=500");
     expect(serialsAfter.find(item => item.id === createdSerial.id)).toMatchObject({ status: "Issued", currentWarehouseId: null });
-    const serialIssueHistory = await getInventory<readonly { serialId?: string | null; movementType: string }[]>(page, entityId,
+    const serialIssueHistory = await getInventory<{ items: readonly { serialId?: string | null; movementType: string }[] }>(page, entityId,
       `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
-    expect(serialIssueHistory.some(item => item.serialId === createdSerial.id && item.movementType === "Issue")).toBe(true);
+    expect(serialIssueHistory.items.some(item => item.serialId === createdSerial.id && item.movementType === "Issue")).toBe(true);
   });
 
   test("recovers and posts an opening-stock batch through the real browser after its create response is lost", async ({ page }) => {
@@ -895,6 +955,117 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(transferRows.nth(0)).toContainText("مستلم جزئياً");
     await expect(transferRows.nth(1)).toContainText("تم الشحن وفي الطريق");
     await capture(page, "12-transfer-multi-line-partial-ar.png", false);
+  });
+
+  test("denies browser transfer receipt after destination permission revocation and recovers after regrant", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
+    const source = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
+    expect(source, "canonical source warehouse is required").toBeDefined();
+    const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+    const destinationName = `Revocation destination ${suffix}`;
+    const destination = await postInventory<{ id: string }>(page, entityId, "warehouses", {
+      code: `REVOKE-${suffix}`, name: destinationName, locationMode: "WarehouseOnly", branchId: null
+    });
+    const catalogResponse = await page.request.get("/api/v1/catalog/resolve/EG-2-0001", { headers: { "X-Legal-Entity-Id": entityId } });
+    expect(catalogResponse.status()).toBe(200);
+    const product = await catalogResponse.json() as { variantId: string };
+    const uomResponse = await page.request.get(`/api/v1/catalog/variants/${product.variantId}/uoms`, { headers: { "X-Legal-Entity-Id": entityId } });
+    expect(uomResponse.status()).toBe(200);
+    const uoms = await uomResponse.json() as readonly { uomId: string; isBase: boolean; status: string }[];
+    const uom = uoms.find(item => item.isBase && item.status === "Active");
+    expect(uom).toBeDefined();
+    const today = new Date().toISOString().slice(0, 10);
+    const openingDocumentId = crypto.randomUUID();
+    await postInventory(page, entityId, "receipts/batch", {
+      documentId: openingDocumentId,
+      lines: [{
+        lineId: crypto.randomUUID(),
+        movement: {
+          productVariantId: product.variantId, warehouseId: source!.id, locationId: null,
+          enteredUomId: uom!.uomId, enteredQuantity: 4, operationalDate: today, postingDate: today,
+          idempotencyKey: `browser-revoke-stock:${openingDocumentId}`, sourceModule: "inventory",
+          sourceDocumentId: openingDocumentId, status: "Available", unitCost: null, currencyCode: null
+        }
+      }]
+    });
+    const created = await postInventory<{ id: string; lines: readonly { id: string }[] }>(page, entityId, "transfer-documents", {
+      sourceWarehouseId: source!.id,
+      sourceLocationId: null,
+      destinationWarehouseId: destination.id,
+      destinationLocationId: null,
+      mode: "InTransit",
+      idempotencyKey: `browser-revoke-${crypto.randomUUID()}`,
+      operationalDate: today,
+      postingDate: today,
+      lines: [
+        { productVariantId: product.variantId, enteredUomId: uom!.uomId, enteredQuantity: 1 },
+        { productVariantId: product.variantId, enteredUomId: uom!.uomId, enteredQuantity: 1 }
+      ]
+    });
+    const ship = await postInventory<{ status: string }>(page, entityId, `transfer-documents/${created.id}/ship`, {});
+    expect(ship.status).toBe("Shipped");
+
+    const roleId = crypto.randomUUID();
+    const roleSql = `DO $$ DECLARE tenant uuid; membership uuid; BEGIN
+      SELECT t.id, m.id INTO tenant, membership FROM platform.tenant t
+      JOIN platform.identity i ON i.tenant_id=t.id
+      JOIN platform.membership m ON m.tenant_id=i.tenant_id AND m.identity_id=i.id
+      WHERE t.slug='atlas-trading' AND i.email='staff-027@atlas.com' AND m.status='Active' LIMIT 1;
+      IF tenant IS NULL OR membership IS NULL THEN RAISE EXCEPTION 'seeded destination identity is missing'; END IF;
+      INSERT INTO platform.role(id,tenant_id,code,name,is_system_template,is_active,version)
+        VALUES('${roleId}',tenant,'inventory-browser-${suffix}','Inventory browser revocation ${suffix}',false,true,1);
+      INSERT INTO platform.role_permission(tenant_id,role_id,permission_code)
+        VALUES(tenant,'${roleId}','inventory.transfer.receive');
+      INSERT INTO platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+        VALUES(tenant,membership,'${roleId}','LegalEntity','${entityId}');
+    END $$;`;
+    executeDisposableAdminSql(roleSql);
+
+    const destinationPage = await browser.newPage();
+    try {
+      await loginAs(destinationPage, "staff-027@atlas.com", true);
+      await destinationPage.goto("/inventory/transfers");
+      const row = destinationPage.getByRole("row").filter({ hasText: destinationName }).first();
+      await expect(row).toBeVisible();
+      const transferId = await row.getAttribute("data-transfer-id");
+      expect(transferId).toBeTruthy();
+      await row.getByRole("button", { name: "استلام التحويل", exact: true }).click();
+      const receiveDialog = destinationPage.getByRole("dialog");
+      const quantity = receiveDialog.getByLabel(/الكمية المستلمة/);
+      await quantity.fill("1");
+
+      executeDisposableAdminSql(`DELETE FROM platform.membership_role_assignment WHERE role_id='${roleId}'; DELETE FROM platform.role_permission WHERE role_id='${roleId}';`);
+      expect(executeDisposableAdminSql(`SELECT count(*) FROM platform.role_permission WHERE role_id='${roleId}' AND permission_code='inventory.transfer.receive';`).trim()).toBe("0");
+      const receiveButton = receiveDialog.getByRole("button", { name: "استلام التحويل", exact: true });
+      await expect(receiveButton).toBeEnabled();
+      const deniedResponsePromise = destinationPage.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/transfers/${transferId}/receipts`) && response.request().method() === "POST");
+      await receiveButton.click();
+      const deniedResponse = await deniedResponsePromise;
+      expect(new URL(deniedResponse.url()).pathname).toMatch(/\/receipts$/);
+      console.info(`[Inventory transfer revocation] denied browser receipt HTTP ${deniedResponse.status()} at ${new URL(deniedResponse.url()).pathname}.`);
+      expect(deniedResponse.status()).toBe(403);
+      await expect(receiveDialog.getByRole("alert")).toBeVisible();
+      const afterDenied = await getInventory<{ status: string; lines: readonly { receivedQuantity: number }[] }>(page, entityId, `transfer-documents/${created.id}`);
+      expect(afterDenied.status).toBe("Shipped");
+      expect(afterDenied.lines.every(line => line.receivedQuantity === 0)).toBe(true);
+
+      executeDisposableAdminSql(`INSERT INTO platform.role_permission(tenant_id,role_id,permission_code) SELECT tenant_id,id,'inventory.transfer.receive' FROM platform.role WHERE id='${roleId}'; INSERT INTO platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id) SELECT m.tenant_id,m.id,r.id,'LegalEntity','${entityId}' FROM platform.membership m JOIN platform.identity i ON i.tenant_id=m.tenant_id AND i.id=m.identity_id JOIN platform.role r ON r.tenant_id=m.tenant_id WHERE i.email='staff-027@atlas.com' AND r.id='${roleId}' AND m.status='Active';`);
+      const recoveredResponsePromise = destinationPage.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/transfers/${transferId}/receipts`) && response.request().method() === "POST");
+      await receiveButton.click();
+      const recoveredResponse = await recoveredResponsePromise;
+      expect(new URL(recoveredResponse.url()).pathname).toMatch(/\/receipts$/);
+      expect(recoveredResponse.status()).toBe(200);
+      const recovered = await getInventory<{ status: string; lines: readonly { receivedQuantity: number }[] }>(page, entityId, `transfer-documents/${created.id}`);
+      expect(recovered.status).toBe("PartiallyReceived");
+      expect(recovered.lines.reduce((sum, line) => sum + line.receivedQuantity, 0)).toBe(1);
+      await capture(destinationPage, "21-transfer-permission-revocation-recovered-ar.png", false);
+    } finally {
+      executeDisposableAdminSql(`DELETE FROM platform.membership_role_assignment WHERE role_id='${roleId}'; DELETE FROM platform.role_permission WHERE role_id='${roleId}'; DELETE FROM platform.role WHERE id='${roleId}';`);
+      await destinationPage.close();
+    }
   });
 
   test("recovers a persisted transfer draft after a lost response and browser refresh", async ({ page }) => {

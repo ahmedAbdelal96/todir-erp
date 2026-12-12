@@ -397,6 +397,8 @@ export function useInventoryMutations(legalEntityId: string) {
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "negative-stock-conditions"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "transfers"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "reservations"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "lots"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "serials"] });
   };
 
   const receiveStock = useMutation({
