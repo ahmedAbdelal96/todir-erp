@@ -5,13 +5,14 @@ import type { WorkspaceOutletContext } from "../../../app/router/route-contract.
 import {
   useInventoryScope,
   useInventoryPermissions,
-  useWarehouses,
-  useStockBalances
+  useWarehouses
 } from "../hooks/use-inventory-queries.ts";
 import { StockTab } from "../features/stock/stock-tab.tsx";
 import { ReceiveStockModal } from "../features/operations/receive-stock-modal.tsx";
 import { IssueStockModal } from "../features/operations/issue-stock-modal.tsx";
 import { TransferModal } from "../features/transfers/transfer-modal.tsx";
+import { Alert } from "../../../components/primitives/alert.tsx";
+import { Button } from "../../../components/primitives/button.tsx";
 
 export function InventoryBalancesPage(): React.JSX.Element {
   const { t } = useTranslation("inventory");
@@ -23,8 +24,8 @@ export function InventoryBalancesPage(): React.JSX.Element {
   const [isIssueOpen, setIsIssueOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
 
-  const { data: warehouses = [] } = useWarehouses(legalEntityId);
-  const { data: balances = [] } = useStockBalances(legalEntityId);
+  const warehousesQuery = useWarehouses(legalEntityId);
+  const warehouses = warehousesQuery.data ?? [];
 
   return (
     <div
@@ -63,10 +64,20 @@ export function InventoryBalancesPage(): React.JSX.Element {
       </header>
 
       <main>
+        {warehousesQuery.isError && <Alert variant="danger" title={t("errors.stockDataLoadFailed")}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            <span>{t("errors.stockDataLoadFailedDescription")}</span>
+            <Button variant="secondary" onPress={() => void warehousesQuery.refetch()}>{t("common.retry")}</Button>
+          </div>
+        </Alert>}
+        {warehousesQuery.isLoading && <div role="status" aria-live="polite" aria-busy="true">{t("stock.loadingWarehouses")}</div>}
         <StockTab
           legalEntityId={legalEntityId}
-          balances={balances}
           warehouses={warehouses}
+          canReadStock={permissions.canReadStock}
+          canConfirmReceipt={permissions.canConfirmReceipt && !warehousesQuery.isLoading && !warehousesQuery.isError}
+          canConfirmIssue={permissions.canConfirmIssue && !warehousesQuery.isLoading && !warehousesQuery.isError}
+          canCreateTransfer={permissions.canCreateTransfer && !warehousesQuery.isLoading && !warehousesQuery.isError}
           onOpenReceive={() => setIsReceiveOpen(true)}
           onOpenIssue={() => setIsIssueOpen(true)}
           onOpenTransfer={() => setIsTransferOpen(true)}
@@ -80,6 +91,7 @@ export function InventoryBalancesPage(): React.JSX.Element {
           legalEntityId={legalEntityId}
           warehouses={warehouses}
           canManageValuation={permissions.canManageValuation}
+          canManageProfile={permissions.canManageProfiles}
           onClose={() => setIsReceiveOpen(false)}
         />
       )}
@@ -88,6 +100,9 @@ export function InventoryBalancesPage(): React.JSX.Element {
           isOpen={isIssueOpen}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
+          canOverrideNegative={permissions.canOverrideNegative}
+          canReadStock={permissions.canReadStock}
+          canReadTraceability={permissions.canManageTraceability}
           onClose={() => setIsIssueOpen(false)}
         />
       )}

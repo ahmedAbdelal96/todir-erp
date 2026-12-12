@@ -25,6 +25,7 @@ import type {
   AddCountLineRequest,
   InventoryAsOf,
   InventoryBalanceSummary,
+  InventoryBalancesPage,
   InventoryLocation,
   InventoryLocationSuggestion,
   InventoryLot,
@@ -33,6 +34,10 @@ import type {
   InventoryReservation,
   InventoryMovementPage,
   InventoryOperationResult,
+  IssueStockBatchRequest,
+  IssueStockBatchResult,
+  ReceiveStockBatchRequest,
+  ReceiveStockBatchResult,
   OpeningStockBatchView,
   OpeningStockBatchValidationView,
   InventoryPolicy,
@@ -178,6 +183,34 @@ export const inventoryApi = {
     return httpClient<readonly StockBalance[]>(entityPath(entityId, `/balances${suffix}`));
   },
 
+  getBalancesPage: (
+    entityId: string,
+    params?: { productVariantId?: string; warehouseId?: string; cursor?: string; limit?: number }
+  ): Promise<InventoryBalancesPage> => {
+    const q = new URLSearchParams();
+    if (params?.productVariantId) q.set("productVariantId", params.productVariantId);
+    if (params?.warehouseId) q.set("warehouseId", params.warehouseId);
+    if (params?.cursor) q.set("cursor", params.cursor);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const suffix = q.toString() ? `?${q.toString()}` : "";
+    return httpClient<InventoryBalancesPage>(entityPath(entityId, `/balances/page${suffix}`));
+  },
+
+  getAllBalancesForProduct: async (
+    entityId: string,
+    params: { productVariantId: string; warehouseId?: string }
+  ): Promise<readonly StockBalance[]> => {
+    const items: StockBalance[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await inventoryApi.getBalancesPage(entityId, { ...params, ...(cursor ? { cursor } : {}), limit: 500 });
+      items.push(...page.items);
+      cursor = page.hasMore ? page.nextCursor ?? undefined : undefined;
+      if (page.hasMore && !cursor) throw new Error("Inventory balance page did not provide a continuation cursor.");
+    } while (cursor);
+    return items;
+  },
+
   getBalanceSummary: (entityId: string, warehouseId?: string): Promise<InventoryBalanceSummary> => {
     const suffix = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : "";
     return httpClient<InventoryBalanceSummary>(entityPath(entityId, `/balances/summary${suffix}`));
@@ -274,8 +307,20 @@ export const inventoryApi = {
       body: JSON.stringify(request)
     }),
 
+  receiveStockBatch: (entityId: string, request: ReceiveStockBatchRequest): Promise<ReceiveStockBatchResult> =>
+    httpClient<ReceiveStockBatchResult>(entityPath(entityId, "/receipts/batch"), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
   issueStock: (entityId: string, request: ConfirmStockMovementRequest): Promise<InventoryOperationResult> =>
     httpClient<InventoryOperationResult>(entityPath(entityId, "/issues/confirm"), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  issueStockBatch: (entityId: string, request: IssueStockBatchRequest): Promise<IssueStockBatchResult> =>
+    httpClient<IssueStockBatchResult>(entityPath(entityId, "/issues/batch"), {
       method: "POST",
       body: JSON.stringify(request)
     }),

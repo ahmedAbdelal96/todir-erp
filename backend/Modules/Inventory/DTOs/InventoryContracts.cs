@@ -46,6 +46,14 @@ public sealed record EnterPhysicalCountScanRequest(string Code, string CommandId
 public sealed record PhysicalCountScanResult(PhysicalCountView Summary, Guid LineId);
 public sealed record InventoryOperationResult(Guid OperationId, string OperationNumber, string Status,
     IReadOnlyList<Guid> MovementIds, bool IdempotentReplay);
+public sealed record IssueStockBatchLineRequest(Guid LineId, ConfirmStockMovementRequest Movement);
+public sealed record IssueStockBatchRequest(Guid DocumentId, IReadOnlyList<IssueStockBatchLineRequest> Lines);
+public sealed record IssueStockBatchResult(Guid DocumentId, IReadOnlyList<InventoryOperationResult> Operations,
+    bool IdempotentReplay);
+public sealed record ReceiveStockBatchLineRequest(Guid LineId, ConfirmStockMovementRequest Movement);
+public sealed record ReceiveStockBatchRequest(Guid DocumentId, IReadOnlyList<ReceiveStockBatchLineRequest> Lines);
+public sealed record ReceiveStockBatchResult(Guid DocumentId, IReadOnlyList<InventoryOperationResult> Operations,
+    bool IdempotentReplay);
 public sealed record InventoryBalanceView(Guid ProductVariantId, Guid WarehouseId, Guid LocationId,
     string StockStatus, Guid? LotId, Guid? SerialId, decimal OnHandBaseQuantity,
     decimal ReservedBaseQuantity, decimal AvailableBaseQuantity, long Version, long LastMovementSequence,

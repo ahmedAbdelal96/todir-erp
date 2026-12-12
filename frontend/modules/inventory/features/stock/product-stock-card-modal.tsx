@@ -6,7 +6,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { LocalDateDisplay } from "../../../../components/fields/local-date-display.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { InventoryStatusBadge } from "../../components/inventory-status-badge.tsx";
-import { useMovementHistory } from "../../hooks/use-inventory-queries.ts";
+import { useCompleteProductBalances, useMovementHistory } from "../../hooks/use-inventory-queries.ts";
 import { toQty } from "../../utils.ts";
 import type { StockBalance, Warehouse } from "../../types.ts";
 
@@ -47,7 +47,8 @@ export function ProductStockCardModal({
 }: ProductStockCardModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
 
-  const productBalances = balances.filter(b => b.productVariantId === productVariantId);
+  const productBalancesQuery = useCompleteProductBalances(legalEntityId, productVariantId);
+  const productBalances = productBalancesQuery.data ?? balances.filter(b => b.productVariantId === productVariantId);
   const productIdentity = productBalances[0];
   const pageSize = 25;
   const [historyCursor, setHistoryCursor] = useState<HistoryCursor | null>(null);

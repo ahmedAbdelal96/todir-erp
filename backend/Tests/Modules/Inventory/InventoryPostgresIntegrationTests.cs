@@ -336,6 +336,138 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task IssueBatchCommitsAtomicallyAndRejectsChangedDocumentReplay()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0002:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"ISS-{suffix[..8]}", "T01 issue batch", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var lot = await repository.CreateLotAsync(tenant, actorId, entityId,
+            new CreateLotRequest(variantId, $"ISS-LOT-{suffix[..8]}", null, today.AddDays(30), "Issue batch acceptance"),
+            Guid.CreateVersion7(), default);
+        await repository.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 10m, today, today,
+                $"inventory-issue-batch-receipt-{suffix}", "inventory", null, LotId: lot.Id), Guid.CreateVersion7(), null, default);
+        var documentId = Guid.CreateVersion7();
+        IssueStockBatchLineRequest Line(decimal quantity) => new(Guid.CreateVersion7(),
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, quantity, today, today,
+                "caller-key-is-normalized", "inventory", null, LotId: lot.Id));
+        var request = new IssueStockBatchRequest(documentId, [Line(3m), Line(2m)]);
+        var before = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        var posted = await repository.IssueBatchAsync(tenant, actorId, entityId, request, Guid.CreateVersion7(), null, default);
+        Assert.False(posted.IdempotentReplay);
+        Assert.Equal(2, posted.Operations.Count);
+        var afterPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        Assert.Equal(before.Operations + 2, afterPost.Operations);
+        Assert.Equal(before.Movements + 2, afterPost.Movements);
+        Assert.Equal(before.Audit + 2, afterPost.Audit);
+        Assert.Equal(before.Outbox + 2, afterPost.Outbox);
+        Assert.Equal(5m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+
+        var afterCommit = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        var replay = await repository.IssueBatchAsync(tenant, actorId, entityId, request, Guid.CreateVersion7(), null, default);
+        Assert.True(replay.IdempotentReplay);
+        Assert.Equal(posted.Operations.Select(item => item.OperationId), replay.Operations.Select(item => item.OperationId));
+        Assert.Equal(afterCommit, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+        var changed = request with { Lines = [request.Lines[0], request.Lines[1] with { Movement = request.Lines[1].Movement with { EnteredQuantity = 1m } }] };
+        var conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId,
+            entityId, changed, Guid.CreateVersion7(), null, default));
+        Assert.Equal("inventory.idempotency_conflict", conflict.Code);
+        var addedLine = request with { Lines = [.. request.Lines, Line(1m)] };
+        conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId,
+            entityId, addedLine, Guid.CreateVersion7(), null, default));
+        Assert.Equal("inventory.idempotency_conflict", conflict.Code);
+        Assert.Equal(afterCommit, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+
+        var invalidDocument = Guid.CreateVersion7();
+        var invalid = new IssueStockBatchRequest(invalidDocument, [Line(2m), Line(100m)]);
+        var beforeInvalid = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId, entityId,
+            invalid, Guid.CreateVersion7(), null, default));
+        Assert.Equal(beforeInvalid, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+        Assert.Equal(5m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+    }
+
+    [Fact]
+    public async Task ReceiptDocumentBatchCommitsAtomicallyAndRejectsChangedReplay()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0002:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"REC-{suffix[..8]}", "T01 receipt batch", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var lot = await repository.CreateLotAsync(tenant, actorId, entityId,
+            new CreateLotRequest(variantId, $"REC-LOT-{suffix[..8]}", null, today.AddDays(30), "Receipt batch acceptance"),
+            Guid.CreateVersion7(), default);
+        var documentId = Guid.CreateVersion7();
+        ReceiveStockBatchLineRequest Line(decimal quantity) => new(Guid.CreateVersion7(),
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, quantity, today, today,
+                "caller-key-is-normalized", "inventory", null, LotId: lot.Id));
+        var request = new ReceiveStockBatchRequest(documentId, [Line(3m), Line(2m)]);
+        var before = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        var posted = await repository.ReceiveStockDocumentBatchAsync(tenant, actorId, entityId, request,
+            Guid.CreateVersion7(), null, default);
+        Assert.False(posted.IdempotentReplay);
+        Assert.Equal(2, posted.Operations.Count);
+        var afterCommit = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        Assert.Equal(before.Operations + 2, afterCommit.Operations);
+        Assert.Equal(before.Movements + 2, afterCommit.Movements);
+        Assert.Equal(before.Audit + 2, afterCommit.Audit);
+        Assert.Equal(before.Outbox + 2, afterCommit.Outbox);
+        Assert.Equal(5m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+
+        var replay = await repository.ReceiveStockDocumentBatchAsync(tenant, actorId, entityId, request,
+            Guid.CreateVersion7(), null, default);
+        Assert.True(replay.IdempotentReplay);
+        Assert.Equal(posted.Operations.Select(item => item.OperationId), replay.Operations.Select(item => item.OperationId));
+        Assert.Equal(afterCommit, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+
+        var changed = request with { Lines = [request.Lines[0], request.Lines[1] with { Movement = request.Lines[1].Movement with { EnteredQuantity = 1m } }] };
+        var conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveStockDocumentBatchAsync(tenant,
+            actorId, entityId, changed, Guid.CreateVersion7(), null, default));
+        Assert.Equal("inventory.idempotency_conflict", conflict.Code);
+        var addedLine = request with { Lines = [.. request.Lines, Line(1m)] };
+        conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveStockDocumentBatchAsync(tenant,
+            actorId, entityId, addedLine, Guid.CreateVersion7(), null, default));
+        Assert.Equal("inventory.idempotency_conflict", conflict.Code);
+        Assert.Equal(afterCommit, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+
+        var invalidDocument = Guid.CreateVersion7();
+        var invalid = new ReceiveStockBatchRequest(invalidDocument,
+            [Line(2m), Line(0m)]);
+        var beforeInvalid = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        await Assert.ThrowsAsync<InventoryException>(() => repository.ReceiveStockDocumentBatchAsync(tenant, actorId,
+            entityId, invalid, Guid.CreateVersion7(), null, default));
+        Assert.Equal(beforeInvalid, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+        Assert.Equal(5m, Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default)).OnHandBaseQuantity);
+    }
+
+    [Fact]
     public async Task ConcurrentIssuesOfEightFromFreeTenCommitExactlyOnce()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
@@ -424,6 +556,57 @@ public sealed class InventoryPostgresIntegrationTests
         Assert.Equal(100m, released.Sum(row => row.OnHandBaseQuantity));
         Assert.Equal(90m, Assert.Single(released, row => row.StockStatus == "Available").OnHandBaseQuantity);
         Assert.Equal(10m, Assert.Single(released, row => row.StockStatus == "QualityHold").OnHandBaseQuantity);
+    }
+
+    [Fact]
+    public async Task AvailabilityExcludesHeldAndDamagedStockWhilePreservingPhysicalQuantities()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0002:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"AVL-{suffix[..8]}", "T01 availability", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var lot = await repository.CreateLotAsync(tenant, actorId, entityId,
+            new CreateLotRequest(variantId, $"AVL-{suffix[..8]}", today.AddDays(-1), today.AddDays(365), "T01"), Guid.CreateVersion7(), default);
+        await repository.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 100m, today, today,
+                $"inventory-availability-receipt-{suffix}", "inventory", null, LotId: lot.Id), Guid.CreateVersion7(), null, default);
+        await repository.ChangeStockStatusAsync(tenant, actorId, entityId,
+            new ChangeStockStatusRequest(variantId, warehouse.Id, null, unitId, 15m, StockStatus.Available,
+                StockStatus.QualityHold, today, today, $"inventory-availability-hold-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), null, default);
+        await repository.ChangeStockStatusAsync(tenant, actorId, entityId,
+            new ChangeStockStatusRequest(variantId, warehouse.Id, null, unitId, 5m, StockStatus.Available,
+                StockStatus.Damaged, today, today, $"inventory-availability-damaged-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), null, default);
+        var reservation = await repository.ReserveAsync(tenant, actorId, entityId,
+            new ReserveStockRequest(variantId, warehouse.Id, null, 20m, "inventory", Guid.CreateVersion7(),
+                Guid.CreateVersion7(), $"inventory-availability-reservation-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default);
+
+        var balances = await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 100, default);
+        Assert.Equal(100m, balances.Sum(row => row.OnHandBaseQuantity));
+        Assert.Equal(20m, balances.Sum(row => row.ReservedBaseQuantity));
+        Assert.Equal(60m, balances.Sum(row => row.AvailableBaseQuantity));
+        Assert.Equal(0m, Assert.Single(balances, row => row.StockStatus == "QualityHold").AvailableBaseQuantity);
+        Assert.Equal(0m, Assert.Single(balances, row => row.StockStatus == "Damaged").AvailableBaseQuantity);
+        var page = await repository.GetBalancesPageAsync(tenant, entityId, variantId, warehouse.Id, null, 100, default);
+        Assert.Equal(60m, page.Items.Sum(row => row.AvailableBaseQuantity));
+        var availability = Assert.Single(await repository.GetBatchAvailabilityAsync(tenant,
+            new InventoryAvailabilityRequest(variantId, entityId, WarehouseIds: [warehouse.Id]), default));
+        Assert.Equal(80m, availability.OnHand);
+        Assert.Equal(20m, availability.Reserved);
+        Assert.Equal(60m, availability.Available);
+        await repository.ReleaseReservationAsync(tenant, actorId, entityId, reservation.ReservationId, Guid.CreateVersion7(), default);
     }
 
     [Fact]

@@ -13,7 +13,7 @@
   },
   "owns": {
     "schema": "business_inventory",
-    "entities": ["warehouse", "movement_sequence", "location", "product_inventory_profile", "inventory_operation", "stock_movement_entry", "stock_balance", "negative_stock_condition", "reservation", "reservation_allocation", "reservation_event", "inventory_transfer", "transfer_receipt", "transfer_event", "lot", "serial", "physical_count", "count_line", "valuation_entry", "cost_layer", "cost_layer_consumption", "cost_state", "inventory_audit", "inventory_policy", "inventory_adjustment_request", "opening_stock_batch", "opening_stock_batch_line"]
+    "entities": ["warehouse", "movement_sequence", "location", "product_inventory_profile", "inventory_operation", "stock_movement_entry", "stock_balance", "negative_stock_condition", "reservation", "reservation_allocation", "reservation_event", "inventory_transfer", "transfer_receipt", "transfer_event", "lot", "serial", "physical_count", "count_line", "valuation_entry", "cost_layer", "cost_layer_consumption", "cost_state", "inventory_audit", "inventory_policy", "inventory_adjustment_request", "opening_stock_batch", "opening_stock_batch_line", "issue_batch", "issue_batch_line", "receipt_batch", "receipt_batch_line"]
   },
   "permissions": [
     "inventory.stock.read", "inventory.history.read", "inventory.stock.status.change", "inventory.cost.read", "inventory.valuation.read",
@@ -28,7 +28,7 @@
     "inventory.reconciliation.read", "inventory.audit.view"
   ],
   "capabilities": {
-    "provides": ["inventory.availability", "inventory.reservations", "inventory.receipts", "inventory.purchase-receipts", "inventory.purchase-returns", "inventory.issues", "inventory.transfers", "inventory.history", "inventory.valuation", "inventory.reconciliation", "inventory.scan-resolution", "inventory.opening-batches", "inventory.read-models", "inventory.warehouse-picking", "inventory.warehouse-putaway"],
+    "provides": ["inventory.availability", "inventory.reservations", "inventory.receipts", "inventory.receipt-batches", "inventory.purchase-receipts", "inventory.purchase-returns", "inventory.issues", "inventory.issue-batches", "inventory.transfers", "inventory.history", "inventory.valuation", "inventory.reconciliation", "inventory.scan-resolution", "inventory.opening-batches", "inventory.read-models", "inventory.warehouse-picking", "inventory.warehouse-putaway"],
     "consumes": ["catalog.product", "catalog.quantity-conversion", "finbase.money", "ledger.semantic-facts", "platform.transaction-coordination", "platform.outbox"]
   },
   "messaging": {

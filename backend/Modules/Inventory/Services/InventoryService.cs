@@ -289,6 +289,10 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         return operations;
     }
     public Task<InventoryOperationResult> IssueAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false) => repository.IssueAsync(tenant, actor, entity, request, correlationId, traceParent, ct, canOverrideNegativeStock);
+    public Task<IssueStockBatchResult> IssueBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        IssueStockBatchRequest request, Guid correlationId, string? traceParent, CancellationToken ct,
+        bool canOverrideNegativeStock = false) => repository.IssueBatchAsync(tenant, actor, entity, request,
+            correlationId, traceParent, ct, canOverrideNegativeStock);
     public Task<InventoryOperationResult> ConsumeReservationAsync(TenantId tenant, Guid actor, Guid entity, Guid reservationId, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.IssueAsync(tenant, actor, entity, request, correlationId, traceParent, ct, reservationId: reservationId);
     public Task<InventoryOperationResult> OpenAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.OpenAsync(tenant, actor, entity, request, correlationId, traceParent, ct);
     public Task<OpeningStockBatchView> CreateOpeningBatchAsync(TenantId tenant, Guid actor, Guid entity,

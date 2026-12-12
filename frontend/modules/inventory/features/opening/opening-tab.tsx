@@ -46,7 +46,8 @@ export function OpeningTab({ legalEntityId, warehouses, canManageValuation, canP
   useEffect(() => {
     if (!historyQuery.data) return;
     const next = historyQuery.data.items.map(item => ({
-      id: item.operationId,
+      // One operation may contain multiple movement rows; key the rendered row by its immutable movement identity.
+      id: item.id,
       productVariantId: item.productVariantId,
       warehouseName: warehouses.find(warehouse => warehouse.id === item.warehouseId)?.name ?? item.warehouseId,
       quantity: item.signedBaseQuantity,

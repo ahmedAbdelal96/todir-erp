@@ -9,10 +9,13 @@ import type {
   StockStatus,
   PhysicalCount,
   PhysicalCountLine,
-  InventoryValuationSnapshot
+  InventoryValuationSnapshot,
+  ReceiveStockBatchRequest
 } from "../public.ts";
-import { compareQuantities, summarizeStockBalances, toQty, toMoneyVal } from "../utils.ts";
+import { compareQuantities, multiplyQuantities, summarizeStockBalances, toQty, toMoneyVal } from "../utils.ts";
 import { mapInventoryError, mapInventoryErrorCode } from "../services/inventory-error-map.ts";
+import { inventoryApi } from "../services/inventory-api.ts";
+import { resetCsrfToken } from "../../../core/api/http-client.ts";
 
 describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
   it("formats quantities and monetary values safely without floating point inaccuracies", () => {
@@ -57,6 +60,133 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
     });
     assert.equal(compareQuantities("3.01", "3"), 1);
     assert.equal(compareQuantities("3.0", "3"), 0);
+  });
+
+  it("compares entered UOM quantities after exact conversion to base units", () => {
+    assert.equal(multiplyQuantities("1", "12"), "12");
+    assert.equal(multiplyQuantities("1.25", "12"), "15");
+    assert.equal(multiplyQuantities("0.1", "0.2"), "0.02");
+    assert.equal(compareQuantities(multiplyQuantities("1", "12"), "11.999"), 1);
+    assert.equal(compareQuantities(multiplyQuantities("1", "12"), "12"), 0);
+  });
+
+  it("loads every cursor page for a product availability check", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: string[] = [];
+    const firstBalance: StockBalance = {
+      productVariantId: "variant-a", warehouseId: "warehouse-a", locationId: "location-a", stockStatus: "Available",
+      onHandBaseQuantity: 8, reservedBaseQuantity: 1, availableBaseQuantity: 7, version: 1, lastMovementSequence: 1
+    };
+    const secondBalance: StockBalance = { ...firstBalance, locationId: "location-b", onHandBaseQuantity: 6, availableBaseQuantity: 6, lastMovementSequence: 2 };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requests.push(url);
+      const response = requests.length === 1
+        ? { items: [firstBalance], hasMore: true, nextCursor: "next-page-token" }
+        : { items: [secondBalance], hasMore: false, nextCursor: null };
+      return new Response(JSON.stringify(response), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const balances = await inventoryApi.getAllBalancesForProduct("entity-a", { productVariantId: "variant-a", warehouseId: "warehouse-a" });
+      assert.equal(balances.length, 2);
+      assert.equal(balances[1]?.locationId, "location-b");
+      assert.equal(requests.length, 2);
+      assert.ok(requests[0]?.includes("/balances/page?"));
+      assert.ok(requests[0]?.includes("productVariantId=variant-a"));
+      assert.ok(requests[1]?.includes("cursor=next-page-token"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("posts issue batches with the stable document and line identities in the backend contract", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: { url: string; init?: RequestInit }[] = [];
+    resetCsrfToken();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, ...(init ? { init } : {}) });
+      const payload = url.endsWith("/api/v1/auth/csrf") ? { token: "test-csrf" } : {
+        documentId: "document-a", operations: [], idempotentReplay: false
+      };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    const request = {
+      documentId: "document-a",
+      lines: [{
+        lineId: "line-a",
+        movement: {
+          productVariantId: "variant-a", warehouseId: "warehouse-a", enteredUomId: "carton",
+          enteredQuantity: 1, expectedConversionFactorSnapshot: 12, operationalDate: "2026-12-12",
+          postingDate: "2026-12-12", idempotencyKey: "issue-batch:document-a:line-a",
+          sourceModule: "inventory", sourceDocumentId: "document-a", status: "Available"
+        }
+      }]
+    } as const;
+    try {
+      await inventoryApi.issueStockBatch("entity-a", request);
+      const mutation = requests.find((entry) => entry.url.endsWith("/issues/batch"));
+      assert.ok(mutation);
+      assert.equal(mutation.init?.method, "POST");
+      assert.deepEqual(JSON.parse(String(mutation.init?.body)), request);
+    } finally {
+      globalThis.fetch = originalFetch;
+      resetCsrfToken();
+    }
+  });
+
+  it("posts receipt batches with stable document and line identities and shared header context", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: { url: string; init?: RequestInit }[] = [];
+    resetCsrfToken();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, ...(init ? { init } : {}) });
+      const payload = url.endsWith("/api/v1/auth/csrf") ? { token: "test-csrf" } : {
+        documentId: "receipt-document-a", operations: [], idempotentReplay: false
+      };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    const movement = (productVariantId: string, lineId: string) => ({
+      productVariantId,
+      warehouseId: "warehouse-a",
+      locationId: null,
+      enteredUomId: "carton",
+      enteredQuantity: 2,
+      expectedConversionFactorSnapshot: 12,
+      operationalDate: "2026-12-12",
+      postingDate: "2026-12-12",
+      idempotencyKey: `receipt-batch:receipt-document-a:${lineId}`,
+      sourceModule: "inventory",
+      sourceDocumentId: "receipt-document-a",
+      status: "Available" as const,
+      unitCost: 5,
+      currencyCode: "EGP"
+    });
+    const request: ReceiveStockBatchRequest = {
+      documentId: "receipt-document-a",
+      lines: [
+        { lineId: "receipt-line-a", movement: movement("variant-a", "receipt-line-a") },
+        { lineId: "receipt-line-b", movement: movement("variant-b", "receipt-line-b") }
+      ]
+    };
+    try {
+      const result = await inventoryApi.receiveStockBatch("entity-a", request);
+      const mutation = requests.find((entry) => entry.url.endsWith("/receipts/batch"));
+      assert.ok(mutation);
+      assert.equal(mutation.init?.method, "POST");
+      assert.deepEqual(JSON.parse(String(mutation.init?.body)), request);
+      assert.equal(result.documentId, request.documentId);
+      assert.equal(request.lines[0]?.movement.warehouseId, request.lines[1]?.movement.warehouseId);
+      assert.equal(request.lines[0]?.movement.operationalDate, request.lines[1]?.movement.operationalDate);
+      assert.equal(request.lines[0]?.movement.postingDate, request.lines[1]?.movement.postingDate);
+      assert.equal(request.lines[0]?.movement.currencyCode, request.lines[1]?.movement.currencyCode);
+      assert.equal(request.lines[0]?.movement.expectedConversionFactorSnapshot, 12);
+      assert.notEqual(request.lines[0]?.lineId, request.lines[1]?.lineId);
+    } finally {
+      globalThis.fetch = originalFetch;
+      resetCsrfToken();
+    }
   });
 
   it("maps RFC-7807 inventory domain errors to expected localization keys", () => {

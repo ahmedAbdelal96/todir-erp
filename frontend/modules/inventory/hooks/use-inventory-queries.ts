@@ -27,6 +27,8 @@ import type {
   EnterCountLineRequest,
   EnterCountLinesBatchRequest,
   EnterPhysicalCountScanRequest,
+  IssueStockBatchRequest,
+  ReceiveStockBatchRequest,
   ResolveInventoryScanRequest,
   AddCountLineRequest,
   MoveLocationRequest,
@@ -155,18 +157,20 @@ export function useWarehouses(legalEntityId: string) {
   });
 }
 
-export function useInventoryLots(legalEntityId: string) {
+export function useInventoryLots(legalEntityId: string, enabled = true) {
   return useQuery({
     queryKey: ["inventory", legalEntityId, "lots"],
     queryFn: () => inventoryApi.listLots(legalEntityId),
+    enabled: Boolean(legalEntityId) && enabled,
     staleTime: 10_000
   });
 }
 
-export function useInventorySerials(legalEntityId: string) {
+export function useInventorySerials(legalEntityId: string, enabled = true) {
   return useQuery({
     queryKey: ["inventory", legalEntityId, "serials"],
     queryFn: () => inventoryApi.listSerials(legalEntityId),
+    enabled: Boolean(legalEntityId) && enabled,
     staleTime: 10_000
   });
 }
@@ -238,6 +242,28 @@ export function useStockBalanceSummary(legalEntityId: string, warehouseId?: stri
   return useQuery({
     queryKey: ["inventory", legalEntityId, "balances-summary", warehouseId],
     queryFn: () => inventoryApi.getBalanceSummary(legalEntityId, warehouseId),
+    staleTime: 10_000
+  });
+}
+
+export function useStockBalancesPage(
+  legalEntityId: string,
+  params: { productVariantId?: string; warehouseId?: string; cursor?: string },
+  enabled = true
+) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "balances", "page", params.productVariantId, params.warehouseId, params.cursor],
+    queryFn: () => inventoryApi.getBalancesPage(legalEntityId, { ...params, limit: 100 }),
+    enabled: Boolean(legalEntityId) && enabled,
+    staleTime: 10_000
+  });
+}
+
+export function useCompleteProductBalances(legalEntityId: string, productVariantId?: string, warehouseId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "balances", "complete-product", productVariantId, warehouseId],
+    queryFn: () => inventoryApi.getAllBalancesForProduct(legalEntityId, { productVariantId: productVariantId!, ...(warehouseId ? { warehouseId } : {}) }),
+    enabled: Boolean(legalEntityId && productVariantId) && enabled,
     staleTime: 10_000
   });
 }
@@ -347,6 +373,7 @@ export function useInventoryMutations(legalEntityId: string) {
 
   const invalidateStock = () => {
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "balances"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "balances-summary"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "history"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "locator"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "negative-stock-conditions"] });
@@ -359,8 +386,18 @@ export function useInventoryMutations(legalEntityId: string) {
     onSuccess: invalidateStock
   });
 
+  const receiveStockBatch = useMutation({
+    mutationFn: (request: ReceiveStockBatchRequest) => inventoryApi.receiveStockBatch(legalEntityId, request),
+    onSuccess: invalidateStock
+  });
+
   const issueStock = useMutation({
     mutationFn: (request: ConfirmStockMovementRequest) => inventoryApi.issueStock(legalEntityId, request),
+    onSuccess: invalidateStock
+  });
+
+  const issueStockBatch = useMutation({
+    mutationFn: (request: IssueStockBatchRequest) => inventoryApi.issueStockBatch(legalEntityId, request),
     onSuccess: invalidateStock
   });
 
@@ -631,7 +668,9 @@ export function useInventoryMutations(legalEntityId: string) {
 
   return {
     receiveStock,
+    receiveStockBatch,
     issueStock,
+    issueStockBatch,
     postOpeningStock,
     createOpeningStockBatch,
     correctOpeningStockBatchLine,

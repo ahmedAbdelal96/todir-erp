@@ -279,6 +279,40 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await command.ExecuteScalarAsync(ct) as Guid?;
     }
 
+    public async Task<Guid?> GetAdjustmentWarehouseIdAsync(TenantId tenant, Guid entity, Guid requestId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select warehouse_id from business_inventory.inventory_adjustment_request where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, requestId);
+        return await command.ExecuteScalarAsync(ct) as Guid?;
+    }
+
+    public async Task<Guid?> GetReservationWarehouseIdAsync(TenantId tenant, Guid entity, Guid reservationId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select warehouse_id from business_inventory.reservation where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, reservationId);
+        return await command.ExecuteScalarAsync(ct) as Guid?;
+    }
+
+    public async Task<IReadOnlyList<Guid>?> GetOperationWarehouseIdsAsync(TenantId tenant, Guid entity, Guid operationId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select distinct warehouse_id from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and operation_id=$3 order by warehouse_id", connection);
+        Add(command, tenant.Value, entity, operationId);
+        var result = new List<Guid>(); await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) result.Add(reader.GetGuid(0));
+        return result.Count == 0 ? null : result;
+    }
+
+    public async Task<Guid?> GetLocationWarehouseIdAsync(TenantId tenant, Guid entity, Guid locationId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select warehouse_id from business_inventory.location where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, locationId);
+        return await command.ExecuteScalarAsync(ct) as Guid?;
+    }
+
     public async Task<IReadOnlyList<InventoryReservationView>> ListReservationsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct)
     {
         if (limit is < 1 or > 500) throw new InventoryException("inventory.page_size_invalid");
@@ -405,10 +439,160 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }, ct);
     }
 
+    public async Task<ReceiveStockBatchResult> ReceiveStockDocumentBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        ReceiveStockBatchRequest request, Guid correlationId, string? traceParent, CancellationToken ct)
+    {
+        if (request.Lines is null || request.DocumentId == Guid.Empty || request.Lines.Count is < 1 or > 500
+            || request.Lines.Any(line => line.LineId == Guid.Empty)
+            || request.Lines.Select(line => line.LineId).Distinct().Count() != request.Lines.Count
+            || request.Lines.Select(line => line.Movement.WarehouseId).Distinct().Count() != 1
+            || request.Lines.Any(line => line.Movement.OperationalDate != request.Lines[0].Movement.OperationalDate
+                || line.Movement.PostingDate != request.Lines[0].Movement.PostingDate))
+            throw new InventoryException("inventory.batch_line_count_invalid");
+
+        var normalized = request.Lines.Select(line => line.Movement with
+        {
+            SourceModule = "inventory",
+            SourceDocumentId = request.DocumentId,
+            IdempotencyKey = $"receipt-batch:{request.DocumentId:D}:{line.LineId:D}"
+        }).ToArray();
+        var hash = Hash(new { request.DocumentId, Lines = request.Lines.Select((line, index) => new { line.LineId, Movement = normalized[index] }).ToArray() });
+
+        var result = await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await LockIdempotencyAsync(context, tenant.Value, entity, "inventory", $"receipt-batch:{request.DocumentId:D}", token);
+            await using (var prior = new NpgsqlCommand("select request_hash,line_count from business_inventory.receipt_batch where tenant_id=$1 and legal_entity_id=$2 and document_id=$3", context.Connection, context.Transaction))
+            {
+                Add(prior, tenant.Value, entity, request.DocumentId);
+                await using var priorReader = await prior.ExecuteReaderAsync(token);
+                if (await priorReader.ReadAsync(token))
+                {
+                    if (!string.Equals(priorReader.GetString(0).Trim(), hash, StringComparison.Ordinal)
+                        || priorReader.GetInt32(1) != request.Lines.Count)
+                        throw new InventoryException("inventory.idempotency_conflict");
+                    await priorReader.DisposeAsync();
+                    var replayed = new List<InventoryOperationResult>(normalized.Length);
+                    for (var index = 0; index < request.Lines.Count; index++)
+                    {
+                        var line = request.Lines[index];
+                        await using var existing = new NpgsqlCommand("select operation.id,operation.operation_number,operation.status from business_inventory.receipt_batch_line batch_line join business_inventory.inventory_operation operation on operation.tenant_id=batch_line.tenant_id and operation.legal_entity_id=batch_line.legal_entity_id and operation.id=batch_line.operation_id where batch_line.tenant_id=$1 and batch_line.legal_entity_id=$2 and batch_line.document_id=$3 and batch_line.line_id=$4 and batch_line.line_number=$5", context.Connection, context.Transaction);
+                        Add(existing, tenant.Value, entity, request.DocumentId, line.LineId, index + 1);
+                        await using var reader = await existing.ExecuteReaderAsync(token);
+                        if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.batch_replay_incomplete");
+                        replayed.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), [], true));
+                    }
+                    return (Operations: (IReadOnlyList<InventoryOperationResult>)replayed, IdempotentReplay: true);
+                }
+            }
+
+            var lookup = new BatchMovementLookupCache();
+            await AcquireBatchIdempotencyLocksAsync(context, tenant.Value, entity, normalized, token);
+            lookup.IdempotencyLocksAcquired = true;
+            var operations = new List<InventoryOperationResult>(normalized.Length);
+            foreach (var movement in normalized)
+                operations.Add(await ConfirmMovementInTransactionAsync(context, tenant, actor, entity, movement,
+                    MovementKind.Receipt, correlationId, traceParent, token, batchLookupCache: lookup));
+
+            var createdAt = clock.GetUtcNow();
+            await using (var header = new NpgsqlCommand("insert into business_inventory.receipt_batch(tenant_id,legal_entity_id,document_id,request_hash,line_count,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7)", context.Connection, context.Transaction))
+            {
+                Add(header, tenant.Value, entity, request.DocumentId, hash, operations.Count, actor, createdAt);
+                await header.ExecuteNonQueryAsync(token);
+            }
+            for (var index = 0; index < operations.Count; index++)
+            {
+                var line = request.Lines[index];
+                await using var insertLine = new NpgsqlCommand("insert into business_inventory.receipt_batch_line(tenant_id,legal_entity_id,document_id,line_id,line_number,operation_id,request_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)", context.Connection, context.Transaction);
+                Add(insertLine, tenant.Value, entity, request.DocumentId, line.LineId, index + 1, operations[index].OperationId,
+                    Hash(new { line.LineId, Movement = normalized[index] }), createdAt);
+                await insertLine.ExecuteNonQueryAsync(token);
+            }
+            return (Operations: (IReadOnlyList<InventoryOperationResult>)operations, IdempotentReplay: false);
+        }, ct);
+
+        return new(request.DocumentId, result.Operations, result.IdempotentReplay);
+    }
+
     public async Task<InventoryOperationResult> IssueAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false, Guid? reservationId = null, bool allowRestrictedStatus = false)
     {
         await ExpireReservationsAsync(tenant, entity, 500, correlationId, ct);
         return await ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Issue, correlationId, traceParent, ct, canOverrideNegativeStock, reservationId, allowRestrictedStatus: allowRestrictedStatus);
+    }
+
+    public async Task<IssueStockBatchResult> IssueBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        IssueStockBatchRequest request, Guid correlationId, string? traceParent, CancellationToken ct,
+        bool canOverrideNegativeStock = false)
+    {
+        if (request.DocumentId == Guid.Empty || request.Lines.Count is < 1 or > 500
+            || request.Lines.Any(line => line.LineId == Guid.Empty)
+            || request.Lines.Select(line => line.LineId).Distinct().Count() != request.Lines.Count
+            || request.Lines.Select(line => line.Movement.WarehouseId).Distinct().Count() != 1
+            || request.Lines.Any(line => line.Movement.OperationalDate != request.Lines[0].Movement.OperationalDate
+                || line.Movement.PostingDate != request.Lines[0].Movement.PostingDate))
+            throw new InventoryException("inventory.batch_line_count_invalid");
+
+        await ExpireReservationsAsync(tenant, entity, 500, correlationId, ct);
+        var normalized = request.Lines.Select(line => line.Movement with
+        {
+            SourceModule = "inventory",
+            SourceDocumentId = request.DocumentId,
+            IdempotencyKey = $"issue-batch:{request.DocumentId:D}:{line.LineId:D}"
+        }).ToArray();
+        var hash = Hash(new { request.DocumentId, Lines = request.Lines.Select((line, index) => new { line.LineId, Movement = normalized[index] }).ToArray() });
+
+        var results = await transactions.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await LockIdempotencyAsync(context, tenant.Value, entity, "inventory", $"issue-batch:{request.DocumentId:D}", token);
+            await using (var prior = new NpgsqlCommand("select request_hash,line_count from business_inventory.issue_batch where tenant_id=$1 and legal_entity_id=$2 and document_id=$3", context.Connection, context.Transaction))
+            {
+                Add(prior, tenant.Value, entity, request.DocumentId);
+                await using var priorReader = await prior.ExecuteReaderAsync(token);
+                if (await priorReader.ReadAsync(token))
+                {
+                    if (!string.Equals(priorReader.GetString(0).Trim(), hash, StringComparison.Ordinal)
+                        || priorReader.GetInt32(1) != request.Lines.Count)
+                        throw new InventoryException("inventory.idempotency_conflict");
+                    await priorReader.DisposeAsync();
+                    var replayed = new List<InventoryOperationResult>(normalized.Length);
+                    for (var index = 0; index < request.Lines.Count; index++)
+                    {
+                        var line = request.Lines[index];
+                        await using var existing = new NpgsqlCommand("select operation.id,operation.operation_number,operation.status from business_inventory.issue_batch_line batch_line join business_inventory.inventory_operation operation on operation.tenant_id=batch_line.tenant_id and operation.legal_entity_id=batch_line.legal_entity_id and operation.id=batch_line.operation_id where batch_line.tenant_id=$1 and batch_line.legal_entity_id=$2 and batch_line.document_id=$3 and batch_line.line_id=$4 and batch_line.line_number=$5", context.Connection, context.Transaction);
+                        Add(existing, tenant.Value, entity, request.DocumentId, line.LineId, index + 1);
+                        await using var reader = await existing.ExecuteReaderAsync(token);
+                        if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.batch_replay_incomplete");
+                        replayed.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), [], true));
+                    }
+                    return (Operations: (IReadOnlyList<InventoryOperationResult>)replayed, IdempotentReplay: true);
+                }
+            }
+
+            var batchLookupCache = new BatchMovementLookupCache();
+            await AcquireBatchIdempotencyLocksAsync(context, tenant.Value, entity, normalized, token);
+            batchLookupCache.IdempotencyLocksAcquired = true;
+            var operations = new List<InventoryOperationResult>(normalized.Length);
+            foreach (var movement in normalized)
+                operations.Add(await ConfirmMovementInTransactionAsync(context, tenant, actor, entity, movement,
+                    MovementKind.Issue, correlationId, traceParent, token, canOverrideNegativeStock,
+                    batchLookupCache: batchLookupCache));
+
+            var createdAt = clock.GetUtcNow();
+            await using (var header = new NpgsqlCommand("insert into business_inventory.issue_batch(tenant_id,legal_entity_id,document_id,request_hash,line_count,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7)", context.Connection, context.Transaction))
+            {
+                Add(header, tenant.Value, entity, request.DocumentId, hash, operations.Count, actor, createdAt);
+                await header.ExecuteNonQueryAsync(token);
+            }
+            for (var index = 0; index < operations.Count; index++)
+            {
+                var line = request.Lines[index];
+                await using var insertLine = new NpgsqlCommand("insert into business_inventory.issue_batch_line(tenant_id,legal_entity_id,document_id,line_id,line_number,operation_id,request_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)", context.Connection, context.Transaction);
+                Add(insertLine, tenant.Value, entity, request.DocumentId, line.LineId, index + 1, operations[index].OperationId,
+                    Hash(new { line.LineId, Movement = normalized[index] }), createdAt);
+                await insertLine.ExecuteNonQueryAsync(token);
+            }
+            return (Operations: (IReadOnlyList<InventoryOperationResult>)operations, IdempotentReplay: false);
+        }, ct);
+        return new(request.DocumentId, results.Operations, results.IdempotentReplay);
     }
 
     public Task<InventoryOperationResult> OpenAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) =>
@@ -831,7 +1015,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     {
         if (limit is < 1 or > 500) throw new InventoryException("inventory.page_size_invalid");
         await using var connection = await OpenTenantAsync(tenant, ct);
-        await using var command = new NpgsqlCommand("select product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,on_hand_base_quantity,reserved_base_quantity,greatest(0,on_hand_base_quantity-reserved_base_quantity),version,last_movement_sequence from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or product_variant_id=$3) and ($4::uuid is null or warehouse_id=$4) and on_hand_base_quantity<>0 order by product_variant_id,warehouse_id,location_id,stock_status,lot_id nulls first,serial_id nulls first limit $5", connection);
+        await using var command = new NpgsqlCommand("select b.product_variant_id,b.warehouse_id,b.location_id,b.stock_status,b.lot_id,b.serial_id,b.on_hand_base_quantity,b.reserved_base_quantity,case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity) else 0 end,b.version,b.last_movement_sequence from business_inventory.stock_balance b left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id where b.tenant_id=$1 and b.legal_entity_id=$2 and ($3::uuid is null or b.product_variant_id=$3) and ($4::uuid is null or b.warehouse_id=$4) and b.on_hand_base_quantity<>0 order by b.product_variant_id,b.warehouse_id,b.location_id,b.stock_status,b.lot_id nulls first,b.serial_id nulls first limit $5", connection);
         Add(command, tenant.Value, entity, productVariantId ?? (object)DBNull.Value, warehouseId ?? (object)DBNull.Value, limit);
         var result = new List<InventoryBalanceView>(); await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), NullGuid(reader, 4), NullGuid(reader, 5), reader.GetDecimal(6), reader.GetDecimal(7), reader.GetDecimal(8), reader.GetInt64(9), reader.GetInt64(10)));
@@ -843,19 +1027,22 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         await using var connection = await OpenTenantAsync(tenant, ct);
         await using var command = new NpgsqlCommand("""
             with scoped as (
-                select product_variant_id, stock_status, on_hand_base_quantity, reserved_base_quantity,
-                       greatest(0, on_hand_base_quantity - reserved_base_quantity) as available_base_quantity
-                from business_inventory.stock_balance
-                where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or warehouse_id=$3) and on_hand_base_quantity<>0
+                select b.product_variant_id, b.stock_status, b.on_hand_base_quantity, b.reserved_base_quantity,
+                       case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date)
+                            then greatest(0, b.on_hand_base_quantity - b.reserved_base_quantity) else 0 end as available_base_quantity
+                from business_inventory.stock_balance b
+                left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id
+                where b.tenant_id=$1 and b.legal_entity_id=$2 and ($3::uuid is null or b.warehouse_id=$3) and b.on_hand_base_quantity<>0
             ), negatives as (
                 select count(*) as active_negative_count
                 from business_inventory.negative_stock_condition
                 where tenant_id=$1 and legal_entity_id=$2 and condition_status='Active'
+                  and ($3::uuid is null or warehouse_id=$3)
             )
             select count(*), count(distinct product_variant_id),
                    count(distinct product_variant_id) filter (where on_hand_base_quantity > 0),
                    count(distinct product_variant_id) filter (where reserved_base_quantity > 0),
-                   count(distinct product_variant_id) filter (where stock_status in ('Damaged','Quarantine') or available_base_quantity <= 0),
+                   count(distinct product_variant_id) filter (where stock_status<>'Available' or available_base_quantity <= 0),
                    count(distinct product_variant_id) filter (where stock_status='InTransit'),
                    (select active_negative_count from negatives)
             from scoped
@@ -879,7 +1066,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }
 
         await using var connection = await OpenTenantAsync(tenant, ct);
-        await using var command = new NpgsqlCommand("select id,product_variant_id,warehouse_id,location_id,stock_status,lot_id,serial_id,on_hand_base_quantity,reserved_base_quantity,greatest(0,on_hand_base_quantity-reserved_base_quantity),version,last_movement_sequence from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or product_variant_id=$3) and ($4::uuid is null or warehouse_id=$4) and ($5::uuid is null or id>$5) and on_hand_base_quantity<>0 order by id limit $6", connection);
+        await using var command = new NpgsqlCommand("select b.id,b.product_variant_id,b.warehouse_id,b.location_id,b.stock_status,b.lot_id,b.serial_id,b.on_hand_base_quantity,b.reserved_base_quantity,case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity) else 0 end,b.version,b.last_movement_sequence from business_inventory.stock_balance b left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id where b.tenant_id=$1 and b.legal_entity_id=$2 and ($3::uuid is null or b.product_variant_id=$3) and ($4::uuid is null or b.warehouse_id=$4) and ($5::uuid is null or b.id>$5) and b.on_hand_base_quantity<>0 order by b.id limit $6", connection);
         Add(command, tenant.Value, entity, productVariantId ?? (object)DBNull.Value, warehouseId ?? (object)DBNull.Value,
             cursorId ?? (object)DBNull.Value, limit + 1);
         var rows = new List<(Guid Id, InventoryBalanceView Item)>(limit + 1);
@@ -903,7 +1090,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (!allowedUoms.TryGetValue(request.ProductVariantId, out var units)) throw new InventoryException("inventory.catalog_variant_not_found");
         var baseUnitCode = units.SingleOrDefault(unit => unit.IsBase)?.UnitCode ?? throw new InventoryException("inventory.base_uom_missing");
         await using var connection = await OpenTenantAsync(tenant, ct);
-        await using var command = new NpgsqlCommand("select product_variant_id,warehouse_id,sum(case when stock_status='Available' then on_hand_base_quantity else 0 end),sum(case when stock_status='Available' then greatest(0,on_hand_base_quantity-reserved_base_quantity) else 0 end),sum(case when stock_status='Available' then reserved_base_quantity else 0 end),sum(case when stock_status='InTransit' then on_hand_base_quantity else 0 end) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and stock_status in ('Available','InTransit') and ($4::uuid is null or warehouse_id=$4) and ($5::uuid[] is null or warehouse_id=any($5)) group by product_variant_id,warehouse_id order by warehouse_id limit 500", connection);
+        await using var command = new NpgsqlCommand("select b.product_variant_id,b.warehouse_id,sum(case when b.stock_status='Available' then b.on_hand_base_quantity else 0 end),sum(case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity) else 0 end),sum(case when b.stock_status='Available' then b.reserved_base_quantity else 0 end),sum(case when b.stock_status='InTransit' then b.on_hand_base_quantity else 0 end),sum(case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then b.on_hand_base_quantity else 0 end) from business_inventory.stock_balance b left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id where b.tenant_id=$1 and b.legal_entity_id=$2 and b.product_variant_id=$3 and b.stock_status in ('Available','InTransit') and ($4::uuid is null or b.warehouse_id=$4) and ($5::uuid[] is null or b.warehouse_id=any($5)) group by b.product_variant_id,b.warehouse_id order by b.warehouse_id limit 500", connection);
         Add(command, tenant.Value, request.LegalEntityId, request.ProductVariantId, request.WarehouseId ?? (object)DBNull.Value,
             request.WarehouseIds is { Count: > 0 } ? request.WarehouseIds.Distinct().ToArray() : (object)DBNull.Value);
         var rows = new List<InventoryAvailabilityLine>();
@@ -911,7 +1098,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         while (await reader.ReadAsync(ct))
             rows.Add(new InventoryAvailabilityLine(reader.GetGuid(0), reader.GetGuid(1), reader.GetDecimal(2),
                 request.IncludeReservations ? reader.GetDecimal(4) : 0m,
-                request.IncludeReservations ? reader.GetDecimal(3) : reader.GetDecimal(2), reader.GetDecimal(5), baseUnitCode));
+                request.IncludeReservations ? reader.GetDecimal(3) : reader.GetDecimal(6), reader.GetDecimal(5), baseUnitCode));
         return rows;
     }
 
@@ -1065,10 +1252,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
               from business_inventory.location child join location_path parent on parent.tenant_id=child.tenant_id and parent.warehouse_id=child.warehouse_id and parent.id=child.parent_location_id
             )
             select b.product_variant_id,b.warehouse_id,w.code,b.location_id,coalesce(lp.path,l.code),b.stock_status,b.lot_id,b.serial_id,
-                   b.on_hand_base_quantity,b.reserved_base_quantity,greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity)
+                   b.on_hand_base_quantity,b.reserved_base_quantity,
+                   case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date)
+                        then greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity) else 0 end
             from business_inventory.stock_balance b join business_inventory.warehouse w on w.tenant_id=b.tenant_id and w.legal_entity_id=b.legal_entity_id and w.id=b.warehouse_id
             join business_inventory.location l on l.tenant_id=b.tenant_id and l.warehouse_id=b.warehouse_id and l.id=b.location_id
             left join location_path lp on lp.tenant_id=b.tenant_id and lp.legal_entity_id=b.legal_entity_id and lp.warehouse_id=b.warehouse_id and lp.id=b.location_id
+            left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id
             where b.tenant_id=$1 and b.legal_entity_id=$2 and b.product_variant_id=$3 and b.on_hand_base_quantity<>0
             order by w.code,coalesce(lp.path,l.code),b.stock_status,b.lot_id,b.serial_id limit $4
             """, connection);

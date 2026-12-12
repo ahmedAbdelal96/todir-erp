@@ -55,6 +55,15 @@ export function compareQuantities(left: number | string, right: number | string)
   return leftScaled > rightScaled ? 1 : leftScaled < rightScaled ? -1 : 0;
 }
 
+export function multiplyQuantities(left: number | string, right: number | string): string {
+  const leftPart = decimalParts(left);
+  const rightPart = decimalParts(right);
+  return formatDecimal(
+    leftPart.sign * rightPart.sign * leftPart.digits * rightPart.digits,
+    leftPart.scale + rightPart.scale
+  );
+}
+
 export function summarizeStockBalances(balances: readonly StockBalance[]): StockAvailabilitySummary {
   return {
     onHandBaseQuantity: sumQuantities(balances.map((balance) => balance.onHandBaseQuantity)),

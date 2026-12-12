@@ -2019,6 +2019,44 @@
         }
       }
     },
+    "/api/v1/inventory/legal-entities/{entityId}/receipts/batch": {
+      "post": {
+        "operationId": "inventoryPostLegalentitiesEntityIdReceiptsBatch",
+        "summary": "Receive a multi-line stock document",
+        "description": "Requires inventory.receipt.confirm for each warehouse in the document. Lines are committed atomically and exact replay returns the original operations.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReceiveStockBatchRequest"}}}},
+        "responses": {
+          "201": {"description":"Receipt document committed or replayed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReceiveStockBatchResult"}}}},
+          "400": {"description":"Invalid batch document"},
+          "401": {"description":"Authentication is required"},
+          "403": {"description":"Inventory receipt permission is required"},
+          "404": {"description":"Inventory record was not found"},
+          "409": {"description":"Inventory state or idempotency payload conflicts"}
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/issues/batch": {
+      "post": {
+        "operationId": "inventoryPostLegalentitiesEntityIdIssuesBatch",
+        "summary": "Issue a multi-line stock document",
+        "description": "Requires inventory.issue.confirm for each warehouse in the document. Lines are committed atomically and exact replay returns the original operations.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IssueStockBatchRequest"}}}},
+        "responses": {
+          "201": {"description":"Issue document committed or replayed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/IssueStockBatchResult"}}}},
+          "400": {"description":"Invalid batch document"},
+          "401": {"description":"Authentication is required"},
+          "403": {"description":"Inventory issue permission is required"},
+          "404": {"description":"Inventory record was not found"},
+          "409": {"description":"Inventory state or idempotency payload conflicts"}
+        }
+      }
+    },
     "/api/v1/inventory/legal-entities/{entityId}/opening-stock/post": {
       "post": {
         "operationId": "inventoryPostLegalentitiesEntityIdguidOpeningstockPost",
@@ -5100,6 +5138,56 @@
           }
         }
       },
+      "ReceiveStockBatchLineRequest": {
+        "type": "object",
+        "required": ["lineId", "movement"],
+        "properties": {
+          "lineId": {"type":"string","format":"uuid"},
+          "movement": {"$ref":"#/components/schemas/ConfirmStockMovementRequest"}
+        }
+      },
+      "ReceiveStockBatchRequest": {
+        "type": "object",
+        "required": ["documentId", "lines"],
+        "properties": {
+          "documentId": {"type":"string","format":"uuid"},
+          "lines": {"type":"array","minItems":1,"maxItems":500,"items":{"$ref":"#/components/schemas/ReceiveStockBatchLineRequest"}}
+        }
+      },
+      "ReceiveStockBatchResult": {
+        "type": "object",
+        "required": ["documentId", "operations", "idempotentReplay"],
+        "properties": {
+          "documentId": {"type":"string","format":"uuid"},
+          "operations": {"type":"array","items":{"$ref":"#/components/schemas/InventoryOperationResult"}},
+          "idempotentReplay": {"type":"boolean"}
+        }
+      },
+      "IssueStockBatchLineRequest": {
+        "type": "object",
+        "required": ["lineId", "movement"],
+        "properties": {
+          "lineId": {"type":"string","format":"uuid"},
+          "movement": {"$ref":"#/components/schemas/ConfirmStockMovementRequest"}
+        }
+      },
+      "IssueStockBatchRequest": {
+        "type": "object",
+        "required": ["documentId", "lines"],
+        "properties": {
+          "documentId": {"type":"string","format":"uuid"},
+          "lines": {"type":"array","minItems":1,"maxItems":500,"items":{"$ref":"#/components/schemas/IssueStockBatchLineRequest"}}
+        }
+      },
+      "IssueStockBatchResult": {
+        "type": "object",
+        "required": ["documentId", "operations", "idempotentReplay"],
+        "properties": {
+          "documentId": {"type":"string","format":"uuid"},
+          "operations": {"type":"array","items":{"$ref":"#/components/schemas/InventoryOperationResult"}},
+          "idempotentReplay": {"type":"boolean"}
+        }
+      },
       "InventoryOperationResult": {
         "type": "object",
         "additionalProperties": false,
@@ -5113,6 +5201,10 @@
           },
           "status": {
             "type": "string"
+          },
+          "movementIds": {
+            "type": "array",
+            "items": {"type":"string","format":"uuid"}
           },
           "idempotentReplay": {
             "type": "boolean"

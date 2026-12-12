@@ -119,6 +119,28 @@ export interface InventoryBalanceSummary {
   readonly activeNegativeConditionCount: number;
 }
 
+export interface InventoryBalancesPage {
+  readonly items: readonly StockBalance[];
+  readonly hasMore: boolean;
+  readonly nextCursor?: string | null;
+}
+
+export interface IssueStockBatchLineRequest {
+  readonly lineId: string;
+  readonly movement: ConfirmStockMovementRequest;
+}
+
+export interface IssueStockBatchRequest {
+  readonly documentId: string;
+  readonly lines: readonly IssueStockBatchLineRequest[];
+}
+
+export interface IssueStockBatchResult {
+  readonly documentId: string;
+  readonly operations: readonly InventoryOperationResult[];
+  readonly idempotentReplay: boolean;
+}
+
 export interface InventoryMovement {
   readonly id: string;
   readonly operationId: string;
@@ -354,6 +376,22 @@ export interface InventoryOperationResult {
   readonly idempotentReplay: boolean;
 }
 
+export interface ReceiveStockBatchLineRequest {
+  readonly lineId: string;
+  readonly movement: ConfirmStockMovementRequest;
+}
+
+export interface ReceiveStockBatchRequest {
+  readonly documentId: string;
+  readonly lines: readonly ReceiveStockBatchLineRequest[];
+}
+
+export interface ReceiveStockBatchResult {
+  readonly documentId: string;
+  readonly operations: readonly InventoryOperationResult[];
+  readonly idempotentReplay: boolean;
+}
+
 export interface OpeningStockBatchLineRequest {
   readonly externalLineIdentity: string;
   readonly movement: ConfirmStockMovementRequest;
@@ -531,6 +569,7 @@ export interface ConfirmStockMovementRequest {
   readonly serialId?: string | null;
   readonly unitCost?: number | null;
   readonly currencyCode?: string | null;
+  readonly expectedConversionFactorSnapshot?: number | null;
 }
 
 export interface ChangeStockStatusRequest {

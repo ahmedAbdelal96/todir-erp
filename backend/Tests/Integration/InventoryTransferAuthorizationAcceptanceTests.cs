@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Xunit;
 
@@ -11,6 +12,63 @@ namespace KernelIntegrationTests;
 [Collection("database-integration")]
 public sealed class InventoryTransferAuthorizationAcceptanceTests
 {
+    [Fact]
+    public async Task BranchActorReadsOnlyWarehouseScopedInventoryAndVisibleWarehouseList()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the Inventory warehouse-read authorization acceptance test.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the Inventory warehouse-read authorization acceptance test.");
+
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadFixtureAsync(admin);
+        var membership = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
+        var roleId = Guid.CreateVersion7();
+        await GrantRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.stock.read");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+            .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Error)));
+        using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var branchActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        try
+        {
+            await LoginAsync(administrator, "admin@atlas.com");
+            await LoginAsync(branchActor, "office@atlas.com");
+            var otherWarehouseId = await CreateBranchlessWarehouseAsync(administrator, fixture);
+            var root = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}";
+
+            using (var scopedRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/page?warehouseId={fixture.SourceWarehouseId:D}&limit=100", null))
+                Assert.Equal(HttpStatusCode.OK, scopedRead.StatusCode);
+            using (var outOfScopeRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/page?warehouseId={otherWarehouseId:D}&limit=100", null))
+                Assert.Equal(HttpStatusCode.Forbidden, outOfScopeRead.StatusCode);
+            using (var summaryRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/summary?warehouseId={fixture.SourceWarehouseId:D}", null))
+                Assert.Equal(HttpStatusCode.OK, summaryRead.StatusCode);
+            using (var otherSummaryRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/summary?warehouseId={otherWarehouseId:D}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, otherSummaryRead.StatusCode);
+            using (var warehousesRead = await SendAsync(branchActor, HttpMethod.Get, $"{root}/warehouses", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, warehousesRead.StatusCode);
+                using var payload = JsonDocument.Parse(await warehousesRead.Content.ReadAsStringAsync());
+                var ids = payload.RootElement.EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToArray();
+                Assert.Contains(fixture.SourceWarehouseId, ids);
+                Assert.DoesNotContain(otherWarehouseId, ids);
+            }
+        }
+        finally
+        {
+            await RevokeRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId);
+        }
+    }
+
     [Fact]
     public async Task CostedReceiptRequiresSeparateValuationPermissionWithoutExposingCost()
     {
@@ -120,7 +178,8 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
             .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
-            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+            .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Error)));
         using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         using var sourceActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         using var destinationActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
@@ -421,7 +480,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
     {
         using var response = await SendAsync(administrator, HttpMethod.Post,
             $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/warehouses",
-            new { Code = $"AUTH-{Guid.CreateVersion7():N}"[..13], Name = "Acceptance destination", LocationMode = "WarehouseOnly", BranchId = (Guid?)null });
+            new { Code = $"AUTH-{Guid.CreateVersion7():N}", Name = "Acceptance destination", LocationMode = "WarehouseOnly", BranchId = (Guid?)null });
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, $"Branchless destination creation failed: {response.StatusCode}: {body}");
         return JsonSerializer.Deserialize<JsonElement>(body).GetProperty("id").GetGuid();

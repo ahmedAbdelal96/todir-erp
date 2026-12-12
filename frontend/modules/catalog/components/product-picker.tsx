@@ -51,7 +51,9 @@ export function ProductPicker({
   const [dialogSearch, setDialogSearch] = useState("");
   const [dialogPage, setDialogPage] = useState(1);
   const [scannerInput, setScannerInput] = useState("");
+  const [isEditingSearch, setIsEditingSearch] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
+  const [resolvedSelection, setResolvedSelection] = useState<ProductPickerSelection & { readonly templateId: string } | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 120);
@@ -74,17 +76,72 @@ export function ProductPicker({
   });
 
   const products = dropdownData?.items ?? [];
-  const options: ComboBoxOption[] = products.map((item) => ({
+  const uniqueProducts = Array.from(new Map(products.map(product => [product.defaultVariantId, product])).values());
+  const selectedProduct = uniqueProducts.find(product => product.defaultVariantId === value);
+  const recoverableSelection = resolvedSelection?.variantId === value ? resolvedSelection : null;
+  const displayValue = isEditingSearch
+    ? searchTerm
+    : selectedProduct?.displayName ?? recoverableSelection?.displayName ?? searchTerm;
+  const pickerProducts = uniqueProducts.some(product => product.defaultVariantId === value) || !recoverableSelection
+    ? uniqueProducts
+    : [...uniqueProducts, {
+        id: recoverableSelection.templateId,
+        defaultVariantId: recoverableSelection.variantId,
+        displayName: recoverableSelection.displayName,
+        nature: "Goods" as const,
+        sku: recoverableSelection.sku,
+        baseUomCode: recoverableSelection.baseUomCode,
+        status: "Active" as const,
+        updatedAt: "",
+        version: 0
+      }];
+
+  useEffect(() => {
+    if (!value) {
+      setResolvedSelection(null);
+      setIsEditingSearch(false);
+      setSearchTerm("");
+      return;
+    }
+    if (selectedProduct) {
+      setResolvedSelection(null);
+      return;
+    }
+    let active = true;
+    setResolvedSelection(null);
+    void catalogApi.resolve(value).then(snapshot => {
+      if (!active) return;
+      const resolved = {
+        variantId: snapshot.variantId,
+        templateId: snapshot.templateId,
+        displayName: snapshot.displayName,
+        sku: snapshot.sku,
+        baseUomCode: snapshot.resolvedUomCode
+      };
+      setResolvedSelection(resolved);
+      setIsEditingSearch(false);
+    }).catch(() => {
+      if (active) setResolvedSelection(null);
+    });
+    return () => { active = false; };
+  }, [value, selectedProduct]);
+
+  const options: ComboBoxOption[] = uniqueProducts.map((item) => ({
     id: item.defaultVariantId,
     label: item.displayName,
     description: getHumanProductCode(item.sku)
   }));
+  if (recoverableSelection && !options.some(option => option.id === recoverableSelection.variantId)) {
+    options.push({ id: recoverableSelection.variantId, label: recoverableSelection.displayName,
+      description: getHumanProductCode(recoverableSelection.sku) });
+  }
 
   const handleSelectKey = (key: React.Key | null) => {
     if (!key) return;
-    const selected = products.find((p) => p.defaultVariantId === String(key));
+    const selected = pickerProducts.find((p) => p.defaultVariantId === String(key));
     if (selected) {
       setSearchTerm(selected.displayName);
+      setIsEditingSearch(false);
       onChange?.({
         variantId: selected.defaultVariantId,
         templateId: selected.id,
@@ -98,6 +155,7 @@ export function ProductPicker({
 
   const handleSelectSummary = (summary: ProductSummary) => {
     setSearchTerm(summary.displayName);
+    setIsEditingSearch(false);
     onChange?.({
       variantId: summary.defaultVariantId,
       templateId: summary.id,
@@ -116,6 +174,7 @@ export function ProductPicker({
     try {
       const resolved = await catalogApi.resolve(scannerInput.trim());
       setSearchTerm(resolved.displayName);
+      setIsEditingSearch(false);
       onChange?.({
         variantId: resolved.variantId,
         templateId: resolved.templateId,
@@ -138,11 +197,11 @@ export function ProductPicker({
           label={label ?? t("productPicker.label")}
           selectedKey={value ?? null}
           onSelectionChange={handleSelectKey}
-          onInputChange={setSearchTerm}
+          onInputChange={next => { setSearchTerm(next); setIsEditingSearch(true); }}
           options={options}
           isLoading={isDropdownLoading}
           placeholder={isDropdownLoading ? t("productPicker.loading") : (placeholder ?? t("productPicker.placeholder"))}
-          inputValue={searchTerm}
+          inputValue={displayValue}
           noResultsMessage={t("productList.noResults")}
           isDisabled={isDisabled}
           isRequired={isRequired}
@@ -216,7 +275,7 @@ export function ProductPicker({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(dialogData?.items ?? []).map((item) => (
+                {Array.from(new Map((dialogData?.items ?? []).map(item => [item.defaultVariantId, item])).values()).map((item) => (
                   <TableRow key={item.defaultVariantId}>
                     <TableCell style={{ fontWeight: 600 }}>{item.displayName}</TableCell>
                     <TableCell>

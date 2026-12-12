@@ -66,7 +66,7 @@ export function InventoryPage(): React.JSX.Element {
 
   // Queries
   const warehousesQuery = useWarehouses(legalEntityId);
-  const balancesQuery = useStockBalances(legalEntityId);
+  const balancesQuery = useStockBalances(legalEntityId, undefined, activeTab === "overview");
   const balanceSummaryQuery = useStockBalanceSummary(legalEntityId);
   const negativeConditionsQuery = useNegativeStockConditions(legalEntityId);
   const { data: policy } = useInventoryPolicy(legalEntityId);
@@ -76,7 +76,7 @@ export function InventoryPage(): React.JSX.Element {
   const negativeConditions = negativeConditionsQuery.data ?? [];
   const coreStockQueries = activeTab === "overview"
     ? [balancesQuery, balanceSummaryQuery, warehousesQuery, negativeConditionsQuery]
-    : activeTab === "stock" ? [balancesQuery, warehousesQuery] : [];
+    : activeTab === "stock" ? [warehousesQuery] : [];
   const hasUnavailableStockData = coreStockQueries.some((query) => query.isError && query.data === undefined);
   const hasStockRefreshError = coreStockQueries.some((query) => query.isError);
   const retryStockData = () => Promise.all(coreStockQueries.map((query) => query.refetch()));
@@ -169,7 +169,7 @@ export function InventoryPage(): React.JSX.Element {
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button
+          {permissions.canChangeStockStatus && <button
             type="button"
             onClick={() => setIsChangeStatusOpen(true)}
             style={{
@@ -184,7 +184,7 @@ export function InventoryPage(): React.JSX.Element {
             }}
           >
             {t("operations.statusChangeTitle")}
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -223,6 +223,11 @@ export function InventoryPage(): React.JSX.Element {
             warehouses={warehouses}
             negativeConditions={negativeConditions}
             canReadCost={permissions.canReadCost}
+            canConfirmReceipt={permissions.canConfirmReceipt}
+            canConfirmIssue={permissions.canConfirmIssue}
+            canCreateTransfer={permissions.canCreateTransfer}
+            canCreateCount={permissions.canCreateCount}
+            canCreateAdjustment={permissions.canCreateAdjustment}
             onOpenReceive={() => setIsReceiveOpen(true)}
             onOpenIssue={() => setIsIssueOpen(true)}
             onOpenTransfer={() => setIsTransferOpen(true)}
@@ -234,8 +239,11 @@ export function InventoryPage(): React.JSX.Element {
         {!hasUnavailableStockData && activeTab === "stock" && (
           <StockTab
             legalEntityId={legalEntityId}
-            balances={balances}
             warehouses={warehouses}
+            canReadStock={permissions.canReadStock}
+            canConfirmReceipt={permissions.canConfirmReceipt}
+            canConfirmIssue={permissions.canConfirmIssue}
+            canCreateTransfer={permissions.canCreateTransfer}
             onOpenReceive={() => setIsReceiveOpen(true)}
             onOpenIssue={() => setIsIssueOpen(true)}
             onOpenTransfer={() => setIsTransferOpen(true)}
@@ -347,6 +355,8 @@ export function InventoryPage(): React.JSX.Element {
           legalEntityId={legalEntityId}
           warehouses={warehouses}
           canOverrideNegative={permissions.canOverrideNegative}
+          canReadStock={permissions.canReadStock}
+          canReadTraceability={permissions.canManageTraceability}
         />
       )}
 

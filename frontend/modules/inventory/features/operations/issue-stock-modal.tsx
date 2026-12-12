@@ -1,16 +1,156 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
+import { Alert } from "../../../../components/primitives/alert.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
 import { InventoryAvailabilityPanel } from "../../components/inventory-availability-panel.tsx";
-import { useInventoryMutations, useLocations, useStockBalances } from "../../hooks/use-inventory-queries.ts";
+import { useCompleteProductBalances, useInventoryLots, useInventoryMutations, useInventorySerials, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
-import { compareQuantities, summarizeStockBalances } from "../../utils.ts";
+import { compareQuantities, multiplyQuantities, summarizeStockBalances } from "../../utils.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
 import type { Warehouse } from "../../types.ts";
+
+interface IssueLineDraft {
+  readonly id: string;
+  readonly productVariantId: string;
+  readonly uomId: string;
+  readonly conversionFactor: number;
+  readonly quantity: string;
+  readonly locationId: string;
+  readonly lotId: string;
+  readonly serialId: string;
+}
+
+function newLine(): IssueLineDraft {
+  return { id: crypto.randomUUID(), productVariantId: "", uomId: "", conversionFactor: 1, quantity: "", locationId: "", lotId: "", serialId: "" };
+}
+
+interface IssueLineEditorProps {
+  readonly line: IssueLineDraft;
+  readonly lineNumber: number;
+  readonly legalEntityId: string;
+  readonly warehouseId: string;
+  readonly operationalDate: string;
+  readonly warehouse?: Warehouse | undefined;
+  readonly canReadStock: boolean;
+  readonly canReadTraceability: boolean;
+  readonly onChange: (line: IssueLineDraft) => void;
+  readonly onRemove?: () => void;
+  readonly canRemove: boolean;
+  readonly onInsufficientChange: (lineId: string, insufficient: boolean) => void;
+  readonly validationMessage?: string | undefined;
+}
+
+function IssueLineEditor({ line, lineNumber, legalEntityId, warehouseId, operationalDate, warehouse, canReadStock, canReadTraceability, onChange, onRemove, canRemove, onInsufficientChange, validationMessage }: IssueLineEditorProps): React.JSX.Element {
+  const { t } = useTranslation("inventory");
+  const { data: uoms = [] } = useProductUoms(line.productVariantId, { legalEntityId });
+  const effectiveUoms = uoms.filter((uom) => uom.status === "Active" && uom.effectiveFrom <= operationalDate && (!uom.effectiveTo || operationalDate <= uom.effectiveTo));
+  const selectedUom = effectiveUoms.find((uom) => uom.uomId === line.uomId);
+  const { data: locations = [] } = useLocations(legalEntityId, warehouse?.locationMode === "WarehouseOnly" ? undefined : warehouseId || undefined);
+  const { data: lots = [] } = useInventoryLots(legalEntityId, canReadTraceability);
+  const { data: serials = [] } = useInventorySerials(legalEntityId, canReadTraceability);
+  const availabilityQuery = useCompleteProductBalances(legalEntityId, line.productVariantId || undefined, warehouseId || undefined, canReadStock);
+  const balances = (availabilityQuery.data ?? []).filter((balance) =>
+    balance.stockStatus === "Available"
+    && (!line.locationId || balance.locationId === line.locationId)
+    && (!line.lotId || balance.lotId === line.lotId)
+    && (!line.serialId || balance.serialId === line.serialId)
+  );
+  const availability = summarizeStockBalances(balances);
+  const baseQuantity = selectedUom && line.quantity ? multiplyQuantities(line.quantity, selectedUom.factorToBase) : "0";
+  const insufficient = Boolean(line.quantity && line.productVariantId && selectedUom)
+    && canReadStock && compareQuantities(baseQuantity, availability.availableBaseQuantity) > 0;
+  useEffect(() => onInsufficientChange(line.id, insufficient), [line.id, insufficient, onInsufficientChange]);
+  useEffect(() => {
+    if (!line.productVariantId || effectiveUoms.length === 0) return;
+    const nextUom = selectedUom ?? effectiveUoms.find((uom) => uom.isBase) ?? effectiveUoms[0];
+    if (nextUom && (line.uomId !== nextUom.uomId || line.conversionFactor !== nextUom.factorToBase))
+      onChange({ ...line, uomId: nextUom.uomId, conversionFactor: nextUom.factorToBase });
+  }, [effectiveUoms, line, onChange, selectedUom]);
+
+  const update = (changes: Partial<IssueLineDraft>) => onChange({ ...line, ...changes });
+  const setUom = (uomId: string) => {
+    const uom = effectiveUoms.find((candidate) => candidate.uomId === uomId);
+    update({ uomId, conversionFactor: uom?.factorToBase ?? 1, ...(uom ? {} : { quantity: "" }) });
+  };
+
+  return (
+    <section aria-label={t("operations.lineLabel", { number: lineNumber })} style={{ display: "grid", gap: "0.75rem", padding: "1rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "var(--color-surface-card)" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+        <h3 style={{ margin: 0, fontSize: "0.95rem", color: "var(--color-content-primary)" }}>{t("operations.lineLabel", { number: lineNumber })}</h3>
+        {canRemove && <Button type="button" variant="secondary" size="compact" onPress={onRemove}>{t("operations.removeLine")}</Button>}
+      </header>
+      <InventoryProductPicker
+        label={t("operations.product")}
+        value={line.productVariantId}
+        onChange={(productVariantId) => update({ productVariantId, uomId: "", conversionFactor: 1, quantity: "", locationId: "", lotId: "", serialId: "" })}
+        isRequired
+      />
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0.75rem" }}>
+        <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+          {t("operations.uom")}
+          <select value={line.uomId} onChange={(event) => setUom(event.target.value)} disabled={!line.productVariantId} required aria-label={t("operations.uom")} style={selectStyle}>
+            <option value="">{t("common.select")}</option>
+            {effectiveUoms.map((uom) => <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>)}
+          </select>
+        </label>
+        <TextField label={t("operations.quantity")} value={line.quantity} onChange={(quantity) => update({ quantity })} isRequired isDisabled={!line.productVariantId || !line.uomId} />
+      </div>
+      {validationMessage && <p role="alert" style={{ margin: 0, color: "var(--color-status-danger)", fontSize: "0.8125rem" }}>{validationMessage}</p>}
+      {warehouse?.locationMode !== "WarehouseOnly" && (
+        <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+          {t("operations.location")}
+          <select value={line.locationId} onChange={(event) => update({ locationId: event.target.value, serialId: "" })} disabled={!warehouseId} aria-label={t("operations.location")} style={selectStyle}>
+            <option value="">{t("operations.allLocations")}</option>
+            {locations.filter((location) => location.active && location.canPickFrom).map((location) => <option key={location.id} value={location.id}>{location.code} - {location.name}</option>)}
+          </select>
+        </label>
+      )}
+      {canReadStock && <InventoryAvailabilityPanel
+        title={t("operations.availableBeforeIssue")}
+        summary={availability}
+        hasSelection={Boolean(line.productVariantId && warehouseId)}
+        isLoading={availabilityQuery.isLoading}
+        isInsufficient={insufficient}
+      />}
+      {availabilityQuery.isError && <div role="alert" style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+        <span>{t("errors.stockDataLoadFailedDescription")}</span>
+        <Button type="button" variant="secondary" size="compact" onPress={() => void availabilityQuery.refetch()}>{t("common.retry")}</Button>
+      </div>}
+      {canReadTraceability && <details>
+        <summary style={{ cursor: "pointer", color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}>{t("operations.traceabilityDetails")}</summary>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem", paddingBlockStart: "0.75rem" }}>
+          <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+            {t("operations.lotNumber")}
+            <select value={line.lotId} onChange={(event) => update({ lotId: event.target.value, serialId: "" })} aria-label={t("operations.lotNumber")} style={selectStyle}>
+              <option value="">{t("common.select")}</option>
+              {lots.filter((lot) => lot.productVariantId === line.productVariantId && lot.status === "Active").map((lot) => <option key={lot.id} value={lot.id}>{lot.lotNumber}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+            {t("operations.serialNumber")}
+            <select value={line.serialId} onChange={(event) => {
+              const serial = serials.find((candidate) => candidate.id === event.target.value);
+              update({ serialId: event.target.value, lotId: "", ...(serial?.currentLocationId ? { locationId: serial.currentLocationId } : {}) });
+            }} aria-label={t("operations.serialNumber")} style={selectStyle}>
+              <option value="">{t("common.select")}</option>
+              {serials.filter((serial) => serial.productVariantId === line.productVariantId && serial.status === "OnHand" && serial.currentWarehouseId === warehouseId && (!line.locationId || serial.currentLocationId === line.locationId)).map((serial) => <option key={serial.id} value={serial.id}>{serial.serialNumber}</option>)}
+            </select>
+          </label>
+        </div>
+      </details>}
+      {line.uomId && selectedUom && <small style={{ color: "var(--color-content-muted)" }}>{t("operations.baseQuantityLabel")} <bdi dir="ltr">{baseQuantity}</bdi></small>}
+    </section>
+  );
+}
+
+const selectStyle: React.CSSProperties = {
+  width: "100%", minHeight: "2.5rem", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)",
+  border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)"
+};
 
 export interface IssueStockModalProps {
   readonly isOpen: boolean;
@@ -18,232 +158,177 @@ export interface IssueStockModalProps {
   readonly legalEntityId: string;
   readonly warehouses: readonly Warehouse[];
   readonly canOverrideNegative?: boolean;
+  readonly canReadStock?: boolean;
+  readonly canReadTraceability?: boolean;
   readonly initialProductVariantId?: string;
   readonly initialWarehouseId?: string;
 }
 
-export function IssueStockModal({
-  isOpen,
-  onClose,
-  legalEntityId,
-  warehouses,
-  canOverrideNegative = false,
-  initialProductVariantId,
-  initialWarehouseId
-}: IssueStockModalProps): React.JSX.Element | null {
+export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, canOverrideNegative = false, canReadStock = true, canReadTraceability = true, initialProductVariantId, initialWarehouseId }: IssueStockModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
   const today = new Date().toISOString().slice(0, 10);
-
-  const [productId, setProductId] = useState(initialProductVariantId ?? "");
+  const [documentId, setDocumentId] = useState(() => crypto.randomUUID());
+  const [lines, setLines] = useState<IssueLineDraft[]>(() => [{ ...newLine(), productVariantId: initialProductVariantId ?? "" }]);
   const [warehouseId, setWarehouseId] = useState(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
-  const [locationId, setLocationId] = useState<string>("");
-  const [quantity, setQuantity] = useState<string>("");
-  const [uomId, setUomId] = useState<string>("");
-  const [opDate, setOpDate] = useState<string>(today);
-  const [postDate, setPostDate] = useState<string>(today);
-  const [allowNegativeOverride, setAllowNegativeOverride] = useState<boolean>(false);
+  const [opDate, setOpDate] = useState(today);
+  const [postDate, setPostDate] = useState(today);
+  const [allowNegativeOverride, setAllowNegativeOverride] = useState(false);
+  const [insufficientLineIds, setInsufficientLineIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [lineErrors, setLineErrors] = useState<Readonly<Record<string, string>>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
-  const idempotencyKey = useRef(`iss-${crypto.randomUUID()}`);
-  const manualDocumentId = useRef(crypto.randomUUID());
-  useEffect(() => {
-    if (!isOpen) return;
-    idempotencyKey.current = `iss-${crypto.randomUUID()}`;
-    manualDocumentId.current = crypto.randomUUID();
-    setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
-    setQuantity("");
-  }, [isOpen, initialWarehouseId, warehouses]);
-  const { data: productUoms = [] } = useProductUoms(productId, { legalEntityId });
-  useEffect(() => {
-    setUomId(productUoms.find(uom => uom.isBase && uom.status === "Active")?.uomId ?? "");
-  }, [productUoms]);
+  const [isCommitted, setIsCommitted] = useState(false);
+  const { issueStockBatch } = useInventoryMutations(legalEntityId);
+  const selectedWarehouse = warehouses.find((warehouse) => warehouse.id === warehouseId);
+  const hasInvalidDates = !opDate || !postDate;
+  const isPending = issueStockBatch.isPending;
 
-  const selectedWarehouse = warehouses.find(w => w.id === warehouseId);
-  const hasLocations = selectedWarehouse && selectedWarehouse.locationMode !== "WarehouseOnly";
-  const { data: locations = [] } = useLocations(legalEntityId, hasLocations ? warehouseId : undefined);
+  const normalizedLines = useMemo(() => lines.map((line) => ({
+    line,
+    quantity: line.quantity.trim(),
+    uomId: line.uomId.trim()
+  })), [lines]);
 
-  // Balances to show available
-  const { data: balances = [], isLoading: isBalanceLoading } = useStockBalances(legalEntityId, {
-    ...(productId ? { productVariantId: productId } : {}),
-    ...(warehouseId ? { warehouseId } : {})
-  }, Boolean(productId && warehouseId));
-  const availabilityBalances = balances.filter(b =>
-    (!hasLocations || !locationId || b.locationId === locationId) && b.stockStatus === "Available"
-  );
-  const availabilitySummary = summarizeStockBalances(availabilityBalances);
-  const currentAvailable = availabilitySummary.availableBaseQuantity;
-  const isInsufficient = Boolean(productId) && !isBalanceLoading && compareQuantities(quantity, currentAvailable) > 0;
+  const updateLine = useCallback((id: string, updated: IssueLineDraft) => {
+    setLines((current) => current.map((line) => line.id === id ? updated : line));
+    setLineErrors((current) => { if (!(id in current)) return current; const next = { ...current }; delete next[id]; return next; });
+  }, []);
+  const updateInsufficient = useCallback((lineId: string, insufficient: boolean) => {
+    setInsufficientLineIds((current) => {
+      const alreadyInsufficient = current.has(lineId);
+      if (alreadyInsufficient === insufficient) return current;
+      const next = new Set(current);
+      if (insufficient) next.add(lineId); else next.delete(lineId);
+      return next;
+    });
+  }, []);
 
-  const { issueStock } = useInventoryMutations(legalEntityId);
+  const closeDialog = () => {
+    if (isCommitted) {
+      setDocumentId(crypto.randomUUID());
+      setLines([{ ...newLine(), productVariantId: initialProductVariantId ?? "" }]);
+      setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
+      setOpDate(today);
+      setPostDate(today);
+      setAllowNegativeOverride(false);
+      setInsufficientLineIds(new Set());
+      setLineErrors({});
+      setErrorMessage(null);
+      setSuccessInfo(null);
+      setIsCommitted(false);
+      issueStockBatch.reset();
+    }
+    onClose();
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setErrorMessage(null);
+    setLineErrors({});
     setSuccessInfo(null);
-
-    const numQty = parseFloat(quantity);
-    if (!productId || !warehouseId || !uomId) {
-      setErrorMessage(t("errors.productRequired", { defaultValue: "اختر الصنف والمخزن ووحدة القياس." }));
+    const nextLineErrors: Record<string, string> = {};
+    for (const line of lines) {
+      if (!line.productVariantId || !line.uomId) nextLineErrors[line.id] = t("operations.batchLineRequired");
+      else if (!line.quantity || !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0) nextLineErrors[line.id] = t("operations.batchLineQuantityInvalid");
+    }
+    setLineErrors(nextLineErrors);
+    if (!warehouseId || !opDate || !postDate || Object.keys(nextLineErrors).length > 0) {
+      setErrorMessage(t("operations.batchRequiredFields"));
       return;
     }
-    if (isNaN(numQty) || numQty <= 0) {
-      setErrorMessage(t("errors.quantityInvalid"));
+    const serialIds = lines.map((line) => line.serialId).filter(Boolean);
+    if (new Set(serialIds).size !== serialIds.length) {
+      setErrorMessage(t("operations.duplicateSerialLine"));
       return;
     }
-
-    if (isInsufficient && !allowNegativeOverride) {
+    if (!allowNegativeOverride && lines.some((line) => insufficientLineIds.has(line.id))) {
       setErrorMessage(t("operations.insufficientWarning"));
       return;
     }
 
     try {
-      const result = await issueStock.mutateAsync({
-        productVariantId: productId,
-        warehouseId,
-        locationId: hasLocations && locationId ? locationId : null,
-        enteredUomId: uomId,
-        enteredQuantity: numQty,
-        operationalDate: opDate,
-        postingDate: postDate,
-        idempotencyKey: idempotencyKey.current,
-        sourceModule: "inventory",
-        sourceDocumentId: manualDocumentId.current
+      const result = await issueStockBatch.mutateAsync({
+        documentId,
+        lines: normalizedLines.map(({ line, quantity }) => ({
+          lineId: line.id,
+          movement: {
+            productVariantId: line.productVariantId,
+            warehouseId,
+            locationId: line.locationId || null,
+            enteredUomId: line.uomId,
+            enteredQuantity: Number(quantity),
+            expectedConversionFactorSnapshot: line.conversionFactor,
+            operationalDate: opDate,
+            postingDate: postDate,
+            idempotencyKey: `issue-batch:${documentId}:${line.id}`,
+            sourceModule: "inventory",
+            sourceDocumentId: documentId,
+            status: "Available",
+            lotId: line.lotId || null,
+            serialId: line.serialId || null
+          }
+        }))
       });
-
-      setSuccessInfo(`${t("operations.operationSuccess")} ${result.operationNumber}`);
-      setTimeout(() => {
-        onClose();
-      }, 1200);
-    } catch (err) {
-      const mapped = mapInventoryError(err);
+      setSuccessInfo(t("operations.batchIssueSuccess", { count: result.operations.length }));
+      setIsCommitted(true);
+    } catch (error) {
+      const mapped = mapInventoryError(error);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
     }
   };
 
+  if (!isOpen) return null;
   return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => !open && onClose()}
-      title={t("operations.issueTitle")}
-      size="medium"
-    >
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {errorMessage && (
-          <div role="alert" style={{ padding: "0.75rem", backgroundColor: "#fee2e2", border: "1px solid #ef4444", borderRadius: "var(--radius-sm)", color: "#b91c1c", fontSize: "0.875rem" }}>
-            {errorMessage}
-          </div>
-        )}
-        {successInfo && (
-          <div role="status" style={{ padding: "0.75rem", backgroundColor: "#dcfce7", border: "1px solid #22c55e", borderRadius: "var(--radius-sm)", color: "#15803d", fontSize: "0.875rem" }}>
-            {successInfo}
-          </div>
-        )}
-
-        <InventoryProductPicker
-          label={t("operations.product")}
-          value={productId}
-          onChange={setProductId}
-          isRequired
-        />
-
-        <div>
-          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && closeDialog()} title={t("operations.issueTitle")} size="large">
+      <form onSubmit={handleSubmit} style={{ display: "grid", gap: "1rem" }}>
+        {errorMessage && <Alert variant="danger" title={t("errors.stockDataLoadFailed")}>{errorMessage}</Alert>}
+        {successInfo && <div role="status" style={{ padding: "0.75rem", border: "1px solid var(--color-status-success)", borderRadius: "var(--radius-sm)", color: "var(--color-status-success)" }}>
+          {successInfo}
+        </div>}
+        {!isCommitted && <>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+          <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
             {t("operations.warehouse")}
-          </label>
-          <select
-            value={warehouseId}
-            onChange={(e) => setWarehouseId(e.target.value)}
-            style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
-          >
-            <option value="">{t("common.select")}</option>
-            {warehouses.map(w => (
-              <option key={w.id} value={w.id}>
-                {w.code} - {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-            {t("operations.uom")}
-          </label>
-          <select
-            value={uomId}
-            onChange={(e) => setUomId(e.target.value)}
-            aria-label={t("operations.uom")}
-            style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
-          >
-            <option value="">{t("common.select")}</option>
-            {productUoms.filter((uom) => uom.status === "Active").map((uom) => (
-              <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>
-            ))}
-          </select>
-        </div>
-
-        {hasLocations && locations.length > 0 && (
-          <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-              {t("operations.location")}
-            </label>
-            <select
-              value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
-              style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
-            >
-              <option value="">{t("common.filter")}</option>
-              {locations.map(loc => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.code} - {loc.name}
-                </option>
-              ))}
+            <select value={warehouseId} onChange={(event) => {
+              setWarehouseId(event.target.value);
+              setLines((current) => current.map((line) => ({ ...line, locationId: "", lotId: "", serialId: "" })));
+            }} required aria-label={t("operations.warehouse")} style={selectStyle}>
+              <option value="">{t("common.select")}</option>
+              {warehouses.filter((warehouse) => warehouse.status === "Active").map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} - {warehouse.name}</option>)}
             </select>
-          </div>
-        )}
-
-        <InventoryAvailabilityPanel
-          title={t("operations.availableBeforeIssue")}
-          summary={availabilitySummary}
-          hasSelection={Boolean(productId && warehouseId)}
-          isLoading={isBalanceLoading}
-          isInsufficient={isInsufficient}
-        />
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-          <TextField
-            label={t("operations.quantity")}
-            value={quantity}
-            onChange={setQuantity}
-            isRequired
-          />
-          <LocalDateField
-            label={t("operations.operationalDate")}
-            value={opDate}
-            onChange={(val) => setOpDate(val ?? today)}
-          />
+          </label>
+          <LocalDateField label={t("operations.operationalDate")} value={opDate} onChange={(value) => setOpDate(value ?? "")} />
+          <LocalDateField label={t("operations.postingDate")} value={postDate} onChange={(value) => setPostDate(value ?? "")} />
         </div>
-
-        {canOverrideNegative && (
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <input
-              type="checkbox"
-              id="issue-negative-override"
-              checked={allowNegativeOverride}
-              onChange={(e) => setAllowNegativeOverride(e.target.checked)}
-            />
-            <label htmlFor="issue-negative-override" style={{ fontSize: "0.8125rem", color: "var(--color-status-warning, #d97706)", fontWeight: 500 }}>
-              {t("operations.negativeOverrideCheckbox")}
-            </label>
-          </div>
-        )}
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
-          <Button variant="secondary" onPress={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" type="submit" isLoading={issueStock.isPending}>
-            {issueStock.isPending ? t("common.saving") : t("operations.confirmIssue")}
-          </Button>
+        {lines.map((line, index) => <IssueLineEditor
+          key={line.id}
+          line={line}
+          lineNumber={index + 1}
+          legalEntityId={legalEntityId}
+          warehouseId={warehouseId}
+          operationalDate={opDate}
+          warehouse={selectedWarehouse}
+          canReadStock={canReadStock}
+          canReadTraceability={canReadTraceability}
+          onChange={(updated) => updateLine(line.id, updated)}
+          canRemove={lines.length > 1}
+          onInsufficientChange={updateInsufficient}
+          validationMessage={lineErrors[line.id]}
+          onRemove={() => setLines((current) => current.filter((candidate) => candidate.id !== line.id))}
+        />)}
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.75rem" }}>
+          <Button type="button" variant="secondary" isDisabled={isPending || lines.length >= 500} onPress={() => setLines((current) => [...current, newLine()])}>{t("operations.addLine")}</Button>
+          {canOverrideNegative && <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}>
+            <input type="checkbox" checked={allowNegativeOverride} onChange={(event) => setAllowNegativeOverride(event.target.checked)} />
+            {t("operations.negativeOverrideCheckbox")}
+          </label>}
+        </div>
+        </>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+          <Button type="button" variant="secondary" onPress={closeDialog} isDisabled={isPending}>{isCommitted ? t("common.close") : t("common.cancel")}</Button>
+          {!isCommitted && <Button type="submit" variant="primary" isLoading={isPending} isDisabled={isPending || hasInvalidDates}>
+            {t("operations.confirmIssue")}
+          </Button>}
         </div>
       </form>
     </Dialog>

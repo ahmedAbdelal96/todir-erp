@@ -19,6 +19,11 @@ export interface OverviewTabProps {
   readonly warehouses: readonly Warehouse[];
   readonly negativeConditions: readonly NegativeStockCondition[];
   readonly canReadCost: boolean;
+  readonly canConfirmReceipt: boolean;
+  readonly canConfirmIssue: boolean;
+  readonly canCreateTransfer: boolean;
+  readonly canCreateCount: boolean;
+  readonly canCreateAdjustment: boolean;
   readonly onOpenReceive: () => void;
   readonly onOpenIssue: () => void;
   readonly onOpenTransfer: () => void;
@@ -34,6 +39,11 @@ export function OverviewTab({
   warehouses,
   negativeConditions,
   canReadCost,
+  canConfirmReceipt,
+  canConfirmIssue,
+  canCreateTransfer,
+  canCreateCount,
+  canCreateAdjustment,
   onOpenReceive,
   onOpenIssue,
   onOpenTransfer,
@@ -125,9 +135,7 @@ export function OverviewTab({
               {activeNegatives.length} {t("stock.warehouseBreakdown")}
             </span>
           </div>
-          <Button variant="secondary" onPress={onOpenAdjust}>
-            {t("quickActions.adjust")}
-          </Button>
+          {canCreateAdjustment && <Button variant="secondary" onPress={onOpenAdjust}>{t("quickActions.adjust")}</Button>}
         </div>
       )}
 
@@ -146,21 +154,21 @@ export function OverviewTab({
         }}
       >
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <Button variant="primary" onPress={onOpenReceive}>
+          {canConfirmReceipt && <Button variant="primary" onPress={onOpenReceive}>
             + {t("quickActions.receive")}
-          </Button>
-          <Button variant="secondary" onPress={onOpenIssue}>
+          </Button>}
+          {canConfirmIssue && <Button variant="secondary" onPress={onOpenIssue}>
             {t("quickActions.issue")}
-          </Button>
-          <Button variant="secondary" onPress={onOpenTransfer}>
+          </Button>}
+          {canCreateTransfer && <Button variant="secondary" onPress={onOpenTransfer}>
             {t("quickActions.transfer")}
-          </Button>
-          <Button variant="secondary" onPress={onOpenCount}>
+          </Button>}
+          {canCreateCount && <Button variant="secondary" onPress={onOpenCount}>
             {t("quickActions.count")}
-          </Button>
-          <Button variant="secondary" onPress={onOpenAdjust}>
+          </Button>}
+          {canCreateAdjustment && <Button variant="secondary" onPress={onOpenAdjust}>
             {t("quickActions.adjust")}
-          </Button>
+          </Button>}
         </div>
 
         <div style={{ minWidth: "260px", maxWidth: "380px", flexGrow: 1 }}>
@@ -263,9 +271,9 @@ export function OverviewTab({
           productVariantId={selectedVariantId}
           balances={balances}
           warehouses={warehouses}
-          onReceiveClick={onOpenReceive}
-          onIssueClick={onOpenIssue}
-          onTransferClick={onOpenTransfer}
+          {...(canConfirmReceipt ? { onReceiveClick: onOpenReceive } : {})}
+          {...(canConfirmIssue ? { onIssueClick: onOpenIssue } : {})}
+          {...(canCreateTransfer ? { onTransferClick: onOpenTransfer } : {})}
         />
       )}
     </div>
