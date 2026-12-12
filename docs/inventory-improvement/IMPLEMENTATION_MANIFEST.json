@@ -2,7 +2,8 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "d60f8914f0dd69b298841d9844e9096670a93483",
+  "sourceSha": "3bbe2889a97823f9d3e4323d564c6f7e3a353f9d",
+  "candidateStatus": "UNACCEPTED; test-only T39 recovery attempt failed at Expenses outbox publication assertion; production implementation frozen",
   "execution": "local-only",
   "currentClosureRuntime": "todir_inventory_closure_20261211d",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
@@ -55,7 +56,8 @@
     "apiReleaseBuild": "PASS"
   },
   "latestClosureEvidence": {
-    "sourceSha": "d60f8914f0dd69b298841d9844e9096670a93483",
+    "sourceSha": "3bbe2889a97823f9d3e4323d564c6f7e3a353f9d",
+    "t39InventoryOutboxRecoveryAttempt": "FAILED 1/1; Expenses outbox did not reach Published after broker recovery; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212.trx; root cause unresolved",
     "t30": "PASS 1/1 on todir_inventory_owner_20261211c; partial Good output values 15+10=25 EGP, four Posted facts and non-empty balanced journals",
     "t33": "PASS 1/1 on todir_inventory_owner_20261211c; closed-period rejection and later-period Inventory reversal",
     "t46In33": "PASS 1/1 bounded on todir_inventory_owner_20261211c; 1/20/100/500-line timings, 8 hot-product commands and EXPLAIN ANALYZE BUFFERS",
@@ -63,7 +65,7 @@
     "in34": "PARTIAL; governed inventory balance rebuild on todir_inventory_owner_20261210ap committed with changed rows 0",
     "localEnvelope": "500-line Inventory batch measured 28409.3 ms; not production capacity"
   },
-  "unresolvedMandatoryOracles": ["remaining INV/T/IN matrix reconciliation", "browser permission-revocation and selected recovery journeys", "large-population/performance/user-effort measurements", "IN34 disposable recovery drills", "final affected-module regression and release gates"],
+  "unresolvedMandatoryOracles": ["T39 Inventory-source Outbox recovery after failed Expenses publication assertion", "remaining INV/T/IN matrix reconciliation", "browser permission-revocation and selected recovery journeys", "remaining owner financial/reversal acceptance", "large-population/performance/user-effort measurements", "IN34 disposable recovery drills", "migration/runtime-role checks", "final affected-module regression and release gates"],
   "deferredOrDependencies": ["historical FX", "unknown historical origin", "durable source change tracking", "Service multi-charge billing identity"],
   "productionCertification": false,
   "moduleComplete": false

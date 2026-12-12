@@ -1,5 +1,25 @@
 # Inventory Operational Excellence — Current Status
 
+## Frozen unaccepted candidate — 2026-12-12
+
+The last test command completed and failed **1/1** in the new T39 recovery
+attempt at `ProjectsCrossModuleAcceptanceTests.cs:327`: the Expenses outbox row
+did not reach `Published` after broker recovery within the test window. TRX:
+`backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212.trx`.
+The assertion failed before the StockIssued recovery assertion, so this does
+not prove an Inventory production defect or T39 recovery. The test-only change
+is preserved for review; no production code was changed in this freeze.
+
+Previously successful bounded evidence remains as described below. The
+temporary RabbitMQ container was removed and Docker volume count stayed at
+71; the disposable PostgreSQL runner completed cleanup. Mandatory remaining
+gaps are the ledger's PARTIAL/NOT RUN rows, including browser revocation and
+recovery journeys, owner financial/reversal oracles, repeated/larger IN33
+measurements, remaining IN34 drills, migration/runtime-role verification,
+and final affected release gates. D13/D14 remain governed decisions; IN29 is
+deferred and non-blocking; IN35 requires human operational acceptance. Overall
+status remains **NOT COMPLETE**.
+
 ## Latest Outbox recovery evidence
 
 The real-worker broker recovery test passed **1/1** on fresh migrated/seeded

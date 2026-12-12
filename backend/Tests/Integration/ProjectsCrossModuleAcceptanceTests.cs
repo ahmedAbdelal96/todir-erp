@@ -270,10 +270,18 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         var rabbitUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
         var rabbitPassword = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
         var rabbitVHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
-        using var worker = await StartProjectsWorkerAsync(connectionString, rabbitHost, rabbitPort, rabbitUser, rabbitPassword, rabbitVHost);
+        Process? worker = null;
         IBusControl? bus = null;
         try
         {
+            worker = await StartProjectsWorkerAsync(connectionString, rabbitHost, 5679, rabbitUser, rabbitPassword, rabbitVHost);
+            await Task.Delay(TimeSpan.FromSeconds(7));
+            Assert.Equal("Pending", Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            await StopProjectsWorkerAsync(worker);
+            worker = await StartProjectsWorkerAsync(connectionString, rabbitHost, rabbitPort, rabbitUser, rabbitPassword, rabbitVHost);
+
             var rabbitFactory = new ConnectionFactory
             {
                 HostName = rabbitHost,
@@ -316,7 +324,12 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                 });
             });
             await bus.StartAsync();
-            await bus.Publish(message);
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal)));
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal)));
 
             Assert.True(await EventuallyAsync(async () =>
                 Convert.ToInt64(await ScalarAsync(connectionString,
@@ -331,7 +344,6 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                     "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
                     AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
 
-            await bus.Publish(stockMessage);
             await bus.Publish(stockMessage);
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
                 "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3",
@@ -371,7 +383,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             {
                 await bus.StopAsync();
             }
-            await StopProjectsWorkerAsync(worker);
+            if (worker is not null) await StopProjectsWorkerAsync(worker);
         }
     }
 

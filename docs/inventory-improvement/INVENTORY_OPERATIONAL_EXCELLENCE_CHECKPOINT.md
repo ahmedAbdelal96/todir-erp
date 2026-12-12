@@ -1,5 +1,25 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## User-directed freeze — 2026-12-12
+
+- The in-flight T39 Inventory-source Outbox recovery command completed and
+  failed 1/1 at the Expenses outbox `Published` assertion, line 327 of
+  `ProjectsCrossModuleAcceptanceTests.cs`; the StockIssued recovery assertion
+  was not reached. TRX:
+  `backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212.trx`.
+- This is an unresolved acceptance failure, not a diagnosed production defect.
+  Preserve the test-only delta; production implementation is frozen.
+- RabbitMQ test container cleanup succeeded; Docker volume count remained 71.
+  Disposable PostgreSQL runner cleanup completed.
+- **Exact next action after this freeze is lifted:** inspect the failing Expenses
+  outbox row and OutboxDispatchWorker logs/state from a controlled reproduction,
+  then determine whether the issue is test setup or worker behavior before
+  changing code. Do not rerun the same command unchanged.
+- Other mandatory ledger rows remain open: browser authorization/recovery,
+  owner financial/reversal acceptance, repeated/larger IN33 workloads, IN34
+  incident drills, migration/runtime-role checks and final affected gates.
+  Overall disposition remains `NOT_COMPLETE`; IN35 is human acceptance.
+
 ## Outbox broker recovery oracle — 2026-12-12
 
 - Executed existing `RealWorkerPublishesFreshLedgerOutboxAfterBrokerRecovery`
