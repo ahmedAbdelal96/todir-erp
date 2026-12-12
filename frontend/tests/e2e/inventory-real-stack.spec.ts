@@ -1785,4 +1785,303 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByRole("alert").filter({ hasText: "تعذر تحميل بيانات المخزون" })).toHaveCount(0);
     await capture(page, "15-stock-load-recovered-ar.png", false);
   });
+
+  test("measures the real UI interaction matrix for receipt, issue, transfer, and physical count", async ({ page }) => {
+    test.setTimeout(900_000);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const headers = { "X-Legal-Entity-Id": entityId };
+    const variantResponse = await page.request.get("/api/v1/catalog/resolve/EG-2-0001", { headers });
+    expect(variantResponse.status()).toBe(200);
+    const variant = await variantResponse.json() as { variantId: string };
+    const uomResponse = await page.request.get(`/api/v1/catalog/variants/${variant.variantId}/uoms`, { headers });
+    expect(uomResponse.status()).toBe(200);
+    const uoms = await uomResponse.json() as readonly { uomId: string; isBase: boolean; status: string }[];
+    const baseUom = uoms.find(item => item.isBase && item.status === "Active");
+    expect(baseUom).toBeDefined();
+    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
+    const main = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
+    const destination = warehouses.find(item => item.code === "CAIRO-DC" && item.status === "Active");
+    expect(main, "canonical MAIN warehouse is required for measurement fixtures").toBeDefined();
+    expect(destination, "canonical CAIRO-DC destination is required for the one-line transfer").toBeDefined();
+    const today = new Date().toISOString().slice(0, 10);
+    const fixtureDocumentId = crypto.randomUUID();
+    await postInventory(page, entityId, "receipts/batch", {
+      documentId: fixtureDocumentId,
+      lines: [{
+        lineId: crypto.randomUUID(),
+        movement: {
+          productVariantId: variant.variantId,
+          warehouseId: main!.id,
+          enteredUomId: baseUom!.uomId,
+          enteredQuantity: 1000,
+          expectedConversionFactorSnapshot: 1,
+          operationalDate: today,
+          postingDate: today,
+          idempotencyKey: `ui-effort-fixture:${fixtureDocumentId}`,
+          sourceModule: "inventory",
+          status: "Available",
+          unitCost: null,
+          currencyCode: null
+        }
+      }]
+    });
+
+    const results: Array<Record<string, unknown>> = [];
+    const outputDirectory = path.resolve(process.env["INVENTORY_ACCEPTANCE_SCREENSHOTS"] ?? path.resolve(process.cwd(), "../artifacts/inventory-implementation-20261208/screenshots"));
+    fs.mkdirSync(outputDirectory, { recursive: true });
+    const safeErrorText = (error: unknown): string => {
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      return message
+        .replace(/(cookie|x-csrf-token|authorization):[^\r\n]*/gi, "$1: [REDACTED]")
+        .replace(/todir_session=[^;\s]+/gi, "todir_session=[REDACTED]")
+        .slice(0, 2_000);
+    };
+    const recordFailure = (scenario: string, requestedLines: number, startedAt: number, error: unknown): void => {
+      results.push({ scenario, requestedLines, actualLines: null, status: "FAILED", userInteractions: null, repeatedSharedDocumentFields: null, physicalConfirmations: null, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: safeErrorText(error) });
+    };
+
+    const prepareCountFixtures = async (): Promise<readonly { size: number; warehouseId: string; warehouseLabel: string }[]> => {
+      const fixtureWarehouses: Array<{ size: number; warehouseId: string; warehouseLabel: string }> = [];
+      for (const size of [1, 20, 100]) {
+        const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+        const warehouse = await postInventory<{ id: string; code: string; name: string; defaultLocationId: string }>(page, entityId, "warehouses", {
+          code: `EFF-${suffix}`,
+          name: `Effort measurement ${size} ${suffix}`,
+          locationMode: "Locations",
+          pickingEnabled: false,
+          putawayEnabled: false
+        });
+        const locations: Array<{ id: string }> = [];
+        for (let index = 1; index <= size; index++) {
+          const location = await postInventory<{ id: string }>(page, entityId, "locations", {
+            warehouseId: warehouse.id,
+            parentLocationId: warehouse.defaultLocationId,
+            code: `E${String(index).padStart(3, "0")}`,
+            name: `Count position ${index}`,
+            locationType: "Bin",
+            canHoldStock: true,
+            canReceiveInto: true,
+            canPickFrom: true
+          });
+          locations.push(location);
+        }
+        const documentId = crypto.randomUUID();
+        await postInventory(page, entityId, "receipts/batch", {
+          documentId,
+          lines: locations.map((location, index) => ({
+            lineId: crypto.randomUUID(),
+            movement: {
+              productVariantId: variant.variantId,
+              warehouseId: warehouse.id,
+              locationId: location.id,
+              enteredUomId: baseUom!.uomId,
+              enteredQuantity: 1,
+              expectedConversionFactorSnapshot: 1,
+              operationalDate: today,
+              postingDate: today,
+              idempotencyKey: `count-effort-fixture:${documentId}:${index + 1}`,
+              sourceModule: "inventory",
+              status: "Available",
+              unitCost: null,
+              currencyCode: null
+            }
+          }))
+        });
+        fixtureWarehouses.push({ size, warehouseId: warehouse.id, warehouseLabel: `${warehouse.code} - ${warehouse.name}` });
+      }
+      return fixtureWarehouses;
+    };
+
+    let countFixtures: readonly { size: number; warehouseId: string; warehouseLabel: string }[] = [];
+    let countFixtureError: string | null = null;
+    try {
+      countFixtures = await prepareCountFixtures();
+    } catch (error) {
+      countFixtureError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    }
+
+    for (const size of [1, 20, 100]) {
+      const startedAt = Date.now();
+      let interactions = 0;
+      let apiSubmissionDurationMs: number | null = null;
+      try {
+        await page.goto("/inventory");
+        const openButton = page.getByRole("button", { name: /إذن استلام بضاعة/ }).first();
+        await openButton.click(); interactions++;
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("combobox", { name: "المستودع", exact: true }).selectOption(main!.id); interactions++;
+        const firstLine = dialog.getByRole("region", { name: "السطر 1", exact: true });
+        for (let index = 1; index <= size; index++) {
+          if (index > 1) {
+            await dialog.getByRole("button", { name: "إضافة صنف آخر", exact: true }).click(); interactions++;
+            await expect(dialog.getByRole("region", { name: `السطر ${index}`, exact: true })).toBeVisible();
+          }
+          const line = index === 1 ? firstLine : dialog.getByRole("region", { name: `السطر ${index}`, exact: true });
+          await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
+          await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
+          await line.getByRole("spinbutton", { name: /الكمية/ }).fill("0.01"); interactions++;
+        }
+        const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
+        const submitAt = Date.now();
+        await dialog.getByRole("button", { name: "تأكيد الاستلام", exact: true }).click(); interactions++;
+        const response = await responsePromise;
+        apiSubmissionDurationMs = Date.now() - submitAt;
+        const bodyText = await response.text();
+        expect(response.status(), bodyText).toBe(201);
+        const body = JSON.parse(bodyText) as { documentId: string; operations: readonly unknown[] };
+        expect(body.operations).toHaveLength(size);
+        const persisted = readInventoryFinancialEffects(body.documentId).split("|");
+        expect(Number(persisted[0])).toBe(size);
+        results.push({ scenario: `receipt-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]) }, limitation: null });
+      } catch (error) {
+        recordFailure(`receipt-${size}`, size, startedAt, error);
+      }
+    }
+
+    for (const size of [1, 20, 100]) {
+      const startedAt = Date.now();
+      let interactions = 0;
+      let apiSubmissionDurationMs: number | null = null;
+      try {
+        await page.goto("/inventory");
+        await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click(); interactions++;
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("combobox", { name: "المستودع", exact: true }).selectOption(main!.id); interactions++;
+        for (let index = 1; index <= size; index++) {
+          if (index > 1) {
+            await dialog.getByRole("button", { name: "إضافة صنف آخر", exact: true }).click(); interactions++;
+            await expect(dialog.getByRole("region", { name: `السطر ${index}`, exact: true })).toBeVisible();
+          }
+          const line = dialog.getByRole("region", { name: `السطر ${index}`, exact: true });
+          await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
+          await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
+          await line.getByRole("textbox", { name: /الكمية/ }).fill("0.01"); interactions++;
+        }
+        const responsePromise = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+        const submitAt = Date.now();
+        await dialog.getByRole("button", { name: "تأكيد الصرف", exact: true }).click(); interactions++;
+        const response = await responsePromise;
+        apiSubmissionDurationMs = Date.now() - submitAt;
+        const bodyText = await response.text();
+        expect(response.status(), bodyText).toBe(201);
+        const body = JSON.parse(bodyText) as { documentId: string; operations: readonly unknown[] };
+        expect(body.operations).toHaveLength(size);
+        const persisted = readInventoryFinancialEffects(body.documentId).split("|");
+        expect(Number(persisted[0])).toBe(size);
+        results.push({ scenario: `issue-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]) }, limitation: null });
+      } catch (error) {
+        recordFailure(`issue-${size}`, size, startedAt, error);
+      }
+    }
+
+    {
+      const size = 1;
+      const startedAt = Date.now();
+      let interactions = 0;
+      try {
+        await page.goto("/inventory/transfers");
+        await page.getByRole("button", { name: /إنشاء تحويل جديد/ }).first().click(); interactions++;
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
+        await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
+        await dialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption(main!.id); interactions++;
+        await dialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption(destination!.id); interactions++;
+        await dialog.getByLabel("الكمية", { exact: true }).fill("0.01"); interactions++;
+        const responseTiming: number[] = [];
+        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST");
+        const shipPromise = page.waitForResponse(response => /\/transfers\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST");
+        const submitAt = Date.now();
+        await dialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click(); interactions++;
+        const createdResponse = await createPromise;
+        const createAt = Date.now();
+        expect(createdResponse.status()).toBe(201);
+        const created = await createdResponse.json() as { transferId: string };
+        const shippedResponse = await shipPromise;
+        expect(shippedResponse.status()).toBe(200);
+        responseTiming.push(createAt - submitAt, Date.now() - createAt);
+        const persistedTransfers = await getInventory<readonly { id: string; status: string; requestedQuantity: number; shippedQuantity: number; receivedQuantity: number }[]>(page, entityId, "transfers?limit=200");
+        const persisted = persistedTransfers.find(item => item.id === created.transferId);
+        expect(persisted).toBeDefined();
+        expect(persisted!.status).toBe("Received");
+        results.push({ scenario: "transfer-1", requestedLines: 1, actualLines: 1, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: { createResponse: responseTiming[0], shipmentResponse: responseTiming[1] }, persistedOperationResult: { transferId: persisted!.id, status: persisted!.status, requestedQuantity: persisted!.requestedQuantity, shippedQuantity: persisted!.shippedQuantity, receivedQuantity: persisted!.receivedQuantity }, limitation: "Instant mode executes creation and shipment through one user confirmation; the workflow does not expose a separate physical-receipt confirmation." });
+      } catch (error) {
+        recordFailure("transfer-1", size, startedAt, error);
+      }
+    }
+
+    for (const size of [20, 100]) {
+      const startedAt = Date.now();
+      let interactions = 0;
+      try {
+        await page.goto("/inventory/transfers");
+        await page.getByRole("button", { name: /إنشاء تحويل متعدد الأصناف/ }).click(); interactions++;
+        const dialog = page.getByRole("dialog");
+        const visibleLines = await dialog.locator('input[aria-label^="الكمية "]').count();
+        const addLineCount = await dialog.getByRole("button", { name: "إضافة سطر", exact: true }).count();
+        results.push({ scenario: `transfer-${size}`, requestedLines: size, actualLines: visibleLines, status: "UNSUPPORTED", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 0, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: `The existing multi-line transfer dialog renders ${visibleLines} fixed lines and exposes ${addLineCount} add-line controls; ${size}-line transfer cannot be entered or submitted through this UI. No API submission was made.` });
+      } catch (error) {
+        recordFailure(`transfer-${size}`, size, startedAt, error);
+      }
+    }
+
+    for (const size of [1, 20, 100]) {
+      const startedAt = Date.now();
+      let interactions = 0;
+      const fixtures = countFixtures.find(item => item.size === size);
+      if (!fixtures) {
+        results.push({ scenario: `count-${size}`, requestedLines: size, actualLines: null, status: "FIXTURE_UNAVAILABLE", userInteractions: 0, repeatedSharedDocumentFields: 0, physicalConfirmations: 0, browserElapsedMs: 0, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: countFixtureError ?? "Count fixture was not prepared." });
+        continue;
+      }
+      try {
+        await page.goto("/inventory/counts");
+        await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).first().click(); interactions++;
+        const createDialog = page.getByRole("dialog");
+        await createDialog.getByRole("combobox").first().selectOption(fixtures.warehouseId); interactions++;
+        const countResponsePromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+        await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click(); interactions++;
+        const countResponse = await countResponsePromise;
+        const countBodyText = await countResponse.text();
+        expect(countResponse.status(), countBodyText).toBe(201);
+        const created = JSON.parse(countBodyText) as { id: string; number: string; lines: number };
+        expect(created.lines).toBe(size);
+        const countRow = page.getByRole("row").filter({ hasText: created.number });
+        await expect(countRow).toBeVisible();
+        await countRow.getByRole("button", { name: "إدخال نتائج العد", exact: true }).click(); interactions++;
+        const detail = page.getByRole("dialog");
+        const linePages = Math.ceil(size / 50);
+        const entrySubmissionMs: number[] = [];
+        for (let pageNumber = 1; pageNumber <= linePages; pageNumber++) {
+          const inputs = detail.locator('input[type="number"]');
+          await expect(inputs).toHaveCount(Math.min(50, size - ((pageNumber - 1) * 50)));
+          const inputCount = await inputs.count();
+          for (let index = 0; index < inputCount; index++) {
+            await inputs.nth(index).fill("1"); interactions++;
+          }
+          const entryResponsePromise = page.waitForResponse(response => response.url().includes(`/counts/${created.id}/entries`) && response.request().method() === "POST");
+          const submitAt = Date.now();
+          await detail.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true }).click(); interactions++;
+          const entryResponse = await entryResponsePromise;
+          entrySubmissionMs.push(Date.now() - submitAt);
+          expect(entryResponse.status()).toBe(200);
+          if (pageNumber < linePages) {
+            await detail.getByRole("navigation", { name: "التنقل بين الصفحات", exact: true }).getByRole("button", { name: "الصفحة 2", exact: true }).click(); interactions++;
+          }
+        }
+        const persistedPage = await getInventory<{ items: readonly { id: string; counted: number | null }[]; totalCount: number }>(page, entityId, `counts/${created.id}/lines?page=1&pageSize=1000`);
+        expect(persistedPage.items).toHaveLength(size);
+        expect(persistedPage.totalCount).toBe(size);
+        expect(persistedPage.items.filter(line => line.counted !== null)).toHaveLength(size);
+        results.push({ scenario: `count-${size}`, requestedLines: size, actualLines: persistedPage.items.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: linePages, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: entrySubmissionMs, persistedOperationResult: { countId: created.id, totalPositions: persistedPage.items.length, durablyCountedPositions: persistedPage.items.filter(line => line.counted !== null).length }, limitation: null });
+      } catch (error) {
+        recordFailure(`count-${size}`, size, startedAt, error);
+      }
+    }
+
+    fs.writeFileSync(path.join(outputDirectory, "inventory-ui-interaction-matrix.json"), JSON.stringify({ baseline: process.env["INVENTORY_MEASUREMENT_BASELINE"] ?? "a1b3be6926e369b0b6ff24d3fbe11f6272616705", measuredAt: new Date().toISOString(), stack: "one disposable PostgreSQL runtime, one canonical migration/seed initialization, one API/Vite stack, one Chromium worker", results }, null, 2), "utf8");
+    console.info(`[Inventory UI interaction matrix] ${JSON.stringify(results)}`);
+    expect(results, "all 12 requested cases must be measured, or carry an explicit unsupported/fixture-unavailable disposition").toHaveLength(12);
+    expect(results.filter(item => item.status === "FAILED" || item.status === "FIXTURE_UNAVAILABLE"), "failed measurement scenarios").toEqual([]);
+  });
 });

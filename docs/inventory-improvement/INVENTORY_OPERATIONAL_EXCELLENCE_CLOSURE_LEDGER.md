@@ -4,37 +4,49 @@ Status: `NOT_COMPLETE`
 
 ## Bounded receipt/issue recovery correction — 2026-12-12
 
-This checkpoint implements only the assigned receipt traceability and
-receipt/issue recovery corrections; it does not reactivate the suspended
-broader mission. Inventory and IntegrationTests Release builds passed with 0
-warnings/errors, frontend typecheck passed, the focused Inventory slice passed
-12/12, and OpenAPI contract, generated-client drift, and breaking-contract
-checks passed.
+The scoped receipt/issue/traceability and transfer-revocation runtime evidence
+is **PASS 3/3** on disposable runtime `inventory-final-runtime-cc6804` (337
+ordered migrations + Development Seed); see the exact test scope and persisted
+effect snapshots in Current Status. This is retained evidence and was not
+rerun in the measurement-only assignment.
 
-Current code adds minimal tenant/entity-scoped product tracking and
-warehouse-authorized receipt traceability reads. Receipt lines preserve lot
-and serial IDs. Receipt and issue dialogs persist document/line/header intent
-in legal-entity-scoped session storage and retry under the same idempotency
-identities after closing/reloading. Issue recovery bypasses only its client
-availability precheck so the server can resolve an already committed command
-before evaluating a new consumption. Browser cases were authored/extended for
-tracked receipt and receipt/issue lost-response reload/replay, but were not
-executed here.
+The one new measurement campaign `inventory-ui-matrix-20261212` used one
+disposable database, one migration/seed initialization and one Playwright
+worker. It attempted all 12 cases, but did **not** produce operational
+measurements. During count-fixture preparation, a POST to the local Vite proxy
+at `127.0.0.1:5173` returned `ECONNRESET`; later UI navigations to that origin
+returned `ERR_CONNECTION_REFUSED`. The captured output does not establish
+which local server process exited or why. The campaign recorded 9 `FAILED`
+UI attempts and 3 `FIXTURE_UNAVAILABLE` count cases; no measured workflow
+submitted an operation, and no UI interaction, physical confirmation, API
+submission duration or persisted result was observed. The runner removed the
+owned container and temp directory; Docker volume count remained 71.
 
-Local runtime probes found Docker responsive but no project containers, no
-listener on port 15432, and native PostgreSQL listening on 5432. No approved
-runtime/admin connection variables are available in this process; the prior
-configured runtime login to native PostgreSQL failed with SQLSTATE 28P01. No
-credentials, databases, volumes, RLS, or shared data were changed. Therefore
-the current candidate has no real PostgreSQL/API/browser proof for traceable
-receipt lineage, subsequent issue, exact replay effects, transfer permission
-revocation, or the 1/20/100-line UI effort matrix. Historical evidence below
-remains bound to its own recorded SHA and is not promoted to this candidate.
+The complete 12-row field-by-field outcome is in the Current Status section
+“Automated interaction matrix campaign — 2026-12-12”. The campaign JSON is
+`artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
+This candidate remains `NOT_COMPLETE`; the suspended broader Inventory
+mission remains suspended. Human handling-time measurement is separate.
 
-Bounded delivery disposition: `NOT_COMPLETE`. Remaining items are acceptance
-evidence for implemented paths plus the unexecuted browser authorization and
-UI-effort scenarios. This checkpoint claims neither broader mission
-completion nor a newly confirmed production defect.
+| Required UI case | Disposition | Recorded outcome |
+|---|---|---|
+| Receipt 1 | FAILED | Vite navigation refused before interaction; no result. |
+| Receipt 20 | FAILED | Vite navigation refused before interaction; no result. |
+| Receipt 100 | FAILED | Vite navigation refused before interaction; no result. |
+| Issue 1 | FAILED | Vite navigation refused before interaction; no result. |
+| Issue 20 | FAILED | Vite navigation refused before interaction; no result. |
+| Issue 100 | FAILED | Vite navigation refused before interaction; no result. |
+| Transfer 1 | FAILED | Vite navigation refused before interaction; no result. |
+| Transfer 20 | FAILED | Vite navigation refused before interaction; no result. |
+| Transfer 100 | FAILED | Vite navigation refused before interaction; no result. |
+| Count 1 | FIXTURE_UNAVAILABLE | Fixture POST `/locations` returned `ECONNRESET`; no count UI. |
+| Count 20 | FIXTURE_UNAVAILABLE | Shared fixture setup stopped on `ECONNRESET`; no count UI. |
+| Count 100 | FIXTURE_UNAVAILABLE | Shared fixture setup stopped on `ECONNRESET`; no count UI. |
+
+For all rows, actual workflow lines, UI interaction counts, repeated header
+entry, physical confirmations, business elapsed time, API submission duration,
+and persisted result are **not observed**. The short navigation-attempt times
+in Current Status are explicitly not business timing results.
 
 ## Frozen candidate review — 2026-12-12
 

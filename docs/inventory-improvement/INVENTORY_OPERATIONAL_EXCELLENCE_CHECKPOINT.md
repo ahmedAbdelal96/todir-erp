@@ -6,6 +6,32 @@ statements; they are preserved as evidence history.
 
 ## Controlled operational delivery checkpoint — 2026-12-12
 
+### Measurement-only campaign — current checkpoint
+
+- Scope remained only the requested automated UI interaction matrix; the
+  suspended broad mission was not resumed. No production source changed.
+- One run `inventory-ui-matrix-20261212` used one disposable PostgreSQL
+  runtime, 337 ordered migrations + Development Seed, one configured API/Vite/
+  Worker stack, and one Chromium worker. The test iterated all 12 matrix rows.
+- The local UI stack disconnected during count fixture setup: POST
+  `/api/v1/inventory/legal-entities/{entityId}/locations` via
+  `127.0.0.1:5173` returned `ECONNRESET`; subsequent UI navigation returned
+  `ERR_CONNECTION_REFUSED`. Logs do not identify the process-level cause.
+  Result: 9 UI route attempts failed before business interaction and 3 count
+  fixtures were unavailable. No measurement row has an observed persisted
+  operation, physical confirmation, UI interaction count, or API submission
+  duration. Failed navigation elapsed values are not workflow timings.
+- Sanitized matrix JSON:
+  `artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
+  Owned container and temp data were cleaned; Docker volume count remained 71.
+- The earlier final scoped Playwright result `inventory-final-runtime-cc6804`
+  remains accepted at 3/3 and was not rerun. `frontend` TypeScript check
+  passed before the campaign and after the final test-harness log-redaction
+  adjustment.
+- Next action: finalize consistent ledger/status/manifest/checksums; commit
+  and push this truthful bounded checkpoint. Bounded assignment disposition
+  stays `NOT_COMPLETE`; human handling time remains separate.
+
 ### Final bounded runtime continuation
 
 - Scope remains only the bounded runtime acceptance assignment; the suspended

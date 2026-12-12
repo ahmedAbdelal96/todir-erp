@@ -1,5 +1,39 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Measurement-only UI campaign — 2026-12-12
+
+Campaign `inventory-ui-matrix-20261212` attempted the complete automated
+receipt/issue/transfer/count matrix (1, 20, 100 lines each) on one disposable
+local PostgreSQL runtime after one canonical 337-script migration and
+Development Seed, with one API/Vite/Worker stack and one Chromium worker. The
+single parameterized Playwright test iterated all 12 cases and wrote the
+sanitized row results to
+`artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
+
+The campaign did **not** produce UI-workflow measurements. While count
+fixtures were being prepared, a POST to
+`/api/v1/inventory/legal-entities/{entityId}/locations` through local Vite
+`127.0.0.1:5173` failed with `ECONNRESET`. Subsequent browser routes at that
+origin failed with `ERR_CONNECTION_REFUSED`. Available output does not identify
+the underlying exited process. The test completed all 12 record attempts:
+receipt 1/20/100, issue 1/20/100, and transfer 1/20/100 were `FAILED` before
+business interaction; count 1/20/100 were `FIXTURE_UNAVAILABLE` from the shared
+fixture connection loss. Actual line counts, user interactions, repeated
+header entry, physical confirmations, API submission durations and persisted
+results are unobserved for every row. Brief failed-navigation times are not
+business workflow timings. No measured UI workflow operation was submitted;
+setup-only fixture mutations may have committed before the connection loss and
+the disposable database was discarded during runner cleanup. Transfer 20/100
+was not runtime-measured as unsupported.
+
+Runner cleanup removed the exact disposable container and temporary data
+directory; Docker volume count remained 71. No shared Development database,
+container, volume or credential was used. The previously accepted final scoped
+real-stack run remains `inventory-final-runtime-cc6804`, Playwright 3/3; those
+tests were not repeated. Human employee handling-time measurement remains a
+separate operational acceptance activity. The bounded candidate and suspended
+broad Inventory mission remain `NOT_COMPLETE` and suspended, respectively.
+
 ## Current financial-correctness continuation — 2026-12-11
 
 This is the authoritative post-change evidence for source commit

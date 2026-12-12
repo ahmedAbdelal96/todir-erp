@@ -9,8 +9,53 @@ that were subsequently superseded.
 This is the bounded assignment that began at `9475dc910f0ddd814654cd490f878d8baced4506`.
 The previously suspended open-ended Inventory mission remains suspended; this
 delivery does not reactivate it. The bounded candidate is **NOT COMPLETE**:
-the scoped real-stack runtime cases now pass, while the full 1/20/100 UI
-interaction matrix remains incomplete.
+the scoped real-stack runtime cases remain accepted at 3/3, while the one
+automated interaction-matrix campaign failed at local stack availability and
+yielded no business-workflow measurements.
+
+### Automated interaction matrix campaign — 2026-12-12
+
+- TestId `inventory-ui-matrix-20261212`; one disposable PostgreSQL runtime,
+  one canonical migration + Development Seed initialization (337 ordered
+  scripts), one API/Vite/Worker stack, one Chromium worker. Preflight listed
+  exactly one targeted Playwright test and frontend TypeScript verification
+  passed. The campaign command was
+  `pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep
+  'measures the real UI interaction matrix' --workers=1 --reporter=line`.
+- Outcome: Playwright **1 failed** after iterating all 12 records. Count
+  fixture preparation encountered `ECONNRESET` on POST
+  `/api/v1/inventory/legal-entities/{entityId}/locations` through Vite at
+  `127.0.0.1:5173`; later navigations to that origin returned
+  `ERR_CONNECTION_REFUSED`. The run logs do not identify the exited process
+  or root cause. No measured receipt, issue, transfer or count UI submission
+  reached persistence.
+- `artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`
+  holds the sanitized per-case output. All fields requested are recorded as
+  `not observed` where the UI/fixture never reached them; the short elapsed
+  figures below are failed route-attempt times, not workflow timings.
+
+| Scenario | Requested / actual lines | Result | UI interactions | Repeated shared fields | Physical confirmations | Browser time | API submission | Persisted result / exact limitation |
+|---|---:|---|---:|---:|---:|---:|---|---|
+| Receipt 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 18 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Receipt 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 68 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Receipt 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 8 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Issue 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 10 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Issue 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 14 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Issue 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 12 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
+| Transfer 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 18 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
+| Transfer 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 11 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
+| Transfer 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 10 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
+| Count 1 | 1 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; count position setup POST failed with `ECONNRESET`. |
+| Count 20 | 20 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; shared count fixture setup failed with `ECONNRESET`. |
+| Count 100 | 100 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; shared count fixture setup failed with `ECONNRESET`. |
+
+- These results are an environment/measurement failure, not evidence that the
+  business workflows themselves failed. No unsupported transfer-line limit
+  was runtime-measured in this campaign. Human employee handling time remains
+  unmeasured and separate.
+- Cleanup verification: acceptance container absent, exact test-owned temp
+  directory absent, Docker volumes remained **71**. No shared Development
+  database or volume was used.
 
 ### Final scoped runtime acceptance — 2026-12-12
 
