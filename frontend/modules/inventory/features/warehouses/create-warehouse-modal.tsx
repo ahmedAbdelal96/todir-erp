@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
+import { Switch } from "../../../../components/primitives/switch.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
@@ -23,6 +24,8 @@ export function CreateWarehouseModal({
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [locationMode, setLocationMode] = useState<LocationTrackingMode>("WarehouseOnly");
+  const [pickingEnabled, setPickingEnabled] = useState(false);
+  const [putawayEnabled, setPutawayEnabled] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { createWarehouse } = useInventoryMutations(legalEntityId);
@@ -41,7 +44,9 @@ export function CreateWarehouseModal({
         code: code.trim().toUpperCase(),
         name: name.trim(),
         locationMode,
-        branchId: null
+        branchId: null,
+        pickingEnabled,
+        putawayEnabled
       });
       onClose();
     } catch (err) {
@@ -92,6 +97,20 @@ export function CreateWarehouseModal({
             <option value="HierarchicalLocations">{t("warehouses.modes.HierarchicalLocations")}</option>
           </select>
         </div>
+
+        <Switch
+          isSelected={pickingEnabled}
+          onChange={setPickingEnabled}
+          label={t("warehouses.pickingEnabled")}
+          description={t("warehouses.pickingDescription")}
+        />
+
+        <Switch
+          isSelected={putawayEnabled}
+          onChange={setPutawayEnabled}
+          label={t("warehouses.putawayEnabled")}
+          description={t("warehouses.putawayDescription")}
+        />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
           <Button variant="secondary" onPress={onClose}>

@@ -8,7 +8,7 @@ import {
 } from "./decimal-parser.ts";
 import { formatMoney } from "./money-formatter.ts";
 import { formatQuantity, formatPercentage } from "./quantity-formatter.ts";
-import { formatDate, formatDateTime } from "./date-formatter.ts";
+import { formatDate, formatDateTime, getLocalDateInputValue } from "./date-formatter.ts";
 
 describe("Formatting & Domain Value Contracts", () => {
   it("normalizes Eastern Arabic and Persian digits to Western digits", () => {
@@ -101,6 +101,11 @@ describe("Formatting & Domain Value Contracts", () => {
 
     const formattedTime = formatDateTime("2026-05-15T14:30:00Z", { locale: "en-US" });
     assert.ok(formattedTime.includes("2026"));
+  });
+
+  it("builds date-input defaults from the local calendar rather than UTC", () => {
+    const localAfternoon = new Date(2026, 11, 11, 12, 0, 0);
+    assert.equal(getLocalDateInputValue(localAfternoon), "2026-12-11");
   });
 
   it("uses natural Arabic month names for long dates", () => {

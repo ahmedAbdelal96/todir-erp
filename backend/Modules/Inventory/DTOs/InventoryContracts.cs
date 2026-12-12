@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
 using Modules.Inventory.Entities;
 
 namespace Modules.Inventory.DTOs;
 
-public sealed record CreateWarehouseRequest(string Code, string Name, LocationTrackingMode LocationMode, Guid? BranchId);
+public sealed record CreateWarehouseRequest(string Code, string Name, LocationTrackingMode LocationMode, Guid? BranchId, bool PickingEnabled = false, bool PutawayEnabled = false);
 public sealed record ChangeWarehouseStatusRequest(WarehouseStatus Status);
+public sealed record ConfigureWarehousePickingRequest(bool Enabled, long ExpectedVersion);
+public sealed record ConfigureWarehousePutawayRequest(bool Enabled, long ExpectedVersion);
 public sealed record CreateLocationRequest(Guid WarehouseId, Guid? ParentLocationId, string Code, string Name,
     string LocationType, string? Barcode, bool CanHoldStock, bool CanReceiveInto, bool CanPickFrom);
 public sealed record MoveLocationRequest(Guid? ParentLocationId);
@@ -14,7 +17,8 @@ public sealed record ConfirmStockMovementRequest(Guid ProductVariantId, Guid War
     Guid EnteredUomId, decimal EnteredQuantity, DateOnly OperationalDate,
     DateOnly PostingDate, string IdempotencyKey, string? SourceModule, Guid? SourceDocumentId,
     StockStatus Status = StockStatus.Available, Guid? LotId = null, Guid? SerialId = null,
-    decimal? UnitCost = null, string? CurrencyCode = null, Guid? ProjectId = null, Guid? TaskId = null, string? CostCategory = null, Guid? SupplierPartyId = null);
+    decimal? UnitCost = null, string? CurrencyCode = null, Guid? ProjectId = null, Guid? TaskId = null, string? CostCategory = null, Guid? SupplierPartyId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExpectedConversionFactorSnapshot = null);
 public sealed record ChangeStockStatusRequest(Guid ProductVariantId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal EnteredQuantity, StockStatus FromStatus, StockStatus ToStatus,
     DateOnly OperationalDate, DateOnly PostingDate, string IdempotencyKey, Guid? LotId = null, Guid? SerialId = null);
@@ -52,7 +56,8 @@ public sealed record InventoryBalanceSummaryView(long PositionCount, long Varian
 public sealed record InventoryMovementView(Guid Id, Guid OperationId, long Sequence, Guid ProductVariantId, Guid WarehouseId,
     Guid LocationId, string StockStatus, Guid? LotId, Guid? SerialId, decimal EnteredQuantity, Guid EnteredUomId,
     decimal ConversionFactorSnapshot, decimal BaseQuantity, decimal SignedBaseQuantity, string MovementType,
-    string SourceModule, Guid? SourceDocumentId, DateOnly OperationalDate, DateOnly PostingDate, DateTimeOffset EffectiveAt);
+    string SourceModule, Guid? SourceDocumentId, DateOnly OperationalDate, DateOnly PostingDate, DateTimeOffset EffectiveAt,
+    string? LegacyReference = null);
 public sealed record InventoryMovementPage(IReadOnlyList<InventoryMovementView> Items, bool HasMore);
 public sealed record InventoryAsOfView(Guid ProductVariantId, Guid WarehouseId, Guid LocationId, string StockStatus,
     Guid? LotId, Guid? SerialId, decimal OnHandBaseQuantity);
@@ -116,3 +121,14 @@ public sealed record TransferDocumentLineView(Guid Id, int LineNumber, Guid Tran
 public sealed record TransferDocumentView(Guid Id, Guid SourceWarehouseId, Guid DestinationWarehouseId,
     string Mode, string Status, DateOnly OperationalDate, DateOnly PostingDate,
     IReadOnlyList<TransferDocumentLineView> Lines, bool IdempotentReplay = false);
+public sealed record OpeningStockBatchLineRequest(string ExternalLineIdentity, ConfirmStockMovementRequest Movement,
+    string? LegacyReference = null);
+public sealed record CreateOpeningStockBatchRequest(string IdempotencyKey, IReadOnlyList<OpeningStockBatchLineRequest> Lines);
+public sealed record OpeningStockBatchLineView(Guid Id, string ExternalLineIdentity, int LineNumber, string Status,
+    Guid? OperationId, string? ErrorCode, string RequestHash, string? LegacyReference = null);
+public sealed record OpeningStockBatchView(Guid Id, Guid LegalEntityId, string Status, int TotalLines, int PostedLines,
+    int FailedLines, IReadOnlyList<OpeningStockBatchLineView> Lines, bool IdempotentReplay = false);
+public sealed record CorrectOpeningStockBatchLineRequest(string ExpectedRequestHash, ConfirmStockMovementRequest Movement);
+public sealed record OpeningStockBatchLineValidation(Guid LineId, string ExternalLineIdentity, bool IsValid, string? ErrorCode);
+public sealed record OpeningStockBatchValidationView(Guid BatchId, int ValidLines, int InvalidLines,
+    IReadOnlyList<OpeningStockBatchLineValidation> Lines);

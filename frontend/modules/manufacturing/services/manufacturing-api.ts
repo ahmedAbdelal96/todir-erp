@@ -36,6 +36,8 @@ import type {
   OperationActionRequest,
   AssignOperationResourceRequest,
   OutputReportRequest,
+  OutputWarehouseChoice,
+  OutputLocationChoice,
   ProductionOutput,
   ScrapReportRequest,
   QualityGate,
@@ -325,6 +327,14 @@ export const manufacturingApi = {
       method: "POST",
       body: JSON.stringify(request)
     });
+  },
+
+  listOutputDestinations(orderId: string): Promise<OutputWarehouseChoice[]> {
+    return httpClient<OutputWarehouseChoice[]>(`${BASE_URL}/production-orders/${orderId}/output-destinations`);
+  },
+
+  listOutputLocations(orderId: string, warehouseId: string): Promise<OutputLocationChoice[]> {
+    return httpClient<OutputLocationChoice[]>(`${BASE_URL}/production-orders/${orderId}/output-destinations/${warehouseId}/locations`);
   },
 
   reportScrap(orderId: string, request: ScrapReportRequest): Promise<ProductionOrder> {

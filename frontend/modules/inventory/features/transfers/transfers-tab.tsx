@@ -140,7 +140,7 @@ export function TransfersTab({
             {transfersList.map((tr) => {
               const remaining = Math.max(0, tr.shippedQuantity - tr.receivedQuantity);
               return (
-                <tr key={tr.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
+                <tr key={tr.id} data-transfer-id={tr.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
                   <td style={{ padding: "0.75rem 1rem" }}>
                         <InventoryProductDisplay productVariantId={tr.productVariantId} displayName={tr.productDisplayName} sku={tr.productSku} />
                   </td>

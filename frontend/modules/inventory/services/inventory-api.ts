@@ -4,7 +4,11 @@ import type {
   AdjustStockRequest,
   ChangeStockStatusRequest,
   ChangeWarehouseStatusRequest,
+  ConfigureWarehousePickingRequest,
+  ConfigureWarehousePutawayRequest,
   ConfirmStockMovementRequest,
+  CreateOpeningStockBatchRequest,
+  CorrectOpeningStockBatchLineRequest,
   CreateAdjustmentRequest,
   CreateInventoryProfileRequest,
   CreateLocationRequest,
@@ -29,6 +33,8 @@ import type {
   InventoryReservation,
   InventoryMovementPage,
   InventoryOperationResult,
+  OpeningStockBatchView,
+  OpeningStockBatchValidationView,
   InventoryPolicy,
   InventoryProfile,
   InventoryReconciliationSnapshot,
@@ -74,6 +80,18 @@ export const inventoryApi = {
 
   changeWarehouseStatus: (entityId: string, warehouseId: string, request: ChangeWarehouseStatusRequest): Promise<Warehouse> =>
     httpClient<Warehouse>(entityPath(entityId, `/warehouses/${encodeURIComponent(warehouseId)}/status`), {
+      method: "PUT",
+      body: JSON.stringify(request)
+    }),
+
+  configureWarehousePicking: (entityId: string, warehouseId: string, request: ConfigureWarehousePickingRequest): Promise<Warehouse> =>
+    httpClient<Warehouse>(entityPath(entityId, `/warehouses/${encodeURIComponent(warehouseId)}/picking`), {
+      method: "PUT",
+      body: JSON.stringify(request)
+    }),
+
+  configureWarehousePutaway: (entityId: string, warehouseId: string, request: ConfigureWarehousePutawayRequest): Promise<Warehouse> =>
+    httpClient<Warehouse>(entityPath(entityId, `/warehouses/${encodeURIComponent(warehouseId)}/putaway`), {
       method: "PUT",
       body: JSON.stringify(request)
     }),
@@ -174,6 +192,7 @@ export const inventoryApi = {
       lotId?: string;
       serialId?: string;
       sourceDocumentId?: string;
+      movementType?: string;
       beforeEffectiveAt?: string;
       beforeSequence?: number;
       beforeId?: string;
@@ -187,6 +206,7 @@ export const inventoryApi = {
     if (params?.lotId) q.set("lotId", params.lotId);
     if (params?.serialId) q.set("serialId", params.serialId);
     if (params?.sourceDocumentId) q.set("sourceDocumentId", params.sourceDocumentId);
+    if (params?.movementType) q.set("movementType", params.movementType);
     if (params?.beforeEffectiveAt) q.set("beforeEffectiveAt", params.beforeEffectiveAt);
     if (params?.beforeSequence) q.set("beforeSequence", String(params.beforeSequence));
     if (params?.beforeId) q.set("beforeId", params.beforeId);
@@ -264,6 +284,36 @@ export const inventoryApi = {
     httpClient<InventoryOperationResult>(entityPath(entityId, "/opening-stock/post"), {
       method: "POST",
       body: JSON.stringify(request)
+    }),
+
+  createOpeningStockBatch: (entityId: string, request: CreateOpeningStockBatchRequest): Promise<OpeningStockBatchView> =>
+    httpClient<OpeningStockBatchView>(entityPath(entityId, "/opening-stock/batches"), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  getOpeningStockBatch: (entityId: string, batchId: string): Promise<OpeningStockBatchView> =>
+    httpClient<OpeningStockBatchView>(entityPath(entityId, `/opening-stock/batches/${encodeURIComponent(batchId)}`)),
+
+  getOpeningStockBatchByIdempotencyKey: (entityId: string, idempotencyKey: string): Promise<OpeningStockBatchView> => {
+    const query = new URLSearchParams({ key: idempotencyKey });
+    return httpClient<OpeningStockBatchView>(entityPath(entityId, `/opening-stock/batches/by-idempotency-key?${query.toString()}`));
+  },
+
+  correctOpeningStockBatchLine: (entityId: string, batchId: string, lineId: string, request: CorrectOpeningStockBatchLineRequest): Promise<OpeningStockBatchView> =>
+    httpClient<OpeningStockBatchView>(entityPath(entityId, `/opening-stock/batches/${encodeURIComponent(batchId)}/lines/${encodeURIComponent(lineId)}`), {
+      method: "PUT",
+      body: JSON.stringify(request)
+    }),
+
+  validateOpeningStockBatch: (entityId: string, batchId: string): Promise<OpeningStockBatchValidationView> =>
+    httpClient<OpeningStockBatchValidationView>(entityPath(entityId, `/opening-stock/batches/${encodeURIComponent(batchId)}/validate`), {
+      method: "POST"
+    }),
+
+  postOpeningStockBatch: (entityId: string, batchId: string): Promise<OpeningStockBatchView> =>
+    httpClient<OpeningStockBatchView>(entityPath(entityId, `/opening-stock/batches/${encodeURIComponent(batchId)}/post`), {
+      method: "POST"
     }),
 
   changeStockStatus: (entityId: string, request: ChangeStockStatusRequest): Promise<InventoryOperationResult> =>

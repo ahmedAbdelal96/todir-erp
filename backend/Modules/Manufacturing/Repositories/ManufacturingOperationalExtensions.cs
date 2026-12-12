@@ -51,6 +51,7 @@ public sealed partial class ManufacturingRepository
             }
             if (existingLaborId is null)
             {
+                await LockProductionOrderAsync(context, tenant.Value, orderId, token);
                 var amount = request.RateAmount * request.Minutes / 60m;
                 await ExecuteAsync(context, "insert into business_manufacturing.production_labor_fact(tenant_id,id,production_order_id,production_operation_id,resource_id,employee_id,work_date,minutes,rate_amount,currency_code,source_ref,idempotency_key,request_hash) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", token, tenant.Value, factId, orderId, Db(request.ProductionOperationId), Db(request.ResourceId), request.EmployeeId.Value, request.WorkDate, request.Minutes, request.RateAmount, request.CurrencyCode.Trim().ToUpperInvariant(), request.SourceRef.Trim(), request.IdempotencyKey, requestHash);
                 var costFactId = Guid.CreateVersion7();
@@ -153,6 +154,7 @@ public sealed partial class ManufacturingRepository
                 if (storedHash is null) await ExecuteAsync(context, "update business_manufacturing.production_subcontract_commitment set request_hash=$3 where tenant_id=$1 and id=$2", token, tenant.Value, replayId, requestHash);
                 return await ReadSubcontractCommitmentAsync(context, tenant.Value, replayId, token) ?? throw new ManufacturingException("manufacturing.subcontract_not_found");
             }
+            await LockProductionOrderAsync(context, tenant.Value, orderId, token);
             var id = Guid.CreateVersion7();
             await ExecuteAsync(context, "insert into business_manufacturing.production_subcontract_commitment(tenant_id,id,production_order_id,production_operation_id,source_module,source_document_id,supplier_party_id,quantity,uom_code,expected_date,committed_amount,currency_code,idempotency_key,request_hash) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)", token, tenant.Value, id, orderId, Db(request.ProductionOperationId), request.SourceModule.Trim().ToLowerInvariant(), request.SourceDocumentId.Trim(), Db(request.SupplierPartyId), request.Quantity, request.UomCode.Trim(), request.ExpectedDate, request.CommittedAmount, Db(request.CurrencyCode?.Trim().ToUpperInvariant()), request.IdempotencyKey, requestHash);
             if (request.CommittedAmount > 0 && request.CurrencyCode is not null)
@@ -213,7 +215,7 @@ public sealed partial class ManufacturingRepository
     public Task<OutputCostAllocationResponse> AllocateOutputCostAsync(TenantId tenant, Guid actor, Guid orderId, AllocateOutputCostRequest request, CancellationToken ct) =>
         coordinator.ExecuteAsync(tenant, async (context, token) =>
         {
-            if (request.AllocatedAmount < 0 || request.AllocationValue < 0 || request.AllocationBasis is not ("FixedValue" or "Percentage" or "Residual") || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.output_allocation_invalid");
+            if (request.AllocatedAmount < 0 || request.AllocationValue < 0 || request.AllocationBasis is not ("FixedValue" or "Percentage" or "Residual") || string.IsNullOrWhiteSpace(request.IdempotencyKey) || string.IsNullOrWhiteSpace(request.CurrencyCode)) throw new ManufacturingException("manufacturing.output_allocation_invalid");
             if (await ScalarAsync<Guid?>(context, "select id from business_manufacturing.production_output where tenant_id=$1 and id=$2 and production_order_id=$3", token, tenant.Value, request.OutputId, orderId) is null) throw new ManufacturingException("manufacturing.output_not_found");
             var currency = request.CurrencyCode.Trim().ToUpperInvariant();
             // Serialize all allocations for one order. Without the row lock two
@@ -227,8 +229,21 @@ public sealed partial class ManufacturingRepository
                 return existing;
             }
             var id = Guid.CreateVersion7();
-            var total = await ScalarAsync<decimal>(context, "select coalesce(sum(amount) filter (where currency_code=$3),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2", token, tenant.Value, orderId, currency);
-            var alreadyAllocated = await ScalarAsync<decimal>(context, "select coalesce(sum(allocated_amount),0) from business_manufacturing.production_cost_allocation where tenant_id=$1 and production_order_id=$2 and currency_code=$3 and idempotency_key<>$4", token, tenant.Value, orderId, currency, request.IdempotencyKey);
+            var approvedCost = await ReadOutputWipAuthorityAsync(context, tenant.Value, orderId, token);
+            if (!approvedCost.HasCost || approvedCost.TotalCost <= 0m) throw new ManufacturingException("manufacturing.output_cost_source_missing");
+            if (!string.Equals(approvedCost.CurrencyCode, currency, StringComparison.OrdinalIgnoreCase)) throw new ManufacturingException("manufacturing.output_cost_currency_mismatch");
+            var total = approvedCost.TotalCost;
+            var outputCurrencyMismatches = await ScalarAsync<long>(context,
+                "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed' and (final_value is null or currency_code is null or btrim(currency_code)<>$3)",
+                token, tenant.Value, orderId, currency);
+            if (outputCurrencyMismatches != 0) throw new ManufacturingException("manufacturing.output_cost_currency_mismatch");
+            var committedOutputValue = await ScalarAsync<decimal>(context,
+                "select coalesce(sum(final_value),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed'",
+                token, tenant.Value, orderId);
+            var priorCostAllocations = await ScalarAsync<decimal>(context,
+                "select coalesce(sum(allocated_amount),0) from business_manufacturing.production_cost_allocation where tenant_id=$1 and production_order_id=$2 and currency_code=$3 and idempotency_key<>$4",
+                token, tenant.Value, orderId, currency, request.IdempotencyKey);
+            var alreadyAllocated = committedOutputValue + priorCostAllocations;
             var allocatedAmount = request.AllocatedAmount;
             if (request.AllocationBasis == "Percentage")
             {

@@ -27,6 +27,8 @@ import { ChangeStatusModal } from "../features/operations/change-status-modal.ts
 import { TransferModal } from "../features/transfers/transfer-modal.tsx";
 import { CreateCountModal } from "../features/counts/create-count-modal.tsx";
 import { CreateAdjustmentModal } from "../features/adjustments/create-adjustment-modal.tsx";
+import { Alert } from "../../../components/primitives/alert.tsx";
+import { Button } from "../../../components/primitives/button.tsx";
 import {
   useInventoryScope,
   useInventoryPermissions,
@@ -48,10 +50,10 @@ export function InventoryPage(): React.JSX.Element {
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
   const { legalEntityId } = useInventoryScope({ legalEntityId: outletCtx?.legalEntityId });
   const permissions = useInventoryPermissions();
-
   const [activeTab, setActiveTab] = useQueryTab({
     defaultTab: "overview",
-    allowedTabs: inventoryTabIds
+    allowedTabs: inventoryTabIds,
+    parameter: "view"
   });
 
   // Operational modal triggers
@@ -63,11 +65,21 @@ export function InventoryPage(): React.JSX.Element {
   const [isChangeStatusOpen, setIsChangeStatusOpen] = useState(false);
 
   // Queries
-  const { data: warehouses = [] } = useWarehouses(legalEntityId);
-  const { data: balances = [] } = useStockBalances(legalEntityId);
-  const { data: balanceSummary } = useStockBalanceSummary(legalEntityId);
-  const { data: negativeConditions = [] } = useNegativeStockConditions(legalEntityId);
+  const warehousesQuery = useWarehouses(legalEntityId);
+  const balancesQuery = useStockBalances(legalEntityId);
+  const balanceSummaryQuery = useStockBalanceSummary(legalEntityId);
+  const negativeConditionsQuery = useNegativeStockConditions(legalEntityId);
   const { data: policy } = useInventoryPolicy(legalEntityId);
+  const warehouses = warehousesQuery.data ?? [];
+  const balances = balancesQuery.data ?? [];
+  const balanceSummary = balanceSummaryQuery.data;
+  const negativeConditions = negativeConditionsQuery.data ?? [];
+  const coreStockQueries = activeTab === "overview"
+    ? [balancesQuery, balanceSummaryQuery, warehousesQuery, negativeConditionsQuery]
+    : activeTab === "stock" ? [balancesQuery, warehousesQuery] : [];
+  const hasUnavailableStockData = coreStockQueries.some((query) => query.isError && query.data === undefined);
+  const hasStockRefreshError = coreStockQueries.some((query) => query.isError);
+  const retryStockData = () => Promise.all(coreStockQueries.map((query) => query.refetch()));
 
   const isApprovalRequired = policy?.adjustmentApprovalMode === "ApprovalRequired";
 
@@ -193,7 +205,17 @@ export function InventoryPage(): React.JSX.Element {
 
       {/* Tab Panels */}
       <main id="inventory-tab-content" role="region" aria-live="polite">
-        {activeTab === "overview" && (
+        {hasStockRefreshError && (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+            <Alert variant="danger" title={t("errors.stockDataLoadFailed")}>
+              {t("errors.stockDataLoadFailedDescription")}
+            </Alert>
+            <Button variant="secondary" onPress={() => void retryStockData()}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        )}
+        {!hasUnavailableStockData && activeTab === "overview" && (
           <OverviewTab
             legalEntityId={legalEntityId}
             balances={balances}
@@ -209,7 +231,7 @@ export function InventoryPage(): React.JSX.Element {
           />
         )}
 
-        {activeTab === "stock" && (
+        {!hasUnavailableStockData && activeTab === "stock" && (
           <StockTab
             legalEntityId={legalEntityId}
             balances={balances}
@@ -280,9 +302,12 @@ export function InventoryPage(): React.JSX.Element {
 
         {activeTab === "opening" && (
           <OpeningTab
+            key={legalEntityId}
             legalEntityId={legalEntityId}
             warehouses={warehouses}
-            canReadCost={permissions.canReadCost}
+            canManageValuation={permissions.canManageValuation}
+            canPostOpening={permissions.canPostOpening}
+            canManageOpening={permissions.canManageOpening}
           />
         )}
 
@@ -310,7 +335,7 @@ export function InventoryPage(): React.JSX.Element {
           onClose={() => setIsReceiveOpen(false)}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
-          canReadCost={permissions.canReadCost}
+          canManageValuation={permissions.canManageValuation}
           canManageProfile={permissions.canManageProfiles}
         />
       )}

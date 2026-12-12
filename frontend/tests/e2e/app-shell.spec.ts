@@ -64,6 +64,27 @@ test.describe('App Shell Bootstrap & Localization', () => {
     });
   });
 
+  test('clears session-bound operational drafts when the authenticated session expires', async ({ page }) => {
+    await page.unroute('**/api/v1/session/context');
+    await page.route('**/api/v1/session/context', route => route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ authenticated: false })
+    }));
+    await page.addInitScript(() => {
+      sessionStorage.setItem('erp.draft.inventory.openingBatch:le1', '{"legacyReference":"private-source"}');
+      sessionStorage.setItem('erp.draft.inventory.countPendingScan:count1', '{"code":"PRIVATE-SCAN"}');
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
+    const remainingDrafts = await page.evaluate(() => ({
+      opening: sessionStorage.getItem('erp.draft.inventory.openingBatch:le1'),
+      scan: sessionStorage.getItem('erp.draft.inventory.countPendingScan:count1')
+    }));
+    expect(remainingDrafts).toEqual({ opening: null, scan: null });
+  });
+
   test('should render in RTL with Arabic as default language', async ({ page }) => {
     await page.goto('/');
 

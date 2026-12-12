@@ -28,7 +28,7 @@ public sealed record InventoryMovementHistoryQuery(Guid ProductVariantId, Guid L
     string? Cursor, int PageSize = 100);
 public sealed record InventoryMovementHistoryItem(Guid Id, Guid OperationId, Guid ProductVariantId,
     Guid WarehouseId, Guid LocationId, decimal SignedBaseQuantity, DateTimeOffset EffectiveAt,
-    long Sequence, string MovementType, string SourceModule, Guid? SourceDocumentId);
+    long Sequence, string MovementType, string SourceModule, Guid? SourceDocumentId, string? LegacyReference = null);
 public sealed record InventoryValuationQuery(Guid LegalEntityId, Guid ProductVariantId, DateOnly AsOfDate);
 public sealed record InventoryValuationSnapshot(Guid ProductVariantId, decimal Quantity, decimal CarryingValue,
     string CurrencyCode, string CostingMethod, DateOnly AsOfDate);

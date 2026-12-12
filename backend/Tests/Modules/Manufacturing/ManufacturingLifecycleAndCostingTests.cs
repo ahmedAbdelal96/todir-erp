@@ -10,6 +10,63 @@ namespace Modules.Manufacturing.Tests;
 public sealed class ManufacturingLifecycleAndCostingTests
 {
     [Fact]
+    public void GoodOutputCostUsesOnlyRemainingApprovedCostAcrossPartialReportsAndAdditionalCost()
+    {
+        var firstUnitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 100m, committedOutputValue: 0m, orderedBaseQuantity: 10m,
+            committedOutputQuantity: 0m, requestedOutputQuantity: 2m);
+        Assert.Equal(10m, firstUnitCost);
+        var firstOutputValue = firstUnitCost * 2m;
+
+        var secondUnitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 150m, committedOutputValue: firstOutputValue, orderedBaseQuantity: 10m,
+            committedOutputQuantity: 2m, requestedOutputQuantity: 3m);
+        Assert.Equal(16.25m, secondUnitCost);
+        var secondOutputValue = secondUnitCost * 3m;
+
+        var finalUnitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 150m, committedOutputValue: firstOutputValue + secondOutputValue, orderedBaseQuantity: 10m,
+            committedOutputQuantity: 5m, requestedOutputQuantity: 5m);
+        Assert.Equal(16.25m, finalUnitCost);
+        Assert.Equal(150m, firstOutputValue + secondOutputValue + finalUnitCost * 5m);
+    }
+
+    [Fact]
+    public void GoodOutputCostRoundsDownWhenRoundedUnitCostWouldExceedRemainingWip()
+    {
+        var unitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 1.000001m, committedOutputValue: 0m, orderedBaseQuantity: 3m,
+            committedOutputQuantity: 0m, requestedOutputQuantity: 3m);
+
+        Assert.Equal(0.333333m, unitCost);
+        Assert.True(unitCost * 3m <= 1.000001m);
+    }
+
+    [Fact]
+    public void GoodOutputRejectsCostBelowInventoryValuationPrecisionBeforeCreatingAnIntent()
+    {
+        var error = Assert.Throws<ManufacturingException>(() => ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 0.0000001m, committedOutputValue: 0m, orderedBaseQuantity: 100m,
+            committedOutputQuantity: 0m, requestedOutputQuantity: 1m));
+
+        Assert.Equal("manufacturing.output_cost_precision_insufficient", error.Code);
+    }
+
+    [Fact]
+    public void GoodOutputCostRejectsOutputThatWouldExceedApprovedCostOrQuantity()
+    {
+        var costError = Assert.Throws<ManufacturingException>(() => ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 100m, committedOutputValue: 100m, orderedBaseQuantity: 10m,
+            committedOutputQuantity: 9m, requestedOutputQuantity: 1m));
+        Assert.Equal("manufacturing.output_cost_exceeds_approved", costError.Code);
+
+        var quantityError = Assert.Throws<ManufacturingException>(() => ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
+            totalApprovedCost: 100m, committedOutputValue: 0m, orderedBaseQuantity: 10m,
+            committedOutputQuantity: 9m, requestedOutputQuantity: 2m));
+        Assert.Equal("manufacturing.output_exceeds_order", quantityError.Code);
+    }
+
+    [Fact]
     public void CommercialEntitlementPurchasableModuleRequiresOperationalActivation()
     {
         // When purchasable is true and module_instance row is absent, decision must FAIL CLOSED

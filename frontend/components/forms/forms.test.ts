@@ -5,6 +5,7 @@ import {
   saveFormDraft,
   loadFormDraft,
   clearFormDraft,
+  clearSessionFormDrafts,
   setDraftStorageAdapter,
   type DraftStorageAdapter
 } from "./draft-storage.ts";
@@ -80,10 +81,12 @@ describe("Form System & Server Error Mapping", () => {
 
     it("handles custom draft storage adapters seamlessly", async () => {
       const mockStore = new Map<string, any>();
+      let sessionCleared = false;
       const customAdapter: DraftStorageAdapter = {
         saveDraft: (key, data) => { mockStore.set(key, { data, timestamp: 99999 }); },
         loadDraft: (key) => mockStore.get(key) ?? null,
-        clearDraft: (key) => { mockStore.delete(key); }
+        clearDraft: (key) => { mockStore.delete(key); },
+        clearSession: () => { sessionCleared = true; }
       };
 
       setDraftStorageAdapter(customAdapter);
@@ -97,6 +100,8 @@ describe("Form System & Server Error Mapping", () => {
       await clearFormDraft("custom-key");
       const empty = await loadFormDraft("custom-key");
       assert.equal(empty, null);
+      clearSessionFormDrafts();
+      assert.equal(sessionCleared, true);
     });
   });
 });

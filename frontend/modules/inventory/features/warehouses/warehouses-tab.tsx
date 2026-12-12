@@ -6,7 +6,7 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { CreateWarehouseModal } from "./create-warehouse-modal.tsx";
 import { CreateLocationModal } from "./create-location-modal.tsx";
-import { useLocations, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useLocations, useInventoryMutations, useInventoryPermissions } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { Warehouse, WarehouseStatus, InventoryLocation } from "../../types.ts";
 
@@ -27,18 +27,45 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
 
   const selectedWarehouse = warehouses.find(w => w.id === selectedWarehouseForLocations);
   const isWarehouseOnly = selectedWarehouse?.locationMode === "WarehouseOnly";
+  const { canManageWarehouses, canManageLocations } = useInventoryPermissions();
 
   const { data: locations = [] } = useLocations(
     legalEntityId,
     !isWarehouseOnly && selectedWarehouseForLocations ? selectedWarehouseForLocations : undefined
   );
 
-  const { changeWarehouseStatus, archiveLocation } = useInventoryMutations(legalEntityId);
+  const { changeWarehouseStatus, configureWarehousePicking, configureWarehousePutaway, archiveLocation } = useInventoryMutations(legalEntityId);
 
   const handleStatusChange = async (warehouseId: string, status: WarehouseStatus) => {
     setErrorMessage(null);
     try {
       await changeWarehouseStatus.mutateAsync({ warehouseId, request: { status } });
+    } catch (err) {
+      const mapped = mapInventoryError(err);
+      setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
+    }
+  };
+
+  const handlePickingChange = async (warehouse: Warehouse) => {
+    setErrorMessage(null);
+    try {
+      await configureWarehousePicking.mutateAsync({
+        warehouseId: warehouse.id,
+        request: { enabled: !warehouse.pickingEnabled, expectedVersion: warehouse.version }
+      });
+    } catch (err) {
+      const mapped = mapInventoryError(err);
+      setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
+    }
+  };
+
+  const handlePutawayChange = async (warehouse: Warehouse) => {
+    setErrorMessage(null);
+    try {
+      await configureWarehousePutaway.mutateAsync({
+        warehouseId: warehouse.id,
+        request: { enabled: !warehouse.putawayEnabled, expectedVersion: warehouse.version }
+      });
     } catch (err) {
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
@@ -82,21 +109,25 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
               {t("warehouses.title")}
             </h3>
           </div>
-          <Button variant="primary" onPress={() => setIsAddWarehouseOpen(true)}>
-            + {t("warehouses.addWarehouse")}
-          </Button>
+          {canManageWarehouses && (
+            <Button variant="primary" onPress={() => setIsAddWarehouseOpen(true)}>
+              + {t("warehouses.addWarehouse")}
+            </Button>
+          )}
         </div>
 
         {warehouses.length === 0 ? (
           <EmptyState title={t("warehouses.title")} description={t("common.empty")} />
         ) : (
-          <InventoryDataTable minWidth="850px" ariaLabel={t("warehouses.title")}>
+          <InventoryDataTable minWidth="1050px" ariaLabel={t("warehouses.title")}>
             <thead>
               <tr style={{ backgroundColor: "var(--color-surface-subtle, #f8fafc)", borderBottom: "1px solid var(--color-border-default)" }}>
                 <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.code")}</th>
                 <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.name")}</th>
                 <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.mode")}</th>
                 <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.status")}</th>
+                <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.pickingEnabled")}</th>
+                <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.putawayEnabled")}</th>
                 <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.actions")}</th>
               </tr>
             </thead>
@@ -137,21 +168,37 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
                       <InventoryStatusBadge status={w.status} type="warehouse" />
                     </td>
                     <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
+                      {t(w.pickingEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}
+                    </td>
+                    <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
+                      {t(w.putawayEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}
+                    </td>
+                    <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
                       <div style={{ display: "flex", gap: "0.375rem", justifyContent: "center" }}>
-                        {w.status !== "Active" && (
-                          <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Active")}>
-                            {t("warehouses.activate")}
-                          </Button>
-                        )}
-                        {w.status === "Active" && (
-                          <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Suspended")}>
-                            {t("warehouses.suspend")}
-                          </Button>
-                        )}
-                        {w.status !== "Archived" && (
-                          <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Archived")}>
-                            {t("warehouses.archive")}
-                          </Button>
+                        {canManageWarehouses && (
+                          <>
+                            <Button variant="secondary" onPress={() => handlePickingChange(w)} isDisabled={configureWarehousePicking.isPending}>
+                              {t(w.pickingEnabled ? "warehouses.disablePicking" : "warehouses.enablePicking")}
+                            </Button>
+                            <Button variant="secondary" onPress={() => handlePutawayChange(w)} isDisabled={configureWarehousePutaway.isPending}>
+                              {t(w.putawayEnabled ? "warehouses.disablePutaway" : "warehouses.enablePutaway")}
+                            </Button>
+                            {w.status !== "Active" && (
+                              <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Active")}>
+                                {t("warehouses.activate")}
+                              </Button>
+                            )}
+                            {w.status === "Active" && (
+                              <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Suspended")}>
+                                {t("warehouses.suspend")}
+                              </Button>
+                            )}
+                            {w.status !== "Archived" && (
+                              <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Archived")}>
+                                {t("warehouses.archive")}
+                              </Button>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>
@@ -183,7 +230,7 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
                 {t(`warehouses.modes.${selectedWarehouse.locationMode}` as any)}
               </span>
             </div>
-            {!isWarehouseOnly && (
+            {!isWarehouseOnly && canManageLocations && (
               <Button variant="primary" onPress={() => setIsAddLocationOpen(true)}>
                 + {t("warehouses.addLocation")}
               </Button>
@@ -239,9 +286,11 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
                       {loc.canPickFrom ? "✓" : "✕"}
                     </td>
                     <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
-                      <Button variant="secondary" onPress={() => handleArchiveLocation(loc.id)}>
-                        {t("warehouses.archiveLocation")}
-                      </Button>
+                      {canManageLocations && (
+                        <Button variant="secondary" onPress={() => handleArchiveLocation(loc.id)}>
+                          {t("warehouses.archiveLocation")}
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -253,7 +302,7 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
 
       {/* Modals */}
       {isAddWarehouseOpen && (
-        <CreateWarehouseModal
+      <CreateWarehouseModal
           isOpen={isAddWarehouseOpen}
           onClose={() => setIsAddWarehouseOpen(false)}
           legalEntityId={legalEntityId}

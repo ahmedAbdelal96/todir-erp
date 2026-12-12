@@ -45,7 +45,7 @@ export default defineConfig({
           reuseExistingServer: true,
           timeout: 120 * 1000,
           env: {
-            NODE_OPTIONS: '--max-old-space-size=4096',
+            NODE_OPTIONS: '--max-old-space-size=2048',
           },
         },
         {

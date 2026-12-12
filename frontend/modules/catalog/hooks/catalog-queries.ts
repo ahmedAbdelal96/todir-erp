@@ -60,8 +60,8 @@ export const catalogKeys = {
       : ["todir", "tenant", tenantId, "module", "catalog", "products", "detail", id] as const,
   readiness: (tenantId: string, id: string) =>
     ["todir", "tenant", tenantId, "module", "catalog", "products", "readiness", id] as const,
-  uoms: (tenantId: string, variantId: string) =>
-    ["todir", "tenant", tenantId, "module", "catalog", "variants", variantId, "uoms"] as const,
+  uoms: (tenantId: string, variantId: string, legalEntityId?: string) =>
+    ["todir", "tenant", tenantId, "module", "catalog", "variants", variantId, "uoms", legalEntityId ?? "unscoped"] as const,
   references: (tenantId: string, productId: string, page: number, pageSize: number) =>
     ["todir", "tenant", tenantId, "module", "catalog", "products", productId, "references", { page, pageSize }] as const,
   attributes: (tenantId: string, productId: string) =>
@@ -104,7 +104,7 @@ export function useProductReadiness(productId: string, scope?: CatalogContextSco
 export function useProductUoms(variantId: string, scope?: CatalogContextScope) {
   const { tenantId, legalEntityId } = useResolvedScope(scope);
   return useQuery({
-    queryKey: catalogKeys.uoms(tenantId, variantId),
+    queryKey: catalogKeys.uoms(tenantId, variantId, legalEntityId),
     queryFn: () => catalogApi.listUoms(variantId, legalEntityId),
     enabled: Boolean(variantId),
     staleTime: 20_000
@@ -245,7 +245,7 @@ export function useAddProductUom(scope?: CatalogContextScope) {
     mutationFn: ({ productId, variantId, input }: { readonly productId: string; readonly variantId: string; readonly input: AddProductUomInput }) =>
       catalogApi.addUom(productId, variantId, input, legalEntityId),
     onSuccess: (_data, variables) => {
-      void client.invalidateQueries({ queryKey: catalogKeys.uoms(tenantId, variables.variantId) });
+      void client.invalidateQueries({ queryKey: catalogKeys.uoms(tenantId, variables.variantId, legalEntityId) });
       void client.invalidateQueries({ queryKey: catalogKeys.detail(tenantId, legalEntityId, variables.productId) });
       void client.invalidateQueries({ queryKey: catalogKeys.readiness(tenantId, variables.productId) });
     }

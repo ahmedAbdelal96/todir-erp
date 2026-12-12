@@ -8,10 +8,16 @@ public sealed record PurchaseReturnRequest(Guid LegalEntityId, Guid ReturnReques
 public sealed record PurchaseReturnLine(Guid PurchaseOrderLineId, Guid ProductVariantId, Guid WarehouseId, Guid? LocationId, Guid UnitOfMeasureId, decimal Quantity, Guid? LotId, Guid? SerialId);
 
 public sealed record InventoryWarehouseScope(Guid WarehouseId, Guid LegalEntityId, Guid? BranchId);
+public sealed record InventoryWarehouseOption(Guid Id, string Code, string Name, string LocationMode,
+    Guid? DefaultLocationId, Guid? BranchId, bool Active);
+public sealed record InventoryReceivingLocationOption(Guid Id, Guid WarehouseId, string Code, string Name,
+    Guid? ParentLocationId, bool CanReceiveInto, bool Active, bool Hidden);
 
 public interface IInventoryWarehouseScopeCapabilities
 {
     Task<InventoryWarehouseScope?> GetWarehouseScopeAsync(Guid tenantId, Guid legalEntityId, Guid warehouseId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<InventoryWarehouseOption>> ListWarehouseOptionsAsync(Guid tenantId, Guid legalEntityId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<InventoryReceivingLocationOption>> ListReceivingLocationOptionsAsync(Guid tenantId, Guid legalEntityId, Guid warehouseId, CancellationToken cancellationToken = default);
 }
 
 public interface IInventoryPurchasingCapabilities

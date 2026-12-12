@@ -59,7 +59,7 @@ export function ShopFloorPage(): React.JSX.Element {
   );
 
   const [selectedOperation, setSelectedOperation] = useState<{ op: ProductionOperation; action: "start" | "pause" | "resume" | "complete" } | null>(null);
-  const [outputOrderId, setOutputOrderId] = useState<string | null>(null);
+  const [outputTarget, setOutputTarget] = useState<{ readonly orderId: string; readonly operationId: string } | null>(null);
   const [scrapOrderId, setScrapOrderId] = useState<string | null>(null);
 
   if (!isReady) {
@@ -70,6 +70,7 @@ export function ShopFloorPage(): React.JSX.Element {
     const found = orders.find((o) => o.id === orderId);
     return found?.orderNumber ?? found?.number ?? "—";
   };
+  const outputOrder = outputTarget ? orders.find((order) => order.id === outputTarget.orderId) : undefined;
 
   return (
     <div
@@ -269,7 +270,7 @@ export function ShopFloorPage(): React.JSX.Element {
                       </Button>
                       <Button
                         variant="secondary"
-                        onClick={() => setOutputOrderId(op.productionOrderId)}
+                          onClick={() => setOutputTarget({ orderId: op.productionOrderId, operationId: op.id })}
                       >
                         {t("shopFloor.recordOutput")}
                       </Button>
@@ -308,13 +309,15 @@ export function ShopFloorPage(): React.JSX.Element {
         />
       )}
 
-      {outputOrderId && (
+      {outputOrder && legalEntityId ? (
         <OutputReportDialog
-          isOpen={Boolean(outputOrderId)}
-          onClose={() => setOutputOrderId(null)}
-          orderId={outputOrderId}
+          isOpen
+          onClose={() => setOutputTarget(null)}
+          order={outputOrder}
+          legalEntityId={legalEntityId}
+          operationId={outputTarget?.operationId}
         />
-      )}
+      ) : null}
 
       {scrapOrderId && (
         <ScrapReportDialog

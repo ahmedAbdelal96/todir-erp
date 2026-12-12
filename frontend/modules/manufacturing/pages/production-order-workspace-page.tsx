@@ -18,6 +18,7 @@ import {
   useCostQuery
 } from "../hooks/use-manufacturing.ts";
 import { useCatalogProducts } from "../hooks/use-catalog-products.ts";
+import { useManufacturingScope } from "../hooks/use-manufacturing-scope.ts";
 import { Button } from "../../../components/primitives/button.tsx";
 import { useOptionalPermissions } from "../../../core/runtime/runtime-provider.tsx";
 import type { ProductionMaterial } from "../types.ts";
@@ -44,6 +45,8 @@ export function ProductionOrderWorkspacePage(): React.JSX.Element {
   const { data: operations = [] } = useOperationsQuery(orderId ?? "");
   const { data: qualityGates = [] } = useQualityGatesQuery(orderId ?? "");
   const { data: cost } = useCostQuery(orderId ?? "");
+  const { baseCurrencyCode } = useManufacturingScope({ legalEntityId: order?.legalEntityId });
+  const effectiveCostCurrency = cost?.currencyCode ?? baseCurrencyCode ?? "";
 
   const materialVariantIds = useMemo(() => {
     const ids = materials.map((m) => m.componentProductVariantId ?? m.productVariantId).filter(Boolean);
@@ -408,15 +411,15 @@ export function ProductionOrderWorkspacePage(): React.JSX.Element {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px", marginBottom: "16px" }}>
                 <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
                   <div style={{ fontSize: "12px", color: "#64748b" }}>{t("costing.materialCost")}</div>
-                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost?.actualMaterialCost ?? 0} {cost?.currencyCode ?? "SAR"}</div>
+                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost ? `${cost.actualMaterialCost} ${cost.currencyCode}` : "—"}</div>
                 </div>
                 <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
                   <div style={{ fontSize: "12px", color: "#64748b" }}>{t("costing.laborCost")}</div>
-                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost?.actualLaborCost ?? 0} {cost?.currencyCode ?? "SAR"}</div>
+                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost ? `${cost.actualLaborCost} ${cost.currencyCode}` : "—"}</div>
                 </div>
                 <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
                   <div style={{ fontSize: "12px", color: "#64748b" }}>{t("costing.overheadCost")}</div>
-                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost?.actualOverheadCost ?? 0} {cost?.currencyCode ?? "SAR"}</div>
+                  <div style={{ fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>{cost ? `${cost.actualOverheadCost} ${cost.currencyCode}` : "—"}</div>
                 </div>
               </div>
             </div>
@@ -468,12 +471,14 @@ export function ProductionOrderWorkspacePage(): React.JSX.Element {
         />
       )}
 
-      <OutputReportDialog
-        isOpen={isOutputOpen}
-        onClose={() => setIsOutputOpen(false)}
-        orderId={order.id}
-        defaultUom={order.uomCode}
-      />
+      {isOutputOpen ? (
+        <OutputReportDialog
+          isOpen
+          onClose={() => setIsOutputOpen(false)}
+          order={order}
+          legalEntityId={order.legalEntityId}
+        />
+      ) : null}
 
       <ScrapReportDialog
         isOpen={isScrapOpen}
@@ -494,6 +499,7 @@ export function ProductionOrderWorkspacePage(): React.JSX.Element {
         isOpen={isRecordCostOpen}
         onClose={() => setIsRecordCostOpen(false)}
         orderId={order.id}
+        currencyCode={effectiveCostCurrency}
       />
 
       {selectedOutputForCost && (
@@ -502,6 +508,7 @@ export function ProductionOrderWorkspacePage(): React.JSX.Element {
           onClose={() => setSelectedOutputForCost(null)}
           orderId={order.id}
           outputId={selectedOutputForCost}
+          currencyCode={effectiveCostCurrency}
         />
       )}
     </div>

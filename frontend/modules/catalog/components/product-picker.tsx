@@ -142,6 +142,7 @@ export function ProductPicker({
           options={options}
           isLoading={isDropdownLoading}
           placeholder={isDropdownLoading ? t("productPicker.loading") : (placeholder ?? t("productPicker.placeholder"))}
+          inputValue={searchTerm}
           noResultsMessage={t("productList.noResults")}
           isDisabled={isDisabled}
           isRequired={isRequired}

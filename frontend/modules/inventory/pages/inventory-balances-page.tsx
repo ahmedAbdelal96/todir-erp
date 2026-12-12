@@ -4,6 +4,7 @@ import { Link, useOutletContext } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import {
   useInventoryScope,
+  useInventoryPermissions,
   useWarehouses,
   useStockBalances
 } from "../hooks/use-inventory-queries.ts";
@@ -16,6 +17,7 @@ export function InventoryBalancesPage(): React.JSX.Element {
   const { t } = useTranslation("inventory");
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
   const { legalEntityId } = useInventoryScope({ legalEntityId: outletCtx?.legalEntityId });
+  const permissions = useInventoryPermissions();
 
   const [isReceiveOpen, setIsReceiveOpen] = useState(false);
   const [isIssueOpen, setIsIssueOpen] = useState(false);
@@ -77,6 +79,7 @@ export function InventoryBalancesPage(): React.JSX.Element {
           isOpen={isReceiveOpen}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
+          canManageValuation={permissions.canManageValuation}
           onClose={() => setIsReceiveOpen(false)}
         />
       )}

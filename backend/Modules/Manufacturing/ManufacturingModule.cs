@@ -79,7 +79,41 @@ public static class ManufacturingModuleExtensions
         group.MapPost("/production-orders/{orderId:guid}/subcontract-commitments", async (Guid orderId, CreateSubcontractCommitmentRequest request, HttpContext http, ManufacturingExecutionService execution, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.cost.manage", orderId, ct), () => execution.CreateSubcontractCommitmentAsync(Tenant(http), Actor(http), orderId, request, Correlation(http), ct), StatusCodes.Status201Created));
         group.MapPost("/production-orders/{orderId:guid}/materials", async (Guid orderId, MaterialActionRequest request, HttpContext http, ManufacturingExecutionService execution, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.execution.manage", orderId, ct), () => execution.RecordMaterialAsync(Tenant(http), Actor(http), orderId, request, Correlation(http), ct), StatusCodes.Status201Created));
         foreach (var materialAction in new[] { (Route: "reserve", Event: "Reserved"), (Route: "issue", Event: "Issued"), (Route: "consume", Event: "Consumed"), (Route: "return", Event: "Returned") }) group.MapPost($"/production-orders/{{orderId:guid}}/materials/{materialAction.Route}", async (Guid orderId, MaterialActionRequest request, HttpContext http, ManufacturingExecutionService execution, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.execution.manage", orderId, ct), () => execution.RecordMaterialAsync(Tenant(http), Actor(http), orderId, request with { EventType = materialAction.Event }, Correlation(http), ct), StatusCodes.Status201Created));
-        group.MapPost("/production-orders/{orderId:guid}/outputs", async (Guid orderId, OutputReportRequest request, HttpContext http, ManufacturingExecutionService execution, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.execution.manage", orderId, ct), () => execution.ReportOutputAsync(Tenant(http), Actor(http), orderId, request, Correlation(http), ct), StatusCodes.Status201Created));
+        group.MapGet("/production-orders/{orderId:guid}/output-destinations", async Task<IResult> (Guid orderId, HttpContext http, ManufacturingRepository repository, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouses, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membershipId) || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            var tenant = new TenantId(tenantId);
+            var entityId = await repository.GetProductionOrderLegalEntityAsync(tenant, orderId, ct);
+            if (entityId is null) return Results.NotFound();
+            if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var claimEntity) && claimEntity != entityId) return Results.Forbid();
+            var subject = await subjects.LoadAsync(tenant, membershipId, ct);
+            if (subject is null) return Results.Unauthorized();
+            var (restricted, allowedWarehouseIds) = await repository.GetOutputPlantWarehouseScopeAsync(tenant, orderId, ct);
+            var visible = new List<OutputWarehouseChoice>();
+            foreach (var warehouse in await warehouses.ListWarehouseOptionsAsync(tenantId, entityId.Value, ct))
+            {
+                if (!warehouse.Active || restricted && !allowedWarehouseIds.Contains(warehouse.Id)) continue;
+                var scope = warehouse.BranchId is { } branch
+                    ? PermissionScope.ForBranch(tenant, new(entityId.Value), new(branch))
+                    : PermissionScope.ForLegalEntity(tenant, new(entityId.Value));
+                if (authorizer.Authorize(subject, "manufacturing.execution.manage", scope))
+                    visible.Add(new(warehouse.Id, warehouse.Code, warehouse.Name, warehouse.LocationMode, warehouse.DefaultLocationId));
+            }
+            var access = new Access(tenant, actorId, membershipId, visible.Count > 0, entityId);
+            return await Execute(http, access, () => Task.FromResult<IReadOnlyList<OutputWarehouseChoice>>(visible));
+        }).RequireModuleRead("manufacturing");
+        group.MapGet("/production-orders/{orderId:guid}/output-destinations/{warehouseId:guid}/locations", async (Guid orderId, Guid warehouseId, HttpContext http, ManufacturingRepository repository, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouses, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AccessForOutputWarehouseAsync(http, repository, warehouses, subjects, authorizer, orderId, warehouseId, ct);
+            return await Execute(http, access, async () =>
+            {
+                var locations = await warehouses.ListReceivingLocationOptionsAsync(Tenant(http).Value, access!.LegalEntityId!.Value, warehouseId, ct);
+                return locations.Where(location => location.Active && !location.Hidden && location.CanReceiveInto)
+                    .Select(location => new OutputLocationChoice(location.Id, location.WarehouseId, location.Code,
+                        location.Name, location.ParentLocationId, location.CanReceiveInto)).ToArray();
+            });
+        }).RequireModuleRead("manufacturing");
+        group.MapPost("/production-orders/{orderId:guid}/outputs", async (Guid orderId, OutputReportRequest request, HttpContext http, ManufacturingExecutionService execution, ManufacturingRepository repository, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouses, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOutputWarehouseAsync(http, repository, warehouses, subjects, authorizer, orderId, request.WarehouseId, ct), () => execution.ReportOutputAsync(Tenant(http), Actor(http), orderId, request, Correlation(http), ct), StatusCodes.Status201Created));
         group.MapPost("/production-orders/{orderId:guid}/scrap", async (Guid orderId, ScrapReportRequest request, HttpContext http, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.execution.manage", orderId, ct), () => repository.ReportScrapAsync(Tenant(http), Actor(http), orderId, request, Correlation(http), ct)));
         group.MapGet("/outputs/by-key/{key}", async (string key, HttpContext http, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOutputKeyAsync(http, repository, subjects, authorizer, "manufacturing.production.read", key, ct), async () => await repository.GetOutputByKeyAsync(Tenant(http), key, ct) ?? throw new ManufacturingException("manufacturing.output_not_found")));
         group.MapPost("/production-orders/{orderId:guid}/genealogy", async (Guid orderId, GenealogyLinkRequest request, HttpContext http, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) => await Execute(http, await AccessForOrderAsync(http, repository, subjects, authorizer, "manufacturing.execution.manage", orderId, ct), () => repository.LinkGenealogyAsync(Tenant(http), Actor(http), orderId, request, ct), StatusCodes.Status201Created));
@@ -116,6 +150,28 @@ public static class ManufacturingModuleExtensions
     {
         var entity = await repository.GetProductionOrderLegalEntityAsync(Tenant(http), orderId, ct);
         return entity is null ? null : await AccessAsync(http, subjects, authorizer, permission, entity, ct);
+    }
+
+    private static async Task<Access?> AccessForOutputWarehouseAsync(HttpContext http, ManufacturingRepository repository,
+        Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouses, IAuthorizationSubjectStore subjects,
+        IPermissionAuthorizer authorizer, Guid orderId, Guid? warehouseId, CancellationToken ct)
+    {
+        var entityId = await repository.GetProductionOrderLegalEntityAsync(Tenant(http), orderId, ct);
+        if (entityId is null || warehouseId is null) return null;
+        if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var claimEntity) && claimEntity != entityId)
+            return new(Tenant(http), Actor(http), Guid.Empty, false, entityId);
+
+        var location = await warehouses.GetWarehouseScopeAsync(Tenant(http).Value, entityId.Value, warehouseId.Value, ct);
+        if (location is null) return null;
+        if (!await repository.IsOutputWarehouseInPlantScopeAsync(Tenant(http), orderId, warehouseId.Value, ct)) return null;
+        if (!Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membershipId)) return null;
+        var subject = await subjects.LoadAsync(Tenant(http), membershipId, ct);
+        if (subject is null) return null;
+        var scope = location.BranchId is { } branchId
+            ? PermissionScope.ForBranch(Tenant(http), new(entityId.Value), new(branchId))
+            : PermissionScope.ForLegalEntity(Tenant(http), new(entityId.Value));
+        var allowed = authorizer.Authorize(subject, "manufacturing.execution.manage", scope);
+        return new(Tenant(http), Actor(http), membershipId, allowed, entityId);
     }
 
     private static async Task<Access?> AccessForPlantAsync(HttpContext http, ManufacturingRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, Guid plantId, CancellationToken ct)

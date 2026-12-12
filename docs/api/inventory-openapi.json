@@ -20,7 +20,7 @@
       "get": {
         "operationId": "inventoryGetLegalentitiesEntityIdguidWarehouses",
         "summary": "Get warehouses",
-        "description": "Requires authentication and the Inventory permission mapped to this operation. Data is scoped to the tenant and legal entity.",
+        "description": "Requires inventory.stock.read. Data is scoped to the tenant and legal entity.",
         "tags": [
           "Inventory"
         ],
@@ -234,6 +234,56 @@
           "409": {
             "description": "Inventory state conflicts with this operation"
           }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/warehouses/{warehouseId}/picking": {
+      "put": {
+        "operationId": "inventoryConfigureWarehousePicking",
+        "summary": "Configure warehouse picking instructions",
+        "description": "Requires inventory.warehouse.manage. Picking suggestions are returned only for active warehouses where picking is enabled. Disabled warehouses continue to support direct issue.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "warehouseId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigureWarehousePickingRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Updated warehouse picking policy", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Warehouse"}}}},
+          "400": {"description": "Invalid inventory request"},
+          "401": {"description": "Authentication is required"},
+          "403": {"description": "Inventory permission is required"},
+          "404": {"description": "Warehouse was not found"},
+          "409": {"description": "Warehouse version changed"}
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/warehouses/{warehouseId}/putaway": {
+      "put": {
+        "operationId": "inventoryConfigureWarehousePutaway",
+        "summary": "Configure warehouse storage location suggestions",
+        "description": "Requires inventory.warehouse.manage. Putaway suggestions are returned only for active warehouses where putaway is enabled. Disabled warehouses receive into the selected or default location without an additional workflow.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "warehouseId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigureWarehousePutawayRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Updated warehouse putaway policy", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Warehouse"}}}},
+          "400": {"description": "Invalid inventory request"},
+          "401": {"description": "Authentication is required"},
+          "403": {"description": "Inventory permission is required"},
+          "404": {"description": "Warehouse was not found"},
+          "409": {"description": "Warehouse version changed"}
         }
       }
     },
@@ -1001,19 +1051,82 @@
         "operationId": "inventoryGetLegalentitiesEntityIdguidBalancesPage",
         "summary": "Get balances page",
         "description": "Requires authentication and the Inventory stock-read permission. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "productVariantId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid", "nullable": true}},
-          {"name": "warehouseId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid", "nullable": true}},
-          {"name": "cursor", "in": "query", "required": false, "schema": {"type": "string", "nullable": true}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "nullable": true, "minimum": 1, "maximum": 500}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "productVariantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            }
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InventoryBalancesPage"}}}},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryBalancesPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          }
         }
       }
     },
@@ -1022,16 +1135,52 @@
         "operationId": "inventoryGetLegalentitiesEntityIdguidBalancesSummary",
         "summary": "Get balance summary",
         "description": "Requires authentication and the Inventory stock-read permission. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "warehouseId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid", "nullable": true}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InventoryBalanceSummaryView"}}}},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryBalanceSummaryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          }
         }
       }
     },
@@ -1116,6 +1265,16 @@
               "type": "string",
               "format": "uuid",
               "nullable": true
+            }
+          },
+          {
+            "name": "movementType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true,
+              "enum": ["Receipt", "Issue", "Transfer", "Return", "Adjustment", "Opening", "Reversal", "StatusChange"]
             }
           },
           {
@@ -1489,7 +1648,7 @@
       "get": {
         "operationId": "inventoryGetLegalentitiesEntityIdguidProductsProductVariantIdguidPutawaysuggestion",
         "summary": "Get putaway-suggestion",
-        "description": "Requires authentication and the Inventory permission mapped to this operation. Data is scoped to the tenant and legal entity.",
+        "description": "Requires inventory.stock.read. Data is scoped to the tenant and legal entity. Returns no suggestion when the selected warehouse has putaway disabled; receipt continues to use its selected or default location.",
         "tags": [
           "Inventory"
         ],
@@ -2157,16 +2316,56 @@
         "operationId": "inventoryGetLegalentitiesEntityIdguidTransfers",
         "summary": "Get transfers",
         "description": "Requires authentication and an Inventory permission applicable to transfers. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "nullable": true, "minimum": 1, "maximum": 200}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryTransferView"}}}}},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InventoryTransferView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          }
         }
       },
       "post": {
@@ -2395,21 +2594,519 @@
         }
       }
     },
+    "/api/v1/inventory/legal-entities/{entityId}/transfer-documents": {
+      "post": {
+        "operationId": "inventoryCreateTransferDocument",
+        "summary": "Create a multi-line transfer document",
+        "description": "Creates a durable transfer document. Source shipment and destination receipt are separately authorized custody transitions.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sourceWarehouseId",
+                  "destinationWarehouseId",
+                  "mode",
+                  "idempotencyKey",
+                  "operationalDate",
+                  "postingDate",
+                  "lines"
+                ],
+                "properties": {
+                  "sourceWarehouseId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sourceLocationId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "destinationWarehouseId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "destinationLocationId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "Instant",
+                      "InTransit"
+                    ]
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "operationalDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "postingDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "productVariantId",
+                        "enteredUomId",
+                        "enteredQuantity"
+                      ],
+                      "properties": {
+                        "productVariantId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "enteredUomId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "enteredQuantity": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "lotId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "serialId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Transfer document created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid transfer document"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          },
+          "409": {
+            "description": "Idempotency or transfer state conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/transfer-documents/{documentId}": {
+      "get": {
+        "operationId": "inventoryGetTransferDocument",
+        "summary": "Get a transfer document",
+        "description": "Returns source and destination custody state with its transfer lines.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transfer document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          },
+          "404": {
+            "description": "Transfer document not found"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/transfer-documents/{documentId}/ship": {
+      "post": {
+        "operationId": "inventoryShipTransferDocument",
+        "summary": "Ship a transfer document",
+        "description": "Commits source custody release for the transfer document.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transfer shipped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory shipment permission is required"
+          },
+          "404": {
+            "description": "Transfer document not found"
+          },
+          "409": {
+            "description": "Transfer state conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/transfer-documents/{documentId}/lines/{lineId}/receipts": {
+      "post": {
+        "operationId": "inventoryReceiveTransferDocumentLine",
+        "summary": "Receive a transfer line",
+        "description": "Records a destination custody receipt, including partial receipts.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quantity",
+                  "idempotencyKey",
+                  "operationalDate",
+                  "postingDate"
+                ],
+                "properties": {
+                  "quantity": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "operationalDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "postingDate": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transfer receipt recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid receipt quantity"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory receipt permission is required"
+          },
+          "404": {
+            "description": "Transfer line not found"
+          },
+          "409": {
+            "description": "Transfer state conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/counts/{countId}/scan": {
+      "post": {
+        "operationId": "inventoryScanPhysicalCount",
+        "summary": "Record a physical count scan",
+        "description": "Applies one idempotent physical scan command to the matching count position.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "countId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "commandId"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "commandId": {
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "type": "number",
+                    "default": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scan recorded or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or ambiguous scan"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory count permission is required"
+          },
+          "404": {
+            "description": "Count session or position not found"
+          },
+          "409": {
+            "description": "Scan identity conflicts with an earlier command"
+          }
+        }
+      }
+    },
     "/api/v1/inventory/legal-entities/{entityId}/reservations": {
       "get": {
         "operationId": "inventoryGetLegalentitiesEntityIdguidReservations",
         "summary": "Get reservations",
         "description": "Requires authentication and an Inventory permission applicable to reservations. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "nullable": true, "minimum": 1, "maximum": 200}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryReservationView"}}}}},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InventoryReservationView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          }
         }
       },
       "post": {
@@ -3102,21 +3799,71 @@
         "operationId": "inventoryPostLegalentitiesEntityIdguidCountsCountIdguidEntries",
         "summary": "Post count entries",
         "description": "Requires authentication and the Inventory count-entry permission. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "countId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "countId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EnterCountLinesBatchResult"}}}},
-          "400": {"description": "Invalid inventory request"},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"},
-          "404": {"description": "Inventory record was not found"},
-          "409": {"description": "Inventory state conflicts with this operation"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnterCountLinesBatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid inventory request"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          },
+          "404": {
+            "description": "Inventory record was not found"
+          },
+          "409": {
+            "description": "Inventory state conflicts with this operation"
+          }
         },
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EnterCountLinesBatchRequest"}}}}
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnterCountLinesBatchRequest"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/inventory/legal-entities/{entityId}/counts/{countId}/submit": {
@@ -3124,19 +3871,60 @@
         "operationId": "inventoryPostLegalentitiesEntityIdguidCountsCountIdguidSubmit",
         "summary": "Submit count",
         "description": "Requires authentication and the Inventory count-entry permission. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "countId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "countId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PhysicalCountView"}}}},
-          "400": {"description": "Invalid inventory request"},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"},
-          "404": {"description": "Inventory record was not found"},
-          "409": {"description": "Inventory state conflicts with this operation"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhysicalCountView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid inventory request"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          },
+          "404": {
+            "description": "Inventory record was not found"
+          },
+          "409": {
+            "description": "Inventory state conflicts with this operation"
+          }
         }
       }
     },
@@ -3145,19 +3933,60 @@
         "operationId": "inventoryPostLegalentitiesEntityIdguidCountsCountIdguidApprove",
         "summary": "Approve count",
         "description": "Requires authentication and the Inventory count-approval permission. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "countId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "countId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PhysicalCountView"}}}},
-          "400": {"description": "Invalid inventory request"},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"},
-          "404": {"description": "Inventory record was not found"},
-          "409": {"description": "Inventory state conflicts with this operation"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhysicalCountView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid inventory request"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          },
+          "404": {
+            "description": "Inventory record was not found"
+          },
+          "409": {
+            "description": "Inventory state conflicts with this operation"
+          }
         }
       }
     },
@@ -3419,16 +4248,56 @@
         "operationId": "inventoryGetLegalentitiesEntityIdguidAdjustmentrequests",
         "summary": "Get adjustment requests",
         "description": "Requires authentication and an Inventory permission applicable to adjustment requests. Data is scoped to the tenant and legal entity.",
-        "tags": ["Inventory"],
-        "security": [{"bearerAuth": []}],
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
-          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "nullable": true, "minimum": 1, "maximum": 200}}
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Successful operation", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/AdjustmentRequestView"}}}}},
-          "401": {"description": "Authentication is required"},
-          "403": {"description": "Inventory permission is required"}
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdjustmentRequestView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory permission is required"
+          }
         }
       },
       "post": {
@@ -3607,6 +4476,265 @@
           }
         }
       }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches": {
+      "post": {
+        "operationId": "inventoryCreateOpeningStockBatch",
+        "summary": "Create an opening stock batch",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOpeningStockBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Opening batch created or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningStockBatchView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches/by-idempotency-key": {
+      "get": {
+        "operationId": "inventoryGetOpeningStockBatchByIdempotencyKey",
+        "summary": "Recover an opening stock batch by request identity",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningStockBatchView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Opening batch not found for the current authorized entity"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches/{batchId}": {
+      "get": {
+        "operationId": "inventoryGetOpeningStockBatch",
+        "summary": "Read an opening stock batch",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningStockBatchView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches/{batchId}/lines/{lineId}": {
+      "put": {
+        "operationId": "inventoryCorrectOpeningStockBatchLine",
+        "summary": "Correct an unposted opening stock line",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"batchId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"lineId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CorrectOpeningStockBatchLineRequest"}}}
+        },
+        "responses": {
+          "200": {"description":"Corrected opening batch line","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OpeningStockBatchView"}}}},
+          "403": {"description":"Inventory opening permission is required"},
+          "409": {"description":"The line changed or the batch is already posted"}
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches/{batchId}/post": {
+      "post": {
+        "operationId": "inventoryPostOpeningStockBatch",
+        "summary": "Post or resume an opening stock batch",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningStockBatchView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Opening batch or row validation conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/opening-stock/batches/{batchId}/validate": {
+      "post": {
+        "operationId": "inventoryValidateOpeningStockBatch",
+        "summary": "Validate an opening stock batch without posting effects",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-row validation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningStockBatchValidationView"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3634,7 +4762,33 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "pickingEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "putawayEnabled": {
+            "type": "boolean",
+            "default": false
           }
+        }
+      },
+      "ConfigureWarehousePickingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "expectedVersion"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "expectedVersion": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "ConfigureWarehousePutawayRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "expectedVersion"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "expectedVersion": {"type": "integer", "format": "int64", "minimum": 1}
         }
       },
       "ChangeWarehouseStatusRequest": {
@@ -3791,6 +4945,10 @@
           },
           "currencyCode": {
             "type": "string",
+            "nullable": true
+          },
+          "expectedConversionFactorSnapshot": {
+            "type": "number",
             "nullable": true
           }
         }
@@ -4013,22 +5171,53 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "items": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryBalanceView"}},
-          "hasMore": {"type": "boolean"},
-          "nextCursor": {"type": "string", "nullable": true}
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryBalanceView"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "InventoryBalanceSummaryView": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "positionCount": {"type": "integer", "format": "int64"},
-          "variantCount": {"type": "integer", "format": "int64"},
-          "stockedVariantCount": {"type": "integer", "format": "int64"},
-          "reservedVariantCount": {"type": "integer", "format": "int64"},
-          "lowOrCriticalVariantCount": {"type": "integer", "format": "int64"},
-          "inTransitVariantCount": {"type": "integer", "format": "int64"},
-          "activeNegativeConditionCount": {"type": "integer", "format": "int64"}
+          "positionCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "variantCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stockedVariantCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reservedVariantCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lowOrCriticalVariantCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inTransitVariantCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeNegativeConditionCount": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "InventoryMovementView": {
@@ -4098,6 +5287,11 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "legacyReference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Operator-supplied historical reference for an opening movement."
           },
           "operationalDate": {
             "type": "string",
@@ -4322,32 +5516,57 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "lines": {"type": "array", "items": {"$ref": "#/components/schemas/EnterCountLineBatchItem"}}
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnterCountLineBatchItem"
+            }
+          }
         }
       },
       "EnterCountLineBatchItem": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "lineId": {"type": "string", "format": "uuid"},
-          "countedBaseQuantity": {"type": "number"},
-          "countedUnitCost": {"type": "number", "nullable": true}
+          "lineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "countedBaseQuantity": {
+            "type": "number"
+          },
+          "countedUnitCost": {
+            "type": "number",
+            "nullable": true
+          }
         }
       },
       "CountLineEntryError": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "lineId": {"type": "string", "format": "uuid"},
-          "code": {"type": "string"}
+          "lineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          }
         }
       },
       "EnterCountLinesBatchResult": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "summary": {"$ref": "#/components/schemas/PhysicalCountView"},
-          "errors": {"type": "array", "items": {"$ref": "#/components/schemas/CountLineEntryError"}}
+          "summary": {
+            "$ref": "#/components/schemas/PhysicalCountView"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountLineEntryError"
+            }
+          }
         }
       },
       "PhysicalCountLineView": {
@@ -4518,16 +5737,45 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "productVariantId": { "type": "string", "format": "uuid" },
-          "lotNumber": { "type": "string" },
-          "manufacturedOn": { "type": "string", "format": "date", "nullable": true },
-          "expiresOn": { "type": "string", "format": "date", "nullable": true },
-          "supplierReference": { "type": "string", "nullable": true },
-          "status": { "type": "string" },
-          "quantity": { "type": "number" },
-          "productDisplayName": { "type": "string", "nullable": true },
-          "productSku": { "type": "string", "nullable": true }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lotNumber": {
+            "type": "string"
+          },
+          "manufacturedOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "expiresOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "supplierReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "productDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productSku": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "CreateSerialRequest": {
@@ -4547,16 +5795,46 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "productVariantId": { "type": "string", "format": "uuid" },
-          "serialNumber": { "type": "string" },
-          "status": { "type": "string" },
-          "currentWarehouseId": { "type": "string", "format": "uuid", "nullable": true },
-          "currentWarehouseName": { "type": "string", "nullable": true },
-          "currentLocationId": { "type": "string", "format": "uuid", "nullable": true },
-          "currentLocationName": { "type": "string", "nullable": true },
-          "productDisplayName": { "type": "string", "nullable": true },
-          "productSku": { "type": "string", "nullable": true }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currentWarehouseId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "currentWarehouseName": {
+            "type": "string",
+            "nullable": true
+          },
+          "currentLocationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "currentLocationName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productSku": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "TraceabilityRecord": {
@@ -4583,42 +5861,123 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "productVariantId": {"type": "string", "format": "uuid"},
-          "sourceWarehouseId": {"type": "string", "format": "uuid"},
-          "sourceWarehouseName": {"type": "string"},
-          "destinationWarehouseId": {"type": "string", "format": "uuid"},
-          "destinationWarehouseName": {"type": "string"},
-          "mode": {"type": "string"},
-          "requestedQuantity": {"type": "number"},
-          "shippedQuantity": {"type": "number"},
-          "receivedQuantity": {"type": "number"},
-          "status": {"type": "string"},
-          "operationalDate": {"type": "string", "format": "date"},
-          "postingDate": {"type": "string", "format": "date"},
-          "productDisplayName": {"type": "string", "nullable": true},
-          "productSku": {"type": "string", "nullable": true}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceWarehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceWarehouseName": {
+            "type": "string"
+          },
+          "destinationWarehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "destinationWarehouseName": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "requestedQuantity": {
+            "type": "number"
+          },
+          "shippedQuantity": {
+            "type": "number"
+          },
+          "receivedQuantity": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "operationalDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "postingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "productDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productSku": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "InventoryReservationView": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "productVariantId": {"type": "string", "format": "uuid"},
-          "warehouseId": {"type": "string", "format": "uuid"},
-          "warehouseName": {"type": "string"},
-          "locationId": {"type": "string", "format": "uuid", "nullable": true},
-          "requestedQuantity": {"type": "number"},
-          "reservedQuantity": {"type": "number"},
-          "sourceModule": {"type": "string"},
-          "sourceDocumentId": {"type": "string", "format": "uuid"},
-          "sourceLineId": {"type": "string", "format": "uuid", "nullable": true},
-          "status": {"type": "string"},
-          "expiresAt": {"type": "string", "format": "date-time", "nullable": true},
-          "createdAt": {"type": "string", "format": "date-time"},
-          "productDisplayName": {"type": "string", "nullable": true},
-          "productSku": {"type": "string", "nullable": true}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "requestedQuantity": {
+            "type": "number"
+          },
+          "reservedQuantity": {
+            "type": "number"
+          },
+          "sourceModule": {
+            "type": "string"
+          },
+          "sourceDocumentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceLineId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "productDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productSku": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "CreateTransferRequest": {
@@ -4883,6 +6242,16 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "pickingEnabled": {
+            "type": "boolean"
+          },
+          "putawayEnabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -5265,6 +6634,167 @@
           },
           "reference": {
             "type": "string"
+          }
+        }
+      },
+      "OpeningStockBatchLineRequest": {
+        "type": "object",
+        "required": [
+          "externalLineIdentity",
+          "movement"
+        ],
+        "properties": {
+          "externalLineIdentity": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "movement": {
+            "$ref": "#/components/schemas/ConfirmStockMovementRequest"
+          },
+          "legacyReference": {
+            "type": "string",
+            "maxLength": 200,
+            "nullable": true
+          }
+        }
+      },
+      "CreateOpeningStockBatchRequest": {
+        "type": "object",
+        "required": [
+          "idempotencyKey",
+          "lines"
+        ],
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/OpeningStockBatchLineRequest"
+            }
+          }
+        }
+      },
+      "OpeningStockBatchLineView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "externalLineIdentity": {
+            "type": "string"
+          },
+          "lineNumber": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestHash": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "legacyReference": {
+            "type": "string",
+            "maxLength": 200,
+            "nullable": true
+          }
+        }
+      },
+      "CorrectOpeningStockBatchLineRequest": {
+        "type": "object",
+        "required": ["expectedRequestHash","movement"],
+        "properties": {
+          "expectedRequestHash": {"type":"string","minLength":64,"maxLength":64},
+          "movement": {"$ref":"#/components/schemas/ConfirmStockMovementRequest"}
+        }
+      },
+      "OpeningStockBatchView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totalLines": {
+            "type": "integer"
+          },
+          "postedLines": {
+            "type": "integer"
+          },
+          "failedLines": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningStockBatchLineView"
+            }
+          },
+          "idempotentReplay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OpeningStockBatchLineValidation": {
+        "type": "object",
+        "properties": {
+          "lineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "externalLineIdentity": {
+            "type": "string"
+          },
+          "isValid": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "OpeningStockBatchValidationView": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "validLines": {
+            "type": "integer"
+          },
+          "invalidLines": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningStockBatchLineValidation"
+            }
           }
         }
       }

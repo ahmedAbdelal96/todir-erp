@@ -12,7 +12,7 @@ import type {
   InventoryValuationSnapshot
 } from "../public.ts";
 import { compareQuantities, summarizeStockBalances, toQty, toMoneyVal } from "../utils.ts";
-import { mapInventoryError } from "../services/inventory-error-map.ts";
+import { mapInventoryError, mapInventoryErrorCode } from "../services/inventory-error-map.ts";
 
 describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
   it("formats quantities and monetary values safely without floating point inaccuracies", () => {
@@ -105,6 +105,15 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
     assert.equal(genericErr.messageKey, "errors.generic");
   });
 
+  it("maps opening-batch preflight failures to localized, non-technical messages", () => {
+    assert.equal(mapInventoryErrorCode("inventory.period_locked").messageKey, "errors.periodLocked");
+    assert.equal(mapInventoryErrorCode("inventory.location_not_usable").messageKey, "errors.locationNotUsable");
+    const unknown = mapInventoryErrorCode("inventory.internal_unlisted_failure");
+    assert.equal(unknown.messageKey, "errors.openingBatchLineInvalid");
+    assert.equal(unknown.fallbackEn.includes("inventory.internal_unlisted_failure"), false);
+    assert.equal(unknown.fallbackAr.includes("inventory.internal_unlisted_failure"), false);
+  });
+
   it("enforces strict cost privacy — cost data is nullified or hidden when inventory.cost.read is missing", () => {
     const valuationDto: InventoryValuationSnapshot = {
       productVariantId: "prod-sku-001",
@@ -141,7 +150,10 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
       name: "Main Central Warehouse",
       locationMode: "WarehouseOnly" as LocationTrackingMode,
       defaultLocationId: "loc-def-01",
-      status: "Active"
+      status: "Active",
+      pickingEnabled: false,
+      putawayEnabled: false,
+      version: 1
     };
 
     const hierarchicalWarehouse: Warehouse = {
@@ -152,10 +164,16 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
       name: "Jeddah Logistics Distribution",
       locationMode: "HierarchicalLocations" as LocationTrackingMode,
       defaultLocationId: "loc-def-02",
-      status: "Active"
+      status: "Active",
+      pickingEnabled: false,
+      putawayEnabled: false,
+      version: 1
     };
 
     assert.equal(warehouseOnly.locationMode, "WarehouseOnly");
+    assert.equal(warehouseOnly.pickingEnabled, false);
+    assert.equal(warehouseOnly.putawayEnabled, false);
+    assert.equal(warehouseOnly.version, 1);
     assert.equal(hierarchicalWarehouse.locationMode, "HierarchicalLocations");
 
     const locations: InventoryLocation[] = [

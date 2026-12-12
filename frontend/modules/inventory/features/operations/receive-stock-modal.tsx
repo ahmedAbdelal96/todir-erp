@@ -16,7 +16,7 @@ export interface ReceiveStockModalProps {
   readonly onClose: () => void;
   readonly legalEntityId: string;
   readonly warehouses: readonly Warehouse[];
-  readonly canReadCost?: boolean;
+  readonly canManageValuation?: boolean;
   readonly canManageProfile?: boolean;
   readonly initialProductVariantId?: string;
   readonly initialWarehouseId?: string;
@@ -27,7 +27,7 @@ export function ReceiveStockModal({
   onClose,
   legalEntityId,
   warehouses,
-  canReadCost = false,
+  canManageValuation = false,
   canManageProfile = false,
   initialProductVariantId,
   initialWarehouseId
@@ -102,8 +102,8 @@ export function ReceiveStockModal({
         postingDate: postDate,
         idempotencyKey: idempotencyKey.current,
         sourceModule: "inventory",
-        unitCost: canReadCost && unitCost ? parseFloat(unitCost) : null,
-        currencyCode: canReadCost && unitCost ? currency : null
+        unitCost: canManageValuation && unitCost ? parseFloat(unitCost) : null,
+        currencyCode: canManageValuation && unitCost ? currency : null
       });
 
       setSuccessInfo(`${t("operations.operationSuccess")} ${result.operationNumber}`);
@@ -219,7 +219,7 @@ export function ReceiveStockModal({
           />
         </div>
 
-        {canReadCost && (
+        {canManageValuation && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <TextField
               label={t("operations.unitCost")}

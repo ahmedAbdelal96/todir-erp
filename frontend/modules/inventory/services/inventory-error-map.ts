@@ -150,17 +150,17 @@ const INVENTORY_ERROR_DEFINITIONS: Record<string, { messageKey: string; fallback
     fallbackAr: "تم ترحيل جلسة الجرد الفعلي هذه بالفعل."
   },
   "inventory.scan_not_found": {
-    messageKey: "errors.scanNotFound",
+    messageKey: "counts.scanNotFound",
     fallbackEn: "No active product or traceability record matches this code.",
     fallbackAr: "لا يوجد صنف أو سجل تتبع نشط يطابق هذا الكود."
   },
   "inventory.scan_not_in_count": {
-    messageKey: "errors.scanNotInCount",
+    messageKey: "counts.scanNotInCount",
     fallbackEn: "The scanned item is not part of this count session.",
     fallbackAr: "الصنف الممسوح ليس ضمن جلسة الجرد هذه."
   },
   "inventory.scan_ambiguous": {
-    messageKey: "errors.scanAmbiguous",
+    messageKey: "counts.scanAmbiguous",
     fallbackEn: "This code matches more than one item in the count session. Scan a more specific lot or serial code.",
     fallbackAr: "هذا الكود يطابق أكثر من صنف في جلسة الجرد. امسح رقم التشغيلة أو الرقم التسلسلي الأدق."
   },
@@ -188,6 +188,46 @@ const INVENTORY_ERROR_DEFINITIONS: Record<string, { messageKey: string; fallback
     messageKey: "errors.negativeStockDisallowed",
     fallbackEn: "Negative stock is disallowed by entity policy.",
     fallbackAr: "الصرف بالسالب غير مسموح بموجب سياسة الكيان القانوني."
+  },
+  "inventory.opening_batch_request_invalid": {
+    messageKey: "errors.openingBatchRequestInvalid",
+    fallbackEn: "Review the batch. It must contain between 1 and 500 lines.",
+    fallbackAr: "راجع بيانات الدفعة؛ يجب أن تحتوي على سطر واحد على الأقل وبحد أقصى 500 سطر."
+  },
+  "inventory.opening_batch_line_invalid": {
+    messageKey: "errors.openingBatchLineInvalid",
+    fallbackEn: "Review this line before continuing.",
+    fallbackAr: "راجع بيانات هذا السطر قبل المتابعة."
+  },
+  "inventory.opening_batch_line_integrity_failed": {
+    messageKey: "errors.openingBatchIntegrityFailed",
+    fallbackEn: "This line could not be verified. Reload the batch before continuing.",
+    fallbackAr: "تعذر التحقق من سلامة بيانات السطر. أعد تحميل الدفعة قبل المتابعة."
+  },
+  "inventory.opening_batch_line_version_conflict": {
+    messageKey: "errors.openingBatchVersionConflict",
+    fallbackEn: "This line changed in another session. Reload it and try again.",
+    fallbackAr: "تم تحديث هذا السطر بواسطة مستخدم آخر. أعد تحميل البيانات ثم حاول مجدداً."
+  },
+  "inventory.warehouse_version_conflict": {
+    messageKey: "errors.warehouseVersionConflict",
+    fallbackEn: "Warehouse settings changed in another session. Reload them before trying again.",
+    fallbackAr: "تغيّرت إعدادات المستودع في جلسة أخرى. أعد تحميلها ثم حاول مجددًا."
+  },
+  "inventory.opening_batch_line_already_applied": {
+    messageKey: "errors.openingBatchAlreadyApplied",
+    fallbackEn: "Posting already started for this line. Retry the batch to continue without duplicating stock.",
+    fallbackAr: "بدأ ترحيل هذا السطر بالفعل. أعد محاولة ترحيل الدفعة لاستكماله دون تكرار الحركة."
+  },
+  "inventory.opening_batch_immutable": {
+    messageKey: "errors.openingBatchImmutable",
+    fallbackEn: "A fully posted batch cannot be changed.",
+    fallbackAr: "لا يمكن تعديل دفعة تم ترحيلها بالكامل."
+  },
+  "inventory.opening_batch_not_found": {
+    messageKey: "errors.openingBatchNotFound",
+    fallbackEn: "The opening balance batch was not found.",
+    fallbackAr: "دفعة الرصيد الافتتاحي غير موجودة."
   }
 };
 
@@ -231,5 +271,25 @@ export function mapInventoryError(error: unknown): MappedInventoryError {
     fallbackEn: rawMessage || "An unexpected error occurred.",
     fallbackAr: "حدث خطأ غير متوقع في العملية المخزنية.",
     technicalDetail: rawMessage
+  };
+}
+
+export function mapInventoryErrorCode(code: string | null | undefined): MappedInventoryError {
+  const definition = code ? INVENTORY_ERROR_DEFINITIONS[code] : undefined;
+  if (code && definition) {
+    return {
+      code,
+      messageKey: definition.messageKey,
+      fallbackEn: definition.fallbackEn,
+      fallbackAr: definition.fallbackAr,
+      technicalDetail: ""
+    };
+  }
+  return {
+    code: "inventory.opening_batch_line_invalid",
+    messageKey: "errors.openingBatchLineInvalid",
+    fallbackEn: "Review this item and correct its details before continuing.",
+    fallbackAr: "راجع بيانات الصنف وصححها قبل المتابعة.",
+    technicalDetail: ""
   };
 }

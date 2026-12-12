@@ -124,6 +124,21 @@ finally
     Console.CancelKeyPress -= migrationCancelHandler;
 }
 
+if (rebuildInventoryBalances)
+{
+    try
+    {
+        var changedRows = await DbMigrator.InventoryBalanceRebuilder.RunAsync(ownedConnection, rebuildTenantId, rebuildEntityId);
+        Console.WriteLine($"Inventory stock balance rebuild committed; changed rows: {changedRows}.");
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"Inventory stock balance rebuild rolled back: {exception.Message}");
+        return 6;
+    }
+}
+
 await using (var runtimeCommand = new NpgsqlCommand(await File.ReadAllTextAsync(runtimeScript), connection))
 {
     Console.WriteLine($"Applying {Path.GetFileName(runtimeScript)}");
@@ -378,6 +393,7 @@ foreach (var script in scripts)
         "banking-forward-fix-opening-reconciliation.sql" => new[] { "finance_banking.treasury_account" },
         "banking-forward-fix-financial-truth.sql" => new[] { "finance_banking.reconciliation_session", "finance_banking.cash_position_projection" },
         "sales-forward-fix-return-lifecycle.sql" => new[] { "business_sales.sales_order_reservation" },
+        "manufacturing-forward-fix-output-intent-recovery.sql" => new[] { "business_manufacturing.production_order", "business_manufacturing.production_output" },
         "invoicing-forward-fix-zz-owner-source-contract.sql" => new[] { "business_invoicing.invoice", "business_invoicing.invoice_relationship" },
         "pos-forward-fix-zzz-analysis-source-marker-integrity.sql" => new[] { "business_pos.pos_sale", "business_pos.pos_return", "business_pos.pos_session", "business_pos.pos_register", "business_pos.source_change_marker" },
         "pos-forward-fix-exchanges-role-permissions.sql" => new[] { "platform.tenant", "platform.role", "platform.role_permission" },
@@ -521,20 +537,6 @@ if (rebuildSubledger)
     {
         Console.Error.WriteLine($"Subledger open-item cache rebuild rolled back: {exception.Message}");
         return 5;
-    }
-}
-
-if (rebuildInventoryBalances)
-{
-    try
-    {
-        var changedRows = await DbMigrator.InventoryBalanceRebuilder.RunAsync(ownedConnection, rebuildTenantId, rebuildEntityId);
-        Console.WriteLine($"Inventory stock balance rebuild committed; changed rows: {changedRows}.");
-    }
-    catch (Exception exception)
-    {
-        Console.Error.WriteLine($"Inventory stock balance rebuild rolled back: {exception.Message}");
-        return 6;
     }
 }
 
@@ -688,6 +690,8 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("purchasing-forward-fix-quality-return-idempotency.sql", StringComparison.Ordinal) => 13,
     _ when fileName.Equals("purchasing-forward-fix-receipt-payload-hash.sql", StringComparison.Ordinal) => 14,
     _ when fileName.Equals("inventory-forward-fix-transfer-receipt-request-hash.sql", StringComparison.Ordinal) => 15,
+    _ when fileName.Equals("inventory-forward-fix-opening-stock-batches.sql", StringComparison.Ordinal) => 16,
+    _ when fileName.Equals("inventory-forward-fix-opening-legacy-reference.sql", StringComparison.Ordinal) => 18,
     _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy.sql", StringComparison.Ordinal) => 16,
     _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy-compat.sql", StringComparison.Ordinal) => 17,
     // Calculation evidence adds columns to the statutory settings table; keep the

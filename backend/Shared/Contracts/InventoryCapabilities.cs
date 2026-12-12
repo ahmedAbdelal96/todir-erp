@@ -15,7 +15,7 @@ public sealed record InventoryMovementHistoryRequest(Guid ProductVariantId, Guid
     Guid? LocationId = null, Guid? SourceDocumentId = null, int PageSize = 100);
 public sealed record InventoryMovementHistoryItem(Guid Id, Guid OperationId, Guid ProductVariantId, Guid WarehouseId,
     Guid LocationId, decimal SignedBaseQuantity, DateTimeOffset EffectiveAt, long Sequence, string MovementType,
-    string SourceModule, Guid? SourceDocumentId);
+    string SourceModule, Guid? SourceDocumentId, string? LegacyReference = null);
 public sealed record InventoryOperationSnapshot(Guid OperationId, Guid LegalEntityId, string Status, string SourceModule,
     Guid? SourceDocumentId, string IdempotencyKey, string IdempotencyHash, decimal BaseQuantity, decimal ValuationAmount,
     string? CurrencyCode, bool IsReversal, Guid? ProductVariantId = null, Guid? WarehouseId = null,

@@ -39,16 +39,31 @@ locks, approvals, and Ledger reconciliation.
 Symptoms include a balance that differs from the signed movement sum, a stale
 `last_movement_sequence`, or a missing/duplicated position.
 
-1. Freeze only the affected mutation scope through normal authorization.
+1. Before invoking the current DbMigrator rebuild, stop Inventory mutations
+   across the database through the normal operational controls. The rebuild
+   takes PostgreSQL `EXCLUSIVE` locks on both `stock_movement_entry` and
+   `stock_balance`; it blocks writes for every tenant/entity while the repair
+   transaction runs. The tenant/entity arguments scope the repaired data, not
+   the lock. Do not use this command for an isolated position repair.
 2. Capture read-only counts and the highest movement sequence for the affected
-   tenant/entity/position.
+   tenant/entity/position, and confirm other Inventory mutation workers are
+   quiesced.
 3. Compare the balance page, movement history and operation status using a
    repeatable-read snapshot. Check for an in-flight transaction before calling
    it a mismatch.
-4. If source history is correct, run the governed Inventory projection rebuild
-   capability for that tenant/entity/position and record before/after counts.
+4. If source history is correct, run the governed DbMigrator command
+   `--rebuild-inventory-balances <tenant-guid> <legal-entity-guid>` with its
+   approved maintenance connection. This maintenance command acquires the
+   DbMigrator lease and runs the balance rebuild directly; it does not apply
+   pending schema migrations, update runtime credentials, or seed data. It
+   rebuilds all balance positions for that tenant/entity in one transaction.
+   Record the command result and the read-only before/after counts; a non-zero
+   change count alone is not proof of successful reconciliation. The command
+   fails if the required current schema is unavailable.
 5. Reconcile quantity, reservation, status, lot/serial identity and custody.
-6. Reopen the workflow only after the rebuild and authorization checks pass.
+6. Reopen Inventory mutations only after the rebuild commits, independent
+   quantity/reservation/valuation/Ledger reconciliation passes, and normal
+   authorization checks pass.
 
 Never update `stock_balance` or movement rows manually. If immutable source
 history is itself inconsistent, stop and escalate for a forward corrective
@@ -65,8 +80,12 @@ business operation.
    lineage, rounding context and whether the source document was duplicated.
 4. If Inventory source truth is correct and the Ledger delivery is pending,
    recover the approved Outbox/Inbox delivery using the same message identity.
-5. If a cost correction is required, create the governed revaluation or
-   reversal. Never rewrite the original movement or historical layer.
+5. This Inventory delivery does not expose a value-only revaluation command.
+   Do not claim a valuation mismatch is repaired by a quantity adjustment.
+   Keep the affected posting/workflow controlled and refer the discrepancy to
+   the Inventory and Finance owners for an authorized valuation correction.
+   A supported source reversal remains a separate compensating movement; never
+   rewrite the original movement or historical layer.
 6. Require zero unexplained quantity/value difference before releasing the
    affected financial workflow.
 
@@ -87,32 +106,66 @@ business operation.
 6. Reconcile source decrease, destination increase, in-transit remainder and
    valuation. Do not delete a draft or manually move stock.
 
-## Failed opening import
+## Interrupted opening-stock posting
 
-1. Keep the import batch and its idempotency identity. Read its validation
-   errors and committed row count.
-2. Determine whether the failure occurred before commit, after a committed
-   row, or during downstream Ledger delivery.
-3. Retry the unchanged batch identity only when the source payload is
-   unchanged; a changed payload requires a new governed import version and
-   explicit correction lineage.
-4. Reconcile opening movements, quantities, values, currencies, lots/serials,
-   and Ledger facts before allowing operational use.
-5. Never remove partially imported rows with ad-hoc SQL. Use the owner import
-   recovery/reversal capability.
+Inventory supports a durable 1–500 line opening batch through the Inventory
+opening workspace. Creating a batch requires `inventory.opening.manage`; posting
+requires `inventory.opening.post`; supplying a unit cost or currency also
+requires `inventory.revaluation.manage`. There is no bulk-file parser. The
+browser retains the saved line context in session storage after it receives a
+batch ID, then re-reads and revalidates the server batch under the current
+legal-entity authorization before enabling edits or posting.
+
+1. In the Inventory opening workspace, reopen the batch in the same browser
+   session. Wait for the server read and preflight to finish before taking any
+   further action. If a temporary API failure occurs, use the retry action; the
+   entry and post actions remain disabled until recovery succeeds.
+2. Review the persisted line count and per-line preflight. Correct failed,
+   unposted rows through the dialog's hash-checked correction action, then run
+   preflight again. A posted row is immutable. Do not remove a persisted row or
+   change its identity.
+3. Post only after the intended lines pass preflight. Batch posting is
+   resumable by its stable batch/line identity; after a lost posting response,
+   reopen the same batch and retry the same operation. Do not create a new
+   batch to retry an existing one.
+4. Reconcile each posted movement, quantity, valuation, currency, location and
+   traceability identity with its Inventory operation and Ledger fact before
+   operational use. A partial batch remains a partial batch until every
+   intended line is either corrected and posted or handled through an
+   authorized business correction.
+5. If the initial batch-create response is lost while the dialog remains
+   mounted, use its existing check/retry action; the header key and line
+   identities remain stable. After page reload, the UI looks up the batch using
+   that exact request key through the legal-entity-scoped recovery endpoint and
+   then applies warehouse-scope authorization before returning batch details.
+   If the key returns not found, the uncommitted local draft is restored and
+   retry keeps the same header and line identities. If browser session storage
+   is unavailable/cleared, no key is available to the UI. Do not submit a new
+   batch; reconcile the request with the authorized Inventory owner using its
+   request identity, actor, time and correlation evidence before any retry.
+   The API supports lookup by exact key, not batch enumeration. Do not infer
+   commit state from an empty form.
+6. Never remove partially posted rows with ad-hoc SQL. Never edit operation,
+   movement, valuation, or Ledger tables directly.
 
 ## Recalculation and projection rebuild
 
-1. Establish a repeatable-read source snapshot and record its watermark,
-   tenant/entity scope, period and migration version.
-2. Run the governed rebuild/recalculation command or worker capability with
-   bounded scope and an audit correlation ID.
-3. Verify movement count, balance count, reservation totals, valuation totals,
-   source completeness and Ledger reconciliation before/after.
+1. Establish a repeatable-read source snapshot and record the movement
+   high-water sequence, tenant/entity scope, period and migration version.
+2. For the current Inventory balance rebuild, quiesce Inventory mutations
+   database-wide because its table locks block writes across tenants/entities.
+   Run the approved maintenance command for the target tenant/entity and retain
+   its stdout/stderr and operator correlation record.
+3. Independently verify movement count, balance count, reservation totals,
+   valuation totals, source completeness and Ledger reconciliation before and
+   after. The current command reports only its changed-row count; this is not
+   a substitute for these reconciliation checks.
 4. Compare the rebuilt result with the live read model after all pending
    messages are processed. A rebuild is not permission to overwrite source
    history.
-5. Retain the run evidence and release only the affected scope.
+5. Retain the run evidence and release Inventory mutation controls only after
+   reconciliation passes. This global write interruption is an operational
+   limitation of the current rebuild implementation.
 
 ## RLS or tenant-isolation incident
 

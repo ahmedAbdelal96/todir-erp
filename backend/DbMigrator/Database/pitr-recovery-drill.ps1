@@ -3,38 +3,41 @@ param(
     [string]$EvidenceRoot = (Join-Path (Get-Location) ("artifacts/recovery-" + [Guid]::NewGuid().ToString('N'))),
     [string]$PostgresImage = "postgres:18",
     [switch]$SkipApplicationMigration,
-    [switch]$KeepEnvironment
+    [ValidatePattern('^recovery-[a-f0-9]{32}$')]
+    [string]$TestId = ("recovery-" + [Guid]::NewGuid().ToString('N'))
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "local-postgres-acceptance-safety.ps1")
 $scriptRoot = Split-Path -Parent $PSCommandPath
 $repositoryRoot = (Resolve-Path (Join-Path $scriptRoot "../../..")).Path
 $evidence = [IO.Path]::GetFullPath($EvidenceRoot)
+Assert-NoReparsePointInPath $evidence
 $allowedEvidencePrefix = [IO.Path]::GetFullPath((Join-Path $repositoryRoot "artifacts"))
 if ($evidence -eq $allowedEvidencePrefix -or -not $evidence.StartsWith($allowedEvidencePrefix + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw "EvidenceRoot must be a child of the ignored repository artifacts directory." }
 if (Test-Path -LiteralPath $evidence) { throw "EvidenceRoot already exists; refusing to reuse recovery evidence or resources." }
-New-Item -ItemType Directory -Force -Path $evidence | Out-Null
-$ownership = Join-Path $evidence ".todir-recovery-owner"
-$testId = "recovery-$([Guid]::NewGuid().ToString('N'))"
-Set-Content -LiteralPath $ownership -Value $testId -NoNewline
+$ownership = Join-Path $evidence ".recovery-owner"
+$testId = $TestId
 $storageRoot = Join-Path ([IO.Path]::GetTempPath()) $testId
+Assert-NoReparsePointInPath $storageRoot
 $storageOwnership = Join-Path $storageRoot ".todir-recovery-storage-owner"
-New-Item -ItemType Directory -Force -Path $storageRoot | Out-Null
-Set-Content -LiteralPath $storageOwnership -Value $testId -NoNewline
 $testStarted = [DateTimeOffset]::UtcNow
 $names = [Collections.Generic.List[string]]::new()
-$origin = "todir-$testId-origin"; $target = "todir-$testId-target"; $latestTarget = "todir-$testId-latest"; $brokenTarget = "todir-$testId-broken"
-foreach ($name in @($origin, $target, $latestTarget, $brokenTarget)) { $names.Add([string]$name) }
+$origin = "todir-$testId-origin"; $target = "todir-$testId-target"; $latestTarget = "todir-$testId-latest"; $brokenTarget = "todir-$testId-broken"; $corruptTarget = "todir-$testId-corrupt"
+foreach ($name in @($origin, $target, $latestTarget, $brokenTarget, $corruptTarget)) { $names.Add([string]$name) }
 $originData = Join-Path $storageRoot "origin-data"; $baseData = Join-Path $storageRoot "base-backup"; $targetData = Join-Path $storageRoot "target-data"; $latestData = Join-Path $storageRoot "latest-data"; $brokenData = Join-Path $storageRoot "broken-data"; $corruptData = Join-Path $storageRoot "corrupt-data"
 $archive = Join-Path $storageRoot "wal"; $brokenArchive = Join-Path $storageRoot "broken-wal"; $corruptArchive = Join-Path $storageRoot "corrupt-wal"; $backupRepository = Join-Path $storageRoot "logical-backups"
-foreach ($path in @($originData, $baseData, $targetData, $latestData, $brokenData, $corruptData, $archive, $brokenArchive, $corruptArchive, $backupRepository)) { New-Item -ItemType Directory -Force -Path $path | Out-Null }
 $port = 18000 + (Get-Random -Minimum 100 -Maximum 700); $targetPort = $port + 1; $latestPort = $port + 2; $brokenPort = $port + 3; $corruptPort = $port + 4; $apiPort = $port + 5
 $targetMarker = "pitr-target-$($testId.Substring($testId.Length - 12))"
 $tenantA = "11111111-1111-1111-1111-111111111111"; $tenantB = "22222222-2222-2222-2222-222222222222"
 $keyBytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($keyBytes); $key = [Convert]::ToBase64String($keyBytes)
 $wrongKeyBytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($wrongKeyBytes); $wrongKey = [Convert]::ToBase64String($wrongKeyBytes)
 $previousBackupKey = $env:TODIR_BACKUP_ENCRYPTION_KEY
+$mutexHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($testId)))
+$testMutex = [Threading.Mutex]::new($false, "Global\TodirAcceptance-$mutexHash")
+try { if (-not $testMutex.WaitOne(0)) { $testMutex.Dispose(); throw "Recovery test ID is already in use: $testId" } }
+catch [Threading.AbandonedMutexException] { }
 $results = [ordered]@{ testId = $testId; commit = ((git -C $repositoryRoot rev-parse HEAD).Trim()); postgresImage = $PostgresImage; postgresVersion = $null; backupId = $null; recoveryTarget = $null; status = "failed"; checks = [ordered]@{}; environment = [ordered]@{ origin = $origin; target = $target; evidenceRoot = $evidence } }
 $failure = $null
 
@@ -43,6 +46,58 @@ function Invoke-DockerChecked {
     $output = & docker @Arguments 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Docker command failed (exit $LASTEXITCODE): docker $($Arguments -join ' ')`n$($output -join [Environment]::NewLine)" }
     return @($output)
+}
+
+function Get-DockerStorageDrive {
+    $contextOutput = @(& docker context inspect --format '{{json .Endpoints.docker}}' 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not $contextOutput) { throw "Cannot establish the selected Docker endpoint: $($contextOutput -join ' ')" }
+    try { $endpoint = ($contextOutput -join "`n") | ConvertFrom-Json } catch { throw 'Cannot parse the selected Docker endpoint.' }
+    if ([string]$endpoint.Host -notmatch '(?i)^npipe://') { throw 'The selected Docker context is not a verified local Windows Docker endpoint; storage-drive preflight fails closed.' }
+    $infoOutput = @(& docker info --format '{{json .}}' 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not $infoOutput) { throw "Cannot establish the local Docker storage location: docker info failed. $($infoOutput -join ' ')" }
+    try { $info = ($infoOutput -join "`n") | ConvertFrom-Json } catch { throw 'Cannot parse Docker engine information to establish its storage location.' }
+    $dockerRoot = [string]$info.DockerRootDir
+    if ([string]$info.OSType -eq 'windows' -and $dockerRoot -match '^[a-zA-Z]:[\\/]') { return [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($dockerRoot)) }
+    $settingsFiles = @((Join-Path $env:APPDATA 'Docker/settings-store.json'),(Join-Path $env:APPDATA 'Docker/settings.json'),(Join-Path $env:LOCALAPPDATA 'Docker/settings-store.json'),(Join-Path $env:LOCALAPPDATA 'Docker/settings.json')) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+    $locations = [Collections.Generic.List[string]]::new()
+    function Find-DiskImageLocation($Node) {
+        if ($null -eq $Node) { return }
+        foreach ($property in $Node.PSObject.Properties) {
+            if ($property.Name -match '(?i)diskImageLocation|diskImagePath' -and $property.Value -is [string] -and -not [string]::IsNullOrWhiteSpace($property.Value)) { $locations.Add([string]$property.Value) }
+            if ($property.Value -is [System.Collections.IEnumerable] -and $property.Value -isnot [string]) { foreach ($item in $property.Value) { Find-DiskImageLocation $item } }
+            elseif ($property.Value -is [pscustomobject]) { Find-DiskImageLocation $property.Value }
+        }
+    }
+    foreach ($file in $settingsFiles) { try { Find-DiskImageLocation (Get-Content -Raw -LiteralPath $file | ConvertFrom-Json) } catch { throw "Cannot read Docker Desktop storage settings: $file" } }
+    $candidates = [Collections.Generic.List[string]]::new()
+    $configuredLocations = $locations.Count -gt 0
+    foreach ($location in $locations) {
+        if ([IO.Path]::GetExtension($location) -ieq '.vhdx') { $candidates.Add($location) }
+        else { foreach ($leaf in @('docker_data.vhdx','ext4.vhdx')) { $candidates.Add((Join-Path $location $leaf)) } }
+    }
+    if (-not $configuredLocations) { foreach ($candidate in @((Join-Path $env:LOCALAPPDATA 'Docker/wsl/disk/docker_data.vhdx'),(Join-Path $env:LOCALAPPDATA 'Docker/wsl/data/ext4.vhdx'))) { $candidates.Add($candidate) } }
+    $existingVhds = @($candidates | Sort-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($existingVhds.Count -eq 1) { return Get-VerifiedDockerStorageDrive ([string]$existingVhds[0]) }
+    if ($existingVhds.Count -gt 1) { throw 'Multiple Docker Desktop data VHDX files are present and settings do not identify the active one; recovery acceptance is refused.' }
+    if ($dockerRoot -match '^[a-zA-Z]:[\\/]') { return [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($dockerRoot)) }
+    throw 'Cannot establish the Docker Desktop data VHDX or local Docker storage drive; recovery acceptance is refused.'
+}
+
+function Test-OwnedStorageSource([string]$Source) {
+    $root = [IO.Path]::GetFullPath($storageRoot).Replace('\','/').TrimEnd('/').ToLowerInvariant()
+    $actual = $Source.Replace('\','/').TrimEnd('/').ToLowerInvariant()
+    $candidates = @($root)
+    if ($root -match '^([a-z]):/(.*)$') { $candidates += "/run/desktop/mnt/host/$($matches[1])/$($matches[2])", "/host_mnt/$($matches[1])/$($matches[2])" }
+    foreach ($candidate in $candidates) { if ($actual.StartsWith($candidate + '/', [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+
+function Assert-ContainersAbsent {
+    foreach ($name in $names) {
+        $output = @(& docker inspect --format '{{json .}}' $name 2>&1)
+        if ($LASTEXITCODE -eq 0) { throw "Owned recovery container remains: $name" }
+        if (($output -join ' ') -notmatch '(?i)no such (object|container)') { throw "Cannot prove recovery container absence for '$name': $($output -join ' ')" }
+    }
 }
 
 function Invoke-Sql {
@@ -83,20 +138,61 @@ function Wait-Postgres {
 
 function Start-Postgres {
     param([string]$Name, [string]$Data, [string]$Wal, [int]$HostPort, [string]$Base, [switch]$Recovery)
+    foreach ($path in @($Data, $Wal, $Base) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) { Assert-NoReparsePointInPath $path }
     $args = @("run", "-d", "--rm", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_DB=postgres", "-p", "127.0.0.1:${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal")
     if (-not [string]::IsNullOrWhiteSpace($Base)) { $args += @("--mount", "type=bind,source=$Base,target=/base") }
     $args += @($PostgresImage, "-c", "listen_addresses=*", "-c", "max_connections=100")
     if (-not $Recovery) { $args += @("-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_command=test ! -f /wal/%f && dd if=%p of=/wal/%f bs=16M conv=sync") }
     Invoke-DockerChecked $args | Out-Null
+    $details = (Invoke-DockerChecked @("inspect", $Name, "--format", "{{json .}}") | Select-Object -First 1) | ConvertFrom-Json
+    $expectedBinds = if ([string]::IsNullOrWhiteSpace($Base)) { 2 } else { 3 }
+    if (@($details.Mounts | Where-Object { $_.Type -eq 'volume' }).Count -ne 0 -or
+        @($details.Mounts | Where-Object { $_.Type -eq 'bind' }).Count -ne $expectedBinds) {
+        throw "Recovery container must use only its test-owned bind mounts: $Name"
+    }
     Wait-Postgres $Name
 }
 
 function Stop-Disposable {
     param([string]$Name)
-    try {
-        $label = (& docker inspect --format '{{ index .Config.Labels "todir.recovery.test" }}' $Name 2>$null).Trim()
-        if ($label -eq $testId) { & docker rm --force $Name 2>$null | Out-Null }
-    } catch { }
+    $raw = & docker inspect --format '{{json .}}' $Name 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        $message = $raw -join ' '
+        if ($message -match '(?i)no such (object|container)') { $global:LASTEXITCODE = 0; return }
+        throw "Cannot prove recovery container state: $message"
+    }
+    if (-not $raw) { throw "Docker returned no inspection data for $Name" }
+    $details = ($raw -join "") | ConvertFrom-Json
+    if ($details.Config.Labels.'todir.recovery.test' -ne $testId -or $details.Config.Labels.'todir.recovery.disposable' -ne 'true') {
+        throw "Refusing to remove a recovery container without exact test-ID ownership: $Name"
+    }
+    $mounts = @($details.Mounts)
+    if (@($mounts | Where-Object { $_.Type -ne 'bind' }).Count -ne 0 -or $mounts.Count -lt 2 -or
+        @($mounts | Where-Object { $_.Destination -notin @('/var/lib/postgresql','/wal','/base') -or -not (Test-OwnedStorageSource ([string]$_.Source)) }).Count -ne 0) {
+        throw "Recovery container mounts are not exclusively owned by test ID ${testId}: $Name"
+    }
+    & docker rm --force $Name 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to remove owned recovery container: $Name" }
+    $global:LASTEXITCODE = 0
+}
+
+function Remove-StaleOwnedContainers {
+    foreach ($name in $names) {
+        $raw = & docker inspect --format '{{json .}}' $name 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $raw) { continue }
+        $details = ($raw -join "") | ConvertFrom-Json
+        if ($details.Config.Labels.'todir.recovery.test' -ne $testId -or $details.Config.Labels.'todir.recovery.disposable' -ne 'true') {
+            throw "Refusing stale recovery cleanup without exact test-ID ownership: $name"
+        }
+        if ($details.State.Running) { throw "Refusing to reuse active recovery resources for test ID ${testId}: $name" }
+        $mounts = @($details.Mounts)
+        if (@($mounts | Where-Object { $_.Type -ne 'bind' }).Count -ne 0 -or $mounts.Count -lt 2 -or
+            @($mounts | Where-Object { $_.Destination -notin @('/var/lib/postgresql','/wal','/base') -or -not (Test-OwnedStorageSource ([string]$_.Source)) }).Count -ne 0) {
+            throw "Refusing stale recovery cleanup for mounts not owned by test ID ${testId}: $name"
+        }
+        & docker rm --force $name 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Failed to remove stale owned recovery container: $name" }
+    }
 }
 
 function Copy-Tree {
@@ -121,8 +217,15 @@ function Configure-RecoveryTarget {
 
 function Start-RecoveryTarget {
     param([string]$Name, [string]$Data, [string]$Wal, [int]$HostPort)
+    Assert-NoReparsePointInPath $Data
+    Assert-NoReparsePointInPath $Wal
     $args = @("run", "-d", "--rm", "--name", $Name, "--label", "todir.recovery.test=$testId", "--label", "todir.recovery.disposable=true", "-p", "127.0.0.1:${HostPort}:5432", "--mount", "type=bind,source=$Data,target=/var/lib/postgresql", "--mount", "type=bind,source=$Wal,target=/wal", $PostgresImage, "-c", "listen_addresses=*")
     Invoke-DockerChecked $args | Out-Null
+    $details = (Invoke-DockerChecked @("inspect", $Name, "--format", "{{json .}}") | Select-Object -First 1) | ConvertFrom-Json
+    if (@($details.Mounts | Where-Object { $_.Type -eq 'volume' }).Count -ne 0 -or
+        @($details.Mounts | Where-Object { $_.Type -eq 'bind' }).Count -ne 2) {
+        throw "Recovery target must use only its test-owned bind mounts: $Name"
+    }
 }
 
 function Wait-RecoveryFailure {
@@ -181,10 +284,35 @@ function Invoke-ApiHealthSmoke {
 }
 
 try {
-    $storageDrive = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($storageRoot))
-    $available = ([IO.DriveInfo]::new($storageDrive)).AvailableFreeSpace
-    if ($available -lt 10GB) { throw "Recovery acceptance requires at least 10 GB free on $storageDrive; available $([math]::Round($available / 1GB, 2)) GB." }
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker is required for the isolated recovery drill." }
+    if (Test-Path -LiteralPath $storageRoot) {
+        Assert-NoReparsePointInPath $storageRoot
+        Assert-NoReparsePointInPath $storageOwnership
+        if (-not (Test-Path -LiteralPath $storageOwnership -PathType Leaf) -or (Get-Content -Raw -LiteralPath $storageOwnership) -ne $testId) {
+            throw "Refusing to reuse recovery storage without the exact test-ID ownership marker: $storageRoot"
+        }
+        Assert-NoReparsePointInPath $storageOwnership
+    }
+    $staleFound = $false
+    foreach ($name in $names) { $probe = @(& docker inspect --format '{{json .}}' $name 2>&1); if ($LASTEXITCODE -eq 0) { $staleFound = $true } elseif (($probe -join ' ') -notmatch '(?i)no such (object|container)') { throw "Cannot establish stale recovery container ownership for '$name': $($probe -join ' ')" } }
+    if ($staleFound -and -not (Test-Path -LiteralPath $storageOwnership -PathType Leaf)) { throw "Matching recovery containers exist without the test-ID storage marker; refusing stale cleanup: $testId" }
+    Remove-StaleOwnedContainers
+    Assert-ContainersAbsent
+    if (Test-Path -LiteralPath $storageRoot) {
+        Assert-NoReparsePointInPath $storageRoot
+        if (-not (Test-Path -LiteralPath $storageOwnership -PathType Leaf) -or (Get-Content -Raw -LiteralPath $storageOwnership) -ne $testId) {
+            throw "Refusing to remove recovery storage without the exact test-ID ownership marker: $storageRoot"
+        }
+        Remove-Item -LiteralPath $storageRoot -Recurse -Force
+    }
+    Assert-NoReparsePointInPath $evidence
+    Assert-NoReparsePointInPath $storageRoot
+    New-Item -ItemType Directory -Force -Path $evidence, $storageRoot | Out-Null
+    Set-Content -LiteralPath $ownership -Value $testId -NoNewline
+    Set-Content -LiteralPath $storageOwnership -Value $testId -NoNewline
+    Assert-NoReparsePointInPath $evidence
+    Assert-NoReparsePointInPath $storageRoot
+    foreach ($path in @($originData, $baseData, $targetData, $latestData, $brokenData, $corruptData, $archive, $brokenArchive, $corruptArchive, $backupRepository)) { New-Item -ItemType Directory -Force -Path $path | Out-Null }
     Start-Postgres $origin $originData $archive $port $baseData
     if (-not $SkipApplicationMigration) {
         $previousMigratorConnection = $env:TODIR_MIGRATOR_CONNECTION; $previousRepositoryRoot = $env:TODIR_REPOSITORY_ROOT; $previousRuntimePassword = $env:TODIR_RUNTIME_PASSWORD; $previousDotnetEnvironment = $env:DOTNET_ENVIRONMENT
@@ -267,7 +395,7 @@ try {
     $corruptBytes[0] = $corruptBytes[0] -bxor 255
     [IO.File]::WriteAllBytes($corruptWalFile.FullName, $corruptBytes)
     Configure-RecoveryTarget $corruptPgData "recovery_target_name = '$targetMarker'"
-    $corruptTarget = "todir-$testId-corrupt"; $names.Add($corruptTarget); Start-RecoveryTarget $corruptTarget $corruptData $corruptArchive $corruptPort
+    Start-RecoveryTarget $corruptTarget $corruptData $corruptArchive $corruptPort
     $corruptLog = Wait-RecoveryFailure $corruptTarget 'invalid record|PANIC|could not restore file|unexpected pageaddr|invalid resource manager ID|invalid resource manager|invalid magic|WAL file.*invalid|incorrect resource manager'
     Stop-Disposable $corruptTarget
     $results.checks.corruptWalRejected = "PASS"
@@ -285,6 +413,7 @@ catch {
     throw
 }
 finally {
+    try {
     $results.durationSeconds = ([DateTimeOffset]::UtcNow - $testStarted).TotalSeconds
     if ($results.status -eq "verified") { $results.finalAcceptance = "PASS" } else { $results.status = "failed"; $results.finalAcceptance = "FAIL" }
     if ($null -ne $failure) { $results.failure = $failure }
@@ -292,8 +421,20 @@ finally {
         $results | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $evidence "recovery-evidence.json") -Encoding UTF8
     }
     if ($null -eq $previousBackupKey) { Remove-Item Env:TODIR_BACKUP_ENCRYPTION_KEY -ErrorAction SilentlyContinue } else { $env:TODIR_BACKUP_ENCRYPTION_KEY = $previousBackupKey }
-    if (-not $KeepEnvironment) {
-        foreach ($name in $names) { Stop-Disposable $name }
-        if ((Test-Path -LiteralPath $storageRoot -PathType Container) -and (Test-Path -LiteralPath $storageOwnership -PathType Leaf) -and ((Get-Content -Raw -LiteralPath $storageOwnership) -eq $testId)) { Remove-Item -LiteralPath $storageRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    $cleanupErrors = [Collections.Generic.List[string]]::new()
+    foreach ($name in $names) { try { Stop-Disposable $name } catch { $cleanupErrors.Add($_.Exception.Message) } }
+    if ($cleanupErrors.Count -eq 0) {
+        try { Assert-ContainersAbsent } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
+    if ($cleanupErrors.Count -eq 0 -and (Test-Path -LiteralPath $storageRoot -PathType Container)) {
+        if ((Test-Path -LiteralPath $storageOwnership -PathType Leaf) -and (Get-Content -Raw -LiteralPath $storageOwnership) -eq $testId) {
+            try { Remove-Item -LiteralPath $storageRoot -Recurse -Force; if (Test-Path -LiteralPath $storageRoot) { throw "Recovery storage remains after cleanup: $storageRoot" } }
+            catch { $cleanupErrors.Add($_.Exception.Message) }
+        } else { $cleanupErrors.Add("Refusing to remove recovery storage without its exact test-ID marker: $storageRoot") }
+    } elseif ($cleanupErrors.Count -gt 0) { $cleanupErrors.Add("Preserved recovery storage because container absence was not proven: $storageRoot") }
+    if ($cleanupErrors.Count -gt 0) { throw "Recovery cleanup failed: $($cleanupErrors -join '; ')" }
+    } finally {
+        try { $testMutex.ReleaseMutex() } catch { }
+        $testMutex.Dispose()
     }
 }

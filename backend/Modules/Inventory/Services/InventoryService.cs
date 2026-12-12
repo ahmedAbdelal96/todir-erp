@@ -13,7 +13,8 @@ namespace Modules.Inventory.Services;
 
 /// <summary>Application boundary for Inventory workflows exposed to the API host.</summary>
 public sealed class InventoryService(InventoryRepository repository, ILedgerPostingEngine? ledgerPosting = null,
-    ILedgerControlBalanceRead? ledgerBalance = null, ICatalogCapabilities? catalog = null, TimeProvider? clock = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
+    ILedgerControlBalanceRead? ledgerBalance = null, ICatalogCapabilities? catalog = null, TimeProvider? clock = null,
+    InventoryOpeningBatchRepository? openingBatches = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
 {
     public Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(Guid tenantId, InventoryAvailabilityRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityAsync(new TenantId(tenantId), request, cancellationToken);
     public async Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request, CancellationToken cancellationToken = default)
@@ -56,7 +57,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             cursor?.Sequence, cursor?.Id, query.PageSize, cancellationToken, query.From, query.To);
         return page.Items.Select(item => new InventoryMovementHistoryItem(item.Id, item.OperationId, item.ProductVariantId,
             item.WarehouseId, item.LocationId, item.SignedBaseQuantity, item.EffectiveAt, item.Sequence,
-            item.MovementType, item.SourceModule, item.SourceDocumentId)).ToArray();
+            item.MovementType, item.SourceModule, item.SourceDocumentId, item.LegacyReference)).ToArray();
     }
     public Task<InventoryValuationSnapshot?> GetValuationAsync(Guid tenantId, InventoryValuationQuery query, CancellationToken cancellationToken = default) => repository.GetValuationAsync(new TenantId(tenantId), query, cancellationToken);
     public async Task<Shared.Contracts.Inventory.FixedAssetInventorySourceSnapshot?> GetInternalUseCapitalizationSourceAsync(
@@ -125,11 +126,14 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         var tenant = new TenantId(tenantId);
         var normalized = code?.Trim() ?? string.Empty;
         if (normalized.Length is < 1 or > 160) throw new InventoryException("inventory.scan_code_invalid");
+        var owned = await repository.ResolveOwnedScanAsync(tenant, legalEntityId, normalized, cancellationToken);
         var product = await catalog.ResolveVariantAsync(tenant, normalized, (clock ?? TimeProvider.System).GetUtcNow(), legalEntityId, cancellationToken);
+        if (product is not null && owned is not null)
+            throw new InventoryException("inventory.scan_ambiguous");
         if (product is not null)
             return new InventoryScanResult("Product", product.ProductVariantId, product.ProductVariantId, null,
                 product.Sku ?? product.DisplayName, "Active");
-        return await repository.ResolveOwnedScanAsync(tenant, legalEntityId, normalized, cancellationToken);
+        return owned;
     }
 
     public async Task<PhysicalCountScanResult> ScanPhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, Guid countId,
@@ -228,7 +232,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     }
     public Task<InventoryBalanceSummaryView> GetBalanceSummaryAsync(TenantId tenant, Guid entity, Guid? warehouseId, CancellationToken ct) => repository.GetBalanceSummaryAsync(tenant, entity, warehouseId, ct);
     public Task<InventoryBalancesPage> GetBalancesPageAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, string? cursor, int limit, CancellationToken ct) => repository.GetBalancesPageAsync(tenant, entity, variantId, warehouseId, cursor, limit, ct);
-    public Task<InventoryMovementPage> GetMovementHistoryAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, Guid? locationId, Guid? lotId, Guid? serialId, Guid? sourceDocumentId, DateTimeOffset? beforeEffectiveAt, long? beforeSequence, Guid? beforeId, int limit, CancellationToken ct) => repository.GetMovementHistoryAsync(tenant, entity, variantId, warehouseId, locationId, lotId, serialId, sourceDocumentId, beforeEffectiveAt, beforeSequence, beforeId, limit, ct);
+    public Task<InventoryMovementPage> GetMovementHistoryAsync(TenantId tenant, Guid entity, Guid? variantId, Guid? warehouseId, Guid? locationId, Guid? lotId, Guid? serialId, Guid? sourceDocumentId, DateTimeOffset? beforeEffectiveAt, long? beforeSequence, Guid? beforeId, int limit, CancellationToken ct, string? movementType = null) => repository.GetMovementHistoryAsync(tenant, entity, variantId, warehouseId, locationId, lotId, serialId, sourceDocumentId, beforeEffectiveAt, beforeSequence, beforeId, limit, ct, movementType: movementType);
     public Task<IReadOnlyList<NegativeStockConditionView>> GetNegativeStockConditionsAsync(TenantId tenant, Guid entity, string? status, DateTimeOffset? beforeOpenedAt, Guid? beforeId, int limit, CancellationToken ct) => repository.GetNegativeStockConditionsAsync(tenant, entity, status, beforeOpenedAt, beforeId, limit, ct);
     public Task<IReadOnlyList<InventoryAsOfView>> GetStockAsOfAsync(TenantId tenant, Guid entity, DateTimeOffset asOf, Guid? variantId, Guid? warehouseId, int limit, CancellationToken ct) => repository.GetStockAsOfAsync(tenant, entity, asOf, variantId, warehouseId, limit, ct);
     public Task<IReadOnlyList<ProductLocatorView>> LocateProductAsync(TenantId tenant, Guid entity, Guid variantId, int limit, CancellationToken ct) => repository.LocateProductAsync(tenant, entity, variantId, limit, ct);
@@ -242,7 +246,8 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         var result = await repository.ReceiveAsync(new TenantId(tenantId), actorId, receipt.LegalEntityId,
             new ConfirmStockMovementRequest(receipt.ProductVariantId, receipt.WarehouseId, receipt.LocationId, receipt.EnteredUomId,
                 receipt.Quantity, receipt.OperationalDate, receipt.PostingDate, receipt.IdempotencyKey, receipt.SourceModule,
-                receipt.SourceDocumentId, StockStatus.Available, receipt.LotId, receipt.SerialId), Guid.CreateVersion7(), null, cancellationToken);
+                receipt.SourceDocumentId, StockStatus.Available, receipt.LotId, receipt.SerialId, receipt.UnitCost, receipt.CurrencyCode,
+                ExpectedConversionFactorSnapshot: receipt.ConversionFactorSnapshot), Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
     }
     public async Task<Shared.Contracts.Inventory.PurchaseReceiptResult> ReceivePurchaseAsync(Guid tenantId, Guid actorId, Shared.Contracts.Inventory.PurchaseReceiptRequest request, CancellationToken cancellationToken = default)
@@ -286,6 +291,34 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     public Task<InventoryOperationResult> IssueAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false) => repository.IssueAsync(tenant, actor, entity, request, correlationId, traceParent, ct, canOverrideNegativeStock);
     public Task<InventoryOperationResult> ConsumeReservationAsync(TenantId tenant, Guid actor, Guid entity, Guid reservationId, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.IssueAsync(tenant, actor, entity, request, correlationId, traceParent, ct, reservationId: reservationId);
     public Task<InventoryOperationResult> OpenAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.OpenAsync(tenant, actor, entity, request, correlationId, traceParent, ct);
+    public Task<OpeningStockBatchView> CreateOpeningBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        CreateOpeningStockBatchRequest request, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .CreateAsync(tenant, actor, entity, request, ct);
+    public Task<OpeningStockBatchView> GetOpeningBatchAsync(TenantId tenant, Guid entity, Guid batchId, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .GetAsync(tenant, entity, batchId, ct);
+    public Task<OpeningStockBatchView?> GetOpeningBatchByIdempotencyKeyAsync(TenantId tenant, Guid entity, string idempotencyKey, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .GetByIdempotencyKeyAsync(tenant, entity, idempotencyKey, ct);
+    public Task<OpeningStockBatchView> CorrectOpeningBatchLineAsync(TenantId tenant, Guid actor, Guid entity, Guid batchId, Guid lineId,
+        CorrectOpeningStockBatchLineRequest request, Guid correlationId, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .CorrectLineAsync(tenant, actor, entity, batchId, lineId, request, correlationId, ct);
+    public Task<IReadOnlyList<Guid>?> GetOpeningBatchWarehouseIdsAsync(TenantId tenant, Guid entity, Guid batchId, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .GetWarehouseIdsAsync(tenant, entity, batchId, ct);
+    public Task<bool> OpeningBatchRequiresValuationPermissionAsync(TenantId tenant, Guid entity, Guid batchId, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .RequiresValuationPermissionAsync(tenant, entity, batchId, ct);
+    public Task<OpeningStockBatchValidationView> ValidateOpeningBatchAsync(TenantId tenant, Guid actor, Guid entity,
+        Guid batchId, Guid correlationId, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .ValidateAsync(tenant, actor, entity, batchId, correlationId, ct);
+    public Task<OpeningStockBatchView> PostOpeningBatchAsync(TenantId tenant, Guid actor, Guid entity, Guid batchId,
+        Guid correlationId, string? traceParent, CancellationToken ct) =>
+        (openingBatches ?? throw new InventoryException("inventory.opening_batch_capability_required"))
+            .PostAsync(tenant, actor, entity, batchId, correlationId, traceParent, ct);
     public Task<InventoryOperationResult> ChangeStockStatusAsync(TenantId tenant, Guid actor, Guid entity, ChangeStockStatusRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.ChangeStockStatusAsync(tenant, actor, entity, request, correlationId, traceParent, ct);
 
     public async Task<Shared.Contracts.Quality.InventoryQualityStatusResult> ChangeQualityStatusAsync(Guid tenantId, Guid actorId,
@@ -364,6 +397,15 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             ? new Shared.Contracts.Inventory.InventoryWarehouseScope(warehouseId, legalEntityId, branchId)
             : null;
     }
+    public async Task<IReadOnlyList<Shared.Contracts.Inventory.InventoryWarehouseOption>> ListWarehouseOptionsAsync(Guid tenantId, Guid legalEntityId, CancellationToken cancellationToken = default) =>
+        (await repository.ListWarehousesAsync(new TenantId(tenantId), legalEntityId, cancellationToken))
+            .Select(warehouse => new Shared.Contracts.Inventory.InventoryWarehouseOption(warehouse.Id, warehouse.Code, warehouse.Name,
+                warehouse.LocationMode.ToString(), warehouse.DefaultLocationId, warehouse.BranchId, warehouse.Status == WarehouseStatus.Active)).ToArray();
+
+    public async Task<IReadOnlyList<Shared.Contracts.Inventory.InventoryReceivingLocationOption>> ListReceivingLocationOptionsAsync(Guid tenantId, Guid legalEntityId, Guid warehouseId, CancellationToken cancellationToken = default) =>
+        (await repository.ListLocationsAsync(new TenantId(tenantId), legalEntityId, warehouseId, cancellationToken))
+            .Select(location => new Shared.Contracts.Inventory.InventoryReceivingLocationOption(location.Id, location.WarehouseId,
+                location.Code, location.Name, location.ParentLocationId, location.CanReceiveInto, location.Active, location.Hidden)).ToArray();
     public Task<TransferResult> CreateTransferAsync(TenantId tenant, Guid actor, Guid entity, CreateTransferRequest request, Guid correlationId, CancellationToken ct) => repository.CreateTransferAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<TransferResult> ShipTransferAsync(TenantId tenant, Guid actor, Guid entity, Guid transferId, Guid correlationId, string? traceParent, CancellationToken ct) => repository.ShipTransferAsync(tenant, actor, entity, transferId, correlationId, traceParent, ct);
     public Task<TransferResult> ReceiveTransferAsync(TenantId tenant, Guid actor, Guid entity, Guid transferId, ReceiveTransferRequest request, Guid correlationId, string? traceParent, CancellationToken ct) => repository.ReceiveTransferAsync(tenant, actor, entity, transferId, request, correlationId, traceParent, ct);
@@ -377,7 +419,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     public Task<int> ExpireReservationsAsync(TenantId tenant, Guid entity, int limit, Guid correlationId, CancellationToken ct) => repository.ExpireReservationsAsync(tenant, entity, limit, correlationId, ct);
     public Task<PhysicalCountView> CreatePhysicalCountAsync(TenantId tenant, Guid actor, Guid entity, CreatePhysicalCountRequest request, Guid correlationId, CancellationToken ct) => repository.CreatePhysicalCountAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<PhysicalCountsPage> GetPhysicalCountsAsync(TenantId tenant, Guid entity, Guid? warehouseId, string? status, int page, int pageSize, CancellationToken ct) => repository.GetPhysicalCountsAsync(tenant, entity, warehouseId, status, page, pageSize, ct);
-    public Task<PhysicalCountLinesPage> GetPhysicalCountLinesAsync(TenantId tenant, Guid entity, Guid countId, string? search, int page, int pageSize, CancellationToken ct, bool revealBlindExpected = true) => repository.GetPhysicalCountLinesAsync(tenant, entity, countId, search, page, pageSize, ct, revealBlindExpected);
+    public Task<PhysicalCountLinesPage> GetPhysicalCountLinesAsync(TenantId tenant, Guid entity, Guid countId, string? search, int page, int pageSize, CancellationToken ct, bool revealBlindExpected = true, Guid? requestingActor = null) => repository.GetPhysicalCountLinesAsync(tenant, entity, countId, search, page, pageSize, ct, revealBlindExpected, requestingActor);
     public Task<PhysicalCountLineView> AddPhysicalCountLineAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, AddCountLineRequest request, Guid correlationId, CancellationToken ct) => repository.AddPhysicalCountLineAsync(tenant, actor, entity, countId, request, correlationId, ct);
     public Task<PhysicalCountView> EnterPhysicalCountLineAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, Guid lineId, EnterCountLineRequest request, Guid correlationId, CancellationToken ct) => repository.EnterPhysicalCountLineAsync(tenant, actor, entity, countId, lineId, request, correlationId, ct);
     public Task<PhysicalCountScanResult> EnterPhysicalCountScanAsync(TenantId tenant, Guid actor, Guid entity, Guid countId, EnterPhysicalCountScanRequest request, Guid correlationId, CancellationToken ct) => ScanPhysicalCountAsync(tenant, actor, entity, countId, request, correlationId, ct);

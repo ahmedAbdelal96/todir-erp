@@ -10,6 +10,7 @@ export interface ManufacturingScope {
   readonly legalEntityId: string | undefined;
   readonly legalEntityCode: string | undefined;
   readonly legalEntityName: string | undefined;
+  readonly baseCurrencyCode: string | undefined;
   readonly isReady: boolean;
   readonly today: string;
 }
@@ -25,11 +26,13 @@ export function useManufacturingScope(options?: ManufacturingScopeOptions): Manu
   let runtimeLegalEntityId: string | undefined;
   let runtimeLegalEntityCode: string | undefined;
   let runtimeLegalEntityName: string | undefined;
+  let runtimeBaseCurrencyCode: string | undefined;
   try {
     const runtimeCtx = useLegalEntityContext();
     runtimeLegalEntityId = runtimeCtx?.legalEntityId;
     runtimeLegalEntityCode = runtimeCtx?.code;
     runtimeLegalEntityName = runtimeCtx?.name;
+    runtimeBaseCurrencyCode = runtimeCtx?.baseCurrencyCode;
   } catch {
     // rendered outside RuntimeProvider
   }
@@ -46,6 +49,7 @@ export function useManufacturingScope(options?: ManufacturingScopeOptions): Manu
     legalEntityId,
     legalEntityCode,
     legalEntityName,
+    baseCurrencyCode: runtimeBaseCurrencyCode,
     isReady,
     today
   };

@@ -196,6 +196,39 @@ test.describe('TODIR Module 26: Manufacturing & MRP — REAL-STACK Read-Only & B
     await saveArtifact(page, '05-real-shop-floor.png');
   });
 
+  test('05a — Output entry exposes only governed quantity and destination choices', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginUser(page, 'admin@atlas.com');
+    await page.goto('/manufacturing/orders');
+    await page.waitForLoadState('networkidle');
+
+    const orderRow = page.locator('tbody tr').filter({ hasText: SEEDED_ORDER_NUMBER });
+    await expect(orderRow).toBeVisible({ timeout: 15000 });
+    await orderRow.getByRole('button', { name: /مساحة العمل|Workspace/i }).click();
+    await page.waitForURL(/\/manufacturing\/orders\/.+/);
+    await page.waitForLoadState('networkidle');
+    await page.getByText(/المخرجات|Outputs/i).first().click();
+    const destinationResponse = page.waitForResponse((response) =>
+      response.request().method() === 'GET' && /\/api\/v1\/manufacturing\/production-orders\/[0-9a-f-]+\/output-destinations(?:\?|$)/i.test(response.url()));
+    await page.getByRole('button', { name: /إثبات إنتاج تام|Report Finished Output/i }).click();
+    const destinations = await destinationResponse;
+    expect(destinations.ok()).toBeTruthy();
+    const allowedWarehouses = await destinations.json() as Array<{ id: string; name: string; locationMode: string }>;
+    expect(allowedWarehouses.length).toBeGreaterThan(0);
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('spinbutton')).toHaveValue('');
+    await expect(dialog.getByLabel(/الوحدة|Unit/i)).toBeVisible();
+    await expect(dialog.getByLabel(/المخزن|Warehouse/i)).toBeVisible();
+    await expect(dialog.getByText(new RegExp(allowedWarehouses[0]!.name, 'i'))).toBeVisible();
+    await expect(dialog.getByText(/تُحتسب قيمة الإنتاج|Output value is calculated/i)).toBeVisible();
+    await expect(dialog.getByLabel(/تكلفة الوحدة|Unit cost/i)).toHaveCount(0);
+    await expect(dialog.getByLabel(/العملة|Currency/i)).toHaveCount(0);
+    await expect(dialog.getByLabel(/نوع المخرج|Output type/i)).toHaveCount(0);
+    await saveArtifact(page, '05a-output-entry-authoritative-context.png');
+  });
+
   test('06 — Quality Policy Security Boundary: Draft-Only Policy Invariant and No Exempt State', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginUser(page, 'admin@atlas.com');

@@ -28,5 +28,6 @@
     <ProjectReference Include="../../Modules/Banking/Banking.csproj" />
     <ProjectReference Include="../../Worker/Worker.csproj" Aliases="WorkerAssembly" />
     <ProjectReference Include="../../Api/Api.csproj" />
+    <ProjectReference Include="../../DbMigrator/DbMigrator.csproj" Aliases="DbMigratorAssembly" />
   </ItemGroup>
 </Project>

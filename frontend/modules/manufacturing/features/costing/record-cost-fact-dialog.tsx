@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -9,18 +9,24 @@ export interface RecordCostFactDialogProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly orderId: string;
+  readonly currencyCode: string;
 }
 
-export function RecordCostFactDialog({ isOpen, onClose, orderId }: RecordCostFactDialogProps): React.JSX.Element {
+export function RecordCostFactDialog({ isOpen, onClose, orderId, currencyCode }: RecordCostFactDialogProps): React.JSX.Element {
   const { t } = useTranslation("manufacturing");
   const recordCostMutation = useRecordCostFactMutation();
 
   const [costCategory, setCostCategory] = useState<"Material" | "Labor" | "Machine" | "Overhead" | "Subcontract">("Overhead");
   const [amount, setAmount] = useState("");
-  const [currencyCode, setCurrencyCode] = useState("SAR");
   const [sourceType, setSourceType] = useState("ManualVoucher");
   const [sourceId, setSourceId] = useState("");
   const [sourceDate, setSourceDate] = useState(new Date().toISOString().slice(0, 10));
+  const idempotencyKey = useRef(`cost-fact-${crypto.randomUUID()}`);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    idempotencyKey.current = `cost-fact-${crypto.randomUUID()}`;
+  }, [isOpen, orderId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,11 +39,11 @@ export function RecordCostFactDialog({ isOpen, onClose, orderId }: RecordCostFac
         request: {
           costCategory,
           amount: costVal,
-          currencyCode: currencyCode.toUpperCase(),
+          currencyCode: currencyCode.trim().toUpperCase(),
           sourceType: sourceType.trim() || "ManualVoucher",
-          sourceId: sourceId.trim() || `CST-${Date.now()}`,
+          sourceId: sourceId.trim(),
           sourceDate,
-          idempotencyKey: `cst-fact-${orderId}-${Date.now()}`
+          idempotencyKey: idempotencyKey.current
         }
       },
       {
@@ -88,12 +94,7 @@ export function RecordCostFactDialog({ isOpen, onClose, orderId }: RecordCostFac
             onChange={(val) => setAmount(val)}
             required
           />
-          <TextField
-            label={t("common.currency")}
-            value={currencyCode}
-            onChange={(val) => setCurrencyCode(val)}
-            required
-          />
+          <TextField label={t("common.currency")} value={currencyCode} isReadOnly required />
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
@@ -106,6 +107,7 @@ export function RecordCostFactDialog({ isOpen, onClose, orderId }: RecordCostFac
             label={t("common.sourceId")}
             value={sourceId}
             onChange={(val) => setSourceId(val)}
+            required
           />
         </div>
 
@@ -121,7 +123,7 @@ export function RecordCostFactDialog({ isOpen, onClose, orderId }: RecordCostFac
           <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={isLoading || !amount}>
+          <Button type="submit" variant="primary" disabled={isLoading || !amount || !sourceId.trim() || !currencyCode}>
             {isLoading ? t("common.loading") : t("common.save")}
           </Button>
         </div>

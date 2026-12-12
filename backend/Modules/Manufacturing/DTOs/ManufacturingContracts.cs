@@ -23,6 +23,12 @@ public sealed record CreateProductionOrderRequest(Guid LegalEntityId, Guid Plant
 public sealed record ProductionActionRequest(long ExpectedVersion, string? Reason = null);
 public sealed record MaterialActionRequest(Guid RequirementId, decimal Quantity, string UomCode, string EventType, string IdempotencyKey, Guid? InventoryOperationId = null, decimal? UnitCost = null, string? CurrencyCode = null, Guid? SubstituteProductVariantId = null, Guid? WarehouseId = null, Guid? LocationId = null, Guid? EnteredUomId = null, decimal ConversionFactorSnapshot = 1, Guid? InventoryReservationId = null);
 public sealed record OutputReportRequest(decimal Quantity, string UomCode, string OutputType = "Good", string IdempotencyKey = "", Guid? OperationId = null, decimal? ProvisionalValue = null, string? CurrencyCode = null, Guid? LotId = null, Guid? SerialId = null, Guid? WarehouseId = null, Guid? LocationId = null, Guid? EnteredUomId = null, decimal ConversionFactorSnapshot = 1, Guid? InventoryOperationId = null, Guid? ProductVariantId = null);
+public sealed record OutputWarehouseChoice(Guid Id, string Code, string Name, string LocationMode, Guid? DefaultLocationId);
+public sealed record OutputLocationChoice(Guid Id, Guid WarehouseId, string Code, string Name, Guid? ParentLocationId, bool CanReceiveInto);
+public sealed record ProductionOrderOutputContext(ProductionOrderResponse Order, decimal? OrderedBaseQuantity, decimal? OrderConversionFactorSnapshot, bool ConversionVerified);
+public sealed record ProductionOutputIntentSnapshot(ProductionOutputResponse Response, OutputReportRequest Request, decimal? BaseQuantity,
+    decimal? OrderUomQuantity, decimal? ConversionFactorSnapshot, decimal? UnitCostSnapshot, string? CurrencyCode, string? RequestHash,
+    Guid? InventoryOperationId, bool ConversionVerified, bool RequestSnapshotComplete = true);
 public sealed record ScrapReportRequest(decimal Quantity, string UomCode, string Category, string? Reason, string IdempotencyKey, Guid? OperationId = null);
 public sealed record CreatePlanningRunRequest(Guid LegalEntityId, Guid? PlantId, DateOnly HorizonStart, DateOnly HorizonEnd, string PolicyVersion = "1");
 public sealed record PlanningDemandRequest(Guid ProductVariantId, Guid? PlantId, string SourceType, string SourceRef, DateOnly NeedDate, decimal Quantity, string UomCode, decimal ConsumedForecastQty = 0);

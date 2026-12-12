@@ -39,7 +39,8 @@ public sealed record InventoryProfile(
 }
 
 public sealed record Warehouse(Guid Id, Guid TenantId, Guid LegalEntityId, string Code, string Name,
-    LocationTrackingMode LocationMode, Guid DefaultLocationId, WarehouseStatus Status, Guid? BranchId = null);
+    LocationTrackingMode LocationMode, Guid DefaultLocationId, WarehouseStatus Status, Guid? BranchId = null,
+    bool PickingEnabled = false, bool PutawayEnabled = false, long Version = 1);
 
 public sealed record InventoryLocation(Guid Id, Guid TenantId, Guid LegalEntityId, Guid WarehouseId,
     Guid? ParentLocationId, string Code, string Name, bool Hidden, bool CanHoldStock, bool CanReceiveInto,

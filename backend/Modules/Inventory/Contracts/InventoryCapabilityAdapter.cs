@@ -47,7 +47,7 @@ public sealed class InventoryCapabilityAdapter(InventoryService service) : Share
                 request.WarehouseId, request.LocationId, null, null, null, null, null, request.PageSize), cancellationToken);
         return rows.Select(row => new Shared.Contracts.Inventory.InventoryMovementHistoryItem(row.Id, row.OperationId,
             row.ProductVariantId, row.WarehouseId, row.LocationId, row.SignedBaseQuantity, row.EffectiveAt, row.Sequence,
-            row.MovementType, row.SourceModule, row.SourceDocumentId)).ToArray();
+            row.MovementType, row.SourceModule, row.SourceDocumentId, row.LegacyReference)).ToArray();
     }
 
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> GetOperationSnapshotAsync(Guid tenantId, Guid legalEntityId, Guid operationId,

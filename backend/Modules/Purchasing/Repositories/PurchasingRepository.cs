@@ -549,7 +549,25 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
     { await using var connection = await dataSource.OpenConnectionAsync(ct); await SetTenantAsync(connection, null, tenant, ct); var changed = await ExecuteAsync(connection, null, "update business_purchasing.supplier_return_request set state='Approved',approved_by=$4,version=version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='Draft' and version=$5", ct, tenant.Value, entity, id, actor, version); if (changed == 0) throw new PurchasingException("purchasing.return_stale"); return version + 1; }
 
     public async Task CompleteReturnAsync(TenantId tenant, Guid entity, Guid id, IReadOnlyList<Guid> inventoryOperations, Guid? creditNoteId, CancellationToken ct)
-    { await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenant, ct); var changed = await ExecuteAsync(connection, transaction, "update business_purchasing.supplier_return_request set state='Executed',executed_at=now(),credit_note_id=$4,version=version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='Approved'", ct, tenant.Value, entity, id, creditNoteId); if (changed == 0) throw new PurchasingException("purchasing.return_stale"); foreach (var operation in inventoryOperations) await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_return_link(tenant_id,legal_entity_id,return_request_id,inventory_operation_id,invoice_id,created_at) values($1,$2,$3,$4,$5,now()) on conflict do nothing", ct, tenant.Value, entity, id, operation, creditNoteId); await AddOutboxAsync(connection, transaction, tenant, "SupplierReturnCompletedV1", new { returnRequestId = id, creditNoteId, inventoryOperations }, Guid.CreateVersion7(), ct); await transaction.CommitAsync(ct); }
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+        var changed = await ExecuteAsync(connection, transaction,
+            "update business_purchasing.supplier_return_request set state='Executed',executed_at=now(),credit_note_id=$4,version=version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='Approved'",
+            ct, tenant.Value, entity, id, creditNoteId);
+        if (changed == 0) throw new PurchasingException("purchasing.return_stale");
+
+        // A commercial credit may complete without a physical Inventory operation.
+        // Persist one return link in either case so the immutable invoice lineage is queryable.
+        object operationId = inventoryOperations.Count == 0 ? DBNull.Value : inventoryOperations[0];
+        await ExecuteAsync(connection, transaction,
+            "insert into business_purchasing.purchase_return_link(tenant_id,legal_entity_id,return_request_id,inventory_operation_id,invoice_id,created_at) values($1,$2,$3,$4,$5,now()) on conflict do nothing",
+            ct, tenant.Value, entity, id, operationId, creditNoteId ?? (object)DBNull.Value);
+        await AddOutboxAsync(connection, transaction, tenant, "SupplierReturnCompletedV1",
+            new { returnRequestId = id, creditNoteId, inventoryOperations }, Guid.CreateVersion7(), ct);
+        await transaction.CommitAsync(ct);
+    }
 
     public async Task<Guid?> GetReturnInvoiceAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct)
     { await using var connection = await dataSource.OpenConnectionAsync(ct); await SetTenantAsync(connection, null, tenant, ct); await using var command = new NpgsqlCommand("select original_invoice_id from business_purchasing.supplier_return_request where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection); command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(entity); command.Parameters.AddWithValue(id); var value = await command.ExecuteScalarAsync(ct); return value is Guid invoice ? invoice : null; }

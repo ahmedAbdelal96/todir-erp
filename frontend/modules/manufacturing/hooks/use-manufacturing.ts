@@ -369,6 +369,24 @@ export function useReportOutputMutation() {
   });
 }
 
+export function useOutputDestinations(orderId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["manufacturing", "output-destinations", orderId],
+    queryFn: () => manufacturingApi.listOutputDestinations(orderId),
+    enabled: enabled && Boolean(orderId),
+    staleTime: 30_000
+  });
+}
+
+export function useOutputLocations(orderId: string, warehouseId: string | undefined) {
+  return useQuery({
+    queryKey: ["manufacturing", "output-locations", orderId, warehouseId ?? ""],
+    queryFn: () => manufacturingApi.listOutputLocations(orderId, warehouseId!),
+    enabled: Boolean(orderId && warehouseId),
+    staleTime: 30_000
+  });
+}
+
 export function useReportScrapMutation() {
   const queryClient = useQueryClient();
   return useMutation({

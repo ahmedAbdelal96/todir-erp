@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Core.Services;
@@ -19,6 +21,16 @@ public sealed class LedgerRepository(
     TimeProvider clock) : ILedgerPostingEngine, ILedgerControlBalanceRead, ILedgerTreasuryBalanceRead, IManufacturingLedgerCloseRead
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly ConditionalWeakTable<ITransactionContext, TransactionPostingLookups> TransactionLookups = new();
+
+    private sealed class TransactionPostingLookups
+    {
+        public ConcurrentDictionary<SemanticAccountLookup, Guid> SemanticAccounts { get; } = new();
+    }
+
+    private readonly record struct SemanticAccountLookup(Guid TenantId, Guid LegalEntityId, Guid ConfigurationVersionId,
+        DateOnly PostingDate, string Role);
+
     public async Task<IReadOnlyList<ManufacturingLedgerFactSnapshot>> GetManufacturingFactsAsync(TenantId tenantId, LegalEntityId legalEntityId, Guid productionOrderId, CancellationToken cancellationToken = default)
     {
         return await transactions.ExecuteAsync(tenantId, async (context, token) =>
@@ -1576,6 +1588,11 @@ public sealed class LedgerRepository(
 
     private static async Task<Guid> ResolveSemanticAccountIdAsync(ITransactionContext context, AccountingFactEnvelope<IAccountingFactPayload> fact, Guid configurationId, string role, CancellationToken ct)
     {
+        var lookupKey = new SemanticAccountLookup(fact.TenantId.Value, fact.LegalEntityId.Value, configurationId, fact.PostingDate, role);
+        var transactionLookups = TransactionLookups.GetValue(context, static _ => new TransactionPostingLookups());
+        if (transactionLookups.SemanticAccounts.TryGetValue(lookupKey, out var cachedAccountId))
+            return cachedAccountId;
+
         var aliases = role switch
         {
             "Receivable" => new[] { "Receivable", "AccountsReceivableControl" },
@@ -1589,7 +1606,11 @@ public sealed class LedgerRepository(
         while (await reader.ReadAsync(ct)) matches.Add((reader.GetGuid(0), reader.GetInt32(1)));
         if (matches.Count == 0) throw new LedgerDomainException("ledger.account_mapping_missing", $"No active account mapping exists for semantic role {role}.");
         if (matches.Any(match => match.Count > 1) || matches.Select(match => match.AccountId).Distinct().Count() != 1) throw new LedgerDomainException("ledger.account_mapping_conflict", $"More than one account mapping matches semantic role {role}.");
-        return matches[0].AccountId;
+        var resolvedAccountId = matches[0].AccountId;
+        // Active configuration and account-mapping versions are immutable snapshots. Keep the
+        // lookup scoped to the caller's transaction and posting date to avoid repeated N+1 reads.
+        transactionLookups.SemanticAccounts.TryAdd(lookupKey, resolvedAccountId);
+        return resolvedAccountId;
     }
 
     private async Task<LedgerPostingResult> PostExplicitLinesAsync(AccountingFactEnvelope<IAccountingFactPayload> fact, ExplicitLedgerPostingPayload payload, CancellationToken cancellationToken)

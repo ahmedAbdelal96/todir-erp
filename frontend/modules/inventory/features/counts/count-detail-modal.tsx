@@ -14,6 +14,7 @@ import { InventoryStatusBadge } from "../../components/inventory-status-badge.ts
 import { usePhysicalCountLines, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { toQty } from "../../utils.ts";
+import { ApiError } from "../../../../core/api/http-client.ts";
 import type { PhysicalCountLine } from "../../types.ts";
 
 export interface CountDetailModalProps {
@@ -34,6 +35,55 @@ export interface CountDetailModalProps {
 
 function lineLabel(line: PhysicalCountLine): string {
   return line.productDisplayName || line.productSku || line.id;
+}
+
+type PendingCountScan = { code: string; quantity: number; commandId: string };
+
+function pendingCountScanStorageKey(countId: string): string {
+  return `erp.draft.inventory.countPendingScan:${countId}`;
+}
+
+function readPendingCountScan(countId: string): PendingCountScan | null {
+  try {
+    const key = pendingCountScanStorageKey(countId);
+    const legacyKey = `inventory-count-pending-scan:${countId}`;
+    const legacy = window.sessionStorage.getItem(legacyKey);
+    const raw = window.sessionStorage.getItem(key) ?? legacy;
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<PendingCountScan>;
+    if (typeof value.code !== "string" || value.code.trim().length === 0 || value.code.length > 160
+      || value.quantity !== 1 || typeof value.commandId !== "string"
+      || !/^count-scan-[0-9a-f-]{36}$/i.test(value.commandId)) {
+      window.sessionStorage.removeItem(key);
+      window.sessionStorage.removeItem(legacyKey);
+      return null;
+    }
+    if (legacy !== null && window.sessionStorage.getItem(key) === null) {
+      window.sessionStorage.setItem(key, legacy);
+      window.sessionStorage.removeItem(legacyKey);
+    }
+    return { code: value.code, quantity: value.quantity, commandId: value.commandId };
+  } catch {
+    return null;
+  }
+}
+
+function savePendingCountScan(countId: string, pending: PendingCountScan): boolean {
+  try {
+    window.sessionStorage.setItem(pendingCountScanStorageKey(countId), JSON.stringify(pending));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearPendingCountScan(countId: string): void {
+  try {
+    window.sessionStorage.removeItem(pendingCountScanStorageKey(countId));
+    window.sessionStorage.removeItem(`inventory-count-pending-scan:${countId}`);
+  } catch {
+    // A stale key remains safe because replaying it is idempotent.
+  }
 }
 
 export function CountDetailModal({
@@ -60,20 +110,27 @@ export function CountDetailModal({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [scanRecoveryPending, setScanRecoveryPending] = useState(false);
   const [progress, setProgress] = useState({ totalLines, countedLines, status: countStatus });
-  const pendingScan = useRef<{ code: string; quantity: number; commandId: string } | null>(null);
+  const pendingScan = useRef<PendingCountScan | null>(null);
   const postKey = useRef(`count-post-${countId}`);
   const pageSize = 50;
 
   useEffect(() => {
     setProgress({ totalLines, countedLines, status: countStatus });
+  }, [totalLines, countedLines, countStatus]);
+
+  useEffect(() => {
     setPage(1);
     setDrafts({});
     setRowErrors({});
     setErrorMessage(null);
     postKey.current = `count-post-${countId}`;
-    pendingScan.current = null;
-  }, [countId, totalLines, countedLines, countStatus]);
+    const recovered = readPendingCountScan(countId);
+    pendingScan.current = recovered;
+    setScanCode(recovered?.code ?? "");
+    setScanRecoveryPending(recovered !== null);
+  }, [countId]);
 
   const { data, isLoading, isFetching, isError, refetch } = usePhysicalCountLines(legalEntityId, countId, { page, pageSize, search });
   const { enterPhysicalCountLinesBatch, scanPhysicalCount, submitPhysicalCount, approvePhysicalCount, postPhysicalCount } = useInventoryMutations(legalEntityId);
@@ -130,18 +187,36 @@ export function CountDetailModal({
     const code = scanCode.trim();
     if (!code) return;
     setErrorMessage(null);
+    if (pendingScan.current && pendingScan.current.code !== code) {
+      setErrorMessage(t("counts.pendingScanRecoveryNotice"));
+      setScanCode(pendingScan.current.code);
+      return;
+    }
+    const pending = pendingScan.current ?? { code, quantity: 1, commandId: `count-scan-${crypto.randomUUID()}` };
+    if (!pendingScan.current && !savePendingCountScan(countId, pending)) {
+      setErrorMessage(t("counts.scanRecoveryUnavailable"));
+      return;
+    }
+    pendingScan.current = pending;
+    setScanRecoveryPending(true);
     try {
-      const pending = pendingScan.current?.code === code && pendingScan.current.quantity === 1
-        ? pendingScan.current
-        : { code, quantity: 1, commandId: `count-scan-${crypto.randomUUID()}` };
-      pendingScan.current = pending;
       const result = await scanPhysicalCount.mutateAsync({ countId, request: pending });
+      clearPendingCountScan(countId);
       setScanCode("");
       pendingScan.current = null;
+      setScanRecoveryPending(false);
       setProgress({ totalLines: result.summary.lines, countedLines: result.summary.countedLines, status: result.summary.status });
       setRowErrors({});
       await refetch();
     } catch (err) {
+      const knownRejected = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
+      if (knownRejected) {
+        clearPendingCountScan(countId);
+        pendingScan.current = null;
+        setScanRecoveryPending(false);
+      } else {
+        setScanCode(pending.code);
+      }
       const mapped = mapInventoryError(err);
       setErrorMessage(t(mapped.messageKey as any, { defaultValue: mapped.fallbackAr }));
     }
@@ -212,7 +287,7 @@ export function CountDetailModal({
         {!isPosted && remainingLines > 0 && <div style={{ padding: "0.625rem", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem", color: "#92400e" }}>{t("counts.enterAllLinesBeforePosting")}</div>}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(14rem, 22rem)", gap: "0.75rem", alignItems: "end" }}>
           <SearchField value={searchInput} onChange={setSearchInput} onSearch={(value) => { setPage(1); setSearch(value.trim()); }} placeholder={t("counts.searchLinesPlaceholder")} isPending={isFetching} ariaLabel={t("counts.searchLinesPlaceholder")} />
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}><TextField label={t("counts.scanPlaceholder")} value={scanCode} onChange={setScanCode} placeholder={t("counts.scanPlaceholder")} isDisabled={!canEnter || isPosted} /><Button variant="secondary" onPress={() => void handleScan()} isLoading={scanPhysicalCount.isPending} isDisabled={!canEnter || isPosted}>{t("counts.scanAction")}</Button></div>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}><TextField label={t("counts.scanPlaceholder")} value={scanCode} onChange={setScanCode} placeholder={t("counts.scanPlaceholder")} isDisabled={!canEnter || isPosted || scanRecoveryPending} /><Button variant="secondary" onPress={() => void handleScan()} isLoading={scanPhysicalCount.isPending} isDisabled={!canEnter || isPosted}>{scanRecoveryPending ? t("counts.retryPendingScan") : t("counts.scanAction")}</Button></div>
         </div>
         {!isPosted && canEnter && <div style={{ display: "flex", justifyContent: "flex-end" }}><Button variant="secondary" onPress={() => void handleSave()} isLoading={enterPhysicalCountLinesBatch.isPending}>{t("counts.saveVisibleEntries")}</Button></div>}
         {isLoading ? <LoadingState variant="skeleton" skeletonRows={6} /> : isError ? <ErrorState message={t("counts.linesLoadError")} onRetry={() => void refetch()} isRetrying={isFetching} /> : lines.length === 0 ? <EmptyState title={t("counts.noMatchingLines")} /> : (

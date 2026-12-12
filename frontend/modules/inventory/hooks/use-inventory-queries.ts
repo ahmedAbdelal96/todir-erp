@@ -10,7 +10,11 @@ import type {
   AdjustStockRequest,
   ChangeStockStatusRequest,
   ChangeWarehouseStatusRequest,
+  ConfigureWarehousePickingRequest,
+  ConfigureWarehousePutawayRequest,
   ConfirmStockMovementRequest,
+  CreateOpeningStockBatchRequest,
+  CorrectOpeningStockBatchLineRequest,
   CreateAdjustmentRequest,
   CreateInventoryProfileRequest,
   CreateLocationRequest,
@@ -38,9 +42,11 @@ export interface InventoryScopeOptions {
 
 export function useInventoryScope(options?: InventoryScopeOptions) {
   let contextEntityId: string | undefined;
+  let baseCurrencyCode: string | undefined;
   try {
     const context = useLegalEntityContext();
     contextEntityId = context?.legalEntityId;
+    baseCurrencyCode = context?.baseCurrencyCode;
   } catch {
     // Rendered outside RuntimeProvider
   }
@@ -48,6 +54,7 @@ export function useInventoryScope(options?: InventoryScopeOptions) {
   const today = new Date().toISOString().slice(0, 10);
   return {
     legalEntityId,
+    baseCurrencyCode,
     today
   };
 }
@@ -76,6 +83,7 @@ export function useInventoryPermissions() {
       canReadStock: isPermissionEffective(effectiveAccess, "inventory.stock.read", true),
       canReadHistory: isPermissionEffective(effectiveAccess, "inventory.history.read", true),
       canReadCost: isPermissionEffective(effectiveAccess, "inventory.cost.read", true),
+      canManageValuation: canPerformAction(effectiveAccess, "inventory.revaluation.manage", "inventory"),
       canReadValuation: isPermissionEffective(effectiveAccess, "inventory.valuation.read", true),
       canReadReconciliation: isPermissionEffective(effectiveAccess, "inventory.reconciliation.read", true),
       canConfirmReceipt: canPerformAction(effectiveAccess, "inventory.receipt.confirm", "inventory"),
@@ -98,6 +106,7 @@ export function useInventoryPermissions() {
       canManagePolicy: canPerformAction(effectiveAccess, "inventory.policy.manage", "inventory"),
       canManageTraceability: canPerformAction(effectiveAccess, "inventory.traceability.manage", "inventory"),
       canPostOpening: canPerformAction(effectiveAccess, "inventory.opening.post", "inventory"),
+      canManageOpening: canPerformAction(effectiveAccess, "inventory.opening.manage", "inventory"),
       canChangeStockStatus: canPerformAction(effectiveAccess, "inventory.stock.status.change", "inventory"),
       canReverseOperation: canPerformAction(effectiveAccess, "inventory.operation.reverse", "inventory"),
       canOverrideNegative: canPerformAction(effectiveAccess, "inventory.stock.negative.override", "inventory")
@@ -105,33 +114,35 @@ export function useInventoryPermissions() {
   }
 
   return {
-    canReadStock: permSet ? permSet.hasPermission("inventory.stock.read") : true,
-    canReadHistory: permSet ? permSet.hasPermission("inventory.history.read") : true,
-    canReadCost: permSet ? permSet.hasPermission("inventory.cost.read") : true,
-    canReadValuation: permSet ? permSet.hasPermission("inventory.valuation.read") : true,
-    canReadReconciliation: permSet ? permSet.hasPermission("inventory.reconciliation.read") : true,
-    canConfirmReceipt: permSet ? permSet.hasPermission("inventory.receipt.confirm") : true,
-    canConfirmIssue: permSet ? permSet.hasPermission("inventory.issue.confirm") : true,
-    canCreateTransfer: permSet ? permSet.hasPermission("inventory.transfer.create") : true,
-    canShipTransfer: permSet ? permSet.hasPermission("inventory.transfer.ship") : true,
-    canReceiveTransfer: permSet ? permSet.hasPermission("inventory.transfer.receive") : true,
-    canCreateReservation: permSet ? permSet.hasPermission("inventory.reservation.create") : true,
-    canReleaseReservation: permSet ? permSet.hasPermission("inventory.reservation.release") : true,
-    canCreateCount: permSet ? permSet.hasPermission("inventory.count.create") : true,
-    canEnterCount: permSet ? permSet.hasPermission("inventory.count.enter") : true,
-    canApproveCount: permSet ? permSet.hasPermission("inventory.count.approve") : true,
-    canPostCount: permSet ? permSet.hasPermission("inventory.count.post") : true,
-    canCreateAdjustment: permSet ? permSet.hasPermission("inventory.adjustment.create") : true,
-    canApproveAdjustment: permSet ? permSet.hasPermission("inventory.adjustment.approve") : true,
-    canPostAdjustment: permSet ? permSet.hasPermission("inventory.adjustment.post") : true,
-    canManageWarehouses: permSet ? permSet.hasPermission("inventory.warehouse.manage") : true,
-    canManageLocations: permSet ? permSet.hasPermission("inventory.location.manage") : true,
-    canManageProfiles: permSet ? permSet.hasPermission("inventory.profile.manage") : true,
-    canManagePolicy: permSet ? permSet.hasPermission("inventory.policy.manage") : true,
-    canManageTraceability: permSet ? permSet.hasPermission("inventory.traceability.manage") : true,
-    canPostOpening: permSet ? permSet.hasPermission("inventory.opening.post") : true,
-    canChangeStockStatus: permSet ? permSet.hasPermission("inventory.stock.status.change") : true,
-    canReverseOperation: permSet ? permSet.hasPermission("inventory.operation.reverse") : true,
+    canReadStock: permSet?.hasPermission("inventory.stock.read") ?? false,
+    canReadHistory: permSet?.hasPermission("inventory.history.read") ?? false,
+    canReadCost: permSet?.hasPermission("inventory.cost.read") ?? false,
+    canManageValuation: permSet?.hasPermission("inventory.revaluation.manage") ?? false,
+    canReadValuation: permSet?.hasPermission("inventory.valuation.read") ?? false,
+    canReadReconciliation: permSet?.hasPermission("inventory.reconciliation.read") ?? false,
+    canConfirmReceipt: permSet?.hasPermission("inventory.receipt.confirm") ?? false,
+    canConfirmIssue: permSet?.hasPermission("inventory.issue.confirm") ?? false,
+    canCreateTransfer: permSet?.hasPermission("inventory.transfer.create") ?? false,
+    canShipTransfer: permSet?.hasPermission("inventory.transfer.ship") ?? false,
+    canReceiveTransfer: permSet?.hasPermission("inventory.transfer.receive") ?? false,
+    canCreateReservation: permSet?.hasPermission("inventory.reservation.create") ?? false,
+    canReleaseReservation: permSet?.hasPermission("inventory.reservation.release") ?? false,
+    canCreateCount: permSet?.hasPermission("inventory.count.create") ?? false,
+    canEnterCount: permSet?.hasPermission("inventory.count.enter") ?? false,
+    canApproveCount: permSet?.hasPermission("inventory.count.approve") ?? false,
+    canPostCount: permSet?.hasPermission("inventory.count.post") ?? false,
+    canCreateAdjustment: permSet?.hasPermission("inventory.adjustment.create") ?? false,
+    canApproveAdjustment: permSet?.hasPermission("inventory.adjustment.approve") ?? false,
+    canPostAdjustment: permSet?.hasPermission("inventory.adjustment.post") ?? false,
+    canManageWarehouses: permSet?.hasPermission("inventory.warehouse.manage") ?? false,
+    canManageLocations: permSet?.hasPermission("inventory.location.manage") ?? false,
+    canManageProfiles: permSet?.hasPermission("inventory.profile.manage") ?? false,
+    canManagePolicy: permSet?.hasPermission("inventory.policy.manage") ?? false,
+    canManageTraceability: permSet?.hasPermission("inventory.traceability.manage") ?? false,
+    canPostOpening: permSet?.hasPermission("inventory.opening.post") ?? false,
+    canManageOpening: permSet?.hasPermission("inventory.opening.manage") ?? false,
+    canChangeStockStatus: permSet?.hasPermission("inventory.stock.status.change") ?? false,
+    canReverseOperation: permSet?.hasPermission("inventory.operation.reverse") ?? false,
     canOverrideNegative: permSet ? permSet.hasPermission("inventory.stock.negative.override") : false
   };
 }
@@ -240,6 +251,7 @@ export function useMovementHistory(
     lotId?: string;
     serialId?: string;
     sourceDocumentId?: string;
+    movementType?: string;
     beforeEffectiveAt?: string;
     beforeSequence?: number;
     beforeId?: string;
@@ -357,6 +369,26 @@ export function useInventoryMutations(legalEntityId: string) {
     onSuccess: invalidateStock
   });
 
+  const createOpeningStockBatch = useMutation({
+    mutationFn: (request: CreateOpeningStockBatchRequest) => inventoryApi.createOpeningStockBatch(legalEntityId, request),
+    onSuccess: invalidateStock
+  });
+
+  const correctOpeningStockBatchLine = useMutation({
+    mutationFn: ({ batchId, lineId, request }: { batchId: string; lineId: string; request: CorrectOpeningStockBatchLineRequest }) =>
+      inventoryApi.correctOpeningStockBatchLine(legalEntityId, batchId, lineId, request),
+    onSuccess: invalidateStock
+  });
+
+  const validateOpeningStockBatch = useMutation({
+    mutationFn: (batchId: string) => inventoryApi.validateOpeningStockBatch(legalEntityId, batchId)
+  });
+
+  const postOpeningStockBatch = useMutation({
+    mutationFn: (batchId: string) => inventoryApi.postOpeningStockBatch(legalEntityId, batchId),
+    onSuccess: invalidateStock
+  });
+
   const changeStockStatus = useMutation({
     mutationFn: (request: ChangeStockStatusRequest) => inventoryApi.changeStockStatus(legalEntityId, request),
     onSuccess: invalidateStock
@@ -457,6 +489,22 @@ export function useInventoryMutations(legalEntityId: string) {
   const changeWarehouseStatus = useMutation({
     mutationFn: ({ warehouseId, request }: { warehouseId: string; request: ChangeWarehouseStatusRequest }) =>
       inventoryApi.changeWarehouseStatus(legalEntityId, warehouseId, request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "warehouses"] });
+    }
+  });
+
+  const configureWarehousePicking = useMutation({
+    mutationFn: ({ warehouseId, request }: { warehouseId: string; request: ConfigureWarehousePickingRequest }) =>
+      inventoryApi.configureWarehousePicking(legalEntityId, warehouseId, request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "warehouses"] });
+    }
+  });
+
+  const configureWarehousePutaway = useMutation({
+    mutationFn: ({ warehouseId, request }: { warehouseId: string; request: ConfigureWarehousePutawayRequest }) =>
+      inventoryApi.configureWarehousePutaway(legalEntityId, warehouseId, request),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "warehouses"] });
     }
@@ -585,6 +633,10 @@ export function useInventoryMutations(legalEntityId: string) {
     receiveStock,
     issueStock,
     postOpeningStock,
+    createOpeningStockBatch,
+    correctOpeningStockBatchLine,
+    validateOpeningStockBatch,
+    postOpeningStockBatch,
     changeStockStatus,
     adjustStock,
     createAdjustmentRequest,
@@ -603,6 +655,8 @@ export function useInventoryMutations(legalEntityId: string) {
     consumeReservation,
     createWarehouse,
     changeWarehouseStatus,
+    configureWarehousePicking,
+    configureWarehousePutaway,
     createLocation,
     moveLocation,
     archiveLocation,

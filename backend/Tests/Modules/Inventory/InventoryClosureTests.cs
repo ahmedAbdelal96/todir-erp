@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Core.Authorization;
+using Modules.Inventory.DTOs;
 using Modules.Inventory.Entities;
 using Shared.Primitives.Identifiers;
 using Xunit;
@@ -7,6 +9,20 @@ namespace Modules.Inventory.Tests;
 
 public sealed class InventoryClosureTests
 {
+    [Fact]
+    public void OptionalExpectedConversionSnapshotPreservesLegacyIdempotencyPayloadShape()
+    {
+        var request = new ConfirmStockMovementRequest(Guid.CreateVersion7(), Guid.CreateVersion7(), null,
+            Guid.CreateVersion7(), 2m, new DateOnly(2026, 12, 11), new DateOnly(2026, 12, 11),
+            "stable-key", "manufacturing", Guid.CreateVersion7());
+
+        var legacyJson = JsonSerializer.Serialize(request);
+        var snapshotJson = JsonSerializer.Serialize(request with { ExpectedConversionFactorSnapshot = 1.25m });
+
+        Assert.DoesNotContain("ExpectedConversionFactorSnapshot", legacyJson, StringComparison.Ordinal);
+        Assert.Contains("\"ExpectedConversionFactorSnapshot\":1.25", snapshotJson, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ApprovalModesHaveExplicitPostingStates()
     {

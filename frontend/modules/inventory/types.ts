@@ -57,6 +57,9 @@ export interface Warehouse {
   readonly defaultLocationId: string;
   readonly status: WarehouseStatus;
   readonly branchId?: string | null;
+  readonly pickingEnabled: boolean;
+  readonly putawayEnabled: boolean;
+  readonly version: number;
 }
 
 export interface InventoryLocation {
@@ -134,6 +137,7 @@ export interface InventoryMovement {
   readonly movementType: string;
   readonly sourceModule: string;
   readonly sourceDocumentId?: string | null;
+  readonly legacyReference?: string | null;
   readonly operationalDate: string;
   readonly postingDate: string;
   readonly effectiveAt: string;
@@ -350,6 +354,58 @@ export interface InventoryOperationResult {
   readonly idempotentReplay: boolean;
 }
 
+export interface OpeningStockBatchLineRequest {
+  readonly externalLineIdentity: string;
+  readonly movement: ConfirmStockMovementRequest;
+  readonly legacyReference?: string | null;
+}
+
+export interface CreateOpeningStockBatchRequest {
+  readonly idempotencyKey: string;
+  readonly lines: readonly OpeningStockBatchLineRequest[];
+}
+
+export interface CorrectOpeningStockBatchLineRequest {
+  readonly expectedRequestHash: string;
+  readonly movement: ConfirmStockMovementRequest;
+}
+
+export interface OpeningStockBatchLineView {
+  readonly id: string;
+  readonly externalLineIdentity: string;
+  readonly lineNumber: number;
+  readonly status: "Draft" | "Failed" | "Posted";
+  readonly operationId: string | null;
+  readonly errorCode: string | null;
+  readonly requestHash: string;
+  readonly legacyReference?: string | null;
+}
+
+export interface OpeningStockBatchView {
+  readonly id: string;
+  readonly legalEntityId: string;
+  readonly status: "Draft" | "PartiallyPosted" | "Posted" | "Failed";
+  readonly totalLines: number;
+  readonly postedLines: number;
+  readonly failedLines: number;
+  readonly lines: readonly OpeningStockBatchLineView[];
+  readonly idempotentReplay: boolean;
+}
+
+export interface OpeningStockBatchLineValidation {
+  readonly lineId: string;
+  readonly externalLineIdentity: string;
+  readonly isValid: boolean;
+  readonly errorCode: string | null;
+}
+
+export interface OpeningStockBatchValidationView {
+  readonly batchId: string;
+  readonly validLines: number;
+  readonly invalidLines: number;
+  readonly lines: readonly OpeningStockBatchLineValidation[];
+}
+
 export interface ReservationResult {
   readonly reservationId: string;
   readonly productVariantId: string;
@@ -414,6 +470,18 @@ export interface CreateWarehouseRequest {
   readonly name: string;
   readonly locationMode: LocationTrackingMode;
   readonly branchId?: string | null;
+  readonly pickingEnabled?: boolean;
+  readonly putawayEnabled?: boolean;
+}
+
+export interface ConfigureWarehousePickingRequest {
+  readonly enabled: boolean;
+  readonly expectedVersion: number;
+}
+
+export interface ConfigureWarehousePutawayRequest {
+  readonly enabled: boolean;
+  readonly expectedVersion: number;
 }
 
 export interface ChangeWarehouseStatusRequest {

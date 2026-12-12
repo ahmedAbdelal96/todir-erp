@@ -35,6 +35,7 @@ import { UndoToastProvider } from "../../components/primitives/toast-undo.tsx";
 import { buildCommandPaletteItems } from "./command-palette-registry.ts";
 import { AuthView } from "../auth/index.ts";
 import { requestCsrf, clearCsrfToken, logoutUser } from "../../core/api/auth-service.ts";
+import { clearSessionFormDrafts } from "../../components/forms/draft-storage.ts";
 import { changeLanguage, currentDirection, currentLanguage, i18n } from "../../core/i18n/i18n.ts";
 import { resolveNavigation, resolveEffectiveNavigation } from "../router/navigation-registry.ts";
 import { NAVIGATION_CATEGORIES, getPermittedDestinationsForModule, resolveModuleLandingPath } from "../router/destination-registry.ts";
@@ -360,7 +361,7 @@ export function AppShell() {
         response = await fetch("/api/v1/session/context", { headers: { "X-Correlation-Id": crypto.randomUUID() } });
       }
       if (sequence !== loadSessionSequenceRef.current) return;
-      if (response.status === 401) { queryClient.clear(); setActiveTenantId(""); setActiveIdentityId(""); window.sessionStorage.removeItem("erp.session.email"); setUserEmail("—"); setScreen("signed-out"); return; }
+      if (response.status === 401) { clearSessionFormDrafts(); queryClient.clear(); setActiveTenantId(""); setActiveIdentityId(""); window.sessionStorage.removeItem("erp.session.email"); setUserEmail("—"); setScreen("signed-out"); return; }
       if (response.status === 403) { setScreen("forbidden"); return; }
       if (!response.ok) throw new Error("session.load_failed");
       const session = await response.json() as Session;
@@ -511,6 +512,7 @@ export function AppShell() {
   }
 
   async function signOut() {
+    clearSessionFormDrafts();
     permCacheRef.current = {};
     setEffectiveAccess(null);
     setPermissions(new PermissionSet());

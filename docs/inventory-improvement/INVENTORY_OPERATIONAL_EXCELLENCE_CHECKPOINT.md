@@ -1,5 +1,623 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Frozen candidate checkpoint — 2026-12-12
+
+- Product implementation is frozen at the current dirty candidate based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; it is **not accepted** and no
+  final tested source SHA exists yet.
+- The in-flight command completed. T30 passed; paired PJ45 failed because its
+  isolated Catalog product lacks a canonical Inventory UOM conversion
+  (`inventory.uom_conversion_not_available`). This is a test fixture failure,
+  not an evidenced production defect. TRX:
+  `backend/Tests/Integration/TestResults/inventory-project-after-t30-final-20261212.trx`.
+- Existing bounded evidence remains as recorded in the Closure Ledger,
+  including Inventory 32/32, the updated T40 lock-sampling oracle, and T29/T30/T33.
+  Do not rerun those unchanged scenarios for this checkpoint.
+- **Next required engineering action:** correct PJ45 fixture UOM setup and run
+  that exact paired oracle; then continue the remaining PARTIAL/NOT RUN ledger
+  rows, especially T39 broker/owner recovery, browser revocation/recovery,
+  owner integrations, IN33/IN34, and final affected gates. This checkpoint
+  records the user-directed freeze; it does not mark that queue complete.
+- D13/D14 remain governed, IN29 remains deferred/non-blocking, and IN35 is
+  separate human operational approval. Preserve the current candidate and all
+  user-owned work.
+
+## Current continuation — integrated financial, count and recovery verification (2026-12-12)
+
+- Current source remains an uncommitted candidate based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA exists.
+- A single fresh 335-script migrated/Development-Seeded PostgreSQL batch
+  `acceptance_inventory_integrated_closure_20261212` passed T40 **1/1** and
+  T29/T30/T33 **3/3**. T40 counted 1,000 positions while eight receipts
+  competed for one location; final state was Posted, 1,000 counted, zero
+  variance, target on-hand 9, and measured overlapping entry/movement time
+  6,453.7 ms. TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-t40-concurrency-20261212-final.trx`,
+  `backend/Tests/Integration/TestResults/inventory-t29-t30-t33-20261212.trx`.
+- A second fresh seeded batch `acceptance_inventory_full_and_rebuild_20261212`
+  passed Inventory **32/32** (`backend/Tests/Modules/Inventory/TestResults/inventory-full-20261212.trx`).
+  The subsequent rebuild test was invalidly ordered after the module suite,
+  whose negative-stock fixture left a deliberate negative movement in this
+  disposable database; it failed closed and was not treated as an application
+  defect. The rebuilder then passed **1/1** on its own fresh seed at
+  `acceptance_inventory_rebuild_isolated_20261212`
+  (`backend/Tests/Integration/TestResults/inventory-rebuild-isolated-20261212.trx`).
+- Both disposable runs cleaned their test-ID-owned containers and bind data;
+  the Docker volume count remained 71. No shared development data, credentials,
+  RLS policy or unrelated user-owned files were changed.
+- T40 remains PARTIAL because lock-wait samples and repeated latency
+  distributions are not yet measured. IN34 remains PARTIAL for migration
+  upgrade/runtime-role RLS and stuck-transfer drills. D14 governs value-only
+  correction and remains a specific locked policy decision; do not invent it.
+- **Next executable actions:** run the T39 owner/outbox redelivery acceptance
+  with an isolated ephemeral RabbitMQ broker if the local image can provide
+  it without persistent volumes; execute the remaining browser revocation and
+  lost-response transitions; continue IN33/T46 effort and lock measurements;
+  then run the affected final release gates and reconcile the remaining ledger.
+  IN29 remains non-blocking deferred capability; IN35 remains human signoff.
+
+## Current continuation — supplier return lineage and seeded IN33 measurement (2026-12-12)
+
+- Fixed a real Purchasing lineage defect: a SupplierCredit return with no
+  physical Inventory operation previously completed without a persisted link
+  to its supplier credit note. `CompleteReturnAsync` now commits one
+  `purchase_return_link` for both commercial-only and physical returns inside
+  the same Purchasing transaction as completion/outbox. The table's governed
+  key is one link per return request.
+- Added T29 independent PostgreSQL fixture for a 2-unit PO receipt, supplier
+  invoice, one-unit supplier credit note, exact source-line amounts, posted
+  VendorCreditNote fact, complete balanced journal, nullable Inventory
+  operation link, stable credit-note lineage, and exact replay. T29/T30/T33
+  passed **3/3** after fresh 335-script migration and Development Seed on
+  `acceptance_inventory_financial_seeded_20261212`;
+  TRX `backend/Tests/Integration/TestResults/inventory-financial-seeded-20261212.trx`.
+- Re-ran seeded T46/IN33 on `acceptance_inventory_t46_final_seeded_20261212`;
+  **1/1 passed** in 47 seconds. 1/20/100/500-line receipt transactions were
+  684.3/1,468.0/5,844.8/26,716.8ms with 49/676/3,316/16,516 database commands;
+  8/8 hot-product commands committed. The 631-row movement fixture's query
+  used the tenant/entity sequence index and returned 100 rows in 0.177ms. A
+  single run is bounded evidence only; repeated distributions, lock sampling,
+  large populations and employee effort remain open.
+- One earlier T46 invocation omitted `-SeedDevelopment`; that attempt is not
+  acceptance evidence. A later T46 invocation was interrupted without a TRX;
+  its exact owned container/storage was removed by the acceptance runner. The
+  final seeded run above passed, left no owned directory/container, and Docker
+  volume count remained 71.
+- **Next executable action:** continue T39's broker-redelivery/Purchasing
+  owner-completion coupling and IN34 stuck-transfer plus governed valuation
+  incident drills, then continue the individual browser/owner integration and
+  performance queue. Final migration, API/security/browser/release gates,
+  checksums, commit/push and human IN35 acceptance remain outstanding.
+
+## Additional acceptance — 2026-12-12
+
+- Fresh migrated/seeded PostgreSQL recovery batch
+  `acceptance_inventory_quality_recovery_20261212` applied/verified 335 ordered
+  migrations and Development Seed, then passed **QA-13/14 2/2**: unknown owner
+  disposition reconciles to the same Inventory operation exactly once; failed
+  Purchasing return leaves QualityHold unchanged and creates no return. TRX:
+  `backend/Tests/Integration/TestResults/inventory-quality-recovery-final.trx`.
+- Runner cleanup removed the owned container and data directory; Docker volume
+  count remained 71. T29 stays partial because Purchase-return financial credit
+  and journal reconciliation is still open.
+
+## Current continuation — real-stack error recovery and refreshed evidence (2026-12-12)
+
+- Corrected a confirmed T35 product defect: Inventory Overview/Stock previously
+  rendered query failures as the ordinary empty state. The workspace now shows
+  a localized error with a retry action; seeded rows appear after the retry
+  succeeds. Real browser test: `shows a recoverable load error instead of an
+  empty stock state`, **1/1 passed** against migrated Development Seed on
+  `acceptance_inventory_stock_retry_20261212`. Screenshots
+  `artifacts/test-results/inventory-acceptance-20261212-final/screenshots-recovery-final/14-stock-load-error-ar.png`
+  and `15-stock-load-recovered-ar.png` were opened and visually inspected.
+- The preceding full real-stack Inventory browser run executed **13/14**; all
+  13 existing journeys passed. The new T35 journey reached recovered seeded
+  rows but its assertion incorrectly required one SKU to occur once; seed has
+  three rows for that SKU across statuses/warehouses. The test now selects the
+  first matching row, and the targeted journey passed 1/1. Together the current
+  source has passing evidence for all 14 journeys; this is not a single-run
+  14/14 claim. Full Playwright run command and targeted rerun are recorded in
+  local process output; Playwright `.last-run.json` reports the targeted run
+  passed with no failed tests.
+- Verified T35 failure/retry screenshots: error state did not show the empty
+  message; recovery displayed seeded balance rows and cleared the alert.
+- Current fresh PostgreSQL acceptance batch
+  `acceptance_inventory_ledgercache_20261212d` applied/verified 335 ordered
+  scripts from 29 manifests using the runtime role `erp_app`: Ledger **56/56**,
+  Inventory **32/32**, focused Inventory owner/security integration **5/5**,
+  and balance rebuild **1/1**. Manufacturing unit suite passed **20/20**.
+  Focused TRXs are under
+  `artifacts/test-results/inventory-acceptance-20261212-final/backend/`.
+  The 5/5 owner integration run includes T30 **1/1**, T33 **1/1**, T46/IN33
+  bounded **1/1**, and transfer/count authorization cases **2/2**.
+- After expanding T39 to a three-line atomic rollback/replay fixture, a single
+  fresh `acceptance_inventory_batch_t39_20261212` ran Inventory **32/32** and
+  focused T30/T33/T46 plus transfer/count API authorization **5/5**. The
+  invalid middle UOM rolled back all operation/movement/valuation/audit/outbox/
+  accounting-fact/journal effects; corrected replay committed +9 units once.
+  T39 remains PARTIAL because broker redelivery coupled to Purchasing completion
+  failure was not exercised. TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-closure-t39.trx` and
+  `backend/Tests/Integration/TestResults/inventory-owner-final.trx`.
+- Latest bounded T46 after the expanded Inventory suite: 500 receipt lines
+  **26,716.8 ms / 16,516 database commands**; full 1/20/100/500 sample set
+  **684.3/1,468.0/5,844.8/26,716.8 ms**. The query used a backward tenant/entity
+  sequence index over 631 movement rows and returned 100 rows in 0.177 ms.
+  Single samples are not percentiles, capacity guarantees or IN33 completion.
+- The fresh browser and backend acceptance containers were removed in `finally`;
+  their exact owned data directories are absent and Docker volume count remains
+  71. An earlier invocation failed before test execution due to shell quoting;
+  its owned container and storage were also cleaned. It is not acceptance
+  evidence.
+- Current code remains an uncommitted dirty workspace based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; there is no final tested commit
+  SHA. The authoritative Development endpoint at `127.0.0.1:15432` refused TCP;
+  the actual acceptance above used one local seeded disposable batch per
+  integration boundary, with no shared database mutation.
+- **Next executable action:** continue the individual ledger beyond T35/T29/T30/T33
+  and bounded T46 evidence: execute the T39 broker/owner-recovery coupling and
+  outstanding T38/T40/T48
+  workloads and IN34 stuck-transfer/value-mismatch recovery where policy
+  permits; proceed to remaining owner-integrated source, authorization and
+  financial scenarios. IN24 remains blocked only on its exact governed D14
+  FIFO value-only revaluation decision; IN29 is a non-blocking deferred
+  capability and IN35 is human operational approval. Mission remains
+  **NOT COMPLETE**.
+
+## Current continuation — local PostgreSQL acceptance restored (2026-12-11)
+
+- Applied the Product Owner's acceleration directive: removed the fixed disk
+  threshold (no replacement threshold); acceptance uses exact owned bind
+  storage, `--rm`, and cleanup. Reused one test ID sequentially. After each run,
+  its container and data directory were absent and Docker volume count remained
+  71.
+- Corrected a tested source-lineage gap: count adjustment and transfer movement
+  operations now persist their owning document ID. The count authorization
+  oracle had previously found zero operations by count ID; after the change,
+  blind approval, permission revocation (403 with no operation), regrant,
+  successful post and persisted source reference passed.
+- Stabilized real PostgreSQL test isolation: T33 previously closed the seeded
+  current December 2026 period, causing later transfer/count tests to fail with
+  `inventory.period_locked`. It now creates and closes a dedicated 2030 period,
+  preserving the shared Development Seed period state.
+- Current Release build: Integration tests build passed, **0 warnings / 0
+  errors**. Latest migrated, seeded disposable PostgreSQL results after these
+  changes: T30 **1/1**, T33 **1/1**, T46 **1/1**, IN34 rebuild **1/1**, and
+  transfer/count authorization **2/2**. Combined current financial/security
+  run **4/4**. The earlier combined run **3/6** exposed the T33 period
+  contamination; those affected tests passed after the fixture correction.
+  The expanded T30 has a diagnostic assertion for exact WIP/allocated values if
+  replay-cost reconciliation regresses.
+- Afterward, the full current Inventory module suite passed **32/32** on the
+  migrated/seeded PostgreSQL runtime (`backend/Tests/Modules/Inventory/TestResults/inventory-module-r11.trx`).
+  It includes current T01, T02, T04, T17, IN03, opening-batch replay, scanner
+  ambiguity, transfer documents, blind count, and 1,000-position count tests.
+  A subsequent filter mistakenly targeted these methods in IntegrationTests,
+  where no matching tests exist; it is not counted as a pass or a failure of
+  those oracles. The full Inventory suite is the actual runtime evidence.
+- The earlier missing-seed attempt is a failed setup run, not acceptance. The
+  latest passing TRX is
+  `backend/Tests/Integration/TestResults/inventory-financial-auth-r10.trx`.
+  Current worktree remains dirty on base
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no final commit SHA exists.
+- **Next executable action:** activate the frontend architect skill and execute
+  the existing real-stack Inventory browser scenarios for transfer and count
+  authorization/revocation, retry/refresh recovery, opening workflows, scanner
+  ambiguity and populated operational journeys; then continue outstanding owner
+  integration, performance/employee-effort and recovery gates.
+  Mission remains **NOT COMPLETE**.
+
+## Latest continuation — count movement ordering and runner correction (2026-12-11)
+
+- Removed the fixed 10 GiB free-space threshold from the disposable PostgreSQL
+  runner and recovery drills per the Product Owner directive. The runner still
+  checks exact owned bind-path writeability, uses `--rm`, avoids new anonymous
+  volumes, and cleans its exact test ID in `finally`. Older 10 GiB refusals
+  recorded below are historical.
+- Added forward-only nullable movement-sequence markers to physical counts and
+  count lines. Snapshot creation and line/scanner/batch observation lock the
+  transactional per-entity movement sequence before capturing the boundary;
+  reconciliation uses sequence order and retains timestamp fallback for legacy
+  sessions. T17 now expects an after-observation receipt to be preserved while
+  not changing the recorded count variance.
+- Verified: Integration Release build **0 warnings / 0 errors**; Inventory
+  database-independent tests **13/13**; Manufacturing tests **20/20**; changed
+  PowerShell scripts parse successfully. The full Inventory test invocation
+  reported 19 PostgreSQL cases unable to start because the approved test
+  connection environment variable is absent; these are NOT PASS and no SQL
+  oracle executed.
+- Runtime: `127.0.0.1:15432` refuses TCP. Native PostgreSQL port 5432 responds
+  and its Windows service runs, but the configured application credential did
+  not authenticate on that endpoint; no credential changes or database
+  mutations were made.
+- **Next executable action:** continue DB-independent ledger work and affected
+  source verification. Once the existing Development database is reachable
+  using its approved credentials, execute T17/IN16 and remaining database,
+  browser, recovery, and final regression oracles. Mission remains
+  **NOT COMPLETE**.
+
+## IN03 closure oracle update — 2026-12-11
+
+- Added a real PostgreSQL fixture covering all three warehouse modes in one
+  legal entity: WarehouseOnly hidden/default-only behavior and rejection of
+  detail locations, a flat Locations warehouse, and a four-level hierarchy.
+  The fixture performs receipt in all three modes and checks each balance.
+- Integration Release build passed **0 warnings / 0 errors**. No PostgreSQL
+  result is claimed; runtime remains unavailable. Next: continue the ledger's
+  executable engineering rows, then run this fixture with the approved local
+  runtime when connectivity is restored.
+
+## Immediate closure update — serial lifecycle oracle (2026-12-11)
+
+- Reconciled stale IN14 `NOT RUN` against its exact historical T15 PostgreSQL
+  evidence and changed it to `PARTIAL`, since the current expanded candidate is
+  not runtime-tested. The fixture now reads the persisted serial after issue
+  and asserts terminal `Issued` state with no current warehouse/location.
+- Integration Release build passed **0 warnings / 0 errors** with that oracle.
+- Next action: continue the executable Closure Ledger; use the existing local
+  runtime only if a reachable approved connection is available. The current
+  runtime remains unavailable and no shared database state was modified.
+
+## Latest continuation — scan identity collision closure (2026-12-11)
+
+- Scan resolution previously returned a Catalog product before checking
+  Inventory-owned locations/lots/serials. A shared code could therefore hide a
+  second identity. `InventoryService.ResolveScanAsync` now checks both owners
+  and returns `inventory.scan_ambiguous` when both match. The PostgreSQL
+  session-scan fixture now adds a location barcode colliding with a product SKU
+  and asserts rejection; its ordinary retry path uses a lot reference within a
+  location-scoped count.
+- After this source change, Inventory non-PostgreSQL tests passed **13/13**;
+  Integration Release build passed with **0 warnings / 0 errors**. Manufacturing
+  tests passed **20/20** in this continuation. The new scan collision assertion
+  is compiled but not run against PostgreSQL.
+- Runtime remains unavailable for acceptance: Docker Engine **29.2.1** responds;
+  `127.0.0.1:15432` refuses; port `5432` accepts TCP but no approved test/admin
+  connection is configured in the environment; C: has **9.15 GiB** and D:
+  **3.30 GiB** free, below the existing 10 GiB disposable-run threshold. No
+  database, credentials, containers, volumes, or RLS were modified.
+- **Next executable action:** continue the individual Closure Ledger with
+  database-independent implementation and verification; re-run the PostgreSQL
+  and real browser queue only when the authorized local test runtime is
+  available. Keep INV-28, IN28 and T44 `PARTIAL` until their exact runtime
+  oracles execute. T30/T33, migration/RLS, integrated owner journeys, IN33/34
+  and final regressions remain open.
+- Candidate remains dirty on base
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no final tested commit SHA.
+
+## Same continuation — per-warehouse optional putaway
+
+- Canonical Module 13 §§72–74 and 548 make Putaway independently OFF/ON per
+  warehouse. The previous suggestion endpoint always returned a location and
+  had no persisted switch. Added a forward-only, default-off warehouse column,
+  version-checked manage endpoint with audit/outbox event, and suggestion
+  suppression while disabled. The warehouse create/list UI and bilingual
+  controls expose the choice to authorized managers; ordinary receipt keeps
+  its selected/default location when disabled.
+- The PostgreSQL oracle now covers default-off → enabled suggestion → stale
+  version denial → disabled no-suggestion. It compiles, but has not run on a
+  migrated database. Current verification for the change: Integration Release
+  build **0 warnings / 0 errors**, root/frontend TypeScript typecheck passed,
+  frontend tests **323/323**, frontend architecture/localization passed,
+  OpenAPI validation passed at Inventory **59 paths**, module manifests **31**,
+  migration policy **337 SQL files**, database policy **8 bootstrap scripts**.
+- Real browser and PostgreSQL run remain unavailable under the current local
+  connection and disk conditions; IN26 stays `PARTIAL` until those oracles and
+  fresh-install/upgrade migration checks execute.
+
+## Same continuation — expired-lot picking boundary
+
+- `SuggestPickingAsync` ordered by expiry but still returned expired and
+  inactive lot balances. It now excludes them as of the repository clock's UTC
+  business date; quantity-tracked positions continue to pass without a lot.
+  The T13 PostgreSQL fixture adds stock received before expiry, checks that a
+  current-date issue is rejected without changing operation/movement/outbox
+  counts, and asserts the expired lot is not offered as a pick.
+- Integration Release build passed **0 warnings / 0 errors** after both the
+  scan and expired-lot changes; the new PostgreSQL acceptance remains
+  unexecuted. Authorized Quality scrap evidence remains outstanding.
+
+## Latest continuation — focused backend verification (2026-12-11)
+
+- Implemented IN27's per-warehouse picking switch through an additive default-
+  off migration, optimistic-version API, warehouse response/version, localized
+  creation/manage UI with permission-gated actions, and suggestion query
+  filter. Existing direct issue path is unchanged. PostgreSQL acceptance asserts off/on/off behavior plus direct
+  issue; actual database/browser execution remains unavailable. Current gates:
+  Inventory non-PG **13/13**, Manufacturing **20/20**, Integration Release
+  build **0 warnings/errors**, frontend typecheck and **323/323** tests,
+  frontend architecture/localization, OpenAPI (58 Inventory paths), API drift
+  (64 paths), module manifests (31), DB policy (8 bootstrap scripts), and
+  migration policy (336 SQL files) pass after source changes.
+
+- Follow-up concurrency review found that `complete` or `cancel` could advance a
+  production order while an output intent awaited Inventory recovery. Both
+  transitions now fail with `manufacturing.output_recovery_required` while a
+  Pending/Unknown receipt exists. T30 asserts complete/cancel rejection and
+  unchanged order/intent before continuing the existing recovery path. The
+  Manufacturing suite passes **20/20** and the Integration Release build passes
+  **0 warnings / 0 errors** after this change. PostgreSQL T30 remains unrun.
+- `TransitionProductionOrderAsync`, `PrepareOutputIntentAsync`, and
+  `CommitOutputIntentAsync` serialize on the production-order row. Close and
+  output preparation cannot pass one another's checks; output preparation
+  rechecks executable state and current accumulated cost under that lock.
+- A read-only independent Manufacturing review additionally found that new
+  cost facts and scrap reports could mutate a terminal order, and scrap replay
+  accepted changed payloads. New cost facts now reject Closed/Cancelled orders
+  after exact replay resolution; scrap reports use the order/advisory locks,
+  compare all persisted business fields for exact replay, and reject terminal
+  writes. T30 asserts exact/changed scrap replay, cancellation with a partial
+  output, and rejection of later cost/scrap facts without duplicate effects.
+  These PostgreSQL assertions compile but remain unexecuted.
+
+- Mission remains the complete original Inventory Operational Excellence
+  scope and individual Closure Ledger; disposition is `NOT COMPLETE`.
+- Current candidate's Manufacturing partial-output allocation policy now has
+  three focused DB-free tests covering cumulative additional cost, rounding
+  that must not capitalize above approved WIP, and cost/quantity exhaustion.
+  Manufacturing tests now pass **20/20**; Inventory non-PostgreSQL tests pass
+  **13/13**; Integration Release build passes **0 warnings / 0 errors**.
+  Expanded T30 adds no-write assertions for foreign-currency cost facts without
+  an FX/base snapshot and Loss-category costs without an approved output
+  allocation. Output-intent creation rechecks eligibility and the cost snapshot
+  while holding the same production-order row lock as cost-fact writes; exact
+  old foreign-currency replay remains idempotent. T30 has not run on PostgreSQL.
+- The legacy disposable-container cleanup now requires exact test-ID and
+  disposable labels. PowerShell parser validation passed for the runner,
+  shared safety helper and both recovery scripts. A fresh run reached the
+  active Docker-drive preflight and safely refused at C: 9.16 GiB free; the
+  callback did not run, the test storage path remained absent, containers
+  remained 0 and volumes remained 71. Successful-run leak cleanup remains
+  unverified.
+- Current frontend verification after its latest changes: typecheck passed;
+  architecture fixtures and localization verification passed; the frontend
+  test suite remains **323/323**. The prior app-shell run remains 4/8 and is
+  not real-stack acceptance.
+- The latest local app-shell E2E invocation ran **8** cases: **4 passed / 4
+  failed**. Session-expiry draft clearing passed. The other failures are not
+  accepted as Inventory browser proof; the API was not running at
+  `127.0.0.1:5080`, and the expected shell/navigation journeys remain
+  unresolved by this run.
+- Runtime recheck: Docker responds (29.2.1), with 0 containers and 71 existing
+  volumes; no volume was changed. `127.0.0.1:15432` refuses, C: has 9.16 GiB
+  free and D: 3.30 GiB. The last native PG17 probe at `127.0.0.1:5432` using
+  the approved application credential returned `28P01`. No credential/data/
+  RLS mutation was attempted.
+- **Next executable action:** continue the original ledger with DB-independent
+  source/contract checks and focused tests; restore the authorized local
+  Development PostgreSQL connection and meet the disk preflight before running
+  compiled PG oracles. T30/T33, migration/RLS, real-stack browser, IN33 and
+  IN34 remain unverified. Continue the remaining business and security rows;
+  independently reconcile Manufacturing provisional/final valuation semantics
+  against the canonical owner contract. Manufacturing tests pass **20/20**,
+  and the Integration Release build passes **0 warnings / 0 errors** after the
+  row-lock correction. This checkpoint is not acceptance.
+- Current candidate is dirty on base
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no final tested commit SHA exists.
+
+## Superseded continuation — opening history and session recovery (2026-12-11)
+
+- Scope remains the original full Inventory Operational Excellence mission and
+  individual INV/T/IN Closure Ledger; no release or human acceptance is
+  claimed.
+- Fixed the opening-history population defect: the API now filters by the
+  authoritative movement type before pagination; the UI requests stable cursor
+  pages, supports loading older entries, shows the operational date instead of
+  a UUID, and resets accumulated rows on entity change and after a new opening.
+- Corrected opening permissions so `inventory.opening.manage` can create and
+  validate a draft without `inventory.opening.post`; the post control is
+  shown only with the backend post permission. Opening date defaults use the
+  local calendar date. Opening/scanner recovery keys use the session-draft
+  namespace, legacy keys migrate on read, and session-bound drafts are cleared
+  on sign-out.
+- Current verification after these changes: root TypeScript passed; frontend
+  tests **323/323**; frontend architecture fixtures and localization passed;
+  OpenAPI validation passed (Inventory **57 paths**); API drift passed (**64
+  paths**); migration policy passed (**335 SQL files**); database policy
+  passed (**8 bootstrap scripts**); module manifests passed (**31**);
+  Inventory non-PostgreSQL tests passed **13/13**; Integration Release build
+  passed **0 warnings / 0 errors**. The PostgreSQL history-filter assertion
+  was added and compiled by the Inventory test project; it has not run on a
+  live database.
+- Runtime check: Docker Engine responds at **29.2.1**, but `docker ps -a` shows
+  0 containers and no TODIR PostgreSQL data volume was found; `127.0.0.1:15432`
+  refuses TCP. Native PostgreSQL 17 at `127.0.0.1:5432` accepts TCP but the
+  approved application runtime credential fails authentication (`28P01`). No
+  TODIR DB connection environment variable is present. C: has **9.17 GiB**
+  free, below the runner's mandatory **10 GiB** disposable-run threshold. No
+  containers, volumes, credentials, RLS or business data were changed.
+- **Next executable action:** obtain an authorized local Development
+  PostgreSQL connection or enough free Docker storage without resetting data;
+  then run the newly compiled history filter assertion and the pending T30,
+  T33, migration/RLS, browser, IN33 and IN34 acceptance batch. Until then,
+  continue database-independent ledger work; keep IN18, INV-06, T30, T33,
+  IN33 and IN34 `PARTIAL`.
+- Source identity: current dirty worktree based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; there is no tested commit SHA.
+
+## Current resumable checkpoint — 2026-12-11
+
+- Scope is unchanged: execute the original Inventory Operational Excellence
+  specification and individual Closure Ledger through engineering readiness.
+- This continuation added opening-batch validate/correct APIs, stable retry
+  protection against a previously committed but unlinked row, correction audit,
+  OpenAPI/frontend client types/hooks, and separate cost-write authorization
+  for opening, receipt and adjustment entry. It also changed Inventory's
+  missing-permission fallback to deny, and gates opening/cost-entry controls
+  with their scoped permissions.
+- Verified after the latest relevant changes: Integration Release build
+  **0 warnings / 0 errors**; root/frontend TypeScript typecheck passed;
+  frontend slice suite **321/321**; frontend architecture/localization passed;
+  API drift passed at **64** generated paths; all OpenAPI documents validate
+  (Inventory **56** paths). The opening PostgreSQL fixture is compiled only.
+- Real PostgreSQL/API/Worker/browser acceptance has not run on this candidate.
+  `127.0.0.1:15432` refuses; native PG17 `5432` accepts but the configured
+  runtime account gets `28P01`; Docker is responsive with 0 containers and 71
+  volumes; C: free space is 9.68 GiB, below the guarded disposable-runner
+  minimum. No data, credentials, containers or volumes were changed.
+- **Next executable action:** implement the batch opening entry/preflight/
+  correction/resume UI in the existing `opening-tab` workflow, then add focused
+  frontend assertions for unknown permission denial and stable batch retry.
+  Continue other executable ledger rows while preserving the PostgreSQL gate;
+  do not claim IN18 acceptance until fresh/upgrade migration, runtime role/RLS,
+  independent value/Ledger reconciliation and real browser mutation pass.
+- Worktree remains dirty on base `763c55dfe0f93feb904765cdb5c231c79eb92045`;
+  exact final tested commit identity does not yet exist.
+
+## Latest execution — 2026-12-11 (dirty source candidate)
+
+- Added Inventory-owned opening batch/line persistence and API operations with a
+  forward-only RLS migration. Header idempotency uses a tenant/entity scoped
+  transaction advisory lock; row movements use a stable batch+external-line
+  command identity and the existing `OpenAsync` transaction. A committed row
+  whose response or batch-state update is lost replays the same operation,
+  while changed row payloads conflict. Posted batches/lines are immutable.
+- Added the PostgreSQL oracle
+  `OpeningBatchResumesCommittedLinesWithoutDuplicateStockAndRejectsChangedIntent`.
+  It verifies header replay/conflict, a precommitted movement recovery, exact
+  operation/movement counts, 25-unit stock result and no-effect batch replay.
+  It compiles but remains unexecuted against PostgreSQL.
+- T30 now issues 20 actual PO-backed component units against a 20-unit BOM
+  requirement. It reports 6 kg output, issues/consumes the second 10 units
+  after that partial output, executes a regular second 2 kg report, then
+  recovers the final 2 kg Pending intent. Independent costing expectations
+  derive both actual Inventory issue values and allocate total owner cost over
+  6+2+2 output. It asserts three persisted output/Inventory valuations, six
+  nonempty posted Ledger journals and twelve journal lines. The expanded T30
+  source compiles; DB execution is pending.
+- Verification after these changes: Inventory Release build **0 warnings / 0
+  errors**; Integration Release build **0 / 0**; DbMigrator Release build **0 /
+  0**; focused non-PostgreSQL Inventory tests **13/13**; all nine OpenAPI
+  documents validate, Inventory has **54** contracted paths; `git diff
+  --check` exits 0. These are compilation/static/unit results, not real-stack
+  acceptance.
+- Latest known environment diagnostic is still the prior local result: C: free
+  space below the guarded 10 GiB threshold; `127.0.0.1:15432` refused TCP; the
+  tested native runtime credential returned PostgreSQL `28P01`. No runtime
+  migration/API/worker/browser claim is made from this continuation.
+- **Next executable action:** finish the T30 independent cost-allocation
+  fixture review, then proceed to the next unresolved Closure Ledger rows;
+  first retry actual local PostgreSQL diagnostics only when environment state
+  changes. Keep IN18 PARTIAL until migration, replay test, reconciliation and
+  real API/browser proof execute successfully. Preserve D14, IN29, and IN35
+  as separate governed/human boundaries.
+- Current worktree is dirty on base
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no final tested SHA exists.
+
+## Follow-up checkpoint — 2026-12-11
+
+- IN24's prior bounded reversal fixture was incorrectly broad for the full
+  requirement. The Closure Ledger now records `PARTIAL`: reversal immutability
+  is proven, value-only revaluation is not implemented. Decision D14 documents
+  the precise FIFO carrying-value allocation/effective-period rule that must
+  be governed before changing layer values. Continue independent ledger work.
+- Current local Inventory unit/costing run: **13/13 passed**. Recovery scripts
+  parse; `git diff --check` passes.
+- The disposable runner was re-executed with an exact unique ID and correctly
+  refused creation at **9.68 GiB** free on C: (minimum 10 GiB); actual Docker
+  inventory stayed **0 containers / 71 volumes**. This does not verify a full
+  PostgreSQL run or real repeated-run cleanup.
+- Independent T21 review found and corrected a count approval bypass when
+  `DirectConfirm` changes to `ApprovalRequired`: persisted approval/count policy
+  versions, transaction serialization of policy mutation/read, requeue of stale
+  direct approval, independent-provenance checks at posting, and cutoff check
+  against the observation's operational date are now implemented. The new
+  forward-only migration and deterministic PostgreSQL regression compile; the
+  integration Release build passes with 0 warnings/errors. Runtime remains
+  unverified because the authorized PostgreSQL connection is unavailable.
+- Expanded PG-only oracles for T03 (receipt/issue replay and changed payload),
+  T07 (non-valuated path has no Ledger value/facts), T11 (short receipt retains
+  transit custody and rejects over-receipt without effects), and T14 (unreceived
+  lot/serial reload has zero quantity/no physical serial location and exact
+  source dates). Current Integration Release build passes 0 warnings/errors;
+  runtime evidence is still pending.
+- **Next executable action:** continue the individual closure ledger on
+  database-independent requirements and implementation; do not make the IN24
+  policy gap a reason to stop unrelated work. Re-run guarded PostgreSQL and
+  browser acceptance when the local prerequisites become available.
+- Current worktree remains dirty on base `763c55dfe0f93feb904765cdb5c231c79eb92045`;
+  no final tested commit SHA exists.
+
+## Current continuation — 2026-12-11 (uncommitted candidate)
+
+Working tree is based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; this is
+not a tested commit identity. Preserve earlier PostgreSQL evidence as historical
+and do not bind it to this candidate.
+
+### Latest work and exact next action
+
+- Fixed the new optional-UOM-snapshot JSON test to assert the actual
+  PascalCase default serialization; Inventory non-PostgreSQL suite is now
+  **13/13** and Architecture is **23/23**. All three disposable/recovery
+  PowerShell files parse and `git diff --check` passes. The Integration Release
+  build previously passed 0 warnings/errors after the production changes.
+- Source inspection found IN34 runbook overclaims: Inventory exposes only a
+  single-row opening-stock command and has no value-only revaluation command.
+  The runbook now states both limitations and a safe containment path; IN18,
+  IN24 and IN34 remain open, not passed.
+- The guarded disposable runner was invoked with a unique test ID and refused
+  before resource creation because C: had **9.68 GiB** free (minimum 10 GiB).
+  Docker resource inventory was unchanged before/after: 0 containers and 71
+  volumes. PostgreSQL 15432 refuses connection; documented native 5432 admin
+  credentials fail with `28P01`. No container/database/credential/RLS changes.
+- The runner ordering was corrected after independent review: it now verifies
+  test-ID ownership and cleans only that test ID's abandoned bind-mount data
+  before checking free space, while retaining the 10 GiB guard before any new
+  container. It also recognizes exact legacy container names and cleans only
+  their stopped PostgreSQL container plus an anonymous local volume proven to
+  be exclusively attached. A mocked Docker acceptance proved cleanup before
+  refusal; a shared-volume mock proved fail-closed preservation. Real-Docker
+  preflight at 9.68 GiB refused with all 71 volumes and zero containers intact.
+- **Next executable action:** continue independent implementation against the
+  canonical opening/revaluation contracts and the remaining individual ledger;
+  do not run PostgreSQL/browser acceptance until an authorized connection or
+  safe >=10 GiB local disposable runtime is available. Then execute expanded
+  T30/T33, IN34 repair drills, and affected real browser journeys.
+- Current source is dirty; there is no final tested commit SHA. IN29 remains a
+  separate governed non-blocking deferral; IN35 is human operational approval.
+
+- Independent Manufacturing review found that co-/by-product receipts could
+  receive zero value and that Good output could absorb full batch cost despite
+  additional economic outputs. Manufacturing now rejects all non-Good output
+  receipts and Good receipts for formulas with co-/by-product/loss outputs until
+  the owner allocation is atomically connected to Inventory. It also rejects
+  output when no positive actual cost source exists and refuses recovery of a
+  pending zero-cost intent. A T30 PostgreSQL fixture now asserts rejection
+  without Manufacturing output rows or Inventory operations. The exact
+  allocation policy is recorded as D13, not inferred.
+- Corrected the real-stack browser acceptance: lost-response refresh recovery
+  now ships only the one newly committed draft (never an older seed draft), and
+  the location-scope scenario selects its warehouse once.
+- Output warehouse choices now honor Manufacturing plant scope and actor branch
+  permission. The output API rechecks both on mutation. The location list
+  filters hidden/inactive/non-receivable rows, and the UOM UI uses the backend's
+  exact UTC effective instant. T30 compiles an out-of-scope warehouse rejection
+  oracle, which is not PostgreSQL-executed.
+- The transfer-document/scan Inventory OpenAPI route inventory was reconciled;
+  rebuild runbook now documents its actual database-wide write lock.
+- Current verification: Manufacturing **16/16**; Architecture **23/23**;
+  Integration Release build **0 warnings, 0 errors**; frontend typecheck,
+  frontend architecture/localization, API drift, module manifests, and API
+  contract pass. Inventory non-PostgreSQL tests pass **12/12**. A full Inventory
+  invocation had **12 passed / 17 failed closed** because its required
+  `TODIR_INVENTORY_TEST_CONNECTION` is absent; this is not a PASS. Playwright
+  discovery lists **10** tests; no browser run occurred.
+- Runtime diagnostic: Docker 29.2.1 responds, zero containers, 71 volumes
+  preserved; C: has **9.71 GiB** free vs the required **10 GiB**. Port 15432
+  refuses connections. Native PostgreSQL 17 is listening on 5432 but rejects
+  the documented admin password with `28P01`; PostgreSQL 18 is stopped. Compose
+  also requires an unset RabbitMQ secret. No shared database, credential,
+  volume, or RLS changes were made.
+
+Next executable work: continue database-independent closure; execute the
+expanded T30 scope/financial fixture, the balance-rebuild mismatch drill, and
+the real Manufacturing output-destination browser journey when an authorized
+Development connection is available or the guarded Docker runtime meets its
+10 GiB storage preflight.
+The mission remains `NOT_COMPLETE`; IN29 is non-blocking and IN35 remains a
+human operational gate.
+
 ## Current continuation — 2026-12-11
 
 Current tested source: `d60f8914f0dd69b298841d9844e9096670a93483`.
@@ -251,4 +869,205 @@ Purchasing valuation contract or the Inventory-owner cross-period fixture.
 The next executable queue remains the combined owner-source financial fixture,
 browser revocation/recovery, IN33 calibrated workloads, IN34 disposable drills,
 and final affected regression/release gates. Status remains `NOT_COMPLETE`.
+
+
+- Independent read-only T30 review proposed a concurrent-output admission race. Source reinspection shows `ReportOutputAsync` acquires a PostgreSQL session-level advisory lock keyed by tenant and production order and holds it through Inventory receipt and Manufacturing commit; the existing T30 fixture submits two distinct 6 kg commands against 10 kg and asserts one commit plus one `manufacturing.output_exceeds_order`. The suspected race is not confirmed from code. The database oracle remains unexecuted on this candidate, so T30 remains PARTIAL.
+- Extended T07's PostgreSQL fixture with the stable seeded Service variant `0017`: creating a stock-tracked profile must fail with `inventory.service_cannot_be_stock_tracked`, and Inventory/valuation/Ledger/outbox effect counts must remain unchanged. Inventory unit/costing tests pass 13/13; Manufacturing unit tests pass 16/16; Inventory Release build passes with 0 warnings/errors. Integration Release build was previously clean after the latest PostgreSQL fixture changes. These do not replace PostgreSQL runtime acceptance.
+
+- Current environment recheck: development app runtime credentials are configured only for `127.0.0.1:15432` (connection refused); reusing those same credentials on native `127.0.0.1:5432` returns SQLSTATE `28P01`. No env/User Secrets connection source is present. Docker answers read-only commands with 0 containers and 71 volumes; C: free space is 9.65 GiB, under the runner's 10 GiB requirement. Do not reset credentials or shared state. Latest checks: Inventory 13/13 focused unit/costing; Manufacturing 16/16; Inventory Release build 0 warnings/errors; frontend typecheck pass; diff check pass. No current real-PostgreSQL or browser acceptance.
+- **Next executable engineering action:** implement the documented Inventory opening-batch lifecycle and recovery in the Inventory owner (batch/line identities, row validation, stable idempotency, restart reconciliation to already committed movements, explicit per-line failure/retry and aggregate currency/value reconciliation). Read canonical Module 13 §§127–135, 298–299, 426–427 and the existing opening command/API before code; use forward-only migration. Continue the rest of the closure queue afterward. IN24 D14 remains isolated as a locked finance policy question; IN29 stays non-blocking; IN35 is human signoff.
+- After adding the T07 Service-nature scenario, `dotnet build backend/Tests/Integration/IntegrationTests.csproj -c Release --no-restore -m:1 --verbosity quiet` passed with 0 warnings/errors and Architecture passed 23/23; `npm run typecheck` passed. The T07 runtime disposition remains PARTIAL.
+
+- Independent T21 review found no approval provenance, stale policy, or duplicate-post bypass in the current repository path: the count row and tenant/entity policy lock serialize posting and policy changes, and effects/outbox share the posting transaction. It did identify missing exact oracles. Added a persisted PostgreSQL test which backdates one line's observation to yesterday under today's cutoff and checks effect-free rejection, and races policy save against posting while accepting only serializable outcomes. Added real API authorization acceptance: branch-scoped counting, independent approval, revoke post permission, require HTTP 403 and zero operation effects, then regrant under a fresh session and confirm one post. Both test projects build Release with zero warnings/errors; no PostgreSQL runtime execution.
+- API and PostgreSQL acceptance still require the local database endpoint plus authorized runtime/admin credentials. Current `15432` refusal and `5432` `28P01` remain the exact connection failures. Opening batch remains absent and is still the next independent production-workflow gap.
+- T21 verification after the latest test edits: Inventory Release build passed; focused Inventory non-PostgreSQL closure/costing tests passed 13/13; Integration Release build passed with 0 warnings/errors; diff check passed. The new date-cutoff, concurrent policy/post, and real API permission-revocation cases remain PostgreSQL-runtime unverified. Exact next independent implementation gap remains IN18 batch opening import/recovery; continue the original ledger after that workflow rather than closing the mission.
+
+## Continuation checkpoint — 2026-12-11 — opening batch UI and current local gates
+
+- Kept the authorized mission and Closure Ledger scope unchanged. Added the
+  IN18 multi-line opening entry dialog in the existing `opening-tab` workflow;
+  it uses Catalog products/UOMs, authorized warehouse/location data, existing
+  lot/serial selections, legal-entity base currency defaults, separate opening
+  manage/post and valuation-write permissions, preflight, localized row
+  failures, hash-checked correction, and batch posting.
+- Added session-scoped recovery after a batch ID is known. On reopening, the UI
+  first retrieves the batch through the current legal-entity API authorization,
+  checks line identities match the saved draft, reruns preflight, then restores
+  its editable line context. No tenant or legal-entity identifier is stored.
+  This is not browser-tested. It does not recover if the initial create request
+  loses its response before the batch ID is known, and does not parse bulk
+  files.
+- Verification after the UI/recovery changes: `pnpm run typecheck` PASS;
+  `pnpm run test:frontend` PASS **322/322**; `pnpm run
+  architecture:frontend` PASS including localization; `pnpm run api:drift`
+  PASS, 64 paths; `pnpm run api:contract` PASS, all 9 contracts and 56
+  Inventory paths. `dotnet build backend/Tests/Integration/IntegrationTests.csproj
+  -c Release --no-restore -m:1 --verbosity quiet` PASS, 0 warnings/errors;
+  focused Inventory costing/closure tests PASS 13/13; Manufacturing tests
+  PASS 16/16; backend Architecture PASS 23/23; migration policy PASS for 334
+  SQL files; database policy PASS for 8 bootstrap scripts.
+- Runtime recheck: Docker 29.2.1 responsive, 0 containers / 71 volumes; C:
+  free 9.18 GiB; `127.0.0.1:15432` refuses TCP. No containers or volumes were
+  changed. PostgreSQL migration, RLS/runtime-role, owner financial/API,
+  browser, performance and recovery acceptance remain unexecuted on this
+  candidate.
+- **Next executable action:** continue individual ledger work that does not
+  require PostgreSQL; first complete the T30 output cost/currency oracle review
+  and compile any targeted test changes, then proceed to other pending rows.
+  Recheck the guarded local runtime only after available C: space/runtime state
+  changes. IN18 stays PARTIAL; do not treat frontend gates as runtime proof.
+- Current source remains an uncommitted dirty worktree based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; no final tested SHA exists.
+- Follow-up UX review added removal of an accidental line only before server
+  batch creation; persisted batch line identities cannot be silently dropped.
+  After this last frontend change, TypeScript passed, frontend tests passed
+  322/322, frontend architecture/localization passed, Release Gates validated
+  73 controls, module architecture validated 31 manifests, and DbMigrator
+  Release build passed 0 warnings/errors. These static/local checks do not
+  replace a real browser or PostgreSQL run.
+- A subsequent recovery-path inspection found the dialog could allow new entry
+  while the saved batch lookup was pending. The dialog now blocks edits/posts
+  during recovery and provides retry on authorization/network failure; the
+  lookup and preflight use the authorized Inventory API before restoring saved
+  lines. Verification was repeated after this correction: typecheck passed,
+  frontend tests 322/322, frontend architecture/localization passed. Real
+  refresh/retry browser verification remains open.
+- The recovery flow was then adjusted so asynchronous query mutation state
+  cannot cancel restoration during React rerender. It now performs the
+  authorized GET and preflight directly, while mutations remain on the normal
+  TanStack path for user actions. Typecheck, 322/322 frontend tests and
+  frontend architecture/localization passed after that change. The dialog
+  still needs committed browser proof and PostgreSQL-backed data verification.
+- IN34 review found the runbook still claimed opening batches did not exist.
+  Updated it to the current batch API/dialog, scoped permissions, retry/preflight
+  behavior, and exact limitations (no CSV parser or lookup-by-key after initial
+  response loss); retained D14 as the unresolved value-only revaluation policy
+  boundary. `git diff --check` passes. No incident drill was claimed from this
+  documentation correction.
+
+## Latest continuation checkpoint — 2026-12-11
+
+- Scope remains the complete Inventory Operational Excellence mission and its
+  individual Closure Ledger. No requirement was waived.
+- Fixed a confirmed opening-reference defect: saved references are read-only
+  after batch creation, and history now returns the persisted legacy reference
+  instead of asking the UI to display the internal batch ID. Added an additive
+  unique index for the opening-line operation link and a PostgreSQL assertion
+  that maps the reference through the committed movement. The assertion has
+  compiled but has not run.
+- Independently reviewed the delegated T30 correction. Manufacturing now
+  validates Catalog UOM identity/factor, persists output intent snapshots,
+  serializes competing outputs, fails closed on unsupported multi-output cost
+  allocation, and has stronger expected-versus-actual Ledger assertions.
+  Manufacturing tests passed **16/16**; Integration Release build passed with
+  **0 warnings / 0 errors**. T30 PostgreSQL execution and migration upgrade
+  proof remain outstanding. Canonical configured co-/by-product allocation
+  must still be implemented/reconciled through Manufacturing's owner contract.
+- Verified after the latest source edits: TypeScript passed; frontend tests
+  passed **322/322**; frontend architecture/localization passed; OpenAPI
+  validated all nine documents with **57 Inventory paths**; API drift passed
+  for **64 paths**; DbMigrator and Integration Release builds passed with
+  **0 warnings / 0 errors**; migration policy validated **335 SQL files**;
+  database policy validated **8 scripts**; focused Inventory unit tests passed
+  **13/13**; Manufacturing unit tests passed **16/16**; `git diff --check` was
+  clean.
+- An unfiltered Inventory test run was **not** accepted: it yielded 13 passing
+  unit tests and 18 PostgreSQL fixture setup failures because the approved
+  `TODIR_INVENTORY_TEST_CONNECTION` is unavailable. No business assertions ran
+  in those 18 cases.
+- Local database remains unavailable at the approved connection, and C: free
+  space remains below the guarded 10 GiB disposable threshold. Preserve Docker
+  containers/volumes and credentials; no database state was changed.
+- Latest source correction prevents output-cost allocation from using an
+  invented/empty/wrong currency and includes already committed Inventory output
+  value when checking remaining WIP, preventing double capitalization. The
+  strengthened T30 fixture asserts wrong-currency and over-allocation rejection
+  with zero new allocation rows. Manufacturing tests passed **16/16** and the
+  Integration Release build passed with **0 warnings / 0 errors** after this
+  correction; PostgreSQL execution is still unavailable.
+- The disposable runner's real disk guard rejected at **9.18 GB** free on C:;
+  container/volume state stayed unchanged (**0 containers, 71 volumes**) and no
+  temporary data directory remained. Below-threshold run was deliberately not
+  repeated with actual DB creation.
+- Development PostgreSQL remains unavailable at the configured endpoint
+  `127.0.0.1:15432`; native `5432` is TCP-ready but the approved `erp_app`
+  credential failed previously with SQLSTATE `28P01`. No shared DB or Docker
+  state changed.
+- D13 is an explicit versioned Manufacturing co-/by-product allocation policy
+  owner decision, not an ordinary implementation choice; retain fail-closed
+  behavior and continue other rows. D14 remains the separate FIFO revaluation
+  policy decision.
+- **Next executable action:** continue from the next independently executable
+  Closure Ledger row and source-level defects while preserving the exact
+  PostgreSQL/runtime blocker. Do not spend the next continuation on docs-only
+  work or implement either locked policy by inference.
+- Base source SHA is `763c55dfe0f93feb904765cdb5c231c79eb92045`; the worktree is
+  dirty and no final tested/pushed commit exists.
+
+## Current execution update — 2026-12-11
+
+- The Product Owner's acceleration directive supersedes the fixed 10 GiB
+  disposable-runner preflight. The runner validates its owned writable bind
+  path and cleans the exact test-ID container and temporary directory; it
+  imposes no fixed free-space threshold and creates no Docker volumes.
+- Current Docker Engine is responsive, but there are no TODIR PostgreSQL
+  containers and port 15432 refuses TCP. Compose cannot resolve its required
+  administrator/object-storage environment variables, and local Development
+  settings expose no usable connection string. No credentials, RLS, container,
+  volume, or database were changed.
+- One disposable PostgreSQL acceptance batch applied/verified 335 scripts from
+  29 manifests and Development Seed 2026-10-10. Release results on the dirty
+  workspace: Inventory **32/32**, Manufacturing **20/20**, T30/T33 **2/2**,
+  transfer authorization/revocation **2/2**, API composition **5/5**, opening
+  recovery **1/1**, IN34 projection repair **1/1**, and T46 **1/1**. TRX files
+  are under artifacts/test-results/inventory-final-runtime-20261211/.
+- T30 now takes its WIP cap from Manufacturing's persisted cost facts and
+  derives recovery cost from committed output snapshots; the integrated oracle
+  confirms output value never exceeds remaining WIP. Transfer authorization
+  fixtures now use present Development Seed staff identities.
+- T46 measured 1/20/100/500 lines at **690.2/2103.2/8790.2/41552.3 ms**, with
+  eight successful hot-product commands. Its small-seed query plan took
+  **0.546 ms**, so that read plan does not account for 500-line write latency.
+  Query/round-trip and lock measurements, repeated percentiles, larger
+  populations, and employee interactions remain open.
+- Both acceptance batches cleaned their owned bind directories and containers;
+  Docker volume count stayed at **71**, with no new acceptance volumes.
+- The first stabilization batch exposed clean-fixture defects and seeded-state
+  contamination because the mutating Inventory suite ran before clean-seed
+  recovery oracles. The second clean batch passed each listed oracle. No PASS
+  is inferred from the failed first batch.
+- **Next executable action:** instrument the existing T46 batch to capture
+  actual write-command/round-trip counts, inspect the hot path, and optimize
+  only a measured repeated lookup while preserving one-transaction atomicity.
+  Then continue the next PARTIAL/NOT RUN executable Closure Ledger rows.
+- Tested workspace is based on 763c55dfe0f93feb904765cdb5c231c79eb92045 and
+  remains dirty. No final commit/push exists.
+# Execution checkpoint — 2026-12-12, continued
+
+- Existing scope remains the full Inventory Operational Excellence specification
+  and individual Closure Ledger. Work is local on the dirty candidate based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; this is not a tested commit SHA.
+- No production source changed since the latest integrated test batches. The
+  fresh migrated/seeded PostgreSQL Inventory suite passed **32/32**, Manufacturing
+  passed **20/20**, and focused T30/T33/T46 plus transfer/count authorization
+  passed **5/5** on `acceptance_inventory_batch_t39_20261212`.
+- Latest Purchasing batch on `acceptance_inventory_purchasing_recovery_20261212`
+  passed **5/5**: QA-11b exact replay/changed intent, QA-11c recovery after
+  Inventory commits and Purchasing version becomes stale, QA-11d configured
+  tolerance/approval, QA-11e competing receipt admission, and QA-12 QualityHold
+  return replay. TRX: `backend/Tests/Integration/TestResults/purchasing-recovery-final.trx`.
+- The run's owned container/data directory were removed; Docker volume count is
+  unchanged at 71. Disposable runner did not apply a fixed disk threshold.
+- Current evidence closes the T11 shortage/partial-custody oracle but damage
+  disposition remains open. T29 remains partial for owner financial credit
+  reconciliation. T39 remains partial for multi-line batch broker redelivery;
+  QA-11c is a distinct stale-completion recovery proof.
+- **Next executable action:** continue with the real-browser transfer transition
+  permission-revocation/recovery acceptance and close any surfaced product
+  defect. Then execute remaining independent financial-owner and IN33/IN34
+  rows; do not spend a session only on ledger edits.
+- Still outstanding: remaining cross-owner Sales/POS/FixedAssets and operational
+  oracles; browser transfer revocation; repeated/larger performance and employee
+  effort; complete IN34 incident drills; final affected release gates. IN29 is
+  the governed non-blocking deferral and IN35 remains human signoff.
 

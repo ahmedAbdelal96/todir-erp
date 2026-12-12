@@ -9,13 +9,14 @@ import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { Warehouse } from "../../types.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
+import { getLocalDateInputValue } from "../../../../components/formatting/date-formatter.ts";
 
 export interface PostOpeningModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly legalEntityId: string;
   readonly warehouses: readonly Warehouse[];
-  readonly canReadCost?: boolean;
+  readonly canManageValuation?: boolean;
   readonly onOpeningPosted?: (op: { id: string; productVariantId: string; warehouseName: string; quantity: number; legacyRef: string }) => void;
 }
 
@@ -24,11 +25,11 @@ export function PostOpeningModal({
   onClose,
   legalEntityId,
   warehouses,
-  canReadCost = false,
+  canManageValuation = false,
   onOpeningPosted
 }: PostOpeningModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateInputValue();
 
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
@@ -76,8 +77,8 @@ export function PostOpeningModal({
         postingDate: postDate,
         idempotencyKey: idempotencyKey.current,
         sourceModule: "inventory",
-        unitCost: canReadCost && unitCost ? parseFloat(unitCost) : null,
-        currencyCode: canReadCost && unitCost ? currency : null
+        unitCost: canManageValuation && unitCost ? parseFloat(unitCost) : null,
+        currencyCode: canManageValuation && unitCost ? currency : null
       });
 
       if (onOpeningPosted) {
@@ -164,7 +165,7 @@ export function PostOpeningModal({
           />
         </div>
 
-        {canReadCost && (
+        {canManageValuation && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <TextField
               label={t("opening.unitCost")}

@@ -16,6 +16,7 @@ namespace Modules.Manufacturing.Repositories;
 public sealed partial class ManufacturingRepository(
     ITransactionCoordinator coordinator,
     ITransactionalSequenceAllocator sequences,
+    NpgsqlDataSource dataSource,
     IEnumerable<IManufacturingDemandCapabilities>? demandCapabilities = null,
     IManufacturingSupplyCapabilities? supplyCapabilities = null,
     Shared.Contracts.Inventory.IInventoryCapabilities? inventoryCapabilities = null,
@@ -27,6 +28,55 @@ public sealed partial class ManufacturingRepository(
     Shared.Contracts.Catalog.ICatalogCapabilities? catalogCapabilities = null) : IManufacturingCostReader
 
 {
+    /// <summary>
+    /// Serializes output valuation and its Inventory/Persisted Manufacturing effects
+    /// for one order. The lock must span the cross-module operation because those
+    /// owners commit in separate transactions.
+    /// </summary>
+    public async Task<IAsyncDisposable> AcquireOutputAdmissionLockAsync(TenantId tenant, Guid orderId, string idempotencyKey, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new ManufacturingException("manufacturing.idempotency_required");
+        var connection = await dataSource.OpenConnectionAsync(ct);
+        try
+        {
+            await using var command = new NpgsqlCommand("select pg_advisory_lock(hashtextextended($1,0))", connection);
+            command.Parameters.AddWithValue($"manufacturing-output:{tenant.Value:D}:{orderId:D}");
+            await command.ExecuteScalarAsync(ct);
+            await using var commandLock = new NpgsqlCommand("select pg_advisory_lock(hashtextextended($1,0))", connection);
+            commandLock.Parameters.AddWithValue($"manufacturing-output-command:{tenant.Value:D}:{idempotencyKey}");
+            await commandLock.ExecuteScalarAsync(ct);
+            return new OutputAdmissionLock(connection, tenant.Value, orderId, idempotencyKey);
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private sealed class OutputAdmissionLock(NpgsqlConnection connection, Guid tenantId, Guid orderId, string idempotencyKey) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await using var command = new NpgsqlCommand("select pg_advisory_unlock(hashtextextended($1,0))", connection);
+                command.Parameters.AddWithValue($"manufacturing-output-command:{tenantId:D}:{idempotencyKey}");
+                await command.ExecuteScalarAsync();
+            }
+            finally
+            {
+                try
+                {
+                    await using var command = new NpgsqlCommand("select pg_advisory_unlock(hashtextextended($1,0))", connection);
+                    command.Parameters.AddWithValue($"manufacturing-output:{tenantId:D}:{orderId:D}");
+                    await command.ExecuteScalarAsync();
+                }
+                finally { await connection.DisposeAsync(); }
+            }
+        }
+    }
+
     public Task<PlantResponse> CreatePlantAsync(TenantId tenant, Guid actor, CreatePlantRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name)) throw new ManufacturingException("manufacturing.plant_identity_required");
@@ -289,7 +339,21 @@ public sealed partial class ManufacturingRepository(
         var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_manufacturing.work_center(tenant_id,id,plant_id,code,name,capacity_model,time_zone,default_efficiency) values($1,$2,$3,$4,$5,$6,$7,$8)", token, tenant.Value, id, request.PlantId, request.Code.Trim(), request.Name.Trim(), request.CapacityModel, request.TimeZone, request.DefaultEfficiency); return new WorkCenterResponse(id, request.PlantId, request.Code.Trim(), request.Name.Trim(), request.CapacityModel, request.DefaultEfficiency, "Active");
     }, ct);
 
-    public Task<ProductionOrderResponse> CreateProductionOrderAsync(TenantId tenant, Guid actor, CreateProductionOrderRequest request, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, (context, token) => CreateProductionOrderInContextAsync(context, tenant, actor, request, correlationId, token), ct);
+    public async Task<ProductionOrderResponse> CreateProductionOrderAsync(TenantId tenant, Guid actor, CreateProductionOrderRequest request, Guid correlationId, CancellationToken ct)
+    {
+        var conversionFactor = 1m;
+        var conversionVerified = false;
+        if (catalogCapabilities is not null)
+        {
+            var effectiveAt = new DateTimeOffset(request.NeedDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+            var allowed = await catalogCapabilities.GetAllowedUomsAsync(tenant, request.ProductVariantId, effectiveAt, request.LegalEntityId, ct);
+            var unit = allowed.SingleOrDefault(item => string.Equals(item.UnitCode, request.UomCode, StringComparison.OrdinalIgnoreCase));
+            if (unit is null || unit.FactorToBase <= 0m) throw new ManufacturingException("manufacturing.output_uom_invalid");
+            conversionFactor = unit.FactorToBase;
+            conversionVerified = true;
+        }
+        return await coordinator.ExecuteAsync(tenant, (context, token) => CreateProductionOrderInContextAsync(context, tenant, actor, request, correlationId, conversionFactor, conversionVerified, token), ct);
+    }
 
     public Task<ProductionOrderResponse?> GetProductionOrderAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, (context, token) => ReadOrderAsync(context, tenant.Value, orderId, token), ct);
 
@@ -337,10 +401,14 @@ public sealed partial class ManufacturingRepository(
 
     public Task<ProductionOrderResponse> TransitionProductionOrderAsync(TenantId tenant, Guid actor, Guid orderId, string action, long expectedVersion, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
         var order = await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
         if (action == "close" && order.State == "Closed" && await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_close_reconciliation where tenant_id=$1 and production_order_id=$2 and state='Closed')", token, tenant.Value, orderId)) return order;
         if (order.RowVersion != expectedVersion) throw new ManufacturingException("manufacturing.concurrency_conflict");
         if (action == "release" && order.QualityState is "Blocked" or "Pending") throw new ManufacturingException("manufacturing.quality_gate_pending");
+        if ((action is "complete" or "cancel")
+            && await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status in ('Pending','Unknown'))", token, tenant.Value, orderId))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
         if (action == "close")
         {
             if (order.CompletedQty < order.OrderedQty || await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_material_requirement where tenant_id=$1 and production_order_id=$2 and consumed_qty+returned_qty+scrapped_qty < issued_qty)", token, tenant.Value, orderId)) throw new ManufacturingException("manufacturing.close_blocked");
@@ -377,6 +445,7 @@ public sealed partial class ManufacturingRepository(
     public Task<ProductionMaterialResponse> RecordMaterialAsync(TenantId tenant, Guid actor, Guid orderId, MaterialActionRequest request, Guid correlationId, CancellationToken ct,
         Shared.Contracts.Inventory.InventoryOperationSnapshot? inventoryEvidence = null) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
         if (request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.material_event_invalid");
         if (request.EventType is not ("Reserved" or "Issued" or "Consumed" or "Returned" or "Scrapped")) throw new ManufacturingException("manufacturing.material_event_invalid");
         var material = await ReadMaterialAsync(context, tenant.Value, request.RequirementId, token) ?? throw new ManufacturingException("manufacturing.material_requirement_not_found");
@@ -440,66 +509,204 @@ public sealed partial class ManufacturingRepository(
         return await ReadMaterialAsync(context, tenant.Value, request.RequirementId, token) ?? throw new ManufacturingException("manufacturing.material_requirement_not_found");
     }, ct);
 
-    public Task<ProductionOutputResponse> ReportOutputAsync(TenantId tenant, Guid actor, Guid orderId, OutputReportRequest request, Guid correlationId, CancellationToken ct,
-        Shared.Contracts.Inventory.InventoryOperationSnapshot? inventoryEvidence = null) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    public Task<ProductionOrderOutputContext?> GetProductionOrderOutputContextAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        await using var command = Command(context, "select o.id,o.number,o.legal_entity_id,o.plant_id,o.product_variant_id,o.ordered_qty,o.uom_code,o.need_date,o.state,o.material_state,o.operation_state,o.quality_state,o.cost_state,o.completed_qty,o.scrap_qty,o.row_version,o.ordered_base_quantity,o.order_conversion_factor_snapshot,o.order_conversion_verified from business_manufacturing.production_order o where o.tenant_id=$1 and o.id=$2", tenant.Value, orderId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return null;
+        var order = ReadOrder(reader);
+        return new ProductionOrderOutputContext(order, reader.IsDBNull(16) ? null : reader.GetDecimal(16), reader.IsDBNull(17) ? null : reader.GetDecimal(17), reader.GetBoolean(18));
+    }, ct);
+
+    public Task<ProductionOutputIntentSnapshot> PrepareOutputIntentAsync(TenantId tenant, Guid actor, Guid orderId, OutputReportRequest request,
+        decimal provisionalValue, string currencyCode, Guid productVariantId, CancellationToken ct, decimal? expectedTotalCost = null) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.idempotency_required");
-        var requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            orderId,
-            request.Quantity,
-            request.UomCode,
-            request.OutputType,
-            request.OperationId,
-            request.LotId,
-            request.SerialId,
-            request.WarehouseId,
-            request.LocationId,
-            request.EnteredUomId,
-            request.ConversionFactorSnapshot,
-            request.ProductVariantId,
-            request.InventoryOperationId
-        }))).ToLowerInvariant();
-        var existing = await ReadOutputReplayAsync(context, tenant.Value, request.IdempotencyKey, token);
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
+        var requestHash = HashOutputRequest(orderId, request);
+        var existing = await ReadOutputIntentAsync(context, tenant.Value, request.IdempotencyKey, token);
         if (existing is not null)
         {
-            if (existing.Value.RequestHash is not null && !string.Equals(existing.Value.RequestHash, requestHash, StringComparison.Ordinal)) throw new ManufacturingException("manufacturing.idempotency_conflict");
-            return existing.Value.Response;
+            if (!IsOutputRequestHashCompatible(existing, orderId, request, requestHash)) throw new ManufacturingException("manufacturing.idempotency_conflict");
+            return existing;
         }
-        var order = await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
-        if (request.OutputType == "Good") ManufacturingRules.ValidateOutput(order.OrderedQty, order.CompletedQty, request.Quantity);
-        var outputProductVariantId = request.ProductVariantId ?? order.ProductVariantId;
-        if (inventoryEvidence is null || inventoryEvidence.OperationId != request.InventoryOperationId || !string.Equals(inventoryEvidence.Status, "Confirmed", StringComparison.Ordinal)
+        if (request.OutputType == "Good" && await RequiresOutputCostAllocationInContextAsync(context, tenant.Value, orderId, token))
+            throw new ManufacturingException("manufacturing.output_cost_allocation_required");
+        if (await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status in ('Pending','Unknown'))", token, tenant.Value, orderId))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
+
+        var orderContext = await ReadOutputOrderContextAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
+        var order = orderContext.Order;
+        if (!orderContext.ConversionVerified || orderContext.OrderedBaseQuantity is null or <= 0m
+            || orderContext.OrderConversionFactorSnapshot is null or <= 0m)
+            throw new ManufacturingException("manufacturing.output_conversion_history_unverified");
+        if (order.State is not ("Released" or "InProgress" or "OnHold"))
+            throw new ManufacturingException("manufacturing.production_not_executable");
+        var configuredCurrency = await ScalarAsync<string?>(context,
+            "select base_currency_code from platform.legal_entity where tenant_id=$1 and id=$2", token, tenant.Value, order.LegalEntityId);
+        if (string.IsNullOrWhiteSpace(configuredCurrency)) throw new ManufacturingException("manufacturing.legal_entity_currency_missing");
+        var currentCost = await GetProductionCostInContextAsync(context, tenant.Value, orderId, token);
+        if (expectedTotalCost is { } expected && currentCost.TotalCost != expected)
+            throw new ManufacturingException("manufacturing.concurrency_conflict");
+        if (!string.Equals(currentCost.CurrencyCode, configuredCurrency.Trim(), StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(currencyCode.Trim(), configuredCurrency.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ManufacturingException("manufacturing.cost_currency_requires_base_snapshot");
+        if (request.ConversionFactorSnapshot <= 0m) throw new ManufacturingException("manufacturing.output_uom_invalid");
+        var baseQuantity = request.Quantity * request.ConversionFactorSnapshot;
+        var orderUomQuantity = baseQuantity / orderContext.OrderConversionFactorSnapshot.Value;
+        if (request.OutputType == "Good")
+        {
+            var committedBase = await ScalarAsync<decimal>(context, "select coalesce(sum(base_quantity),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and output_type='Good' and inventory_receipt_status='Committed'", token, tenant.Value, orderId);
+            if (committedBase + baseQuantity > orderContext.OrderedBaseQuantity.Value) throw new ManufacturingException("manufacturing.output_exceeds_order");
+        }
+        var outputProductVariantId = productVariantId;
+        var id = Guid.CreateVersion7();
+        var normalizedRequest = request with { ProductVariantId = outputProductVariantId, InventoryOperationId = null, ProvisionalValue = provisionalValue, CurrencyCode = currencyCode.Trim().ToUpperInvariant() };
+        var provisionalTotalValue = provisionalValue > 0m ? provisionalValue * baseQuantity : (decimal?)null;
+        if (!orderContext.ConversionVerified || await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed' and not conversion_snapshot_verified)", token, tenant.Value, orderId))
+            throw new ManufacturingException("manufacturing.output_conversion_history_unverified");
+        await ExecuteAsync(context, "insert into business_manufacturing.production_output(tenant_id,id,production_order_id,operation_id,product_variant_id,output_type,quantity,uom_code,inventory_receipt_status,lot_id,serial_id,provisional_value,unit_cost_snapshot,currency_code,idempotency_key,request_hash,actor_id,request_payload,conversion_factor_snapshot,base_quantity,order_uom_quantity,conversion_snapshot_verified,reported_at) values($1,$2,$3,$4,$5,$6,$7,$8,'Pending',$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,true,now())", token,
+            tenant.Value, id, orderId, Db(request.OperationId), outputProductVariantId, request.OutputType, request.Quantity, request.UomCode, Db(request.LotId), Db(request.SerialId), Db(provisionalTotalValue), Db(provisionalValue), currencyCode.Trim().ToUpperInvariant(), request.IdempotencyKey, requestHash, actor,
+            JsonSerializer.Serialize(normalizedRequest), request.ConversionFactorSnapshot, baseQuantity, orderUomQuantity);
+        return new ProductionOutputIntentSnapshot(new ProductionOutputResponse(id, orderId, outputProductVariantId, request.Quantity, request.OutputType, "Pending", request.IdempotencyKey),
+            normalizedRequest, baseQuantity, orderUomQuantity, request.ConversionFactorSnapshot, provisionalValue, currencyCode.Trim().ToUpperInvariant(), requestHash, null, true);
+    }, ct);
+
+    public Task<ProductionOutputResponse> CommitOutputIntentAsync(TenantId tenant, Guid actor, Guid orderId, ProductionOutputIntentSnapshot intent,
+        Guid inventoryOperationId, Shared.Contracts.Inventory.InventoryOperationSnapshot inventoryEvidence, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
+        var request = intent.Request;
+        var persistedIntent = await ReadOutputIntentAsync(context, tenant.Value, request.IdempotencyKey, token, forUpdate: true)
+            ?? throw new ManufacturingException("manufacturing.output_recovery_required");
+        if (persistedIntent.Response.Id != intent.Response.Id || persistedIntent.Response.ProductionOrderId != orderId
+            || persistedIntent.Request != intent.Request
+            || persistedIntent.BaseQuantity != intent.BaseQuantity
+            || persistedIntent.OrderUomQuantity != intent.OrderUomQuantity
+            || persistedIntent.ConversionFactorSnapshot != intent.ConversionFactorSnapshot
+            || persistedIntent.UnitCostSnapshot != intent.UnitCostSnapshot
+            || !string.Equals(persistedIntent.CurrencyCode, intent.CurrencyCode, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(persistedIntent.RequestHash, intent.RequestHash, StringComparison.Ordinal))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
+        if (persistedIntent.Response.ReceiptStatus == "Committed")
+            return persistedIntent.Response with { ReceiptStatus = "Committed" };
+        if (persistedIntent.Response.ReceiptStatus is not ("Pending" or "Unknown")
+            || !persistedIntent.ConversionVerified || persistedIntent.BaseQuantity is null or <= 0m
+            || persistedIntent.OrderUomQuantity is null or <= 0m || persistedIntent.ConversionFactorSnapshot is null or <= 0m
+            || persistedIntent.UnitCostSnapshot is null or <= 0m || string.IsNullOrWhiteSpace(persistedIntent.CurrencyCode))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
+
+        request = persistedIntent.Request;
+        var orderContext = await ReadOutputOrderContextAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
+        var order = orderContext.Order;
+        if (!orderContext.ConversionVerified || orderContext.OrderedBaseQuantity is null or <= 0m
+            || orderContext.OrderConversionFactorSnapshot is null or <= 0m)
+            throw new ManufacturingException("manufacturing.output_conversion_history_unverified");
+
+        var intentBaseQuantity = persistedIntent.BaseQuantity.Value;
+        var intentConversionFactor = persistedIntent.ConversionFactorSnapshot.Value;
+        var expectedValue = decimal.Round(persistedIntent.UnitCostSnapshot.Value * intentBaseQuantity, 6, MidpointRounding.ToEven);
+        var currencyMismatch = inventoryEvidence.CurrencyCode is null
+            || !string.Equals(inventoryEvidence.CurrencyCode.Trim(), persistedIntent.CurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (inventoryEvidence.OperationId != inventoryOperationId || !string.Equals(inventoryEvidence.Status, "Confirmed", StringComparison.Ordinal)
             || inventoryEvidence.LegalEntityId != order.LegalEntityId || !string.Equals(inventoryEvidence.SourceModule, "manufacturing", StringComparison.OrdinalIgnoreCase)
             || inventoryEvidence.SourceDocumentId != orderId || !string.Equals(inventoryEvidence.IdempotencyKey, request.IdempotencyKey, StringComparison.Ordinal)
-            || inventoryEvidence.ProductVariantId != outputProductVariantId
-            || inventoryEvidence.BaseQuantity != decimal.Abs(request.Quantity * request.ConversionFactorSnapshot)
-            || inventoryEvidence.LotId != request.LotId || inventoryEvidence.SerialId != request.SerialId)
+            || inventoryEvidence.ProductVariantId != request.ProductVariantId || inventoryEvidence.BaseQuantity != intentBaseQuantity
+            || inventoryEvidence.WarehouseId != request.WarehouseId || inventoryEvidence.LocationId != request.LocationId
+            || inventoryEvidence.EnteredUomId != request.EnteredUomId
+            || inventoryEvidence.ConversionFactorSnapshot != intentConversionFactor
+            || inventoryEvidence.LotId != request.LotId || inventoryEvidence.SerialId != request.SerialId
+            || currencyMismatch
+            || inventoryEvidence.ValuationAmount != expectedValue)
             throw new ManufacturingException("manufacturing.inventory_operation_mismatch");
-        var id = Guid.CreateVersion7();
-        var outputId = await ScalarAsync<Guid?>(context, "insert into business_manufacturing.production_output(tenant_id,id,production_order_id,operation_id,product_variant_id,output_type,quantity,uom_code,inventory_operation_id,inventory_receipt_status,lot_id,serial_id,provisional_value,final_value,currency_code,idempotency_key,request_hash,actor_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'Committed',$10,$11,$12,$13,$14,$15,$16,$17) on conflict (tenant_id,idempotency_key) do nothing returning id", token, tenant.Value, id, orderId, Db(request.OperationId), outputProductVariantId, request.OutputType, request.Quantity, request.UomCode, Db(request.InventoryOperationId), Db(request.LotId), Db(request.SerialId), inventoryEvidence.ValuationAmount, inventoryEvidence.ValuationAmount, Db(inventoryEvidence.CurrencyCode), request.IdempotencyKey, requestHash, actor);
-        if (outputId is null)
+
+        var sourceCost = await ReadOutputWipAuthorityAsync(context, tenant.Value, orderId, token);
+        if (!sourceCost.HasCost || sourceCost.TotalCost <= 0m)
+            throw new ManufacturingException("manufacturing.output_cost_source_missing");
+        if (!string.Equals(sourceCost.CurrencyCode, persistedIntent.CurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ManufacturingException("manufacturing.output_cost_currency_mismatch");
+        var committedOutput = await ReadCommittedGoodOutputAuthorityAsync(context, tenant.Value, orderId, persistedIntent.Response.Id, persistedIntent.CurrencyCode, token);
+        if (!committedOutput.CurrencyConsistent)
+            throw new ManufacturingException("manufacturing.output_cost_currency_mismatch");
+        if (committedOutput.AllocatedValue + expectedValue > sourceCost.TotalCost)
+            throw new ManufacturingException("manufacturing.output_cost_exceeds_approved");
+
+        var updated = await ExecuteCountAsync(context, "update business_manufacturing.production_output set inventory_operation_id=$1,inventory_receipt_status='Committed',final_value=$2,currency_code=$3 where tenant_id=$4 and id=$5 and production_order_id=$6 and idempotency_key=$7 and request_hash is not distinct from $8 and inventory_receipt_status in ('Pending','Unknown')", token,
+            inventoryOperationId, inventoryEvidence.ValuationAmount, persistedIntent.CurrencyCode.Trim().ToUpperInvariant(), tenant.Value, persistedIntent.Response.Id, orderId, request.IdempotencyKey, Db(persistedIntent.RequestHash));
+        if (updated == 0)
         {
-            var concurrentReplay = await ReadOutputReplayAsync(context, tenant.Value, request.IdempotencyKey, token) ?? throw new ManufacturingException("manufacturing.idempotency_conflict");
-            if (concurrentReplay.RequestHash is not null && !string.Equals(concurrentReplay.RequestHash, requestHash, StringComparison.Ordinal)) throw new ManufacturingException("manufacturing.idempotency_conflict");
-            return concurrentReplay.Response;
+            var existing = await ReadOutputIntentAsync(context, tenant.Value, request.IdempotencyKey, token)
+                ?? throw new ManufacturingException("manufacturing.output_recovery_required");
+            if (!IsOutputRequestHashCompatible(existing, orderId, request, HashOutputRequest(orderId, request))) throw new ManufacturingException("manufacturing.idempotency_conflict");
+            return existing.Response;
         }
-        if (request.OutputType == "Good") await ExecuteAsync(context, "update business_manufacturing.production_order set completed_qty=completed_qty+$1,state=case when completed_qty+$1 >= ordered_qty then 'Completed' else state end,updated_at=now(),row_version=row_version+1 where tenant_id=$2 and id=$3", token, request.Quantity, tenant.Value, orderId);
-        context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProductionOutputReportedV1", JsonSerializer.Serialize(new { legalEntityId = order.LegalEntityId, productionOrderId = orderId, outputId = id, productVariantId = outputProductVariantId, quantity = request.Quantity, outputType = request.OutputType }), tenant, DateTimeOffset.UtcNow, correlationId, orderId, "manufacturing"));
-        return new ProductionOutputResponse(id, orderId, outputProductVariantId, request.Quantity, request.OutputType, "Committed", request.IdempotencyKey);
+        if (request.OutputType == "Good")
+            await ExecuteAsync(context, "update business_manufacturing.production_order set completed_qty=completed_qty+$1,state=case when completed_qty+$1 >= ordered_qty then 'Completed' else state end,updated_at=now(),row_version=row_version+1 where tenant_id=$2 and id=$3", token,
+                persistedIntent.OrderUomQuantity.Value, tenant.Value, orderId);
+        context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProductionOutputReportedV1", JsonSerializer.Serialize(new { legalEntityId = order.LegalEntityId, productionOrderId = orderId, outputId = persistedIntent.Response.Id, productVariantId = request.ProductVariantId, quantity = request.Quantity, outputType = request.OutputType }), tenant, DateTimeOffset.UtcNow, correlationId, orderId, "manufacturing"));
+        return persistedIntent.Response with { ReceiptStatus = "Committed" };
     }, ct);
+
+    public Task<ProductionOutputIntentSnapshot?> GetOutputIntentReplayAsync(TenantId tenant, Guid orderId, OutputReportRequest request, CancellationToken ct) =>
+        coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.idempotency_required");
+            var existing = await ReadOutputIntentAsync(context, tenant.Value, request.IdempotencyKey, token);
+            if (existing is null) return null;
+            if (!IsOutputRequestHashCompatible(existing, orderId, request, HashOutputRequest(orderId, request)))
+                throw new ManufacturingException("manufacturing.idempotency_conflict");
+            if (existing.Response.ProductionOrderId != orderId) throw new ManufacturingException("manufacturing.idempotency_conflict");
+            return existing;
+        }, ct);
 
     public Task<bool> IsOutputProductAllowedAsync(TenantId tenant, Guid orderId, Guid productVariantId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         return await ScalarAsync<bool>(context, "select exists(select 1 from business_manufacturing.production_order where tenant_id=$1 and id=$2 and product_variant_id=$3) or exists(select 1 from business_manufacturing.production_definition_snapshot s join business_manufacturing.formula_output_line o on o.tenant_id=s.tenant_id and o.formula_version_id=s.formula_version_id where s.tenant_id=$1 and s.production_order_id=$2 and o.product_variant_id=$3)", token, tenant.Value, orderId, productVariantId);
     }, ct);
 
+    public async Task<IReadOnlyList<Shared.Contracts.Catalog.CatalogAllowedUom>> GetOutputAllowedUomsAsync(TenantId tenant, Guid orderId, Guid productVariantId, DateOnly effectiveDate, CancellationToken ct)
+    {
+        if (catalogCapabilities is null) throw new ManufacturingException("manufacturing.output_uom_unavailable");
+        var legalEntityId = await GetProductionOrderLegalEntityAsync(tenant, orderId, ct) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
+        var effectiveAt = new DateTimeOffset(effectiveDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        return await catalogCapabilities.GetAllowedUomsAsync(tenant, productVariantId, effectiveAt, legalEntityId, ct);
+    }
+
+    public Task<bool> IsOutputWarehouseInPlantScopeAsync(TenantId tenant, Guid orderId, Guid warehouseId, CancellationToken ct) => coordinator.ExecuteAsync(tenant,
+        async (context, token) => await ScalarAsync<bool>(context, """
+            select not exists (
+                       select 1 from business_manufacturing.plant_warehouse_scope s
+                       join business_manufacturing.production_order o on o.tenant_id=s.tenant_id and o.plant_id=s.plant_id
+                       where o.tenant_id=$1 and o.id=$2
+                   )
+                   or exists (
+                       select 1 from business_manufacturing.plant_warehouse_scope s
+                       join business_manufacturing.production_order o on o.tenant_id=s.tenant_id and o.plant_id=s.plant_id
+                       where o.tenant_id=$1 and o.id=$2 and s.warehouse_id=$3 and s.active
+                   )
+            """, token, tenant.Value, orderId, warehouseId), ct);
+
+    public Task<(bool IsRestricted, IReadOnlySet<Guid> WarehouseIds)> GetOutputPlantWarehouseScopeAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant,
+        async (context, token) =>
+        {
+            var rows = new HashSet<Guid>();
+            await using var command = Command(context, "select s.warehouse_id,s.active from business_manufacturing.plant_warehouse_scope s join business_manufacturing.production_order o on o.tenant_id=s.tenant_id and o.plant_id=s.plant_id where o.tenant_id=$1 and o.id=$2", tenant.Value, orderId);
+            var restricted = false;
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                restricted = true;
+                if (reader.GetBoolean(1)) rows.Add(reader.GetGuid(0));
+            }
+            return (restricted, (IReadOnlySet<Guid>)rows);
+        }, ct);
+
     public async Task ValidateOutputRequestAsync(TenantId tenant, Guid orderId, Guid productVariantId, decimal quantity, string outputType = "Good", CancellationToken ct = default)
     {
         _ = await coordinator.ExecuteAsync(tenant, async (context, token) =>
         {
             var order = await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
-            if (outputType == "Good") ManufacturingRules.ValidateOutput(order.OrderedQty, order.CompletedQty, quantity);
+            if (quantity <= 0m) throw new ManufacturingException("manufacturing.output_invalid");
             if (outputType == "Good" && order.QualityState is "Blocked" or "Pending") throw new ManufacturingException("manufacturing.quality_gate_pending");
             if (outputType is not ("Good" or "CoProduct" or "ByProduct")) throw new ManufacturingException("manufacturing.output_type_invalid");
             if (!await ScalarAsync<bool>(context, "select ($4='Good' and exists(select 1 from business_manufacturing.production_order where tenant_id=$1 and id=$2 and product_variant_id=$3)) or exists(select 1 from business_manufacturing.production_definition_snapshot s join business_manufacturing.formula_output_line o on o.tenant_id=s.tenant_id and o.formula_version_id=s.formula_version_id where s.tenant_id=$1 and s.production_order_id=$2 and o.product_variant_id=$3 and o.output_type=$4)", token, tenant.Value, orderId, productVariantId, outputType)) throw new ManufacturingException("manufacturing.output_product_not_allowed");
@@ -696,8 +903,28 @@ public sealed partial class ManufacturingRepository(
         await using var command = Command(context, "select id,planning_run_id,product_variant_id,supply_type,need_date,suggested_start,quantity,uom_code,state,firmed_order_id from business_manufacturing.planned_supply where tenant_id=$1 and planning_run_id=$2 order by need_date,id", tenant.Value, runId); await using var reader = await command.ExecuteReaderAsync(token); var result = new List<PlannedSupplyResponse>(); while (await reader.ReadAsync(token)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.GetFieldValue<DateOnly>(4), reader.IsDBNull(5) ? null : reader.GetFieldValue<DateOnly>(5), reader.GetDecimal(6), reader.GetString(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9))); return (IReadOnlyList<PlannedSupplyResponse>)result;
     }, ct);
 
-    public Task<ProductionOrderResponse> FirmProductionAsync(TenantId tenant, Guid actor, Guid plannedSupplyId, Guid legalEntityId, Guid plantId, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    public async Task<ProductionOrderResponse> FirmProductionAsync(TenantId tenant, Guid actor, Guid plannedSupplyId, Guid legalEntityId, Guid plantId, Guid correlationId, CancellationToken ct)
     {
+        var supplyContext = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await using var command = Command(context, "select product_variant_id,need_date,uom_code,state from business_manufacturing.planned_supply where tenant_id=$1 and id=$2", tenant.Value, plannedSupplyId);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            return await reader.ReadAsync(token) ? (ProductVariantId: (Guid?)reader.GetGuid(0), NeedDate: reader.GetFieldValue<DateOnly>(1), UomCode: reader.GetString(2), State: reader.GetString(3)) : (ProductVariantId: (Guid?)null, NeedDate: default(DateOnly), UomCode: string.Empty, State: string.Empty);
+        }, ct);
+        if (supplyContext.ProductVariantId is null) throw new ManufacturingException("manufacturing.planned_supply_not_found");
+        var orderConversionFactor = 1m;
+        var orderConversionVerified = false;
+        if (supplyContext.State == "Suggested" && catalogCapabilities is not null)
+        {
+            var effectiveAt = new DateTimeOffset(supplyContext.NeedDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+            var allowed = await catalogCapabilities.GetAllowedUomsAsync(tenant, supplyContext.ProductVariantId.Value, effectiveAt, legalEntityId, ct);
+            var unit = allowed.SingleOrDefault(item => string.Equals(item.UnitCode, supplyContext.UomCode, StringComparison.OrdinalIgnoreCase));
+            if (unit is null || unit.FactorToBase <= 0m) throw new ManufacturingException("manufacturing.output_uom_invalid");
+            orderConversionFactor = unit.FactorToBase;
+            orderConversionVerified = true;
+        }
+        return await coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
         var supply = await ReadSupplyAsync(context, tenant.Value, plannedSupplyId, token) ?? throw new ManufacturingException("manufacturing.planned_supply_not_found");
         if (supply.State == "Firmed" && supply.FirmedOrderId is { } existingOrderId)
             return await ReadOrderAsync(context, tenant.Value, existingOrderId, token) ?? throw new ManufacturingException("manufacturing.planned_supply_firmed_order_missing");
@@ -710,32 +937,88 @@ public sealed partial class ManufacturingRepository(
         }
         var updated = await ExecuteCountAsync(context, "update business_manufacturing.planned_supply set state='Firmed',firming_key=coalesce(firming_key,$3) where tenant_id=$1 and id=$2 and state='Suggested'", token, tenant.Value, plannedSupplyId, $"production:{plannedSupplyId:D}");
         if (updated != 1) throw new ManufacturingException("manufacturing.planned_supply_stale");
-        var order = await CreateProductionOrderInContextAsync(context, tenant, actor, new CreateProductionOrderRequest(legalEntityId, plantId, supply.ProductVariantId, supply.Quantity, supply.UomCode, supply.NeedDate, supply.SuggestedStart, supply.NeedDate, "MRP", plannedSupplyId.ToString("D")), correlationId, token);
+        var order = await CreateProductionOrderInContextAsync(context, tenant, actor, new CreateProductionOrderRequest(legalEntityId, plantId, supply.ProductVariantId, supply.Quantity, supply.UomCode, supply.NeedDate, supply.SuggestedStart, supply.NeedDate, "MRP", plannedSupplyId.ToString("D")), correlationId, orderConversionFactor, orderConversionVerified, token);
         await ExecuteAsync(context, "update business_manufacturing.planned_supply set firmed_order_id=$1 where tenant_id=$2 and id=$3", token, order.Id, tenant.Value, plannedSupplyId); return order;
-    }, ct);
+        }, ct);
+    }
 
     public Task<ProductionOrderResponse> ReportScrapAsync(TenantId tenant, Guid actor, Guid orderId, ScrapReportRequest request, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
         if (request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.scrap_invalid");
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
         var order = await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
-        var existing = await ScalarAsync<Guid?>(context, "select id from business_manufacturing.production_scrap where tenant_id=$1 and idempotency_key=$2", token, tenant.Value, request.IdempotencyKey);
-        if (existing is not null) return order;
+        await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token,
+            $"manufacturing-scrap:{tenant.Value:D}:{request.IdempotencyKey}");
+        await using (var existing = Command(context, "select production_order_id,operation_id,quantity,uom_code,category,reason from business_manufacturing.production_scrap where tenant_id=$1 and idempotency_key=$2 for update", tenant.Value, request.IdempotencyKey))
+        {
+            await using var reader = await existing.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token))
+            {
+                var exactReplay = reader.GetGuid(0) == orderId
+                    && (reader.IsDBNull(1) ? request.OperationId is null : request.OperationId == reader.GetGuid(1))
+                    && reader.GetDecimal(2) == request.Quantity
+                    && StringComparer.Ordinal.Equals(reader.GetString(3), request.UomCode)
+                    && StringComparer.Ordinal.Equals(reader.GetString(4), request.Category)
+                    && (reader.IsDBNull(5) ? request.Reason is null : StringComparer.Ordinal.Equals(reader.GetString(5), request.Reason));
+                if (!exactReplay) throw new ManufacturingException("manufacturing.idempotency_conflict");
+                await reader.DisposeAsync();
+                return order;
+            }
+        }
+        if (order.State is not ("Released" or "InProgress" or "OnHold"))
+            throw new ManufacturingException("manufacturing.production_not_executable");
         var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_manufacturing.production_scrap(tenant_id,id,production_order_id,operation_id,product_variant_id,quantity,uom_code,category,reason,idempotency_key,actor_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", token, tenant.Value, id, orderId, Db(request.OperationId), order.ProductVariantId, request.Quantity, request.UomCode, request.Category, Db(request.Reason), request.IdempotencyKey, actor);
-        await ExecuteAsync(context, "update business_manufacturing.production_order set scrap_qty=scrap_qty+$1,updated_at=now(),row_version=row_version+1 where tenant_id=$2 and id=$3", token, request.Quantity, tenant.Value, orderId);
+        await ExecuteAsync(context, "update business_manufacturing.production_order set scrap_qty=scrap_qty+$1,updated_at=now(),row_version=row_version+1 where tenant_id=$2 and id=$3 and row_version=$4", token, request.Quantity, tenant.Value, orderId, order.RowVersion);
         context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProductionScrapReportedV1", JsonSerializer.Serialize(new { productionOrderId = orderId, scrapId = id, request.Quantity, request.Category }), tenant, DateTimeOffset.UtcNow, correlationId, orderId, "manufacturing"));
         return await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
     }, ct);
 
     public Task<ProductionCostResponse> RecordCostFactAsync(TenantId tenant, Guid actor, Guid orderId, RecordCostFactRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
-        if (request.Amount < 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.cost_fact_invalid");
+        if (request.Amount < 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey) || string.IsNullOrWhiteSpace(request.SourceType)
+            || string.IsNullOrWhiteSpace(request.SourceId) || string.IsNullOrWhiteSpace(request.CostCategory)
+            || string.IsNullOrWhiteSpace(request.CurrencyCode)) throw new ManufacturingException("manufacturing.cost_fact_invalid");
+        await LockProductionOrderAsync(context, tenant.Value, orderId, token);
         var order = await ReadOrderAsync(context, tenant.Value, orderId, token) ?? throw new ManufacturingException("manufacturing.production_order_not_found");
-        var existing = await ScalarAsync<Guid?>(context, "select id from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and idempotency_key=$2", token, tenant.Value, request.IdempotencyKey);
-        if (existing is null)
+        var sourceType = request.SourceType.Trim();
+        var sourceId = request.SourceId.Trim();
+        var costCategory = request.CostCategory.Trim();
+        var currencyCode = request.CurrencyCode.Trim().ToUpperInvariant();
+        await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token,
+            $"manufacturing-cost-fact:{tenant.Value:D}:{request.IdempotencyKey}");
+        await using (var existing = Command(context, "select production_order_id,source_type,source_id,cost_category,amount,currency_code,quantity,source_date from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and idempotency_key=$2 for update", tenant.Value, request.IdempotencyKey))
+        {
+            await using var reader = await existing.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token))
+            {
+                var exactReplay = reader.GetGuid(0) == orderId
+                    && StringComparer.Ordinal.Equals(reader.GetString(1), sourceType)
+                    && StringComparer.Ordinal.Equals(reader.GetString(2), sourceId)
+                    && StringComparer.Ordinal.Equals(reader.GetString(3), costCategory)
+                    && reader.GetDecimal(4) == request.Amount
+                    && StringComparer.Ordinal.Equals(reader.GetString(5).Trim(), currencyCode)
+                    && (reader.IsDBNull(6) ? request.Quantity is null : request.Quantity == reader.GetDecimal(6))
+                    && reader.GetFieldValue<DateOnly>(7) == request.SourceDate;
+                if (!exactReplay) throw new ManufacturingException("manufacturing.idempotency_conflict");
+                await reader.DisposeAsync();
+                return await GetProductionCostInContextAsync(context, tenant.Value, orderId, token);
+            }
+        }
+
+        if (order.State is "Closed" or "Cancelled")
+            throw new ManufacturingException("manufacturing.production_not_executable");
+
+        var baseCurrency = await ScalarAsync<string?>(context,
+            "select base_currency_code from platform.legal_entity where tenant_id=$1 and id=$2", token, tenant.Value, order.LegalEntityId);
+        if (string.IsNullOrWhiteSpace(baseCurrency))
+            throw new ManufacturingException("manufacturing.legal_entity_currency_missing");
+        if (currencyCode.Length != 3 || !string.Equals(currencyCode, baseCurrency.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ManufacturingException("manufacturing.cost_currency_requires_base_snapshot");
+
         {
             var costFactId = Guid.CreateVersion7();
-            await ExecuteAsync(context, "insert into business_manufacturing.production_actual_cost_fact(tenant_id,id,production_order_id,source_type,source_id,cost_category,amount,currency_code,quantity,source_date,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", token, tenant.Value, costFactId, orderId, request.SourceType, request.SourceId, request.CostCategory, request.Amount, request.CurrencyCode.Trim().ToUpperInvariant(), Db(request.Quantity), request.SourceDate, request.IdempotencyKey);
-            context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProductionCostFactRecordedV1", JsonSerializer.Serialize(new { productionOrderId = orderId, costFactId, legalEntityId = order.LegalEntityId, sourceReference = costFactId.ToString("D"), sourceDate = request.SourceDate, costCategory = request.CostCategory, amount = request.Amount, currencyCode = request.CurrencyCode.Trim().ToUpperInvariant() }), tenant, DateTimeOffset.UtcNow, Guid.CreateVersion7(), orderId, "manufacturing"));
+            await ExecuteAsync(context, "insert into business_manufacturing.production_actual_cost_fact(tenant_id,id,production_order_id,source_type,source_id,cost_category,amount,currency_code,quantity,source_date,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", token, tenant.Value, costFactId, orderId, sourceType, sourceId, costCategory, request.Amount, currencyCode, Db(request.Quantity), request.SourceDate, request.IdempotencyKey);
+            context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProductionCostFactRecordedV1", JsonSerializer.Serialize(new { productionOrderId = orderId, costFactId, legalEntityId = order.LegalEntityId, sourceReference = costFactId.ToString("D"), sourceDate = request.SourceDate, costCategory, amount = request.Amount, currencyCode }), tenant, DateTimeOffset.UtcNow, Guid.CreateVersion7(), orderId, "manufacturing"));
         }
         await RefreshVarianceAsync(context, tenant.Value, orderId, token);
         await ExecuteAsync(context, "update business_manufacturing.production_order set cost_state='Accumulating',updated_at=now(),row_version=row_version+1 where tenant_id=$1 and id=$2", token, tenant.Value, orderId);
@@ -749,11 +1032,31 @@ public sealed partial class ManufacturingRepository(
 
     public Task<(decimal AllocatedValue, decimal AllocatedQuantity)> GetCommittedGoodOutputTotalsAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
-        await using var command = Command(context, "select coalesce(sum(final_value),0),coalesce(sum(quantity),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and output_type='Good' and inventory_receipt_status='Committed'", tenant.Value, orderId);
+        await using var command = Command(context, "select coalesce(sum(final_value),0),coalesce(sum(base_quantity),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and output_type='Good' and inventory_receipt_status='Committed'", tenant.Value, orderId);
         await using var reader = await command.ExecuteReaderAsync(token);
         if (!await reader.ReadAsync(token)) return (0m, 0m);
         return (reader.GetDecimal(0), reader.GetDecimal(1));
     }, ct);
+
+    public Task<bool> RequiresOutputCostAllocationAsync(TenantId tenant, Guid orderId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+        await RequiresOutputCostAllocationInContextAsync(context, tenant.Value, orderId, token), ct);
+
+    private static Task<bool> RequiresOutputCostAllocationInContextAsync(ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token) =>
+        ScalarAsync<bool>(context, """
+            select exists(
+                select 1
+                from business_manufacturing.production_definition_snapshot s
+                join business_manufacturing.formula_output_line f
+                  on f.tenant_id=s.tenant_id and f.formula_version_id=s.formula_version_id
+                where s.tenant_id=$1 and s.production_order_id=$2
+                  and f.output_type in ('CoProduct','ByProduct','Loss')
+            ) or exists(
+                select 1
+                from business_manufacturing.production_actual_cost_fact f
+                where f.tenant_id=$1 and f.production_order_id=$2
+                  and f.cost_category in ('Loss','Variance')
+            )
+            """, token, tenant, orderId);
 
     public Task<ManufacturingProductionFact?> GetProductionFactAsync(Guid tenantId, Guid productionOrderId, CancellationToken cancellationToken = default) => coordinator.ExecuteAsync(new TenantId(tenantId), async (context, token) =>
     {
@@ -773,14 +1076,15 @@ public sealed partial class ManufacturingRepository(
         return new ProductionCostResponse(orderId, currency, material, labor, machine, overhead, subcontract, total, order.CompletedQty == 0 ? 0 : total / order.CompletedQty);
     }
 
-    private async Task<ProductionOrderResponse> CreateProductionOrderInContextAsync(ITransactionContext context, TenantId tenant, Guid actor, CreateProductionOrderRequest request, Guid correlationId, CancellationToken token)
+    private async Task<ProductionOrderResponse> CreateProductionOrderInContextAsync(ITransactionContext context, TenantId tenant, Guid actor, CreateProductionOrderRequest request, Guid correlationId, decimal orderConversionFactor, bool conversionVerified, CancellationToken token)
     {
         var definition = request.ProductionDefinitionId is { } definitionId
             ? await ReadDefinitionByIdAsync(context, tenant.Value, definitionId, token)
             : await ResolveDefinitionInternalAsync(context, tenant.Value, request.LegalEntityId, request.PlantId, request.ProductVariantId, request.OrderedQty, request.NeedDate, token);
         if (definition is null) throw new ManufacturingException("manufacturing.definition_missing");
         var orderId = Guid.CreateVersion7(); var number = await sequences.AllocateAsync(context, new SequenceDefinition("manufacturing.production-order", tenant, request.LegalEntityId, null, null, null, "MO-", 8, 1), token);
-        await ExecuteAsync(context, "insert into business_manufacturing.production_order(tenant_id,id,number,legal_entity_id,plant_id,product_variant_id,ordered_qty,uom_code,need_date,planned_start,planned_end,source_type,source_ref,project_id,project_task_id,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)", token, tenant.Value, orderId, number, request.LegalEntityId, request.PlantId, request.ProductVariantId, request.OrderedQty, request.UomCode, request.NeedDate, Db(request.PlannedStart), Db(request.PlannedEnd), request.SourceType, Db(request.SourceRef), Db(request.ProjectId), Db(request.ProjectTaskId), actor);
+        if (orderConversionFactor <= 0m) throw new ManufacturingException("manufacturing.output_uom_invalid");
+        await ExecuteAsync(context, "insert into business_manufacturing.production_order(tenant_id,id,number,legal_entity_id,plant_id,product_variant_id,ordered_qty,uom_code,ordered_base_quantity,order_conversion_factor_snapshot,order_conversion_verified,need_date,planned_start,planned_end,source_type,source_ref,project_id,project_task_id,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)", token, tenant.Value, orderId, number, request.LegalEntityId, request.PlantId, request.ProductVariantId, request.OrderedQty, request.UomCode, request.OrderedQty * orderConversionFactor, orderConversionFactor, conversionVerified, request.NeedDate, Db(request.PlannedStart), Db(request.PlannedEnd), request.SourceType, Db(request.SourceRef), Db(request.ProjectId), Db(request.ProjectTaskId), actor);
         var snapshot = new { definition.Id, definition.BomVersionId, definition.FormulaVersionId, definition.RoutingVersionId }; await ExecuteAsync(context, "insert into business_manufacturing.production_definition_snapshot(tenant_id,id,production_order_id,production_definition_id,bom_version_id,formula_version_id,routing_version_id,snapshot,source_hash) values($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)", token, tenant.Value, Guid.CreateVersion7(), orderId, definition.Id, Db(definition.BomVersionId), Db(definition.FormulaVersionId), Db(definition.RoutingVersionId), JsonSerializer.Serialize(snapshot), Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(snapshot))).ToLowerInvariant());
         if (definition.BomVersionId is { } bomVersionId)
         {
@@ -832,7 +1136,157 @@ public sealed partial class ManufacturingRepository(
     private static ProductionOrderResponse ReadOrder(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetGuid(3), r.GetGuid(4), r.GetDecimal(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), r.GetString(8), r.GetString(9), r.GetString(10), r.GetString(11), r.GetString(12), r.GetDecimal(13), r.GetDecimal(14), r.GetInt64(15));
     private static async Task<ProductionMaterialResponse?> ReadMaterialAsync(ITransactionContext context, Guid tenant, Guid id, CancellationToken token) { await using var c = Command(context, "select id,product_variant_id,preferred_product_variant_id,required_qty,reserved_qty,issued_qty,consumed_qty,returned_qty,scrapped_qty,uom_code,state from business_manufacturing.production_material_requirement where tenant_id=$1 and id=$2", tenant, id); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? new(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetDecimal(6), r.GetDecimal(7), r.GetDecimal(8), r.GetString(9), r.GetString(10)) : null; }
     private static async Task<(Guid RequirementId, string? RequestHash)?> ReadMaterialReplayAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token) { await using var c = Command(context, "select requirement_id,request_hash from business_manufacturing.production_material_event where tenant_id=$1 and source_key=$2", tenant, key); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? (r.GetGuid(0), r.IsDBNull(1) ? null : r.GetString(1)) : null; }
-    private static async Task<(ProductionOutputResponse Response, string? RequestHash)?> ReadOutputReplayAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token) { await using var c = Command(context, "select id,production_order_id,product_variant_id,quantity,output_type,inventory_receipt_status,idempotency_key,request_hash from business_manufacturing.production_output where tenant_id=$1 and idempotency_key=$2", tenant, key); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? (new ProductionOutputResponse(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetString(6)), r.IsDBNull(7) ? null : r.GetString(7)) : null; }
+    private static async Task<(ProductionOutputResponse Response, string? RequestHash, Guid? InventoryOperationId)?> ReadOutputReplayAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token) { await using var c = Command(context, "select id,production_order_id,product_variant_id,quantity,output_type,inventory_receipt_status,idempotency_key,request_hash,inventory_operation_id from business_manufacturing.production_output where tenant_id=$1 and idempotency_key=$2", tenant, key); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? (new ProductionOutputResponse(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetString(6)), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetGuid(8)) : null; }
+    private static async Task<ProductionOutputIntentSnapshot?> ReadOutputIntentAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token, bool forUpdate = false)
+    {
+        await using var command = Command(context, $"select id,production_order_id,product_variant_id,quantity,output_type,inventory_receipt_status,idempotency_key,request_hash,inventory_operation_id,request_payload,base_quantity,order_uom_quantity,conversion_factor_snapshot,unit_cost_snapshot,currency_code,conversion_snapshot_verified,uom_code,lot_id,serial_id from business_manufacturing.production_output where tenant_id=$1 and idempotency_key=$2{(forUpdate ? " for update" : string.Empty)}", tenant, key);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return null;
+        var response = new ProductionOutputResponse(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetDecimal(3), reader.GetString(4), reader.GetString(5), reader.GetString(6));
+        var requestHash = reader.IsDBNull(7) ? null : reader.GetString(7);
+        Guid? operationId = reader.IsDBNull(8) ? null : reader.GetGuid(8);
+        var request = JsonSerializer.Deserialize<OutputReportRequest>(reader.GetString(9)) ?? throw new ManufacturingException("manufacturing.output_recovery_required");
+        var conversionVerified = reader.GetBoolean(15);
+        var currencyCode = reader.IsDBNull(14) ? null : reader.GetString(14).Trim();
+        if (request.Quantity != response.Quantity || !string.Equals(request.OutputType, response.OutputType, StringComparison.Ordinal)
+            || !string.Equals(request.IdempotencyKey, response.IdempotencyKey, StringComparison.Ordinal)
+            || request.ProductVariantId != response.ProductVariantId
+            || !string.Equals(request.UomCode, reader.GetString(16), StringComparison.OrdinalIgnoreCase)
+            || request.LotId != (reader.IsDBNull(17) ? null : reader.GetGuid(17))
+            || request.SerialId != (reader.IsDBNull(18) ? null : reader.GetGuid(18)))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
+        decimal? unitCostSnapshot = reader.IsDBNull(13) ? (decimal?)null : reader.GetDecimal(13);
+        if (conversionVerified && (unitCostSnapshot is null || request.ProvisionalValue != unitCostSnapshot
+            || !string.Equals(request.CurrencyCode?.Trim(), currencyCode, StringComparison.OrdinalIgnoreCase)))
+            throw new ManufacturingException("manufacturing.output_recovery_required");
+        var payloadIsComplete = HasCompleteOutputRequestSnapshot(reader.GetString(9));
+        return new ProductionOutputIntentSnapshot(response, request, reader.IsDBNull(10) ? null : reader.GetDecimal(10), reader.IsDBNull(11) ? null : reader.GetDecimal(11), reader.IsDBNull(12) ? null : reader.GetDecimal(12), unitCostSnapshot, currencyCode, requestHash, operationId, conversionVerified, payloadIsComplete);
+    }
+
+    private static bool HasCompleteOutputRequestSnapshot(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+            string[] immutableFields = ["Quantity", "UomCode", "OutputType", "OperationId", "LotId", "SerialId", "WarehouseId", "LocationId", "EnteredUomId", "ConversionFactorSnapshot", "ProductVariantId"];
+            return immutableFields.All(field => document.RootElement.TryGetProperty(field, out _));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+    private static async Task<ProductionOrderOutputContext?> ReadOutputOrderContextAsync(ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token)
+    {
+        await using var command = Command(context, "select o.id,o.number,o.legal_entity_id,o.plant_id,o.product_variant_id,o.ordered_qty,o.uom_code,o.need_date,o.state,o.material_state,o.operation_state,o.quality_state,o.cost_state,o.completed_qty,o.scrap_qty,o.row_version,o.ordered_base_quantity,o.order_conversion_factor_snapshot,o.order_conversion_verified from business_manufacturing.production_order o where o.tenant_id=$1 and o.id=$2", tenant, orderId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return null;
+        return new ProductionOrderOutputContext(ReadOrder(reader), reader.IsDBNull(16) ? null : reader.GetDecimal(16), reader.IsDBNull(17) ? null : reader.GetDecimal(17), reader.GetBoolean(18));
+    }
+
+    private static async Task LockProductionOrderAsync(ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token)
+    {
+        var locked = await ScalarAsync<Guid?>(context,
+            "select id from business_manufacturing.production_order where tenant_id=$1 and id=$2 for update", token, tenant, orderId);
+        if (locked is null) throw new ManufacturingException("manufacturing.production_order_not_found");
+    }
+
+    private static async Task<(bool HasCost, string CurrencyCode, decimal TotalCost)> ReadOutputWipAuthorityAsync(
+        ITransactionContext context, Guid tenant, Guid orderId, CancellationToken token)
+    {
+        await using var command = Command(context,
+            "select count(distinct currency_code),min(currency_code),coalesce(sum(amount),0) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2",
+            tenant, orderId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return (false, string.Empty, 0m);
+        var currencyCount = reader.GetInt64(0);
+        var persistedCurrency = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim().ToUpperInvariant();
+        if (currencyCount > 1) throw new ManufacturingException("manufacturing.output_cost_currency_mismatch");
+        return (currencyCount == 1,
+            persistedCurrency, reader.GetDecimal(2));
+    }
+
+    private static async Task<(bool CurrencyConsistent, decimal AllocatedValue)> ReadCommittedGoodOutputAuthorityAsync(
+        ITransactionContext context, Guid tenant, Guid orderId, Guid currentOutputId, string currencyCode, CancellationToken token)
+    {
+        await using var command = Command(context,
+            "select count(*) filter(where final_value is null or currency_code is null or btrim(currency_code)<>$4),coalesce(sum(final_value),0) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and id<>$3 and output_type='Good' and inventory_receipt_status='Committed'",
+            tenant, orderId, currentOutputId, currencyCode.Trim().ToUpperInvariant());
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return (false, 0m);
+        return (reader.GetInt64(0) == 0, reader.GetDecimal(1));
+    }
+    private static string HashOutputRequest(Guid orderId, OutputReportRequest request) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        orderId,
+        request.Quantity,
+        request.UomCode,
+        request.OutputType,
+        request.IdempotencyKey,
+        request.OperationId,
+        request.ProvisionalValue,
+        request.CurrencyCode,
+        request.LotId,
+        request.SerialId,
+        request.WarehouseId,
+        request.LocationId,
+        request.EnteredUomId,
+        request.ConversionFactorSnapshot,
+        request.ProductVariantId
+    }))).ToLowerInvariant();
+    private static bool IsOutputRequestHashCompatible(ProductionOutputIntentSnapshot existing, Guid orderId, OutputReportRequest request, string currentHash)
+    {
+        if (existing.Response.ProductionOrderId != orderId) return false;
+        var stored = existing.Request;
+        if (!string.Equals(stored.IdempotencyKey, request.IdempotencyKey, StringComparison.Ordinal)
+            || stored.Quantity != request.Quantity
+            || !string.Equals(stored.UomCode, request.UomCode, StringComparison.Ordinal)
+            || !string.Equals(stored.OutputType, request.OutputType, StringComparison.Ordinal)
+            || stored.OperationId != request.OperationId
+            || request.ProvisionalValue is { } requestedProvisionalValue && requestedProvisionalValue != existing.UnitCostSnapshot
+            || request.CurrencyCode is { } requestedCurrencyCode && !string.Equals(requestedCurrencyCode.Trim(), existing.CurrencyCode, StringComparison.OrdinalIgnoreCase)
+            || stored.LotId != request.LotId
+            || stored.SerialId != request.SerialId
+            || stored.WarehouseId != request.WarehouseId
+            || stored.LocationId != request.LocationId
+            || stored.EnteredUomId != request.EnteredUomId
+            || stored.ConversionFactorSnapshot != request.ConversionFactorSnapshot
+            || (stored.ProductVariantId ?? existing.Response.ProductVariantId) != (request.ProductVariantId ?? existing.Response.ProductVariantId)) return false;
+        if (request.ProductVariantId is { } requestedVariant && requestedVariant != existing.Response.ProductVariantId) return false;
+        if (request.InventoryOperationId is { } requestedOperation && requestedOperation != existing.InventoryOperationId) return false;
+        if (!string.IsNullOrWhiteSpace(existing.RequestHash) && string.Equals(existing.RequestHash, currentHash, StringComparison.Ordinal)) return true;
+        if (string.IsNullOrWhiteSpace(existing.RequestHash))
+        {
+            // Legacy conversion snapshots are deliberately unverified because the old
+            // request payload did not retain every Catalog identity/factor. Comparing
+            // only the columns that survived would accept an ambiguous changed replay.
+            if (!existing.RequestSnapshotComplete || !existing.ConversionVerified || existing.BaseQuantity is null or <= 0m
+                || existing.OrderUomQuantity is null or <= 0m || existing.ConversionFactorSnapshot is null or <= 0m)
+                return false;
+            return request.InventoryOperationId is null || request.InventoryOperationId == existing.InventoryOperationId;
+        }
+        if (string.Equals(existing.RequestHash, currentHash, StringComparison.Ordinal)) return true;
+        // Older rows fingerprinted the server-resolved variant and Inventory operation.
+        var legacyRequest = request with { ProductVariantId = request.ProductVariantId ?? existing.Response.ProductVariantId, InventoryOperationId = existing.InventoryOperationId };
+        var legacyHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            orderId,
+            legacyRequest.Quantity,
+            legacyRequest.UomCode,
+            legacyRequest.OutputType,
+            legacyRequest.OperationId,
+            legacyRequest.LotId,
+            legacyRequest.SerialId,
+            legacyRequest.WarehouseId,
+            legacyRequest.LocationId,
+            legacyRequest.EnteredUomId,
+            legacyRequest.ConversionFactorSnapshot,
+            legacyRequest.ProductVariantId,
+            legacyRequest.InventoryOperationId
+        }))).ToLowerInvariant();
+        return string.Equals(existing.RequestHash, legacyHash, StringComparison.Ordinal);
+    }
     private static async Task<ProductionOutputResponse?> ReadOutputByKeyAsync(ITransactionContext context, Guid tenant, string key, CancellationToken token) { var replay = await ReadOutputReplayAsync(context, tenant, key, token); return replay?.Response; }
     private static async Task<PlanningRunResponse?> ReadPlanningRunAsync(ITransactionContext context, Guid tenant, Guid id, CancellationToken token) { await using var c = Command(context, "select id,legal_entity_id,plant_id,horizon_start,horizon_end,state,(select count(*) from business_manufacturing.planning_demand where tenant_id=$1 and planning_run_id=$2),(select count(*) from business_manufacturing.planned_supply where tenant_id=$1 and planning_run_id=$2),(select count(*) from business_manufacturing.planning_exception where tenant_id=$1 and planning_run_id=$2) from business_manufacturing.planning_run where tenant_id=$1 and id=$2", tenant, id); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetFieldValue<DateOnly>(3), r.GetFieldValue<DateOnly>(4), r.GetString(5), r.GetInt32(6), r.GetInt32(7), r.GetInt32(8)) : null; }
     private static async Task<(Guid Id, Guid ProductVariantId, DateOnly NeedDate, DateOnly? SuggestedStart, decimal Quantity, string UomCode, string State, Guid? FirmedOrderId)?> ReadSupplyAsync(ITransactionContext context, Guid tenant, Guid id, CancellationToken token) { await using var c = Command(context, "select id,product_variant_id,need_date,suggested_start,quantity,uom_code,state,firmed_order_id from business_manufacturing.planned_supply where tenant_id=$1 and id=$2 for update", tenant, id); await using var r = await c.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? (r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3), r.GetDecimal(4), r.GetString(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)) : null; }

@@ -6,17 +6,18 @@ import { NoLegalEntityPrompt } from "../components/no-legal-entity-prompt.tsx";
 import { RecordCostFactDialog } from "../features/costing/record-cost-fact-dialog.tsx";
 import { CloseReadinessPanel } from "../features/orders/close-readiness-panel.tsx";
 import { useManufacturingScope } from "../hooks/use-manufacturing-scope.ts";
-import { useOrdersQuery, useCostingSummaryQuery } from "../hooks/use-manufacturing.ts";
+import { useOrdersQuery, useCostQuery, useCostingSummaryQuery } from "../hooks/use-manufacturing.ts";
 import { Button } from "../../../components/primitives/button.tsx";
 import { BdiText } from "../../../components/formatting/bidi-text.tsx";
 
 export function ManufacturingCostingPage(): React.JSX.Element {
   const { t } = useTranslation("manufacturing");
-  const { legalEntityId, isReady } = useManufacturingScope();
+  const { legalEntityId, isReady, baseCurrencyCode } = useManufacturingScope();
 
   const { data: orders = [], isLoading: isOrdersLoading } = useOrdersQuery(legalEntityId);
   const { data: costingSummary, isLoading: isSummaryLoading, isError: isSummaryError } = useCostingSummaryQuery(legalEntityId);
   const [selectedOrderIdForCost, setSelectedOrderIdForCost] = useState<string | null>(null);
+  const { data: selectedOrderCost } = useCostQuery(selectedOrderIdForCost ?? "");
   const [inspectedOrderId, setInspectedOrderId] = useState<string | null>(null);
 
   if (!isReady) {
@@ -174,6 +175,7 @@ export function ManufacturingCostingPage(): React.JSX.Element {
           isOpen={Boolean(selectedOrderIdForCost)}
           onClose={() => setSelectedOrderIdForCost(null)}
           orderId={selectedOrderIdForCost}
+          currencyCode={selectedOrderCost?.currencyCode ?? baseCurrencyCode ?? ""}
         />
       )}
     </div>

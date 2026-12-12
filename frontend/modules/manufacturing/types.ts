@@ -603,6 +603,23 @@ export interface OutputReportRequest {
   readonly productVariantId?: string | null | undefined;
 }
 
+export interface OutputWarehouseChoice {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly locationMode: string;
+  readonly defaultLocationId?: string | null;
+}
+
+export interface OutputLocationChoice {
+  readonly id: string;
+  readonly warehouseId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly parentLocationId?: string | null;
+  readonly canReceiveInto: boolean;
+}
+
 export interface ScrapReportRequest {
   readonly quantity: number;
   readonly uomCode: string;

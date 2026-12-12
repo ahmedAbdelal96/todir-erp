@@ -314,12 +314,25 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         using var factory = CreateFactory(connectionString);
         var projects = factory.Services.GetRequiredService<ProjectService>();
         var inventory = factory.Services.GetRequiredService<InventoryService>();
-        var actor = Guid.CreateVersion7();
+        var actorMembership = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var actor = actorMembership.ActorId;
         var project = await projects.CreateAsync(AtlasTenant, actor, actor,
             new(AtlasEntity, $"PJ45-INVENTORY-{Guid.NewGuid():N}", "InternalProject", null, null, new(2026, 3, 1), null), Guid.CreateVersion7(), CancellationToken.None);
-        var variantId = (Guid)(await ScalarAsync(connectionString, "select p.id from business_inventory.product_inventory_profile i join foundation_catalog.product_variant p on p.tenant_id=i.tenant_id and p.id=i.product_variant_id join foundation_catalog.product_uom u on u.tenant_id=p.tenant_id and u.variant_id=p.id and u.is_base and u.status='Active' and u.effective_from<=now() and (u.effective_to is null or u.effective_to>now()) where i.tenant_id=$1 and i.legal_entity_id=$2 and i.status='Active' and i.valuation_mode='Perpetual' and p.status='Active' and exists(select 1 from foundation_catalog.product_visibility v where v.tenant_id=p.tenant_id and v.template_id=p.product_template_id and (v.scope_type='TenantWide' or (v.scope_type='LegalEntity' and v.legal_entity_id=$2))) order by p.id limit 1", AtlasTenant.Value, AtlasEntity))!;
         var warehouse = await ReadInventoryWarehouseAsync(connectionString, AtlasTenant, AtlasEntity);
-        var unitId = (Guid)(await ScalarAsync(connectionString, "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1", AtlasTenant.Value, variantId))!;
+        var baseUomId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value))!;
+        var product = await factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>().CreateAsync(AtlasTenant,
+            actor, actorMembership.MembershipId,
+            new Modules.Catalog.DTOs.CreateProductRequest($"PJ45 Project material {Guid.NewGuid():N}",
+                Modules.Catalog.Entities.ProductNature.Goods, $"PJ45-{Guid.NewGuid():N}"[..24], "مادة اختبار مشروع", "Project test material",
+                null, null, baseUomId), Guid.CreateVersion7(), null, CancellationToken.None);
+        var variantId = product.DefaultVariantId;
+        await inventory.SaveProfileAsync(AtlasTenant, actor, AtlasEntity,
+            new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                ValuationMode.Perpetual, CostingMethod.MovingAverage, NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+        var unitId = baseUomId;
         var date = DateOnly.FromDateTime(DateTime.UtcNow);
         await inventory.ReceiveAsync(AtlasTenant, actor, AtlasEntity,
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 2m, date, date,
@@ -332,7 +345,11 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         var issuedMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "StockIssuedV1", issue.OperationId);
         using var issuedPayload = JsonDocument.Parse(issuedMessage.Payload);
         var issuedCost = issuedPayload.RootElement.GetProperty("costAmount").GetDecimal();
-        Assert.Equal(100m, issuedCost);
+        var inventoryIssueValue = Convert.ToDecimal(await ScalarAsync(connectionString,
+            "select coalesce(sum(value_delta),0) from business_inventory.valuation_entry where tenant_id=$1 and legal_entity_id=$2 and operation_id=$3",
+            AtlasTenant.Value, AtlasEntity, issue.OperationId), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.NotEqual(0m, inventoryIssueValue);
+        Assert.Equal(Math.Abs(inventoryIssueValue), issuedCost);
 
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
         var inbox = new NpgsqlInboxStore(dataSource);

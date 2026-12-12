@@ -12,6 +12,92 @@ namespace KernelIntegrationTests;
 public sealed class InventoryTransferAuthorizationAcceptanceTests
 {
     [Fact]
+    public async Task CostedReceiptRequiresSeparateValuationPermissionWithoutExposingCost()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the Inventory cost authorization acceptance test.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the Inventory cost authorization acceptance test.");
+
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadValuedReceiptFixtureAsync(admin);
+        var membership = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
+        var receiptRoleId = Guid.CreateVersion7();
+        var valuationRoleId = Guid.CreateVersion7();
+        await GrantRoleAsync(admin, fixture.TenantId, receiptRoleId, membership.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.receipt.confirm");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var actor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+
+        try
+        {
+            await LoginAsync(actor, "office@atlas.com");
+            var deniedKey = $"cost-auth-denied-{Guid.CreateVersion7():N}";
+            var route = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/receipts/confirm";
+            var request = new
+            {
+                ProductVariantId = fixture.ProductVariantId,
+                WarehouseId = fixture.SourceWarehouseId,
+                LocationId = fixture.SourceLocationId,
+                EnteredUomId = fixture.UomId,
+                EnteredQuantity = 1m,
+                OperationalDate = fixture.Today,
+                PostingDate = fixture.Today,
+                IdempotencyKey = deniedKey,
+                SourceModule = "inventory",
+                Status = "Available",
+                UnitCost = 10m,
+                CurrencyCode = "EGP"
+            };
+
+            using (var denied = await SendAsync(actor, HttpMethod.Post, route, request))
+                Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Equal(0L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",
+                fixture.TenantId, fixture.EntityId, deniedKey));
+
+            await GrantRoleAsync(admin, fixture.TenantId, valuationRoleId, membership.MembershipId, "LegalEntity", fixture.EntityId,
+                "inventory.revaluation.manage");
+            var acceptedKey = $"cost-auth-allowed-{Guid.CreateVersion7():N}";
+            using (var accepted = await SendAsync(actor, HttpMethod.Post, route, new
+                   {
+                       request.ProductVariantId,
+                       request.WarehouseId,
+                       request.LocationId,
+                       request.EnteredUomId,
+                       request.EnteredQuantity,
+                       request.OperationalDate,
+                       request.PostingDate,
+                       IdempotencyKey = acceptedKey,
+                       request.SourceModule,
+                       request.Status,
+                       request.UnitCost,
+                       request.CurrencyCode
+                   }))
+            {
+                var body = await accepted.Content.ReadAsStringAsync();
+                Assert.True(accepted.StatusCode == HttpStatusCode.Created,
+                    $"Receipt with separate valuation permission failed: {accepted.StatusCode}: {body}");
+                Assert.DoesNotContain("unitCost", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("valuationAmount", body, StringComparison.OrdinalIgnoreCase);
+            }
+            Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_operation o join business_inventory.valuation_entry v on v.tenant_id=o.tenant_id and v.operation_id=o.id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.idempotency_key=$3 and v.value_delta=10 and v.currency_code='EGP'",
+                fixture.TenantId, fixture.EntityId, acceptedKey));
+        }
+        finally
+        {
+            await RevokeRoleAsync(admin, fixture.TenantId, receiptRoleId, membership.MembershipId);
+            await RevokeRoleAsync(admin, fixture.TenantId, valuationRoleId, membership.MembershipId);
+        }
+    }
+
+    [Fact]
     public async Task MultiLineTransferRequiresSourceAndDestinationRolesAndHonorsRevocation()
     {
         var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
@@ -25,7 +111,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         var sourceRoleId = Guid.CreateVersion7();
         var destinationRoleId = Guid.CreateVersion7();
         var sourceIdentity = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
-        var destinationIdentity = await ReadMembershipAsync(admin, fixture.TenantId, "staff-026@atlas.com");
+        var destinationIdentity = await ReadMembershipAsync(admin, fixture.TenantId, "staff-027@atlas.com");
         await GrantRoleAsync(admin, fixture.TenantId, sourceRoleId, sourceIdentity.MembershipId, "Branch", fixture.SourceBranchId,
             "inventory.transfer.ship");
         await GrantRoleAsync(admin, fixture.TenantId, destinationRoleId, destinationIdentity.MembershipId, "LegalEntity", fixture.EntityId,
@@ -43,7 +129,9 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         {
             await LoginAsync(administrator, "admin@atlas.com");
             await LoginAsync(sourceActor, "office@atlas.com");
-            await LoginAsync(destinationActor, "staff-026@atlas.com");
+            await LoginAsync(destinationActor, "staff-027@atlas.com");
+            fixture = fixture with { DestinationWarehouseId = await CreateBranchlessWarehouseAsync(administrator, fixture) };
+            fixture = fixture with { DestinationLocationId = await ReadDefaultLocationAsync(administrator, fixture) };
 
             var document = await CreateDocumentAsync(administrator, fixture);
             var documentId = document.GetProperty("id").GetGuid();
@@ -89,7 +177,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
 
             await RevokeRoleAsync(admin, fixture.TenantId, destinationRoleId, destinationIdentity.MembershipId);
             using var revokedDestinationActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
-            await LoginAsync(revokedDestinationActor, "staff-026@atlas.com");
+            await LoginAsync(revokedDestinationActor, "staff-027@atlas.com");
             using (var revokedReceiveResponse = await SendAsync(revokedDestinationActor, HttpMethod.Post,
                        $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}/lines/{revokedLineId:D}/receipts",
                        new { Quantity = 1m, IdempotencyKey = $"revoked-receipt-{Guid.CreateVersion7():N}", OperationalDate = fixture.Today, PostingDate = fixture.Today }))
@@ -106,6 +194,167 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             await RevokeRoleAsync(admin, fixture.TenantId, sourceRoleId, sourceIdentity.MembershipId);
             await RevokeRoleAsync(admin, fixture.TenantId, destinationRoleId, destinationIdentity.MembershipId);
         }
+    }
+
+    [Fact]
+    public async Task PhysicalCountPostingRechecksPermissionAfterIndependentApproval()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the Inventory count authorization acceptance test.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the Inventory count authorization acceptance test.");
+
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadFixtureAsync(admin);
+        var creatorRoleIds = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
+        var approverRoleId = Guid.CreateVersion7();
+        var postingRoleId = Guid.CreateVersion7();
+        var reauthorizedPostingRoleId = Guid.CreateVersion7();
+        var creator = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
+        var reviewer = await ReadMembershipAsync(admin, fixture.TenantId, "staff-027@atlas.com");
+        var poster = await ReadMembershipAsync(admin, fixture.TenantId, "staff-028@atlas.com");
+
+        await GrantRoleAsync(admin, fixture.TenantId, creatorRoleIds[0], creator.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.count.create");
+        await GrantRoleAsync(admin, fixture.TenantId, creatorRoleIds[1], creator.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.count.enter");
+        await GrantRoleAsync(admin, fixture.TenantId, approverRoleId, reviewer.MembershipId, "LegalEntity", fixture.EntityId,
+            "inventory.count.approve");
+        await GrantRoleAsync(admin, fixture.TenantId, postingRoleId, poster.MembershipId, "LegalEntity", fixture.EntityId,
+            "inventory.count.post");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var creatorActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var reviewerActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var posterActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        JsonElement? previousPolicy = null;
+        Guid? countId = null;
+
+        try
+        {
+            await LoginAsync(administrator, "admin@atlas.com");
+            await LoginAsync(creatorActor, "office@atlas.com");
+            await LoginAsync(reviewerActor, "staff-027@atlas.com");
+            await LoginAsync(posterActor, "staff-028@atlas.com");
+
+            using (var policyResponse = await SendAsync(administrator, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/policy", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, policyResponse.StatusCode);
+                previousPolicy = JsonSerializer.Deserialize<JsonElement>(await policyResponse.Content.ReadAsStringAsync());
+            }
+            using (var setPolicy = await SendAsync(administrator, HttpMethod.Put,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/policy",
+                       new { AdjustmentApprovalMode = "ApprovalRequired", SeparationOfDuties = true, OperationalCutoffDate = (DateOnly?)null }))
+                Assert.Equal(HttpStatusCode.OK, setPolicy.StatusCode);
+
+            using (var create = await SendAsync(creatorActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts",
+                       new { WarehouseId = fixture.SourceWarehouseId, Mode = "Simple", LocationScopeId = fixture.SourceLocationId }))
+            {
+                Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+                countId = JsonSerializer.Deserialize<JsonElement>(await create.Content.ReadAsStringAsync()).GetProperty("id").GetGuid();
+            }
+
+            var allLines = new List<JsonElement>();
+            var page = 1;
+            int total;
+            do
+            {
+                using var response = await SendAsync(creatorActor, HttpMethod.Get,
+                    $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/lines?page={page}&pageSize=100", null);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var document = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+                allLines.AddRange(document.GetProperty("items").EnumerateArray().Select(item => item.Clone()));
+                total = document.GetProperty("totalCount").GetInt32();
+                page++;
+            } while (allLines.Count < total);
+
+            var target = allLines.FirstOrDefault(item => item.GetProperty("productVariantId").GetGuid() == fixture.ProductVariantId
+                && item.GetProperty("expected").GetDecimal() > 1m);
+            Assert.NotEqual(default, target);
+            var entries = allLines.Select(item => new
+            {
+                LineId = item.GetProperty("id").GetGuid(),
+                CountedBaseQuantity = item.GetProperty("expected").GetDecimal()
+                    - (item.GetProperty("id").GetGuid() == target.GetProperty("id").GetGuid() ? 1m : 0m)
+            }).ToArray();
+            foreach (var chunk in entries.Chunk(500))
+            {
+                using var entry = await SendAsync(creatorActor, HttpMethod.Post,
+                    $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/entries", new { Lines = chunk });
+                Assert.Equal(HttpStatusCode.OK, entry.StatusCode);
+            }
+            using (var submit = await SendAsync(creatorActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/submit", new { }))
+                Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+            using (var approve = await SendAsync(reviewerActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/approve", new { }))
+                Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+            await RevokeRoleAsync(admin, fixture.TenantId, postingRoleId, poster.MembershipId);
+            var countPostingKey = $"count-post-retry-{Guid.CreateVersion7():N}";
+            using (var revokedPost = await SendAsync(posterActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/post", new { }, countPostingKey))
+                Assert.Equal(HttpStatusCode.Forbidden, revokedPost.StatusCode);
+            Assert.Equal(0L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_document_id=$3", fixture.TenantId, fixture.EntityId, countId.Value));
+
+            await GrantRoleAsync(admin, fixture.TenantId, reauthorizedPostingRoleId, poster.MembershipId, "LegalEntity", fixture.EntityId,
+                "inventory.count.post");
+            using var reauthorizedReviewer = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+            await LoginAsync(reauthorizedReviewer, "staff-028@atlas.com");
+            using (var recoveredPost = await SendAsync(reauthorizedReviewer, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/post", new { }, countPostingKey))
+            {
+                var body = await recoveredPost.Content.ReadAsStringAsync();
+                Assert.True(recoveredPost.StatusCode == HttpStatusCode.OK,
+                    $"Approved count posting failed after valid reauthorization: {recoveredPost.StatusCode}: {body}");
+            }
+            Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_document_id=$3", fixture.TenantId, fixture.EntityId, countId.Value));
+        }
+        finally
+        {
+            try
+            {
+                if (previousPolicy is { } policy)
+                {
+                    var mode = policy.GetProperty("adjustmentApprovalMode").GetString();
+                    var separationOfDuties = policy.GetProperty("separationOfDuties").GetBoolean();
+                    DateOnly? cutoff = policy.GetProperty("operationalCutoffDate").ValueKind == JsonValueKind.String
+                        ? DateOnly.Parse(policy.GetProperty("operationalCutoffDate").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
+                        : null;
+                    using var restorePolicy = await SendAsync(administrator, HttpMethod.Put,
+                        $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/policy",
+                        new { AdjustmentApprovalMode = mode, SeparationOfDuties = separationOfDuties, OperationalCutoffDate = cutoff });
+                }
+            }
+            finally
+            {
+                foreach (var roleId in creatorRoleIds) await RevokeRoleAsync(admin, fixture.TenantId, roleId, creator.MembershipId);
+                await RevokeRoleAsync(admin, fixture.TenantId, approverRoleId, reviewer.MembershipId);
+                await RevokeRoleAsync(admin, fixture.TenantId, postingRoleId, poster.MembershipId);
+                await RevokeRoleAsync(admin, fixture.TenantId, reauthorizedPostingRoleId, poster.MembershipId);
+            }
+        }
+    }
+
+    private static async Task<long> CountAsync(NpgsqlConnection connection, Guid tenantId, string sql, params object[] values)
+    {
+        await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            tenantContext.Parameters.AddWithValue(tenantId.ToString("D"));
+            await tenantContext.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var value in values) command.Parameters.AddWithValue(value);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task<JsonElement> CreateDocumentAsync(HttpClient client, Fixture fixture)
@@ -136,19 +385,56 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
     {
         await using var command = new NpgsqlCommand("""
             select source.tenant_id, source.legal_entity_id, source.branch_id, source.id, source.default_location_id,
-                   destination.id, destination.default_location_id, balance.product_variant_id,
+                   balance.product_variant_id,
                    (select uom_id from foundation_catalog.product_uom where tenant_id=source.tenant_id and variant_id=balance.product_variant_id and is_base and status='Active' order by effective_from desc limit 1),
                    (select id from platform.legal_entity where tenant_id=source.tenant_id and id<>source.legal_entity_id order by id limit 1)
             from business_inventory.warehouse source
-            join business_inventory.warehouse destination on destination.tenant_id=source.tenant_id and destination.legal_entity_id=source.legal_entity_id and destination.branch_id is null and destination.id<>source.id
             join business_inventory.stock_balance balance on balance.tenant_id=source.tenant_id and balance.legal_entity_id=source.legal_entity_id and balance.warehouse_id=source.id and balance.stock_status='Available' and balance.on_hand_base_quantity-balance.reserved_base_quantity>1
             where source.tenant_id=(select id from platform.tenant where slug='atlas-trading') and source.branch_id is not null
-            order by source.code, destination.code, balance.product_variant_id limit 1
+            order by source.code, balance.product_variant_id limit 1
             """, connection);
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync(), "The seeded Atlas transfer authorization fixture is missing.");
         return new((Guid)reader[0], (Guid)reader[1], (Guid)reader[2], (Guid)reader[3], (Guid)reader[4],
-            (Guid)reader[5], (Guid)reader[6], (Guid)reader[7], (Guid)reader[8], (Guid)reader[9], DateOnly.FromDateTime(DateTime.UtcNow));
+            Guid.Empty, Guid.Empty, (Guid)reader[5], (Guid)reader[6], (Guid)reader[7], DateOnly.FromDateTime(DateTime.UtcNow));
+    }
+
+    private static async Task<Fixture> ReadValuedReceiptFixtureAsync(NpgsqlConnection connection)
+    {
+        await using var command = new NpgsqlCommand("""
+            select source.tenant_id, source.legal_entity_id, source.branch_id, source.id, source.default_location_id,
+                   profile.product_variant_id,
+                   (select pu.uom_id from foundation_catalog.product_uom pu where pu.tenant_id=source.tenant_id and pu.variant_id=profile.product_variant_id and pu.is_base and pu.status='Active' order by pu.effective_from desc limit 1),
+                   (select id from platform.legal_entity where tenant_id=source.tenant_id and id<>source.legal_entity_id order by id limit 1)
+            from business_inventory.warehouse source
+            join business_inventory.product_inventory_profile profile on profile.tenant_id=source.tenant_id and profile.legal_entity_id=source.legal_entity_id and profile.valuation_mode='Perpetual' and profile.tracking_mode='Quantity' and profile.inventory_state='StockTracked'
+            where source.tenant_id=(select id from platform.tenant where slug='atlas-trading') and source.branch_id is not null
+            order by source.code, profile.product_variant_id limit 1
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "The seeded Atlas valued, quantity-tracked receipt fixture is missing.");
+        return new((Guid)reader[0], (Guid)reader[1], (Guid)reader[2], (Guid)reader[3], (Guid)reader[4],
+            Guid.Empty, Guid.Empty, (Guid)reader[5], (Guid)reader[6], (Guid)reader[7], DateOnly.FromDateTime(DateTime.UtcNow));
+    }
+
+    private static async Task<Guid> CreateBranchlessWarehouseAsync(HttpClient administrator, Fixture fixture)
+    {
+        using var response = await SendAsync(administrator, HttpMethod.Post,
+            $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/warehouses",
+            new { Code = $"AUTH-{Guid.CreateVersion7():N}"[..13], Name = "Acceptance destination", LocationMode = "WarehouseOnly", BranchId = (Guid?)null });
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Created, $"Branchless destination creation failed: {response.StatusCode}: {body}");
+        return JsonSerializer.Deserialize<JsonElement>(body).GetProperty("id").GetGuid();
+    }
+
+    private static async Task<Guid> ReadDefaultLocationAsync(HttpClient administrator, Fixture fixture)
+    {
+        using var response = await SendAsync(administrator, HttpMethod.Get,
+            $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/warehouses", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        return body.EnumerateArray().Single(row => row.GetProperty("id").GetGuid() == fixture.DestinationWarehouseId)
+            .GetProperty("defaultLocationId").GetGuid();
     }
 
     private static async Task<(Guid ActorId, Guid MembershipId)> ReadMembershipAsync(NpgsqlConnection connection, Guid tenantId, string email)
@@ -184,17 +470,19 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
     private static async Task LoginAsync(HttpClient client, string email)
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login") { Content = JsonContent.Create(new { email, password = "TodirDev2026!" }) };
+        var password = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? "TodirDev2026!";
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login") { Content = JsonContent.Create(new { email, password }) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object? body)
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object? body, string? idempotencyKey = null)
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        if (!string.IsNullOrWhiteSpace(idempotencyKey)) request.Headers.Add("Idempotency-Key", idempotencyKey);
         return await client.SendAsync(request);
     }
 

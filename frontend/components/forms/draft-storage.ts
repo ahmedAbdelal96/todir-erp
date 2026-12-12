@@ -7,6 +7,7 @@ export interface DraftStorageAdapter {
   saveDraft<T>(key: string, data: T): Promise<void> | void;
   loadDraft<T>(key: string): Promise<StoredDraft<T> | null> | StoredDraft<T> | null;
   clearDraft(key: string): Promise<void> | void;
+  clearSession?(): void;
 }
 
 class SessionStorageDraftAdapter implements DraftStorageAdapter {
@@ -47,6 +48,10 @@ class SessionStorageDraftAdapter implements DraftStorageAdapter {
     }
     this.memoryFallback.delete(key);
   }
+
+  clearSession(): void {
+    this.memoryFallback.clear();
+  }
 }
 
 /**
@@ -69,4 +74,20 @@ export function loadFormDraft<T>(key: string): Promise<StoredDraft<T> | null> | 
 
 export function clearFormDraft(key: string): Promise<void> | void {
   return currentDraftAdapter.clearDraft(key);
+}
+
+export function clearSessionFormDrafts(): void {
+  currentDraftAdapter.clearSession?.();
+  try {
+    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.sessionStorage.key(index);
+      if (key && (key.startsWith("erp.draft.")
+        || key.startsWith("inventory.openingBatch.recovery:")
+        || key.startsWith("inventory-count-pending-scan:"))) {
+        window.sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Clearing session-bound recovery data is best-effort when storage is unavailable.
+  }
 }
