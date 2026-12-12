@@ -368,6 +368,66 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                 "select count(distinct j.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id join finance_ledger.journal_entry j on j.tenant_id=f.tenant_id and j.legal_entity_id=f.legal_entity_id and j.id=f.posted_entry_id where v.tenant_id=$1 and v.operation_id=$2",
                 AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
 
+            await StopProjectsWorkerAsync(worker);
+            worker = null;
+            var requeuedMessage = stockMessage with { MessageId = Guid.CreateVersion7() };
+            await using (var rabbitConnection = await rabbitFactory.CreateConnectionAsync())
+            {
+                await using (var channel = await rabbitConnection.CreateChannelAsync())
+                {
+                    Assert.True(await EventuallyAsync(async () =>
+                        (await channel.QueueDeclarePassiveAsync(ProjectsSourceEventConsumer.EndpointName)).MessageCount == 0,
+                        TimeSpan.FromSeconds(30)), "The Projects queue must be drained before the isolated redelivery fixture.");
+                }
+
+                await bus.Publish(requeuedMessage);
+                BasicGetResult? unacknowledged = null;
+                await using (var crashedConsumerChannel = await rabbitConnection.CreateChannelAsync())
+                {
+                    Assert.True(await EventuallyAsync(async () =>
+                    {
+                        unacknowledged = await crashedConsumerChannel.BasicGetAsync(ProjectsSourceEventConsumer.EndpointName, autoAck: false);
+                        return unacknowledged is not null;
+                    }, TimeSpan.FromSeconds(10)), "The broker did not deliver the isolated Inventory event.");
+                    Assert.Equal(requeuedMessage.MessageId.ToString("D"), unacknowledged!.BasicProperties.MessageId);
+                }
+
+                await using (var recoveryChannel = await rabbitConnection.CreateChannelAsync())
+                {
+                    BasicGetResult? redelivery = null;
+                    Assert.True(await EventuallyAsync(async () =>
+                    {
+                        redelivery = await recoveryChannel.BasicGetAsync(ProjectsSourceEventConsumer.EndpointName, autoAck: false);
+                        return redelivery is not null;
+                    }, TimeSpan.FromSeconds(10)), "Closing the unacknowledged consumer channel did not requeue the Inventory event.");
+                    Assert.True(redelivery!.Redelivered, "RabbitMQ must mark the recovered delivery as a redelivery.");
+                    Assert.Equal(requeuedMessage.MessageId.ToString("D"), redelivery.BasicProperties.MessageId);
+                    await recoveryChannel.BasicNackAsync(redelivery.DeliveryTag, multiple: false, requeue: true);
+                }
+            }
+
+            worker = await StartProjectsWorkerAsync(connectionString, rabbitHost, rabbitPort, rabbitUser, rabbitPassword, rabbitVHost);
+            Assert.True(await EventuallyAsync(async () =>
+                Convert.ToInt64(await ScalarAsync(connectionString,
+                    "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                    AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, requeuedMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1,
+                TimeSpan.FromSeconds(30)), "The Projects Worker did not process the broker-redelivered Inventory event.");
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3",
+                AtlasTenant.Value, project.Id, stockIssue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(movementCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(valuationValueBeforeDelivery, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select coalesce(sum(value_delta),0) from business_inventory.valuation_entry where tenant_id=$1 and operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(inventoryFactCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(distinct f.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id where v.tenant_id=$1 and v.operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(inventoryJournalCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(distinct j.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id join finance_ledger.journal_entry j on j.tenant_id=f.tenant_id and j.legal_entity_id=f.legal_entity_id and j.id=f.posted_entry_id where v.tenant_id=$1 and v.operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+
             await bus.Publish(message);
             await Task.Delay(1500);
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,

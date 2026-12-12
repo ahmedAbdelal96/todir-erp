@@ -4,34 +4,38 @@ Status: `NOT_COMPLETE`
 
 ## Frozen candidate review — 2026-12-12
 
-The reviewed source base is
-`83fd4c63df27df2b1711764a7c708c8d0a947a8f` plus the current test-only T39
-change in `ProjectsCrossModuleAcceptanceTests.cs`. The initial attempt failed
-because its 4-second poll expired while the real worker drained a seeded
-outbox backlog. With the exact assertion retained and a bounded 2-minute
-poll, the fresh migrated/seeded PostgreSQL + RabbitMQ run passed **1/1** in
-1:19. TRX:
+The production-code candidate is frozen at `f58528fc8527ede79ac23187390c5d8d44c99a93`.
+The only source delta after that commit is a test-only T39 broker-redelivery
+experiment in `ProjectsCrossModuleAcceptanceTests.cs`; it compiled but failed
+1/1 on a message-identity assertion at line 392. Expected RabbitMQ
+`BasicProperties.MessageId` was the StockIssued fixture identity, while the
+received envelope carried a different transport identity. This does not prove
+consumer crash/requeue behavior and does not establish a production defect.
+TRX: `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx`.
+Per the freeze instruction, this failing experiment is preserved without a
+retry or implementation change. The test-only delta is explicitly unaccepted.
+
+The earlier bounded Outbox recovery run passed **1/1** after a two-minute poll
+on fresh migrated/seeded PostgreSQL + RabbitMQ:
 `backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx`.
-Worker logs show five 100-message batches followed by a 12-message batch
-before the target events were published. The test candidate is verified for
-this bounded behavior, but T39 and the overall mission remain incomplete.
+Worker logs show five 100-message batches and a 12-message batch before target
+publication. This proves that bounded Outbox recovery scenario only.
 
 Consolidated disposition from the existing ledger (no new acceptance scope):
 
-- **Confirmed production defects:** none were established by these attempts.
-  The first failure was an acceptance poll timeout; the expanded bounded poll
-  passed while preserving the publication assertions.
-- **Actual missing mandatory functionality:** the run did not establish a
-  distinct absent production capability. Mandatory `PARTIAL`/`NOT RUN` rows
-  remain open and their exact gaps/actions are recorded individually below.
-- **Missing acceptance evidence:** consumer crash/nack broker redelivery for
-  StockIssued remains unproven; the test proves Outbox dispatch after broker
-  recovery and then duplicate consumer delivery. Browser permission
-  revocation/retry journeys, remaining owner financial/reversal cases,
-  repeated/larger IN33 measurements, remaining IN34 drills,
+- **Confirmed production defects:** none were established by the frozen
+  candidate review. This does not imply no defects exist in unverified rows.
+- **Actual missing mandatory functionality:** this test-only experiment did
+  not establish a distinct absent production behavior. Individually recorded
+  `PARTIAL`/`NOT RUN` rows remain mandatory where their gap is behavior rather
+  than evidence.
+- **Missing acceptance evidence / failed experiment:** broker crash/nack
+  redelivery remains unproven; the new experiment failed before making that
+  claim. Browser permission revocation/retry journeys, remaining owner
+  financial/reversal cases, larger IN33 measurements, remaining IN34 drills,
   migration/runtime-role checks, and final affected release gates remain open
-  as itemized below. Previously failed PJ45 setup is closed by the paired
-  2/2 run at `backend/Tests/Integration/TestResults/inventory-project-pj45-recheck-20261212c.trx`.
+  as itemized below. PJ45 setup is closed only for the paired 2/2 bounded run
+  at `backend/Tests/Integration/TestResults/inventory-project-pj45-recheck-20261212c.trx`.
 - **Optional, deferred, or human approval:** D13 co-/by-product allocation
   and D14 value-only FIFO revaluation remain governed decisions; IN29 remains
   deferred and non-blocking; IN35 requires explicit human operational
@@ -63,7 +67,9 @@ ACCEPTANCE REQUIRED` remain open work. The T39 test-only polling adjustment
 passes its latest run; T39 remains partial because consumer crash/nack
 redelivery is unproven. Historical source identities remain
 attached to their evidence rows and are not promoted to this candidate. The
-checkpoint commit identity is reported with delivery.
+earlier polling-adjustment scenario passed, while the newer broker
+redelivery experiment failed as recorded above; neither result promotes T39
+to PASS. The pushed checkpoint identity is reported with delivery.
 
 ## Latest bounded runtime stabilization batch — 2026-12-12
 

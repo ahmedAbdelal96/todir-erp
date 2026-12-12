@@ -1,5 +1,27 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Authoritative frozen delivery — 2026-12-12
+
+- Production code remains frozen at pushed base
+  `f58528fc8527ede79ac23187390c5d8d44c99a93`. The sole post-base source
+  change is a T39 acceptance experiment; it compiled and then failed **1/1**
+  at the RabbitMQ transport message-identity assertion (line 392). It is
+  preserved as unaccepted evidence; no retry or production change was made.
+- Exact TRX:
+  `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx`.
+  The earlier bounded Outbox recovery remains **PASS 1/1** at
+  `inventory-t39-stock-outbox-20261212b.trx`; this does not prove broker
+  consumer crash/nack redelivery.
+- The running command completed and owned-resource cleanup succeeded. Docker
+  containers: none; volume count remained 71. No shared database, credential,
+  volume, RLS policy, or user-owned file was changed.
+- Remaining acceptance work is enumerated row-by-row in the Closure Ledger:
+  functional gaps where behavior is absent, failed/unrun evidence where
+  behavior is implemented but not proven, final module/release gates, and the
+  separate optional/deferred/human-approval items. Overall status remains
+  `NOT_COMPLETE`; this is an unaccepted checkpoint.
+- No further regression command is authorized by the current freeze request.
+
 ## Bounded PostgreSQL stabilization batch — 2026-12-12
 
 - On commit `0aebdffc3ad0824d1671c3c753904ee5b069f59b`, one disposable

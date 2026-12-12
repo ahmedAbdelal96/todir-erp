@@ -1033,10 +1033,28 @@ No further tests were started for this checkpoint. See the top entry of
 `INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md` for the consolidated
 disposition and exact next executable work.
 
-# Current status — 2026-12-12
+# Historical execution snapshot — superseded by authoritative frozen candidate state above
 
-Engineering disposition: **NOT COMPLETE**. The current candidate is dirty and
-has no final commit SHA. Recent exact acceptance evidence is recorded in the
+## Authoritative frozen candidate state
+
+The production-code candidate is frozen at pushed base
+`f58528fc8527ede79ac23187390c5d8d44c99a93`. After that base, only the T39
+test file changed. Its broker-redelivery experiment compiled but failed **1/1**
+at the RabbitMQ transport message-identity assertion (line 392); exact result:
+`backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx`.
+The experiment remains unaccepted and was not rerun. The prior T39 Outbox
+recovery pass and other bounded results remain valid for their recorded exact
+oracles only. Docker cleanup left no containers and the volume count at 71.
+
+**Delivery: NOT COMPLETE — UNACCEPTED CHECKPOINT.** No confirmed production
+defect was established in this freeze review. Mandatory behavior and evidence
+gaps remain individually listed in the Closure Ledger, including any rows
+marked `PARTIAL` or `NOT RUN`. IN29 remains a governed non-blocking deferral;
+IN35 remains explicit human operational acceptance. No module completion or
+production certification is claimed.
+
+At that execution snapshot the candidate was dirty and had no final commit
+SHA. Recent exact acceptance evidence is recorded in the
 Closure Ledger: Inventory **32/32**, Manufacturing **20/20**, focused integrated
 owner/security/performance **5/5**, and Purchasing recovery/policy/concurrency
 **5/5**, all on fresh migrated and seeded local PostgreSQL batches. The latter
