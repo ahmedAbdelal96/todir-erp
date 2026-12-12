@@ -1,5 +1,23 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## PJ45 fixture correction — 2026-12-12
+
+- Corrected the Projects integration fixture to read the base UOM from the
+  Catalog product variant it creates. The persisted effective interval begins
+  at product creation, so the fixture uses the next UTC business date to make
+  the UOM effective at Inventory's midnight-based operational cutoff.
+- Fresh migrated/Development-Seeded PostgreSQL paired T30→PJ45 run passed
+  **2/2**: `backend/Tests/Integration/TestResults/inventory-project-pj45-recheck-20261212c.trx`.
+  This establishes the project material issue valuation, idempotent owner event,
+  reversal and corrected project cost fact after T30 has modified the seed.
+- No production behavior changed. T32 remains partial because FixedAssets and
+  the complete asset integration scenario remain outstanding. The broader
+  mission and frozen checkpoint remain `NOT_COMPLETE`.
+- Next from the existing queue: complete independent FixedAssets/owner
+  integration evidence, then resume T39, browser authorization/recovery,
+  IN33/IN34 and remaining mandatory ledger rows without repeating this paired
+  oracle absent regression.
+
 ## Frozen candidate checkpoint — 2026-12-12
 
 - Product implementation is frozen at the current dirty candidate based on

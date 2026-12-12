@@ -869,6 +869,17 @@ ledger rows remain open. Status remains `NOT_COMPLETE`.
 This was the next action at that historical checkpoint and is superseded by the authoritative execution state at the top of this file: the opening batch entry/recovery UI is now implemented in source, while its PostgreSQL migration, API and browser acceptance remain open.
 - Final check for this continuation: Integration Release build passed with **0 warnings / 0 errors** and Architecture passed **23/23** after the added Service-nature oracle. This still does not execute PostgreSQL-backed fixtures.
 - T21 closure evidence improved: the candidate now has an exact old-observation cutoff oracle, a concurrent policy-save/post interleaving oracle, and a real API permission-revocation-between-approval-and-post oracle with effect-count checks and reauthorization recovery. Independent review found the repository's count/policy transaction locks serialize policy save and posting correctly, but runtime remains unverified. Integration Release build passed with 0 warnings/errors after these additions.
+# Latest execution update — PJ45 fixture verified
+
+The PJ45 test fixture now selects its created variant's Catalog base UOM and
+uses a business date on which that effective interval is active. The fresh
+migrated/seeded paired T30→PJ45 run passed **2/2**; TRX:
+`backend/Tests/Integration/TestResults/inventory-project-pj45-recheck-20261212c.trx`.
+This closes the fixture failure and proves the bounded Projects issue-cost and
+reversal consumer scenario. T32 remains partial pending FixedAssets integration.
+No production code changed. Overall status remains **NOT COMPLETE** with the
+remaining acceptance queue in the Closure Ledger.
+
 # Current frozen candidate — 2026-12-12
 
 Engineering disposition: **NOT COMPLETE — UNACCEPTED CHECKPOINT**. The

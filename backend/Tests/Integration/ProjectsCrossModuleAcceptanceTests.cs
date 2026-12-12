@@ -332,8 +332,12 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
                 ValuationMode.Perpetual, CostingMethod.MovingAverage, NegativeStockPolicy.Disallow, warehouse.WarehouseId,
                 ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
-        var unitId = baseUomId;
-        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        // Catalog creates the base-unit interval at the current instant; use the
+        // next business date so midnight-based Inventory conversion sees it as effective.
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        var unitId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value, variantId))!;
         await inventory.ReceiveAsync(AtlasTenant, actor, AtlasEntity,
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 2m, date, date,
                 $"pj45-inventory-receipt:{Guid.NewGuid():N}", "inventory", null, UnitCost: 100m, CurrencyCode: "EGP"),
