@@ -142,6 +142,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return profile;
     }
 
+    public async Task<TrackingMode?> GetProductTrackingAsync(TenantId tenant, Guid entity, Guid productVariantId, CancellationToken ct) =>
+        (await GetProfileAsync(tenant, entity, productVariantId, ct))?.Tracking;
+
     public async Task<TraceabilityRecord> CreateLotAsync(TenantId tenant, Guid actor, Guid entity, CreateLotRequest request, Guid correlationId, CancellationToken ct)
     {
         var number = request.LotNumber.Trim();
@@ -177,6 +180,27 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             await AuditAsync(context, tenant.Value, entity, actor, "serial.created", "InventorySerial", id, correlationId, now, token); return true;
         }, ct);
         return new(id, request.ProductVariantId, number, "PendingReceipt");
+    }
+
+    public async Task<InventoryReceiptTraceabilityOptionsView> GetReceiptTraceabilityOptionsAsync(TenantId tenant, Guid entity, Guid productVariantId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        var lots = new List<InventoryTraceabilityOptionView>();
+        await using (var command = new NpgsqlCommand("select id,lot_number from business_inventory.lot where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and status='Active' order by lot_number,id limit 500", connection))
+        {
+            Add(command, tenant.Value, entity, productVariantId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) lots.Add(new(reader.GetGuid(0), reader.GetString(1)));
+        }
+
+        var serials = new List<InventoryTraceabilityOptionView>();
+        await using (var command = new NpgsqlCommand("select id,serial_number from business_inventory.serial where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and status='PendingReceipt' order by serial_number,id limit 500", connection))
+        {
+            Add(command, tenant.Value, entity, productVariantId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) serials.Add(new(reader.GetGuid(0), reader.GetString(1)));
+        }
+        return new(lots, serials);
     }
 
     public async Task<InventoryPolicyView> GetPolicyAsync(TenantId tenant, Guid entity, CancellationToken ct)

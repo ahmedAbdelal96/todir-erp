@@ -13,6 +13,10 @@ public sealed record MoveLocationRequest(Guid? ParentLocationId);
 public sealed record CreateInventoryProfileRequest(Guid ProductVariantId, InventoryState State, TrackingMode Tracking,
     ValuationMode Valuation, CostingMethod? Costing, NegativeStockPolicy NegativeStock, Guid? DefaultWarehouseId,
     ReservationMode ReservationMode);
+public sealed record InventoryTrackingView(Guid ProductVariantId, TrackingMode Tracking);
+public sealed record InventoryTraceabilityOptionView(Guid Id, string Reference);
+public sealed record InventoryReceiptTraceabilityOptionsView(IReadOnlyList<InventoryTraceabilityOptionView> Lots,
+    IReadOnlyList<InventoryTraceabilityOptionView> Serials);
 public sealed record ConfirmStockMovementRequest(Guid ProductVariantId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal EnteredQuantity, DateOnly OperationalDate,
     DateOnly PostingDate, string IdempotencyKey, string? SourceModule, Guid? SourceDocumentId,

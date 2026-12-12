@@ -157,6 +157,13 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     public Task<InventoryLocation> MoveLocationAsync(TenantId tenant, Guid actor, Guid entity, Guid locationId, MoveLocationRequest request, Guid correlationId, CancellationToken ct) => repository.MoveLocationAsync(tenant, actor, entity, locationId, request, correlationId, ct);
     public Task ArchiveLocationAsync(TenantId tenant, Guid actor, Guid entity, Guid locationId, Guid correlationId, CancellationToken ct) => repository.ArchiveLocationAsync(tenant, actor, entity, locationId, correlationId, ct);
     public Task<InventoryProfile> SaveProfileAsync(TenantId tenant, Guid actor, Guid entity, CreateInventoryProfileRequest request, Guid correlationId, CancellationToken ct) => repository.SaveProfileAsync(tenant, actor, entity, request, correlationId, ct);
+    public async Task<InventoryTrackingView?> GetProductTrackingAsync(TenantId tenant, Guid entity, Guid productVariantId, CancellationToken ct)
+    {
+        var tracking = await repository.GetProductTrackingAsync(tenant, entity, productVariantId, ct);
+        return tracking is { } mode ? new InventoryTrackingView(productVariantId, mode) : null;
+    }
+    public Task<InventoryReceiptTraceabilityOptionsView> GetReceiptTraceabilityOptionsAsync(TenantId tenant, Guid entity, Guid productVariantId, CancellationToken ct) =>
+        repository.GetReceiptTraceabilityOptionsAsync(tenant, entity, productVariantId, ct);
     public Task<TraceabilityRecord> CreateLotAsync(TenantId tenant, Guid actor, Guid entity, CreateLotRequest request, Guid correlationId, CancellationToken ct) => repository.CreateLotAsync(tenant, actor, entity, request, correlationId, ct);
     public Task<TraceabilityRecord> CreateSerialAsync(TenantId tenant, Guid actor, Guid entity, CreateSerialRequest request, Guid correlationId, CancellationToken ct) => repository.CreateSerialAsync(tenant, actor, entity, request, correlationId, ct);
     public async Task<IReadOnlyList<InventoryLotView>> ListLotsAsync(TenantId tenant, Guid entity, int limit, CancellationToken ct) =>

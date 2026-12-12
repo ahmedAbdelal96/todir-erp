@@ -93,6 +93,21 @@ export interface InventoryProfile {
   readonly version: number;
 }
 
+export interface InventoryTrackingView {
+  readonly productVariantId: string;
+  readonly tracking: TrackingMode;
+}
+
+export interface InventoryTraceabilityOption {
+  readonly id: string;
+  readonly reference: string;
+}
+
+export interface InventoryReceiptTraceabilityOptions {
+  readonly lots: readonly InventoryTraceabilityOption[];
+  readonly serials: readonly InventoryTraceabilityOption[];
+}
+
 export interface StockBalance {
   readonly productVariantId: string;
   readonly productDisplayName?: string | null;

@@ -95,6 +95,31 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         try
         {
             await LoginAsync(actor, "office@atlas.com");
+            using (var trackingResponse = await SendAsync(actor, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/profiles/{fixture.ProductVariantId:D}?warehouseId={fixture.SourceWarehouseId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, trackingResponse.StatusCode);
+                using var tracking = JsonDocument.Parse(await trackingResponse.Content.ReadAsStringAsync());
+                Assert.Equal(fixture.ProductVariantId, tracking.RootElement.GetProperty("productVariantId").GetGuid());
+                Assert.True(tracking.RootElement.TryGetProperty("tracking", out _));
+                Assert.False(tracking.RootElement.TryGetProperty("negativeStock", out _));
+                Assert.False(tracking.RootElement.TryGetProperty("defaultWarehouseId", out _));
+            }
+            using (var traceabilityResponse = await SendAsync(actor, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/receipts/traceability-options?productVariantId={fixture.ProductVariantId:D}&warehouseId={fixture.SourceWarehouseId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, traceabilityResponse.StatusCode);
+                using var options = JsonDocument.Parse(await traceabilityResponse.Content.ReadAsStringAsync());
+                Assert.True(options.RootElement.TryGetProperty("lots", out var lots));
+                Assert.True(options.RootElement.TryGetProperty("serials", out var serials));
+                foreach (var item in lots.EnumerateArray().Concat(serials.EnumerateArray()))
+                {
+                    Assert.True(item.TryGetProperty("id", out _));
+                    Assert.True(item.TryGetProperty("reference", out _));
+                    Assert.False(item.TryGetProperty("quantity", out _));
+                    Assert.False(item.TryGetProperty("currentWarehouseId", out _));
+                }
+            }
             var deniedKey = $"cost-auth-denied-{Guid.CreateVersion7():N}";
             var route = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/receipts/confirm";
             var request = new
@@ -183,6 +208,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         using var sourceActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         using var destinationActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        var recoveryRoleId = Guid.Empty;
 
         try
         {
@@ -244,6 +270,35 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
                 Assert.Equal(HttpStatusCode.Forbidden, revokedReceiveResponse.StatusCode);
             }
 
+            using (var custodyResponse = await SendAsync(administrator, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, custodyResponse.StatusCode);
+                var custody = await custodyResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(0m, custody.GetProperty("lines")[0].GetProperty("receivedQuantity").GetDecimal());
+                Assert.Equal("InTransit", custody.GetProperty("status").GetString());
+            }
+
+            recoveryRoleId = Guid.CreateVersion7();
+            await GrantRoleAsync(admin, fixture.TenantId, recoveryRoleId, destinationIdentity.MembershipId,
+                "LegalEntity", fixture.EntityId, "inventory.transfer.receive");
+            using var recoveredDestinationActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+            await LoginAsync(recoveredDestinationActor, "staff-027@atlas.com");
+            using (var recoveredReceiveResponse = await SendAsync(recoveredDestinationActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}/lines/{revokedLineId:D}/receipts",
+                       new { Quantity = 1m, IdempotencyKey = $"authorized-recovery-{Guid.CreateVersion7():N}", OperationalDate = fixture.Today, PostingDate = fixture.Today }))
+            {
+                Assert.Equal(HttpStatusCode.OK, recoveredReceiveResponse.StatusCode);
+            }
+            using (var recoveredDocumentResponse = await SendAsync(administrator, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, recoveredDocumentResponse.StatusCode);
+                var recoveredDocument = await recoveredDocumentResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(1m, recoveredDocument.GetProperty("lines")[0].GetProperty("receivedQuantity").GetDecimal());
+                Assert.Equal("Received", recoveredDocument.GetProperty("status").GetString());
+            }
+
             using var crossEntityResponse = await SendAsync(sourceActor, HttpMethod.Get,
                 $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/transfer-documents/{documentId:D}", null);
             Assert.Equal(HttpStatusCode.Forbidden, crossEntityResponse.StatusCode);
@@ -252,6 +307,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         {
             await RevokeRoleAsync(admin, fixture.TenantId, sourceRoleId, sourceIdentity.MembershipId);
             await RevokeRoleAsync(admin, fixture.TenantId, destinationRoleId, destinationIdentity.MembershipId);
+            if (recoveryRoleId != Guid.Empty) await RevokeRoleAsync(admin, fixture.TenantId, recoveryRoleId, destinationIdentity.MembershipId);
         }
     }
 

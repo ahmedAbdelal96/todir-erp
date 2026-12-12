@@ -29,6 +29,7 @@ import type {
   InventoryLocation,
   InventoryLocationSuggestion,
   InventoryLot,
+  InventoryProfile,
   InventorySerial,
   InventoryTransfer,
   InventoryReservation,
@@ -41,7 +42,8 @@ import type {
   OpeningStockBatchView,
   OpeningStockBatchValidationView,
   InventoryPolicy,
-  InventoryProfile,
+  InventoryTrackingView,
+  InventoryReceiptTraceabilityOptions,
   InventoryReconciliationSnapshot,
   InventoryScanResult,
   InventoryValuationSnapshot,
@@ -150,6 +152,12 @@ export const inventoryApi = {
       method: "PUT",
       body: JSON.stringify(request)
     }),
+  getProfile: (entityId: string, productVariantId: string, warehouseId: string): Promise<InventoryTrackingView> =>
+    httpClient<InventoryTrackingView>(entityPath(entityId, `/profiles/${encodeURIComponent(productVariantId)}?warehouseId=${encodeURIComponent(warehouseId)}`)),
+  getReceiptTraceabilityOptions: (entityId: string, productVariantId: string, warehouseId: string): Promise<InventoryReceiptTraceabilityOptions> => {
+    const query = new URLSearchParams({ productVariantId, warehouseId });
+    return httpClient<InventoryReceiptTraceabilityOptions>(entityPath(entityId, `/receipts/traceability-options?${query.toString()}`));
+  },
 
   // Traceability
   createLot: (entityId: string, request: CreateLotRequest): Promise<TraceabilityRecord> =>

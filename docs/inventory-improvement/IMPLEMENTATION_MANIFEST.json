@@ -58,6 +58,18 @@
     "apiReleaseBuild": "PASS"
   },
   "latestClosureEvidence": {
+    "boundedReceiptIssueCorrection": {
+      "implementation": "Scoped product tracking profile and receipt lot/serial options; receipt payload lineage; legal-entity session recovery for receipt and issue document intent; exact server-idempotent retry after dialog closure/reload; issue replay skips the client availability precheck.",
+      "focusedVerification": "Inventory Release build PASS (0 warnings/errors); IntegrationTests Release build PASS (0 warnings/errors), including source assertions that revoked receipt preserves InTransit custody and later authorized recovery completes; frontend typecheck PASS; Inventory frontend slice 12/12; OpenAPI contract, generated client drift, and breaking-contract gates PASS.",
+      "realStackAcceptance": "NOT RUN: no project container or PostgreSQL listener at 127.0.0.1:15432; native PostgreSQL runtime credentials unavailable/rejected (prior SQLSTATE 28P01). No approved runtime/admin connection variables in the execution process.",
+      "unverified": [
+        "lot/serial tracked receipt, persisted lineage, and subsequent issue on the current candidate",
+        "receipt/issue lost-response replay after reload with persisted quantity, valuation, and Ledger no-duplicate assertions",
+        "browser transfer shipment, destination permission revocation, denied receipt, unchanged custody, and authorized recovery",
+        "automated 1/20/100-line receipt, issue, transfer, and count interaction/confirmation/repeated-header/system-time matrix"
+      ],
+      "disposition": "NOT_COMPLETE"
+    },
     "boundedDelivery": {
       "postgres": "PASS: acceptance_inv_bounded_wp_1212, 337 ordered migrations + Development Seed; Inventory 35/35; focused API/authorization/Quality 5/5",
       "receiptIssueBrowser": "PASS 1/1: acceptance_inv_bounded_ops_final3_1212; one-line receipt, two-line receipt lost-response replay, two-line issue, refresh and exact quantity deltas; measured UI action counts 6/12/10, not employee handling time",

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Inventory.DTOs;
+using Modules.Inventory.Entities;
 using Modules.Inventory.Repositories;
 using Modules.Inventory.Services;
 using Modules.Inventory.Contracts;
@@ -117,8 +118,23 @@ public static class InventoryModuleExtensions
             if (request.ProductVariantId != productVariantId) return Results.Problem(statusCode: 400, title: "Product profile identity does not match the route.", extensions: new Dictionary<string, object?> { ["code"] = "inventory.profile_identity_mismatch" });
             return await ExecuteMutation(http, await AccessAsync(http, subjects, authorizer, "inventory.profile.manage", entityId, ct), lifecycle, entityId, () => repository.SaveProfileAsync(new TenantId(Tenant(http)), Actor(http), entityId, request, Correlation(http), ct));
         }).RequireModuleMutation("inventory", "inventory.profile.manage");
+        group.MapGet("/legal-entities/{entityId:guid}/profiles/{productVariantId:guid}", async (Guid entityId, Guid productVariantId, Guid? warehouseId, HttpContext http, InventoryRepository inventory, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AccessAsync(http, subjects, authorizer, "inventory.stock.read", entityId, ct);
+            if (access?.Allowed != true) access = await AccessAsync(http, subjects, authorizer, "inventory.profile.manage", entityId, ct);
+            if (access?.Allowed != true && warehouseId is { } selectedWarehouse)
+                access = await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.receipt.confirm", entityId, selectedWarehouse, ct);
+            return await Execute(http, access, async () =>
+            {
+                var tracking = await repository.GetProductTrackingAsync(new TenantId(Tenant(http)), entityId, productVariantId, ct);
+                return tracking ?? throw new InventoryException("inventory.profile_not_found");
+            });
+        }).RequireModuleRead("inventory");
         group.MapPost("/legal-entities/{entityId:guid}/lots", async (Guid entityId, CreateLotRequest request, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await AccessAsync(http, subjects, authorizer, "inventory.traceability.manage", entityId, ct), lifecycle, entityId, () => repository.CreateLotAsync(new TenantId(Tenant(http)), Actor(http), entityId, request, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.traceability.manage");
+        group.MapGet("/legal-entities/{entityId:guid}/receipts/traceability-options", async (Guid entityId, Guid productVariantId, Guid warehouseId, HttpContext http, InventoryRepository inventory, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            await Execute(http, await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.receipt.confirm", entityId, warehouseId, ct),
+                () => repository.GetReceiptTraceabilityOptionsAsync(new TenantId(Tenant(http)), entityId, productVariantId, ct))).RequireModuleRead("inventory");
         group.MapPost("/legal-entities/{entityId:guid}/serials", async (Guid entityId, CreateSerialRequest request, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
             await ExecuteMutation(http, await AccessAsync(http, subjects, authorizer, "inventory.traceability.manage", entityId, ct), lifecycle, entityId, () => repository.CreateSerialAsync(new TenantId(Tenant(http)), Actor(http), entityId, request, Correlation(http), ct), StatusCodes.Status201Created)).RequireModuleMutation("inventory", "inventory.traceability.manage");
         group.MapGet("/legal-entities/{entityId:guid}/lots", async (Guid entityId, int? limit, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>

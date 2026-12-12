@@ -632,6 +632,24 @@
       }
     },
     "/api/v1/inventory/legal-entities/{entityId}/profiles/{productVariantId}": {
+      "get": {
+        "operationId": "inventoryGetProductTrackingProfile",
+        "summary": "Get product tracking requirements",
+        "description": "Requires inventory.stock.read, inventory.profile.manage, or warehouse-scoped inventory.receipt.confirm when warehouseId is supplied. Returns only product identity and tracking mode.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "productVariantId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "warehouseId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid", "nullable": true}}
+        ],
+        "responses": {
+          "200": {"description": "Product tracking requirements", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InventoryTrackingView"}}}},
+          "401": {"description": "Authentication is required"},
+          "403": {"description": "Inventory permission is required"},
+          "404": {"description": "Inventory profile was not found"}
+        }
+      },
       "put": {
         "operationId": "inventoryPutLegalentitiesEntityIdguidProfilesProductVariantIdguid",
         "summary": "Put productVariantId:guid",
@@ -700,6 +718,25 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/receipts/traceability-options": {
+      "get": {
+        "operationId": "inventoryGetReceiptTraceabilityOptions",
+        "summary": "Get receipt lot and serial options",
+        "description": "Requires inventory.receipt.confirm for the selected warehouse. Returns tenant- and entity-scoped identity/reference options without stock quantities or current serial locations.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "entityId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "productVariantId", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "warehouseId", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {
+          "200": {"description": "Receipt traceability choices", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InventoryReceiptTraceabilityOptionsView"}}}},
+          "401": {"description": "Authentication is required"},
+          "403": {"description": "Warehouse receipt permission is required"}
         }
       }
     },
@@ -6414,6 +6451,33 @@
             "type": "integer",
             "format": "int64"
           }
+        }
+      },
+      "InventoryTrackingView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["productVariantId", "tracking"],
+        "properties": {
+          "productVariantId": {"type": "string", "format": "uuid"},
+          "tracking": {"type": "string", "enum": ["Quantity", "Lot", "Serial"]}
+        }
+      },
+      "InventoryTraceabilityOptionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reference"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "reference": {"type": "string"}
+        }
+      },
+      "InventoryReceiptTraceabilityOptionsView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["lots", "serials"],
+        "properties": {
+          "lots": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryTraceabilityOptionView"}},
+          "serials": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryTraceabilityOptionView"}}
         }
       },
       "InventoryProfile": {

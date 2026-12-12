@@ -84,6 +84,12 @@ async function getWarehouseOnHandByStatus(page: Page, entityId: string, variantI
   }, {});
 }
 
+async function getWarehouseAvailable(page: Page, entityId: string, variantId: string, warehouseId: string): Promise<number> {
+  const balances = await getInventory<readonly { stockStatus: string; availableBaseQuantity: number }[]>(page, entityId,
+    `balances?productVariantId=${variantId}&warehouseId=${warehouseId}&limit=500`);
+  return balances.filter(balance => balance.stockStatus === "Available").reduce((total, balance) => total + balance.availableBaseQuantity, 0);
+}
+
 test.describe("Inventory operational excellence real stack", () => {
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -318,11 +324,18 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(firstBody.lines[0]?.movement.postingDate).toBe(firstBody.lines[1]?.movement.postingDate);
     expect(firstBody.lines[0]?.movement.expectedConversionFactorSnapshot).toBe(1);
     expect(firstBody.lines[1]?.movement.expectedConversionFactorSnapshot).toBe(1);
-    await expect(lineOne.getByRole("spinbutton", { name: /الكمية/ })).toHaveValue("2");
-    await expect(lineTwo.getByRole("spinbutton", { name: /الكمية/ })).toHaveValue("3");
+    await batchDialog.getByRole("button", { name: "إلغاء", exact: true }).click();
+    await expect(batchDialog).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /إذن استلام بضاعة/ }).first().click();
+    const recoveredBatchDialog = page.getByRole("dialog");
+    await expect(recoveredBatchDialog.getByRole("status")).toContainText("تعذّر تأكيد نتيجة إذن الاستلام السابق");
+    await expect(recoveredBatchDialog.getByRole("region", { name: "السطر 1", exact: true }).getByRole("spinbutton", { name: /الكمية/ })).toHaveValue("2");
+    await expect(recoveredBatchDialog.getByRole("region", { name: "السطر 2", exact: true }).getByRole("spinbutton", { name: /الكمية/ })).toHaveValue("3");
 
     const replayResponsePromise = page.waitForResponse((response) => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
-    await submitButton.click();
+    await recoveredBatchDialog.getByRole("button", { name: "إعادة التحقق من إذن الاستلام", exact: true }).click();
     const replayResponse = await replayResponsePromise;
     expect(replayResponse.status()).toBe(201);
     const replay = await replayResponse.json() as { documentId: string; operations: readonly unknown[]; idempotentReplay: boolean };
@@ -330,8 +343,8 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(replay.idempotentReplay).toBe(true);
     expect(submittedBodies).toHaveLength(2);
     expect(submittedBodies[1]).toEqual(submittedBodies[0]);
-    await expect(batchDialog.getByRole("status")).toContainText("سبق تسجيل إذن الاستلام هذا");
-    await expect(batchDialog.getByRole("status")).not.toContainText(/INV_/i);
+    await expect(recoveredBatchDialog.getByRole("status")).toContainText("سبق تسجيل إذن الاستلام هذا");
+    await expect(recoveredBatchDialog.getByRole("status")).not.toContainText(/INV_/i);
     await capture(page, "17-receipt-multi-line-replayed-ar.png", false);
     const batchUiActions = 12;
     console.info(`[Inventory receipt UX] two lines: ${batchUiActions} UI actions (2 product selections, 2 quantities, 1 optional cost, shared warehouse/currency, one confirmation, one retry); browser elapsed=${Date.now() - addLineStartedAt}ms including catalog/API wait. One shared date context; no duplicate header entry.`);
@@ -357,7 +370,9 @@ test.describe("Inventory operational excellence real stack", () => {
     await selectProduct(issueLineTwo, "EG-1-0004");
     await expect(issueLineOne.getByRole("combobox", { name: "وحدة القياس", exact: true })).toHaveValue(firstBaseUom);
     await expect(issueLineTwo.getByRole("combobox", { name: "وحدة القياس", exact: true })).toHaveValue(secondBaseUom);
-    await issueLineOne.getByRole("textbox", { name: /الكمية/ }).fill("1");
+    const issueQuantity = await getWarehouseAvailable(page, entityId, firstProduct.variantId, warehouse!.id);
+    expect(issueQuantity).toBeGreaterThan(0);
+    await issueLineOne.getByRole("textbox", { name: /الكمية/ }).fill(String(issueQuantity));
     await issueLineTwo.getByRole("textbox", { name: /الكمية/ }).fill("1");
     const csrfResponse = await page.request.get("/api/v1/auth/csrf");
     expect(csrfResponse.status()).toBe(200);
@@ -368,16 +383,47 @@ test.describe("Inventory operational excellence real stack", () => {
     });
     expect(malformedIssueBatch.status()).toBe(400);
     expect((await malformedIssueBatch.json() as { code?: string }).code).toBe("inventory.batch_line_count_invalid");
+    const issueBodies: unknown[] = [];
+    let issueCommitStatus: number | undefined;
+    await page.route("**/api/v1/inventory/legal-entities/*/issues/batch", async route => {
+      issueBodies.push(route.request().postDataJSON());
+      if (issueBodies.length === 1) {
+        const committed = await route.fetch();
+        issueCommitStatus = committed.status();
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
     const issueResponsePromise = page.waitForResponse((response) => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
     await issueDialog.getByRole("button", { name: "تأكيد الصرف", exact: true }).click();
-    const issueResponse = await issueResponsePromise;
-    expect(issueResponse.status()).toBe(201);
-    const issueBody = await issueResponse.json() as { operations: readonly unknown[]; idempotentReplay: boolean };
-    expect(issueBody.operations).toHaveLength(2);
-    expect(issueBody.idempotentReplay).toBe(false);
-    const issueStatus = issueDialog.getByRole("status");
-    await expect(issueStatus).toHaveText("تم تأكيد 2 سطر صرف.");
-    await expect(issueStatus).not.toContainText(/INV_/i);
+    await issueResponsePromise;
+    expect(issueCommitStatus).toBe(201);
+    expect(issueBodies).toHaveLength(1);
+    const issueBody = issueBodies[0] as { documentId: string; lines: readonly unknown[] };
+    expect(issueBody.lines).toHaveLength(2);
+    const issueStatus = issueDialog.getByRole("alert");
+    await expect(issueStatus).toBeVisible();
+    await issueDialog.getByRole("button", { name: "إلغاء", exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click();
+    const recoveredIssueDialog = page.getByRole("dialog");
+    await expect(recoveredIssueDialog.getByRole("status")).toContainText("تعذّر تأكيد نتيجة إذن الصرف السابق");
+    await expect(recoveredIssueDialog.getByRole("textbox", { name: /الكمية/ }).first()).toHaveValue(String(issueQuantity));
+    const issueReplayResponsePromise = page.waitForResponse((response) => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+    await recoveredIssueDialog.getByRole("button", { name: "إعادة التحقق من إذن الصرف", exact: true }).click();
+    const issueReplayResponse = await issueReplayResponsePromise;
+    expect(issueReplayResponse.status()).toBe(201);
+    const replayedIssue = await issueReplayResponse.json() as { documentId: string; operations: readonly unknown[]; idempotentReplay: boolean };
+    expect(replayedIssue.documentId).toBe(issueBody.documentId);
+    expect(replayedIssue.operations).toHaveLength(2);
+    expect(replayedIssue.idempotentReplay).toBe(true);
+    expect(issueBodies).toHaveLength(2);
+    expect(issueBodies[1]).toEqual(issueBodies[0]);
+    const recoveredIssueStatus = recoveredIssueDialog.getByRole("status");
+    await expect(recoveredIssueStatus).toHaveText("تم تأكيد 2 سطر صرف.");
+    await expect(recoveredIssueStatus).not.toContainText(/INV_/i);
     await capture(page, "18-issue-multi-line-confirmed-ar.png", false);
     console.info(`[Inventory issue UX] two lines: 10 UI actions (warehouse, add line, 2 product searches/selections, 2 quantities, 1 confirmation); base UOM selected automatically. One shared date context; browser elapsed=${Date.now() - issueStartedAt}ms including catalog/API wait.`);
 
@@ -385,9 +431,116 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
     const issueAfterFirst = await getWarehouseOnHandByStatus(page, entityId, firstProduct.variantId, warehouse!.id);
     const issueAfterSecond = await getWarehouseOnHandByStatus(page, entityId, secondProduct.variantId, warehouse!.id);
-    expect((issueAfterFirst["Available"] ?? 0) - (issueBeforeFirst["Available"] ?? 0)).toBe(-1);
+    expect((issueAfterFirst["Available"] ?? 0) - (issueBeforeFirst["Available"] ?? 0)).toBe(-issueQuantity);
     expect((issueAfterSecond["Available"] ?? 0) - (issueBeforeSecond["Available"] ?? 0)).toBe(-1);
     await page.unroute("**/api/v1/inventory/legal-entities/*/receipts/batch");
+    await page.unroute("**/api/v1/inventory/legal-entities/*/issues/batch");
+  });
+
+  test("receives and issues lot- and serial-tracked products with persisted traceability", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const headers = { "X-Legal-Entity-Id": entityId };
+    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
+    const warehouse = warehouses.find(item => item.code === "CAIRO-DC" && item.status === "Active");
+    expect(warehouse, "the canonical structured warehouse is required for tracked stock").toBeDefined();
+    const warehouseLabel = `${warehouse!.code} - ${warehouse!.name}`;
+    const resolveVariant = async (sku: string): Promise<string> => {
+      const response = await page.request.get(`/api/v1/catalog/resolve/${sku}`, { headers });
+      expect(response.status()).toBe(200);
+      return (await response.json() as { variantId: string }).variantId;
+    };
+    const uomFor = async (variantId: string): Promise<string> => {
+      const response = await page.request.get(`/api/v1/catalog/variants/${variantId}/uoms`, { headers });
+      expect(response.status()).toBe(200);
+      const uoms = await response.json() as readonly { uomId: string; isBase: boolean; status: string }[];
+      return uoms.find(item => item.isBase && item.status === "Active")!.uomId;
+    };
+    const lotProduct = await resolveVariant("EG-1-0002");
+    const serialProduct = await resolveVariant("EG-2-0003");
+    const lotProfile = await getInventory<{ tracking: string }>(page, entityId, `profiles/${lotProduct}?warehouseId=${warehouse!.id}`);
+    const serialProfile = await getInventory<{ tracking: string }>(page, entityId, `profiles/${serialProduct}?warehouseId=${warehouse!.id}`);
+    expect(lotProfile.tracking).toBe("Lot");
+    expect(serialProfile.tracking).toBe("Serial");
+    const lots = await getInventory<readonly { id: string; productVariantId: string; lotNumber: string; status: string }[]>(page, entityId, "lots?limit=500");
+    const seededLot = lots.find(item => item.productVariantId === lotProduct && item.lotNumber === "LOT-SEED-001" && item.status === "Active");
+    expect(seededLot, "the Development Seed lot is required").toBeDefined();
+    const serialNumber = `SER-${crypto.randomUUID()}`;
+    const createdSerial = await postInventory<{ id: string }>(page, entityId, "serials", { productVariantId: serialProduct, serialNumber });
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+
+    const receiveTracked = async (sku: string, quantity: string, traceLabel: string, traceId: string): Promise<string> => {
+      await page.getByRole("button", { name: /إذن استلام بضاعة/ }).first().click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("combobox", { name: "المستودع", exact: true }).selectOption({ label: warehouseLabel });
+      const line = dialog.getByRole("region", { name: "السطر 1", exact: true });
+      await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill(sku);
+      await page.getByRole("option").filter({ hasText: sku }).first().click();
+      await line.getByRole("spinbutton", { name: /الكمية/ }).fill(quantity);
+      const trace = line.getByRole("combobox", { name: traceLabel, exact: true });
+      await expect(trace).toBeVisible();
+      await trace.selectOption(traceId);
+      const submitted = page.waitForRequest(request => request.url().endsWith("/receipts/batch") && request.method() === "POST");
+      const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
+      await dialog.getByRole("button", { name: "تأكيد الاستلام", exact: true }).click();
+      const request = await submitted;
+      const body = request.postDataJSON() as { documentId: string; lines: readonly { movement: { lotId?: string; serialId?: string } }[] };
+      expect(body.lines[0]?.movement[traceLabel.includes("التشغيلة") ? "lotId" : "serialId"]).toBe(traceId);
+      expect((await responsePromise).status()).toBe(201);
+      await expect(dialog.getByRole("status")).toBeVisible();
+      return body.documentId;
+    };
+
+    const lotDocument = await receiveTracked("EG-1-0002", "2", "رقم التشغيلة / الدفعة", seededLot!.id);
+    const lotBalances = await getInventory<readonly { lotId?: string | null; onHandBaseQuantity: number }[]>(page, entityId,
+      `balances?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&limit=500`);
+    expect(lotBalances.filter(item => item.lotId === seededLot!.id).reduce((sum, item) => sum + item.onHandBaseQuantity, 0)).toBe(2);
+    const lotHistory = await getInventory<readonly { sourceDocumentId?: string | null; lotId?: string | null; movementType: string }[]>(page, entityId,
+      `history?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&lotId=${seededLot!.id}&limit=100`);
+    expect(lotHistory.some(item => item.sourceDocumentId === lotDocument && item.movementType === "Receipt")).toBe(true);
+
+    await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click();
+    const lotIssue = page.getByRole("dialog");
+    await lotIssue.getByRole("combobox", { name: "المستودع", exact: true }).selectOption({ label: warehouseLabel });
+    const lotIssueLine = lotIssue.getByRole("region", { name: "السطر 1", exact: true });
+    await lotIssueLine.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-1-0002");
+    await page.getByRole("option").filter({ hasText: "EG-1-0002" }).first().click();
+    await lotIssueLine.getByRole("textbox", { name: /الكمية/ }).fill("1");
+    await lotIssueLine.getByText("بيانات التشغيلة أو الرقم التسلسلي عند الحاجة", { exact: true }).click();
+    await lotIssueLine.getByRole("combobox", { name: "رقم التشغيلة / الدفعة", exact: true }).selectOption(seededLot!.id);
+    const lotIssueResponse = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+    await lotIssue.getByRole("button", { name: "تأكيد الصرف", exact: true }).click();
+    expect((await lotIssueResponse).status()).toBe(201);
+    const afterLotIssue = await getInventory<readonly { lotId?: string | null; onHandBaseQuantity: number }[]>(page, entityId,
+      `balances?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&limit=500`);
+    expect(afterLotIssue.filter(item => item.lotId === seededLot!.id).reduce((sum, item) => sum + item.onHandBaseQuantity, 0)).toBe(1);
+
+    const serialsBefore = await getInventory<readonly { id: string; serialNumber: string; status: string }[]>(page, entityId, "serials?limit=500");
+    expect(serialsBefore.some(item => item.id === createdSerial.id && item.status === "PendingReceipt")).toBe(true);
+    const serialDocument = await receiveTracked("EG-2-0003", "1", "الرقم التسلسلي", createdSerial.id);
+    const serialReceiptHistory = await getInventory<readonly { sourceDocumentId?: string | null; serialId?: string | null; movementType: string }[]>(page, entityId,
+      `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
+    expect(serialReceiptHistory.some(item => item.sourceDocumentId === serialDocument && item.movementType === "Receipt")).toBe(true);
+
+    await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click();
+    const serialIssue = page.getByRole("dialog");
+    await serialIssue.getByRole("combobox", { name: "المستودع", exact: true }).selectOption({ label: warehouseLabel });
+    const serialIssueLine = serialIssue.getByRole("region", { name: "السطر 1", exact: true });
+    await serialIssueLine.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0003");
+    await page.getByRole("option").filter({ hasText: "EG-2-0003" }).first().click();
+    await serialIssueLine.getByRole("textbox", { name: /الكمية/ }).fill("1");
+    await serialIssueLine.getByText("بيانات التشغيلة أو الرقم التسلسلي عند الحاجة", { exact: true }).click();
+    await serialIssueLine.getByRole("combobox", { name: "الرقم التسلسلي", exact: true }).selectOption(createdSerial.id);
+    const serialIssueResponse = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+    await serialIssue.getByRole("button", { name: "تأكيد الصرف", exact: true }).click();
+    expect((await serialIssueResponse).status()).toBe(201);
+    const serialsAfter = await getInventory<readonly { id: string; status: string; currentWarehouseId?: string | null }[]>(page, entityId, "serials?limit=500");
+    expect(serialsAfter.find(item => item.id === createdSerial.id)).toMatchObject({ status: "Issued", currentWarehouseId: null });
+    const serialIssueHistory = await getInventory<readonly { serialId?: string | null; movementType: string }[]>(page, entityId,
+      `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
+    expect(serialIssueHistory.some(item => item.serialId === createdSerial.id && item.movementType === "Issue")).toBe(true);
   });
 
   test("recovers and posts an opening-stock batch through the real browser after its create response is lost", async ({ page }) => {

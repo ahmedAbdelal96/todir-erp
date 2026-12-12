@@ -161,7 +161,9 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
       sourceDocumentId: "receipt-document-a",
       status: "Available" as const,
       unitCost: 5,
-      currencyCode: "EGP"
+      currencyCode: "EGP",
+      lotId: productVariantId === "variant-a" ? "lot-a" : null,
+      serialId: productVariantId === "variant-b" ? "serial-b" : null
     });
     const request: ReceiveStockBatchRequest = {
       documentId: "receipt-document-a",
@@ -183,6 +185,10 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
       assert.equal(request.lines[0]?.movement.currencyCode, request.lines[1]?.movement.currencyCode);
       assert.equal(request.lines[0]?.movement.expectedConversionFactorSnapshot, 12);
       assert.notEqual(request.lines[0]?.lineId, request.lines[1]?.lineId);
+      assert.equal(request.lines[0]?.movement.lotId, "lot-a");
+      assert.equal(request.lines[0]?.movement.serialId, null);
+      assert.equal(request.lines[1]?.movement.lotId, null);
+      assert.equal(request.lines[1]?.movement.serialId, "serial-b");
     } finally {
       globalThis.fetch = originalFetch;
       resetCsrfToken();

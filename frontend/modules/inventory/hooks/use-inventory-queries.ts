@@ -166,6 +166,24 @@ export function useInventoryLots(legalEntityId: string, enabled = true) {
   });
 }
 
+export function useInventoryProfile(legalEntityId: string, productVariantId: string, warehouseId: string) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "profile", productVariantId, warehouseId],
+    queryFn: () => inventoryApi.getProfile(legalEntityId, productVariantId, warehouseId),
+    enabled: Boolean(legalEntityId && productVariantId && warehouseId),
+    staleTime: 30_000
+  });
+}
+
+export function useReceiptTraceabilityOptions(legalEntityId: string, productVariantId: string, warehouseId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "receipt-traceability", productVariantId, warehouseId],
+    queryFn: () => inventoryApi.getReceiptTraceabilityOptions(legalEntityId, productVariantId, warehouseId),
+    enabled: Boolean(legalEntityId && productVariantId && warehouseId && enabled),
+    staleTime: 10_000
+  });
+}
+
 export function useInventorySerials(legalEntityId: string, enabled = true) {
   return useQuery({
     queryKey: ["inventory", legalEntityId, "serials"],
