@@ -1,5 +1,38 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Bounded PostgreSQL stabilization batch — 2026-12-12
+
+- On commit `0aebdffc3ad0824d1671c3c753904ee5b069f59b`, one disposable
+  PostgreSQL runtime applied/verified 335 ordered migrations and the canonical
+  Development Seed. Focused Inventory PostgreSQL tests passed **19/19**
+  (`backend/Tests/Modules/Inventory/TestResults/inventory-stabilize-postgres-20261212.trx`),
+  including opening-batch recovery, scanner session resolution/replay,
+  warehouse-mode picking/putaway policies, transfer and count paths. Transfer
+  authorization/revocation API tests passed **3/3**
+  (`backend/Tests/Integration/TestResults/inventory-stabilize-auth-20261212.trx`).
+- The two Manufacturing P0 cases were **SKIPPED** because the acceptance
+  runner does not set `TODIR_MFG_P0_TEST_CONNECTION` and
+  `TODIR_MFG_P0_TENANT_ID`; they are not represented as passes. Previously
+  accepted T30/T33 owner fixtures remain separately evidenced.
+- Cleanup removed the owned container and bind storage; Docker volume count
+  stayed 71. No production code changed in this verification batch.
+- Canonical shared Development is still unavailable on `127.0.0.1:15432`; the
+  disposable runner remains a bounded clean-state alternative. Continue the
+  remaining ledger rows without repeating these unchanged tests.
+
+## Manufacturing and IN34 follow-up batch — 2026-12-12
+
+- A second single disposable PostgreSQL database applied and verified 335
+  ordered migrations plus Development Seed. Manufacturing P0 passed **2/2**
+  after supplying its documented test connection and seeded Atlas tenant
+  identity (`inventory-mfg-p0-20261212.trx`). IN34 projection rebuild passed
+  **1/1** (`inventory-in34-rebuild-20261212.trx`), including stale/missing
+  projection repair, reservation conservation, fail-closed invalid reservation
+  and idempotence.
+- Runner cleanup left no containers and Docker volume count stayed 71. These
+  results close only their bounded oracles; other IN34 incident drills and
+  remaining ledger requirements remain open.
+
 ## Runtime recovery and repeated T46 evidence — 2026-12-12
 
 - Docker Engine 29.2.1 and WSL `docker-desktop` are responsive, but no

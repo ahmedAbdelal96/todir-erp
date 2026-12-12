@@ -2,6 +2,27 @@
 
 ## Latest local runtime and repeated workload status — 2026-12-12
 
+- A second single-database batch applied/verified 335 ordered migrations and
+  Development Seed, then passed Manufacturing P0 **2/2** and IN34 projection
+  rebuild **1/1**. TRXs:
+  `backend/Tests/Integration/TestResults/inventory-mfg-p0-20261212.trx` and
+  `backend/Tests/Integration/TestResults/inventory-in34-rebuild-20261212.trx`.
+  IN34 exercised stale/missing projection repair, reservation conservation,
+  fail-closed invalid reservation handling and repeat idempotence. Cleanup left
+  no containers and the volume count remained 71.
+- After commit `0aebdffc3ad0824d1671c3c753904ee5b069f59b`, one bounded
+  disposable PostgreSQL batch applied and verified **335/335** ordered scripts,
+  ran the canonical two-tenant Development Seed, then passed Inventory
+  PostgreSQL **19/19** and transfer authorization **3/3**. TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-stabilize-postgres-20261212.trx`
+  and `backend/Tests/Integration/TestResults/inventory-stabilize-auth-20261212.trx`.
+  The two optional `ManufacturingP0PostgresAcceptanceTests` cases were
+  **SKIPPED**, not passed, because this runner does not supply
+  `TODIR_MFG_P0_TEST_CONNECTION` and `TODIR_MFG_P0_TENANT_ID`; prior T30/T33
+  evidence remains separately recorded. No production source changed in this
+  batch.
+- The bounded batch cleanup removed its container and owned bind storage; no
+  anonymous Docker volume was created and the Docker volume count remained 71.
 - The Docker Engine responds (`29.2.1`) and WSL's `docker-desktop` distro is
   running, but `docker ps -a` has no containers. The canonical Compose PostgreSQL
   endpoint `127.0.0.1:15432` refuses TCP. No Compose administrator credential
@@ -28,10 +49,10 @@
   minutes. It drained 512 seeded events before the target messages; consumer
   crash/nack requeue remains unproven.
 
-Mission remains **NOT COMPLETE**. The next local runtime action is to restore
-the canonical Development PostgreSQL credentials/container through the
-existing approved local setup, then run only the outstanding requirements in
-the Closure Ledger. Preserve all current source and evidence.
+Mission remains **NOT COMPLETE**. Continue with outstanding requirements in
+the Closure Ledger, reusing the canonical Development database when its
+approved runtime credentials are restored and grouping clean-state work into
+bounded disposable batches. Preserve all current source and evidence.
 
 ## Latest T39 Outbox recovery — 2026-12-12
 
@@ -50,8 +71,8 @@ nack/requeue. The overall mission remains **NOT COMPLETE**.
 Temporary RabbitMQ was removed, disposable PostgreSQL cleanup completed, and
 Docker volume count remained 71. Remaining mandatory gaps are listed in the
 Closure Ledger, including browser revocation/recovery, owner financial/reversal
-oracles, repeated/larger IN33 measurements, remaining IN34 drills,
-migration/runtime-role verification, consumer-crash redelivery, and final
+oracles, larger IN33 and employee-effort measurements, remaining IN34 drills,
+migration-upgrade/RLS verification, consumer-crash redelivery, and final
 affected release gates. D13/D14 remain governed decisions; IN29 is deferred
 and non-blocking; IN35 requires human operational acceptance.
 
