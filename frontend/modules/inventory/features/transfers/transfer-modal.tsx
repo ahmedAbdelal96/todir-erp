@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -29,6 +29,7 @@ export function TransferModal({
 }: TransferModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
   const today = new Date().toISOString().slice(0, 10);
+  const controlId = useId();
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
@@ -162,10 +163,11 @@ export function TransferModal({
         />
 
         <div>
-          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+          <label htmlFor={`transfer-mode-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
             {t("transfers.mode")}
           </label>
           <select
+            id={`transfer-mode-${controlId}`}
             value={mode}
             onChange={(e) => setMode(e.target.value as TransferMode)}
             style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
@@ -177,10 +179,11 @@ export function TransferModal({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            <label htmlFor={`transfer-source-warehouse-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               {t("transfers.sourceWarehouse")}
             </label>
             <select
+              id={`transfer-source-warehouse-${controlId}`}
               value={sourceWarehouseId}
               onChange={(e) => { setSourceWarehouseId(e.target.value); setSourceLocationId(""); }}
               style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
@@ -192,10 +195,11 @@ export function TransferModal({
             </select>
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            <label htmlFor={`transfer-destination-warehouse-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               {t("transfers.destWarehouse")}
             </label>
             <select
+              id={`transfer-destination-warehouse-${controlId}`}
               value={destWarehouseId}
               onChange={(e) => { setDestWarehouseId(e.target.value); setDestLocationId(""); }}
               style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
@@ -212,10 +216,11 @@ export function TransferModal({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             {hasSourceLocs && (
               <div>
-                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                <label htmlFor={`transfer-source-location-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
                   {t("transfers.sourceLocation")}
                 </label>
                 <select
+                  id={`transfer-source-location-${controlId}`}
                   value={sourceLocationId}
                   onChange={(e) => setSourceLocationId(e.target.value)}
                   style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
@@ -227,10 +232,11 @@ export function TransferModal({
             )}
             {hasDestLocs && (
               <div>
-                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                <label htmlFor={`transfer-destination-location-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
                   {t("transfers.destLocation")}
                 </label>
                 <select
+                  id={`transfer-destination-location-${controlId}`}
                   value={destLocationId}
                   onChange={(e) => setDestLocationId(e.target.value)}
                   style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
@@ -259,10 +265,11 @@ export function TransferModal({
             isRequired
           />
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            <label htmlFor={`transfer-uom-${controlId}`} style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               {t("operations.uom")}
             </label>
             <select
+              id={`transfer-uom-${controlId}`}
               value={uomId}
               onChange={(e) => setUomId(e.target.value)}
               required

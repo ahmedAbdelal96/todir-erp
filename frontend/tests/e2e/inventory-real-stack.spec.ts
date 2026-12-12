@@ -1798,7 +1798,10 @@ test.describe("Inventory operational excellence real stack", () => {
   });
 
   test("measures the real UI interaction matrix for receipt, issue, transfer, and physical count", async ({ page }) => {
-    test.setTimeout(900_000);
+    const selectedMeasurementCase = process.env["INVENTORY_MEASUREMENT_CASE"] ?? null;
+    test.setTimeout(selectedMeasurementCase === "transfer-1" ? 120_000 : 900_000);
+    page.setDefaultTimeout(selectedMeasurementCase === "transfer-1" ? 8_000 : 30_000);
+    page.setDefaultNavigationTimeout(selectedMeasurementCase === "transfer-1" ? 15_000 : 30_000);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await login(page);
     const entityId = await page.locator("#entity-select").inputValue();
@@ -1818,7 +1821,6 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(destination, "canonical CAIRO-DC destination is required for the one-line transfer").toBeDefined();
     const today = new Date().toISOString().slice(0, 10);
     const results: Array<Record<string, unknown>> = [];
-    const selectedMeasurementCase = process.env["INVENTORY_MEASUREMENT_CASE"] ?? null;
     if (selectedMeasurementCase && !/^(receipt|issue|transfer|count)-(1|20|100)$/.test(selectedMeasurementCase)) {
       throw new Error(`Unsupported inventory measurement case selector: ${selectedMeasurementCase}`);
     }
@@ -2031,32 +2033,60 @@ test.describe("Inventory operational excellence real stack", () => {
         await prepareStockFixture(size, `ui-effort-transfer-fixture-${size}`);
         startedAt = Date.now();
         if (size === 1) {
-        await page.goto("/inventory/transfers");
-        await page.getByRole("button", { name: /إنشاء تحويل جديد/ }).first().click(); interactions++;
+        const transferStep = async <T,>(name: string, action: () => Promise<T>): Promise<T> => {
+          const stepStartedAt = Date.now();
+          console.info(`[Transfer-1] ${new Date().toISOString()} START ${name}`);
+          try {
+            const result = await action();
+            console.info(`[Transfer-1] ${new Date().toISOString()} PASS ${name} elapsedMs=${Date.now() - stepStartedAt}`);
+            return result;
+          } catch (error) {
+            console.error(`[Transfer-1] ${new Date().toISOString()} FAIL ${name} elapsedMs=${Date.now() - stepStartedAt} error=${safeErrorText(error)}`);
+            throw error;
+          }
+        };
+        const sourceBefore = await getWarehouseOnHandByStatus(page, entityId, variant.variantId, main!.id);
+        const destinationBefore = await getWarehouseOnHandByStatus(page, entityId, variant.variantId, destination!.id);
+        const sumOnHand = (balances: Record<string, number>): number => Object.values(balances).reduce((sum, quantity) => sum + quantity, 0);
+        const sourceBeforeQuantity = sumOnHand(sourceBefore);
+        const destinationBeforeQuantity = sumOnHand(destinationBefore);
+        await transferStep("open transfer list", () => page.goto("/inventory/transfers", { waitUntil: "domcontentloaded", timeout: 15_000 }));
+        await transferStep("open new transfer dialog", () => page.getByRole("button", { name: /إنشاء تحويل جديد/ }).first().click({ timeout: 8_000 })); interactions++;
         const dialog = page.getByRole("dialog");
-        await dialog.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
-        await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
-        await dialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption(main!.id); interactions++;
-        await dialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption(destination!.id); interactions++;
-        await dialog.getByRole("combobox").last().selectOption(baseUom!.uomId); interactions++;
-        await dialog.getByLabel("الكمية", { exact: true }).fill("1"); interactions++;
+        await transferStep("search for source product", () => dialog.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001")); interactions++;
+        await transferStep("select source product", () => page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click({ timeout: 8_000 })); interactions++;
+        await transferStep("select source warehouse by accessible name", () => dialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption(main!.id)); interactions++;
+        await transferStep("select destination warehouse by accessible name", () => dialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption(destination!.id)); interactions++;
+        await transferStep("select base unit", () => dialog.getByRole("combobox", { name: "وحدة القياس", exact: true }).selectOption(baseUom!.uomId)); interactions++;
+        await transferStep("enter quantity", () => dialog.getByLabel("الكمية", { exact: true }).fill("1")); interactions++;
         const responseTiming: number[] = [];
-        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
-        const shipPromise = page.waitForResponse(response => /\/transfers\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
+        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST", { timeout: 20_000 });
+        const shipPromise = page.waitForResponse(response => /\/transfers\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST", { timeout: 20_000 });
         const submitAt = Date.now();
-        await dialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click(); interactions++;
-        const createdResponse = await createPromise;
+        await transferStep("submit and confirm instant transfer", () => dialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click({ timeout: 8_000 })); interactions++;
+        const createdResponse = await transferStep("receive transfer creation response", () => createPromise);
         const createAt = Date.now();
-        expect(createdResponse.status()).toBe(201);
-        const created = await createdResponse.json() as { transferId: string };
-        const shippedResponse = await shipPromise;
-        expect(shippedResponse.status()).toBe(200);
+        const createBody = await createdResponse.text();
+        expect(createdResponse.status(), createBody).toBe(201);
+        const created = JSON.parse(createBody) as { transferId: string };
+        const shippedResponse = await transferStep("receive shipment response", () => shipPromise);
+        const shipmentBody = await shippedResponse.text();
+        expect(shippedResponse.status(), shipmentBody).toBe(200);
         responseTiming.push(createAt - submitAt, Date.now() - createAt);
-        const persistedTransfers = await getInventory<readonly { id: string; status: string; requestedQuantity: number; shippedQuantity: number; receivedQuantity: number }[]>(page, entityId, "transfers?limit=200");
+        const persistedTransfers = await transferStep("read persisted transfer", () => getInventory<readonly { id: string; status: string; requestedQuantity: number; shippedQuantity: number; receivedQuantity: number }[]>(page, entityId, "transfers?limit=200"));
         const persisted = persistedTransfers.find(item => item.id === created.transferId);
         expect(persisted).toBeDefined();
         expect(persisted!.status).toBe("Received");
-        results.push({ scenario: "transfer-1", requestedLines: 1, actualLines: 1, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: { createResponse: responseTiming[0], shipmentResponse: responseTiming[1] }, persistedOperationResult: { transferId: persisted!.id, status: persisted!.status, requestedQuantity: persisted!.requestedQuantity, shippedQuantity: persisted!.shippedQuantity, receivedQuantity: persisted!.receivedQuantity }, limitation: "Instant mode executes creation and shipment through one user confirmation; the workflow does not expose a separate physical-receipt confirmation." });
+        const sourceAfter = await transferStep("verify source warehouse stock", () => getWarehouseOnHandByStatus(page, entityId, variant.variantId, main!.id));
+        const destinationAfter = await transferStep("verify destination warehouse stock", () => getWarehouseOnHandByStatus(page, entityId, variant.variantId, destination!.id));
+        const sourceAfterQuantity = sumOnHand(sourceAfter);
+        const destinationAfterQuantity = sumOnHand(destinationAfter);
+        expect(sourceAfterQuantity).toBe(sourceBeforeQuantity - 1);
+        expect(destinationAfterQuantity).toBe(destinationBeforeQuantity + 1);
+        expect(persisted!.requestedQuantity).toBe(1);
+        expect(persisted!.shippedQuantity).toBe(1);
+        expect(persisted!.receivedQuantity).toBe(1);
+        results.push({ scenario: "transfer-1", requestedLines: 1, actualLines: 1, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: { createResponse: responseTiming[0], shipmentResponse: responseTiming[1] }, persistedOperationResult: { transferId: persisted!.id, status: persisted!.status, requestedQuantity: persisted!.requestedQuantity, shippedQuantity: persisted!.shippedQuantity, receivedQuantity: persisted!.receivedQuantity, sourceOnHandBefore: sourceBeforeQuantity, sourceOnHandAfter: sourceAfterQuantity, destinationOnHandBefore: destinationBeforeQuantity, destinationOnHandAfter: destinationAfterQuantity }, limitation: "Instant mode records the transfer as received through one confirmation. This measurement verifies persisted custody and stock deltas; it does not assess separate physical handling time." });
         } else {
         await page.goto("/inventory/transfers");
         await page.getByRole("button", { name: /إنشاء تحويل متعدد الأصناف/ }).click(); interactions++;

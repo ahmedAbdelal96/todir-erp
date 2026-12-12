@@ -2,45 +2,99 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "ca1e1c1cd04c84316107909c2fdd97c49d55ca1b",
-  "candidateStatus": "NOT COMPLETE — bounded automated interaction matrix has 11 measured cases and Transfer-1 interrupted without an observable outcome; broader Inventory mission remains suspended",
+  "sourceSha": "aec19d5fe7b440a8d7f1fc1f6973a4257b947437",
+  "candidateStatus": "Automated 1/20/100 Inventory UI interaction matrix measured 12/12; broader Inventory mission remains suspended and NOT COMPLETE",
   "execution": "local-only",
-  "currentClosureRuntime": "Bounded Inventory measurement recovery on source baseline ca1e1c1cd04c84316107909c2fdd97c49d55ca1b: transfer dialog supports dynamic 2–100 lines; affected browser regression 1/1; 11/12 interaction rows measured; Transfer-1 interrupted with no result. Full evidence in Current Status and measurement campaign record.",
+  "currentClosureRuntime": "Focused Transfer-1 follow-up on aec19d5fe7b440a8d7f1fc1f6973a4257b947437: accessible transfer controls; 337 ordered migrations + Development Seed; Playwright 1/1 with trace and bounded timeouts; 8 interactions, one confirmation, create 361ms, shipment 263ms, persisted Received 1/1/1, source 10 to 9, destination 0 to 1. Combined automated matrix is 12/12. Broader mission remains suspended.",
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
   "measurementCampaign": {
     "sourceBaselineSha": "ca1e1c1cd04c84316107909c2fdd97c49d55ca1b",
     "testedFileBlobs": [
       {
-        "path": "frontend/modules/inventory/features/transfers/multi-line-transfer-modal.tsx",
-        "gitBlobSha": "f045a2b87cf2e9de55cf96386cc20abffb37461c"
+        "gitBlobSha": "3aed88283458ffeaa9fcecd0adcde9fe35558a55",
+        "path": "frontend/modules/inventory/features/transfers/transfer-modal.tsx"
       },
       {
-        "path": "frontend/tests/e2e/inventory-real-stack.spec.ts",
-        "gitBlobSha": "e3658db97c86899393ca907ba59603420c460e98"
+        "gitBlobSha": "f1e0f84b618bc345077b9aa030cea5553e585313",
+        "path": "frontend/tests/e2e/inventory-real-stack.spec.ts"
       }
     ],
-    "runtimeInitializations": 2,
+    "runtimeInitializations": 3,
     "priorSuccessfulRowsTestId": "inventory-measurement-final-20261212",
     "continuationTestId": "inventory-measurement-continuation-20261212",
     "migrations": 337,
     "developmentSeed": true,
     "transferRegression": "PASS 1/1",
-    "matrixDisposition": "11 PASS, 1 INTERRUPTED_NO_RESULT",
+    "matrixDisposition": "12 PASS",
     "recovery": "Vite exit -1073740791; one Vite-only restart; API/Worker/PostgreSQL retained; receipt-100 retry passed",
-    "transferOneFailure": "No submission/result after about 7m01s; API output idle since 20:02:39 Cairo; all service readiness returned HTTP 200; own Playwright worker stopped, test exit 1 and worker exit 4294967295",
-    "command": "pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep 'measures the real UI interaction matrix' --workers=1 --reporter=line",
-    "typecheck": "pnpm run typecheck: PASS after source/test changes",
-    "evidence": "Current Status matrix and artifacts/test-results/inventory-measurement-continuation-20261212/measurement-campaign.json",
-    "processOutput": "API/Vite/AnalysisWorker stdout+stderr and exit events in local artifacts/test-results/inventory-measurement-continuation-20261212/services-* and service-processes.json",
-    "cleanup": "PASS; owned containers and bind directories removed; Docker volume count 71",
+    "transferOneFailure": "Historical interrupted attempt superseded by focused PASS 1/1 on inventory-transfer-one-20261212; no other matrix cases rerun.",
+    "command": "pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep measures the real UI interaction matrix --workers=1 --reporter=line --trace on (focused transfer-1 follow-up)",
+    "typecheck": "pnpm run typecheck: PASS after current UI and E2E changes",
+    "evidence": "Current Status table; artifacts/test-results/inventory-transfer-one-20261212/inventory-ui-interaction-matrix.json; Playwright trace and service logs",
+    "processOutput": "API/Vite/AnalysisWorker stdout+stderr and process exit status in artifacts/test-results/inventory-transfer-one-20261212/",
+    "cleanup": "PASS; exact runner-owned container and bind storage removed",
     "humanHandlingTime": "Not measured",
     "broaderMission": "Suspended; not reactivated",
     "d13d14": "unresolved",
     "in33in34": "remaining requirements unresolved",
     "in35": "separate human acceptance",
-    "serviceExitSummary": "API pid 5596 and AnalysisWorker pid 6352 were ready through harness cleanup then stopped with exit -1; initial Vite pid 2264 naturally exited -1073740791; replacement Vite pid 3788 stayed ready and was harness-stopped with exit -1. API/Vite/Worker stderr logs empty; stdout logs retained under the referenced artifacts path. Transfer-1 Playwright exit 1; its worker exit 4294967295.",
-    "testExitSummary": "Transfer regression 1/1 exit 0; initial receipt-100 exit 1 then Vite-only recovery retry exit 0; issue 1/20/100, transfer 20/100 and count 1/20/100 exit 0; Transfer-1 exit 1 after owned worker stop."
+    "serviceExitSummary": "Historical continuation-service exits remain recorded in the earlier run logs. In focused follow-up, API PID 15832, Worker PID 2424, and Vite PID 20336 all reached readiness and were stopped by the owned harness after Playwright exit 0; current stdout/stderr and exit-status record are in artifacts/test-results/inventory-transfer-one-20261212/.",
+    "testExitSummary": "Prior 11 measured rows retained unchanged; focused transfer-1 Playwright exit 0 (1/1); affected multi-line transfer regression retained 1/1 from prior run.",
+    "transferOneFollowUp": {
+      "migrations": 337,
+      "cleanup": "PASS; runner-owned container and bind storage removed",
+      "repeatedSharedFields": 0,
+      "chromiumWorkers": 1,
+      "logs": "artifacts/test-results/inventory-transfer-one-20261212",
+      "apiResponseMs": {
+        "create": 361,
+        "shipment": 263
+      },
+      "developmentSeed": true,
+      "physicalConfirmations": 1,
+      "testId": "inventory-transfer-one-20261212",
+      "trace": "frontend/test-results/inventory-real-stack-Inven-9866e-transfer-and-physical-count-chromium/trace.zip",
+      "humanHandlingTime": "Not measured",
+      "persisted": {
+        "requestedQuantity": 1,
+        "transferId": "01a26b89-6b9f-7227-b224-a455668322dd",
+        "receivedQuantity": 1,
+        "status": "Received",
+        "destinationOnHand": "0 -> 1",
+        "sourceOnHand": "10 -> 9",
+        "shippedQuantity": 1
+      },
+      "command": "pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep measures the real UI interaction matrix --workers=1 --reporter=line --trace on",
+      "timeouts": {
+        "responseSeconds": 20,
+        "navigationSeconds": 15,
+        "actionSeconds": 8,
+        "testSeconds": 120
+      },
+      "interactions": 8,
+      "status": "PASS 1/1",
+      "browserElapsedMs": 4629,
+      "sourceBaselineSha": "aec19d5fe7b440a8d7f1fc1f6973a4257b947437",
+      "processes": {
+        "api": {
+          "stoppedByHarness": true,
+          "ready": true,
+          "pid": 15832
+        },
+        "worker": {
+          "stoppedByHarness": true,
+          "ready": true,
+          "pid": 2424
+        },
+        "vite": {
+          "stoppedByHarness": true,
+          "ready": true,
+          "pid": 20336
+        }
+      }
+    },
+    "focusedFollowUpTestId": "inventory-transfer-one-20261212"
   },
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
@@ -109,11 +163,11 @@
       "receiptIssueBrowser": "PASS 1/1: acceptance_inv_bounded_ops_final3_1212; one-line receipt, two-line receipt lost-response replay, two-line issue, refresh and exact quantity deltas; measured UI action counts 6/12/10, not employee handling time",
       "openingBatchBrowser": "PASS: acceptance_inv_opening_picker_final_1212 create/recovery/post and acceptance_inv_opening_line_correction_final_1212 persisted invalid-line recovery, UI correction, post, reload, Posted 1/1 and +2 physical stock; screenshot 19 inspected",
       "stockPagingBrowser": "PASS 1/1: acceptance_inv_stock_ui_page2_1212, real 101-position fixture, server pages 100+1, Stock UI page 2 rendered the final persisted row; screenshot 20 inspected",
-      "frontendAfterLastChange": "PASS: frontend typecheck; frontend tests 327/327; Vite Release build; frontend architecture/fixtures/localization; 31 module manifests; migration policy 340 SQL files; generated API drift 64 paths",
+      "frontendAfterLastChange": "Focused frontend typecheck PASS after accessible transfer-label associations and Transfer-1 assertions; real-stack Playwright Transfer-1 PASS 1/1 with tracing. Broader frontend gates were not rerun in this bounded measurement task.",
       "finalReleaseCampaign": "PASS on tested code source bfbd9311811b412edaffe4775371f30b4fc8ba1a: typecheck; frontend 327/327; frontend architecture/localization; 31 manifests; database bootstrap policy; 340 migration-policy SQL files; OpenAPI contract 9 documents including 61 Inventory paths; generated API drift 64 paths; repository release controls 73; frontend Release build; IntegrationTests Release build 0 warnings/errors",
       "runtimeCleanup": "PASS: disposable runner cleanup left no acceptance container; Docker volume count remained 71",
       "openBoundedAcceptance": [
-        "Automated UI matrix: 11 of 12 measured cases passed; Transfer-1 interrupted without an observed submission/result while the services remained ready. Exact measurements and runtime records are in the authoritative Current Status section.",
+        "Automated UI interaction matrix: 12/12 measured PASS, including the focused Transfer-1 persisted-custody case; timings are browser/API durations, not human handling time.",
         "Human employee handling-time measurement remains separate and was not performed."
       ],
       "transferDynamicLines": "PASS: stable dynamic add/remove lines from two-line minimum to 100-line cap; existing contract; real-stack browser regression 1/1 includes shipment and partial receipt."
@@ -136,7 +190,6 @@
   },
   "unresolvedMandatoryOracles": [
     "remaining INV/T/IN matrix reconciliation",
-    "automated 1/20/100 UI interaction matrix for receipt, issue, transfer, and count",
     "remaining owner financial/reversal acceptance",
     "large-population/performance/user-effort measurements",
     "IN34 incident drills beyond projection rebuild",
