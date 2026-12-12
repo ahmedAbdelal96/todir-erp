@@ -9,8 +9,61 @@ that were subsequently superseded.
 This is the bounded assignment that began at `9475dc910f0ddd814654cd490f878d8baced4506`.
 The previously suspended open-ended Inventory mission remains suspended; this
 delivery does not reactivate it. The bounded candidate is **NOT COMPLETE**:
-WP-A and the implemented WP-B paths have current evidence, while the exact
-remaining WP-C acceptance items below are not promoted from partial coverage.
+the scoped real-stack runtime cases now pass, while the full 1/20/100 UI
+interaction matrix remains incomplete.
+
+### Final scoped runtime acceptance — 2026-12-12
+
+- Source/test commit: `faac456f460ddb77cc4f943ecc00d32d1541e9b5`.
+- One consolidated disposable local run, TestId
+  `inventory-final-runtime-cc6804`, applied/verified **337 ordered migrations**
+  and Development Seed, then passed **3/3** Playwright scenarios with one
+  Chromium worker. Command: `pnpm exec playwright test
+  tests/e2e/inventory-real-stack.spec.ts --grep 'records a one-line receipt|receives
+  and issues lot-|denies browser transfer receipt' --workers=1 --reporter=line`.
+  `frontend/test-results/.last-run.json` reports `passed` with zero failed tests.
+- Lot and serial acceptance: receipt recorded traceability identity and source
+  lineage, then issue consumed the received lot/serial; persisted serial state
+  advanced to `OnHand` and then `Issued`. Receipt/issue history included the
+  corresponding source document and tracking identity.
+- Lost-response recovery: receipt and issue committed while the browser-facing
+  responses were intentionally dropped. After dialog closure and page reload,
+  the UI replayed the identical document/payload and received the original
+  result. Before/after PostgreSQL snapshots proved exact no-duplicate stock,
+  valuation, and Ledger effects. Receipt remained `2 movements | 1 valuation |
+  qty +3 | value +15 EGP | 1 accounting fact | 1 journal | 2 journal lines`;
+  issue remained `2 movements | 1 valuation | qty -1 | value -5 EGP | 1
+  accounting fact | 1 journal | 2 journal lines`. Issue recovery succeeded
+  even though the original issue had already consumed availability.
+- Transfer authorization: the browser shipped a two-line transfer, then the
+  destination receipt permission was revoked. The attempted receipt returned
+  HTTP **403**, both lines remained in `Shipped` custody with zero received
+  quantity, and regrant allowed an authorized partial receipt (HTTP **200**).
+- Fresh screenshots were visually opened and inspected:
+  `artifacts/test-results/inventory-final-runtime-cc6804/screenshots/16-receipt-one-line-confirmed-ar.png`,
+  `17-receipt-multi-line-replayed-ar.png`,
+  `18-issue-multi-line-confirmed-ar.png`, and
+  `21-transfer-permission-revocation-recovered-ar.png`.
+- The disposable runner removed its container and owned temporary data
+  directory. No acceptance container remained; Docker volume count stayed at
+  **71**. No shared Development database, credential, RLS policy, or volume was
+  touched. API/Vite/worker test processes left no project listeners on ports
+  5080, 5092, or 5173.
+- Automated interactions measured in the final run: one-line receipt **6 actions
+  / 1 confirmation / 1,642 ms browser elapsed**; two-line receipt **12 actions /
+  1 physical confirmation / 1 replay / 6,484 ms**; two-line issue **10 actions
+  / 1 confirmation / 14,438 ms**. Browser elapsed includes automation, catalog/API
+  waits and is not employee handling time. The requested 1/20/100 matrix for
+  receipt, issue, transfer and count was not completed; existing transfer UI
+  covers a two-line document and current count evidence is not a measured size
+  matrix. No unsupported line-count capability or human-time result is claimed.
+
+This runtime closes the previously open browser transfer-permission-revocation
+scenario and the targeted lot/serial plus receipt/issue replay scenarios. WP-C
+remains **PARTIAL** solely for the requested 1/20/100 automated interaction
+matrix where supported and separate human handling-time acceptance. The broader
+suspended Inventory mission, D13/D14, IN29, full IN33/IN34, and human IN35 are
+unchanged and out of this bounded runtime assignment.
 
 - Fresh disposable local PostgreSQL runtime `acceptance_inv_bounded_wp_1212`
   applied/verified **337 ordered migrations** and the canonical Development
@@ -87,21 +140,20 @@ remaining WP-C acceptance items below are not promoted from partial coverage.
   was changed. After server-paging acceptance, the test-ID container was absent,
   its temporary bind directory was absent, and Docker volume count remained 71.
 
-WP-C remains **PARTIAL**. The remaining exact acceptance work is: browser
-permission revocation during a transfer custody transition; and employee
-effort samples for 1/20/100-line receipt, issue, transfer, and count. Current
-browser action counts (6 for one-line receipt, 12 for two-line receipt, and
-10 for two-line issue) are automated interaction counts, not elapsed employee
-time. The measured browser durations include automation, catalog, and API
-waits, so they are not represented as employee handling-time measurements.
+WP-C remains **PARTIAL** only for the uncompleted 1/20/100 automated UI
+interaction matrix across receipt, issue, transfer, and count. Browser transfer
+permission revocation is now proven in the final scoped run. Recorded browser
+action counts are automated interaction counts, not elapsed employee time; the
+timings include automation, catalog, and API waits. Actual human handling time
+was not measured.
 Existing multi-line transfer, optional putaway, inline/scoped/blind count,
 scan ambiguity/replay, and transfer refresh/retry evidence is retained. The
 fresh Inventory PostgreSQL suite **35/35** includes the exact availability
 vector (100 physical = 60 eligible free + 20 reserved + 15 QualityHold + 5
 Damaged), the factor-12 carton conversion through receipt/issue/return, and
 warehouse-scoped authorization/revocation. The focused real API authorization
-group passed **5/5**. These backend/API oracles are distinct from the still-open
-browser revocation journey.
+group passed **5/5**. The browser revocation gap is closed by the final scoped
+runtime acceptance above.
 
 The opening-batch browser run logged a repeated React duplicate-key warning
 for UUID `aad8a34b-344c-9e5b-8d58-57f182fc6528`. It did not affect the

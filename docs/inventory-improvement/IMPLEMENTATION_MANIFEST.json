@@ -2,10 +2,10 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "bfbd9311811b412edaffe4775371f30b4fc8ba1a",
-  "candidateStatus": "NOT_COMPLETE; bounded operational delivery from 9475dc910f0ddd814654cd490f878d8baced4506: WP-A/WP-B and opening correction/101-position browser paging are verified; WP-C remains partial with browser transfer-transition revocation and employee-effort matrix open; broader suspended Inventory mission remains suspended",
+  "sourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
+  "candidateStatus": "NOT_COMPLETE; bounded operational delivery from 9475dc910f0ddd814654cd490f878d8baced4506: scoped lot/serial receipt-issue, exact lost-response replay, and browser transfer revocation/recovery pass; WP-C remains partial because the requested 1/20/100 interaction matrix is incomplete; broader suspended Inventory mission remains suspended",
   "execution": "local-only",
-  "currentClosureRuntime": "bounded WP-A: acceptance_inv_bounded_wp_1212; WP-B receipt/issue: acceptance_inv_bounded_ops_final3_1212; opening correction: acceptance_inv_opening_line_correction_final_1212; 101-position browser paging: acceptance_inv_stock_ui_page2_1212",
+  "currentClosureRuntime": "bounded WP-A: acceptance_inv_bounded_wp_1212; prior WP-B/opening/paging evidence retained; final scoped runtime: inventory-final-runtime-cc6804 (337 migrations + Development Seed, Playwright 3/3)",
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
@@ -61,11 +61,11 @@
     "boundedReceiptIssueCorrection": {
       "implementation": "Scoped product tracking profile and receipt lot/serial options; receipt payload lineage; legal-entity session recovery for receipt and issue document intent; exact server-idempotent retry after dialog closure/reload; issue replay skips the client availability precheck.",
       "focusedVerification": "Inventory Release build PASS (0 warnings/errors); IntegrationTests Release build PASS (0 warnings/errors), including source assertions that revoked receipt preserves InTransit custody and later authorized recovery completes; frontend typecheck PASS; Inventory frontend slice 12/12; OpenAPI contract, generated client drift, and breaking-contract gates PASS.",
-      "realStackAcceptance": "NOT RUN: no project container or PostgreSQL listener at 127.0.0.1:15432; native PostgreSQL runtime credentials unavailable/rejected (prior SQLSTATE 28P01). No approved runtime/admin connection variables in the execution process.",
+      "realStackAcceptance": "PASS 3/3 in one disposable local run inventory-final-runtime-cc6804 using 337 ordered migrations + Development Seed and one Chromium worker. Lot and serial receipt followed by issue verified persisted identity/source history; receipt and issue lost-response replay after dialog closure/reload verified exact same payload/document and no duplicate stock, valuation, accounting fact, journal, or journal-line effects; browser transfer receipt after destination-permission revocation returned 403 with shipped custody unchanged, then regrant permitted partial receipt (200).",
+      "screenshots": "Freshly opened and inspected: artifacts/test-results/inventory-final-runtime-cc6804/screenshots/16-receipt-one-line-confirmed-ar.png; 17-receipt-multi-line-replayed-ar.png; 18-issue-multi-line-confirmed-ar.png; 21-transfer-permission-revocation-recovered-ar.png",
+      "financialReplaySnapshots": "Receipt before/after replay: 2 movements, 1 valuation, +3 quantity, +15 EGP, 1 accounting fact, 1 journal, 2 journal lines. Issue before/after replay: 2 movements, 1 valuation, -1 quantity, -5 EGP, 1 accounting fact, 1 journal, 2 journal lines. Each complete snapshot was identical after exact replay.",
+      "uiMeasurements": "One-line receipt 6 actions/1 confirmation/1642ms browser elapsed; two-line receipt 12 actions/1 physical confirmation+1 replay/6484ms; two-line issue 10 actions/1 confirmation/14438ms. Durations include browser automation and catalog/API waits, not employee handling time.",
       "unverified": [
-        "lot/serial tracked receipt, persisted lineage, and subsequent issue on the current candidate",
-        "receipt/issue lost-response replay after reload with persisted quantity, valuation, and Ledger no-duplicate assertions",
-        "browser transfer shipment, destination permission revocation, denied receipt, unchanged custody, and authorized recovery",
         "automated 1/20/100-line receipt, issue, transfer, and count interaction/confirmation/repeated-header/system-time matrix"
       ],
       "disposition": "NOT_COMPLETE"
@@ -79,11 +79,11 @@
       "finalReleaseCampaign": "PASS on tested code source bfbd9311811b412edaffe4775371f30b4fc8ba1a: typecheck; frontend 327/327; frontend architecture/localization; 31 manifests; database bootstrap policy; 340 migration-policy SQL files; OpenAPI contract 9 documents including 61 Inventory paths; generated API drift 64 paths; repository release controls 73; frontend Release build; IntegrationTests Release build 0 warnings/errors",
       "runtimeCleanup": "PASS: disposable runner cleanup left no acceptance container; Docker volume count remained 71",
       "openBoundedAcceptance": [
-        "browser demonstration of permission revocation between transfer physical transitions (API/PostgreSQL authorization and revocation already pass)",
-        "employee-effort measurements for 1/20/100-line receipt, issue, transfer, and count, separated from API/catalog waits"
+        "automated 1/20/100-line interaction matrix for receipt, issue, transfer, and count; only one/two-line receipt and two-line issue observations are recorded",
+        "human employee handling-time measurement remains separate and was not performed"
       ]
     },
-    "sourceSha": "bfbd9311811b412edaffe4775371f30b4fc8ba1a",
+    "sourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
     "t39InventoryOutboxRecovery": "PASS 1/1 in 1:19 on fresh migrated/seeded PostgreSQL + RabbitMQ; 512 seeded backlog events drained before target Expenses/StockIssued publication; no duplicate Project facts/Inbox or Inventory/Ledger effects; consumer-crash nack/requeue remains unproven; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx",
     "t30": "PASS 1/1 on todir_inventory_owner_20261211c; partial Good output values 15+10=25 EGP, four Posted facts and non-empty balanced journals",
     "t33": "PASS 1/1 on todir_inventory_owner_20261211c; closed-period rejection and later-period Inventory reversal",
@@ -101,7 +101,7 @@
   },
   "unresolvedMandatoryOracles": [
     "remaining INV/T/IN matrix reconciliation",
-    "browser permission-revocation and selected recovery journeys",
+    "automated 1/20/100 UI interaction matrix for receipt, issue, transfer, and count",
     "remaining owner financial/reversal acceptance",
     "large-population/performance/user-effort measurements",
     "IN34 incident drills beyond projection rebuild",

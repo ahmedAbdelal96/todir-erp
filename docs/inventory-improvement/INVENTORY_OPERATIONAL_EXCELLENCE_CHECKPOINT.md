@@ -6,6 +6,39 @@ statements; they are preserved as evidence history.
 
 ## Controlled operational delivery checkpoint — 2026-12-12
 
+### Final bounded runtime continuation
+
+- Scope remains only the bounded runtime acceptance assignment; the suspended
+  broad Inventory mission was not resumed.
+- Tested code/test commit:
+  `faac456f460ddb77cc4f943ecc00d32d1541e9b5`.
+- Consolidated local disposable run `inventory-final-runtime-cc6804`: 337
+  migrations + Development Seed; Playwright **3/3** with one Chromium worker.
+  Covered lot/serial receipt and subsequent issue, exact receipt/issue replay
+  after lost responses/dialog closure/reload, and browser transfer destination
+  permission revocation (403, unchanged shipped custody) followed by regrant
+  and authorized partial receipt (200).
+- Screenshots 16, 17, 18, and 21 under
+  `artifacts/test-results/inventory-final-runtime-cc6804/screenshots/` were
+  freshly opened and visually inspected. Runner cleanup left no owned container
+  or bind directory and Docker volume count remained 71.
+- Automated UI observations: one-line receipt 6 actions, 1 confirmation,
+  1,642 ms; two-line receipt 12 actions, 1 physical confirmation plus 1 retry,
+  6,484 ms; two-line issue 10 actions, 1 confirmation, 14,438 ms. PostgreSQL
+  before/after replay snapshots held constant: receipt 2 movements/1 valuation/
+  +3 quantity/+15 EGP/1 accounting fact/1 journal/2 journal lines; issue 2
+  movements/1 valuation/-1 quantity/-5 EGP/1 fact/1 journal/2 lines. Elapsed
+  values include automated/catalog/API waits and are not human handling-time data.
+- Remaining bounded gap: the 1/20/100 interaction matrix for receipt, issue,
+  transfer, and count was not executed. Transfer UI evidence is for its existing
+  two-line flow; count has no measured size matrix. Keep WP-C and this candidate
+  `NOT COMPLETE`; do not reactivate the broader mission. Human handling-time
+  measurement and IN35 remain separate.
+- Final delivery metadata/checksum update is the next action; then commit, push,
+  verify origin/dev and terminate this bounded assignment.
+
+### Prior bounded candidate snapshot — superseded
+
 - Scope: only bounded WP-A through WP-D from the assignment beginning at
   `9475dc910f0ddd814654cd490f878d8baced4506`. The previous persistent
   Inventory mission remains suspended.
