@@ -2,7 +2,7 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "f58528fc8527ede79ac23187390c5d8d44c99a93",
+  "sourceSha": "b290f84bbf3f4f947c1fd1c8b688b5f2de7ce237",
   "candidateStatus": "NOT_COMPLETE; production code unchanged; T39 broker channel-loss/nack redelivery passed 1/1 after 335 migrations and Development Seed; focused Integration Release build passed 0 warnings/errors; remaining mandatory ledger rows are open",
   "execution": "local-only",
   "currentClosureRuntime": "acceptance_inventory_t39_redelivery_20261212b",
@@ -56,7 +56,7 @@
     "apiReleaseBuild": "PASS"
   },
   "latestClosureEvidence": {
-    "sourceSha": "f58528fc8527ede79ac23187390c5d8d44c99a93 plus test-only T39 transport identity correction",
+    "sourceSha": "b290f84bbf3f4f947c1fd1c8b688b5f2de7ce237",
     "t39InventoryOutboxRecovery": "PASS 1/1 in 1:19 on fresh migrated/seeded PostgreSQL + RabbitMQ; 512 seeded backlog events drained before target Expenses/StockIssued publication; no duplicate Project facts/Inbox or Inventory/Ledger effects; consumer-crash nack/requeue remains unproven; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx",
     "t30": "PASS 1/1 on todir_inventory_owner_20261211c; partial Good output values 15+10=25 EGP, four Posted facts and non-empty balanced journals",
     "t33": "PASS 1/1 on todir_inventory_owner_20261211c; closed-period rejection and later-period Inventory reversal",

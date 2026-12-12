@@ -1,10 +1,15 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+The opening checkpoint is authoritative current state. All later dated
+entries are historical recovery records and may contain superseded status
+statements; they are preserved as evidence history.
+
 ## Authoritative continuation state — 2026-12-12
 
 - Production code remains unchanged from pushed base
   `f58528fc8527ede79ac23187390c5d8d44c99a93`. The test-only T39 change now
   passes the real RabbitMQ channel-loss/nack redelivery scenario **1/1** after
+  tested source commit `b290f84bbf3f4f947c1fd1c8b688b5f2de7ce237` and after
   335 migrations and Development Seed:
   `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx`.
   `IntegrationTests.csproj` Release build passed with 0 warnings/errors.

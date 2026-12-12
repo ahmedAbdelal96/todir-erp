@@ -1,5 +1,9 @@
 # Inventory Operational Excellence — Current Status
 
+The opening block is authoritative current status. All later dated sections
+are retained as historical evidence snapshots and may describe dispositions
+that were subsequently superseded.
+
 ## Latest local runtime and repeated workload status — 2026-12-12
 
 - A second single-database batch applied/verified 335 ordered migrations and
@@ -46,15 +50,20 @@
   measurements, not browser effort or production capacity evidence.
 - T39 Inventory-source Outbox recovery passed **1/1** on a real PostgreSQL +
   RabbitMQ disposable batch after increasing only the seeded-queue poll to two
-  minutes. It drained 512 seeded events before the target messages; consumer
-  crash/nack requeue remains unproven.
+  minutes. It drained 512 seeded events before target publication. The follow-up
+  broker channel-loss/nack redelivery test now also passes **1/1** after 335
+  migrations and Development Seed:
+  `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx`.
+  Broker `Redelivered` and transport identity are verified; the real Worker
+  processes once and Inventory/Ledger effects remain unchanged. The failed
+  first assertion is superseded test history, not a production defect.
 
 Mission remains **NOT COMPLETE**. Continue with outstanding requirements in
 the Closure Ledger, reusing the canonical Development database when its
 approved runtime credentials are restored and grouping clean-state work into
 bounded disposable batches. Preserve all current source and evidence.
 
-## Latest T39 Outbox recovery — 2026-12-12
+## Historical T39 Outbox recovery — 2026-12-12
 
 The first T39 retry assertion expired after four seconds while the worker was
 draining the seeded queue. The fresh migrated/seeded real PostgreSQL + RabbitMQ
@@ -65,8 +74,9 @@ target events reached Published. StockIssued remained Pending during broker
 outage, then published after recovery; the Project fact/Inbox remained exactly
 once and Inventory movement, valuation and pre-existing nonzero accounting
 facts/journals were unchanged after duplicate delivery. This proves the
-Inventory-source Outbox recovery boundary for this fixture, not consumer-crash
-nack/requeue. The overall mission remains **NOT COMPLETE**.
+Inventory-source Outbox recovery boundary for this fixture. Consumer-channel
+loss/nack redelivery was verified in the later current-status entry above. The
+overall mission remains **NOT COMPLETE**.
 
 Temporary RabbitMQ was removed, disposable PostgreSQL cleanup completed, and
 Docker volume count remained 71. Remaining mandatory gaps are listed in the
@@ -76,17 +86,18 @@ migration-upgrade/RLS verification, consumer-crash redelivery, and final
 affected release gates. D13/D14 remain governed decisions; IN29 is deferred
 and non-blocking; IN35 requires human operational acceptance.
 
-## Latest Outbox recovery evidence
+## Historical Ledger Outbox recovery evidence
 
 The real-worker broker recovery test passed **1/1** on fresh migrated/seeded
 local PostgreSQL with temporary RabbitMQ:
 `backend/Tests/Modules/Ledger/TestResults/inventory-outbox-recovery-ledger-20261212.trx`.
 It proved a Ledger outbox row remains Pending during broker outage and publishes
 after recovery without duplicate journals/outbox rows. It is a Ledger invoice
-event, not StockIssued; T39 remains partial pending Inventory-source Outbox
-recovery. The temporary broker left Docker volume count at 71.
+event, not StockIssued; the later Inventory-source Outbox and broker
+redelivery evidence is recorded in the opening current block. The temporary
+broker left Docker volume count at 71.
 
-## Latest T39 evidence — real RabbitMQ StockIssued duplicate
+## Historical T39 evidence — duplicate delivery before broker redelivery
 
 The real Projects Worker integration now receives the persisted `StockIssuedV1`
 message through RabbitMQ twice. The fresh migrated/seeded acceptance passed
@@ -94,8 +105,9 @@ message through RabbitMQ twice. The fresh migrated/seeded acceptance passed
 valuation, pre-existing nonzero accounting facts and posted journals unchanged.
 TRX: `backend/Tests/Integration/TestResults/inventory-t39-rabbit-asserted-20261212.trx`.
 The disposable Rabbit container was removed without creating a volume. This
-proves broker duplicate delivery only; worker-crash requeue/outbox retry remains
-open, so T39 and the overall mission remain **NOT COMPLETE**.
+proves broker duplicate delivery only. The later broker channel-loss/nack test
+above completes the bounded redelivery oracle; overall mission gates remain
+open.
 
 ## Latest T32 update — FixedAssets source allocation
 
@@ -107,12 +119,13 @@ references the candidate allocation. T30/PJ45 paired run passed **2/2**:
 T32 is PASS for its bounded stated oracle; broader Ledger and owner matrices
 remain open. Overall mission remains **NOT COMPLETE**.
 
-## Authoritative current status — 2026-12-12
+## Superseded execution snapshot — before T39 redelivery and checkpoint push
 
 ### Fresh continuation results
 
-- Current dirty candidate, based on `763c55dfe0f93feb904765cdb5c231c79eb92045`;
-  no final tested commit/push SHA yet.
+- At that snapshot, the candidate was a dirty tree based on
+  `763c55dfe0f93feb904765cdb5c231c79eb92045`; subsequent T39 acceptance and
+  pushed checkpoint evidence are recorded above.
 - Fresh migrated/seeded PostgreSQL batch passed T29/T30/T33 **3/3** and the
   focused 1,000-position/concurrent movement T40 oracle **1/1**. T40 finished
   Posted with all 1,000 lines counted, zero variance and on-hand 9 after eight
@@ -134,10 +147,9 @@ remain open. Overall mission remains **NOT COMPLETE**.
   reconciliation. D14 value-only correction requires its locked accounting
   policy; IN29 is a non-blocking governed deferral and IN35 remains a human gate.
 
-Mission disposition: **NOT COMPLETE**. The current tree has additional passing
-local evidence and a confirmed frontend correction; it is not committed and has
-no final tested/pushed SHA. The dated 2026-12-11 blockage narrative below is
-historical and superseded for runtime availability: local disposable PostgreSQL
+At that snapshot, mission disposition was **NOT COMPLETE** and changes were
+uncommitted. The dated 2026-12-11 blockage narrative below is historical and
+superseded for runtime availability: local disposable PostgreSQL
 acceptance ran successfully, while the canonical shared Development endpoint
 `127.0.0.1:15432` still refused TCP.
 
@@ -1038,7 +1050,8 @@ disposition and exact next executable work.
 ## Authoritative continuation state
 
 Production behavior is unchanged from base
-`f58528fc8527ede79ac23187390c5d8d44c99a93`; the T39 test-only delta now passes
+`f58528fc8527ede79ac23187390c5d8d44c99a93`; tested source commit
+`b290f84bbf3f4f947c1fd1c8b688b5f2de7ce237` includes the T39 test-only delta, which passes
 the broker channel-loss/nack redelivery scenario **1/1** after 335 migrations
 and Development Seed. Release build passed with **0 warnings / 0 errors**.
 TRX: `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx`.
