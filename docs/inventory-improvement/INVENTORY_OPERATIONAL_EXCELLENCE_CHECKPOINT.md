@@ -1,5 +1,23 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Inventory-to-FixedAssets acceptance — 2026-12-12
+
+- Extended the existing PJ45 real owner workflow to create a FixedAssets
+  capitalization candidate through `FixedAssetService` after receiving two
+  units into valued Inventory. Assertions verify persisted candidate source
+  type `InventoryInternalUse`, EGP eligible value **200**, PendingReview state,
+  product variant, quantity and carrying-value snapshot.
+- Fresh migrated/seeded PostgreSQL run paired T30 and PJ45 and passed **2/2**:
+  `backend/Tests/Integration/TestResults/inventory-fixedassets-t32-20261212.trx`.
+  Project issue valuation, deduplicated source event and reversal continued to
+  pass in the same database after T30.
+- This closes only the source-to-candidate acceptance slice. Candidate review,
+  allocation into an Asset book, FixedAssets posting/reconciliation and broader
+  cross-owner matrix remain. Do not mark T32 complete.
+- Next: execute candidate review/allocation through the existing FixedAssets
+  owner service and prove amount conservation in the asset book; then continue
+  the remaining T39, browser, IN33/IN34 and ledger queue.
+
 ## PJ45 fixture correction — 2026-12-12
 
 - Corrected the Projects integration fixture to read the base UOM from the

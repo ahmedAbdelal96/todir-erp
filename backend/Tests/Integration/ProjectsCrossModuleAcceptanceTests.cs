@@ -342,6 +342,20 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 2m, date, date,
                 $"pj45-inventory-receipt:{Guid.NewGuid():N}", "inventory", null, UnitCost: 100m, CurrencyCode: "EGP"),
             Guid.CreateVersion7(), null, CancellationToken.None);
+        var inventoryCapitalization = await factory.Services.GetRequiredService<FixedAssetService>()
+            .CreateCapitalizationCandidateFromInventoryAsync(AtlasTenant, actor,
+                new Modules.FixedAssets.CreateCapitalizationCandidateFromInventoryRequest(
+                    AtlasEntity, variantId, null, date), CancellationToken.None);
+        Assert.Equal("InventoryInternalUse", inventoryCapitalization.SourceType);
+        Assert.Equal(200m, inventoryCapitalization.EligibleAmount);
+        Assert.Equal("PendingReview", inventoryCapitalization.Status);
+        using (var sourceSnapshot = JsonDocument.Parse(inventoryCapitalization.SourceSnapshot.GetRawText()))
+        {
+            Assert.Equal(variantId, sourceSnapshot.RootElement.GetProperty("ProductVariantId").GetGuid());
+            Assert.Equal(2m, sourceSnapshot.RootElement.GetProperty("Quantity").GetDecimal());
+            Assert.Equal(200m, sourceSnapshot.RootElement.GetProperty("CarryingValue").GetDecimal());
+            Assert.Equal("EGP", sourceSnapshot.RootElement.GetProperty("CurrencyCode").GetString());
+        }
         var issue = await inventory.IssueAsync(AtlasTenant, actor, AtlasEntity,
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 1m, date, date,
                 $"pj45-inventory-issue:{project.Id:D}:{Guid.NewGuid():N}", "projects", project.Id, ProjectId: project.Id, CostCategory: "Material"),
