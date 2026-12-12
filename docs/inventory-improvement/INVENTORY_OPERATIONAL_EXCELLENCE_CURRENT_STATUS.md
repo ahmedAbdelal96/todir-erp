@@ -869,6 +869,15 @@ ledger rows remain open. Status remains `NOT_COMPLETE`.
 This was the next action at that historical checkpoint and is superseded by the authoritative execution state at the top of this file: the opening batch entry/recovery UI is now implemented in source, while its PostgreSQL migration, API and browser acceptance remain open.
 - Final check for this continuation: Integration Release build passed with **0 warnings / 0 errors** and Architecture passed **23/23** after the added Service-nature oracle. This still does not execute PostgreSQL-backed fixtures.
 - T21 closure evidence improved: the candidate now has an exact old-observation cutoff oracle, a concurrent policy-save/post interleaving oracle, and a real API permission-revocation-between-approval-and-post oracle with effect-count checks and reauthorization recovery. Independent review found the repository's count/policy transaction locks serialize policy save and posting correctly, but runtime remains unverified. Integration Release build passed with 0 warnings/errors after these additions.
+# Latest T32 update — FixedAssets candidate approval
+
+The T30/PJ45 integration now approves the FixedAssets candidate created from
+the valued Inventory receipt. A fresh migrated/seeded PostgreSQL run passed
+**2/2**, including one accepted-candidate outbox event:
+`backend/Tests/Integration/TestResults/inventory-fixedassets-review-t32-20261212.trx`.
+Candidate allocation to an asset/book and reconciliation are still unverified;
+T32 remains partial and the overall mission remains **NOT COMPLETE**.
+
 # Latest T32 update — Inventory source to FixedAssets candidate
 
 Extended PJ45 acceptance to create a real FixedAssets capitalization candidate

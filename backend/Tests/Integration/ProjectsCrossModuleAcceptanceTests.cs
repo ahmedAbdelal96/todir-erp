@@ -356,6 +356,15 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(200m, sourceSnapshot.RootElement.GetProperty("CarryingValue").GetDecimal());
             Assert.Equal("EGP", sourceSnapshot.RootElement.GetProperty("CurrencyCode").GetString());
         }
+        var reviewedCapitalization = await factory.Services.GetRequiredService<FixedAssetService>()
+            .ReviewCapitalizationCandidateAsync(AtlasTenant, actor, inventoryCapitalization.Id,
+                new Modules.FixedAssets.ReviewCapitalizationCandidateRequest("Approve", "T32 inventory source accepted"),
+                CancellationToken.None);
+        Assert.Equal("Approved", reviewedCapitalization.Status);
+        Assert.Equal(200m, reviewedCapitalization.EligibleAmount);
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(*) from platform.outbox_message where tenant_id=$1 and message_type='FixedAssetCapitalizationAcceptedV1' and causation_id=$2",
+            AtlasTenant.Value, inventoryCapitalization.Id), System.Globalization.CultureInfo.InvariantCulture));
         var issue = await inventory.IssueAsync(AtlasTenant, actor, AtlasEntity,
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 1m, date, date,
                 $"pj45-inventory-issue:{project.Id:D}:{Guid.NewGuid():N}", "projects", project.Id, ProjectId: project.Id, CostCategory: "Material"),

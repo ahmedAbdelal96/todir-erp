@@ -1,5 +1,19 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## FixedAssets candidate review acceptance — 2026-12-12
+
+- Extended the same real Inventory→FixedAssets integration scenario through
+  candidate review. The candidate transitioned from `PendingReview` to
+  `Approved` and emitted one `FixedAssetCapitalizationAcceptedV1` outbox event;
+  the source remains the 2-unit, 200 EGP valued Inventory receipt.
+- Fresh migrated/seeded PostgreSQL paired T30/PJ45 run passed **2/2**:
+  `backend/Tests/Integration/TestResults/inventory-fixedassets-review-t32-20261212.trx`.
+- This proves candidate creation and approval only. Allocation to a Fixed
+  Asset/book and reconciliation remain open; T32 is still partial.
+- Next: use the canonical seeded asset/book to allocate the reviewed source
+  candidate and assert source-allocation conservation and book transactions,
+  then continue other mandatory ledger rows.
+
 ## Inventory-to-FixedAssets acceptance — 2026-12-12
 
 - Extended the existing PJ45 real owner workflow to create a FixedAssets
