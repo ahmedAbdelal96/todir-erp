@@ -222,6 +222,49 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         Assert.Equal("Finalized", finalized.ExpenseState);
         var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseFinalizedV1", expense.Id);
 
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var catalog = factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>();
+        var warehouse = await ReadInventoryWarehouseAsync(connectionString, AtlasTenant, AtlasEntity);
+        var baseUomId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value))!;
+        var product = await catalog.CreateAsync(AtlasTenant, actorMembership.ActorId, actorMembership.MembershipId,
+            new Modules.Catalog.DTOs.CreateProductRequest($"PJ45 worker stock {Guid.CreateVersion7():N}",
+                Modules.Catalog.Entities.ProductNature.Goods, $"PJ45-{Guid.CreateVersion7():N}"[..24],
+                "مخزون اختبار", "Worker stock test", null, null, baseUomId), Guid.CreateVersion7(), null, CancellationToken.None);
+        var stockDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        await inventory.SaveProfileAsync(AtlasTenant, actorMembership.ActorId, AtlasEntity,
+            new CreateInventoryProfileRequest(product.DefaultVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                ValuationMode.Perpetual, CostingMethod.MovingAverage, NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+        var inventoryUnitId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active'",
+            AtlasTenant.Value, product.DefaultVariantId))!;
+        await inventory.ReceiveAsync(AtlasTenant, actorMembership.ActorId, AtlasEntity,
+            new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.WarehouseId, warehouse.LocationId,
+                inventoryUnitId, 2m, stockDate, stockDate, $"pj45-worker-receipt:{Guid.CreateVersion7():N}",
+                "inventory", null, UnitCost: 100m, CurrencyCode: "EGP"), Guid.CreateVersion7(), null, CancellationToken.None);
+        var stockIssue = await inventory.IssueAsync(AtlasTenant, actorMembership.ActorId, AtlasEntity,
+            new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.WarehouseId, warehouse.LocationId,
+                inventoryUnitId, 1m, stockDate, stockDate, $"pj45-worker-issue:{Guid.CreateVersion7():N}",
+                "projects", project.Id, ProjectId: project.Id, CostCategory: "Material"),
+            Guid.CreateVersion7(), null, CancellationToken.None);
+        var stockMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "StockIssuedV1", stockIssue.OperationId);
+        var movementCountBeforeDelivery = Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and operation_id=$2",
+            AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture);
+        var valuationValueBeforeDelivery = Convert.ToDecimal(await ScalarAsync(connectionString,
+            "select coalesce(sum(value_delta),0) from business_inventory.valuation_entry where tenant_id=$1 and operation_id=$2",
+            AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture);
+        var inventoryFactCountBeforeDelivery = Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(distinct f.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id where v.tenant_id=$1 and v.operation_id=$2",
+            AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture);
+        var inventoryJournalCountBeforeDelivery = Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(distinct j.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id join finance_ledger.journal_entry j on j.tenant_id=f.tenant_id and j.legal_entity_id=f.legal_entity_id and j.id=f.posted_entry_id where v.tenant_id=$1 and v.operation_id=$2",
+            AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(inventoryFactCountBeforeDelivery > 0, "The valued Inventory issue must have an accounting fact before broker delivery.");
+        Assert.True(inventoryJournalCountBeforeDelivery > 0, "The valued Inventory issue must have a posted journal before broker delivery.");
+
         var rabbitHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "localhost";
         var rabbitPort = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var port) ? port : 5672;
         var rabbitUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
@@ -287,6 +330,31 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                 Convert.ToInt64(await ScalarAsync(connectionString,
                     "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
                     AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
+
+            await bus.Publish(stockMessage);
+            await bus.Publish(stockMessage);
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3",
+                AtlasTenant.Value, project.Id, stockIssue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            await Task.Delay(1500);
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3",
+                AtlasTenant.Value, project.Id, stockIssue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(movementCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(valuationValueBeforeDelivery, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select coalesce(sum(value_delta),0) from business_inventory.valuation_entry where tenant_id=$1 and operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(inventoryFactCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(distinct f.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id where v.tenant_id=$1 and v.operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(inventoryJournalCountBeforeDelivery, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(distinct j.id) from business_inventory.valuation_entry v join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.legal_entity_id=v.legal_entity_id and f.id=v.accounting_fact_id join finance_ledger.journal_entry j on j.tenant_id=f.tenant_id and j.legal_entity_id=f.legal_entity_id and j.id=f.posted_entry_id where v.tenant_id=$1 and v.operation_id=$2",
+                AtlasTenant.Value, stockIssue.OperationId), System.Globalization.CultureInfo.InvariantCulture));
 
             await bus.Publish(message);
             await Task.Delay(1500);

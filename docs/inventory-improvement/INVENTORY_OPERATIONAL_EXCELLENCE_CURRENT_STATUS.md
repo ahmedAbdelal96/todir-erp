@@ -1,5 +1,16 @@
 # Inventory Operational Excellence — Current Status
 
+## Latest T39 evidence — real RabbitMQ StockIssued duplicate
+
+The real Projects Worker integration now receives the persisted `StockIssuedV1`
+message through RabbitMQ twice. The fresh migrated/seeded acceptance passed
+**1/1**: one Project cost fact and Inbox receipt, with Inventory movement,
+valuation, pre-existing nonzero accounting facts and posted journals unchanged.
+TRX: `backend/Tests/Integration/TestResults/inventory-t39-rabbit-asserted-20261212.trx`.
+The disposable Rabbit container was removed without creating a volume. This
+proves broker duplicate delivery only; worker-crash requeue/outbox retry remains
+open, so T39 and the overall mission remain **NOT COMPLETE**.
+
 ## Latest T32 update — FixedAssets source allocation
 
 The approved Inventory capitalization candidate is now allocated to an

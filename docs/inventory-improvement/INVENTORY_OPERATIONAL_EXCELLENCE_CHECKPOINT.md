@@ -1,5 +1,24 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Real-broker StockIssued duplicate delivery — 2026-12-12
+
+- Extended the existing Projects Worker/RabbitMQ acceptance to create a valued
+  Inventory receipt and issue, load the actual persisted `StockIssuedV1` outbox
+  envelope, and publish that envelope twice to a real RabbitMQ queue.
+- Fresh migrated/Development-Seeded PostgreSQL run passed **1/1**:
+  `backend/Tests/Integration/TestResults/inventory-t39-rabbit-asserted-20261212.trx`.
+  The test proves exactly one project cost fact and processed Inbox identity,
+  unchanged Inventory movements/valuation, and unchanged existing nonzero
+  Inventory accounting-fact and journal counts.
+- The temporary RabbitMQ container used `--rm` and tmpfs only; it was removed
+  after the run. No Docker volumes were added (count remained 71). The
+  disposable PostgreSQL runner cleaned its owned database/container/storage.
+- This is real broker duplicate delivery, not proof of consumer-crash nack
+  requeue or OutboxDispatchWorker retry after broker outage. T39 remains partial.
+- Next: add/execute crash-requeue/outbox retry boundary only if supported by
+  existing worker contracts, then proceed with the remaining independent ledger
+  queue and final gates.
+
 ## FixedAssets allocation and book reconciliation — 2026-12-12
 
 - Extended the existing T30/PJ45 seeded PostgreSQL scenario through source
