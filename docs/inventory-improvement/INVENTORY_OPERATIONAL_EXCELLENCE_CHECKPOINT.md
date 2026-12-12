@@ -4,6 +4,45 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
+## Suspended candidate checkpoint — 2026-12-12
+
+- Product Owner suspended the autonomous Inventory mission. The Closure Ledger
+  is not being resumed; this record captures the current candidate only.
+- Starting source and `origin/dev` were both
+  `5cfbaa17e52983c76a0ffbb5acad03baa15b61ab`; branch was `dev` and the only
+  source changes at suspension are Inventory repository/service code and the
+  Quality PostgreSQL acceptance test. No prior work was reverted.
+- Added an Inventory-owner, Quality-disposition-only expired-lot scrap path.
+  Ordinary issue still rejects an expired lot. A focused real PostgreSQL run
+  passed **1/1** on a fresh 335-migration Development Seed database for the
+  prior version of this path: ordinary issue rejection, Quality hold dated
+  before expiry, approved scrap after expiry, exact disposition replay,
+  released restriction, and one confirmed Scrap operation/movement removing
+  the two held units. TRX:
+  `backend/Tests/Integration/TestResults/inventory-qa27-expired-scrap-final.trx`.
+- After that passing run, the candidate was tightened to permit an expired
+  lot's transition from Available to QualityHold only through the Quality
+  status capability, and the fixture was changed to quarantine after expiry.
+  The final focused run started with TestId
+  `inventory-expired-quarantine-20261212`, applied migrations and Development
+  Seed, but the test was interrupted at the Product Owner's explicit stop
+  request. It has **no PASS/FAIL result** and provides no verification of the
+  latest source edits. The compile/test stage may have started; no final TRX
+  result was reported.
+- The interrupted runner's exact temporary container was verified as labeled
+  disposable and bound only to
+  `%TEMP%\todir-erp-acceptance\inventory-expired-quarantine-20261212`; it had
+  no Docker volume mount. The container was removed. The filesystem tool
+  rejected removal of that exact marked temporary directory, so its PostgreSQL
+  data directory remains and must be cleaned by an authorized local cleanup
+  operation. No shared database, named Docker volume, credential, RLS policy,
+  or user-owned file was changed.
+- Delivery status remains **NOT COMPLETE / SUSPENDED**. The latest expired-lot
+  quarantine code is unverified. First resume action, if authorized, is cleanup
+  of the exact marked temporary data directory, followed by one focused
+  migrated PostgreSQL QA-27 run against the current source. Do not infer
+  acceptance from the earlier passing test.
+
 ## Authoritative continuation state — 2026-12-12
 
 - Production code remains unchanged from pushed base

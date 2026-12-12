@@ -331,7 +331,9 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ChangeStockStatusRequest(request.ProductVariantId, request.WarehouseId, request.LocationId,
                 request.UnitOfMeasureId, request.Quantity, fromStatus, toStatus, request.OperationalDate,
                 request.PostingDate, request.IdempotencyKey, request.LotId, request.SerialId),
-            Guid.CreateVersion7(), null, cancellationToken);
+            Guid.CreateVersion7(), null, cancellationToken,
+            allowExpiredLotQuarantine: fromStatus == StockStatus.Available && toStatus == StockStatus.QualityHold
+                && request.LotId is not null && request.SerialId is null);
         return new Shared.Contracts.Quality.InventoryQualityStatusResult(result.OperationId, result.Status, result.IdempotentReplay);
     }
 
@@ -340,11 +342,14 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     {
         try
         {
-            var operationId = await AdjustAsync(tenantId, actorId, new InventoryAdjustmentRequest(request.ProductVariantId,
-                request.LegalEntityId, request.WarehouseId, request.LocationId, request.Quantity, request.UnitOfMeasureId,
-                "Decrease", "Scrap", request.OperationalDate, request.PostingDate, request.IdempotencyKey, "QualityHold",
-                request.LotId, null), cancellationToken);
-            return new Shared.Contracts.Quality.QualityDispositionOwnerResult(operationId, "Confirmed", false);
+            if (request.Quantity <= 0m || request.LotId is null)
+                throw new InventoryException("inventory.scrap_disposition_request_invalid");
+            var result = await repository.AdjustAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
+                new AdjustStockRequest(request.ProductVariantId, request.WarehouseId, request.LocationId,
+                    request.UnitOfMeasureId, request.Quantity, AdjustmentDirection.Decrease, AdjustmentReason.Scrap,
+                    request.OperationalDate, request.PostingDate, request.IdempotencyKey, StockStatus.QualityHold,
+                    request.LotId), Guid.CreateVersion7(), null, cancellationToken, allowExpiredLotDisposition: true);
+            return new Shared.Contracts.Quality.QualityDispositionOwnerResult(result.OperationId, result.Status, result.IdempotentReplay);
         }
         catch (InventoryException exception)
         {

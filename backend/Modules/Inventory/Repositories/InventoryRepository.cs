@@ -438,10 +438,15 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     }
 
     public async Task<InventoryOperationResult> AdjustAsync(TenantId tenant, Guid actor, Guid entity, AdjustStockRequest request,
-        Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false)
+        Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false,
+        bool allowExpiredLotDisposition = false)
     {
         if (!Enum.IsDefined(request.Reason) || !Enum.IsDefined(request.Direction) || request.Quantity <= 0m || request.Status == StockStatus.InTransit)
             throw new InventoryException("inventory.adjustment_request_invalid");
+        if (allowExpiredLotDisposition && (request.Direction != AdjustmentDirection.Decrease
+            || request.Reason != AdjustmentReason.Scrap || request.Status != StockStatus.QualityHold
+            || request.LotId is null || request.SerialId is not null))
+            throw new InventoryException("inventory.scrap_disposition_request_invalid");
         var policy = await GetPolicyAsync(tenant, entity, ct);
         if (policy.AdjustmentApprovalMode == AdjustmentApprovalMode.ApprovalRequired)
             throw new InventoryException("inventory.adjustment_approval_required");
@@ -450,7 +455,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             "inventory", null, request.Status, request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode);
         return await ConfirmMovementAsync(tenant, actor, entity, movement, MovementKind.Adjustment, correlationId, traceParent,
             ct, canOverrideNegativeStock, adjustmentSign: request.Direction == AdjustmentDirection.Increase ? 1 : -1,
-            reasonCode: request.Reason.ToString());
+            reasonCode: request.Reason.ToString(), allowExpiredLotDisposition: allowExpiredLotDisposition);
     }
 
     public async Task<InventoryOperationResult> ReverseOperationAsync(TenantId tenant, Guid actor, Guid entity,
@@ -558,12 +563,16 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     }
 
     public async Task<InventoryOperationResult> ChangeStockStatusAsync(TenantId tenant, Guid actor, Guid entity,
-        ChangeStockStatusRequest request, Guid correlationId, string? traceParent, CancellationToken ct)
+        ChangeStockStatusRequest request, Guid correlationId, string? traceParent, CancellationToken ct,
+        bool allowExpiredLotQuarantine = false)
     {
         if (request.FromStatus == request.ToStatus || request.FromStatus == StockStatus.InTransit || request.ToStatus == StockStatus.InTransit
             || request.EnteredQuantity <= 0m || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200
             || request.PostingDate < request.OperationalDate)
             throw new InventoryException("inventory.status_change_request_invalid");
+        if (allowExpiredLotQuarantine && (request.FromStatus != StockStatus.Available
+            || request.ToStatus != StockStatus.QualityHold || request.LotId is null || request.SerialId is not null))
+            throw new InventoryException("inventory.expired_lot_quarantine_request_invalid");
         var now = clock.GetUtcNow();
         var hash = Hash(request);
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
@@ -616,7 +625,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                 "inventory", null, request.IdempotencyKey, request.OperationalDate, request.PostingDate, MovementKind.StatusChange,
                 request.FromStatus, request.LotId, request.SerialId);
             draft.Validate(profile);
-            await ValidateTraceabilityAsync(context, draft, MovementKind.StatusChange, token);
+            await ValidateTraceabilityAsync(context, draft, MovementKind.StatusChange, token,
+                allowExpiredLotDisposition: allowExpiredLotQuarantine);
             await EnsurePostingDateOpenAsync(context, tenant, entity, request.PostingDate, token);
 
             var operationId = Guid.CreateVersion7();
@@ -2100,18 +2110,19 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     private Task<InventoryOperationResult> ConfirmMovementAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
         MovementKind kind, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false,
-        Guid? reservationId = null, int? adjustmentSign = null, string? reasonCode = null, Guid? adjustmentRequestId = null, bool allowRestrictedStatus = false)
+        Guid? reservationId = null, int? adjustmentSign = null, string? reasonCode = null, Guid? adjustmentRequestId = null,
+        bool allowRestrictedStatus = false, bool allowExpiredLotDisposition = false)
     {
         return transactions.ExecuteAsync(tenant, (context, token) => ConfirmMovementInTransactionAsync(context, tenant, actor, entity, request,
             kind, correlationId, traceParent, token, canOverrideNegativeStock, reservationId, adjustmentSign, reasonCode,
-            adjustmentRequestId, allowRestrictedStatus), ct);
+            adjustmentRequestId, allowRestrictedStatus, allowExpiredLotDisposition: allowExpiredLotDisposition), ct);
     }
 
     private async Task<InventoryOperationResult> ConfirmMovementInTransactionAsync(ITransactionContext context, TenantId tenant,
         Guid actor, Guid entity, ConfirmStockMovementRequest request, MovementKind kind, Guid correlationId, string? traceParent,
         CancellationToken token, bool canOverrideNegativeStock = false, Guid? reservationId = null, int? adjustmentSign = null,
         string? reasonCode = null, Guid? adjustmentRequestId = null, bool allowRestrictedStatus = false,
-        BatchMovementLookupCache? batchLookupCache = null)
+        BatchMovementLookupCache? batchLookupCache = null, bool allowExpiredLotDisposition = false)
     {
         var sourceModule = string.IsNullOrWhiteSpace(request.SourceModule) ? "inventory" : request.SourceModule.Trim().ToLowerInvariant();
         if (request.IdempotencyKey.Length is < 1 or > 200) throw new InventoryException("inventory.idempotency_key_invalid");
@@ -2289,7 +2300,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             var traceabilityKind = kind == MovementKind.Adjustment
                 ? signedAdjustmentQuantity > 0m ? MovementKind.Receipt : MovementKind.Issue
                 : kind;
-            await ValidateTraceabilityAsync(context, draft, traceabilityKind, token, reservationId is not null);
+            await ValidateTraceabilityAsync(context, draft, traceabilityKind, token, reservationId is not null,
+                allowExpiredLotDisposition);
 
             var operationId = Guid.CreateVersion7();
             var operationNumber = OperationNumber(now, operationId);
@@ -2670,7 +2682,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await reader.ReadAsync(ct) ? new(reader.GetDecimal(0), reader.GetDecimal(1), reader.GetInt64(2)) : new(0m, 0m, 0L);
     }
 
-    private static async Task ValidateTraceabilityAsync(ITransactionContext context, MovementDraft movement, MovementKind kind, CancellationToken ct, bool consumingReservation = false)
+    private static async Task ValidateTraceabilityAsync(ITransactionContext context, MovementDraft movement, MovementKind kind,
+        CancellationToken ct, bool consumingReservation = false, bool allowExpiredLotDisposition = false)
     {
         if (movement.LotId is { } lotId)
         {
@@ -2678,7 +2691,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             Add(lot, movement.TenantId, movement.LegalEntityId, movement.ProductVariantId, lotId);
             await using (var reader = await lot.ExecuteReaderAsync(ct))
             {
-                if (!await reader.ReadAsync(ct) || reader.GetString(0) != "Active" || !reader.IsDBNull(1) && DateOnly.FromDateTime(reader.GetDateTime(1)) < movement.OperationalDate)
+                if (!await reader.ReadAsync(ct) || reader.GetString(0) != "Active"
+                    || !allowExpiredLotDisposition && !reader.IsDBNull(1)
+                        && DateOnly.FromDateTime(reader.GetDateTime(1)) < movement.OperationalDate)
                     throw new InventoryException("inventory.lot_unavailable_or_expired");
             }
         }

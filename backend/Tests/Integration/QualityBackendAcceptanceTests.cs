@@ -814,6 +814,70 @@ public sealed class QualityBackendAcceptanceTests
         await quality.ReleaseRestrictionAsync(AtlasTenant, Guid.CreateVersion7(), hold.Id, new("QA-22 cleanup", 1m, stock.UnitId), CancellationToken.None);
     }
 
+    [Fact(DisplayName = "QA-27 approved quality scrap disposes an expired lot while normal issue stays blocked")]
+    public async Task Qa27ApprovedScrapDisposesExpiredLotWithoutAllowingIssue()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var quality = factory.Services.GetRequiredService<QualityRepository>();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var expiredOn = today.AddDays(-1);
+        var row = await ReadRowAsync(connection, """
+            select profile.product_variant_id, profile.default_warehouse_id, warehouse.default_location_id, uom.uom_id
+            from business_inventory.product_inventory_profile profile
+            join business_inventory.warehouse warehouse on warehouse.tenant_id=profile.tenant_id
+              and warehouse.legal_entity_id=profile.legal_entity_id and warehouse.id=profile.default_warehouse_id and warehouse.status='Active'
+            join foundation_catalog.product_uom uom on uom.tenant_id=profile.tenant_id
+              and uom.variant_id=profile.product_variant_id and uom.is_base and uom.status='Active'
+            where profile.tenant_id=$1 and profile.legal_entity_id=$2 and profile.status='Active'
+              and profile.tracking_mode='Lot' and warehouse.default_location_id is not null
+            order by profile.product_variant_id limit 1
+            """, AtlasTenant.Value, AtlasEntity);
+        Assert.NotNull(row);
+        var product = (Guid)row![0];
+        var warehouse = (Guid)row[1];
+        var location = (Guid)row[2];
+        var unit = (Guid)row[3];
+        var actor = Guid.CreateVersion7();
+        var lot = await inventory.CreateLotAsync(AtlasTenant, actor, AtlasEntity,
+            new CreateLotRequest(product, $"QA27-{Guid.CreateVersion7():N}", expiredOn.AddDays(-30), expiredOn, "quality-expiry-acceptance"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var receipt = await inventory.ReceiveAsync(AtlasTenant, actor, AtlasEntity,
+            new ConfirmStockMovementRequest(product, warehouse, location, unit, 2m, expiredOn.AddDays(-1), today,
+                $"qa-27-receipt:{Guid.CreateVersion7():D}", "quality-acceptance", Guid.CreateVersion7(), StockStatus.Available, lot.Id),
+            Guid.CreateVersion7(), null, CancellationToken.None);
+        Assert.Equal("Confirmed", receipt.Status);
+
+        var issueFailure = await Assert.ThrowsAsync<InventoryException>(() => inventory.IssueAsync(AtlasTenant, actor, AtlasEntity,
+            new ConfirmStockMovementRequest(product, warehouse, location, unit, 1m, today, today,
+                $"qa-27-normal-issue:{Guid.CreateVersion7():D}", "quality-acceptance", Guid.CreateVersion7(), StockStatus.Available, lot.Id),
+            Guid.CreateVersion7(), null, CancellationToken.None));
+        Assert.Equal("inventory.lot_unavailable_or_expired", issueFailure.Code);
+
+        var hold = await quality.CreateRestrictionAsync(AtlasTenant, actor,
+            new("QualityHold", "QA27-EXPIRED", product, warehouse, location, LotId: lot.Id, Quantity: 2m,
+                UnitOfMeasureId: unit, OperationalDate: today, PostingDate: today), AtlasEntity, CancellationToken.None);
+        Assert.Equal("Confirmed", hold.OwnerExecutionStatus);
+        Assert.Equal(2m, await StockQuantityAsync(connection, product, warehouse, location, "QualityHold"));
+
+        var disposition = await quality.CreateDispositionAsync(AtlasTenant, actor, AtlasEntity,
+            new("Scrap", "Authorized expired-lot scrap QA-27", Quantity: 2m, UnitOfMeasureId: unit,
+                OperationalDate: today, PostingDate: today, RestrictionId: hold.Id), CancellationToken.None);
+        await quality.ApproveDispositionAsync(AtlasTenant, Guid.CreateVersion7(), disposition.Id,
+            new("Independent QA-27 approval"), CancellationToken.None);
+        var executed = await quality.ExecuteDispositionAsync(AtlasTenant, Guid.CreateVersion7(), disposition.Id, CancellationToken.None);
+        Assert.Equal("Executed", executed.State);
+        Assert.Equal("Confirmed", executed.OwnerExecutionStatus);
+        Assert.NotNull(executed.OwnerOperationId);
+        var replay = await quality.ExecuteDispositionAsync(AtlasTenant, Guid.CreateVersion7(), disposition.Id, CancellationToken.None);
+        Assert.Equal(executed.OwnerOperationId, replay.OwnerOperationId);
+        Assert.Equal("Released", (await quality.GetRestrictionAsync(AtlasTenant, hold.Id, CancellationToken.None))!.Status);
+        Assert.Equal(0m, await StockQuantityAsync(connection, product, warehouse, location, "QualityHold"));
+        Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3 and reason_code='Scrap' and operation_type='Adjustment' and status='Confirmed'", AtlasTenant.Value, AtlasEntity, $"quality-disposition:{disposition.Id:D}:scrap"));
+        Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and operation_id=$2 and lot_id=$3 and signed_base_quantity=-2", AtlasTenant.Value, executed.OwnerOperationId!.Value, lot.Id));
+    }
+
     [Fact(DisplayName = "QA-23 physical versus administrative hold separation")]
     public async Task Qa23PhysicalVsAdministrativeHoldSeparation()
     {
