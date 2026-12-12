@@ -124,6 +124,13 @@ function readInventoryFinancialEffects(documentId: string): string {
     );`).trim();
 }
 
+function readInventoryMovementSummary(documentId: string): { movementCount: number; signedBaseQuantity: number } {
+  if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory movement snapshot requires a canonical document identity.");
+  const result = executeDisposableAdminSql(`SELECT concat_ws('|',count(*),coalesce(sum(signed_base_quantity),0)) FROM business_inventory.stock_movement_entry WHERE source_module='inventory' AND source_document_id='${documentId}'::uuid;`).trim();
+  const [count, quantity] = result.split("|").map(Number);
+  return { movementCount: count ?? 0, signedBaseQuantity: quantity ?? 0 };
+}
+
 test.describe("Inventory operational excellence real stack", () => {
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -881,6 +888,10 @@ test.describe("Inventory operational excellence real stack", () => {
     await page.getByRole("button", { name: /إنشاء تحويل متعدد الأصناف/ }).click();
     const documentDialog = page.getByRole("dialog");
     await expect(documentDialog).toBeVisible();
+    await documentDialog.getByRole("button", { name: "إضافة صنف آخر", exact: true }).click();
+    await expect(documentDialog.locator('input[aria-label^="الكمية "]')).toHaveCount(3);
+    await documentDialog.getByRole("button", { name: "إزالة السطر", exact: true }).last().click();
+    await expect(documentDialog.locator('input[aria-label^="الكمية "]')).toHaveCount(2);
     await documentDialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption({ label: "MAIN - المخزن الرئيسي" });
     await documentDialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption({ label: "CAIRO-DC - مركز توزيع القاهرة" });
     const sourceWarehouseId = await documentDialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).inputValue();
@@ -1806,29 +1817,32 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(main, "canonical MAIN warehouse is required for measurement fixtures").toBeDefined();
     expect(destination, "canonical CAIRO-DC destination is required for the one-line transfer").toBeDefined();
     const today = new Date().toISOString().slice(0, 10);
-    const fixtureDocumentId = crypto.randomUUID();
-    await postInventory(page, entityId, "receipts/batch", {
-      documentId: fixtureDocumentId,
-      lines: [{
-        lineId: crypto.randomUUID(),
-        movement: {
-          productVariantId: variant.variantId,
-          warehouseId: main!.id,
-          enteredUomId: baseUom!.uomId,
-          enteredQuantity: 1000,
-          expectedConversionFactorSnapshot: 1,
-          operationalDate: today,
-          postingDate: today,
-          idempotencyKey: `ui-effort-fixture:${fixtureDocumentId}`,
-          sourceModule: "inventory",
-          status: "Available",
-          unitCost: null,
-          currencyCode: null
-        }
-      }]
-    });
-
     const results: Array<Record<string, unknown>> = [];
+    const selectedMeasurementCase = process.env["INVENTORY_MEASUREMENT_CASE"] ?? null;
+    if (selectedMeasurementCase && !/^(receipt|issue|transfer|count)-(1|20|100)$/.test(selectedMeasurementCase)) {
+      throw new Error(`Unsupported inventory measurement case selector: ${selectedMeasurementCase}`);
+    }
+    const shouldMeasure = (kind: string, size: number): boolean => selectedMeasurementCase === null || selectedMeasurementCase === `${kind}-${size}`;
+    let stackUnavailable: string | null = null;
+    const stackReadinessFailure = async (): Promise<string | null> => {
+      const probes: readonly [string, string][] = [
+        ["Vite", "http://127.0.0.1:5173/"],
+        ["API", "http://127.0.0.1:5080/api/v1/auth/csrf"],
+        ["AnalysisWorker", "http://127.0.0.1:5092/health/live"]
+      ];
+      for (const [service, url] of probes) {
+        try {
+          const response = await page.request.get(url, { timeout: 3_000 });
+          if (!response.ok()) return `${service} readiness returned HTTP ${response.status()} at ${url}.`;
+        } catch (error) {
+          return `${service} readiness failed at ${url}: ${safeErrorText(error)}`;
+        }
+      }
+      return null;
+    };
+    const blockAfterStackLoss = (scenario: string, size: number, reason: string): void => {
+      results.push({ scenario, requestedLines: size, actualLines: null, status: "BLOCKED_STACK_UNAVAILABLE", userInteractions: 0, repeatedSharedDocumentFields: null, businessConfirmations: 0, intermediateSaves: 0, browserElapsedMs: 0, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: reason });
+    };
     const outputDirectory = path.resolve(process.env["INVENTORY_ACCEPTANCE_SCREENSHOTS"] ?? path.resolve(process.cwd(), "../artifacts/inventory-implementation-20261208/screenshots"));
     fs.mkdirSync(outputDirectory, { recursive: true });
     const safeErrorText = (error: unknown): string => {
@@ -1842,9 +1856,7 @@ test.describe("Inventory operational excellence real stack", () => {
       results.push({ scenario, requestedLines, actualLines: null, status: "FAILED", userInteractions: null, repeatedSharedDocumentFields: null, physicalConfirmations: null, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: safeErrorText(error) });
     };
 
-    const prepareCountFixtures = async (): Promise<readonly { size: number; warehouseId: string; warehouseLabel: string }[]> => {
-      const fixtureWarehouses: Array<{ size: number; warehouseId: string; warehouseLabel: string }> = [];
-      for (const size of [1, 20, 100]) {
+    const prepareCountFixture = async (size: number): Promise<{ warehouseId: string; warehouseLabel: string }> => {
         const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
         const warehouse = await postInventory<{ id: string; code: string; name: string; defaultLocationId: string }>(page, entityId, "warehouses", {
           code: `EFF-${suffix}`,
@@ -1889,23 +1901,41 @@ test.describe("Inventory operational excellence real stack", () => {
             }
           }))
         });
-        fixtureWarehouses.push({ size, warehouseId: warehouse.id, warehouseLabel: `${warehouse.code} - ${warehouse.name}` });
-      }
-      return fixtureWarehouses;
+        return { warehouseId: warehouse.id, warehouseLabel: `${warehouse.code} - ${warehouse.name}` };
     };
 
-    let countFixtures: readonly { size: number; warehouseId: string; warehouseLabel: string }[] = [];
-    let countFixtureError: string | null = null;
-    try {
-      countFixtures = await prepareCountFixtures();
-    } catch (error) {
-      countFixtureError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    }
+    const prepareStockFixture = async (size: number, scenario: string): Promise<void> => {
+      const documentId = crypto.randomUUID();
+      const quantity = size;
+      await postInventory(page, entityId, "receipts/batch", {
+        documentId,
+        lines: [{
+          lineId: crypto.randomUUID(),
+          movement: {
+            productVariantId: variant.variantId,
+            warehouseId: main!.id,
+            enteredUomId: baseUom!.uomId,
+            enteredQuantity: quantity,
+            expectedConversionFactorSnapshot: 1,
+            operationalDate: today,
+            postingDate: today,
+            idempotencyKey: `${scenario}:${documentId}`,
+            sourceModule: "inventory",
+            status: "Available",
+            unitCost: null,
+            currencyCode: null
+          }
+        }]
+      });
+    };
 
     for (const size of [1, 20, 100]) {
-      const startedAt = Date.now();
+      if (!shouldMeasure("receipt", size)) continue;
+      let startedAt = Date.now();
       let interactions = 0;
       let apiSubmissionDurationMs: number | null = null;
+      const readinessFailure = stackUnavailable ?? await stackReadinessFailure();
+      if (readinessFailure) { stackUnavailable = readinessFailure; blockAfterStackLoss(`receipt-${size}`, size, readinessFailure); continue; }
       try {
         await page.goto("/inventory");
         const openButton = page.getByRole("button", { name: /إذن استلام بضاعة/ }).first();
@@ -1921,9 +1951,10 @@ test.describe("Inventory operational excellence real stack", () => {
           const line = index === 1 ? firstLine : dialog.getByRole("region", { name: `السطر ${index}`, exact: true });
           await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
           await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
-          await line.getByRole("spinbutton", { name: /الكمية/ }).fill("0.01"); interactions++;
+          await expect(line.getByRole("combobox", { name: "وحدة القياس", exact: true })).toHaveValue(baseUom!.uomId);
+          await line.getByRole("spinbutton", { name: /الكمية/ }).fill("1"); interactions++;
         }
-        const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
+        const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST", { timeout: 60_000 });
         const submitAt = Date.now();
         await dialog.getByRole("button", { name: "تأكيد الاستلام", exact: true }).click(); interactions++;
         const response = await responsePromise;
@@ -1934,17 +1965,26 @@ test.describe("Inventory operational excellence real stack", () => {
         expect(body.operations).toHaveLength(size);
         const persisted = readInventoryFinancialEffects(body.documentId).split("|");
         expect(Number(persisted[0])).toBe(size);
-        results.push({ scenario: `receipt-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]) }, limitation: null });
+        const movementSummary = readInventoryMovementSummary(body.documentId);
+        expect(movementSummary.movementCount).toBe(size);
+        expect(movementSummary.signedBaseQuantity).toBeCloseTo(size, 6);
+        results.push({ scenario: `receipt-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]), signedBaseQuantity: movementSummary.signedBaseQuantity }, limitation: null });
       } catch (error) {
         recordFailure(`receipt-${size}`, size, startedAt, error);
+        stackUnavailable = await stackReadinessFailure();
       }
     }
 
     for (const size of [1, 20, 100]) {
-      const startedAt = Date.now();
+      if (!shouldMeasure("issue", size)) continue;
+      let startedAt = Date.now();
       let interactions = 0;
       let apiSubmissionDurationMs: number | null = null;
+      const readinessFailure = stackUnavailable ?? await stackReadinessFailure();
+      if (readinessFailure) { stackUnavailable = readinessFailure; blockAfterStackLoss(`issue-${size}`, size, readinessFailure); continue; }
       try {
+        await prepareStockFixture(size, `ui-effort-issue-fixture-${size}`);
+        startedAt = Date.now();
         await page.goto("/inventory");
         await page.getByRole("button", { name: "صرف مخزني", exact: true }).first().click(); interactions++;
         const dialog = page.getByRole("dialog");
@@ -1957,9 +1997,10 @@ test.describe("Inventory operational excellence real stack", () => {
           const line = dialog.getByRole("region", { name: `السطر ${index}`, exact: true });
           await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill("EG-2-0001"); interactions++;
           await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
-          await line.getByRole("textbox", { name: /الكمية/ }).fill("0.01"); interactions++;
+          await expect(line.getByRole("combobox", { name: "وحدة القياس", exact: true })).toHaveValue(baseUom!.uomId);
+          await line.getByRole("textbox", { name: /الكمية/ }).fill("1"); interactions++;
         }
-        const responsePromise = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST");
+        const responsePromise = page.waitForResponse(response => response.url().endsWith("/issues/batch") && response.request().method() === "POST", { timeout: 60_000 });
         const submitAt = Date.now();
         await dialog.getByRole("button", { name: "تأكيد الصرف", exact: true }).click(); interactions++;
         const response = await responsePromise;
@@ -1970,17 +2011,26 @@ test.describe("Inventory operational excellence real stack", () => {
         expect(body.operations).toHaveLength(size);
         const persisted = readInventoryFinancialEffects(body.documentId).split("|");
         expect(Number(persisted[0])).toBe(size);
-        results.push({ scenario: `issue-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]) }, limitation: null });
+        const movementSummary = readInventoryMovementSummary(body.documentId);
+        expect(movementSummary.movementCount).toBe(size);
+        expect(movementSummary.signedBaseQuantity).toBeCloseTo(-size, 6);
+        results.push({ scenario: `issue-${size}`, requestedLines: size, actualLines: body.operations.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs, persistedOperationResult: { documentId: body.documentId, stockMovements: Number(persisted[0]), valuationEntries: Number(persisted[1]), signedBaseQuantity: movementSummary.signedBaseQuantity }, limitation: null });
       } catch (error) {
         recordFailure(`issue-${size}`, size, startedAt, error);
+        stackUnavailable = await stackReadinessFailure();
       }
     }
 
-    {
-      const size = 1;
-      const startedAt = Date.now();
+    for (const size of [1, 20, 100]) {
+      if (!shouldMeasure("transfer", size)) continue;
+      let startedAt = Date.now();
       let interactions = 0;
+      const readinessFailure = stackUnavailable ?? await stackReadinessFailure();
+      if (readinessFailure) { stackUnavailable = readinessFailure; blockAfterStackLoss(`transfer-${size}`, size, readinessFailure); continue; }
       try {
+        await prepareStockFixture(size, `ui-effort-transfer-fixture-${size}`);
+        startedAt = Date.now();
+        if (size === 1) {
         await page.goto("/inventory/transfers");
         await page.getByRole("button", { name: /إنشاء تحويل جديد/ }).first().click(); interactions++;
         const dialog = page.getByRole("dialog");
@@ -1988,10 +2038,11 @@ test.describe("Inventory operational excellence real stack", () => {
         await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
         await dialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption(main!.id); interactions++;
         await dialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption(destination!.id); interactions++;
-        await dialog.getByLabel("الكمية", { exact: true }).fill("0.01"); interactions++;
+        await dialog.getByRole("combobox").last().selectOption(baseUom!.uomId); interactions++;
+        await dialog.getByLabel("الكمية", { exact: true }).fill("1"); interactions++;
         const responseTiming: number[] = [];
-        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST");
-        const shipPromise = page.waitForResponse(response => /\/transfers\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST");
+        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfers$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
+        const shipPromise = page.waitForResponse(response => /\/transfers\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
         const submitAt = Date.now();
         await dialog.getByRole("button", { name: "إنشاء تحويل جديد", exact: true }).click(); interactions++;
         const createdResponse = await createPromise;
@@ -2006,40 +2057,61 @@ test.describe("Inventory operational excellence real stack", () => {
         expect(persisted).toBeDefined();
         expect(persisted!.status).toBe("Received");
         results.push({ scenario: "transfer-1", requestedLines: 1, actualLines: 1, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: { createResponse: responseTiming[0], shipmentResponse: responseTiming[1] }, persistedOperationResult: { transferId: persisted!.id, status: persisted!.status, requestedQuantity: persisted!.requestedQuantity, shippedQuantity: persisted!.shippedQuantity, receivedQuantity: persisted!.receivedQuantity }, limitation: "Instant mode executes creation and shipment through one user confirmation; the workflow does not expose a separate physical-receipt confirmation." });
-      } catch (error) {
-        recordFailure("transfer-1", size, startedAt, error);
-      }
-    }
-
-    for (const size of [20, 100]) {
-      const startedAt = Date.now();
-      let interactions = 0;
-      try {
+        } else {
         await page.goto("/inventory/transfers");
         await page.getByRole("button", { name: /إنشاء تحويل متعدد الأصناف/ }).click(); interactions++;
         const dialog = page.getByRole("dialog");
-        const visibleLines = await dialog.locator('input[aria-label^="الكمية "]').count();
-        const addLineCount = await dialog.getByRole("button", { name: "إضافة سطر", exact: true }).count();
-        results.push({ scenario: `transfer-${size}`, requestedLines: size, actualLines: visibleLines, status: "UNSUPPORTED", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 0, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: `The existing multi-line transfer dialog renders ${visibleLines} fixed lines and exposes ${addLineCount} add-line controls; ${size}-line transfer cannot be entered or submitted through this UI. No API submission was made.` });
+        await dialog.getByRole("combobox", { name: "المستودع المصدر", exact: true }).selectOption(main!.id); interactions++;
+        await dialog.getByRole("combobox", { name: "المستودع المستلم (الوجهة)", exact: true }).selectOption(destination!.id); interactions++;
+        for (let index = 1; index <= size; index++) {
+          if (index > 2) {
+            await dialog.getByRole("button", { name: "إضافة صنف آخر", exact: true }).click(); interactions++;
+          }
+          const product = dialog.getByRole("combobox", { name: new RegExp(`السطر ${index}`) });
+          await product.fill("EG-2-0001"); interactions++;
+          await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click(); interactions++;
+          await dialog.getByRole("combobox", { name: `وحدة القياس ${index}`, exact: true }).selectOption(baseUom!.uomId); interactions++;
+          await dialog.getByRole("spinbutton", { name: `الكمية ${index}`, exact: true }).fill("1"); interactions++;
+        }
+        const createPromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/transfer-documents$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
+        const shipPromise = page.waitForResponse(response => /\/transfer-documents\/[^/]+\/ship$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
+        const submitAt = Date.now();
+        await dialog.getByRole("button", { name: "إنشاء وشحن التحويل", exact: true }).click(); interactions++;
+        const createResponse = await createPromise;
+        const createDuration = Date.now() - submitAt;
+        const createBodyText = await createResponse.text();
+        expect(createResponse.status(), createBodyText).toBe(201);
+        const created = JSON.parse(createBodyText) as { id: string; lines: readonly unknown[] };
+        expect(created.lines).toHaveLength(size);
+        const shipResponse = await shipPromise;
+        const shipDuration = Date.now() - submitAt - createDuration;
+        expect(shipResponse.status()).toBe(200);
+        const persisted = await getInventory<{ status: string; lines: readonly { requestedQuantity: number; shippedQuantity: number; receivedQuantity: number }[] }>(page, entityId, `transfer-documents/${created.id}`);
+        expect(persisted.status).toBe("Shipped");
+        expect(persisted.lines).toHaveLength(size);
+        expect(persisted.lines.reduce((sum, line) => sum + line.shippedQuantity, 0)).toBe(size);
+        results.push({ scenario: `transfer-${size}`, requestedLines: size, actualLines: persisted.lines.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: 1, intermediateSaves: 0, finalPosted: false, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: { createResponse: createDuration, shipmentResponse: shipDuration }, persistedOperationResult: { transferDocumentId: created.id, status: persisted.status, shippedLines: persisted.lines.length, shippedQuantity: persisted.lines.reduce((sum, line) => sum + line.shippedQuantity, 0), receivedQuantity: persisted.lines.reduce((sum, line) => sum + line.receivedQuantity, 0) }, limitation: "Shipment was committed and remains in transit. Physical destination receipt is a separate later custody transition and is excluded from this dispatch measurement." });
+        }
       } catch (error) {
         recordFailure(`transfer-${size}`, size, startedAt, error);
+        stackUnavailable = await stackReadinessFailure();
       }
     }
 
     for (const size of [1, 20, 100]) {
-      const startedAt = Date.now();
+      if (!shouldMeasure("count", size)) continue;
+      let startedAt = Date.now();
       let interactions = 0;
-      const fixtures = countFixtures.find(item => item.size === size);
-      if (!fixtures) {
-        results.push({ scenario: `count-${size}`, requestedLines: size, actualLines: null, status: "FIXTURE_UNAVAILABLE", userInteractions: 0, repeatedSharedDocumentFields: 0, physicalConfirmations: 0, browserElapsedMs: 0, apiSubmissionDurationMs: null, persistedOperationResult: null, limitation: countFixtureError ?? "Count fixture was not prepared." });
-        continue;
-      }
+      const readinessFailure = stackUnavailable ?? await stackReadinessFailure();
+      if (readinessFailure) { stackUnavailable = readinessFailure; blockAfterStackLoss(`count-${size}`, size, readinessFailure); continue; }
       try {
+        const fixtures = await prepareCountFixture(size);
+        startedAt = Date.now();
         await page.goto("/inventory/counts");
         await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).first().click(); interactions++;
         const createDialog = page.getByRole("dialog");
         await createDialog.getByRole("combobox").first().selectOption(fixtures.warehouseId); interactions++;
-        const countResponsePromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
+        const countResponsePromise = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST", { timeout: 60_000 });
         await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click(); interactions++;
         const countResponse = await countResponsePromise;
         const countBodyText = await countResponse.text();
@@ -2059,7 +2131,7 @@ test.describe("Inventory operational excellence real stack", () => {
           for (let index = 0; index < inputCount; index++) {
             await inputs.nth(index).fill("1"); interactions++;
           }
-          const entryResponsePromise = page.waitForResponse(response => response.url().includes(`/counts/${created.id}/entries`) && response.request().method() === "POST");
+          const entryResponsePromise = page.waitForResponse(response => response.url().includes(`/counts/${created.id}/entries`) && response.request().method() === "POST", { timeout: 60_000 });
           const submitAt = Date.now();
           await detail.getByRole("button", { name: "حفظ الكميات المدخلة", exact: true }).click(); interactions++;
           const entryResponse = await entryResponsePromise;
@@ -2073,15 +2145,17 @@ test.describe("Inventory operational excellence real stack", () => {
         expect(persistedPage.items).toHaveLength(size);
         expect(persistedPage.totalCount).toBe(size);
         expect(persistedPage.items.filter(line => line.counted !== null)).toHaveLength(size);
-        results.push({ scenario: `count-${size}`, requestedLines: size, actualLines: persistedPage.items.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, physicalConfirmations: linePages, browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: entrySubmissionMs, persistedOperationResult: { countId: created.id, totalPositions: persistedPage.items.length, durablyCountedPositions: persistedPage.items.filter(line => line.counted !== null).length }, limitation: null });
+        expect(persistedPage.items.reduce((sum, line) => sum + (line.counted ?? 0), 0)).toBe(size);
+        results.push({ scenario: `count-${size}`, requestedLines: size, actualLines: persistedPage.items.length, status: "PASS", userInteractions: interactions, repeatedSharedDocumentFields: 0, sessionCreationActions: 1, physicalConfirmations: 0, intermediateSaves: linePages, finalPosting: "NOT_PERFORMED; count entries are durably saved but the count remains unposted", browserElapsedMs: Date.now() - startedAt, apiSubmissionDurationMs: entrySubmissionMs, persistedOperationResult: { countId: created.id, totalPositions: persistedPage.items.length, durablyCountedPositions: persistedPage.items.filter(line => line.counted !== null).length, countedQuantityTotal: persistedPage.items.reduce((sum, line) => sum + (line.counted ?? 0), 0) }, limitation: "This measures count creation and durable entry saves. It does not claim final count approval or posting." });
       } catch (error) {
         recordFailure(`count-${size}`, size, startedAt, error);
+        stackUnavailable = await stackReadinessFailure();
       }
     }
 
     fs.writeFileSync(path.join(outputDirectory, "inventory-ui-interaction-matrix.json"), JSON.stringify({ baseline: process.env["INVENTORY_MEASUREMENT_BASELINE"] ?? "a1b3be6926e369b0b6ff24d3fbe11f6272616705", measuredAt: new Date().toISOString(), stack: "one disposable PostgreSQL runtime, one canonical migration/seed initialization, one API/Vite stack, one Chromium worker", results }, null, 2), "utf8");
     console.info(`[Inventory UI interaction matrix] ${JSON.stringify(results)}`);
-    expect(results, "all 12 requested cases must be measured, or carry an explicit unsupported/fixture-unavailable disposition").toHaveLength(12);
-    expect(results.filter(item => item.status === "FAILED" || item.status === "FIXTURE_UNAVAILABLE"), "failed measurement scenarios").toEqual([]);
+    expect(results, "each invocation executes only its independent selected case, or the full 12-case matrix").toHaveLength(selectedMeasurementCase ? 1 : 12);
+    expect(results.filter(item => item.status !== "PASS"), "every measurement case must pass to establish the complete matrix").toEqual([]);
   });
 });

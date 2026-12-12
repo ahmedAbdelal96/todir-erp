@@ -6,33 +6,21 @@ statements; they are preserved as evidence history.
 
 ## Controlled operational delivery checkpoint — 2026-12-12
 
-### Measurement-only campaign — current checkpoint
+### Automated interaction measurements — current checkpoint
 
-- Scope remained only the requested automated UI interaction matrix; the
-  suspended broad mission was not resumed. No production source changed.
-- One run `inventory-ui-matrix-20261212` used one disposable PostgreSQL
-  runtime, 337 ordered migrations + Development Seed, one configured API/Vite/
-  Worker stack, and one Chromium worker. The test iterated all 12 matrix rows.
-- The local UI stack disconnected during count fixture setup: POST
-  `/api/v1/inventory/legal-entities/{entityId}/locations` via
-  `127.0.0.1:5173` returned `ECONNRESET`; subsequent UI navigation returned
-  `ERR_CONNECTION_REFUSED`. Logs do not identify the process-level cause.
-  Result: 9 UI route attempts failed before business interaction and 3 count
-  fixtures were unavailable. No measurement row has an observed persisted
-  operation, physical confirmation, UI interaction count, or API submission
-  duration. Failed navigation elapsed values are not workflow timings.
-- Sanitized matrix JSON:
-  `artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
-  Owned container and temp data were cleaned; Docker volume count remained 71.
-- The earlier final scoped Playwright result `inventory-final-runtime-cc6804`
-  remains accepted at 3/3 and was not rerun. `frontend` TypeScript check
-  passed before the campaign and after the final test-harness log-redaction
-  adjustment.
-- Next action: finalize consistent ledger/status/manifest/checksums; commit
-  and push this truthful bounded checkpoint. Bounded assignment disposition
-  stays `NOT_COMPLETE`; human handling time remains separate.
+Skill/manual receipt: the root and frontend manuals, Product Engineering
+Principles, `erp-frontend-architect` skill, and canonical Inventory workflow
+specification were loaded and applied; this change remains frontend-only.
 
-### Final bounded runtime continuation
+- Only the bounded measurement-recovery request was active; the suspended broad Inventory mission remains suspended.
+- Transfer modal now has stable dynamic line identities, add/remove, two-line minimum and 100-line maximum, reusing the existing API contract. Affected real browser create/ship/partial-receipt regression: **1/1 PASS**. Frontend `pnpm run typecheck`: **PASS** after the source/test changes.
+- Receipt-1/20 retained from `inventory-measurement-final-20261212`; remaining ten measurement attempts plus transfer regression ran on one continuation disposable runtime with one 337-script migration/Development Seed initialization and one API/Vite/AnalysisWorker stack. Combined matrix evidence spans two disposable DB initializations. The successful prior rows were not repeated.
+- Eleven matrix cases have persisted UI outcomes. Transfer-1 was stopped as an automation with no API activity for 2m33s and seven minutes elapsed, despite all readiness probes returning HTTP 200. It has no result row and remains `INTERRUPTED`; test exit 1 and worker exit `4294967295`. Do not promote this to PASS or claim full matrix acceptance.
+- First receipt-100 attempt failed when owned Vite exited `-1073740791`; the single recovery restarted Vite only (no PostgreSQL recreation), and retry passed. All other completed scenarios passed and their expected persisted line quantities/custody were independently queried.
+- The exact metrics, dispositions, API submission durations, service output paths and exit evidence are in Current Status and the sanitized run artifacts at `artifacts/test-results/inventory-measurement-continuation-20261212/`; retained receipt-1/20 JSON is at `artifacts/test-results/inventory-measurement-final-20261212/measurement-cases/`.
+- Runner cleanup removed the disposable container and exact bind directory; Docker volumes remained 71. No shared database was touched. Human handling time was not measured.
+- Next action: consolidate the ledger/status/manifest/checksums, commit and push this bounded candidate. Disposition remains `NOT_COMPLETE`; D13/D14, remaining mandatory Closure Ledger rows and human IN35 remain unresolved. Do not reactivate or claim completion of the broader Inventory mission.
+### Prior bounded runtime continuation — superseded by current measurement checkpoint
 
 - Scope remains only the bounded runtime acceptance assignment; the suspended
   broad Inventory mission was not resumed.

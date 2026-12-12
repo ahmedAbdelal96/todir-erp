@@ -6,57 +6,34 @@ that were subsequently superseded.
 
 ## Controlled operational delivery — current result, 2026-12-12
 
-This is the bounded assignment that began at `9475dc910f0ddd814654cd490f878d8baced4506`.
-The previously suspended open-ended Inventory mission remains suspended; this
-delivery does not reactivate it. The bounded candidate is **NOT COMPLETE**:
-the scoped real-stack runtime cases remain accepted at 3/3, while the one
-automated interaction-matrix campaign failed at local stack availability and
-yielded no business-workflow measurements.
+This is the bounded assignment that began at `9475dc910f0ddd814654cd490f878d8baced4506`. The previously suspended open-ended Inventory mission remains suspended; this delivery does not reactivate it. The transfer dialog now supports stable dynamic lines from the existing two-line minimum through the backend's 100-line limit. Its real browser create/ship/partial-receipt regression passed 1/1. Eleven of twelve requested automated measurement scenarios produced UI and persisted-operation results; the single-line instant-transfer measurement was interrupted without a result. This bounded assignment remains **NOT COMPLETE**. Previously accepted scoped receipt/issue/revocation runtime remains 3/3.
 
-### Automated interaction matrix campaign — 2026-12-12
+### Automated interaction measurements — current evidence, 2026-12-12
 
-- TestId `inventory-ui-matrix-20261212`; one disposable PostgreSQL runtime,
-  one canonical migration + Development Seed initialization (337 ordered
-  scripts), one API/Vite/Worker stack, one Chromium worker. Preflight listed
-  exactly one targeted Playwright test and frontend TypeScript verification
-  passed. The campaign command was
-  `pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep
-  'measures the real UI interaction matrix' --workers=1 --reporter=line`.
-- Outcome: Playwright **1 failed** after iterating all 12 records. Count
-  fixture preparation encountered `ECONNRESET` on POST
-  `/api/v1/inventory/legal-entities/{entityId}/locations` through Vite at
-  `127.0.0.1:5173`; later navigations to that origin returned
-  `ERR_CONNECTION_REFUSED`. The run logs do not identify the exited process
-  or root cause. No measured receipt, issue, transfer or count UI submission
-  reached persistence.
-- `artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`
-  holds the sanitized per-case output. All fields requested are recorded as
-  `not observed` where the UI/fixture never reached them; the short elapsed
-  figures below are failed route-attempt times, not workflow timings.
+- Receipt-1 and receipt-20 results are retained from disposable runtime `inventory-measurement-final-20261212`. The remaining cases plus the affected transfer regression ran on `inventory-measurement-continuation-20261212`: one disposable database, one initialization of 337 ordered migrations + Development Seed, one API/Vite/AnalysisWorker stack, and one Chromium worker. Therefore the combined matrix uses two disposable runtime initializations; successful cases were not rerun merely to refresh documentation. Both runs used the repository disposable PostgreSQL runner and cleaned their owned container and bind storage.
+- The continuation's multi-line transfer regression passed **1/1**. The parameterized measurement command was `pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep 'measures the real UI interaction matrix' --workers=1 --reporter=line`.
+- Vite exited during the first receipt-100 attempt with Windows exit code `-1073740791`; API and AnalysisWorker stayed healthy. One permitted recovery restarted only the owned Vite process without recreating PostgreSQL; receipt-100 passed on retry. Later, transfer-1 remained idle for about seven minutes. API logs had no new request after 20:02:39 Cairo while Vite, API, and Worker readiness returned HTTP 200. The owned Playwright worker was stopped; its test exited 1 and emitted worker exit `4294967295`. No transfer-1 request or result was observed. All other cases continued on the same runtime and completed.
+- Process output and exit events are in `artifacts/test-results/inventory-measurement-continuation-20261212/` (`services-*/` and `service-processes.json`). Per-case sanitized results are in its `measurement-cases/`; the retained receipt-1/20 records are in `artifacts/test-results/inventory-measurement-final-20261212/measurement-cases/`.
+- Process exit record: API PID 5596 and AnalysisWorker PID 6352 stayed ready until harness cleanup, then were stopped with exit -1; initial Vite PID 2264 exited naturally with -1073740791, replacement Vite PID 3788 stayed ready and was stopped by harness with exit -1. API/Vite/Worker stderr files were empty; their stdout files were retained. Transfer regression and 11 measured case attempts have Playwright logs; Transfer-1 returned exit 1 after its owned worker was stopped. The continuation callback reported incomplete status because that one row had no measured result; disposable-runner cleanup still passed.
 
-| Scenario | Requested / actual lines | Result | UI interactions | Repeated shared fields | Physical confirmations | Browser time | API submission | Persisted result / exact limitation |
+| Scenario | Requested / actual lines | Result | UI interactions | Repeated shared fields | Physical confirmation | Browser elapsed | API response duration | Persisted result / limitation |
 |---|---:|---|---:|---:|---:|---:|---|---|
-| Receipt 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 18 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Receipt 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 68 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Receipt 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 8 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Issue 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 10 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Issue 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 14 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Issue 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 12 ms failed navigation | N/A | None; Vite refused `/inventory` before interaction. |
-| Transfer 1 | 1 / not observed | FAILED | not observed | not observed | 0 | 18 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
-| Transfer 20 | 20 / not observed | FAILED | not observed | not observed | 0 | 11 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
-| Transfer 100 | 100 / not observed | FAILED | not observed | not observed | 0 | 10 ms failed navigation | N/A | None; Vite refused `/inventory/transfers` before interaction. |
-| Count 1 | 1 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; count position setup POST failed with `ECONNRESET`. |
-| Count 20 | 20 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; shared count fixture setup failed with `ECONNRESET`. |
-| Count 100 | 100 / not created | FIXTURE_UNAVAILABLE | 0 | 0 | 0 | N/A | N/A | None; shared count fixture setup failed with `ECONNRESET`. |
+| Receipt 1 | 1 / 1 | PASS | 6 | 0 | 1 receipt | 3,778 ms | 482 ms | 1 movement; +1 base quantity. |
+| Receipt 20 | 20 / 20 | PASS | 82 | 0 | 1 receipt | 24,152 ms | 1,139 ms | 20 movements; +20 base quantity. |
+| Receipt 100 | 100 / 100 | PASS after Vite-only recovery | 402 | 0 | 1 receipt | 275,315 ms | 3,823 ms | 100 movements; +100 base quantity. First attempt failed after Vite exit `-1073740791`; retry passed. |
+| Issue 1 | 1 / 1 | PASS | 6 | 0 | 1 issue | 3,685 ms | 463 ms | 1 movement; −1 base quantity. |
+| Issue 20 | 20 / 20 | PASS | 82 | 0 | 1 issue | 24,690 ms | 975 ms | 20 movements; −20 base quantity. |
+| Issue 100 | 100 / 100 | PASS | 402 | 0 | 1 issue | 290,920 ms | 3,902 ms | 100 movements; −100 base quantity. |
+| Transfer 1 | 1 / not observed | INTERRUPTED | not observed | not observed | not observed | 7m01s attempt; not a workflow timing | N/A | No result JSON or transfer submission. Test was stopped after API log inactivity since 20:02:39; three readiness probes were HTTP 200. Playwright exit 1; worker exit `4294967295`. |
+| Transfer 20 | 20 / 20 | PASS | 102 | 0 | 1 shipment | 23,193 ms | Create 674 ms; ship 1,866 ms | 20 lines shipped; status `Shipped`; 20 shipped, 0 received. Destination receipt is separate. |
+| Transfer 100 | 100 / 100 | PASS | 502 | 0 | 1 shipment | 272,082 ms | Create 2,195 ms; ship 8,395 ms | 100 lines shipped; status `Shipped`; 100 shipped, 0 received. Destination receipt is separate. |
+| Count 1 | 1 / 1 | PASS — entries saved | 6 | 0 | 0 final postings | 2,084 ms | 266 ms | 1/1 position durably counted; total 1; 1 intermediate save; not posted. |
+| Count 20 | 20 / 20 | PASS — entries saved | 25 | 0 | 0 final postings | 3,476 ms | 305 ms | 20/20 positions durably counted; total 20; 1 intermediate save; not posted. |
+| Count 100 | 100 / 100 | PASS — entries saved | 107 | 0 | 0 final postings | 13,382 ms | 485 ms + 692 ms | 100/100 positions durably counted; total 100; 2 intermediate saves; not posted. |
 
-- These results are an environment/measurement failure, not evidence that the
-  business workflows themselves failed. No unsupported transfer-line limit
-  was runtime-measured in this campaign. Human employee handling time remains
-  unmeasured and separate.
-- Cleanup verification: acceptance container absent, exact test-owned temp
-  directory absent, Docker volumes remained **71**. No shared Development
-  database or volume was used.
-
+- Counts are automated UI clicks/fills, not employee handling time. Fixture setup was outside the UI timer where prepared before the journey. Count measurements cover durable entry saves and do not claim approval or final physical-count posting. Transfer-20/100 cover shipment only; inventory remained in transit and destination receipt was excluded.
+- Persisted movement quantities were queried by source document identity. The non-valuated seed product generated zero valuation entries; this is not a valuation acceptance assertion. Transfer documents were read after commit and checked for line count, shipped quantities, custody status, and zero received quantity.
+- `pnpm run typecheck` passed after the source/test changes. The affected multi-line transfer regression passed **1/1**, including dynamic add/remove and committed create/ship/partial receipt. Human handling time is separate. Docker volume count remained **71**; both disposable containers and exact bind directories were removed. No shared Development database or volume was used.
 ### Final scoped runtime acceptance — 2026-12-12
 
 - Source/test commit: `faac456f460ddb77cc4f943ecc00d32d1541e9b5`.

@@ -16,10 +16,12 @@ interface LineDraft extends TransferDocumentLineRequest {
 interface LineEditorProps {
   readonly legalEntityId: string;
   readonly line: LineDraft;
+  readonly lineNumber: number;
   readonly onChange: (line: LineDraft) => void;
+  readonly onRemove?: () => void;
 }
 
-function LineEditor({ legalEntityId, line, onChange }: LineEditorProps): React.JSX.Element {
+function LineEditor({ legalEntityId, line, lineNumber, onChange, onRemove }: LineEditorProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
   const { data: productUoms = [] } = useProductUoms(line.productVariantId, { legalEntityId });
   const activeUoms = productUoms.filter(uom => uom.status === "Active");
@@ -33,9 +35,9 @@ function LineEditor({ legalEntityId, line, onChange }: LineEditorProps): React.J
   }, [activeUoms, line, onChange]);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(16rem, 2fr) 8rem 10rem", gap: "0.75rem", alignItems: "end", padding: "0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", backgroundColor: "var(--color-surface-subtle, #f8fafc)" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(16rem, 2fr) 8rem 10rem auto", gap: "0.75rem", alignItems: "end", padding: "0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", backgroundColor: "var(--color-surface-subtle, #f8fafc)" }}>
       <InventoryProductPicker
-        label={`${t("transfers.line")} ${line.key}`}
+        label={`${t("transfers.line")} ${lineNumber}`}
         value={line.productVariantId}
         onChange={(productVariantId) => onChange({ ...line, productVariantId, enteredUomId: "" })}
         isRequired
@@ -43,7 +45,7 @@ function LineEditor({ legalEntityId, line, onChange }: LineEditorProps): React.J
       <div>
         <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>{t("operations.quantity")}</label>
         <input
-          aria-label={`${t("operations.quantity")} ${line.key}`}
+          aria-label={`${t("operations.quantity")} ${lineNumber}`}
           type="number"
           min="0.000001"
           step="any"
@@ -56,7 +58,7 @@ function LineEditor({ legalEntityId, line, onChange }: LineEditorProps): React.J
       <div>
         <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>{t("operations.uom")}</label>
         <select
-          aria-label={`${t("operations.uom")} ${line.key}`}
+          aria-label={`${t("operations.uom")} ${lineNumber}`}
           required
           value={line.enteredUomId}
           onChange={(event) => onChange({ ...line, enteredUomId: event.target.value })}
@@ -66,6 +68,7 @@ function LineEditor({ legalEntityId, line, onChange }: LineEditorProps): React.J
           {activeUoms.map(uom => <option key={uom.uomId} value={uom.uomId}>{uom.uomCode}{uom.isBase ? ` (${t("operations.baseUom")})` : ""}</option>)}
         </select>
       </div>
+      {onRemove && <Button variant="destructive" onPress={onRemove}>{t("operations.removeLine")}</Button>}
     </div>
   );
 }
@@ -101,8 +104,8 @@ export function MultiLineTransferModal({ isOpen, onClose, legalEntityId, warehou
     setOperationalDate(today);
     setPostingDate(today);
     setLines([
-      { key: "1", productVariantId: "", enteredUomId: "", enteredQuantity: 0 },
-      { key: "2", productVariantId: "", enteredUomId: "", enteredQuantity: 0 }
+      { key: crypto.randomUUID(), productVariantId: "", enteredUomId: "", enteredQuantity: 0 },
+      { key: crypto.randomUUID(), productVariantId: "", enteredUomId: "", enteredQuantity: 0 }
     ]);
     setErrorMessage(null);
   }, [isOpen, today]);
@@ -113,6 +116,12 @@ export function MultiLineTransferModal({ isOpen, onClose, legalEntityId, warehou
   const { data: destinationLocations = [] } = useLocations(legalEntityId, destinationWarehouse?.locationMode === "WarehouseOnly" ? undefined : destinationWarehouseId);
 
   const updateLine = (line: LineDraft) => setLines(current => current.map(item => item.key === line.key ? line : item));
+  const addLine = () => setLines(current => current.length >= 100
+    ? current
+    : [...current, { key: crypto.randomUUID(), productVariantId: "", enteredUomId: "", enteredQuantity: 0 }]);
+  const removeLine = (key: string) => setLines(current => current.length <= 2
+    ? current
+    : current.filter(line => line.key !== key));
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -178,7 +187,17 @@ export function MultiLineTransferModal({ isOpen, onClose, legalEntityId, warehou
           </label>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          {lines.map(line => <LineEditor key={line.key} legalEntityId={legalEntityId} line={line} onChange={updateLine} />)}
+          {lines.map((line, index) => <LineEditor
+            key={line.key}
+            legalEntityId={legalEntityId}
+            line={line}
+            lineNumber={index + 1}
+            onChange={updateLine}
+            {...(lines.length > 2 ? { onRemove: () => removeLine(line.key) } : {})}
+          />)}
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-start" }}>
+          <Button variant="secondary" onPress={addLine} isDisabled={lines.length >= 100}>{t("operations.addLine")}</Button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
           <LocalDateField label={t("operations.operationalDate")} value={operationalDate} onChange={(value) => setOperationalDate(value ?? today)} />

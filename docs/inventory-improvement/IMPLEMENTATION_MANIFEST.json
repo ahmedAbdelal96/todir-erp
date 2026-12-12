@@ -2,40 +2,45 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
-  "candidateStatus": "NOT_COMPLETE; scoped real-stack runtime remains accepted at 3/3; the one requested 12-row automated UI matrix campaign was attempted but the local Vite/API stack disconnected during fixture setup, so no business workflow measurements were observed; broader suspended Inventory mission remains suspended",
+  "sourceSha": "ca1e1c1cd04c84316107909c2fdd97c49d55ca1b",
+  "candidateStatus": "NOT COMPLETE — bounded automated interaction matrix has 11 measured cases and Transfer-1 interrupted without an observable outcome; broader Inventory mission remains suspended",
   "execution": "local-only",
-  "currentClosureRuntime": "bounded WP-A: acceptance_inv_bounded_wp_1212; prior WP-B/opening/paging evidence retained; final scoped runtime: inventory-final-runtime-cc6804 (337 migrations + Development Seed, Playwright 3/3); measurement campaign inventory-ui-matrix-20261212 (337 migrations + Development Seed, 1 Playwright test attempted all 12 cases; 9 UI failures, 3 count fixtures unavailable due ECONNRESET/ERR_CONNECTION_REFUSED)",
+  "currentClosureRuntime": "Bounded Inventory measurement recovery on source baseline ca1e1c1cd04c84316107909c2fdd97c49d55ca1b: transfer dialog supports dynamic 2–100 lines; affected browser regression 1/1; 11/12 interaction rows measured; Transfer-1 interrupted with no result. Full evidence in Current Status and measurement campaign record.",
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
   "measurementCampaign": {
-    "testId": "inventory-ui-matrix-20261212",
-    "testedApplicationSourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
-    "finalHarnessBlobSha": "b9dda30beaf688e1cecc979dd46da0606c2e6e22",
-    "playwrightCommand": "pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep 'measures the real UI interaction matrix' --workers=1 --reporter=line",
-    "runtime": "one disposable local PostgreSQL, 337 ordered migrations and Development Seed, one API/Vite/Worker stack, one Chromium worker",
-    "result": "NOT COMPLETE: Playwright 1 failed after attempting all 12 matrix cases. Count fixture POST /locations through 127.0.0.1:5173 returned ECONNRESET; subsequent UI navigation returned ERR_CONNECTION_REFUSED. The captured logs do not identify the exited process/root cause. No measured UI workflow operation was submitted; setup-only fixture mutations may have committed before the connection loss and the disposable database was discarded. No requested UI metrics were observed.",
-    "caseDispositions": [
-      "receipt-1: FAILED before UI interaction",
-      "receipt-20: FAILED before UI interaction",
-      "receipt-100: FAILED before UI interaction",
-      "issue-1: FAILED before UI interaction",
-      "issue-20: FAILED before UI interaction",
-      "issue-100: FAILED before UI interaction",
-      "transfer-1: FAILED before UI interaction",
-      "transfer-20: FAILED before UI interaction",
-      "transfer-100: FAILED before UI interaction",
-      "count-1: FIXTURE_UNAVAILABLE after ECONNRESET",
-      "count-20: FIXTURE_UNAVAILABLE after ECONNRESET",
-      "count-100: FIXTURE_UNAVAILABLE after ECONNRESET"
+    "sourceBaselineSha": "ca1e1c1cd04c84316107909c2fdd97c49d55ca1b",
+    "testedFileBlobs": [
+      {
+        "path": "frontend/modules/inventory/features/transfers/multi-line-transfer-modal.tsx",
+        "gitBlobSha": "f045a2b87cf2e9de55cf96386cc20abffb37461c"
+      },
+      {
+        "path": "frontend/tests/e2e/inventory-real-stack.spec.ts",
+        "gitBlobSha": "e3658db97c86899393ca907ba59603420c460e98"
+      }
     ],
-    "metrics": "Actual lines, interaction counts, repeated shared fields, physical confirmations, business browser elapsed, API submission duration and persisted result are unobserved for all 12 cases. Failed route-attempt times are recorded separately and are not workflow timings.",
-    "evidence": "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CURRENT_STATUS.md#automated-interaction-matrix-campaign--2026-12-12; local sanitized result: artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json",
-    "harnessVerification": "PASS: frontend TypeScript typecheck after final test-harness log-redaction hardening; no business code changed",
-    "postRunHardening": "After the single campaign, the test harness was adjusted only to redact request credentials from failure output; measurement actions and workflow logic are unchanged. No second campaign was run.",
-    "cleanup": "PASS: owned acceptance container and temp directory absent after run; Docker volume count remained 71",
-    "humanHandlingTime": "Not measured; separate operational acceptance activity",
-    "broaderMission": "Suspended; not reactivated"
+    "runtimeInitializations": 2,
+    "priorSuccessfulRowsTestId": "inventory-measurement-final-20261212",
+    "continuationTestId": "inventory-measurement-continuation-20261212",
+    "migrations": 337,
+    "developmentSeed": true,
+    "transferRegression": "PASS 1/1",
+    "matrixDisposition": "11 PASS, 1 INTERRUPTED_NO_RESULT",
+    "recovery": "Vite exit -1073740791; one Vite-only restart; API/Worker/PostgreSQL retained; receipt-100 retry passed",
+    "transferOneFailure": "No submission/result after about 7m01s; API output idle since 20:02:39 Cairo; all service readiness returned HTTP 200; own Playwright worker stopped, test exit 1 and worker exit 4294967295",
+    "command": "pnpm exec playwright test tests/e2e/inventory-real-stack.spec.ts --grep 'measures the real UI interaction matrix' --workers=1 --reporter=line",
+    "typecheck": "pnpm run typecheck: PASS after source/test changes",
+    "evidence": "Current Status matrix and artifacts/test-results/inventory-measurement-continuation-20261212/measurement-campaign.json",
+    "processOutput": "API/Vite/AnalysisWorker stdout+stderr and exit events in local artifacts/test-results/inventory-measurement-continuation-20261212/services-* and service-processes.json",
+    "cleanup": "PASS; owned containers and bind directories removed; Docker volume count 71",
+    "humanHandlingTime": "Not measured",
+    "broaderMission": "Suspended; not reactivated",
+    "d13d14": "unresolved",
+    "in33in34": "remaining requirements unresolved",
+    "in35": "separate human acceptance",
+    "serviceExitSummary": "API pid 5596 and AnalysisWorker pid 6352 were ready through harness cleanup then stopped with exit -1; initial Vite pid 2264 naturally exited -1073740791; replacement Vite pid 3788 stayed ready and was harness-stopped with exit -1. API/Vite/Worker stderr logs empty; stdout logs retained under the referenced artifacts path. Transfer-1 Playwright exit 1; its worker exit 4294967295.",
+    "testExitSummary": "Transfer regression 1/1 exit 0; initial receipt-100 exit 1 then Vite-only recovery retry exit 0; issue 1/20/100, transfer 20/100 and count 1/20/100 exit 0; Transfer-1 exit 1 after owned worker stop."
   },
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
@@ -108,9 +113,10 @@
       "finalReleaseCampaign": "PASS on tested code source bfbd9311811b412edaffe4775371f30b4fc8ba1a: typecheck; frontend 327/327; frontend architecture/localization; 31 manifests; database bootstrap policy; 340 migration-policy SQL files; OpenAPI contract 9 documents including 61 Inventory paths; generated API drift 64 paths; repository release controls 73; frontend Release build; IntegrationTests Release build 0 warnings/errors",
       "runtimeCleanup": "PASS: disposable runner cleanup left no acceptance container; Docker volume count remained 71",
       "openBoundedAcceptance": [
-        "automated 1/20/100-line interaction matrix attempted once; local Vite/API stack disconnected during fixture setup and no new workflow metrics were observed",
-        "human employee handling-time measurement remains separate and was not performed"
-      ]
+        "Automated UI matrix: 11 of 12 measured cases passed; Transfer-1 interrupted without an observed submission/result while the services remained ready. Exact measurements and runtime records are in the authoritative Current Status section.",
+        "Human employee handling-time measurement remains separate and was not performed."
+      ],
+      "transferDynamicLines": "PASS: stable dynamic add/remove lines from two-line minimum to 100-line cap; existing contract; real-stack browser regression 1/1 includes shipment and partial receipt."
     },
     "sourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
     "t39InventoryOutboxRecovery": "PASS 1/1 in 1:19 on fresh migrated/seeded PostgreSQL + RabbitMQ; 512 seeded backlog events drained before target Expenses/StockIssued publication; no duplicate Project facts/Inbox or Inventory/Ledger effects; consumer-crash nack/requeue remains unproven; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx",

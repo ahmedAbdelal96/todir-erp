@@ -2,52 +2,32 @@
 
 Status: `NOT_COMPLETE`
 
-## Bounded receipt/issue recovery correction — 2026-12-12
+## Bounded delivery and interaction matrix — current, 2026-12-12
 
-The scoped receipt/issue/traceability and transfer-revocation runtime evidence
-is **PASS 3/3** on disposable runtime `inventory-final-runtime-cc6804` (337
-ordered migrations + Development Seed); see the exact test scope and persisted
-effect snapshots in Current Status. This is retained evidence and was not
-rerun in the measurement-only assignment.
+The scoped receipt/issue/traceability and transfer-revocation runtime remains **PASS 3/3** on `inventory-final-runtime-cc6804` (337 ordered migrations + Development Seed). It was retained without rerun.
 
-The one new measurement campaign `inventory-ui-matrix-20261212` used one
-disposable database, one migration/seed initialization and one Playwright
-worker. It attempted all 12 cases, but did **not** produce operational
-measurements. During count-fixture preparation, a POST to the local Vite proxy
-at `127.0.0.1:5173` returned `ECONNRESET`; later UI navigations to that origin
-returned `ERR_CONNECTION_REFUSED`. The captured output does not establish
-which local server process exited or why. The campaign recorded 9 `FAILED`
-UI attempts and 3 `FIXTURE_UNAVAILABLE` count cases; no measured workflow
-submitted an operation, and no UI interaction, physical confirmation, API
-submission duration or persisted result was observed. The runner removed the
-owned container and temp directory; Docker volume count remained 71.
+The previously confirmed multi-line transfer UI gap is corrected: dynamic stable-identity lines support the existing minimum of two through the existing 100-line backend cap, with shared document fields and the existing contract. The real browser create/ship/partial-receipt regression passed **1/1** on the continuation runtime.
 
-The complete 12-row field-by-field outcome is in the Current Status section
-“Automated interaction matrix campaign — 2026-12-12”. The campaign JSON is
-`artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
-This candidate remains `NOT_COMPLETE`; the suspended broader Inventory
-mission remains suspended. Human handling-time measurement is separate.
+The automated 1/20/100 matrix has **11 measured PASS rows and one interrupted row**. Receipt-1/20 were retained from `inventory-measurement-final-20261212`; other rows plus the transfer regression ran sequentially on `inventory-measurement-continuation-20261212`, one disposable PostgreSQL initialization with 337 ordered migrations and Development Seed. The matrix spans two disposable runtime initializations overall. The first receipt-100 attempt coincided with Vite exit `-1073740791`; one recovery restarted only Vite, and receipt-100 passed. Transfer-1 automation remained idle about seven minutes with all service readiness checks returning HTTP 200 and API output quiescent since 20:02:39 Cairo. Its owned Playwright worker was stopped (test exit 1; worker exit `4294967295`); no business request/result was observed. The remaining cases continued and passed.
 
-| Required UI case | Disposition | Recorded outcome |
+| UI case | Disposition | Exact measured outcome |
 |---|---|---|
-| Receipt 1 | FAILED | Vite navigation refused before interaction; no result. |
-| Receipt 20 | FAILED | Vite navigation refused before interaction; no result. |
-| Receipt 100 | FAILED | Vite navigation refused before interaction; no result. |
-| Issue 1 | FAILED | Vite navigation refused before interaction; no result. |
-| Issue 20 | FAILED | Vite navigation refused before interaction; no result. |
-| Issue 100 | FAILED | Vite navigation refused before interaction; no result. |
-| Transfer 1 | FAILED | Vite navigation refused before interaction; no result. |
-| Transfer 20 | FAILED | Vite navigation refused before interaction; no result. |
-| Transfer 100 | FAILED | Vite navigation refused before interaction; no result. |
-| Count 1 | FIXTURE_UNAVAILABLE | Fixture POST `/locations` returned `ECONNRESET`; no count UI. |
-| Count 20 | FIXTURE_UNAVAILABLE | Shared fixture setup stopped on `ECONNRESET`; no count UI. |
-| Count 100 | FIXTURE_UNAVAILABLE | Shared fixture setup stopped on `ECONNRESET`; no count UI. |
+| Receipt 1 | PASS | 1 line; 6 interactions; 0 repeated shared fields; 1 confirmation; browser 3,778 ms; API 482 ms; 1 movement; quantity +1. |
+| Receipt 20 | PASS | 20 lines; 82 interactions; 0 repeated shared fields; 1 confirmation; browser 24,152 ms; API 1,139 ms; 20 movements; quantity +20. |
+| Receipt 100 | PASS after Vite recovery | 100 lines; 402 interactions; 0 repeated shared fields; 1 confirmation; browser 275,315 ms; API 3,823 ms; 100 movements; quantity +100. |
+| Issue 1 | PASS | 1 line; 6 interactions; 0 repeated shared fields; 1 confirmation; browser 3,685 ms; API 463 ms; 1 movement; quantity −1. |
+| Issue 20 | PASS | 20 lines; 82 interactions; 0 repeated shared fields; 1 confirmation; browser 24,690 ms; API 975 ms; 20 movements; quantity −20. |
+| Issue 100 | PASS | 100 lines; 402 interactions; 0 repeated shared fields; 1 confirmation; browser 290,920 ms; API 3,902 ms; 100 movements; quantity −100. |
+| Transfer 1 | INTERRUPTED | Requested 1 line; actual lines, interactions, confirmations, API duration and persisted result unobserved. Seven-minute automation attempt; worker stopped after 2m33s without new API output, while all three service probes were HTTP 200. Not a workflow timing. |
+| Transfer 20 | PASS | 20 lines; 102 interactions; 0 repeated shared fields; 1 shipment confirmation; browser 23,193 ms; create 674 ms, ship 1,866 ms; 20 shipped, 0 received, status Shipped. |
+| Transfer 100 | PASS | 100 lines; 502 interactions; 0 repeated shared fields; 1 shipment confirmation; browser 272,082 ms; create 2,195 ms, ship 8,395 ms; 100 shipped, 0 received, status Shipped. |
+| Count 1 | PASS — durable entries | 1 position; 6 interactions; 1 session creation; 1 intermediate save; 0 final postings; browser 2,084 ms; API 266 ms; counted 1/1, total 1. |
+| Count 20 | PASS — durable entries | 20 positions; 25 interactions; 1 session creation; 1 intermediate save; 0 final postings; browser 3,476 ms; API 305 ms; counted 20/20, total 20. |
+| Count 100 | PASS — durable entries | 100 positions; 107 interactions; 1 session creation; 2 intermediate saves; 0 final postings; browser 13,382 ms; API 485/692 ms; counted 100/100, total 100. |
 
-For all rows, actual workflow lines, UI interaction counts, repeated header
-entry, physical confirmations, business elapsed time, API submission duration,
-and persisted result are **not observed**. The short navigation-attempt times
-in Current Status are explicitly not business timing results.
+Count cases measure entry and durable saves only; no approval or final posting is claimed. Transfer-20/100 measure shipment and leave stock in transit; destination receipt is separate. Automated duration and click/fill counts are not employee handling-time evidence. Full field-level details, Playwright logs, service stdout/stderr and process exit evidence are in the Current Status section and local `artifacts/test-results/inventory-measurement-*/` outputs.
 
+This bounded assignment remains `NOT_COMPLETE` because Transfer 1 produced no measured outcome. The broad Inventory mission remains suspended. D13/D14 and remaining mandatory ledger rows stay unresolved; IN29 remains governed/deferred, and IN35 remains separate human acceptance.
 ## Frozen candidate review — 2026-12-12
 
 Production behavior remains unchanged from `f58528fc8527ede79ac23187390c5d8d44c99a93`;
@@ -224,7 +204,7 @@ runs cleaned their containers/storage and created no Docker volumes.
 | T43 | Downstream contracts pass; disabled optional module has graceful absence and no route. | Architecture/API drift and owner suites pass historically. | Current full affected consumer/release run. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T44 | Arabic/English desktop/mobile, scanner/keyboard, market wording, focus and result states work. | Fresh real-stack `inventory-real-stack.spec.ts` passed **14/14** on `acceptance_inventory_browser_full_final_20261212`; it covers English navigation, Arabic populated workflows, mobile layout, inline/barcode/ambiguous scan, blind-count approval/posting and recoverable error state. Screenshots were recaptured and visually inspected: `01-overview-ar.png`, `06-receive-mobile-ar.png`, `12-transfer-multi-line-partial-ar.png`, `13-count-blind-approved-posted-ar.png`, `14-stock-load-error-ar.png`, `15-stock-load-recovered-ar.png`. | Broader keyboard/focus and permission-revocation UX matrix remain; no browser revocation result is claimed. | PARTIAL — full current browser suite passed; broader UX/security matrix remains | Dirty candidate based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA |
 | T45 | Interrupted session/lost connection has durable state/retry without false success. | Consolidated real-stack run `inventory-final-runtime-cc6804` passed receipt and issue exact-payload replay after forced lost responses, dialog closure, and page reload; PostgreSQL before/after snapshots confirmed movement, valuation, accounting fact, journal and journal-line quantities/values unchanged. Browser transfer receipt after permission revocation was denied without changing custody, then recovered after regrant. | Process restart and other resources beyond these exact paths remain outside this bounded acceptance. | PASS (bounded receipt/issue and transfer recovery paths) | `faac456f460ddb77cc4f943ecc00d32d1541e9b5` |
-| T46 | Measure inputs/clicks/re-entry/confirmations/time for 1/20/100 lines; no repeated known fields/approvals. | Fresh real-stack automated observations on `inventory-final-runtime-cc6804`: receipt 1 line = 6 actions, 1 confirmation, 1,642 ms browser elapsed; receipt 2 lines = 12 actions, 1 physical confirmation + 1 replay, 6,484 ms; issue 2 lines = 10 actions, 1 confirmation, 14,438 ms. Values include browser automation/catalog/API waiting; no employee time is inferred. | Requested 1/20/100 matrix across receipt/issue/transfer/count was not completed; transfer UI evidence covers its existing two-line flow and count has no measured size matrix. Human handling time remains a separate operational acceptance. | PARTIAL — measured observations only | `faac456f460ddb77cc4f943ecc00d32d1541e9b5` |
+| T46 | Measure inputs/clicks/re-entry/confirmations/time for 1/20/100 lines; no repeated known fields/approvals. | Real-stack UI results: receipt 1/20/100 = 6/82/402 interactions and 1 confirmation each; issue = 6/82/402 and 1 each; transfer 20/100 = 102/502 and 1 shipment each; count 1/20/100 = 6/25/107, 1/1/2 durable entry saves and no final posting. Persisted outcomes checked; automated elapsed is not employee time. | Transfer-1 remained idle ~7m with ready services and has no measurement; human handling time is a separate operational acceptance. Full table in Current Status. | PARTIAL — 11/12 UI measurements, one interrupted | continuation runtime `inventory-measurement-continuation-20261212`; retained receipt-1/20 runtime `inventory-measurement-final-20261212`
 | T47 | Signed movement sum equals balances and valued entries reconcile to control balance/date/currency. | Current fresh PostgreSQL Inventory **32/32** ran `ReceiptReplayIssueAndBalanceUseRealPostgresAndCatalogConversions`: `Reconciled`, EGP, zero difference, equal Inventory/Ledger carrying value, signed valued history net quantity 1, and original/reversal lineage. TRX `backend/Tests/Modules/Inventory/TestResults/inventory-closure-t39.trx`. | Scale, period-lock and cross-owner valuation matrices remain open. | PASS (bounded) | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045; no tested commit SHA |
 | T48 | Concurrent operational/analytical reads use read-only snapshot, no expiry writes/blocking and bounded coverage. | Read-side no-write regression passes. | Concurrent workload and latency/lock measurement. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 

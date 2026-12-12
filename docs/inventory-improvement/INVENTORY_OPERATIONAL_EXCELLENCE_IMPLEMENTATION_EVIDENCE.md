@@ -1,39 +1,31 @@
 # Inventory Operational Excellence — Implementation Evidence
 
-## Measurement-only UI campaign — 2026-12-12
+## Automated interaction measurements — bounded recovery, 2026-12-12
 
-Campaign `inventory-ui-matrix-20261212` attempted the complete automated
-receipt/issue/transfer/count matrix (1, 20, 100 lines each) on one disposable
-local PostgreSQL runtime after one canonical 337-script migration and
-Development Seed, with one API/Vite/Worker stack and one Chromium worker. The
-single parameterized Playwright test iterated all 12 cases and wrote the
-sanitized row results to
-`artifacts/test-results/inventory-ui-matrix-20261212/screenshots/inventory-ui-interaction-matrix.json`.
+The transfer dialog fix and 1/20/100 UI interaction matrix are recorded as an incomplete bounded assignment, not a completion claim. Stable dynamic transfer lines from the existing two-line minimum through the backend 100-line cap were implemented with the current document contract. The real browser transfer regression passed 1/1, covering add/remove, committed shipment, and partial receipt.
 
-The campaign did **not** produce UI-workflow measurements. While count
-fixtures were being prepared, a POST to
-`/api/v1/inventory/legal-entities/{entityId}/locations` through local Vite
-`127.0.0.1:5173` failed with `ECONNRESET`. Subsequent browser routes at that
-origin failed with `ERR_CONNECTION_REFUSED`. Available output does not identify
-the underlying exited process. The test completed all 12 record attempts:
-receipt 1/20/100, issue 1/20/100, and transfer 1/20/100 were `FAILED` before
-business interaction; count 1/20/100 were `FIXTURE_UNAVAILABLE` from the shared
-fixture connection loss. Actual line counts, user interactions, repeated
-header entry, physical confirmations, API submission durations and persisted
-results are unobserved for every row. Brief failed-navigation times are not
-business workflow timings. No measured UI workflow operation was submitted;
-setup-only fixture mutations may have committed before the connection loss and
-the disposable database was discarded during runner cleanup. Transfer 20/100
-was not runtime-measured as unsupported.
+Receipt 1 and 20 PASS rows are preserved from `inventory-measurement-final-20261212`. The remaining ten rows and transfer regression ran sequentially on `inventory-measurement-continuation-20261212`, using one disposable PostgreSQL initialization (337 ordered migrations + Development Seed), one API/Vite/AnalysisWorker stack, and one Chromium worker. The aggregate 12-case evidence therefore spans two disposable initializations. One Vite exit `-1073740791` during initial receipt-100 was recovered by restarting Vite only; receipt-100 passed on retry. No PostgreSQL restart occurred. Eleven cases have actual results; transfer-1 is interrupted with no observed submission or persisted result after seven minutes of Playwright runtime, 2m33s without API log activity, and successful HTTP 200 readiness probes. Its test exit was 1; the owned worker exit was `4294967295` after deliberate stop.
 
-Runner cleanup removed the exact disposable container and temporary data
-directory; Docker volume count remained 71. No shared Development database,
-container, volume or credential was used. The previously accepted final scoped
-real-stack run remains `inventory-final-runtime-cc6804`, Playwright 3/3; those
-tests were not repeated. Human employee handling-time measurement remains a
-separate operational acceptance activity. The bounded candidate and suspended
-broad Inventory mission remain `NOT_COMPLETE` and suspended, respectively.
+Successful matrix rows (lines, UI interactions, repeated shared fields, physical confirmation, browser elapsed, API duration, persisted quantity/custody):
 
+| Case | Measured result |
+|---|---|
+| Receipt 1 | 1; 6; 0; 1; 3,778 ms; 482 ms; 1 movement, +1 base qty. |
+| Receipt 20 | 20; 82; 0; 1; 24,152 ms; 1,139 ms; 20 movements, +20 base qty. |
+| Receipt 100 | 100; 402; 0; 1; 275,315 ms; 3,823 ms; 100 movements, +100 base qty. |
+| Issue 1 | 1; 6; 0; 1; 3,685 ms; 463 ms; 1 movement, −1 base qty. |
+| Issue 20 | 20; 82; 0; 1; 24,690 ms; 975 ms; 20 movements, −20 base qty. |
+| Issue 100 | 100; 402; 0; 1; 290,920 ms; 3,902 ms; 100 movements, −100 base qty. |
+| Transfer 1 | INTERRUPTED; no measured workflow data. |
+| Transfer 20 | 20; 102; 0; 1 shipment; 23,193 ms; create 674 ms / ship 1,866 ms; 20 shipped, 0 received, Shipped. |
+| Transfer 100 | 100; 502; 0; 1 shipment; 272,082 ms; create 2,195 ms / ship 8,395 ms; 100 shipped, 0 received, Shipped. |
+| Count 1 | 1; 6; 0; 0 postings; 2,084 ms; one save 266 ms; 1/1 durably entered, total 1, not posted. |
+| Count 20 | 20; 25; 0; 0 postings; 3,476 ms; one save 305 ms; 20/20 durably entered, total 20, not posted. |
+| Count 100 | 100; 107; 0; 0 postings; 13,382 ms; two saves 485/692 ms; 100/100 durably entered, total 100, not posted. |
+
+All repeated shared-document fields were zero. Count records are durable entry measurements, not final posting. Transfer 20/100 measure shipment only, leaving quantities in transit; receiving is separate. Automated timings/actions do not represent human handling time. Receipt/issue seed SKU is non-valuated, and zero valuation rows in these measurements are not valuation acceptance. Persisted quantity/count/transfer assertions are identified by source document/session in the test. API, Vite, Worker stdout/stderr and process exit events are stored in local artifacts `artifacts/test-results/inventory-measurement-continuation-20261212/`; per-case JSON is under `measurement-cases/`. The owned disposable container/bind storage were cleaned; Docker volume count remained 71.
+
+`pnpm run typecheck` passed after source/test changes. The bounded measurement candidate is `NOT_COMPLETE` due to transfer-1, human handling time is separate, and the suspended broader Inventory mission remains suspended. D13/D14, other unresolved mandatory Closure Ledger requirements, IN33/IN34 beyond their recorded evidence, and human IN35 remain open.
 ## Current financial-correctness continuation — 2026-12-11
 
 This is the authoritative post-change evidence for source commit
