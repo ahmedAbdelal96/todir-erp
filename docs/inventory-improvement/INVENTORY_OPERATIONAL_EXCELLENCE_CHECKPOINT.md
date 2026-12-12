@@ -1,5 +1,20 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Outbox broker recovery oracle — 2026-12-12
+
+- Executed existing `RealWorkerPublishesFreshLedgerOutboxAfterBrokerRecovery`
+  from the Ledger test project on fresh migrated/seeded PostgreSQL with a real
+  temporary RabbitMQ broker. It passed **1/1**:
+  `backend/Tests/Modules/Ledger/TestResults/inventory-outbox-recovery-ledger-20261212.trx`.
+- Proved a new Ledger event stays Pending while the worker targets an
+  unavailable broker and becomes Published after broker recovery, with one
+  journal and no duplicate outbox/journal effects.
+- RabbitMQ was `--rm` + tmpfs, removed after use, and created no volume (volume
+  count remained 71). The disposable PostgreSQL runner cleaned its artifacts.
+- Scope limit: this recovery oracle uses a Ledger invoice event, so it does not
+  prove OutboxDispatchWorker outage recovery for StockIssued; T39 remains
+  partial. Inventory duplicate StockIssued delivery is separately proven.
+
 ## Real-broker StockIssued duplicate delivery — 2026-12-12
 
 - Extended the existing Projects Worker/RabbitMQ acceptance to create a valued

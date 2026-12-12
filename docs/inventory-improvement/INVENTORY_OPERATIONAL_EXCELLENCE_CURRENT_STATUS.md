@@ -1,5 +1,15 @@
 # Inventory Operational Excellence — Current Status
 
+## Latest Outbox recovery evidence
+
+The real-worker broker recovery test passed **1/1** on fresh migrated/seeded
+local PostgreSQL with temporary RabbitMQ:
+`backend/Tests/Modules/Ledger/TestResults/inventory-outbox-recovery-ledger-20261212.trx`.
+It proved a Ledger outbox row remains Pending during broker outage and publishes
+after recovery without duplicate journals/outbox rows. It is a Ledger invoice
+event, not StockIssued; T39 remains partial pending Inventory-source Outbox
+recovery. The temporary broker left Docker volume count at 71.
+
 ## Latest T39 evidence — real RabbitMQ StockIssued duplicate
 
 The real Projects Worker integration now receives the persisted `StockIssuedV1`
