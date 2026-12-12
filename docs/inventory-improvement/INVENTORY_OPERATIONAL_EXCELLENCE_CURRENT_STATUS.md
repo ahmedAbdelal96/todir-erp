@@ -1,5 +1,15 @@
 # Inventory Operational Excellence — Current Status
 
+## Latest T32 update — FixedAssets source allocation
+
+The approved Inventory capitalization candidate is now allocated to an
+existing same-entity EGP asset book. PostgreSQL assertions prove the book's
+original cost increases by exactly 200 EGP and one Acquisition transaction
+references the candidate allocation. T30/PJ45 paired run passed **2/2**:
+`backend/Tests/Integration/TestResults/inventory-fixedassets-allocation-t32-20261212.trx`.
+T32 is PASS for its bounded stated oracle; broader Ledger and owner matrices
+remain open. Overall mission remains **NOT COMPLETE**.
+
 ## Authoritative current status — 2026-12-12
 
 ### Fresh continuation results

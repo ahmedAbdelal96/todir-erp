@@ -365,6 +365,23 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
             "select count(*) from platform.outbox_message where tenant_id=$1 and message_type='FixedAssetCapitalizationAcceptedV1' and causation_id=$2",
             AtlasTenant.Value, inventoryCapitalization.Id), System.Globalization.CultureInfo.InvariantCulture));
+        var assetId = (Guid)(await ScalarAsync(connectionString,
+            "select a.id from business_assets.fixed_asset a join business_assets.asset_book b on b.tenant_id=a.tenant_id and b.asset_id=a.id join business_assets.asset_book_definition d on d.tenant_id=b.tenant_id and d.id=b.book_definition_id where a.tenant_id=$1 and a.legal_entity_id=$2 and a.lifecycle_state not in ('Disposed','Archived') and d.currency_code='EGP' order by a.created_at,a.id limit 1",
+            AtlasTenant.Value, AtlasEntity))!;
+        var previousAssetCost = Convert.ToDecimal(await ScalarAsync(connectionString,
+            "select coalesce(sum(b.original_cost),0) from business_assets.asset_book b where b.tenant_id=$1 and b.asset_id=$2",
+            AtlasTenant.Value, assetId), System.Globalization.CultureInfo.InvariantCulture);
+        var capitalizationAllocation = await factory.Services.GetRequiredService<FixedAssetService>()
+            .AllocateCapitalizationCandidateAsync(AtlasTenant, actor, inventoryCapitalization.Id,
+                new Modules.FixedAssets.AllocateCapitalizationCandidateRequest(assetId, 200m), CancellationToken.None);
+        Assert.Equal(200m, capitalizationAllocation.Amount);
+        Assert.False(capitalizationAllocation.AlreadyApplied);
+        Assert.Equal(previousAssetCost + 200m, Convert.ToDecimal(await ScalarAsync(connectionString,
+            "select coalesce(sum(b.original_cost),0) from business_assets.asset_book b where b.tenant_id=$1 and b.asset_id=$2",
+            AtlasTenant.Value, assetId), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(*) from business_assets.asset_book_transaction t join business_assets.asset_book b on b.tenant_id=t.tenant_id and b.id=t.asset_book_id where t.tenant_id=$1 and b.asset_id=$2 and t.source_reference=$3 and t.transaction_type='Acquisition'",
+            AtlasTenant.Value, assetId, $"candidate:{inventoryCapitalization.Id:D}:allocation:{capitalizationAllocation.Id:D}"), System.Globalization.CultureInfo.InvariantCulture));
         var issue = await inventory.IssueAsync(AtlasTenant, actor, AtlasEntity,
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 1m, date, date,
                 $"pj45-inventory-issue:{project.Id:D}:{Guid.NewGuid():N}", "projects", project.Id, ProjectId: project.Id, CostCategory: "Material"),

@@ -1,5 +1,20 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## FixedAssets allocation and book reconciliation — 2026-12-12
+
+- Extended the existing T30/PJ45 seeded PostgreSQL scenario through source
+  allocation. It selects a same-entity asset with an EGP book, allocates the
+  approved 200 EGP Inventory source, and asserts exact 200 EGP book-cost
+  increase plus one linked `Acquisition` book transaction.
+- The paired T30/PJ45 run passed **2/2** on fresh migrated/seeded PostgreSQL:
+  `backend/Tests/Integration/TestResults/inventory-fixedassets-allocation-t32-20261212.trx`.
+- T32's stated bounded Project/FixedAssets owner-event oracle is now PASS.
+  This is not the broader FixedAssets/Ledger acceptance: Ledger posting,
+  reconciliation, additional source types and cross-period matrix remain under
+  their individual ledger rows.
+- Next: continue exact unresolved rows from T39 and the remaining operational,
+  authorization, performance, recovery, owner integration and final-gate queue.
+
 ## FixedAssets candidate review acceptance — 2026-12-12
 
 - Extended the same real Inventory→FixedAssets integration scenario through
