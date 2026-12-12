@@ -1,24 +1,59 @@
 # Inventory Operational Excellence — Current Status
 
-## Frozen unaccepted candidate — 2026-12-12
+## Latest local runtime and repeated workload status — 2026-12-12
 
-The last test command completed and failed **1/1** in the new T39 recovery
-attempt at `ProjectsCrossModuleAcceptanceTests.cs:327`: the Expenses outbox row
-did not reach `Published` after broker recovery within the test window. TRX:
-`backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212.trx`.
-The assertion failed before the StockIssued recovery assertion, so this does
-not prove an Inventory production defect or T39 recovery. The test-only change
-is preserved for review; no production code was changed in this freeze.
+- The Docker Engine responds (`29.2.1`) and WSL's `docker-desktop` distro is
+  running, but `docker ps -a` has no containers. The canonical Compose PostgreSQL
+  endpoint `127.0.0.1:15432` refuses TCP. No Compose administrator credential
+  is present in Process, User, or Machine environment variables, so the existing
+  development service cannot be restored from the authorized local config.
+- Native PostgreSQL services 17 and 18 are running, and `127.0.0.1:5432` accepts
+  connections, but a read-only login using the configured `erp_app` credentials
+  fails with `FATAL: password authentication failed for user "erp_app"`.
+  No credentials were reset and no databases, volumes, or RLS settings were
+  changed. This is the precise current runtime blocker for ordinary Development
+  database acceptance.
+- `disposable-postgres-acceptance.ps1` already supports the canonical existing
+  Development database through `-UseExistingDevelopment`; source inspection
+  found no fixed free-space threshold in that runner. No threshold change was
+  necessary.
+- T46/IN33 was run three sequential times on one migrated/seeded disposable
+  PostgreSQL database. 1/20/100/500-line transaction medians were
+  **666.6/1,430.9/5,716.4/25,981.9 ms**; 500-line range was
+  **24,968.8–26,552.5 ms**. Each run recorded **49/676/3,316/16,516** DB
+  commands and **8/8** hot-product commits. These are backend workload
+  measurements, not browser effort or production capacity evidence.
+- T39 Inventory-source Outbox recovery passed **1/1** on a real PostgreSQL +
+  RabbitMQ disposable batch after increasing only the seeded-queue poll to two
+  minutes. It drained 512 seeded events before the target messages; consumer
+  crash/nack requeue remains unproven.
 
-Previously successful bounded evidence remains as described below. The
-temporary RabbitMQ container was removed and Docker volume count stayed at
-71; the disposable PostgreSQL runner completed cleanup. Mandatory remaining
-gaps are the ledger's PARTIAL/NOT RUN rows, including browser revocation and
-recovery journeys, owner financial/reversal oracles, repeated/larger IN33
-measurements, remaining IN34 drills, migration/runtime-role verification,
-and final affected release gates. D13/D14 remain governed decisions; IN29 is
-deferred and non-blocking; IN35 requires human operational acceptance. Overall
-status remains **NOT COMPLETE**.
+Mission remains **NOT COMPLETE**. The next local runtime action is to restore
+the canonical Development PostgreSQL credentials/container through the
+existing approved local setup, then run only the outstanding requirements in
+the Closure Ledger. Preserve all current source and evidence.
+
+## Latest T39 Outbox recovery — 2026-12-12
+
+The first T39 retry assertion expired after four seconds while the worker was
+draining the seeded queue. The fresh migrated/seeded real PostgreSQL + RabbitMQ
+run with a bounded two-minute poll passed **1/1** in 1:19:
+`backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx`.
+Worker logs show five 100-message batches and one 12-message batch before the
+target events reached Published. StockIssued remained Pending during broker
+outage, then published after recovery; the Project fact/Inbox remained exactly
+once and Inventory movement, valuation and pre-existing nonzero accounting
+facts/journals were unchanged after duplicate delivery. This proves the
+Inventory-source Outbox recovery boundary for this fixture, not consumer-crash
+nack/requeue. The overall mission remains **NOT COMPLETE**.
+
+Temporary RabbitMQ was removed, disposable PostgreSQL cleanup completed, and
+Docker volume count remained 71. Remaining mandatory gaps are listed in the
+Closure Ledger, including browser revocation/recovery, owner financial/reversal
+oracles, repeated/larger IN33 measurements, remaining IN34 drills,
+migration/runtime-role verification, consumer-crash redelivery, and final
+affected release gates. D13/D14 remain governed decisions; IN29 is deferred
+and non-blocking; IN35 requires human operational acceptance.
 
 ## Latest Outbox recovery evidence
 

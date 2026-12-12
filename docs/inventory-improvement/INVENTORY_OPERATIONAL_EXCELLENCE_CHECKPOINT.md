@@ -1,5 +1,50 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
+## Runtime recovery and repeated T46 evidence — 2026-12-12
+
+- Docker Engine 29.2.1 and WSL `docker-desktop` are responsive, but no
+  containers exist and canonical PostgreSQL `127.0.0.1:15432` refuses TCP.
+  Compose administrator credentials are absent from Process/User/Machine
+  environment scopes. Native PostgreSQL 17/18 are running on 5432, but the
+  configured `erp_app` login fails with SQLSTATE 28P01. No credential, shared
+  database, volume, or RLS changes were made.
+- The existing acceptance runner already provides `-UseExistingDevelopment`
+  and has no fixed disk-space threshold. Keep using that mode once the canonical
+  local endpoint is available; use one disposable database only for a bounded
+  clean-state/isolation batch.
+- Three sequential T46 repetitions passed on one fresh migrated/seeded
+  PostgreSQL database. 1/20/100/500-line median operation times were
+  666.6/1,430.9/5,716.4/25,981.9 ms; ranges 655.5–667, 1,340.1–1,468.9,
+  5,704.8–5,792.3, and 24,968.8–26,552.5 ms. Per-run DB command counts were
+  49/676/3,316/16,516 and all 8/8 hot-product commands committed. This does not
+  measure employee interaction effort or production capacity.
+- T39 Outbox recovery passed 1/1 after the test's seeded queue was given a
+  bounded two-minute polling window; the worker drained 512 older events before
+  target publication. Consumer crash/nack requeue remains outstanding.
+- **Next executable action:** restore the canonical Development PostgreSQL
+  endpoint using the approved local credentials/setup; then execute the
+  remaining Closure Ledger requirements without repeating unchanged gates.
+  Overall disposition remains `NOT_COMPLETE`.
+
+## T39 seeded outbox recovery poll correction — 2026-12-12
+
+- TRX `inventory-t39-stock-outbox-20261212.trx` failed because the original
+  four-second poll expired before the worker reached the test events. Logs
+  showed it selected 100 pending messages during recovery.
+- Kept the Pending/Published and no-duplicate financial assertions, extending
+  only the poll for this seeded worker-recovery scenario to two minutes.
+- Fresh migrated/seeded PostgreSQL + real RabbitMQ run passed **1/1** in 1:19:
+  `backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx`.
+  The worker drained 512 older events (100×5 and 12) before publishing the
+  target Expense and StockIssued events; Project fact/Inbox and Inventory/
+  accounting totals remained exact after duplicate delivery.
+- RabbitMQ was removed after acceptance; volume count remained 71 and the
+  disposable PostgreSQL runner cleaned its owned database/container/storage.
+- T39 remains partial: this proves Inventory-source outbox publication after
+  broker recovery and duplicate consumer idempotency, but not consumer-crash
+  nack/requeue. Do not rerun unchanged T39; next continue the remaining
+  browser authorization/recovery and owner financial rows in the ledger.
+
 ## User-directed freeze — 2026-12-12
 
 - The in-flight T39 Inventory-source Outbox recovery command completed and

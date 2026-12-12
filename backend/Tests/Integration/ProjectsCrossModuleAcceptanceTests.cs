@@ -326,10 +326,10 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             await bus.StartAsync();
             Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
                 "select status from platform.outbox_message where tenant_id=$1 and id=$2",
-                AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal)));
+                AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
             Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
                 "select status from platform.outbox_message where tenant_id=$1 and id=$2",
-                AtlasTenant.Value, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal)));
+                AtlasTenant.Value, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
 
             Assert.True(await EventuallyAsync(async () =>
                 Convert.ToInt64(await ScalarAsync(connectionString,
@@ -1528,9 +1528,14 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection); command.Parameters.AddWithValue(tenant.Value.ToString("D")); await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task<bool> EventuallyAsync(Func<Task<bool>> predicate)
+    private static async Task<bool> EventuallyAsync(Func<Task<bool>> predicate, TimeSpan? timeout = null)
     {
-        for (var attempt = 0; attempt < 40; attempt++) { if (await predicate()) return true; await Task.Delay(100); }
+        var deadline = DateTimeOffset.UtcNow + (timeout ?? TimeSpan.FromSeconds(4));
+        do
+        {
+            if (await predicate()) return true;
+            await Task.Delay(100);
+        } while (DateTimeOffset.UtcNow < deadline);
         return false;
     }
 }

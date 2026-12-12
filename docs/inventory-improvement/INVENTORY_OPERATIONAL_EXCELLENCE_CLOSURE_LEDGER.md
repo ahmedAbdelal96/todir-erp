@@ -5,26 +5,28 @@ Status: `NOT_COMPLETE`
 ## Frozen candidate review — 2026-12-12
 
 The reviewed source base is
-`3bbe2889a97823f9d3e4323d564c6f7e3a353f9d` plus the current test-only T39
-change in `ProjectsCrossModuleAcceptanceTests.cs`. The latest exact run failed
-1/1 at line 327: after broker recovery, the test did not observe the Expenses
-outbox row transition to `Published` within its polling window. TRX:
-`backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212.trx`.
-This failed oracle does not by itself establish a production defect; the
-worker and persisted row were not traced after failure. The candidate is
-unaccepted.
+`83fd4c63df27df2b1711764a7c708c8d0a947a8f` plus the current test-only T39
+change in `ProjectsCrossModuleAcceptanceTests.cs`. The initial attempt failed
+because its 4-second poll expired while the real worker drained a seeded
+outbox backlog. With the exact assertion retained and a bounded 2-minute
+poll, the fresh migrated/seeded PostgreSQL + RabbitMQ run passed **1/1** in
+1:19. TRX:
+`backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx`.
+Worker logs show five 100-message batches followed by a 12-message batch
+before the target events were published. The test candidate is verified for
+this bounded behavior, but T39 and the overall mission remain incomplete.
 
 Consolidated disposition from the existing ledger (no new acceptance scope):
 
-- **Confirmed production defects:** none were newly established by the last
-  command. T39 is a reproducible failed recovery assertion with unresolved
-  cause, not yet a proven production defect.
+- **Confirmed production defects:** none were established by these attempts.
+  The first failure was an acceptance poll timeout; the expanded bounded poll
+  passed while preserving the publication assertions.
 - **Actual missing mandatory functionality:** the run did not establish a
   distinct absent production capability. Mandatory `PARTIAL`/`NOT RUN` rows
   remain open and their exact gaps/actions are recorded individually below.
-- **Missing acceptance evidence:** Inventory-source OutboxDispatchWorker
-  recovery remains unproven; the new test failed at the Expenses message
-  before reaching the StockIssued recovery assertion. Browser permission
+- **Missing acceptance evidence:** consumer crash/nack broker redelivery for
+  StockIssued remains unproven; the test proves Outbox dispatch after broker
+  recovery and then duplicate consumer delivery. Browser permission
   revocation/retry journeys, remaining owner financial/reversal cases,
   repeated/larger IN33 measurements, remaining IN34 drills,
   migration/runtime-role checks, and final affected release gates remain open
@@ -38,18 +40,28 @@ Consolidated disposition from the existing ledger (no new acceptance scope):
 Previously successful evidence remains valid only for the exact bounded
 oracle and source identity recorded below, including paired T30/PJ45, T32
 FixedAssets allocation, real RabbitMQ duplicate StockIssued delivery, and
-generic Ledger worker recovery. No unchanged behavior was rerun for this
-review. The temporary RabbitMQ container was removed and Docker volume count
-remained 71. This is a reviewable, **unaccepted** checkpoint, not mission
-completion.
+generic Ledger worker recovery. T46/IN33 was additionally repeated three
+times sequentially on one fresh migrated/seeded database: 1/20/100/500-line
+medians were 666.6/1,430.9/5,716.4/25,981.9 ms, with 49/676/3,316/16,516
+database commands per run and 8/8 hot-product commits. It does not establish
+employee interaction effort or production capacity. No other unchanged
+behavior was rerun for this review. The temporary RabbitMQ container was
+removed and Docker volume count remained 71.
+
+Current shared Development runtime is unavailable: Docker Engine responds,
+but no containers exist and `127.0.0.1:15432` refuses TCP; native PostgreSQL
+accepts TCP on 5432 but the configured runtime role is rejected with SQLSTATE
+28P01. No credentials or data were changed. This checkpoint remains
+**unaccepted** and the mission remains incomplete.
 
 This ledger is the execution queue and the authoritative per-requirement
 disposition for the current bounded baseline. It replaces grouped summaries;
 an adjacent test count never promotes a row to PASS. `PASS (bounded)` means
 the exact behavior named in the row has executable evidence, while a broader
 requirement still has an explicit gap. `PARTIAL`, `NOT RUN`, and `OWNER
-ACCEPTANCE REQUIRED` remain open work. The candidate contains a test-only T39
-change that failed its latest run. Historical source identities remain
+ACCEPTANCE REQUIRED` remain open work. The T39 test-only polling adjustment
+passes its latest run; T39 remains partial because consumer crash/nack
+redelivery is unproven. Historical source identities remain
 attached to their evidence rows and are not promoted to this candidate. The
 checkpoint commit identity is reported with delivery.
 
@@ -128,14 +140,14 @@ checkpoint commit identity is reported with delivery.
 | T36 | Reload/second user/restart reflects server truth. | Fresh real-stack `inventory-real-stack.spec.ts` passed **14/14** on `acceptance_inventory_browser_full_final_20261212`; transfer create/ship/partial-receive state and count/scanner state survived browser reload, and blind count was independently approved and posted. HTML report is in `frontend/playwright-report`; screenshots are under `artifacts/inventory-implementation-20261208/screenshots/`. | Process restart and second-actor transfer recovery remain; independent count approver is covered. | PARTIAL | Dirty candidate based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA |
 | T37 | Simple warehouse and complex locations expose only necessary fields with same invariants. | Warehouse/location modes, optional picking control and scoped count UI exist; the picking control defaults off and is configurable per warehouse with version checks. | Real browser comparative effort/field-necessity oracle. Current backend, frontend and OpenAPI source compiled/validated, but browser and PostgreSQL migration acceptance remain unrun. | PARTIAL — source implemented; runtime acceptance pending | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045 |
 | T38 | 20-line receipt/issue/transfer avoids repeated source data and has stable intent/recovery. | T46/IN33 executes real 1/20/100/500-line receipt batches. Real browser separately proves multi-line transfer create, ship, partial receive and refresh recovery. | Complete the source-linked 20-line receipt/issue/transfer employee journey and measure repeated entry/confirmation counts. | PARTIAL — 20-line receipt workload and multi-line transfer path proven separately | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045; no tested commit SHA |
-| T39 | Middle-line batch failure/broker redelivery has correct boundaries and no double stock/Ledger. | Fresh seeded Inventory **32/32** proves invalid middle UOM rolls back all lines/effects and corrected batch commits +9 once; exact replay adds no stock/Ledger effects (`inventory-full-20261212.trx`). Real RabbitMQ Worker test publishes actual valued `StockIssuedV1` twice and passes **1/1** (`inventory-t39-rabbit-asserted-20261212.trx`): one Project fact/Inbox row, unchanged movement/valuation totals, and unchanged pre-existing nonzero Inventory accounting facts/journals. Generic Ledger real-worker recovery passed **1/1** (`backend/Tests/Modules/Ledger/TestResults/inventory-outbox-recovery-ledger-20261212.trx`). New Inventory-source recovery attempt failed **1/1** at the Expenses outbox Published assertion before reaching StockIssued recovery (`inventory-t39-stock-outbox-20261212.trx`). | Cause of Expenses outbox non-publication is unresolved; StockIssued OutboxDispatchWorker outage recovery and worker crash/nack redelivery remain unproven. Do not classify the failed oracle as a production defect until the worker and persisted outbox row are diagnosed. | PARTIAL — duplicate delivery and generic Ledger recovery pass; Inventory-source recovery attempt failed/unresolved | Test-only candidate based on 3bbe2889a97823f9d3e4323d564c6f7e3a353f9d; latest oracle FAILED 1/1 |
+| T39 | Middle-line batch failure/broker redelivery has correct boundaries and no double stock/Ledger. | Fresh seeded Inventory **32/32** proves invalid middle UOM rolls back all lines/effects and corrected batch commits +9 once; exact replay adds no stock/Ledger effects (`inventory-full-20261212.trx`). Real RabbitMQ Worker test publishes actual valued `StockIssuedV1` twice and passes **1/1** (`inventory-t39-rabbit-asserted-20261212.trx`): one Project fact/Inbox row, unchanged movement/valuation totals, and unchanged pre-existing nonzero Inventory accounting facts/journals. Generic Ledger real-worker recovery passed **1/1** (`backend/Tests/Modules/Ledger/TestResults/inventory-outbox-recovery-ledger-20261212.trx`). Inventory-source OutboxDispatchWorker recovery now passes **1/1** on fresh migrated/seeded PostgreSQL + RabbitMQ (`inventory-t39-stock-outbox-20261212b.trx`): StockIssued/Expenses rows remained Pending during broker outage, were published after recovery after draining 512 seeded events (100×5 + 12), and Project fact/Inbox, Inventory movements/valuation and existing nonzero accounting facts/journals remain exact after duplicate delivery. | Consumer crash/nack redelivery has not been exercised; manual duplicate delivery verifies idempotency but not broker requeue after consumer loss. | PARTIAL — Inventory-source outage recovery and duplicate delivery pass; consumer crash/nack requeue remains | Test-only candidate based on 83fd4c63df27df2b1711764a7c708c8d0a947a8f; latest bounded oracle PASSED 1/1 |
 | T40 | 1,000+ count with simultaneous movement has complete progress/no lost updates and measured locks. | Current fresh seeded PostgreSQL `InventoryTests` passed **32/32** (`backend/Tests/Modules/Inventory/TestResults/inventory-full-20261212.trx`). Current focused large-count/lock run passed **1/1** (`backend/Tests/Modules/Inventory/TestResults/inventory-t40-locks-final-20261212.trx`): 1,000 counted positions, 8 concurrent same-location receipts, final Posted state, zero variance, target stock 9; 96 `pg_locks` samples observed up to 6 simultaneously blocked locks; overlapping entry/movement took 6,989.5 ms. | Repeated latency distributions and the broader IN33 population envelope remain; no production capacity claim. | PASS (bounded T40 oracle) | Dirty uncommitted candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045 |
 | T41 | Fresh migration and forward upgrade preserve invariants, seed, checksums, RLS and no reset. | Fresh/upgrade migration evidence and checksum gates pass. | Rebind final migration evidence to current SHA. | PASS (bounded) | 62f83216be22c4e02bab505c591792923abbad81 |
 | T42 | Sales 2,200 EGP and Collections 622,815/30,550/592,265 EGP remain exact. | Accepted historical baselines are preserved. | Final local re-run against current final baseline. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T43 | Downstream contracts pass; disabled optional module has graceful absence and no route. | Architecture/API drift and owner suites pass historically. | Current full affected consumer/release run. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T44 | Arabic/English desktop/mobile, scanner/keyboard, market wording, focus and result states work. | Fresh real-stack `inventory-real-stack.spec.ts` passed **14/14** on `acceptance_inventory_browser_full_final_20261212`; it covers English navigation, Arabic populated workflows, mobile layout, inline/barcode/ambiguous scan, blind-count approval/posting and recoverable error state. Screenshots were recaptured and visually inspected: `01-overview-ar.png`, `06-receive-mobile-ar.png`, `12-transfer-multi-line-partial-ar.png`, `13-count-blind-approved-posted-ar.png`, `14-stock-load-error-ar.png`, `15-stock-load-recovered-ar.png`. | Broader keyboard/focus and permission-revocation UX matrix remain; no browser revocation result is claimed. | PARTIAL — full current browser suite passed; broader UX/security matrix remains | Dirty candidate based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA |
 | T45 | Interrupted session/lost connection has durable state/retry without false success. | Fresh real-stack suite passed **14/14**, with dedicated tests for persisted transfer draft after browser reload, committed-create response loss and exact transfer retry; scanner lost-response replay also passed. Focused browser transfer subset passed **3/3** on the same seeded disposable-runtime configuration. | Browser permission revocation between transfer transitions and process-restart recovery remain. | PARTIAL | Dirty candidate based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA |
-| T46 | Measure inputs/clicks/re-entry/confirmations/time for 1/20/100 lines; no repeated known fields/approvals. | Fresh seeded PostgreSQL T46/IN33 passed **1/1** on `acceptance_inventory_t46_final_seeded_20261212` (`backend/Tests/Integration/TestResults/inventory-t46-final-seeded-20261212.trx`). 1/20/100/500-line transaction times were **684.3/1,468.0/5,844.8/26,716.8 ms** and counted database commands were **49/676/3,316/16,516**; 8/8 hot-product commands committed. The seeded population ended with 631 movement rows. `EXPLAIN ANALYZE BUFFERS` used the backward tenant/entity sequence index and returned 100 rows in 0.177 ms. Top command profile: 1,000 journal-line inserts 2,250ms cumulative; 500 account-period balance upserts 1,761ms; 1,000 outbox inserts 1,446ms; 1,001 base-currency lookups 1,306ms. Single workload sample only. | Repeated latency distributions, lock/transaction sampling, larger populations, 1/20/100-line real employee interaction counts and full IN33 matrix remain. Local results are not production capacity. | PARTIAL | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045; no tested commit SHA |
+| T46 | Measure inputs/clicks/re-entry/confirmations/time for 1/20/100 lines; no repeated known fields/approvals. | Three sequential fresh-process repetitions passed on one fresh migrated/seeded database; TRXs `inventory-t46-repeat-1-20261212.trx` through `inventory-t46-repeat-3-20261212.trx`. Median 1/20/100/500-line receipt times: **666.6/1,430.9/5,716.4/25,981.9 ms**; observed ranges **655.5–667/1,340.1–1,468.9/5,704.8–5,792.3/24,968.8–26,552.5 ms**. Each repetition counted **49/676/3,316/16,516** database commands and all **8/8** hot-product commands committed. Query plans progressed from a sequential scan at 629 matching movements (0.474 ms) to backward tenant/entity sequence-index scans (0.131–0.176 ms). This is repeated backend workload evidence only. | Actual 1/20/100-line employee input/click/re-entry/confirmation/time measurements, larger population tests and full IN33 matrix remain. Local results are not production capacity. | PARTIAL | Worktree candidate based on 83fd4c63df27df2b1711764a7c708c8d0a947a8f; three current TRXs recorded |
 | T47 | Signed movement sum equals balances and valued entries reconcile to control balance/date/currency. | Current fresh PostgreSQL Inventory **32/32** ran `ReceiptReplayIssueAndBalanceUseRealPostgresAndCatalogConversions`: `Reconciled`, EGP, zero difference, equal Inventory/Ledger carrying value, signed valued history net quantity 1, and original/reversal lineage. TRX `backend/Tests/Modules/Inventory/TestResults/inventory-closure-t39.trx`. | Scale, period-lock and cross-owner valuation matrices remain open. | PASS (bounded) | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045; no tested commit SHA |
 | T48 | Concurrent operational/analytical reads use read-only snapshot, no expiry writes/blocking and bounded coverage. | Read-side no-write regression passes. | Concurrent workload and latency/lock measurement. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 
@@ -176,7 +188,7 @@ checkpoint commit identity is reported with delivery.
 | IN30 | Sales/Purchasing/Invoicing/POS integrate through contracts only. | Architecture/API drift and selected owner suites pass. | Complete cross-owner financial/lineage fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN31 | Reports are paginated/indexed and have no N+1. | Bounded pages and aggregates exist. | Query-plan and larger population measurement. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | IN32 | Warehouse/cost/adjustment/count permissions and audit pass. | Current seeded PostgreSQL transfer role/revocation test passed **1/1** (`inventory-transfer-auth-final-20261212.trx`); cost write permission API test passed **1/1** (`inventory-cost-auth-20261212.trx`); fresh browser suite passed **14/14** including blind-data suppression and independent approval/posting. | Complete read/list/export/audit matrix and UI permission visibility remain. | PARTIAL | Dirty candidate based on `763c55dfe0f93feb904765cdb5c231c79eb92045`; no tested commit SHA |
-| IN33 | Benchmarks include millions, hot SKU, 500-line, reservation/serial races, large count, rebuild, broker outage and Ledger rollback. | Fresh seeded T46/IN33 passed **1/1** (`inventory-t46-final-seeded-20261212.trx`): 1/20/100/500-line transactions 684/1,468/5,845/26,717ms, commands 49/676/3,316/16,516, 8/8 hot-SKU commits and indexed plan on 631 movements. Fresh T40 lock workload passed **1/1**: 1,000-position count plus 8 same-position receipts; 96 `pg_locks` samples; maximum 6 blocked locks; overlapping entry/movement 6,989.5ms; final count and stock reconcile. | Million-scale, broker-outage/Ledger-rollback, repeated p50/p95/p99, 5k/50k positions, 1/10k/100k movement envelope, larger count/import/rebuild and real employee-effort matrix remain. Single-run local measurements are not production capacity. | PARTIAL | Dirty candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045; no tested commit SHA |
+| IN33 | Benchmarks include millions, hot SKU, 500-line, reservation/serial races, large count, rebuild, broker outage and Ledger rollback. | Existing T40 1,000-position/same-location concurrency and T46 hot-product/rebuild/oracle rows remain valid. T46 was repeated 3/3 sequentially on one fresh seeded DB: 1/20/100/500-line median transaction times 666.6/1,430.9/5,716.4/25,981.9ms; range at 500 lines 24,968.8–26,552.5ms; database commands 49/676/3,316/16,516 and 8/8 hot-product commits each run. Real StockIssued Outbox outage recovery also passed 1/1 under T39. | Million-scale, broker consumer-crash/Ledger-rollback, robust p95/p99, 5k/50k positions, 1/10k/100k movement envelope, larger count/import/rebuild and real employee-effort matrix remain. Three local repetitions do not establish production capacity. | PARTIAL | Worktree candidate based on 83fd4c63df27df2b1711764a7c708c8d0a947a8f; exact TRXs in evidence docs |
 | IN34 | Executable runbooks for projection/value mismatch, stuck transfer, opening failure, recalculation, rebuild and RLS incident; no manual SQL stock correction. | Current isolated fresh migrated/seeded PostgreSQL rebuild oracle passed **1/1** (`backend/Tests/Integration/TestResults/inventory-rebuild-isolated-20261212.trx`): corrupt active reservation fails closed without changing balance; stale and missing projections repair from immutable movements; reservation/sequence values are conserved; repeated rebuild is idempotent; movement-free stale projection is cleared. Prior opening-batch resume/replay also proves no duplicate stock/receipt/Ledger effects. | Migration-upgrade/runtime-role RLS and stuck-transfer drills remain. Governed value-only correction is blocked by D14; runbook must fail closed and never prescribe manual SQL stock correction. | PARTIAL — rebuild and opening recovery pass; other incident drills/value policy remain | Dirty uncommitted candidate based on 763c55dfe0f93feb904765cdb5c231c79eb92045 |
 | IN35 | Product Architect, Warehouse Lead, Senior Accountant, Backend/Frontend Leads, Performance Engineer and QA/Security sign off before pilot. | Human operational approval is intentionally not fabricated. | Obtain explicit human signoff after technical gates. | OWNER ACCEPTANCE REQUIRED | 62f83216be22c4e02bab505c591792923abbad81 |
 
