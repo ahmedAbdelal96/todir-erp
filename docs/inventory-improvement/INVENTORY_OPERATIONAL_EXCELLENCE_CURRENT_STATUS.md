@@ -1035,23 +1035,23 @@ disposition and exact next executable work.
 
 # Historical execution snapshot — superseded by authoritative frozen candidate state above
 
-## Authoritative frozen candidate state
+## Authoritative continuation state
 
-The production-code candidate is frozen at pushed base
-`f58528fc8527ede79ac23187390c5d8d44c99a93`. After that base, only the T39
-test file changed. Its broker-redelivery experiment compiled but failed **1/1**
-at the RabbitMQ transport message-identity assertion (line 392); exact result:
-`backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx`.
-The experiment remains unaccepted and was not rerun. The prior T39 Outbox
-recovery pass and other bounded results remain valid for their recorded exact
-oracles only. Docker cleanup left no containers and the volume count at 71.
+Production behavior is unchanged from base
+`f58528fc8527ede79ac23187390c5d8d44c99a93`; the T39 test-only delta now passes
+the broker channel-loss/nack redelivery scenario **1/1** after 335 migrations
+and Development Seed. Release build passed with **0 warnings / 0 errors**.
+TRX: `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx`.
+The prior failing assertion compared two different identity domains; corrected
+coverage proves transport identity stability on redelivery and checks the
+business event identity against Inbox. Worker consumption was exactly once,
+with unchanged Inventory and Ledger effects.
 
-**Delivery: NOT COMPLETE — UNACCEPTED CHECKPOINT.** No confirmed production
-defect was established in this freeze review. Mandatory behavior and evidence
-gaps remain individually listed in the Closure Ledger, including any rows
-marked `PARTIAL` or `NOT RUN`. IN29 remains a governed non-blocking deferral;
-IN35 remains explicit human operational acceptance. No module completion or
-production certification is claimed.
+Disposable database/container cleanup succeeded; no containers remain and
+Docker volume count is 71. Overall delivery remains **NOT COMPLETE** because
+the other `PARTIAL`/`NOT RUN` mandatory ledger rows remain open. IN29 is a
+governed non-blocking deferral and IN35 requires human operational acceptance.
+No module completion or production certification is claimed.
 
 At that execution snapshot the candidate was dirty and had no final commit
 SHA. Recent exact acceptance evidence is recorded in the

@@ -382,6 +382,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
 
                 await bus.Publish(requeuedMessage);
                 BasicGetResult? unacknowledged = null;
+                string? transportMessageId;
                 await using (var crashedConsumerChannel = await rabbitConnection.CreateChannelAsync())
                 {
                     Assert.True(await EventuallyAsync(async () =>
@@ -389,7 +390,8 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                         unacknowledged = await crashedConsumerChannel.BasicGetAsync(ProjectsSourceEventConsumer.EndpointName, autoAck: false);
                         return unacknowledged is not null;
                     }, TimeSpan.FromSeconds(10)), "The broker did not deliver the isolated Inventory event.");
-                    Assert.Equal(requeuedMessage.MessageId.ToString("D"), unacknowledged!.BasicProperties.MessageId);
+                    transportMessageId = unacknowledged!.BasicProperties.MessageId;
+                    Assert.False(string.IsNullOrWhiteSpace(transportMessageId), "RabbitMQ delivery must carry its transport message identity.");
                 }
 
                 await using (var recoveryChannel = await rabbitConnection.CreateChannelAsync())
@@ -401,7 +403,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                         return redelivery is not null;
                     }, TimeSpan.FromSeconds(10)), "Closing the unacknowledged consumer channel did not requeue the Inventory event.");
                     Assert.True(redelivery!.Redelivered, "RabbitMQ must mark the recovered delivery as a redelivery.");
-                    Assert.Equal(requeuedMessage.MessageId.ToString("D"), redelivery.BasicProperties.MessageId);
+                    Assert.Equal(transportMessageId, redelivery.BasicProperties.MessageId);
                     await recoveryChannel.BasicNackAsync(redelivery.DeliveryTag, multiple: false, requeue: true);
                 }
             }

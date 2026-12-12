@@ -3,9 +3,9 @@
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
   "sourceSha": "f58528fc8527ede79ac23187390c5d8d44c99a93",
-  "candidateStatus": "UNACCEPTED frozen production candidate at f58528fc8527ede79ac23187390c5d8d44c99a93; T39 broker-redelivery acceptance experiment compiled and failed 1/1 at transport MessageId assertion; no retry or production change; mandatory ledger gaps remain",
+  "candidateStatus": "NOT_COMPLETE; production code unchanged; T39 broker channel-loss/nack redelivery passed 1/1 after 335 migrations and Development Seed; focused Integration Release build passed 0 warnings/errors; remaining mandatory ledger rows are open",
   "execution": "local-only",
-  "currentClosureRuntime": "inventory-t39-requeue-20261212c",
+  "currentClosureRuntime": "acceptance_inventory_t39_redelivery_20261212b",
   "database": "purchasing: todir_purchasing_vertical_20261208 / todir_quality_acceptance_vertical_20261208; inventory transfer: todir_inventory_final_20261209b; multi-line transfer focused: todir_inventory_transfer_doc_20261209b; post-correction full-suite: todir_inventory_transfer_doc_20261209f; post-partial-receipt full-suite: todir_inventory_transfer_doc_20261209j; service acceptance: todir_service_acceptance_20261209m; browser acceptance: todir_inventory_browser_20261209h / todir_inventory_browser_20261209k / todir_inventory_browser_20261209p / todir_inventory_acceptance_20261210z; scoped authorization rerun: todir_inventory_scope_20261209; location-scope focused: todir_inventory_scope_location_20261209; location-scope full: todir_inventory_scope_location_full_20261209; session-scan full: todir_inventory_scan_accept_20261209; session-scan replay: todir_inventory_scan_replay_20261209; transfer retry: todir_transfer_retry_20261209; final Inventory runtime: todir_inventory_test_20261209r; continuation backend: todir_inventory_acceptance_20261210x; closure fresh full: todir_inventory_closure_20261210z / todir_inventory_closure_20261210ad; final valued closure: todir_inventory_closure_20261210ai; QA-11 final: todir_quality_acceptance_20261210ah; Manufacturing/Ledger final: todir_mfg_p0_20261210ai; POS: todir_pos_full_acceptance_20261208; host port 15433",
   "screenshots": "artifacts/inventory-implementation-20261208/screenshots",
   "closureLedger": "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md",
@@ -56,7 +56,7 @@
     "apiReleaseBuild": "PASS"
   },
   "latestClosureEvidence": {
-    "sourceSha": "0aebdffc3ad0824d1671c3c753904ee5b069f59b",
+    "sourceSha": "f58528fc8527ede79ac23187390c5d8d44c99a93 plus test-only T39 transport identity correction",
     "t39InventoryOutboxRecovery": "PASS 1/1 in 1:19 on fresh migrated/seeded PostgreSQL + RabbitMQ; 512 seeded backlog events drained before target Expenses/StockIssued publication; no duplicate Project facts/Inbox or Inventory/Ledger effects; consumer-crash nack/requeue remains unproven; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx",
     "t30": "PASS 1/1 on todir_inventory_owner_20261211c; partial Good output values 15+10=25 EGP, four Posted facts and non-empty balanced journals",
     "t33": "PASS 1/1 on todir_inventory_owner_20261211c; closed-period rejection and later-period Inventory reversal",
@@ -67,11 +67,12 @@
     "inventorySuite": "PASS 29/29 on fresh todir_inventory_closure_20261211d with erp_app after source d60f8914f0dd69b298841d9844e9096670a93483",
     "in34": "PARTIAL; governed inventory balance rebuild on todir_inventory_owner_20261210ap committed with changed rows 0",
     "localEnvelope": "500-line Inventory batch measured 28409.3 ms; not production capacity",
-    "t39BrokerRedelivery": "FAIL 1/1 on fresh disposable migrated/seeded PostgreSQL + RabbitMQ; assertion at ProjectsCrossModuleAcceptanceTests.cs:392 expected fixture MessageId but broker envelope exposed a different transport MessageId; crash/nack requeue remains unproven; no retry per freeze; TRX backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx",
-    "frozenCandidateDisposition": "NOT COMPLETE — UNACCEPTED CHECKPOINT; production code frozen; test-only T39 experiment unaccepted; no production defect established by this review"
+    "frozenCandidateDisposition": "NOT COMPLETE — UNACCEPTED CHECKPOINT; production code frozen; test-only T39 experiment unaccepted; no production defect established by this review",
+    "t39BrokerRedelivery": "PASS 1/1 on fresh disposable PostgreSQL + real RabbitMQ after 335 ordered migrations and Development Seed; broker requeued unacknowledged delivery and set Redelivered=true; real Worker processed once; one Projects fact/Inbox row; unchanged Inventory movements, valuation, accounting facts and journals; TRX backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx",
+    "t39ReleaseBuild": "PASS IntegrationTests.csproj Release build, 0 warnings/0 errors after test-only correction",
+    "t39Cleanup": "PASS disposable PostgreSQL/RabbitMQ cleanup; no containers remained; Docker volume count 71 before and after"
   },
   "unresolvedMandatoryOracles": [
-    "T39 consumer-crash nack/requeue delivery",
     "remaining INV/T/IN matrix reconciliation",
     "browser permission-revocation and selected recovery journeys",
     "remaining owner financial/reversal acceptance",

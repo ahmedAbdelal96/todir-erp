@@ -1,26 +1,29 @@
 # Inventory Operational Excellence — Execution Checkpoint
 
-## Authoritative frozen delivery — 2026-12-12
+## Authoritative continuation state — 2026-12-12
 
-- Production code remains frozen at pushed base
-  `f58528fc8527ede79ac23187390c5d8d44c99a93`. The sole post-base source
-  change is a T39 acceptance experiment; it compiled and then failed **1/1**
-  at the RabbitMQ transport message-identity assertion (line 392). It is
-  preserved as unaccepted evidence; no retry or production change was made.
-- Exact TRX:
-  `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-20261212.trx`.
-  The earlier bounded Outbox recovery remains **PASS 1/1** at
-  `inventory-t39-stock-outbox-20261212b.trx`; this does not prove broker
-  consumer crash/nack redelivery.
-- The running command completed and owned-resource cleanup succeeded. Docker
-  containers: none; volume count remained 71. No shared database, credential,
-  volume, RLS policy, or user-owned file was changed.
+- Production code remains unchanged from pushed base
+  `f58528fc8527ede79ac23187390c5d8d44c99a93`. The test-only T39 change now
+  passes the real RabbitMQ channel-loss/nack redelivery scenario **1/1** after
+  335 migrations and Development Seed:
+  `backend/Tests/Integration/TestResults/inventory-t39-broker-requeue-fixed-20261212.trx`.
+  `IntegrationTests.csproj` Release build passed with 0 warnings/errors.
+- The real Worker processed the redelivery once; the Projects fact/Inbox and
+  Inventory movements, valuation, accounting facts and journals stayed exact.
+  The earlier failed transport-identity assertion is retained as superseded
+  history; transport MessageId is now compared across the broker deliveries,
+  independently from the business event identity.
+- Disposable PostgreSQL and RabbitMQ cleanup succeeded; no temporary
+  containers remained and Docker volume count stayed 71. No shared database,
+  credential, volume, RLS policy, or user-owned file was changed.
 - Remaining acceptance work is enumerated row-by-row in the Closure Ledger:
   functional gaps where behavior is absent, failed/unrun evidence where
   behavior is implemented but not proven, final module/release gates, and the
   separate optional/deferred/human-approval items. Overall status remains
   `NOT_COMPLETE`; this is an unaccepted checkpoint.
-- No further regression command is authorized by the current freeze request.
+- **Next executable action:** continue with the highest-risk remaining
+  mandatory Closure Ledger row; do not rerun unchanged gates. The mission is
+  still `NOT_COMPLETE`.
 
 ## Bounded PostgreSQL stabilization batch — 2026-12-12
 
