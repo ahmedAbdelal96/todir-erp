@@ -4,7 +4,120 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
-## Latest local runtime and repeated workload status — 2026-12-12
+## Controlled operational delivery — current result, 2026-12-12
+
+This is the bounded assignment that began at `9475dc910f0ddd814654cd490f878d8baced4506`.
+The previously suspended open-ended Inventory mission remains suspended; this
+delivery does not reactivate it. The bounded candidate is **NOT COMPLETE**:
+WP-A and the implemented WP-B paths have current evidence, while the exact
+remaining WP-C acceptance items below are not promoted from partial coverage.
+
+- Fresh disposable local PostgreSQL runtime `acceptance_inv_bounded_wp_1212`
+  applied/verified **337 ordered migrations** and the canonical Development
+  Seed with separate admin/runtime connections. Inventory PostgreSQL passed
+  **35/35** (`backend/Tests/Modules/Inventory/TestResults/inventory-wp-current.trx`);
+  the focused API/authorization/Quality group passed **5/5**
+  (`backend/Tests/Integration/TestResults/inventory-wp-auth-current.trx`).
+- WP-A: the exact 100-unit fixture reports 100 physical, 20 reserved, 15
+  QualityHold, 5 Damaged, and **60 eligible free**; physical balances remain
+  intact. The same current integration batch proves branch warehouse read
+  isolation, separately gated cost visibility, source/destination transfer
+  authorization with revocation, count posting permission recheck, and QA-27
+  expired-lot issue denial plus one approved scrap with exact replay and no
+  duplicate effects.
+- WP-B: atomic receipt and issue documents support 1–500 lines with shared
+  header dates/warehouse, stable document/line identities, one transaction,
+  exact replay and changed-payload conflict. API/PostgreSQL tests cover atomic
+  invalid-line rejection. Real browser run
+  `acceptance_inv_bounded_ops_final3_1212` applied/verified 337 scripts and
+  seed, then passed the one-line and multi-line receipt lost-response replay
+  journey plus two-line issue and post-reload quantity assertions (**1/1**).
+  It recorded 6 browser actions for one receipt, 12 for a two-line receipt,
+  and 10 for a two-line issue; elapsed browser times include catalog/API waits,
+  so they are not employee handling-time measurements. Screenshots 17 and 18
+  were freshly captured and visually inspected. The receipt replay screen has
+  no technical operation ID; issue success is accurately described as two
+  issue lines. A separate real-stack browser run on
+  `acceptance_inv_opening_line_correction_final_1212` passed **1/1** after 337
+  scripts and Development Seed: the API persisted a deliberately invalid
+  product reference while its create response was dropped; reload recovered
+  the user's selected product and marked the row invalid; the user corrected
+  the row in the UI, posting returned HTTP 200, and a further reload confirmed
+  `Posted`, one posted line, and exactly +2 physical units. The recovered
+  product name remains visible after correction and posting. Screenshot
+  `artifacts/inventory-implementation-20261208/screenshots/19-opening-batch-recovered-posted-ar.png`
+  was freshly opened and inspected after the correction journey.
+- Server paging: disposable runtime
+  `acceptance_inv_stock_ui_page2_1212` applied 337 ordered migrations and the
+  Development Seed. The real browser created 101 eligible stock positions in
+  separate locations, verified API pages of 100 and 1 plus `positionCount=101`,
+  searched the product in the Stock tab, rendered 100 data rows on page 1,
+  then navigated to page 2 and rendered the final row (**1/1**, 30.8 seconds).
+  Screenshot `artifacts/inventory-implementation-20261208/screenshots/20-stock-position-page-two-ar.png`
+  was opened and inspected; it shows page 2 active and the single persisted
+  position. Initial attempts exposed a test-only non-Guid line identity and a
+  stale total-label locator; both were corrected before the passing run.
+- The full earlier current E2E batch had 13 passing scenarios and two stale
+  stock-page selectors; the selectors were corrected and passed **2/2** in a
+  targeted real-stack rerun. The new multi-line receipt/issue journey passed
+  **1/1** after its textbox and localized-message assertions were corrected.
+  Report these as current individual acceptance passes across runs, not as a
+  single 16/16 Playwright invocation.
+- `IntegrationTests.csproj` Release build passed with 0 warnings/errors;
+  frontend production build passed (Vite reports existing large-chunk
+  warnings). Root/frontend typecheck passed; frontend tests passed **327/327**;
+  Inventory slice tests passed **12/12**; frontend architecture/localization,
+  all 31 module manifests, 340 SQL migration-policy files, and generated API
+  drift for 64 paths passed. Node 24.15.0 differs from the declared 24.13.0
+  engine; commands completed successfully.
+- Final consolidated local gates were rerun on code/test/API source
+  `bfbd9311811b412edaffe4775371f30b4fc8ba1a`: root+frontend typecheck;
+  frontend **327/327**; frontend boundaries/fixtures/localization; **31** module
+  manifests; database policy; **340** migration-policy SQL files; OpenAPI
+  contract across nine documents including **61 Inventory paths**; generated
+  API drift **64/64**; repository release gates **73/73**; Vite Release build;
+  and IntegrationTests Release build with **0 warnings / 0 errors**. The first
+  consolidated contract check exposed the two newly implemented batch routes
+  missing from Inventory OpenAPI. Their bounded request/result schemas were
+  added, then contract and drift checks passed. The Vite large-chunk advisory
+  and Node engine mismatch (24.15.0 installed vs 24.13.0 specified) remain
+  non-failing environment/build notices.
+- Disposable acceptance cleanup left no containers and Docker volume count
+  remained **71**. No shared development database, credentials, or RLS policy
+  was changed. After server-paging acceptance, the test-ID container was absent,
+  its temporary bind directory was absent, and Docker volume count remained 71.
+
+WP-C remains **PARTIAL**. The remaining exact acceptance work is: browser
+permission revocation during a transfer custody transition; and employee
+effort samples for 1/20/100-line receipt, issue, transfer, and count. Current
+browser action counts (6 for one-line receipt, 12 for two-line receipt, and
+10 for two-line issue) are automated interaction counts, not elapsed employee
+time. The measured browser durations include automation, catalog, and API
+waits, so they are not represented as employee handling-time measurements.
+Existing multi-line transfer, optional putaway, inline/scoped/blind count,
+scan ambiguity/replay, and transfer refresh/retry evidence is retained. The
+fresh Inventory PostgreSQL suite **35/35** includes the exact availability
+vector (100 physical = 60 eligible free + 20 reserved + 15 QualityHold + 5
+Damaged), the factor-12 carton conversion through receipt/issue/return, and
+warehouse-scoped authorization/revocation. The focused real API authorization
+group passed **5/5**. These backend/API oracles are distinct from the still-open
+browser revocation journey.
+
+The opening-batch browser run logged a repeated React duplicate-key warning
+for UUID `aad8a34b-344c-9e5b-8d58-57f182fc6528`. It did not affect the
+asserted persisted recovery, correction, posting, or stock results. Per the
+bounded scope it was recorded once and not investigated absent a demonstrated
+business, integrity, or security effect.
+
+WP-D affected gates are recorded above; no broad module or production
+acceptance is claimed. D13/D14 remain governed financial decisions; IN29 is a
+non-blocking deferral; full IN33, remaining IN34, and human IN35 retain their
+own statuses. No `MODULE COMPLETE` or production certification is claimed.
+The exact tested code SHA is recorded in the manifest/checkpoint. The delivery
+documentation/checksum commit follows the tested code commit without changing
+application behavior.
+
+## Historical runtime and repeated-workload snapshot — 2026-12-12
 
 - A second single-database batch applied/verified 335 ordered migrations and
   Development Seed, then passed Manufacturing P0 **2/2** and IN34 projection

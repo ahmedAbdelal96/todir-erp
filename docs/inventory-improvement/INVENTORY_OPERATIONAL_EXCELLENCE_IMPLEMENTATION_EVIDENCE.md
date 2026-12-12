@@ -561,3 +561,110 @@ This section supersedes only the earlier browser/form limitation for the covered
   made.
 
 
+# Controlled operational delivery evidence — 2026-12-12
+
+Bounded assignment start: `9475dc910f0ddd814654cd490f878d8baced4506`.
+This evidence covers WP-A through WP-D only; the previously suspended
+open-ended Inventory mission remains suspended.
+
+## PostgreSQL and API evidence
+
+- `acceptance_inv_bounded_wp_1212`: fresh local disposable PostgreSQL, 337
+  ordered migrations, Development Seed; Inventory PostgreSQL tests 35/35 and
+  focused integration/authorization/Quality tests 5/5. TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-wp-current.trx` and
+  `backend/Tests/Integration/TestResults/inventory-wp-auth-current.trx`.
+- Passed Inventory cases include the exact status-availability vector (100
+  physical = 60 eligible free + 20 reserved + 15 QualityHold + 5 Damaged),
+  atomic receipt and issue batches, invalid-line rollback, exact replay and
+  changed-payload conflicts, factor-12 carton conversion, 1,000-position
+  counting/movement reconciliation, scan identity ambiguity, opening-batch
+  backend recovery, branch scope, and transfer role/revocation. QA-27 passed:
+  expired stock remains unavailable to normal issue; authorized quarantine
+  preserves stock; approved scrap removes the exact quantity once; replay has
+  no duplicate movement/valuation/journal effects.
+
+## Browser evidence
+
+- `acceptance_inv_bounded_ops_final3_1212`: 337 ordered migrations and seed;
+  actual browser receipt of one line, then two lines with the server response
+  intentionally lost and exact document replay after retry; issue of two lines;
+  refresh then asserts each product's on-hand change. Result 1/1. UI actions:
+  one-line receipt 6; two-line receipt 12 including one physical confirmation
+  and one retry; two-line issue 10. Elapsed browser measurements include catalog
+  and API waits and are not employee handling time.
+- Fresh screenshots:
+  `frontend/artifacts/test-results/inventory-wp-final/17-receipt-multi-line-replayed-ar.png`
+  and `18-issue-multi-line-confirmed-ar.png`. Both were opened and inspected;
+  replay and successful issue text is accurate, with no technical operation
+  reference exposed.
+- `acceptance_inv_opening_picker_final_1212`: fresh 337-script migration and
+  Development Seed; real browser opening-stock batch test **1/1**. The test
+  selects one seeded product, creates the batch (HTTP 201), deliberately drops
+  the response, reloads, recovers by the same idempotency identity, posts (HTTP
+  200), reloads again, and proves persisted `Posted`/1-of-1 state and exactly
+  +2 warehouse physical quantity. The selected product label remains visible
+  after posting. A follow-up browser run
+  `acceptance_inv_opening_line_correction_final_1212` passed **1/1** for a
+  persisted invalid product reference, recovery after reload, UI correction,
+  successful post, and exact +2 physical units after another reload. Screenshot:
+  `artifacts/inventory-implementation-20261208/screenshots/19-opening-batch-recovered-posted-ar.png`.
+  It was opened and inspected after the correction journey.
+- Server-paged balance UI passed **1/1** on fresh disposable runtime
+  `acceptance_inv_stock_ui_page2_1212` after 337 ordered migrations and the
+  Development Seed. The browser created 101 positions in distinct locations,
+  verified API pages of 100 and 1 plus summary count 101, searched the product
+  in Stock, rendered 100 data rows, navigated to page 2, and rendered the final
+  row. Screenshot
+  `artifacts/inventory-implementation-20261208/screenshots/20-stock-position-page-two-ar.png`
+  was opened and inspected. The initial attempt exposed a test-only non-Guid
+  line identity; after correcting it, the next run exposed only a stale
+  total-label assertion that is intentionally absent for product-filtered
+  results. The final run passed after removing that assertion.
+- The earlier full browser campaign had 13 passing cases and two outdated
+  stock-page selectors; both were corrected and passed 2/2 in a targeted run.
+  The new batch journey above passed 1/1 after fixing two test-only locator/
+  localized-message expectations. This is a collection of passing executions,
+  not one 16/16 run.
+- Existing real browser evidence is reused for committed instant and multi-line
+  transfers, partial custody, transfer refresh/retry, optional putaway toggles,
+  blind/location-scoped counts, independent count approval/posting, scanner
+  replay/ambiguity, and recoverable stock-load error.
+
+## Final affected technical gates
+
+- Tested source commit: `bfbd9311811b412edaffe4775371f30b4fc8ba1a`.
+- `pnpm run typecheck`, `pnpm run test:frontend` (**327/327**),
+  `pnpm run architecture:frontend`, `pnpm run architecture:modules`
+  (**31 manifests**), `pnpm run database:policy`,
+  `pnpm run database:migration-policy` (**340 SQL files**),
+  `pnpm run api:contract` (**9 OpenAPI documents; Inventory 61 paths**),
+  `pnpm run api:drift` (**64 paths**), and `pnpm run release:gates`
+  (**73/73**) passed after the Inventory batch request/response contract was
+  added. `pnpm --dir frontend run build` passed with its existing large-chunk
+  advisory; the installed Node 24.15.0 emitted the declared-engine mismatch
+  against 24.13.0. `dotnet build
+  backend/Tests/Integration/IntegrationTests.csproj --configuration Release
+  --no-restore` passed with 0 warnings and 0 errors.
+- `dotnet build backend/Tests/Integration/IntegrationTests.csproj
+  --configuration Release --no-restore`: passed, 0 warnings/errors.
+- `pnpm --dir frontend run build`: passed; Vite emitted its existing
+  large-chunk advisory.
+- `pnpm --dir frontend run typecheck`: passed; `pnpm run test:frontend`: 327/327;
+  `node --test frontend/modules/inventory/tests/inventory-slice.test.ts`:
+  12/12.
+- Frontend architecture boundaries/fixtures and localization passed; module
+  manifest/dependency validation passed for 31 manifests; migration policy
+  validated 340 SQL files; generated API drift validated 64 paths.
+- Disposable cleanup after acceptance left no containers and Docker volume
+  count at 71. No shared database, credentials, or RLS policy was changed.
+
+## Acceptance limits
+
+The remaining WP-C gaps are browser permission revocation during a transfer
+transition and employee-effort measurements at 1/20/100 lines for receipt,
+issue, transfer, and count. Automated interaction counts (one-line receipt 6,
+two-line receipt 12, two-line issue 10) and API-inclusive browser elapsed time
+are not represented as employee-time evidence. The bounded delivery remains
+incomplete while these items remain open.
+

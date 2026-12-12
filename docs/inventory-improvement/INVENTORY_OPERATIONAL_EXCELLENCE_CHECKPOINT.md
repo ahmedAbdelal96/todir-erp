@@ -4,6 +4,69 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
+## Controlled operational delivery checkpoint — 2026-12-12
+
+- Scope: only bounded WP-A through WP-D from the assignment beginning at
+  `9475dc910f0ddd814654cd490f878d8baced4506`. The previous persistent
+  Inventory mission remains suspended.
+- Tested source commit: `bfbd9311811b412edaffe4775371f30b4fc8ba1a` contains the
+  bounded production, test, migration, and Inventory OpenAPI changes. The
+  final documentation/checksum commit is metadata-only and follows this tested
+  code SHA.
+- Skill/manual receipt: root, backend, and frontend `AGENTS.md`, Product
+  Engineering Principles, `erp-backend-architect`, `erp-frontend-architect`,
+  Inventory/Quality canonical requirements, and the implementation
+  specification were already loaded for this work; no new governance was
+  introduced.
+- Completed bounded implementation: stock availability/status separation and
+  warehouse scope checks; transactional 1–500-line receipt/issue documents;
+  stable line/document identities and replay protection; server-paged balance
+  UI and summary; Arabic/English multi-line receive/issue UX; API malformed
+  batch line rejection; technical operation IDs removed from success copy.
+- Verified: 337 migrations + Development Seed; Inventory PostgreSQL 35/35 and
+  focused integration/API/Quality 5/5; real browser one/two-line receipt with
+  lost-response replay and two-line issue with persisted post-refresh quantity
+  (**1/1** in `acceptance_inv_bounded_ops_final3_1212`); previous real browser
+  suites and corrected stock-selector cases are itemized in current status.
+  Opening-stock browser create/lost-response recovery/post/refresh passed **1/1**
+  on `acceptance_inv_opening_picker_final_1212`; invalid-line recovery and
+  correction passed **1/1** on `acceptance_inv_opening_line_correction_final_1212`,
+  with exactly +2 physical units. Stock-page browser pagination passed **1/1**
+  on `acceptance_inv_stock_ui_page2_1212`: 101 persisted positions, page sizes
+  100+1, page 2 active and its final row rendered; screenshots 19/20 inspected.
+  Release Integration build,
+  frontend build/typecheck, frontend 327/327,
+  Inventory slice 12/12, frontend architecture/localization, API drift, module
+  manifest, and migration policy gates pass. Screenshots 17/18 are fresh and
+  inspected.
+  Consolidated gates on the tested source also passed OpenAPI (9 documents,
+  Inventory 61 paths), API drift (64 paths), release controls (73/73),
+  frontend Release build, and IntegrationTests Release build (0 warnings/errors).
+  Disposable runtime cleanup left 71 Docker volumes unchanged.
+- Confirmed defects corrected in this bounded work: inventory balance read
+  models had treated restricted physical stock as unrestricted availability;
+  warehouse-scoped routes relied on entity-level permission for some persisted
+  resources; stock UI searched only its loaded page; issue quantities were
+  compared before UOM conversion; batch commands lacked the bounded atomic
+  issue contract; success copy exposed technical movement IDs.
+- Remaining exact acceptance gaps: browser permission revocation during a
+  transfer transition; employee-effort measurements at 1/20/100 lines for
+  receipt, issue, transfer, and count. Existing action counts are automated
+  interaction counts and do not represent employee elapsed time.
+  API/backend evidence does not close those UI or effort oracles. WP-C remains
+  PARTIAL, therefore this candidate is NOT COMPLETE.
+- Also outside this bounded assignment: D13/D14 governance, IN29 deferral,
+  full IN33, remaining IN34 drills, and IN35 human operational acceptance.
+  They remain truthful and are not waived. No module-complete or production
+  claim is made.
+- Next executable action: close the remaining bounded WP-C browser scenarios
+  and employee-effort matrix where executable; keep each measurement distinct
+  from backend/catalog wait time. The current Inventory API authorization and
+  revocation tests pass, but no browser-side permission-change journey was run.
+  Actual employee elapsed time remains unmeasured because all timings were
+  automated and no employee observation was performed. Do not convert the
+  automated 6/12/10 UI-action counts into employee time.
+
 ## Suspended candidate checkpoint — 2026-12-12
 
 - Product Owner suspended the autonomous Inventory mission. The Closure Ledger
