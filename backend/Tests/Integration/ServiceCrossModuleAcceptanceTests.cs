@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Inventory.DTOs;
+using Modules.Inventory.Entities;
+using Modules.Inventory.Services;
 using Modules.Service.DTOs;
 using Modules.Service.Services;
 using Npgsql;
@@ -24,6 +27,7 @@ public sealed class ServiceCrossModuleAcceptanceTests
             .UseSetting("TODIR_DATABASE_CONNECTION", connectionString)
             .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
         var service = factory.Services.GetRequiredService<ServiceService>();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
         var actor = await FindActorAsync(connectionString, AtlasTenant);
         var entity = await ScalarAsync<Guid>(connectionString, AtlasTenant,
             "select id from platform.legal_entity where tenant_id=$1 and status='Active' order by id limit 1");
@@ -32,24 +36,30 @@ public sealed class ServiceCrossModuleAcceptanceTests
         var installedBase = await ScalarAsync<Guid>(connectionString, AtlasTenant,
             "select id from business_service.installed_base_item where tenant_id=$1 and state='Active' order by id limit 1");
         var product = await ScalarAsync<Guid>(connectionString, AtlasTenant,
-            """
-            select b.product_variant_id
-              from business_inventory.stock_balance b
-              join business_inventory.warehouse w on w.tenant_id=b.tenant_id and w.legal_entity_id=b.legal_entity_id and w.id=b.warehouse_id
-              join business_inventory.product_inventory_profile p on p.tenant_id=b.tenant_id and p.legal_entity_id=b.legal_entity_id and p.product_variant_id=b.product_variant_id
-              join foundation_catalog.product_uom u on u.tenant_id=b.tenant_id and u.variant_id=b.product_variant_id and u.is_base and u.status='Active'
-             where b.tenant_id=$1 and b.legal_entity_id=$2 and w.code='MAIN'
-               and b.location_id=w.default_location_id and b.stock_status='Available'
-               and b.on_hand_base_quantity-b.reserved_base_quantity>=3
-               and p.inventory_state='StockTracked' and p.tracking_mode='Quantity'
-             order by b.product_variant_id limit 1
-            """, entity);
+            "select product_variant_id from business_inventory.product_inventory_profile where tenant_id=$1 and legal_entity_id=$2 and product_variant_id='4eb9a971-d48b-9659-9458-e144cd0d8a10' and inventory_state='StockTracked' and tracking_mode='Quantity' and valuation_mode='Perpetual' and status='Active'",
+            entity);
         var uom = await ScalarAsync<Guid>(connectionString, AtlasTenant,
             "select pu.uom_id from foundation_catalog.product_uom pu where pu.tenant_id=$1 and pu.variant_id=$2 and pu.is_base and pu.status='Active' limit 1", product);
-        var warehouse = await ScalarAsync<Guid>(connectionString, AtlasTenant,
-            "select id from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and code='MAIN'", entity);
-        var location = await ScalarAsync<Guid>(connectionString, AtlasTenant,
-            "select default_location_id from business_inventory.warehouse where tenant_id=$1 and id=$2", warehouse);
+        var uomCode = await ScalarAsync<string>(connectionString, AtlasTenant,
+            "select u.code from foundation_catalog.product_uom pu join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id where pu.tenant_id=$1 and pu.variant_id=$2 and pu.uom_id=$3 and pu.is_base and pu.status='Active' limit 1", product, uom);
+        var warehouse = await inventory.CreateWarehouseAsync(AtlasTenant, actor.ActorId, entity,
+            new CreateWarehouseRequest($"SV50-{Guid.CreateVersion7():N}"[..20], "SV50 isolated parts warehouse", LocationTrackingMode.WarehouseOnly, null),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var inventoryReceiptKey = $"sv50-opening-receipt:{Guid.CreateVersion7():N}";
+        var inventoryReceiptDocument = Guid.CreateVersion7();
+        await inventory.ReceiveAsync(AtlasTenant, actor.ActorId, entity,
+            new Modules.Inventory.DTOs.ConfirmStockMovementRequest(product, warehouse.Id, warehouse.DefaultLocationId,
+                uom, 5m, DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow), inventoryReceiptKey,
+                "service-acceptance-fixture", inventoryReceiptDocument, UnitCost: 2.5m, CurrencyCode: "EGP"),
+            Guid.CreateVersion7(), null, CancellationToken.None);
+        var costState = await ReadRowAsync(connectionString, AtlasTenant,
+            "select quantity,carrying_value,currency_code from business_inventory.cost_state where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            entity, product);
+        Assert.NotNull(costState);
+        var expectedIssueCost = decimal.Round(2m * Convert.ToDecimal(costState![1], System.Globalization.CultureInfo.InvariantCulture) /
+            Convert.ToDecimal(costState[0], System.Globalization.CultureInfo.InvariantCulture), 6, MidpointRounding.ToEven);
+        Assert.Equal("EGP", ((string)costState[2]).Trim());
+        var location = warehouse.DefaultLocationId;
 
         var work = await service.CreateWorkOrderAsync(AtlasTenant, actor.ActorId, Guid.CreateVersion7(),
             new CreateWorkOrderRequest(entity, "CustomerFieldService", "SV50 customer repair", "Acceptance repair",
@@ -59,25 +69,72 @@ public sealed class ServiceCrossModuleAcceptanceTests
         _ = await service.AssignAsync(AtlasTenant, actor.ActorId, visit.Id,
             new CreateAssignmentRequest(null, actor.ActorId, DisplayName: "SV50 technician"), CancellationToken.None);
         var part = await service.AddPartAsync(AtlasTenant, actor.ActorId, work.Id,
-            new CreatePartRequirementRequest(product, 2m, "PACK", "Acceptance part", entity, warehouse, location, uom), CancellationToken.None);
+            new CreatePartRequirementRequest(product, 2m, uomCode, "Acceptance part", entity, warehouse.Id, location, uom), CancellationToken.None);
 
         await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "reserve",
             new PartActionRequest(2m, IdempotencyKey: $"sv50-reserve:{work.Id:D}"), CancellationToken.None);
-        await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "issue",
-            new PartActionRequest(2m, IdempotencyKey: $"sv50-issue:{work.Id:D}"), CancellationToken.None);
+        var issueKey = $"sv50-issue:{work.Id:D}";
+        var issueRequest = new PartActionRequest(2m, IdempotencyKey: issueKey);
+        var issued = await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "issue", issueRequest, CancellationToken.None);
+        var replayedIssue = await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "issue", issueRequest, CancellationToken.None);
+        Assert.Equal(2m, issued.IssuedQuantity);
+        Assert.Equal(issued.IssuedQuantity, replayedIssue.IssuedQuantity);
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
+            "select count(*) from business_service.work_part_movement where tenant_id=$1 and part_requirement_id=$2 and action='issue' and idempotency_key=$3 and state='Processed'", part.Id, issueKey));
+        var issueFacts = await ReadRowAsync(connectionString, AtlasTenant, """
+            select m.product_variant_id,m.entered_uom_id,m.entered_quantity,m.conversion_factor_snapshot,m.base_quantity,
+                   m.source_module,m.source_document_id,o.idempotency_key,v.value_delta,v.currency_code
+              from business_service.work_part_movement s
+              join business_inventory.inventory_operation o on o.tenant_id=s.tenant_id and o.id=s.inventory_operation_id
+              join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
+              join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
+             where s.tenant_id=$1 and s.part_requirement_id=$2 and s.action='issue' and s.idempotency_key=$3 and s.state='Processed'
+            """, part.Id, issueKey);
+        Assert.NotNull(issueFacts);
+        Assert.Equal(product, (Guid)issueFacts![0]);
+        Assert.Equal(uom, (Guid)issueFacts[1]);
+        Assert.Equal(2m, (decimal)issueFacts[2]);
+        Assert.Equal(1m, (decimal)issueFacts[3]);
+        Assert.Equal(2m, (decimal)issueFacts[4]);
+        Assert.Equal("service", (string)issueFacts[5]);
+        Assert.Equal(work.Id, (Guid)issueFacts[6]);
+        Assert.Equal(issueKey, (string)issueFacts[7]);
+        Assert.Equal(-expectedIssueCost, (decimal)issueFacts[8]);
+        Assert.Equal("EGP", ((string)issueFacts[9]).Trim());
+        var issueOperationId = await ScalarAsync<Guid>(connectionString, AtlasTenant,
+            "select inventory_operation_id from business_service.work_part_movement where tenant_id=$1 and part_requirement_id=$2 and action='issue' and idempotency_key=$3 and state='Processed'", part.Id, issueKey);
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and id=$2 and source_module='service' and source_document_id=$3 and idempotency_key=$4 and status='Confirmed'", issueOperationId, work.Id, issueKey));
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, AtlasTenant,
+            "select count(*) from business_inventory.valuation_entry where tenant_id=$1 and operation_id=$2", issueOperationId));
         var consumed = await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "consume",
             new PartActionRequest(1m, IdempotencyKey: $"sv50-consume:{work.Id:D}"), CancellationToken.None);
         Assert.Equal(1m, consumed.ConsumedQuantity);
         var returned = await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, part.Id, "return",
             new PartActionRequest(1m, IdempotencyKey: $"sv50-return:{work.Id:D}"), CancellationToken.None);
         Assert.Equal(1m, returned.ReturnedQuantity);
+        var returnOperationId = await ScalarAsync<Guid>(connectionString, AtlasTenant,
+            "select inventory_operation_id from business_service.work_part_movement where tenant_id=$1 and part_requirement_id=$2 and action='return' and state='Processed'", part.Id);
+        var returnFacts = await ReadRowAsync(connectionString, AtlasTenant, """
+            select m.signed_base_quantity,m.source_module,m.source_document_id,v.value_delta,v.currency_code
+              from business_inventory.inventory_operation o
+              join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
+              join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
+             where o.tenant_id=$1 and o.id=$2 and o.status='Confirmed'
+            """, returnOperationId);
+        Assert.NotNull(returnFacts);
+        Assert.Equal(1m, (decimal)returnFacts![0]);
+        Assert.Equal("service", (string)returnFacts[1]);
+        Assert.Equal(work.Id, (Guid)returnFacts[2]);
+        Assert.Equal(expectedIssueCost / 2m, (decimal)returnFacts[3]);
+        Assert.Equal("EGP", ((string)returnFacts[4]).Trim());
         Assert.Equal(4L, await ScalarAsync<long>(connectionString, AtlasTenant,
             "select count(*) from business_service.work_part_movement where tenant_id=$1 and part_requirement_id=$2 and state='Processed'", part.Id));
         Assert.True(await ScalarAsync<long>(connectionString, AtlasTenant,
             "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and source_module='service' and source_document_id=$2 and status='Confirmed'", work.Id) >= 1);
 
         var reversiblePart = await service.AddPartAsync(AtlasTenant, actor.ActorId, work.Id,
-            new CreatePartRequirementRequest(product, 1m, "PACK", "Reversal proof", entity, warehouse, location, uom), CancellationToken.None);
+            new CreatePartRequirementRequest(product, 1m, uomCode, "Reversal proof", entity, warehouse.Id, location, uom), CancellationToken.None);
         await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, reversiblePart.Id, "reserve",
             new PartActionRequest(1m, IdempotencyKey: $"sv50-reserve-reverse:{work.Id:D}"), CancellationToken.None);
         await service.ApplyPartActionAsync(AtlasTenant, actor.ActorId, reversiblePart.Id, "issue",
@@ -178,6 +235,21 @@ public sealed class ServiceCrossModuleAcceptanceTests
         var result = await command.ExecuteScalarAsync();
         Assert.NotNull(result);
         return (T)Convert.ChangeType(result, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<object[]?> ReadRowAsync(string connectionString, TenantId tenant, string sql, params object[] values)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, tenant);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue(tenant.Value);
+        foreach (var value in values) command.Parameters.AddWithValue(value);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        var result = new object[reader.FieldCount];
+        reader.GetValues(result);
+        return result;
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, TenantId tenant)

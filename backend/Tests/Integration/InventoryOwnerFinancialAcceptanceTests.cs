@@ -10,10 +10,13 @@ using Modules.Inventory.DTOs;
 using Modules.Inventory.Entities;
 using Modules.Inventory.Services;
 using Modules.Inventory.Repositories;
+using Todir.Inventory.Contracts;
 using Modules.Ledger.DTOs;
 using Modules.Ledger.Entities;
 using Modules.Ledger.Repositories;
 using Modules.Planning;
+using Modules.Quality.DTOs;
+using Modules.Quality.Repositories;
 using Modules.Manufacturing.DTOs;
 using Modules.Manufacturing.Entities;
 using Modules.Manufacturing.Repositories;
@@ -47,11 +50,22 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
         var purchasing = factory.Services.GetRequiredService<PurchasingService>();
         var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var quality = factory.Services.GetRequiredService<QualityRepository>();
         var invoicing = factory.Services.GetRequiredService<InvoicingService>();
         var planning = factory.Services.GetRequiredService<PlanningRepository>();
         var warehouse = await CreateAcceptanceWarehouseAsync(inventory, actor);
         var product = await ReadVariantAsync(connection, "4eb9a971-d48b-9659-9458-e144cd0d8a10", "EA");
         var supplier = await ReadSupplierAsync(connection);
+        var qualityPlanId = (Guid)(await ScalarAsync(connection,
+            "select id from business_quality.quality_plan where tenant_id=$1 and legal_entity_id=$2 and event_type='Receiving' and status='Active' order by id limit 1",
+            Tenant.Value, Entity))!;
+        if (await CountAsync(connection,
+                "select count(*) from business_quality.quality_plan_applicability where tenant_id=$1 and plan_id=$2 and product_variant_id=$3",
+                Tenant.Value, qualityPlanId, product.VariantId) == 0)
+            await quality.CreateApplicabilityAsync(Tenant, actor, qualityPlanId,
+                new CreateQualityApplicabilityRequest(product.VariantId), CancellationToken.None);
+        await quality.SaveSupplierProfileAsync(Tenant, actor,
+            new CreateSupplierProfileRequest(Entity, supplier, ReceivingInspectionRequired: true), CancellationToken.None);
         var budgetSeed = await ReadRowAsync(connection,
             "select plan_version_id,policy_id from business_planning.budget_control_bucket where tenant_id=$1 and legal_entity_id=$2 limit 1",
             Tenant.Value, Entity);
@@ -81,10 +95,17 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             Tenant.Value, Entity, order.Id, line.Id));
         order = await purchasing.GetAsync(Tenant, Entity, order.Id, true, CancellationToken.None)
             ?? throw new InvalidOperationException("T29 partially received purchase order was not readable.");
+        var secondLotId = lotId;
         var secondSerialId = serialId;
         var trackingMode = (string)(await ScalarAsync(connection,
             "select tracking_mode from business_inventory.product_inventory_profile where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
             Tenant.Value, Entity, product.VariantId))!;
+        if (trackingMode == "Lot")
+        {
+            secondLotId = (await inventory.CreateLotAsync(Tenant, actor, Entity,
+                new CreateLotRequest(product.VariantId, $"T29-{Guid.CreateVersion7():N}", today, null, "T29 second receipt lot"),
+                Guid.CreateVersion7(), CancellationToken.None)).Id;
+        }
         if (trackingMode == "Serial")
         {
             secondSerialId = (await inventory.CreateSerialAsync(Tenant, actor, Entity,
@@ -93,11 +114,15 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var secondReceipt = await purchasing.ReceiveAsync(Tenant, actor, Entity, order.Id,
             new ReceivePurchaseOrderRequest(Entity, order.Version, $"t29-receipt-second:{Guid.CreateVersion7():N}", today, today,
                 [new PurchaseReceiptLineRequest(line.Id, product.VariantId, warehouse.WarehouseId, warehouse.LocationId,
-                    product.UomId, 1m, lotId, secondSerialId)]), Guid.CreateVersion7(), CancellationToken.None);
+                    product.UomId, 1m, secondLotId, secondSerialId)]), Guid.CreateVersion7(), CancellationToken.None);
         Assert.NotEmpty(secondReceipt.ReceiptIds);
         Assert.Equal(2m, await ScalarDecimalAsync(connection,
             "select received_quantity from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4",
             Tenant.Value, Entity, order.Id, line.Id));
+
+        var qualityInspectionId = (Guid)(await ScalarAsync(connection,
+            "select id from business_quality.inspection where tenant_id=$1 and legal_entity_id=$2 and source_document_id=$3 and event_type='Receiving' order by created_at desc limit 1",
+            Tenant.Value, Entity, order.Id))!;
 
         order = await purchasing.GetAsync(Tenant, Entity, order.Id, true, CancellationToken.None)
             ?? throw new InvalidOperationException("T29 received purchase order was not readable.");
@@ -167,6 +192,128 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         Assert.Equal(2m, await ScalarDecimalAsync(connection,
             "select received_quantity from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4",
             Tenant.Value, Entity, order.Id, line.Id));
+
+        var availableBeforeQualityReturn = await ScalarDecimalAsync(connection,
+            "select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4 and location_id=$5",
+            Tenant.Value, Entity, product.VariantId, warehouse.WarehouseId, warehouse.LocationId);
+        await inventory.ChangeQualityStatusAsync(Tenant.Value, actor, new Shared.Contracts.Quality.InventoryQualityStatusRequest(
+            Entity, product.VariantId, warehouse.WarehouseId, warehouse.LocationId, product.UomId, 1m,
+            "QualityHold", "Available", today, today, $"t29-quality-release:{Guid.CreateVersion7():N}", secondLotId, secondSerialId), CancellationToken.None);
+        var restriction = await quality.CreateRestrictionAsync(Tenant, actor,
+            new CreateRestrictionRequest("QualityHold", "T29", product.VariantId, warehouse.WarehouseId, warehouse.LocationId,
+                LotId: secondLotId, SerialId: secondSerialId, Quantity: 1m, UnitOfMeasureId: product.UomId,
+                InspectionId: qualityInspectionId), Entity, CancellationToken.None);
+        var disposition = await quality.CreateDispositionAsync(Tenant, actor, Entity,
+            new CreateDispositionRequest("Return", "T29 approved physical supplier return", qualityInspectionId, 1m,
+                UnitOfMeasureId: product.UomId, RestrictionId: restriction.Id), CancellationToken.None);
+        var independentApprover = Guid.CreateVersion7();
+        await quality.ApproveDispositionAsync(Tenant, independentApprover, disposition.Id,
+            new ApproveDispositionRequest("Independent T29 return approval"), CancellationToken.None);
+        var physicalReturn = await quality.ExecuteDispositionAsync(Tenant, actor, disposition.Id, CancellationToken.None);
+        var physicalReturnReplay = await quality.ExecuteDispositionAsync(Tenant, independentApprover, disposition.Id, CancellationToken.None);
+        Assert.Equal("Executed", physicalReturn.State);
+        Assert.Equal(physicalReturn.OwnerOperationId, physicalReturnReplay.OwnerOperationId);
+        Assert.Equal(availableBeforeQualityReturn - 1m, await ScalarDecimalAsync(connection,
+            "select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4 and location_id=$5",
+            Tenant.Value, Entity, product.VariantId, warehouse.WarehouseId, warehouse.LocationId));
+        var qualityReturnRow = await ReadRowAsync(connection, """
+            select r.id,r.resolution,r.state,r.credit_note_id,l.inventory_operation_id,m.signed_base_quantity,
+                   qd.owner_operation_id,qd.state
+              from business_quality.quality_disposition qd
+              join business_purchasing.supplier_return_request r on r.tenant_id=qd.tenant_id and r.idempotency_key=qd.owner_idempotency_key
+              join business_purchasing.purchase_return_link l on l.tenant_id=r.tenant_id and l.return_request_id=r.id
+              join business_inventory.stock_movement_entry m on m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.operation_id=l.inventory_operation_id
+             where qd.tenant_id=$1 and qd.id=$2
+            """, Tenant.Value, disposition.Id);
+        Assert.NotNull(qualityReturnRow);
+        Assert.Equal("PhysicalReturn", (string)qualityReturnRow![1]);
+        Assert.Equal("Executed", (string)qualityReturnRow[2]);
+        Assert.True(qualityReturnRow[3] is DBNull, "A physical Quality return must not be treated as a second commercial credit.");
+        Assert.Equal(physicalReturn.OwnerOperationId, (Guid)qualityReturnRow[4]);
+        Assert.Equal(-1m, (decimal)qualityReturnRow[5]);
+        Assert.Equal(physicalReturn.OwnerOperationId, (Guid)qualityReturnRow[6]);
+        Assert.Equal("Executed", (string)qualityReturnRow[7]);
+        Assert.Equal(1L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='purchasing' and source_document_id=(select id from business_purchasing.supplier_return_request where tenant_id=$1 and idempotency_key=$3) and status='Confirmed'",
+            Tenant.Value, Entity, $"quality-disposition:{disposition.Id:D}"));
+    }
+
+    [Fact(DisplayName = "T34 separate UOM quantities and fail closed on mixed currency without side effects")]
+    public async Task T34MixedUnitsAndCurrenciesRemainSeparated()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = Guid.CreateVersion7();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var warehouse = await CreateAcceptanceWarehouseAsync(inventory, actor);
+        var eachProduct = await ReadAlternativeVariantAsync(connection, "EA");
+        var weightProduct = await ReadAlternativeVariantAsync(connection, "KG", eachProduct.VariantId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        foreach (var product in new[] { eachProduct, weightProduct })
+        {
+            await inventory.SaveProfileAsync(Tenant, actor, Entity,
+                new CreateInventoryProfileRequest(product.VariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.Perpetual, CostingMethod.MovingAverage, NegativeStockPolicy.Disallow,
+                    warehouse.WarehouseId, ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+        }
+
+        var eachDocument = Guid.CreateVersion7();
+        var eachKey = $"t34-each:{Guid.CreateVersion7():N}";
+        var eachReceipt = await inventory.ReceiveAsync(Tenant, actor, Entity,
+            new ConfirmStockMovementRequest(eachProduct.VariantId, warehouse.WarehouseId, warehouse.LocationId,
+                eachProduct.UomId, 2m, today, today, eachKey, "inventory-t34", eachDocument,
+                UnitCost: 10m, CurrencyCode: "EGP"), Guid.CreateVersion7(), null, CancellationToken.None);
+        Assert.Equal("Confirmed", eachReceipt.Status);
+
+        var weightDocument = Guid.CreateVersion7();
+        var weightKey = $"t34-weight:{Guid.CreateVersion7():N}";
+        var weightReceipt = await inventory.ReceiveAsync(Tenant, actor, Entity,
+            new ConfirmStockMovementRequest(weightProduct.VariantId, warehouse.WarehouseId, warehouse.LocationId,
+                weightProduct.UomId, 3m, today, today, weightKey, "inventory-t34", weightDocument,
+                UnitCost: 20m, CurrencyCode: "EGP"), Guid.CreateVersion7(), null, CancellationToken.None);
+        Assert.Equal("Confirmed", weightReceipt.Status);
+
+        var eachValuation = await inventory.GetValuationAsync(Tenant.Value,
+            new InventoryValuationQuery(Entity, eachProduct.VariantId, today), CancellationToken.None);
+        var weightValuation = await inventory.GetValuationAsync(Tenant.Value,
+            new InventoryValuationQuery(Entity, weightProduct.VariantId, today), CancellationToken.None);
+        Assert.NotNull(eachValuation);
+        Assert.NotNull(weightValuation);
+        Assert.Equal(2m, eachValuation!.Quantity);
+        Assert.Equal(20m, eachValuation.CarryingValue);
+        Assert.Equal("EGP", eachValuation.CurrencyCode.Trim());
+        Assert.Equal(3m, weightValuation!.Quantity);
+        Assert.Equal(60m, weightValuation.CarryingValue);
+        Assert.Equal("EGP", weightValuation.CurrencyCode.Trim());
+        Assert.NotEqual(eachProduct.UomId, weightProduct.UomId);
+        Assert.Equal("EA", (string)(await ScalarAsync(connection,
+            "select u.code from foundation_catalog.product_uom pu join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id where pu.tenant_id=$1 and pu.variant_id=$2 and pu.is_base",
+            Tenant.Value, eachProduct.VariantId))!);
+        Assert.Equal("KG", (string)(await ScalarAsync(connection,
+            "select u.code from foundation_catalog.product_uom pu join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id where pu.tenant_id=$1 and pu.variant_id=$2 and pu.is_base",
+            Tenant.Value, weightProduct.VariantId))!);
+        var eachBalances = await inventory.GetBalancesAsync(Tenant, Entity, eachProduct.VariantId, warehouse.WarehouseId, 20, CancellationToken.None);
+        var weightBalances = await inventory.GetBalancesAsync(Tenant, Entity, weightProduct.VariantId, warehouse.WarehouseId, 20, CancellationToken.None);
+        Assert.Equal(2m, Assert.Single(eachBalances).OnHandBaseQuantity);
+        Assert.Equal(3m, Assert.Single(weightBalances).OnHandBaseQuantity);
+
+        var rejectedKey = $"t34-usd:{Guid.CreateVersion7():N}";
+        var rejectedDocument = Guid.CreateVersion7();
+        var currencyError = await Assert.ThrowsAsync<Modules.Inventory.Entities.InventoryException>(() => inventory.ReceiveAsync(Tenant, actor, Entity,
+            new ConfirmStockMovementRequest(eachProduct.VariantId, warehouse.WarehouseId, warehouse.LocationId,
+                eachProduct.UomId, 1m, today, today, rejectedKey, "inventory-t34", rejectedDocument,
+                UnitCost: 10m, CurrencyCode: "USD"), Guid.CreateVersion7(), null, CancellationToken.None));
+        Assert.Equal("inventory.valuation_currency_mismatch", currencyError.Code);
+        Assert.Equal(0L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",
+            Tenant.Value, Entity, rejectedKey));
+        Assert.Equal(0L, await CountAsync(connection,
+            "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and source_document_id=$3",
+            Tenant.Value, Entity, rejectedDocument));
+        var eachAfterRejectedCurrency = await inventory.GetValuationAsync(Tenant.Value,
+            new InventoryValuationQuery(Entity, eachProduct.VariantId, today), CancellationToken.None);
+        Assert.Equal(20m, eachAfterRejectedCurrency!.CarryingValue);
+        Assert.Equal(2m, eachAfterRejectedCurrency.Quantity);
     }
 
     [Fact(DisplayName = "T30 integrated purchasing receipt and manufacturing issue/output preserve cost lineage")]

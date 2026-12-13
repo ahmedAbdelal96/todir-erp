@@ -808,10 +808,29 @@ public sealed class ServiceService(
             }
             else if (action == "return")
             {
+                var sourceIssueOperationId = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+                    await ScalarAsync<Guid?>(context,
+                        "select inventory_operation_id from business_service.work_part_movement where tenant_id=$1 and part_requirement_id=$2 and action='issue' and state='Processed' and ($3::uuid is null or inventory_operation_id=$3) order by created_at desc limit 1",
+                        token, tenant.Value, partId, request.InventoryOperationId ?? (object)DBNull.Value), ct);
+                if (sourceIssueOperationId is null) throw new ServiceException("service.inventory_issue_required");
+                var sourceIssue = await inventory.GetOperationSnapshotAsync(tenant.Value, execution.Details.LegalEntityId,
+                    sourceIssueOperationId.Value, ct);
+                if (sourceIssue is null || sourceIssue.Status != "Confirmed" || sourceIssue.SourceModule != "service"
+                    || sourceIssue.SourceDocumentId != execution.Part.WorkOrderId || sourceIssue.BaseQuantity <= 0m)
+                    throw new ServiceException("service.inventory_issue_cost_unavailable");
+                decimal? returnUnitCost = null;
+                string? returnCurrency = null;
+                if (!string.IsNullOrWhiteSpace(sourceIssue.CurrencyCode))
+                {
+                    returnUnitCost = decimal.Round(Math.Abs(sourceIssue.ValuationAmount) / sourceIssue.BaseQuantity,
+                        6, MidpointRounding.ToEven);
+                    returnCurrency = sourceIssue.CurrencyCode;
+                }
                 operationId = await inventory.ReceiveReturnAsync(tenant.Value, actor, new InventoryReturnRequest(execution.Part.ProductId,
                     execution.Details.LegalEntityId, execution.Details.WarehouseId, execution.Details.LocationId, execution.Details.UnitOfMeasureId,
                     request.Quantity, "service", execution.Part.WorkOrderId, partId, execution.Key, DateOnly.FromDateTime(DateTime.UtcNow),
-                    DateOnly.FromDateTime(DateTime.UtcNow), "Available", request.LotId ?? execution.Details.LotId, request.SerialId ?? execution.Details.SerialId), CancellationToken.None);
+                    DateOnly.FromDateTime(DateTime.UtcNow), "Available", request.LotId ?? execution.Details.LotId,
+                    request.SerialId ?? execution.Details.SerialId, returnUnitCost, returnCurrency), ct);
             }
             else if (action == "reverse")
             {

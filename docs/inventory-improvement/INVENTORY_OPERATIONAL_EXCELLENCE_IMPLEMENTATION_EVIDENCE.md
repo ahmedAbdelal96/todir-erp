@@ -1,5 +1,49 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Current final remainder evidence — 2026-12-13
+
+Baseline `4e408d24645bb21dba81b5c72b3cee29c3ea6fa3` matched `origin/dev`.
+The 112 individual Closure Ledger rows were reconciled against existing
+evidence before starting new runtimes; T45 duplicate transfer gaps were
+removed without promoting adjacent requirements.
+
+- Fresh runtime `inventory-close-rem-20261213` applied 339 ordered migration
+  scripts from 29 manifests plus Development Seed. T29
+  `T29 supplier return credit reconciles PO receipt, correction and Ledger once`
+  passed 1/1; the fixture verifies partial PO receipts, one SupplierCredit,
+  independent approved physical Quality return, exact quantity/lineage,
+  replay/no duplicate credit and balanced exact-value journal. T34
+  `T34 separate UOM quantities and fail closed on mixed currency without side effects`
+  passed 1/1; EA/KG results stay separate and the foreign-currency receipt is
+  rejected with zero persisted side effects. TRX files:
+  `inventory-close-t29-20261213.trx` and
+  `inventory-close-t34-20261213.trx` in
+  `backend/Tests/Integration/TestResults/`.
+- After the Service correction and final Release build, fresh runtime
+  `inventory-close-final2-20261213` applied the same canonical migration/seed
+  set. Service T31 passed 1/1 in
+  `inventory-close-t31-service-final-retry-20261213.trx`: source/order,
+  Catalog UOM/factor, quantities, valued issue/return, replay and unique
+  operation/valuation assertions. Existing independent Manufacturing T30
+  evidence supplies the other owner workflow required by T31.
+- Ledger atomicity and security passed 11/11 in the same runtime. Tests prove
+  rollback after injected accounting fact, journal, audit, outbox and source
+  failures, forced RLS, no runtime bypass, and tenant/entity isolation. TRX:
+  `backend/Tests/Modules/Ledger/TestResults/inventory-close-ledger-rollback-rls-final-20261213.trx`.
+- The initial Service retest exposed an incorrect expected value: the fixture
+  returned one of two issued units but asserted the total two-unit issue cost.
+  The independently derived one-unit expected value was asserted; final T31
+  passed. No product assertion or control was weakened.
+- Release builds: IntegrationTests and LedgerTests succeeded with 0 warnings
+  and 0 errors. Runtime runner completed and cleaned its exact owned container
+  and temporary bind data. Existing broker, projection-rebuild, opening and
+  transfer recovery evidence was reused. Historical-cost restatement is not
+  supported under the frozen correction policy; immutable projection rebuild
+  and approved current-state D14 correction are the applicable capabilities.
+- Overall remains **NOT_COMPLETE**. Distinct open mandatory ledger rows and
+  non-capacity IN33/IN34 work remain; million-scale and extended capacity are
+  Product Owner-deferred, and IN35 is separate human operational acceptance.
+
 ## Final engineering closure evidence — current, 2026-12-13
 
 ### Latest owner-integration and reconciliation-display evidence
@@ -503,30 +547,13 @@ The screenshots were regenerated after the last frontend correction and visually
 
 ## T01–T48 oracle reconciliation
 
-`PASS` below means the exact independent oracle was executed in this delivery. `PARTIAL` means related coverage exists but the complete oracle was not executed. `NOT RUN` means no acceptance claim is made.
-
-| IDs | Disposition |
-|---|---|
-| T01–T02 | PARTIAL — related inventory/catalog behavior exists; exact independent quantity/UOM fixture not run. |
-| T03 | PARTIAL — existing idempotency coverage plus stable UI keys; lost-response and changed-payload owner matrix not run. |
-| T04–T15 | NOT RUN as complete independent owner workflows. |
-| T16 | PASS — multi-position snapshot created two unique lines and preserved both variants. |
-| T17–T21 | NOT RUN as complete count/approval/concurrency workflows. |
-| T22 | PARTIAL — read paths proved no expiry write/outbox mutation; exact expiry worker transition oracle not run. |
-| T23 | PARTIAL — aggregate and stable-cursor bounded detail separation implemented; >500-position fixture not run. |
-| T24–T26 | PARTIAL — RLS and existing guard suites pass; complete branch/warehouse/cost/revocation API matrix not run. |
-| T27–T33 | NOT RUN as complete source-owner financial workflows. |
-| T34 | PARTIAL — mixed-currency fail-closed aggregation corrected; independent mixed-unit/currency oracle not run. |
-| T35–T37 | PARTIAL — truthful empty state, real read paths, and simple/complex form paths are covered; failure/restart/effort matrix not run. |
-| T38 | PARTIAL — two-line receipt atomicity and exact replay are proven; the complete 20-line/high-cardinality oracle is not run. |
-| T39–T40 | NOT RUN. |
-| T41 | PARTIAL — fresh disposable migration/seed and lease tests pass; forward-upgrade proof not rerun in this delivery. |
-| T42 | PRESERVED BASELINE — Sales 2,200 EGP and Collections exact oracle are existing accepted evidence; not rerun by this Inventory-specific fixture. |
-| T43 | PARTIAL — affected owner suites listed above pass; disabled optional-module runtime matrix not run. |
-| T44 | PARTIAL — AR desktop/mobile and EN mobile inspected; scanner/keyboard and every workflow state not run. |
-| T45–T46 | NOT RUN. |
-| T47 | PARTIAL — Inventory/Ledger/FinanceBase suites pass; independent signed movement/control reconciliation not run. |
-| T48 | PARTIAL — read-only no-write test passes; concurrent analytical/operational contention measurement not run. |
+The older grouped disposition snapshot was superseded and removed because it
+contradicted later exact-run evidence (including T22–T24, T27–T33, T39–T46).
+The individual T01–T48 rows in
+[`INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md`](INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md)
+are authoritative and preserve each run identity, exact scope, remaining gap,
+and bounded disposition. The pre-runtime reconciliation did not upgrade any
+row merely because related tests existed.
 
 ## IN00–IN35 and performance boundary
 

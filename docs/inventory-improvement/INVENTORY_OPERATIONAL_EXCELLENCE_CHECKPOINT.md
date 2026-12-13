@@ -6,6 +6,44 @@ statements; they are preserved as evidence history.
 
 ## Final engineering closure checkpoint — current, 2026-12-13
 
+### Reconciled owner/Ledger continuation — current
+
+This replaces the immediately following checkpoint's stale T29/T31/T34 and
+Ledger/RLS pending statements. The assignment began at
+`4e408d24645bb21dba81b5c72b3cee29c3ea6fa3`, equal to `origin/dev`. Required
+backend/frontend governance receipt: root and scoped manuals, Product
+Engineering Principles, backend and frontend architect skills, canonical
+Inventory pack/spec and existing closure evidence were consulted before edits.
+
+- Before any new database runtime, the 112 individual Closure Ledger rows were
+  reconciled against existing run evidence; duplicate T45/T46 claims were
+  removed without promoting adjacent requirements.
+- T29 and T34 passed 1/1 each on fresh `inventory-close-rem-20261213` after
+  339 scripts/29 manifests and Development Seed. TRX files:
+  `inventory-close-t29-20261213.trx` and `inventory-close-t34-20261213.trx`.
+  T29 proves split PO receipt, one commercial credit, separate approved
+  physical Quality return, exact stock/owner/journal reconciliation and replay.
+  T34 proves distinct EA/KG results and pre-persistence rejection of an
+  unsupported currency with unchanged stock/value.
+- Service T31 and Ledger rollback/RLS were run on fresh
+  `inventory-close-final2-20261213`, same 339-script/29-manifest seeded set.
+  Service passed 1/1 after correcting only an expected-value calculation for
+  one returned unit out of a two-unit issue. It proves source/order, UOM/factor,
+  quantities, issue/return cost and currency, exact replay and one persisted
+  operation/valuation. The existing independent Manufacturing T30 fixture
+  supplies the other T31 workflow. Ledger atomicity/security passed 11/11,
+  including failure-injected rollback of fact/journal/audit/outbox/source and
+  forced-RLS/no-bypass/tenant/entity isolation. TRX files are recorded in the
+  Closure Ledger.
+- IntegrationTests and LedgerTests Release builds passed with 0 warnings and
+  0 errors. Both disposable runtimes completed and cleaned their owned
+  containers and bind data. Historical valuation restatement is outside the
+  frozen policy; the supported recalculation is immutable movement projection
+  rebuild plus governed D14 current-state correction.
+- Remaining distinct mandatory rows, non-capacity IN33/IN34 work, million-scale
+  and extended-capacity deferrals, and human IN35 approval remain separated.
+  Status remains `NOT_COMPLETE`; no module completion or production claim.
+
 ### Latest integrated verification continuation
 
 This is the latest execution checkpoint, based on `14261f40968516b829f5f94d2ac11588236c91c3` (equal to `origin/dev` at start). Scope remains bounded by the accepted Inventory final-delivery remainder; the broader mission is not complete.

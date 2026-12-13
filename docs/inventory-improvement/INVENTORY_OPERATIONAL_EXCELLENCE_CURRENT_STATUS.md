@@ -6,6 +6,53 @@ that were subsequently superseded.
 
 ## Final engineering closure — current, 2026-12-13
 
+### Reconciled owner, Ledger and security acceptance — current continuation
+
+This update supersedes the immediately following older bounded-owner subsection
+where its T29/T31/T34 or Ledger/RLS dispositions differ. The worktree began at
+`4e408d24645bb21dba81b5c72b3cee29c3ea6fa3`, equal to `origin/dev`.
+
+- Pre-runtime review reconciled the 112 individual Closure Ledger rows against
+  existing runs, removing repeated T45 transfer evidence and retaining exact
+  row-level limits. T29/T34 ran on disposable runtime
+  `inventory-close-rem-20261213` (339 scripts/29 manifests + Development Seed);
+  T31/Ledger ran on separate `inventory-close-final2-20261213` with the same
+  migration/seed set. Final IntegrationTests and LedgerTests Release builds
+  passed with 0 warnings/errors.
+- On fresh runtime `inventory-close-rem-20261213`, T29 passed 1/1
+  (`inventory-close-t29-20261213.trx`): partial receipt,
+  commercial SupplierCredit, independently approved Quality physical return,
+  source/quantity reconciliation, replay and exact balanced journal assertions.
+  T34 passed 1/1 (`inventory-close-t34-20261213.trx`): independent EA/KG
+  population results and fail-closed foreign-currency receipt with no persisted
+  side effects. The T29 and T34 cases shared their migration/seed initialization;
+  these paths were unchanged by the later Service-only production correction.
+  The final IntegrationTests Release build includes that correction.
+- On `inventory-close-final2-20261213`, Service T31 passed 1/1 after one
+  test-expectation correction
+  (`inventory-close-t31-service-final-retry-20261213.trx`). Assertions cover
+  owner/source identity, UOM and conversion snapshot, entered/base quantity,
+  valued issue and return, and exact replay without duplicate Inventory
+  operation/valuation. The separate existing Manufacturing T30 evidence covers
+  material/output/return and completion replay; this matches T31's independent
+  owner-workflow wording.
+- Ledger rollback and security passed 11/11 in the same runtime
+  (`backend/Tests/Modules/Ledger/TestResults/inventory-close-ledger-rollback-rls-final-20261213.trx`): injected posting failures roll back accounting fact,
+  journal, audit/outbox and source state; runtime role has no RLS bypass, RLS
+  is forced, and tenant/entity isolation is verified. Existing broker,
+  projection rebuild, opening retry and transfer recovery evidence is reused.
+- Historical valuation restatement is not an applicable recovery capability
+  under the frozen correction policy. Supported rebuild reconstructs projections
+  from immutable movement facts; D14 is the approved current-state correction.
+- The first T31 retest failed only because the assertion expected the full
+  two-unit issue value for a one-unit return. The independent expected amount
+  was corrected to one unit's frozen issue cost; final T31 then passed 1/1.
+  No test was weakened.
+- Remaining scope is tracked by distinct open Closure Ledger rows, including
+  non-capacity workload/recovery cases. Million-scale and extended capacity
+  certification remain Product Owner-deferred, not passed. IN35 remains human
+  operational acceptance. Overall status: **NOT_COMPLETE**.
+
 ### Latest bounded owner-integration and valuation-display verification
 
 This subsection supersedes earlier 2026-12-13 opening status where it conflicts.
