@@ -8,8 +8,49 @@ that were subsequently superseded.
 
 Status remains **NOT_COMPLETE**. The prior automated UI interaction matrix is
 retained at **12/12**, and the earlier real-stack browser acceptance remains
-valid at its exact recorded scope. Current backend D13/D14 and financial test
-evidence is bound to the uncommitted worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; an exact commit SHA is pending.
+valid at its exact recorded scope. The independent-review corrections below
+were implemented on top of `ed06aded970998cfe065b131177da5d671259222`; exact
+published source identity is recorded after the checkpoint commit.
+
+- Independent D13/D14 corrections: fresh disposable PostgreSQL TestId
+  `inventory-d14-t30-final2-20261213` applied 339 ordered scripts across 29
+  module manifests and Development Seed; T30 passed **1/1** in Release
+  (`backend/Tests/Integration/TestResults/inventory-d14-t30-final2.trx`). The
+  test independently checks 25 EGP allocated to each of two orders under the
+  same policy, keeps later outputs on the order's frozen policy version, rejects
+  a current-state correction dated before an already-posted correction, proves
+  stale pending source corrections do not block receipt reversal, and requires
+  an independently posted equal/opposite correction before reversing a posted
+  source correction. Expected quantity/value and original movement counts are
+  read independently from PostgreSQL. The owned disposable container and
+  temporary storage were absent after completion.
+- T33 and the Manufacturing D13 policy PostgreSQL oracle passed **2/2** in
+  `inventory-d13-d14-final3-20261213` after 339 scripts and Development Seed.
+  That test run included a failing T30 fixture attempt; the T30 fixture was
+  corrected afterward and its final result is the separate 1/1 run above. The
+  D13/T33 passes remain valid because their source paths and assertions were
+  unchanged by that fixture-only adjustment.
+- D13 now pins the first approved allocation policy/version used by each
+  production order and scopes allocated amount/quantity totals to that order.
+  D14 rejects posting current-state valuation corrections before the latest
+  valuation date and distinguishes pending/stale correction plans from posted
+  source corrections during receipt reversal. Posted changes are compensated
+  through a new approved correction; original movements and journals remain
+  immutable.
+- The D14 review/create/approve/history workflow is exposed in the existing
+  Inventory valuation workspace; D13 policy discovery/configuration/approval
+  is exposed in the existing Manufacturing costing workspace. Frontend
+  TypeScript verification passed. Frontend tests passed **327/327**; frontend
+  architecture fixtures and localization passed; API contract, drift and
+  compatibility checks passed. Real browser evidence for these two new
+  workspace journeys has not been collected.
+- Initial focused T30 runs exposed only acceptance-fixture mistakes (order
+  closed before co-product reporting, source correction attempted against a
+  Moving Average product, and fixed row-count expectations); these were
+  corrected. They are superseded by the final T30 1/1 result and are not
+  represented as product failures or passes.
+
+### Prior verified evidence snapshot (historical source identity)
 
 - Fresh disposable PostgreSQL TestId `inventory-final-closure-20261213d`
   applied 339 ordered migration scripts from 29 module manifests and the

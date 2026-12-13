@@ -2822,10 +2822,6 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             else
             {
                 var remaining = -quantityDelta;
-                await using var correctedSource = new NpgsqlCommand("select exists(select 1 from business_inventory.inventory_value_correction_allocation where tenant_id=$1 and legal_entity_id=$2 and source_valuation_id=$3)", context.Connection, context.Transaction);
-                Add(correctedSource, tenant.Value, entity, original.OriginalValuationId.Value);
-                if ((bool)(await correctedSource.ExecuteScalarAsync(ct) ?? false))
-                    throw new InventoryException("inventory.value_corrected_receipt_reversal_requires_revaluation");
                 await using var layers = new NpgsqlCommand("select id,remaining_quantity,remaining_carrying_value from business_inventory.cost_layer where tenant_id=$1 and legal_entity_id=$2 and source_valuation_id=$3 and remaining_quantity>0 order by id for update", context.Connection, context.Transaction);
                 Add(layers, tenant.Value, entity, original.OriginalValuationId.Value);
                 await using var reader = await layers.ExecuteReaderAsync(ct);
@@ -2840,6 +2836,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                     remaining -= used;
                 }
                 if (remaining > 0m) throw new InventoryException("inventory.reversal_fifo_layer_consumed");
+                // Pending and stale correction plans do not alter a cost layer and
+                // must not block reversal. Posted adjustments remain append-only;
+                // reverse them through a separately approved source-receipt value
+                // correction before reversing the receipt. Require the original
+                // open-layer value to be restored exactly, independent of status.
+                if (removedFifoLayerIds.Sum(layer => layer.Value) != original.OriginalValueDelta.Value)
+                    throw new InventoryException("inventory.value_corrected_receipt_reversal_requires_revaluation");
                 await reader.DisposeAsync();
                 foreach (var layer in removedFifoLayerIds)
                 {

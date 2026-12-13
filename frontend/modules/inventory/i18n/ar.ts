@@ -536,7 +536,7 @@ export const ar = {
     carryingValue: "القيمة الدفترية للمخزون",
     quantityValuated: "الكمية المقيمة مالياً",
     asOfDate: "تاريخ التقييم",
-    costRestrictedNotice: "بيانات التكلفة والتقييم المالي محجوبة لعدم وجود صلاحية قراءة التكلفة (inventory.cost.read).",
+    costRestrictedNotice: "بيانات التكلفة والتقييم المالي غير متاحة لحسابك.",
     methods: {
       MovingAverage: "المتوسط المرجح المتحرك",
       FIFO: "الوارد أولاً يُصرف أولاً"
@@ -550,6 +550,36 @@ export const ar = {
       diagnosticsTitle: "تشخيص الفروقات والملاحظات المحاسبية",
       statusMatched: "مطابق تماماً",
       statusDiscrepancy: "يوجد فارق يتطلب المراجعة"
+    },
+    corrections: {
+      title: "تصحيحات قيمة المخزون",
+      description: "راجع أثر التصحيحات على القيمة الدفترية وسجل اعتمادها.",
+      create: "طلب تصحيح قيمة",
+      createTitle: "طلب تصحيح قيمة المخزون",
+      amount: "قيمة التصحيح (موجب للزيادة وسالب للتخفيض)",
+      date: "تاريخ الترحيل",
+      reason: "سبب التصحيح",
+      status: "الحالة",
+      action: "الإجراء",
+      empty: "لا توجد تصحيحات قيمة مسجلة.",
+      loadError: "تعذر تحميل سجل التصحيحات. أعد المحاولة لاحقاً.",
+      saveError: "تعذر حفظ طلب التصحيح. تحقق من البيانات ثم أعد المحاولة.",
+      submit: "إرسال للاعتماد",
+      approvePost: "اعتماد وترحيل",
+      valueOnlyNotice: "يُعدّل هذا الطلب القيمة الدفترية دون تغيير الكمية أو سجل حركة البضاعة.",
+      reasons: {
+        approved_cost_evidence: "مستند تكلفة معتمد",
+        supplier_invoice_correction: "تصحيح فاتورة مورد",
+        other_approved: "سبب آخر معتمد",
+        other: "سبب مسجل"
+      },
+      statuses: {
+        PendingApproval: "بانتظار الاعتماد",
+        Posted: "مرحل",
+        PostedWithUnappliedAmount: "مرحل مع مبلغ غير مطبق",
+        Stale: "يحتاج إلى إعادة المراجعة",
+        unknown: "الحالة قيد المراجعة"
+      }
     }
   },
   stockStatuses: {

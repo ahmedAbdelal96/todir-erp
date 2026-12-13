@@ -49,6 +49,8 @@ public sealed class InventoryValueCorrectionRepository(
             if (!string.Equals(baseCurrency.Trim(), currency, StringComparison.OrdinalIgnoreCase))
                 throw new InventoryException("inventory.value_correction_base_currency_required");
             await ValidateInventoryCutoffAsync(context, tenant.Value, entity, request.PostingDate, token);
+            await ValidateCorrectionEffectiveDateAsync(context, tenant.Value, entity, request.ProductVariantId,
+                request.PostingDate, token);
 
             var plan = await BuildPlanAsync(context, tenant.Value, entity, profile, normalized, token);
             var source = await ResolveSourceAsync(context, tenant.Value, entity, normalized, token);
@@ -142,6 +144,8 @@ public sealed class InventoryValueCorrectionRepository(
                 || !string.Equals(baseCurrency.Trim(), correction.CurrencyCode, StringComparison.OrdinalIgnoreCase))
                 throw new InventoryException("inventory.value_correction_base_currency_required");
             await ValidateInventoryCutoffAsync(context, tenant.Value, entity, correction.PostingDate, token);
+            await ValidateCorrectionEffectiveDateAsync(context, tenant.Value, entity, correction.ProductVariantId,
+                correction.PostingDate, token);
 
             var plan = await BuildPlanAsync(context, tenant.Value, entity, profile, request, token);
             if (plan.SignedValueDelta != correction.PostedSignedValueDelta
@@ -410,6 +414,34 @@ public sealed class InventoryValueCorrectionRepository(
     {
         var policy = await ReadInventoryPolicyInTransactionAsync(context, tenant, entity, ct);
         InventoryInvariants.EnsureOperationalDateOpen(postingDate, policy.OperationalCutoffDate);
+    }
+
+    private static async Task ValidateCorrectionEffectiveDateAsync(ITransactionContext context, Guid tenant,
+        Guid entity, Guid productVariantId, DateOnly postingDate, CancellationToken ct)
+    {
+        // A correction is planned from today's locked cost state. Dating that
+        // current-state delta before an existing valuation would rewrite history
+        // when users query stock as of that earlier date.
+        await using var command = new NpgsqlCommand("""
+            select max((effective_at at time zone 'UTC')::date)
+            from (
+                select effective_at from business_inventory.valuation_entry
+                 where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3
+                union all
+                select effective_at from business_inventory.inventory_value_correction c
+                 where c.tenant_id=$1 and c.legal_entity_id=$2 and c.product_variant_id=$3
+                   and exists(select 1 from business_inventory.inventory_value_correction_event e
+                     where e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id
+                       and e.correction_id=c.id and e.event_type='Posted')
+            ) valuation_dates
+            """, context.Connection, context.Transaction);
+        Add(command, tenant, entity, productVariantId);
+        var value = await command.ExecuteScalarAsync(ct);
+        var latestEffectiveDate = value is null or DBNull
+            ? (DateOnly?)null
+            : value is DateOnly date ? date : DateOnly.FromDateTime(Convert.ToDateTime(value, System.Globalization.CultureInfo.InvariantCulture));
+        if (latestEffectiveDate is { } boundary && postingDate < boundary)
+            throw new InventoryException("inventory.value_correction_date_before_current_valuation");
     }
 
     private static async Task<CountPolicy> ReadInventoryPolicyInTransactionAsync(ITransactionContext context,

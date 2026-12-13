@@ -47,6 +47,8 @@ import type {
   InventoryReconciliationSnapshot,
   InventoryScanResult,
   InventoryValuationSnapshot,
+  InventoryValueCorrection,
+  CreateInventoryValueCorrectionRequest,
   MoveLocationRequest,
   NegativeStockCondition,
   PhysicalCount,
@@ -278,6 +280,20 @@ export const inventoryApi = {
     const q = new URLSearchParams({ asOfDate });
     return httpClient<InventoryValuationSnapshot>(entityPath(entityId, `/products/${encodeURIComponent(productVariantId)}/valuation?${q.toString()}`));
   },
+
+  listValueCorrections: (entityId: string, limit = 50): Promise<readonly InventoryValueCorrection[]> =>
+    httpClient<readonly InventoryValueCorrection[]>(entityPath(entityId, `/value-corrections?limit=${limit}`)),
+
+  createValueCorrection: (entityId: string, request: CreateInventoryValueCorrectionRequest): Promise<InventoryValueCorrection> =>
+    httpClient<InventoryValueCorrection>(entityPath(entityId, "/value-corrections"), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
+  approveValueCorrection: (entityId: string, correctionId: string): Promise<InventoryValueCorrection> =>
+    httpClient<InventoryValueCorrection>(entityPath(entityId, `/value-corrections/${encodeURIComponent(correctionId)}/approve`), {
+      method: "POST"
+    }),
 
   // Suggestions & Locator
   locateProduct: (entityId: string, productVariantId: string, limit?: number): Promise<readonly ProductLocatorItem[]> => {

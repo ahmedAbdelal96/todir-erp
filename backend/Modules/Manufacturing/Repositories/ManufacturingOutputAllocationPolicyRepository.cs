@@ -92,6 +92,27 @@ public sealed partial class ManufacturingRepository
             return policy is not null && policy.LegalEntityId == legalEntityId && policy.PlantId == plantId ? policy : null;
         }, ct);
 
+    public Task<IReadOnlyList<OutputCostAllocationPolicyResponse>> ListOutputCostAllocationPoliciesAsync(
+        TenantId tenant, Guid legalEntityId, Guid plantId, int limit, CancellationToken ct) =>
+        coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            if (limit is < 1 or > 100) throw new ManufacturingException("manufacturing.page_size_invalid");
+            var ids = new List<Guid>();
+            await using (var command = Command(context, """
+                select id from business_manufacturing.output_cost_allocation_policy
+                 where tenant_id=$1 and legal_entity_id=$2 and plant_id=$3
+                 order by effective_from desc,version desc,id desc limit $4
+                """, tenant.Value, legalEntityId, plantId, limit))
+            await using (var reader = await command.ExecuteReaderAsync(token))
+                while (await reader.ReadAsync(token)) ids.Add(reader.GetGuid(0));
+
+            var policies = new List<OutputCostAllocationPolicyResponse>(ids.Count);
+            foreach (var id in ids)
+                if (await ReadOutputCostAllocationPolicyAsync(context, tenant.Value, id, false, token) is { } policy)
+                    policies.Add(policy);
+            return (IReadOnlyList<OutputCostAllocationPolicyResponse>)policies;
+        }, ct);
+
     private static async Task<OutputCostAllocationPolicyResponse?> ReadOutputCostAllocationPolicyAsync(
         Core.Transactions.ITransactionContext context, Guid tenant, Guid policyId, bool forUpdate, CancellationToken token)
     {
@@ -128,20 +149,40 @@ public sealed partial class ManufacturingRepository
             legalEntityId = orderReader.GetGuid(0);
             plantId = orderReader.GetGuid(1);
         }
-        var policyId = await ScalarAsync<Guid?>(context,
-            "select id from business_manufacturing.output_cost_allocation_policy where tenant_id=$1 and legal_entity_id=$2 and plant_id=$3 and state='Approved' and effective_from <= $4 order by effective_from desc,version desc limit 1",
-            token, tenant, legalEntityId, plantId, effectiveDate);
+        // The first policy-bound output intent freezes the allocation policy for
+        // this order. Later effective policy versions must not restart cumulative
+        // quantities or capitalize the order's cost a second time.
+        Guid? policyId = null;
+        int? policyVersion = null;
+        await using (var snapshot = Command(context,
+            "select allocation_policy_id,allocation_policy_version from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and allocation_policy_id is not null order by reported_at,id limit 1",
+            tenant, orderId))
+        await using (var snapshotReader = await snapshot.ExecuteReaderAsync(token))
+        {
+            if (await snapshotReader.ReadAsync(token))
+            {
+                policyId = snapshotReader.GetGuid(0);
+                policyVersion = snapshotReader.GetInt32(1);
+            }
+        }
+
+        if (policyId is null)
+            policyId = await ScalarAsync<Guid?>(context,
+                "select id from business_manufacturing.output_cost_allocation_policy where tenant_id=$1 and legal_entity_id=$2 and plant_id=$3 and state='Approved' and effective_from <= $4 order by effective_from desc,version desc limit 1",
+                token, tenant, legalEntityId, plantId, effectiveDate);
         if (policyId is null) return null;
         var policy = await ReadOutputCostAllocationPolicyAsync(context, tenant, policyId.Value, false, token)
             ?? throw new ManufacturingException("manufacturing.output_allocation_policy_invalid");
+        if (policyVersion is { } snapshotVersion && policy.Version != snapshotVersion)
+            throw new ManufacturingException("manufacturing.output_allocation_policy_snapshot_invalid");
         var line = policy.Lines.SingleOrDefault(item => item.OutputType == outputType && item.ProductVariantId == productVariantId);
         if (line is null) throw new ManufacturingException("manufacturing.output_allocation_policy_line_missing");
         // The approved header's LossTreatment is the explicit scrap policy.
         // RetainInWip intentionally needs no synthetic Loss output line;
         // AbsorbIntoGoodOutputs is validated to require a Good residual rule.
         await using var totalsCommand = Command(context,
-            "select coalesce(sum(a.allocated_amount),0),coalesce(sum(o.base_quantity),0) from business_manufacturing.production_cost_allocation a join business_manufacturing.production_output o on o.tenant_id=a.tenant_id and o.id=a.output_id where a.tenant_id=$1 and a.policy_id=$2 and a.policy_version=$3 and a.policy_line_id=$4 and o.inventory_receipt_status='Committed'",
-            tenant, policy.Id, policy.Version, line.Id);
+            "select coalesce(sum(a.allocated_amount),0),coalesce(sum(o.base_quantity),0) from business_manufacturing.production_cost_allocation a join business_manufacturing.production_output o on o.tenant_id=a.tenant_id and o.id=a.output_id where a.tenant_id=$1 and a.policy_id=$2 and a.policy_version=$3 and a.policy_line_id=$4 and o.production_order_id=$5 and o.inventory_receipt_status='Committed'",
+            tenant, policy.Id, policy.Version, line.Id, orderId);
         await using var totalsReader = await totalsCommand.ExecuteReaderAsync(token);
         if (!await totalsReader.ReadAsync(token)) throw new ManufacturingException("manufacturing.output_allocation_policy_invalid");
         return (policy, new OutputCostAllocationRule(line.Id, line.OutputType, line.ProductVariantId, line.PlannedBaseQuantity,

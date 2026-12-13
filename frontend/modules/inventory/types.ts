@@ -499,6 +499,40 @@ export interface InventoryReconciliationSnapshot {
   readonly diagnostics: readonly string[];
 }
 
+export interface CreateInventoryValueCorrectionRequest {
+  readonly productVariantId: string;
+  readonly signedValueDelta: number;
+  readonly currencyCode: string;
+  readonly postingDate: string;
+  readonly idempotencyKey: string;
+  readonly reasonCode: string;
+  readonly originalReceiptMovementId?: string | null;
+}
+
+export interface InventoryValueCorrection {
+  readonly id: string;
+  readonly legalEntityId: string;
+  readonly productVariantId: string;
+  readonly correctionScope: string;
+  readonly costingMethod: string;
+  readonly requestedSignedValueDelta: number;
+  readonly postedSignedValueDelta: number;
+  readonly unappliedConsumedValueDelta: number;
+  readonly quantitySnapshot: number;
+  readonly currencyCode: string;
+  readonly postingDate: string;
+  readonly sourceDocumentReference: string;
+  readonly sourceLineReference?: string | null;
+  readonly originalReceiptMovementId?: string | null;
+  readonly reasonCode: string;
+  readonly status: string;
+  readonly createdBy: string;
+  readonly approvedBy?: string | null;
+  readonly accountingFactId?: string | null;
+  readonly createdAt: string;
+  readonly approvedAt?: string | null;
+}
+
 export interface InventoryLocationSuggestion {
   readonly warehouseId: string;
   readonly locationId: string;

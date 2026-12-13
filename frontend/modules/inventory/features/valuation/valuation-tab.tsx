@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InventoryDataTable } from "../../components/inventory-data-table.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
@@ -8,19 +8,26 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useValuation, useReconciliation } from "../../hooks/use-inventory-queries.ts";
+import { useValuation, useReconciliation, useInventoryValueCorrections, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { toQty, toMoneyVal } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
+import { Button } from "../../../../components/primitives/button.tsx";
+import { Dialog } from "../../../../components/primitives/dialog.tsx";
+import { Select } from "../../../../components/primitives/select.tsx";
 
 export interface ValuationTabProps {
   readonly legalEntityId: string;
   readonly canReadCost: boolean;
+  readonly canCreateValueCorrection?: boolean;
+  readonly canApproveValueCorrection?: boolean;
   readonly warehouses: readonly Warehouse[];
 }
 
 export function ValuationTab({
   legalEntityId,
   canReadCost,
+  canCreateValueCorrection = false,
+  canApproveValueCorrection = false,
   warehouses
 }: ValuationTabProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
@@ -28,6 +35,15 @@ export function ValuationTab({
 
   const [asOfDate, setAsOfDate] = useState<string>(today);
   const [productVariantId, setProductVariantId] = useState<string>("");
+  const [isCorrectionOpen, setCorrectionOpen] = useState(false);
+  const [correctionAmount, setCorrectionAmount] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("approved_cost_evidence");
+  const correctionIdempotencyKey = useRef<string>(crypto.randomUUID());
+  const { data: corrections = [], isError: correctionsError } = useInventoryValueCorrections(
+    legalEntityId,
+    canCreateValueCorrection || canApproveValueCorrection
+  );
+  const mutations = useInventoryMutations(legalEntityId);
 
   // Cost queries are ONLY enabled if canReadCost is TRUE!
   const { data: valuation } = useValuation(
@@ -69,6 +85,20 @@ export function ValuationTab({
   }
 
   const isMatched = reconciliation ? (reconciliation.status === "Matched" || reconciliation.difference === 0) : false;
+  const createCorrection = async () => {
+    if (!valuation || !productVariantId || !correctionAmount || Number(correctionAmount) === 0) return;
+    await mutations.createValueCorrection.mutateAsync({
+      productVariantId,
+      signedValueDelta: Number(correctionAmount),
+      currencyCode: valuation.currencyCode,
+      postingDate: asOfDate,
+      idempotencyKey: correctionIdempotencyKey.current,
+      reasonCode: correctionReason
+    });
+    correctionIdempotencyKey.current = crypto.randomUUID();
+    setCorrectionOpen(false);
+    setCorrectionAmount("");
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
@@ -239,6 +269,77 @@ export function ValuationTab({
           </InventoryDataTable>
         )}
       </div>
+
+      <section style={{ padding: "1.25rem", backgroundColor: "var(--color-surface-card)", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+          <div>
+            <h4 style={{ margin: 0, color: "var(--color-brand-primary)" }}>{t("valuation.corrections.title")}</h4>
+            <p style={{ margin: "0.25rem 0 0", color: "var(--color-content-muted)" }}>{t("valuation.corrections.description")}</p>
+          </div>
+          {canCreateValueCorrection && (
+            <Button onPress={() => setCorrectionOpen(true)} isDisabled={!productVariantId || !valuation}>
+              {t("valuation.corrections.create")}
+            </Button>
+          )}
+        </div>
+        {correctionsError ? (
+          <div role="alert">{t("valuation.corrections.loadError")}</div>
+        ) : corrections.length === 0 ? (
+          <EmptyState title={t("valuation.corrections.title")} description={t("valuation.corrections.empty")} />
+        ) : (
+          <InventoryDataTable minWidth="720px" ariaLabel={t("valuation.corrections.title")}>
+            <thead><tr>
+              <th style={{ padding: "0.75rem", textAlign: "start" }}>{t("valuation.corrections.date")}</th>
+              <th style={{ padding: "0.75rem", textAlign: "start" }}>{t("stock.product")}</th>
+              <th style={{ padding: "0.75rem", textAlign: "end" }}>{t("valuation.corrections.amount")}</th>
+              <th style={{ padding: "0.75rem", textAlign: "start" }}>{t("valuation.corrections.reason")}</th>
+              <th style={{ padding: "0.75rem", textAlign: "start" }}>{t("valuation.corrections.status")}</th>
+              <th style={{ padding: "0.75rem", textAlign: "start" }}>{t("valuation.corrections.action")}</th>
+            </tr></thead>
+            <tbody>{corrections.map((correction) => (
+              <tr key={correction.id}>
+                <td style={{ padding: "0.75rem" }}>{correction.postingDate}</td>
+                <td style={{ padding: "0.75rem" }}><InventoryProductDisplay productVariantId={correction.productVariantId} /></td>
+                <td style={{ padding: "0.75rem", textAlign: "end" }}><MoneyDisplay value={toMoneyVal(correction.requestedSignedValueDelta, correction.currencyCode)} /></td>
+                <td style={{ padding: "0.75rem" }}>{t(`valuation.corrections.reasons.${correction.reasonCode}`, { defaultValue: t("valuation.corrections.reasons.other") })}</td>
+                <td style={{ padding: "0.75rem" }}>{t(`valuation.corrections.statuses.${correction.status}`, { defaultValue: t("valuation.corrections.statuses.unknown") })}</td>
+                <td style={{ padding: "0.75rem" }}>
+                  {canApproveValueCorrection && correction.status === "PendingApproval" && (
+                    <Button size="small" onPress={() => void mutations.approveValueCorrection.mutateAsync(correction.id)} isLoading={mutations.approveValueCorrection.isPending}>
+                      {t("valuation.corrections.approvePost")}
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}</tbody>
+          </InventoryDataTable>
+        )}
+      </section>
+
+      <Dialog isOpen={isCorrectionOpen} onOpenChange={setCorrectionOpen} title={t("valuation.corrections.createTitle")}>
+        <div style={{ display: "grid", gap: "1rem", paddingBlock: "1rem" }}>
+          <TextField label={t("valuation.corrections.amount" )} type="number" step="0.000001" value={correctionAmount} onChange={setCorrectionAmount} isRequired />
+          <Select
+            label={t("valuation.corrections.reason")}
+            selectedKey={correctionReason}
+            onSelectionChange={(key) => setCorrectionReason(String(key))}
+            options={[
+              { id: "approved_cost_evidence", label: t("valuation.corrections.reasons.approved_cost_evidence") },
+              { id: "supplier_invoice_correction", label: t("valuation.corrections.reasons.supplier_invoice_correction") },
+              { id: "other_approved", label: t("valuation.corrections.reasons.other_approved") }
+            ]}
+            isRequired
+          />
+          <div style={{ color: "var(--color-content-muted)" }}>{t("valuation.corrections.valueOnlyNotice")}</div>
+          {mutations.createValueCorrection.isError && <div role="alert">{t("valuation.corrections.saveError")}</div>}
+          <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
+            <Button variant="secondary" onPress={() => setCorrectionOpen(false)}>{t("common.cancel")}</Button>
+            <Button onPress={() => void createCorrection()} isLoading={mutations.createValueCorrection.isPending} isDisabled={!correctionAmount || Number(correctionAmount) === 0}>
+              {t("valuation.corrections.submit")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

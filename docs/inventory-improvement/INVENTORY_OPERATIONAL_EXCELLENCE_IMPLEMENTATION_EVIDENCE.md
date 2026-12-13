@@ -2,6 +2,32 @@
 
 ## Final engineering closure evidence — current, 2026-12-13
 
+### Independent review corrections — latest bounded evidence
+
+The reviewed correction started at `ed06aded970998cfe065b131177da5d671259222`.
+Final T30 passed **1/1** on fresh disposable PostgreSQL TestId
+`inventory-d14-t30-final2-20261213`; the runner applied 339 scripts from 29
+manifests and Development Seed, then removed its owned container and storage.
+TRX: `backend/Tests/Integration/TestResults/inventory-d14-t30-final2.trx`.
+T33 and the D13 policy PostgreSQL oracle passed **2/2** on
+`inventory-d13-d14-final3-20261213`. The separate earlier `inventory-final-closure-20261213d`
+run below remains historical evidence and is not relabeled as the latest
+corrected T30 result.
+
+The latest T30 oracle proves: (1) two distinct production orders each allocate
+their own independent authorized 25 EGP under one approved policy; the second
+order continues using its frozen policy snapshot after a newer policy version
+is approved; (2) a current-state correction dated earlier than an already
+posted valuation is rejected; (3) pending/stale source corrections do not
+block receipt reversal; (4) an already-posted source correction requires a
+separately approved -1 EGP correction to compensate the +1 EGP source change
+before reversal; and (5) original movement counts remain unchanged while
+persisted quantity, carrying value, cost layers, correction events and Ledger
+facts are asserted independently. The D14 and D13 workflows are present in the
+existing valuation and Manufacturing costing workspaces. TypeScript passed
+after those UI changes; browser acceptance for these newly exposed UI journeys
+is not claimed. The broader Inventory mission remains **NOT_COMPLETE**.
+
 Source under test was the worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; final commit SHA was pending at capture time. Fresh disposable runtime `inventory-final-closure-20261213d` applied **339 ordered migrations from 29 manifests** and canonical Development Seed with separate admin/runtime roles.
 
 | Gate | Result | Scope |

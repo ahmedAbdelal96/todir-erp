@@ -321,6 +321,41 @@ export interface ManufacturingCostingSummary {
   readonly closedReconciledOrdersCount: number;
 }
 
+export interface OutputCostAllocationPolicyLine {
+  readonly id: string;
+  readonly outputType: string;
+  readonly productVariantId?: string | null;
+  readonly plannedBaseQuantity: number;
+  readonly allocationBasis: string;
+  readonly allocationValue: number;
+}
+
+export interface OutputCostAllocationPolicy {
+  readonly id: string;
+  readonly legalEntityId: string;
+  readonly plantId: string;
+  readonly version: number;
+  readonly effectiveFrom: string;
+  readonly currencyCode: string;
+  readonly state: string;
+  readonly residualTreatment: string;
+  readonly lossTreatment: string;
+  readonly lines: readonly OutputCostAllocationPolicyLine[];
+}
+
+export interface CreateOutputCostAllocationPolicyRequest {
+  readonly effectiveFrom: string;
+  readonly residualTreatment: string;
+  readonly lossTreatment: string;
+  readonly lines: readonly {
+    readonly outputType: string;
+    readonly productVariantId?: string | null;
+    readonly plannedBaseQuantity: number;
+    readonly allocationBasis: string;
+    readonly allocationValue: number;
+  }[];
+}
+
 export interface PlanningRun {
   readonly id: string;
   readonly runNumber?: string;

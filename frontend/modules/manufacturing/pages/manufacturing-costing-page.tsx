@@ -4,6 +4,7 @@ import { ManufacturingHeader } from "../components/manufacturing-header.tsx";
 import { ManufacturingStatusBadge } from "../components/manufacturing-status-badge.tsx";
 import { NoLegalEntityPrompt } from "../components/no-legal-entity-prompt.tsx";
 import { RecordCostFactDialog } from "../features/costing/record-cost-fact-dialog.tsx";
+import { OutputAllocationPolicyPanel } from "../features/costing/output-allocation-policy-panel.tsx";
 import { CloseReadinessPanel } from "../features/orders/close-readiness-panel.tsx";
 import { useManufacturingScope } from "../hooks/use-manufacturing-scope.ts";
 import { useOrdersQuery, useCostQuery, useCostingSummaryQuery } from "../hooks/use-manufacturing.ts";
@@ -39,6 +40,8 @@ export function ManufacturingCostingPage(): React.JSX.Element {
         title={t("costing.title", "تكاليف الإنتاج وإقفال الـ WIP")}
         subtitle={t("costing.subtitle", "تحليل عناصر التكلفة المعيارية والفعلية، وفروق التكاليف، وإقفال حسابات التشغيل")}
       />
+
+      <OutputAllocationPolicyPanel legalEntityId={legalEntityId ?? ""} />
 
       {/* Overview Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px", marginBottom: "16px" }}>

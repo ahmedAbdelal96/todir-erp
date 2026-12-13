@@ -51,6 +51,8 @@ import type {
   AllocateOutputCostRequest,
   ProductionCloseReadiness,
   ManufacturingCostingSummary,
+  OutputCostAllocationPolicy,
+  CreateOutputCostAllocationPolicyRequest,
   PlanningRun,
   CreatePlanningRunRequest,
   PlannedSupply,
@@ -404,6 +406,26 @@ export const manufacturingApi = {
 
   getCostingSummary(legalEntityId: string): Promise<ManufacturingCostingSummary> {
     return httpClient<ManufacturingCostingSummary>(`${BASE_URL}/legal-entities/${legalEntityId}/costing-summary`, { legalEntityId });
+  },
+
+  listOutputCostAllocationPolicies(legalEntityId: string, plantId: string): Promise<OutputCostAllocationPolicy[]> {
+    const qs = buildQuery({ limit: 100 });
+    return httpClient<OutputCostAllocationPolicy[]>(`${BASE_URL}/legal-entities/${legalEntityId}/plants/${plantId}/output-cost-allocation-policies${qs ? `?${qs.slice(1)}` : ""}`, { legalEntityId });
+  },
+
+  createOutputCostAllocationPolicy(legalEntityId: string, plantId: string, request: CreateOutputCostAllocationPolicyRequest): Promise<OutputCostAllocationPolicy> {
+    return httpClient<OutputCostAllocationPolicy>(`${BASE_URL}/legal-entities/${legalEntityId}/plants/${plantId}/output-cost-allocation-policies`, {
+      method: "POST",
+      body: JSON.stringify(request),
+      legalEntityId
+    });
+  },
+
+  approveOutputCostAllocationPolicy(legalEntityId: string, plantId: string, policyId: string): Promise<OutputCostAllocationPolicy> {
+    return httpClient<OutputCostAllocationPolicy>(`${BASE_URL}/legal-entities/${legalEntityId}/plants/${plantId}/output-cost-allocation-policies/${policyId}/approve`, {
+      method: "POST",
+      legalEntityId
+    });
   },
 
   // MRP & Planning

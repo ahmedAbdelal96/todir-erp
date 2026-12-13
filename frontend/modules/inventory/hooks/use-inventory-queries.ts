@@ -86,6 +86,8 @@ export function useInventoryPermissions() {
       canReadHistory: isPermissionEffective(effectiveAccess, "inventory.history.read", true),
       canReadCost: isPermissionEffective(effectiveAccess, "inventory.cost.read", true),
       canManageValuation: canPerformAction(effectiveAccess, "inventory.revaluation.manage", "inventory"),
+      canCreateValueCorrection: canPerformAction(effectiveAccess, "inventory.revaluation.create", "inventory"),
+      canApproveValueCorrection: canPerformAction(effectiveAccess, "inventory.revaluation.approve", "inventory"),
       canReadValuation: isPermissionEffective(effectiveAccess, "inventory.valuation.read", true),
       canReadReconciliation: isPermissionEffective(effectiveAccess, "inventory.reconciliation.read", true),
       canConfirmReceipt: canPerformAction(effectiveAccess, "inventory.receipt.confirm", "inventory"),
@@ -120,6 +122,8 @@ export function useInventoryPermissions() {
     canReadHistory: permSet?.hasPermission("inventory.history.read") ?? false,
     canReadCost: permSet?.hasPermission("inventory.cost.read") ?? false,
     canManageValuation: permSet?.hasPermission("inventory.revaluation.manage") ?? false,
+    canCreateValueCorrection: permSet?.hasPermission("inventory.revaluation.create") ?? false,
+    canApproveValueCorrection: permSet?.hasPermission("inventory.revaluation.approve") ?? false,
     canReadValuation: permSet?.hasPermission("inventory.valuation.read") ?? false,
     canReadReconciliation: permSet?.hasPermission("inventory.reconciliation.read") ?? false,
     canConfirmReceipt: permSet?.hasPermission("inventory.receipt.confirm") ?? false,
@@ -385,6 +389,15 @@ export function useReconciliation(legalEntityId: string, asOfDate?: string, canR
   });
 }
 
+export function useInventoryValueCorrections(legalEntityId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["inventory", legalEntityId, "value-corrections"],
+    queryFn: () => inventoryApi.listValueCorrections(legalEntityId),
+    enabled: Boolean(legalEntityId && enabled),
+    staleTime: 10_000
+  });
+}
+
 // Mutations
 export function useInventoryMutations(legalEntityId: string) {
   const queryClient = useQueryClient();
@@ -400,6 +413,24 @@ export function useInventoryMutations(legalEntityId: string) {
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "lots"] });
     queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "serials"] });
   };
+
+  const createValueCorrection = useMutation({
+    mutationFn: (request: import("../types.ts").CreateInventoryValueCorrectionRequest) => inventoryApi.createValueCorrection(legalEntityId, request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "value-corrections"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "valuation"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "reconciliation"] });
+    }
+  });
+
+  const approveValueCorrection = useMutation({
+    mutationFn: (correctionId: string) => inventoryApi.approveValueCorrection(legalEntityId, correctionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "value-corrections"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "valuation"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", legalEntityId, "reconciliation"] });
+    }
+  });
 
   const receiveStock = useMutation({
     mutationFn: (request: ConfirmStockMovementRequest) => inventoryApi.receiveStock(legalEntityId, request),
@@ -687,6 +718,8 @@ export function useInventoryMutations(legalEntityId: string) {
   });
 
   return {
+    createValueCorrection,
+    approveValueCorrection,
     receiveStock,
     receiveStockBatch,
     issueStock,

@@ -536,7 +536,7 @@ export const en = {
     carryingValue: "Carrying Value",
     quantityValuated: "Valuated Quantity",
     asOfDate: "Valuation As-Of Date",
-    costRestrictedNotice: "Cost and valuation data are hidden because you do not have permission to view inventory costs (inventory.cost.read).",
+    costRestrictedNotice: "Cost and valuation information is unavailable to your account.",
     methods: {
       MovingAverage: "Moving Average Costing",
       FIFO: "First In, First Out (FIFO)"
@@ -550,6 +550,36 @@ export const en = {
       diagnosticsTitle: "Reconciliation Diagnostics & Notes",
       statusMatched: "Fully Reconciled & Matched",
       statusDiscrepancy: "Variance Discrepancy Detected"
+    },
+    corrections: {
+      title: "Inventory Value Corrections",
+      description: "Review carrying-value adjustments and their approval history.",
+      create: "Request Value Correction",
+      createTitle: "Request an Inventory Value Correction",
+      amount: "Correction amount (positive to increase, negative to decrease)",
+      date: "Posting date",
+      reason: "Reason",
+      status: "Status",
+      action: "Action",
+      empty: "There are no value corrections yet.",
+      loadError: "Correction history could not be loaded. Try again later.",
+      saveError: "The correction request could not be saved. Check the details and try again.",
+      submit: "Submit for Approval",
+      approvePost: "Approve and Post",
+      valueOnlyNotice: "This request changes carrying value without changing stock quantity or goods movement history.",
+      reasons: {
+        approved_cost_evidence: "Approved cost document",
+        supplier_invoice_correction: "Supplier invoice correction",
+        other_approved: "Other approved reason",
+        other: "Recorded reason"
+      },
+      statuses: {
+        PendingApproval: "Pending approval",
+        Posted: "Posted",
+        PostedWithUnappliedAmount: "Posted with unapplied amount",
+        Stale: "Requires review",
+        unknown: "Under review"
+      }
     }
   },
   stockStatuses: {

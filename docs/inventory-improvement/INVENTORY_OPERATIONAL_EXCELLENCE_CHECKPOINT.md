@@ -8,7 +8,39 @@ statements; they are preserved as evidence history.
 
 ### Scope and latest verified state
 
-The fixed final engineering closure from `ef98adc5f721edc3c3331dd222c8941bb11f711b` remains active. All implementation/manual requirements and the individual Closure Ledger remain authoritative; this checkpoint does not restart discovery or claim Inventory completion.
+The independent-review corrections started from `ed06aded970998cfe065b131177da5d671259222`. The broader final engineering closure and individual Closure Ledger remain authoritative; this checkpoint does not claim Inventory completion.
+
+- Current D13/D14 implementation: per-order frozen Manufacturing allocation
+  policy/version and order-scoped cumulative totals; current-stock D14 date
+  boundary; posted-source compensation required before receipt reversal;
+  pending/stale correction requests no longer block a valid reversal. D13/T33
+  PostgreSQL tests passed **2/2** on `inventory-d13-d14-final3-20261213`.
+  Final T30 passed **1/1** on fresh migrated/seeded
+  `inventory-d14-t30-final2-20261213`; 339 scripts / 29 manifests; TRX
+  `backend/Tests/Integration/TestResults/inventory-d14-t30-final2.trx`.
+  D14 numeric checks use direct persisted state and exact 10 EGP source receipt,
+  +1/-1 EGP posted corrections, unchanged original movement counts, and
+  reversal state; T30 also proves 25 EGP allocation for each of two independent
+  production orders after an effective policy version change.
+- D14 workspace UI is in Inventory valuation; D13 policy discovery/configuration
+  and approval are in Manufacturing costing. TypeScript passed after the
+  frontend changes. No new browser acceptance is claimed for these two screens.
+- The latest acceptance runner removed the test-owned container and storage;
+  Docker inspection found no container with the test ID, and no matching temp
+  directory remained.
+- Skill/manual receipt: root/backend/frontend `AGENTS.md`, Product Engineering
+  Principles, backend and frontend architect skills, plus the applicable
+  canonical Inventory and Manufacturing packs were consulted before the code
+  changes. Frontend Discovery, Pre-Code and Domain Safety checks were applied.
+- Remaining queue is unchanged outside these corrections: finish the remaining
+  IN33 measured population/concurrency/latency/user-effort requirements, IN34
+  mismatch/recalculation/opening/RLS drills, and the other PARTIAL/NOT RUN
+  ledger rows. IN35 remains human operational acceptance. The T30/IN24/IN25
+  ledger, current status, evidence and manifest have been reconciled; checksums
+  and final diff are being verified before the single commit/push. Mission
+  status remains **NOT_COMPLETE**.
+
+### Previous checkpoint evidence snapshot (historical source identity)
 
 - Skill/manual receipt remains as recorded in the preceding checkpoint: root/backend/frontend manuals, Product Engineering Principles, backend and frontend architect skills, and canonical Modules 13 and 26/approved implementation specification were consulted. This continuation changes Inventory API/repository behavior, test coverage, OpenAPI, and the Arabic/English transfer-receipt UI; frontend Discovery/Pre-Code/Domain Safety gates and focused typecheck, localization, architecture, and real-browser checks are being applied.
 - Continuation acceptance: `inventory-final-in27-browser-retry-20261213` and

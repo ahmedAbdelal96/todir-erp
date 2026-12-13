@@ -331,6 +331,8 @@ export function InventoryPage(): React.JSX.Element {
           <ValuationTab
             legalEntityId={legalEntityId}
             canReadCost={permissions.canReadCost}
+            canCreateValueCorrection={permissions.canCreateValueCorrection}
+            canApproveValueCorrection={permissions.canApproveValueCorrection}
             warehouses={warehouses}
           />
         )}
