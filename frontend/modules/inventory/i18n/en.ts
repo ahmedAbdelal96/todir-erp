@@ -167,7 +167,7 @@ export const en = {
       HierarchicalLocations: "Multi-level hierarchy (Zone / Aisle / Rack / Bin)"
     },
     statuses: {
-      Active: "Active & Available for Operations",
+      Active: "Active",
       Suspended: "Temporarily Suspended",
       Archived: "Archived"
     }
@@ -269,6 +269,7 @@ export const en = {
     receiveAction: "Receive Transfer",
     sentQuantity: "Shipped Quantity",
     receivedQuantity: "Received Quantity",
+    receiveDamaged: "Received quantity is damaged",
     remainingInTransit: "Remaining In Transit",
     transferId: "Transfer Reference",
     status: "Transfer Status",
@@ -683,6 +684,8 @@ export const en = {
     date: "Date",
     status: "Status",
     actions: "Actions",
+    enable: "Enable",
+    disable: "Disable",
     back: "Back",
     retry: "Retry"
   }

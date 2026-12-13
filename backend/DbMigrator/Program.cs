@@ -394,6 +394,18 @@ foreach (var script in scripts)
         "banking-forward-fix-financial-truth.sql" => new[] { "finance_banking.reconciliation_session", "finance_banking.cash_position_projection" },
         "sales-forward-fix-return-lifecycle.sql" => new[] { "business_sales.sales_order_reservation" },
         "manufacturing-forward-fix-output-intent-recovery.sql" => new[] { "business_manufacturing.production_order", "business_manufacturing.production_output" },
+        // D13 validates new policy foreign keys and backfills output effective
+        // dates across existing tenant rows. Relax FORCE only for this migration
+        // transaction; restore it before the migration commit.
+        "manufacturing-forward-fix-output-cost-allocation-policy.sql" => new[] { "business_manufacturing.plant", "business_manufacturing.production_order", "business_manufacturing.production_output", "business_manufacturing.production_cost_allocation" },
+        // D14 backfills immutable carrying-value snapshots across existing tenant
+        // layers. The migrator relaxes FORCE RLS only inside this migration
+        // transaction, then restores it before commit.
+        "inventory-forward-fix-value-only-corrections.sql" => new[]
+        {
+            "business_inventory.cost_layer", "business_inventory.cost_layer_consumption",
+            "business_inventory.valuation_entry", "business_inventory.cost_state"
+        },
         "invoicing-forward-fix-zz-owner-source-contract.sql" => new[] { "business_invoicing.invoice", "business_invoicing.invoice_relationship" },
         "pos-forward-fix-zzz-analysis-source-marker-integrity.sql" => new[] { "business_pos.pos_sale", "business_pos.pos_return", "business_pos.pos_session", "business_pos.pos_register", "business_pos.source_change_marker" },
         "pos-forward-fix-exchanges-role-permissions.sql" => new[] { "platform.tenant", "platform.role", "platform.role_permission" },

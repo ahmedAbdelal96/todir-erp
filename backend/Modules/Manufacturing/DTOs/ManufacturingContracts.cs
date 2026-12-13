@@ -22,13 +22,13 @@ public sealed record CreateWorkCenterRequest(Guid PlantId, string Code, string N
 public sealed record CreateProductionOrderRequest(Guid LegalEntityId, Guid PlantId, Guid ProductVariantId, decimal OrderedQty, string UomCode, DateOnly NeedDate, DateOnly? PlannedStart = null, DateOnly? PlannedEnd = null, string SourceType = "Manual", string? SourceRef = null, Guid? ProductionDefinitionId = null, Guid? ProjectId = null, Guid? ProjectTaskId = null);
 public sealed record ProductionActionRequest(long ExpectedVersion, string? Reason = null);
 public sealed record MaterialActionRequest(Guid RequirementId, decimal Quantity, string UomCode, string EventType, string IdempotencyKey, Guid? InventoryOperationId = null, decimal? UnitCost = null, string? CurrencyCode = null, Guid? SubstituteProductVariantId = null, Guid? WarehouseId = null, Guid? LocationId = null, Guid? EnteredUomId = null, decimal ConversionFactorSnapshot = 1, Guid? InventoryReservationId = null);
-public sealed record OutputReportRequest(decimal Quantity, string UomCode, string OutputType = "Good", string IdempotencyKey = "", Guid? OperationId = null, decimal? ProvisionalValue = null, string? CurrencyCode = null, Guid? LotId = null, Guid? SerialId = null, Guid? WarehouseId = null, Guid? LocationId = null, Guid? EnteredUomId = null, decimal ConversionFactorSnapshot = 1, Guid? InventoryOperationId = null, Guid? ProductVariantId = null);
+public sealed record OutputReportRequest(decimal Quantity, string UomCode, string OutputType = "Good", string IdempotencyKey = "", Guid? OperationId = null, decimal? ProvisionalValue = null, string? CurrencyCode = null, Guid? LotId = null, Guid? SerialId = null, Guid? WarehouseId = null, Guid? LocationId = null, Guid? EnteredUomId = null, decimal ConversionFactorSnapshot = 1, Guid? InventoryOperationId = null, Guid? ProductVariantId = null, DateOnly? EffectiveDate = null);
 public sealed record OutputWarehouseChoice(Guid Id, string Code, string Name, string LocationMode, Guid? DefaultLocationId);
 public sealed record OutputLocationChoice(Guid Id, Guid WarehouseId, string Code, string Name, Guid? ParentLocationId, bool CanReceiveInto);
-public sealed record ProductionOrderOutputContext(ProductionOrderResponse Order, decimal? OrderedBaseQuantity, decimal? OrderConversionFactorSnapshot, bool ConversionVerified);
+public sealed record ProductionOrderOutputContext(ProductionOrderResponse Order, decimal? OrderedBaseQuantity, decimal? OrderConversionFactorSnapshot, bool ConversionVerified, string PlantTimeZone = "UTC");
 public sealed record ProductionOutputIntentSnapshot(ProductionOutputResponse Response, OutputReportRequest Request, decimal? BaseQuantity,
     decimal? OrderUomQuantity, decimal? ConversionFactorSnapshot, decimal? UnitCostSnapshot, string? CurrencyCode, string? RequestHash,
-    Guid? InventoryOperationId, bool ConversionVerified, bool RequestSnapshotComplete = true);
+    Guid? InventoryOperationId, bool ConversionVerified, bool RequestSnapshotComplete = true, Guid? AllocationPolicyId = null, int? AllocationPolicyVersion = null, Guid? AllocationPolicyLineId = null, decimal? AllocatedCostSnapshot = null);
 public sealed record ScrapReportRequest(decimal Quantity, string UomCode, string Category, string? Reason, string IdempotencyKey, Guid? OperationId = null);
 public sealed record CreatePlanningRunRequest(Guid LegalEntityId, Guid? PlantId, DateOnly HorizonStart, DateOnly HorizonEnd, string PolicyVersion = "1");
 public sealed record PlanningDemandRequest(Guid ProductVariantId, Guid? PlantId, string SourceType, string SourceRef, DateOnly NeedDate, decimal Quantity, string UomCode, decimal ConsumedForecastQty = 0);
@@ -45,6 +45,10 @@ public sealed record QualityGatePolicyRequest(Guid? ProductionOperationId, bool 
 public sealed record CreateSubcontractCommitmentRequest(Guid? ProductionOperationId, string SourceModule, string SourceDocumentId, Guid? SupplierPartyId, decimal Quantity, string UomCode, DateOnly ExpectedDate, decimal CommittedAmount, string? CurrencyCode, string IdempotencyKey);
 public sealed record CreateMpsPlanRequest(Guid LegalEntityId, Guid PlantId, Guid ProductVariantId, DateOnly BucketStart, DateOnly BucketEnd, decimal Quantity, string UomCode, string? SourceRef = null);
 public sealed record AllocateOutputCostRequest(Guid OutputId, string AllocationBasis, decimal AllocationValue, decimal AllocatedAmount, string CurrencyCode, string IdempotencyKey);
+public sealed record OutputCostAllocationPolicyLineRequest(string OutputType, Guid? ProductVariantId, decimal PlannedBaseQuantity, string AllocationBasis, decimal AllocationValue);
+public sealed record CreateOutputCostAllocationPolicyRequest(DateOnly EffectiveFrom, string ResidualTreatment, string LossTreatment, IReadOnlyList<OutputCostAllocationPolicyLineRequest> Lines);
+public sealed record OutputCostAllocationPolicyLineResponse(Guid Id, string OutputType, Guid? ProductVariantId, decimal PlannedBaseQuantity, string AllocationBasis, decimal AllocationValue);
+public sealed record OutputCostAllocationPolicyResponse(Guid Id, Guid LegalEntityId, Guid PlantId, int Version, DateOnly EffectiveFrom, string CurrencyCode, string State, string ResidualTreatment, string LossTreatment, IReadOnlyList<OutputCostAllocationPolicyLineResponse> Lines);
 public sealed record ManufacturingProjectContext(Guid? ProjectId, Guid? ProjectTaskId, Guid LegalEntityId, DateOnly FactDate);
 
 public sealed record PlantResponse(Guid Id, Guid LegalEntityId, string Code, string Name, string TimeZone, string State);

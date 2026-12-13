@@ -181,6 +181,166 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
     }
 
     [Fact]
+    public async Task ValueCorrectionApiRequiresScopedCreateAndIndependentApprovalWithoutChangingQuantity()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for Inventory value-correction API acceptance.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Inventory value-correction API acceptance.");
+
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadValuedReceiptFixtureAsync(admin);
+        var carryingValueBefore = await ReadInventoryCarryingValueAsync(admin, fixture);
+        var creator = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
+        var approver = await ReadMembershipAsync(admin, fixture.TenantId, "staff-027@atlas.com");
+        var unprivileged = await ReadMembershipAsync(admin, fixture.TenantId, "staff-028@atlas.com");
+        var createRoleId = Guid.CreateVersion7();
+        var approveRoleId = Guid.CreateVersion7();
+        await GrantRoleAsync(admin, fixture.TenantId, createRoleId, creator.MembershipId,
+            "LegalEntity", fixture.EntityId, "inventory.revaluation.create");
+        await GrantRoleAsync(admin, fixture.TenantId, approveRoleId, approver.MembershipId,
+            "LegalEntity", fixture.EntityId, "inventory.revaluation.approve");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var creatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var approverClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var unauthorizedClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        try
+        {
+            await LoginAsync(administrator, "admin@atlas.com");
+            await LoginAsync(creatorClient, "office@atlas.com");
+            await LoginAsync(approverClient, "staff-027@atlas.com");
+            await LoginAsync(unauthorizedClient, "staff-028@atlas.com");
+
+            var receiptKey = $"value-correction-api-receipt-{Guid.CreateVersion7():N}";
+            using (var receipt = await SendAsync(administrator, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/receipts/confirm", new
+                       {
+                           ProductVariantId = fixture.ProductVariantId,
+                           WarehouseId = fixture.SourceWarehouseId,
+                           LocationId = fixture.SourceLocationId,
+                           EnteredUomId = fixture.UomId,
+                           EnteredQuantity = 2m,
+                           OperationalDate = fixture.Today,
+                           PostingDate = fixture.Today,
+                           IdempotencyKey = receiptKey,
+                           SourceModule = "inventory",
+                           Status = "Available",
+                           UnitCost = 10m,
+                           CurrencyCode = "EGP"
+                       }))
+            {
+                var body = await receipt.Content.ReadAsStringAsync();
+                Assert.True(receipt.StatusCode == HttpStatusCode.Created, $"Valued setup receipt failed: {receipt.StatusCode}: {body}");
+            }
+            Assert.Equal(carryingValueBefore + 20m, await ReadInventoryCarryingValueAsync(admin, fixture));
+
+            var route = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/value-corrections";
+            var key = $"value-correction-api-{Guid.CreateVersion7():N}";
+            var request = new
+            {
+                ProductVariantId = fixture.ProductVariantId,
+                SignedValueDelta = 1m,
+                CurrencyCode = "EGP",
+                PostingDate = fixture.Today,
+                IdempotencyKey = key,
+                ReasonCode = "approved_cost_correction"
+            };
+
+            using (var denied = await SendAsync(unauthorizedClient, HttpMethod.Post, route, request))
+                Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Equal(0L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_value_correction where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",
+                fixture.TenantId, fixture.EntityId, key));
+
+            using var created = await SendAsync(creatorClient, HttpMethod.Post, route, request);
+            var createdBody = await created.Content.ReadAsStringAsync();
+            Assert.True(created.StatusCode == HttpStatusCode.Created, $"Value correction creation failed: {created.StatusCode}: {createdBody}");
+            using var createdJson = JsonDocument.Parse(createdBody);
+            var correctionId = createdJson.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal("PendingApproval", createdJson.RootElement.GetProperty("status").GetString());
+
+            using (var creatorList = await SendAsync(creatorClient, HttpMethod.Get, route, null))
+                Assert.Equal(HttpStatusCode.Forbidden, creatorList.StatusCode);
+            using (var creatorDetail = await SendAsync(creatorClient, HttpMethod.Get, $"{route}/{correctionId:D}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, creatorDetail.StatusCode);
+            using (var unauthorizedList = await SendAsync(unauthorizedClient, HttpMethod.Get, route, null))
+                Assert.Equal(HttpStatusCode.Forbidden, unauthorizedList.StatusCode);
+            using (var approverList = await SendAsync(approverClient, HttpMethod.Get, route, null))
+            {
+                Assert.Equal(HttpStatusCode.OK, approverList.StatusCode);
+                using var json = JsonDocument.Parse(await approverList.Content.ReadAsStringAsync());
+                Assert.Contains(json.RootElement.EnumerateArray(), item => item.GetProperty("id").GetGuid() == correctionId);
+            }
+            using (var approverDetail = await SendAsync(approverClient, HttpMethod.Get, $"{route}/{correctionId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, approverDetail.StatusCode);
+                using var json = JsonDocument.Parse(await approverDetail.Content.ReadAsStringAsync());
+                Assert.Equal(correctionId, json.RootElement.GetProperty("id").GetGuid());
+                Assert.Equal(1m, json.RootElement.GetProperty("requestedSignedValueDelta").GetDecimal());
+            }
+
+            var approveRoute = $"{route}/{correctionId:D}/approve";
+            using (var deniedSelfApproval = await SendAsync(creatorClient, HttpMethod.Post, approveRoute, new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, deniedSelfApproval.StatusCode);
+            Assert.Equal(0L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_value_correction_event where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3 and event_type='Posted'",
+                fixture.TenantId, fixture.EntityId, correctionId));
+
+            using (var approved = await SendAsync(approverClient, HttpMethod.Post, approveRoute, new { }))
+            {
+                var body = await approved.Content.ReadAsStringAsync();
+                Assert.True(approved.StatusCode == HttpStatusCode.OK, $"Independent value-correction approval failed: {approved.StatusCode}: {body}");
+                using var json = JsonDocument.Parse(body);
+                Assert.Equal("Posted", json.RootElement.GetProperty("status").GetString());
+                Assert.NotEqual(Guid.Empty, json.RootElement.GetProperty("accountingFactId").GetGuid());
+            }
+            Assert.Equal(carryingValueBefore + 21m, await ReadInventoryCarryingValueAsync(admin, fixture));
+
+            using (var replay = await SendAsync(creatorClient, HttpMethod.Post, route, request))
+            {
+                Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+                using var json = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
+                Assert.Equal(correctionId, json.RootElement.GetProperty("id").GetGuid());
+                Assert.Equal("Posted", json.RootElement.GetProperty("status").GetString());
+            }
+            using (var conflict = await SendAsync(creatorClient, HttpMethod.Post, route, new
+                   {
+                       request.ProductVariantId,
+                       SignedValueDelta = 2m,
+                       request.CurrencyCode,
+                       request.PostingDate,
+                       request.IdempotencyKey,
+                       request.ReasonCode
+                   }))
+                Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+            Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.stock_movement_entry m join business_inventory.inventory_operation o on o.tenant_id=m.tenant_id and o.id=m.operation_id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.idempotency_key=$3",
+                fixture.TenantId, fixture.EntityId, receiptKey));
+            Assert.Equal(2L, await CountAsync(admin, fixture.TenantId,
+                "select coalesce(sum(m.signed_base_quantity),0)::bigint from business_inventory.stock_movement_entry m join business_inventory.inventory_operation o on o.tenant_id=m.tenant_id and o.id=m.operation_id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.idempotency_key=$3",
+                fixture.TenantId, fixture.EntityId, receiptKey));
+            Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_value_correction_event where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3 and event_type='Posted'",
+                fixture.TenantId, fixture.EntityId, correctionId));
+            Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from finance_ledger.accounting_fact where tenant_id=$1 and legal_entity_id=$2 and fact_type='InventoryCostAdjustment' and source_reference=$3",
+                fixture.TenantId, fixture.EntityId, $"inventory-value-correction:{correctionId:N}"));
+        }
+        finally
+        {
+            await RevokeRoleAsync(admin, fixture.TenantId, createRoleId, creator.MembershipId);
+            await RevokeRoleAsync(admin, fixture.TenantId, approveRoleId, approver.MembershipId);
+        }
+    }
+
+    [Fact]
     public async Task MultiLineTransferRequiresSourceAndDestinationRolesAndHonorsRevocation()
     {
         var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
@@ -470,6 +630,32 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         await using var command = new NpgsqlCommand(sql, connection);
         foreach (var value in values) command.Parameters.AddWithValue(value);
         return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<decimal> ReadInventoryCarryingValueAsync(NpgsqlConnection connection, Fixture fixture)
+    {
+        await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            tenantContext.Parameters.AddWithValue(fixture.TenantId.ToString("D"));
+            await tenantContext.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand("""
+            select coalesce(sum(value_delta),0)
+            from (
+                select value_delta from business_inventory.valuation_entry
+                where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3
+                union all
+                select c.posted_signed_value_delta
+                from business_inventory.inventory_value_correction c
+                join business_inventory.inventory_value_correction_event e on e.tenant_id=c.tenant_id
+                  and e.legal_entity_id=c.legal_entity_id and e.correction_id=c.id and e.event_type='Posted'
+                where c.tenant_id=$1 and c.legal_entity_id=$2 and c.product_variant_id=$3
+            ) value_facts
+            """, connection);
+        command.Parameters.AddWithValue(fixture.TenantId);
+        command.Parameters.AddWithValue(fixture.EntityId);
+        command.Parameters.AddWithValue(fixture.ProductVariantId);
+        return Convert.ToDecimal(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task<JsonElement> CreateDocumentAsync(HttpClient client, Fixture fixture)

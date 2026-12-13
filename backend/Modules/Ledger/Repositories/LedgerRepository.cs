@@ -916,6 +916,68 @@ public sealed class LedgerRepository(
             new ExplicitLedgerPostingPayload(journalId, description, baseCurrency, lines), payload, configuration, ct);
     }
 
+    /// <summary>Posts a value-only Inventory correction in the caller's transaction, without requiring a stock movement.</summary>
+    public async Task<LedgerPostingResult> PostInventoryValueCorrectionInTransactionAsync(ITransactionContext context,
+        AccountingFactEnvelope<IAccountingFactPayload> fact, InventoryValueCorrectionPayload payload, CancellationToken ct)
+    {
+        var correctionReference = $"inventory-value-correction:{payload.CorrectionId:N}";
+        var currency = payload.CurrencyCode?.Trim().ToUpperInvariant();
+        var factBaseCurrency = payload.BaseCurrencyCode?.Trim().ToUpperInvariant();
+        var amountSign = Math.Sign(payload.SignedAmount);
+        var baseAmountSign = Math.Sign(payload.SignedBaseAmount);
+
+        if (fact.SourceModule != "inventory" || fact.FactType != AccountingFactTypes.InventoryCostAdjustment
+            || payload.CorrectionId == Guid.Empty || fact.SourceReference != correctionReference
+            || fact.IdempotencyKey != correctionReference || payload.SignedAmount == 0m || payload.SignedBaseAmount == 0m
+            || payload.SignedAmount == decimal.MinValue || payload.SignedBaseAmount == decimal.MinValue
+            || amountSign != baseAmountSign || currency is null || currency.Length != 3
+            || factBaseCurrency is null || factBaseCurrency.Length != 3
+            || string.IsNullOrWhiteSpace(payload.InventoryGroup)
+            || string.IsNullOrWhiteSpace(payload.SourceDocumentReference) || string.IsNullOrWhiteSpace(payload.ReasonCode)
+            || currency != factBaseCurrency && string.IsNullOrWhiteSpace(payload.ExchangeRateSnapshotReference)
+            || currency == factBaseCurrency && payload.SignedAmount != payload.SignedBaseAmount)
+            throw new LedgerDomainException("ledger.inventory_value_correction_invalid", "The Inventory value correction requires a stable identity, signed currency snapshots and source lineage.");
+
+        if (!await IsRegisteredProducerAsync(context, fact, ct))
+            throw new LedgerDomainException("ledger.fact_producer_unregistered", "Inventory is not registered for this accounting fact type.");
+
+        var baseCurrency = await financialRead.GetBaseCurrencyCodeAsync(fact.TenantId, fact.LegalEntityId, ct)
+            ?? throw new LedgerDomainException("ledger.entity_missing", "Legal entity financial context is unavailable.");
+        if (!string.Equals(factBaseCurrency, baseCurrency, StringComparison.OrdinalIgnoreCase))
+            throw new LedgerDomainException("ledger.currency_mismatch", "Inventory value correction requires the legal entity base-currency snapshot.");
+
+        var configuration = await GetActiveConfigurationVersionIdAsync(context, fact.TenantId, fact.LegalEntityId, ct);
+        var inventoryAsset = await ResolveSemanticAccountIdAsync(context, fact, configuration, "InventoryAsset", ct);
+        var counterpartRole = amountSign > 0 ? "InventoryAdjustmentGain" : "InventoryAdjustmentLoss";
+        var counterpart = await ResolveSemanticAccountIdAsync(context, fact, configuration, counterpartRole, ct);
+        var journalId = await ScalarGuidAsync(context,
+            "select id from finance_ledger.journal where tenant_id=$1 and legal_entity_id=$2 and code='GENERAL' and status='Active'",
+            ct, fact.TenantId.Value, fact.LegalEntityId.Value)
+            ?? throw new LedgerDomainException("ledger.journal_missing", "The General journal is not configured.");
+
+        var transactionAmount = Math.Abs(payload.SignedAmount);
+        var baseAmount = Math.Abs(payload.SignedBaseAmount);
+        var exchangeRate = baseAmount / transactionAmount;
+        var sourceLineage = string.IsNullOrWhiteSpace(payload.SourceLineReference)
+            ? payload.SourceDocumentReference
+            : payload.SourceLineReference;
+        var direction = amountSign > 0 ? "Increase" : "Decrease";
+        var description = $"Inventory value correction {payload.CorrectionId:N}: {payload.ReasonCode}";
+        var debitAccount = amountSign > 0 ? inventoryAsset : counterpart;
+        var creditAccount = amountSign > 0 ? counterpart : inventoryAsset;
+        var lines = new[]
+        {
+            new LedgerPostingLinePayload(debitAccount, baseAmount, 0m, currency, transactionAmount, 0m,
+                baseAmount, 0m, exchangeRate, [], description, sourceLineage),
+            new LedgerPostingLinePayload(creditAccount, 0m, baseAmount, currency, 0m, transactionAmount,
+                0m, baseAmount, exchangeRate, [], description, sourceLineage)
+        };
+        var semanticFact = fact with { Payload = payload };
+        return await PostSemanticExplicitInTransactionAsync(context, semanticFact,
+            new ExplicitLedgerPostingPayload(journalId, $"Inventory value {direction}: {payload.SourceDocumentReference}", baseCurrency, lines),
+            payload, configuration, ct);
+    }
+
     public async Task<LedgerPostingResult> PostFixedAssetAcquisitionInTransactionAsync(ITransactionContext context, AccountingFactEnvelope<IAccountingFactPayload> fact, FixedAssetAcquisitionPostedPayload payload, CancellationToken ct)
     {
         if (fact.SourceModule != "fixed-assets" || fact.FactType != AccountingFactTypes.FixedAssetAcquisitionPosted || payload.Amount <= 0m || string.IsNullOrWhiteSpace(payload.AssetReference) || string.IsNullOrWhiteSpace(payload.AssetCategory))

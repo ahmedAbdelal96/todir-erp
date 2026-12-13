@@ -727,6 +727,7 @@ export interface ReceiveTransferRequest {
   readonly idempotencyKey: string;
   readonly operationalDate: string;
   readonly postingDate: string;
+  readonly destinationStatus?: "Available" | "Damaged";
 }
 
 export interface TransferDocumentLineRequest {

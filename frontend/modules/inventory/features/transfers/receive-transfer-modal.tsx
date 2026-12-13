@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
+import { Checkbox } from "../../../../components/primitives/checkbox.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
@@ -28,6 +29,7 @@ export function ReceiveTransferModal({
   const [quantity, setQuantity] = useState(String(remainingQuantity > 0 ? remainingQuantity : 1));
   const [opDate, setOpDate] = useState(today);
   const [postDate, setPostDate] = useState(today);
+  const [isDamaged, setIsDamaged] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const idempotencyKey = useRef(`rcv-trf-${crypto.randomUUID()}`);
   const idempotencyPayload = useRef<string | null>(null);
@@ -38,6 +40,7 @@ export function ReceiveTransferModal({
     if (!isOpen) return;
     idempotencyKey.current = `rcv-trf-${crypto.randomUUID()}`;
     idempotencyPayload.current = null;
+    setIsDamaged(false);
   }, [isOpen, transferId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,7 +58,8 @@ export function ReceiveTransferModal({
     }
 
     try {
-      const payload = `${numQty}|${opDate}|${postDate}`;
+      const destinationStatus = isDamaged ? "Damaged" : "Available";
+      const payload = `${numQty}|${opDate}|${postDate}|${destinationStatus}`;
       if (idempotencyPayload.current !== payload) {
         idempotencyKey.current = `rcv-trf-${crypto.randomUUID()}`;
         idempotencyPayload.current = payload;
@@ -66,7 +70,8 @@ export function ReceiveTransferModal({
           quantity: numQty,
           idempotencyKey: idempotencyKey.current,
           operationalDate: opDate,
-          postingDate: postDate
+          postingDate: postDate,
+          destinationStatus
         }
       });
       onClose();
@@ -96,6 +101,10 @@ export function ReceiveTransferModal({
           onChange={setQuantity}
           isRequired
         />
+
+        <Checkbox isSelected={isDamaged} onChange={setIsDamaged}>
+          {t("transfers.receiveDamaged")}
+        </Checkbox>
 
         <LocalDateField
           label={t("operations.operationalDate")}

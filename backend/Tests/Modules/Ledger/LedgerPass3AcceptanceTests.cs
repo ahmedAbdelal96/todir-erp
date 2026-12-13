@@ -300,6 +300,7 @@ public sealed class LedgerPass3AcceptanceTests
     {
         await Gate.WaitAsync();
         Process? worker = null;
+        var workerOutput = new System.Collections.Concurrent.ConcurrentQueue<string>();
         try
         {
             var connectionString = LedgerTestSupport.RequireConnection("TODIR_LEDGER_WORKER_CONNECTION");
@@ -324,18 +325,18 @@ public sealed class LedgerPass3AcceptanceTests
             Assert.Equal("Pending", outbox.Status);
             Assert.Equal(0, outbox.Attempts);
 
-            worker = StartWorker(connectionString, "5679");
+            worker = StartWorker(connectionString, "5679", workerOutput.Enqueue);
             await Task.Delay(TimeSpan.FromSeconds(7));
             Assert.Equal("Pending", await ReadOutboxStatusAsync(connection, outbox.MessageId));
             await StopWorkerAsync(worker);
-            worker = StartWorker(connectionString, Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT") ?? "5672");
+            worker = StartWorker(connectionString, Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT") ?? "5672", workerOutput.Enqueue);
             var published = false;
             for (var attempt = 0; attempt < 12; attempt++)
             {
                 await Task.Delay(TimeSpan.FromSeconds(1));
                 if (string.Equals(await ReadOutboxStatusAsync(connection, outbox.MessageId), "Published", StringComparison.Ordinal)) { published = true; break; }
             }
-            Assert.True(published, "The real Worker did not publish the fresh pending Ledger event after broker recovery.");
+            Assert.True(published, $"The real Worker did not publish the fresh pending Ledger event after broker recovery. Worker output: {string.Join(" | ", workerOutput)}");
             await StopWorkerAsync(worker); worker = null;
             Assert.Equal(1, await ScalarAsync(connection, "select count(*) from platform.outbox_message where tenant_id=$1 and id=$2", LedgerTestSupport.AtlasTenant.Value, outbox.MessageId));
             Assert.Equal(1, await ScalarAsync(connection, "select count(*) from finance_ledger.journal_entry where tenant_id=$1 and fact_id=$2", LedgerTestSupport.AtlasTenant.Value, posted.FactId));
@@ -522,7 +523,7 @@ public sealed class LedgerPass3AcceptanceTests
         return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static Process StartWorker(string connectionString, string rabbitPort)
+    private static Process StartWorker(string connectionString, string rabbitPort, Action<string> captureOutput)
     {
         var repository = new DirectoryInfo(Environment.GetEnvironmentVariable("TODIR_REPOSITORY_ROOT") ?? AppContext.BaseDirectory);
         while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "backend", "DbMigrator", "DbMigrator.csproj"))) repository = repository.Parent;
@@ -533,11 +534,8 @@ public sealed class LedgerPass3AcceptanceTests
             {
                 WorkingDirectory = repository.FullName,
                 UseShellExecute = false,
-                // The Worker emits a sizeable startup log. Leaving redirected pipes
-                // unread can fill the OS buffer and prevent the child from reaching
-                // the bus/outbox dispatch loop.
-                RedirectStandardOutput = false,
-                RedirectStandardError = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 CreateNoWindow = true
             }
         };
@@ -548,7 +546,11 @@ public sealed class LedgerPass3AcceptanceTests
         worker.StartInfo.Environment["TODIR_RABBITMQ_USER"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
         worker.StartInfo.Environment["TODIR_RABBITMQ_PASSWORD"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
         worker.StartInfo.Environment["TODIR_RABBITMQ_VHOST"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+        worker.OutputDataReceived += (_, eventArgs) => { if (eventArgs.Data is not null) captureOutput($"stdout: {eventArgs.Data}"); };
+        worker.ErrorDataReceived += (_, eventArgs) => { if (eventArgs.Data is not null) captureOutput($"stderr: {eventArgs.Data}"); };
         worker.Start();
+        worker.BeginOutputReadLine();
+        worker.BeginErrorReadLine();
         return worker;
     }
 

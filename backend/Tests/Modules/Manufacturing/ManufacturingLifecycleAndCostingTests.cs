@@ -10,6 +10,17 @@ namespace Modules.Manufacturing.Tests;
 public sealed class ManufacturingLifecycleAndCostingTests
 {
     [Fact]
+    public void OutputAllocationPolicyRequiresASeparateApprover()
+    {
+        var creator = Guid.CreateVersion7();
+        var sameActor = Assert.Throws<ManufacturingException>(() =>
+            ManufacturingOutputCostAllocation.EnsureApprovalIsSeparated(creator, creator));
+
+        Assert.Equal("manufacturing.output_allocation_policy_self_approval_forbidden", sameActor.Code);
+        ManufacturingOutputCostAllocation.EnsureApprovalIsSeparated(creator, Guid.CreateVersion7());
+    }
+
+    [Fact]
     public void GoodOutputCostUsesOnlyRemainingApprovedCostAcrossPartialReportsAndAdditionalCost()
     {
         var firstUnitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(
@@ -40,6 +51,75 @@ public sealed class ManufacturingLifecycleAndCostingTests
 
         Assert.Equal(0.333333m, unitCost);
         Assert.True(unitCost * 3m <= 1.000001m);
+    }
+
+    [Fact]
+    public void ApprovedAllocationPolicyDistributesFixedPercentageAndResidualValuesAcrossPartialOutputsOnce()
+    {
+        var good = new OutputCostAllocationRule(Guid.NewGuid(), "Good", Guid.NewGuid(), 80m, "Residual", 0m);
+        var coProduct = new OutputCostAllocationRule(Guid.NewGuid(), "CoProduct", Guid.NewGuid(), 20m, "Percentage", 20m);
+        var byProduct = new OutputCostAllocationRule(Guid.NewGuid(), "ByProduct", Guid.NewGuid(), 10m, "FixedValue", 1_000m);
+        var loss = new OutputCostAllocationRule(Guid.NewGuid(), "Loss", null, 5m, "Percentage", 5m);
+        OutputCostAllocationRule[] rules = [good, coProduct, byProduct, loss];
+
+        var firstGood = ManufacturingOutputCostAllocation.Allocate(10_000m, "AbsorbIntoGoodOutputs", "AssignToOutput",
+            rules, good, 0m, 0m, 40m);
+        var finalGood = ManufacturingOutputCostAllocation.Allocate(10_000m, "AbsorbIntoGoodOutputs", "AssignToOutput",
+            rules, good, firstGood.AllocatedValue, 40m, 40m);
+        var coProductValue = ManufacturingOutputCostAllocation.Allocate(10_000m, "AbsorbIntoGoodOutputs", "AssignToOutput",
+            rules, coProduct, 0m, 0m, 20m);
+        var byProductValue = ManufacturingOutputCostAllocation.Allocate(10_000m, "AbsorbIntoGoodOutputs", "AssignToOutput",
+            rules, byProduct, 0m, 0m, 10m);
+
+        Assert.Equal(3_500m, firstGood.AllocatedValue);
+        Assert.Equal(3_500m, finalGood.AllocatedValue);
+        Assert.Equal(2_000m, coProductValue.AllocatedValue);
+        Assert.Equal(1_000m, byProductValue.AllocatedValue);
+        Assert.Equal(10_000m, firstGood.AllocatedValue + finalGood.AllocatedValue + coProductValue.AllocatedValue + byProductValue.AllocatedValue);
+        Assert.Equal(0m, 10_000m - (firstGood.AllocatedValue + finalGood.AllocatedValue + coProductValue.AllocatedValue + byProductValue.AllocatedValue));
+    }
+
+    [Fact]
+    public void RetainedLossCostRemainsInWipAndInvalidPolicyFailsClosed()
+    {
+        var good = new OutputCostAllocationRule(Guid.NewGuid(), "Good", Guid.NewGuid(), 9m, "Residual", 0m);
+        var loss = new OutputCostAllocationRule(Guid.NewGuid(), "Loss", null, 1m, "FixedValue", 100m);
+        OutputCostAllocationRule[] rules = [good, loss];
+
+        var goodValue = ManufacturingOutputCostAllocation.Allocate(1_000m, "RetainInWip", "AssignToOutput",
+            rules, good, 0m, 0m, 9m);
+        Assert.Equal(900m, goodValue.AllocatedValue);
+        Assert.Equal(100m, 1_000m - goodValue.AllocatedValue);
+
+        var invalid = Assert.Throws<ManufacturingException>(() => ManufacturingOutputCostAllocation.ValidatePolicy(
+            "AssignToOutput", "AbsorbIntoGoodOutputs", [good with { Basis = "FixedValue", Value = 100m }, loss]));
+        Assert.Equal("manufacturing.output_allocation_policy_invalid", invalid.Code);
+    }
+
+    [Fact]
+    public void AllocationRejectsExcessCostAndReportedQuantityBeyondApprovedPolicy()
+    {
+        var fixedRule = new OutputCostAllocationRule(Guid.NewGuid(), "Good", Guid.NewGuid(), 2m, "FixedValue", 1_001m);
+        var residual = new OutputCostAllocationRule(Guid.NewGuid(), "CoProduct", Guid.NewGuid(), 1m, "Residual", 0m);
+        OutputCostAllocationRule[] rules = [fixedRule, residual];
+
+        var costError = Assert.Throws<ManufacturingException>(() => ManufacturingOutputCostAllocation.Allocate(
+            1_000m, "RetainInWip", "AssignToOutput", rules, fixedRule, 0m, 0m, 1m));
+        Assert.Equal("manufacturing.output_allocation_exceeds_cost", costError.Code);
+
+        var quantityError = Assert.Throws<ManufacturingException>(() => ManufacturingOutputCostAllocation.Allocate(
+            1_000m, "RetainInWip", "AssignToOutput", [fixedRule with { Value = 100m }, residual], residual, 0m, 0m, 2m));
+        Assert.Equal("manufacturing.output_exceeds_order", quantityError.Code);
+    }
+
+    [Fact]
+    public void AllocationFailsClosedWhenInventorySixDecimalValuationCannotRepresentTheApprovedTranche()
+    {
+        var good = new OutputCostAllocationRule(Guid.NewGuid(), "Good", Guid.NewGuid(), 3m, "FixedValue", 1.000001m);
+        var error = Assert.Throws<ManufacturingException>(() => ManufacturingOutputCostAllocation.Allocate(
+            10m, "RetainInWip", "RetainInWip", [good], good, 0m, 0m, 3m));
+
+        Assert.Equal("manufacturing.output_cost_precision_insufficient", error.Code);
     }
 
     [Fact]

@@ -253,21 +253,53 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             warehouseScope.Parameters.AddWithValue(plant); warehouseScope.Parameters.AddWithValue(warehouse.WarehouseId);
             await warehouseScope.ExecuteNonQueryAsync();
         }
+        var allocationPlant = (await manufacturing.CreatePlantAsync(Tenant, actor,
+            new CreatePlantRequest(Entity, $"TA{Guid.CreateVersion7():N}"[..12], "T30 output allocation site"), CancellationToken.None)).Id;
+        await using (var scopeConnection = new NpgsqlConnection(connection))
+        {
+            await scopeConnection.OpenAsync();
+            await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", scopeConnection))
+            {
+                tenantContext.Parameters.AddWithValue(Tenant.Value.ToString("D"));
+                await tenantContext.ExecuteNonQueryAsync();
+            }
+            await using var warehouseScope = new NpgsqlCommand("insert into business_manufacturing.plant_warehouse_scope(tenant_id,id,plant_id,warehouse_id,active) values($1,$2,$3,$4,true)", scopeConnection);
+            warehouseScope.Parameters.AddWithValue(Tenant.Value); warehouseScope.Parameters.AddWithValue(Guid.CreateVersion7());
+            warehouseScope.Parameters.AddWithValue(allocationPlant); warehouseScope.Parameters.AddWithValue(warehouse.WarehouseId);
+            await warehouseScope.ExecuteNonQueryAsync();
+        }
         var multiOutputFormula = await manufacturing.CreateFormulaAsync(Tenant, actor,
             new Modules.Manufacturing.DTOs.CreateFormulaRequest(output.VariantId, $"T30-MULTI-{Guid.CreateVersion7():N}", "T30 multi-output allocation guard"), CancellationToken.None);
+        var byProduct = await ReadAlternativeVariantAsync(connection, "EA", component.VariantId, output.VariantId);
+        var byProductProfile = await ReadRowAsync(connection, """
+            select inventory_state,tracking_mode,negative_stock_policy,reservation_mode,default_warehouse_id
+              from business_inventory.product_inventory_profile
+             where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3
+            """, Tenant.Value, Entity, byProduct.VariantId);
+        Assert.NotNull(byProductProfile);
+        var configuredByProduct = await inventory.SaveProfileAsync(Tenant, actor, Entity,
+            new CreateInventoryProfileRequest(byProduct.VariantId,
+                Enum.Parse<InventoryState>((string)byProductProfile![0]),
+                Enum.Parse<TrackingMode>((string)byProductProfile[1]), ValuationMode.Perpetual, CostingMethod.FIFO,
+                Enum.Parse<NegativeStockPolicy>((string)byProductProfile[2]),
+                byProductProfile[4] is DBNull ? null : (Guid)byProductProfile[4],
+                Enum.Parse<ReservationMode>((string)byProductProfile[3])), Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(ValuationMode.Perpetual, configuredByProduct.Valuation);
+        Assert.Equal(CostingMethod.FIFO, configuredByProduct.Costing);
         var multiOutputVersion = await manufacturing.CreateFormulaVersionAsync(Tenant, actor, multiOutputFormula.Id,
             new CreateFormulaVersionRequest(today, null, 1m, "KG",
                 [new FormulaIngredientRequest(component.VariantId, 1m, "EA")],
-                [new FormulaOutputRequest(output.VariantId, "Primary", 1m, "KG", "Residual"),
-                 new FormulaOutputRequest(component.VariantId, "ByProduct", 1m, "EA", "Percentage")]), CancellationToken.None);
+                [new FormulaOutputRequest(output.VariantId, "Primary", 1m, "KG", "Percentage"),
+                 new FormulaOutputRequest(component.VariantId, "CoProduct", 2m, "EA", "Percentage"),
+                 new FormulaOutputRequest(byProduct.VariantId, "ByProduct", 1m, "EA", "Residual")]), CancellationToken.None);
         var multiOutputDefinition = await manufacturing.CreateDefinitionAsync(Tenant, actor,
-            new CreateProductionDefinitionRequest(Entity, plant, output.VariantId, "ProcessBatch", null, multiOutputVersion.Id, null, today, null, null, null), CancellationToken.None);
+            new CreateProductionDefinitionRequest(Entity, allocationPlant, output.VariantId, "ProcessBatch", null, multiOutputVersion.Id, null, today, null, null, null), CancellationToken.None);
         var multiOutputOrder = await manufacturing.CreateProductionOrderAsync(Tenant, actor,
-            new CreateProductionOrderRequest(Entity, plant, output.VariantId, 1m, "KG", today, ProductionDefinitionId: multiOutputDefinition.Id), Guid.CreateVersion7(), CancellationToken.None);
+            new CreateProductionOrderRequest(Entity, allocationPlant, output.VariantId, 1m, "KG", today, ProductionDefinitionId: multiOutputDefinition.Id), Guid.CreateVersion7(), CancellationToken.None);
         Assert.True(await manufacturing.IsOutputWarehouseInPlantScopeAsync(Tenant, multiOutputOrder.Id, warehouse.WarehouseId, CancellationToken.None));
         var outOfScopeWarehouse = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-output-scope:{Guid.CreateVersion7():N}",
-                WarehouseId: Guid.CreateVersion7(), LocationId: warehouse.LocationId, EnteredUomId: output.UomId), Guid.CreateVersion7(), CancellationToken.None));
+                WarehouseId: Guid.CreateVersion7(), LocationId: warehouse.LocationId, EnteredUomId: output.UomId, EffectiveDate: today), Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_warehouse_out_of_scope", outOfScopeWarehouse.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3", Tenant.Value, Entity, multiOutputOrder.Id));
         multiOutputOrder = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, multiOutputOrder.Id, "release", multiOutputOrder.RowVersion, Guid.CreateVersion7(), CancellationToken.None);
@@ -285,38 +317,169 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         Assert.Equal(costFactCountBeforeReplay, await CountAsync(connection, "select count(*) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2", Tenant.Value, multiOutputOrder.Id));
         var allocatedPrimary = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-multi-primary:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId,
-                LocationId: warehouse.LocationId, EnteredUomId: output.UomId), Guid.CreateVersion7(), CancellationToken.None));
+                LocationId: warehouse.LocationId, EnteredUomId: output.UomId, EffectiveDate: today), Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_cost_allocation_required", allocatedPrimary.Code);
         var unallocatedByProduct = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
             new OutputReportRequest(1m, "EA", OutputType: "ByProduct", IdempotencyKey: $"t30-multi-byproduct:{Guid.CreateVersion7():N}",
-                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId, ProductVariantId: component.VariantId),
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: byProduct.UomId, ProductVariantId: byProduct.VariantId, EffectiveDate: today),
             Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_cost_allocation_required", unallocatedByProduct.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, multiOutputOrder.Id));
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3", Tenant.Value, Entity, multiOutputOrder.Id));
 
+        // Drive allocation through Manufacturing's owner services and each receipt
+        // through the real Inventory capability. Inventory remains the sole owner of
+        // receipt valuation and its Ledger facts.
+        var policyCreator = Guid.CreateVersion7();
+        var policyApprover = Guid.CreateVersion7();
+        var policy = await manufacturing.CreateOutputCostAllocationPolicyAsync(Tenant, policyCreator, Entity, allocationPlant,
+            new CreateOutputCostAllocationPolicyRequest(today, "AssignToOutput", "RetainInWip",
+            [
+                new("Good", output.VariantId, 1m, "FixedValue", 12.5m),
+                new("CoProduct", component.VariantId, 2m, "Percentage", 25m),
+                new("ByProduct", byProduct.VariantId, 1m, "Residual", 0m)
+            ]), CancellationToken.None);
+        Assert.Equal("EGP", policy.CurrencyCode);
+        Assert.Equal("Draft", policy.State);
+        var selfApproval = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.ApproveOutputCostAllocationPolicyAsync(
+            Tenant, policyCreator, Entity, allocationPlant, policy.Id, CancellationToken.None));
+        Assert.Equal("manufacturing.output_allocation_policy_self_approval_forbidden", selfApproval.Code);
+        var approvedPolicy = await manufacturing.ApproveOutputCostAllocationPolicyAsync(
+            Tenant, policyApprover, Entity, allocationPlant, policy.Id, CancellationToken.None);
+        Assert.Equal("Approved", approvedPolicy.State);
+        Assert.Equal(policy.Version, approvedPolicy.Version);
+
+        var goodPartialRequest = new OutputReportRequest(0.5m, "KG", IdempotencyKey: $"t30-d13-good-partial:{Guid.CreateVersion7():N}",
+            WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId,
+            ProductVariantId: output.VariantId, EffectiveDate: today);
+        var goodPartial = await execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id, goodPartialRequest,
+            Guid.CreateVersion7(), CancellationToken.None);
+        var goodPartialReplay = await execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id, goodPartialRequest,
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(goodPartial.Id, goodPartialReplay.Id);
+        var coProductOutput = await execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
+            new OutputReportRequest(2m, "EA", OutputType: "CoProduct", IdempotencyKey: $"t30-d13-co:{Guid.CreateVersion7():N}",
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId,
+                ProductVariantId: component.VariantId, EffectiveDate: today), Guid.CreateVersion7(), CancellationToken.None);
+        var (byProductLotId, byProductSerialId) = await EnsureTrackingAsync(connection, inventory, actor,
+            byProduct.VariantId, today);
+        var byProductOutput = await execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
+            new OutputReportRequest(1m, "EA", OutputType: "ByProduct", IdempotencyKey: $"t30-d13-by:{Guid.CreateVersion7():N}",
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: byProduct.UomId,
+                ProductVariantId: byProduct.VariantId, EffectiveDate: today, LotId: byProductLotId, SerialId: byProductSerialId),
+            Guid.CreateVersion7(), CancellationToken.None);
+        // Complete the required co-products before the final good output closes
+        // this production order's primary ordered quantity.
+        var goodFinal = await execution.ReportOutputAsync(Tenant, actor, multiOutputOrder.Id,
+            goodPartialRequest with { Quantity = 0.5m, IdempotencyKey = $"t30-d13-good-final:{Guid.CreateVersion7():N}" },
+            Guid.CreateVersion7(), CancellationToken.None);
+
+        var expectedD13Values = new Dictionary<Guid, decimal>
+        {
+            [goodPartial.Id] = 6.25m,
+            [goodFinal.Id] = 6.25m,
+            [coProductOutput.Id] = 6.25m,
+            [byProductOutput.Id] = 6.25m
+        };
+        foreach (var (outputId, expectedValue) in expectedD13Values)
+        {
+            var persisted = await ReadRowAsync(connection, """
+                select o.final_value,a.allocated_amount,o.allocation_policy_id,o.allocation_policy_version,
+                       o.allocation_policy_line_id,o.inventory_receipt_status
+                  from business_manufacturing.production_output o
+                  join business_manufacturing.production_cost_allocation a on a.tenant_id=o.tenant_id and a.output_id=o.id
+                 where o.tenant_id=$1 and o.id=$2
+                """, Tenant.Value, outputId);
+            Assert.NotNull(persisted);
+            Assert.Equal(expectedValue, Convert.ToDecimal(persisted![0], CultureInfo.InvariantCulture));
+            Assert.Equal(expectedValue, Convert.ToDecimal(persisted[1], CultureInfo.InvariantCulture));
+            Assert.Equal(policy.Id, (Guid)persisted[2]);
+            Assert.Equal(policy.Version, Convert.ToInt32(persisted[3], CultureInfo.InvariantCulture));
+            Assert.NotEqual(Guid.Empty, (Guid)persisted[4]);
+            Assert.Equal("Committed", (string)persisted[5]);
+
+            var idempotencyKey = (string)(await ScalarAsync(connection,
+                "select idempotency_key from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, outputId))!;
+            var operation = await ReadOperationAsync(connection, "manufacturing", multiOutputOrder.Id, idempotencyKey);
+            Assert.Equal(expectedValue, operation.ValuationAmount);
+            Assert.Equal("EGP", operation.CurrencyCode);
+            var ledgerResult = await ReadRowAsync(connection, """
+                select count(distinct f.id),count(distinct e.id),count(l.id),coalesce(sum(l.debit),0),coalesce(sum(l.credit),0)
+                  from business_inventory.valuation_entry v
+                  join business_inventory.stock_movement_entry m on m.tenant_id=v.tenant_id and m.id=v.movement_id
+                  join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.id=v.accounting_fact_id and f.status='Posted'
+                  join finance_ledger.journal_entry e on e.tenant_id=f.tenant_id and e.fact_id=f.id
+                  join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.journal_entry_id=e.id
+                 where v.tenant_id=$1 and v.operation_id=$2
+                """, Tenant.Value, operation.OperationId);
+            Assert.NotNull(ledgerResult);
+            Assert.Equal(1L, Convert.ToInt64(ledgerResult![0], CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(ledgerResult[1], CultureInfo.InvariantCulture));
+            Assert.True(Convert.ToInt64(ledgerResult[2], CultureInfo.InvariantCulture) >= 2);
+            Assert.Equal(expectedValue, Convert.ToDecimal(ledgerResult[3], CultureInfo.InvariantCulture));
+            Assert.Equal(expectedValue, Convert.ToDecimal(ledgerResult[4], CultureInfo.InvariantCulture));
+        }
+        Assert.Equal(4L, await CountAsync(connection,
+            "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2 and inventory_receipt_status='Committed'",
+            Tenant.Value, multiOutputOrder.Id));
+        Assert.Equal(4L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3",
+            Tenant.Value, Entity, multiOutputOrder.Id));
+        var cumulativeD13Allocation = await ScalarDecimalAsync(connection,
+            "select coalesce(sum(allocated_amount),0) from business_manufacturing.production_cost_allocation where tenant_id=$1 and production_order_id=$2",
+            Tenant.Value, multiOutputOrder.Id);
+        Assert.Equal(25m, cumulativeD13Allocation);
+        Assert.True(cumulativeD13Allocation <= (await manufacturing.GetProductionCostAsync(Tenant, multiOutputOrder.Id, CancellationToken.None)).TotalCost);
+        // Co-product receipt changed the component's FIFO layers; derive the next
+        // issue oracle from the actual owner state immediately before material issue.
+        expectedIssueValue = await ComputeExpectedIssueValueAsync(connection, component.VariantId, 10m);
+
+        var wipPlant = (await manufacturing.CreatePlantAsync(Tenant, actor,
+            new CreatePlantRequest(Entity, $"TW{Guid.CreateVersion7():N}"[..12], "T30 WIP guard site"), CancellationToken.None)).Id;
+        await using (var scopeConnection = new NpgsqlConnection(connection))
+        {
+            await scopeConnection.OpenAsync();
+            await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", scopeConnection))
+            {
+                tenantContext.Parameters.AddWithValue(Tenant.Value.ToString("D"));
+                await tenantContext.ExecuteNonQueryAsync();
+            }
+            await using var warehouseScope = new NpgsqlCommand("insert into business_manufacturing.plant_warehouse_scope(tenant_id,id,plant_id,warehouse_id,active) values($1,$2,$3,$4,true)", scopeConnection);
+            warehouseScope.Parameters.AddWithValue(Tenant.Value); warehouseScope.Parameters.AddWithValue(Guid.CreateVersion7());
+            warehouseScope.Parameters.AddWithValue(wipPlant); warehouseScope.Parameters.AddWithValue(warehouse.WarehouseId);
+            await warehouseScope.ExecuteNonQueryAsync();
+        }
         var bom = await manufacturing.CreateBomAsync(Tenant, actor, new CreateBomRequest(output.VariantId, $"T30-{Guid.CreateVersion7():N}", "T30 integrated BOM"), CancellationToken.None);
         var version = await manufacturing.CreateBomVersionAsync(Tenant, actor, bom.Id,
             new CreateBomVersionRequest(today, null, 1m, "KG", [new BomLineRequest(component.VariantId, 2m, "EA")]), CancellationToken.None);
         version = await manufacturing.ChangeBomVersionStateAsync(Tenant, actor, version.Id, "approve", CancellationToken.None);
         version = await manufacturing.ChangeBomVersionStateAsync(Tenant, actor, version.Id, "activate", CancellationToken.None);
         var definition = await manufacturing.CreateDefinitionAsync(Tenant, actor,
-            new CreateProductionDefinitionRequest(Entity, plant, output.VariantId, "Discrete", version.Id, null, null, today, null, null, null), CancellationToken.None);
+            new CreateProductionDefinitionRequest(Entity, wipPlant, output.VariantId, "Discrete", version.Id, null, null, today, null, null, null), CancellationToken.None);
         var wipGuardOrder = await manufacturing.CreateProductionOrderAsync(Tenant, actor,
-            new CreateProductionOrderRequest(Entity, plant, output.VariantId, 2m, "KG", today, ProductionDefinitionId: definition.Id), Guid.CreateVersion7(), CancellationToken.None);
+            new CreateProductionOrderRequest(Entity, wipPlant, output.VariantId, 2m, "KG", today, ProductionDefinitionId: definition.Id), Guid.CreateVersion7(), CancellationToken.None);
         wipGuardOrder = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, wipGuardOrder.Id, "release", wipGuardOrder.RowVersion, Guid.CreateVersion7(), CancellationToken.None);
         wipGuardOrder = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, wipGuardOrder.Id, "start", wipGuardOrder.RowVersion, Guid.CreateVersion7(), CancellationToken.None);
         var wipLowCostFact = new RecordCostFactRequest("Acceptance", $"T30-WIP-LOW:{Guid.CreateVersion7():N}", "Material", 1m, "EGP", 1m, today, $"t30-wip-low:{Guid.CreateVersion7():N}");
         await manufacturing.RecordCostFactAsync(Tenant, actor, wipGuardOrder.Id, wipLowCostFact, CancellationToken.None);
+        var retainedLossCostFact = new RecordCostFactRequest("Acceptance", $"T30-WIP-LOSS:{Guid.CreateVersion7():N}", "Loss", 2m, "EGP", null, today, $"t30-wip-loss:{Guid.CreateVersion7():N}");
+        await manufacturing.RecordCostFactAsync(Tenant, actor, wipGuardOrder.Id, retainedLossCostFact, CancellationToken.None);
         var scrapRequest = new ScrapReportRequest(0.1m, "KG", "ProcessScrap", "T30 controlled scrap replay", $"t30-scrap:{Guid.CreateVersion7():N}");
         await manufacturing.ReportScrapAsync(Tenant, actor, wipGuardOrder.Id, scrapRequest, Guid.CreateVersion7(), CancellationToken.None);
         await manufacturing.ReportScrapAsync(Tenant, actor, wipGuardOrder.Id, scrapRequest, Guid.CreateVersion7(), CancellationToken.None);
+        var wipPolicyCreator = Guid.CreateVersion7();
+        var wipPolicy = await manufacturing.CreateOutputCostAllocationPolicyAsync(Tenant, wipPolicyCreator, Entity, wipPlant,
+            new CreateOutputCostAllocationPolicyRequest(today.AddDays(-1), "RetainInWip", "RetainInWip",
+                [new("Good", output.VariantId, 2m, "Percentage", 100m)]), CancellationToken.None);
+        await manufacturing.ApproveOutputCostAllocationPolicyAsync(Tenant, Guid.CreateVersion7(), Entity, wipPlant,
+            wipPolicy.Id, CancellationToken.None);
         Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_manufacturing.production_scrap where tenant_id=$1 and production_order_id=$2 and idempotency_key=$3", Tenant.Value, wipGuardOrder.Id, scrapRequest.IdempotencyKey));
         var changedScrapReplay = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.ReportScrapAsync(Tenant, actor, wipGuardOrder.Id,
             scrapRequest with { Quantity = 0.2m }, Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.idempotency_conflict", changedScrapReplay.Code);
         var overAllocatedRequest = new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-wip-overallocation:{Guid.CreateVersion7():N}",
-            WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId);
+            WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId,
+            ProductVariantId: output.VariantId, EffectiveDate: today.AddDays(-1));
         var overAllocatedIntent = await manufacturing.PrepareOutputIntentAsync(Tenant, actor, wipGuardOrder.Id, overAllocatedRequest,
             2m, "EGP", output.VariantId, CancellationToken.None);
         wipGuardOrder = await manufacturing.GetProductionOrderAsync(Tenant, wipGuardOrder.Id, CancellationToken.None)
@@ -334,20 +497,31 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var overAllocatedOperationId = await inventory.ReceiveAsync(Tenant.Value, actor,
             new Shared.Contracts.Inventory.InventoryMovementRequest(output.VariantId, Entity, warehouse.WarehouseId, warehouse.LocationId,
                 1m, output.UomId, 1m, "manufacturing", wipGuardOrder.Id, overAllocatedRequest.IdempotencyKey, today, today,
-                "ProductionOutput", UnitCost: 2m, CurrencyCode: "EGP"), CancellationToken.None);
+                "ProductionOutput", UnitCost: overAllocatedIntent.UnitCostSnapshot!.Value, CurrencyCode: "EGP"), CancellationToken.None);
         var overAllocatedEvidence = await inventory.GetOperationSnapshotAsync(Tenant.Value, Entity, overAllocatedOperationId, CancellationToken.None)
             ?? throw new InvalidOperationException("T30 WIP guard receipt evidence was not persisted.");
-        var overBudget = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.CommitOutputIntentAsync(Tenant, actor, wipGuardOrder.Id,
-            overAllocatedIntent, overAllocatedOperationId, overAllocatedEvidence, Guid.CreateVersion7(), CancellationToken.None));
-        Assert.Equal("manufacturing.output_cost_exceeds_approved", overBudget.Code);
+        var mismatchedOutputEvidence = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.CommitOutputIntentAsync(Tenant, actor, wipGuardOrder.Id,
+            overAllocatedIntent, overAllocatedOperationId, overAllocatedEvidence with { ValuationAmount = 2m }, Guid.CreateVersion7(), CancellationToken.None));
+        Assert.Equal("manufacturing.inventory_operation_mismatch", mismatchedOutputEvidence.Code);
         Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and id=$2 and inventory_receipt_status='Pending' and final_value is null", Tenant.Value, overAllocatedIntent.Response.Id));
         Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3 and idempotency_key=$4", Tenant.Value, Entity, wipGuardOrder.Id, overAllocatedRequest.IdempotencyKey));
+        var committedWipOutput = await manufacturing.CommitOutputIntentAsync(Tenant, actor, wipGuardOrder.Id,
+            overAllocatedIntent, overAllocatedOperationId, overAllocatedEvidence, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal("Committed", committedWipOutput.ReceiptStatus);
+        Assert.Equal(0.5m, overAllocatedIntent.AllocatedCostSnapshot);
+        Assert.Equal(0.5m, await ScalarDecimalAsync(connection,
+            "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, overAllocatedIntent.Response.Id));
+        Assert.Equal(3m, (await manufacturing.GetProductionCostAsync(Tenant, wipGuardOrder.Id, CancellationToken.None)).TotalCost);
+        Assert.Equal(2m, await ScalarDecimalAsync(connection,
+            "select sum(amount) from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2 and cost_category='Loss'", Tenant.Value, wipGuardOrder.Id));
+        var originallyAllocatedValue = overAllocatedIntent.AllocatedCostSnapshot;
+        Assert.Equal(originallyAllocatedValue, await ScalarDecimalAsync(connection, "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, overAllocatedIntent.Response.Id));
         await manufacturing.RecordCostFactAsync(Tenant, actor, wipGuardOrder.Id,
             new RecordCostFactRequest("Acceptance", $"T30-WIP-MATCH:{Guid.CreateVersion7():N}", "Machine", 1m, "EGP", null, today, $"t30-wip-match:{Guid.CreateVersion7():N}"), CancellationToken.None);
         var recoveredWithinApprovedWip = await manufacturing.CommitOutputIntentAsync(Tenant, actor, wipGuardOrder.Id,
             overAllocatedIntent, overAllocatedOperationId, overAllocatedEvidence, Guid.CreateVersion7(), CancellationToken.None);
         Assert.Equal("Committed", recoveredWithinApprovedWip.ReceiptStatus);
-        Assert.Equal(2m, await ScalarDecimalAsync(connection, "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, overAllocatedIntent.Response.Id));
+        Assert.Equal(originallyAllocatedValue, await ScalarDecimalAsync(connection, "select final_value from business_manufacturing.production_output where tenant_id=$1 and id=$2", Tenant.Value, overAllocatedIntent.Response.Id));
         var currentWipGuardOrder = await manufacturing.GetProductionOrderAsync(Tenant, wipGuardOrder.Id, CancellationToken.None)
             ?? throw new InvalidOperationException("T30 WIP guard order was not readable after output recovery.");
         var cancelledWipGuardOrder = await manufacturing.TransitionProductionOrderAsync(Tenant, actor, currentWipGuardOrder.Id, "cancel",
@@ -379,7 +553,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var requirement = Assert.Single(await manufacturing.ListMaterialsAsync(Tenant, order.Id, CancellationToken.None));
         var missingOutputCost = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, order.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-output-cost-missing:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId,
-                LocationId: warehouse.LocationId, EnteredUomId: output.UomId), Guid.CreateVersion7(), CancellationToken.None));
+                LocationId: warehouse.LocationId, EnteredUomId: output.UomId, EffectiveDate: today), Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_cost_source_missing", missingOutputCost.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, order.Id));
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3", Tenant.Value, Entity, order.Id));
@@ -392,7 +566,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             new RecordCostFactRequest("Acceptance", $"T30-TINY:{Guid.CreateVersion7():N}", "Material", 0.0000001m, "EGP", 1m, today, $"t30-tiny-cost:{Guid.CreateVersion7():N}"), CancellationToken.None);
         var unrepresentableOutput = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, tinyCostOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-tiny-output:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId,
-                LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId), Guid.CreateVersion7(), CancellationToken.None));
+                LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId, EffectiveDate: today), Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_cost_precision_insufficient", unrepresentableOutput.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, tinyCostOrder.Id));
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3", Tenant.Value, Entity, tinyCostOrder.Id));
@@ -407,7 +581,8 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             new RecordCostFactRequest("Acceptance", $"T30-LOSS:{Guid.CreateVersion7():N}", "Loss", 2m, "EGP", 1m, today, $"t30-loss-cost:{Guid.CreateVersion7():N}"), CancellationToken.None);
         var unresolvedLossReceipt = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, unresolvedLossOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-unallocated-loss-output:{Guid.CreateVersion7():N}",
-                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId),
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId,
+                EffectiveDate: today.AddDays(-2)),
             Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_cost_allocation_required", unresolvedLossReceipt.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, unresolvedLossOrder.Id));
@@ -415,7 +590,8 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var bypassServiceLossIntent = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.PrepareOutputIntentAsync(Tenant, actor,
             unresolvedLossOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-unallocated-loss-direct-intent:{Guid.CreateVersion7():N}",
-                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId),
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId,
+                EffectiveDate: today.AddDays(-2)),
             10m, "EGP", output.VariantId, CancellationToken.None, expectedTotalCost: 12m));
         Assert.Equal("manufacturing.output_cost_allocation_required", bypassServiceLossIntent.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, unresolvedLossOrder.Id));
@@ -432,7 +608,8 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var staleCostIntent = await Assert.ThrowsAsync<ManufacturingException>(() => manufacturing.PrepareOutputIntentAsync(Tenant, actor,
             staleCostOrder.Id,
             new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-stale-cost-intent:{Guid.CreateVersion7():N}",
-                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId),
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, ProductVariantId: output.VariantId,
+                EffectiveDate: today),
             10m, "EGP", output.VariantId, CancellationToken.None, expectedTotalCost: staleOutputSnapshot.TotalCost));
         Assert.Equal("manufacturing.concurrency_conflict", staleCostIntent.Code);
         Assert.Equal(0L, await CountAsync(connection, "select count(*) from business_manufacturing.production_output where tenant_id=$1 and production_order_id=$2", Tenant.Value, staleCostOrder.Id));
@@ -445,7 +622,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         {
             Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_manufacturing.production_order where tenant_id=$1 and id=$2 and ordered_base_quantity is null and order_conversion_factor_snapshot is null and not order_conversion_verified", Tenant.Value, order.Id));
             var unverifiedLegacyOutput = new OutputReportRequest(1m, "KG", IdempotencyKey: $"t30-output-legacy-uom:{Guid.CreateVersion7():N}",
-                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId);
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, EffectiveDate: today);
             var conversionNotVerified = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, order.Id,
                 unverifiedLegacyOutput, Guid.CreateVersion7(), CancellationToken.None));
             Assert.Equal("manufacturing.output_conversion_history_unverified", conversionNotVerified.Code);
@@ -456,7 +633,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             await ExecuteSqlAsync(connection, "update business_manufacturing.production_order set ordered_base_quantity=$1,order_conversion_factor_snapshot=$2,order_conversion_verified=true where tenant_id=$3 and id=$4", trustedOrderConversion![0], trustedOrderConversion[1], Tenant.Value, order.Id);
         }
         var untrustedOutputUom = new OutputReportRequest(1m, "EA", IdempotencyKey: $"t30-output-uom-mismatch:{Guid.CreateVersion7():N}",
-            WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId);
+            WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: output.UomId, EffectiveDate: today);
         var uomMismatch = await Assert.ThrowsAsync<ManufacturingException>(() => execution.ReportOutputAsync(Tenant, actor, order.Id,
             untrustedOutputUom, Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.output_uom_invalid", uomMismatch.Code);
@@ -510,7 +687,8 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             try
             {
                 var request = new OutputReportRequest(6000m, outputGramUom.UomCode, IdempotencyKey: key, WarehouseId: warehouse.WarehouseId,
-                    LocationId: warehouse.LocationId, EnteredUomId: outputGramUom.UomId, ConversionFactorSnapshot: outputGramUom.FactorToBase);
+                    LocationId: warehouse.LocationId, EnteredUomId: outputGramUom.UomId, ConversionFactorSnapshot: outputGramUom.FactorToBase,
+                    EffectiveDate: today);
                 var response = await execution.ReportOutputAsync(Tenant, actor, order.Id, request,
                     Guid.CreateVersion7(), CancellationToken.None);
                 return (Response: (ProductionOutputResponse?)response, ErrorCode: (string?)null, Request: request);
@@ -599,7 +777,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var secondOutputRequest = new OutputReportRequest(2000m, outputGramUom.UomCode,
             IdempotencyKey: $"t30-output-second-partial:{Guid.CreateVersion7():N}", WarehouseId: warehouse.WarehouseId,
             LocationId: warehouse.LocationId, EnteredUomId: outputGramUom.UomId,
-            ConversionFactorSnapshot: outputGramUom.FactorToBase);
+            ConversionFactorSnapshot: outputGramUom.FactorToBase, EffectiveDate: today);
         var regularSecondOutput = await execution.ReportOutputAsync(Tenant, actor, order.Id, secondOutputRequest,
             Guid.CreateVersion7(), CancellationToken.None);
         Assert.Equal(2000m, regularSecondOutput.Quantity);
@@ -620,7 +798,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         // The durable Pending intent must retain the original cost and request identity for recovery.
         var recoveryRequest = new OutputReportRequest(2000m, outputGramUom.UomCode, IdempotencyKey: $"t30-output-recovery:{Guid.CreateVersion7():N}",
             WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: outputGramUom.UomId,
-            ConversionFactorSnapshot: outputGramUom.FactorToBase);
+            ConversionFactorSnapshot: outputGramUom.FactorToBase, EffectiveDate: today);
         var pendingIntent = await manufacturing.PrepareOutputIntentAsync(Tenant, actor, order.Id, recoveryRequest,
             expectedThirdUnitCost, "EGP", output.VariantId, CancellationToken.None);
         Assert.Equal("Pending", pendingIntent.Response.ReceiptStatus);
@@ -805,6 +983,236 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             secondOutputRequest, Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal("manufacturing.idempotency_conflict", unknownLegacyUomReplay.Code);
         Assert.Equal(1L, await CountAsync(connection, "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='manufacturing' and source_document_id=$3 and idempotency_key=$4", Tenant.Value, Entity, order.Id, secondOutputRequest.IdempotencyKey));
+
+        // D14: a value-only correction changes carrying value and Ledger once,
+        // while preserving physical quantity and movement history.
+        var corrections = restartedFactory.Services.GetRequiredService<InventoryValueCorrectionRepository>();
+        var costBeforeCorrection = await ReadRowAsync(connection,
+            "select quantity,carrying_value,currency_code from business_inventory.cost_state where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            Tenant.Value, Entity, component.VariantId);
+        Assert.NotNull(costBeforeCorrection);
+        var movementCountBeforeCorrection = await CountAsync(connection,
+            "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            Tenant.Value, Entity, component.VariantId);
+        var correctionKey = $"t30-d14-value-only:{Guid.CreateVersion7():N}";
+        var correctionRequest = new CreateInventoryValueCorrectionRequest(component.VariantId, 1.25m,
+            ((string)costBeforeCorrection![2]).Trim(), today, correctionKey, "approved_cost_evidence");
+        var valuationBeforePriorDay = await restartedFactory.Services.GetRequiredService<InventoryService>()
+            .GetValuationAsync(Tenant.Value, new(Entity, component.VariantId, today.AddDays(-1)), CancellationToken.None);
+        var valuationBeforePostingDay = await restartedFactory.Services.GetRequiredService<InventoryService>()
+            .GetValuationAsync(Tenant.Value, new(Entity, component.VariantId, today), CancellationToken.None);
+        var correction = await corrections.CreateAsync(Tenant, actor, Entity, correctionRequest,
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal("CurrentStock", correction.CorrectionScope);
+        Assert.Equal("PendingApproval", correction.Status);
+        var approver = Guid.CreateVersion7();
+        var postedCorrection = await corrections.ApproveAndPostAsync(Tenant, approver, Entity, correction.Id,
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal("Posted", postedCorrection.Status);
+        Assert.Equal(1.25m, postedCorrection.PostedSignedValueDelta);
+        Assert.NotNull(postedCorrection.AccountingFactId);
+        var replayedCorrection = await corrections.ApproveAndPostAsync(Tenant, approver, Entity, correction.Id,
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(postedCorrection.AccountingFactId, replayedCorrection.AccountingFactId);
+        var changedCorrection = await Assert.ThrowsAsync<InventoryException>(() => corrections.CreateAsync(Tenant, actor,
+            Entity, correctionRequest with { SignedValueDelta = 2m }, Guid.CreateVersion7(), CancellationToken.None));
+        Assert.Equal("inventory.idempotency_conflict", changedCorrection.Code);
+
+        Assert.Equal(1L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_value_correction where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Tenant.Value, Entity, correction.Id));
+        var correctionAllocationId = (Guid)(await ScalarAsync(connection,
+            "select id from business_inventory.inventory_value_correction_allocation where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3 order by id limit 1",
+            Tenant.Value, Entity, correction.Id))!;
+        Assert.Equal(1L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_value_correction_event where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3",
+            Tenant.Value, Entity, correction.Id));
+        await using (var unscoped = new NpgsqlConnection(connection))
+        {
+            await unscoped.OpenAsync();
+            foreach (var table in new[] { "inventory_value_correction", "inventory_value_correction_allocation", "inventory_value_correction_event" })
+            {
+                await using var hiddenQuery = new NpgsqlCommand($"select count(*) from business_inventory.{table} where tenant_id=$1", unscoped);
+                hiddenQuery.Parameters.AddWithValue(Tenant.Value);
+                Assert.Equal(0L, Convert.ToInt64(await hiddenQuery.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+            }
+            await using var crossTenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", unscoped);
+            crossTenantContext.Parameters.AddWithValue(Guid.CreateVersion7().ToString("D"));
+            await crossTenantContext.ExecuteNonQueryAsync();
+            await using var crossTenantQuery = new NpgsqlCommand(
+                "select count(*) from business_inventory.inventory_value_correction where tenant_id=$1 and id=$2", unscoped);
+            crossTenantQuery.Parameters.AddWithValue(Tenant.Value);
+            crossTenantQuery.Parameters.AddWithValue(correction.Id);
+            Assert.Equal(0L, Convert.ToInt64(await crossTenantQuery.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+        }
+        var immutableCorrection = await Assert.ThrowsAsync<PostgresException>(() => ExecuteSqlAsync(connection,
+            "update business_inventory.inventory_value_correction set reason_code='tampered' where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Tenant.Value, Entity, correction.Id));
+        Assert.Equal("P0001", immutableCorrection.SqlState);
+        var immutableAllocation = await Assert.ThrowsAsync<PostgresException>(() => ExecuteSqlAsync(connection,
+            "delete from business_inventory.inventory_value_correction_allocation where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Tenant.Value, Entity, correctionAllocationId));
+        Assert.Equal("42501", immutableAllocation.SqlState);
+        var immutableEvent = await Assert.ThrowsAsync<PostgresException>(() => ExecuteSqlAsync(connection,
+            "delete from business_inventory.inventory_value_correction_event where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3",
+            Tenant.Value, Entity, correction.Id));
+        Assert.Equal("42501", immutableEvent.SqlState);
+
+        var costAfterCorrection = await ReadRowAsync(connection,
+            "select quantity,carrying_value,currency_code from business_inventory.cost_state where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            Tenant.Value, Entity, component.VariantId);
+        Assert.NotNull(costAfterCorrection);
+        Assert.Equal(Convert.ToDecimal(costBeforeCorrection[0], CultureInfo.InvariantCulture), Convert.ToDecimal(costAfterCorrection![0], CultureInfo.InvariantCulture));
+        Assert.Equal(Convert.ToDecimal(costBeforeCorrection[1], CultureInfo.InvariantCulture) + 1.25m, Convert.ToDecimal(costAfterCorrection[1], CultureInfo.InvariantCulture));
+        var valuationAfterPriorDay = await restartedFactory.Services.GetRequiredService<InventoryService>()
+            .GetValuationAsync(Tenant.Value, new(Entity, component.VariantId, today.AddDays(-1)), CancellationToken.None);
+        var valuationAfterPostingDay = await restartedFactory.Services.GetRequiredService<InventoryService>()
+            .GetValuationAsync(Tenant.Value, new(Entity, component.VariantId, today), CancellationToken.None);
+        Assert.Equal(valuationBeforePriorDay?.CarryingValue, valuationAfterPriorDay?.CarryingValue);
+        Assert.NotNull(valuationBeforePostingDay);
+        Assert.NotNull(valuationAfterPostingDay);
+        Assert.Equal(valuationBeforePostingDay!.CarryingValue + 1.25m, valuationAfterPostingDay!.CarryingValue);
+        var persistedEffectiveAt = (DateTime)(await ScalarAsync(connection,
+            "select effective_at from business_inventory.inventory_value_correction where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Tenant.Value, Entity, correction.Id))!;
+        Assert.Equal(today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), DateTime.SpecifyKind(persistedEffectiveAt, DateTimeKind.Utc));
+        Assert.Equal(1L, await CountAsync(connection,
+            "select count(*) from business_inventory.inventory_value_correction_event where tenant_id=$1 and legal_entity_id=$2 and correction_id=$3 and event_type='Posted' and accounting_fact_id=$4",
+            Tenant.Value, Entity, correction.Id, postedCorrection.AccountingFactId));
+        Assert.Equal(movementCountBeforeCorrection, await CountAsync(connection,
+            "select count(*) from business_inventory.stock_movement_entry where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            Tenant.Value, Entity, component.VariantId));
+        var correctionJournal = await ReadRowAsync(connection, """
+            select count(distinct f.id),count(distinct e.id),count(l.id),coalesce(sum(l.debit),0),coalesce(sum(l.credit),0)
+              from finance_ledger.accounting_fact f
+              join finance_ledger.journal_entry e on e.tenant_id=f.tenant_id and e.fact_id=f.id
+              join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.journal_entry_id=e.id
+             where f.tenant_id=$1 and f.legal_entity_id=$2 and f.id=$3 and f.fact_type='InventoryCostAdjustment' and f.status='Posted'
+            """, Tenant.Value, Entity, postedCorrection.AccountingFactId);
+        Assert.NotNull(correctionJournal);
+        Assert.Equal(1L, Convert.ToInt64(correctionJournal![0], CultureInfo.InvariantCulture));
+        Assert.Equal(1L, Convert.ToInt64(correctionJournal[1], CultureInfo.InvariantCulture));
+        Assert.Equal(2L, Convert.ToInt64(correctionJournal[2], CultureInfo.InvariantCulture));
+        Assert.Equal(1.25m, Convert.ToDecimal(correctionJournal[3], CultureInfo.InvariantCulture));
+        Assert.Equal(1.25m, Convert.ToDecimal(correctionJournal[4], CultureInfo.InvariantCulture));
+        Assert.Equal(1L, await CountAsync(connection,
+            "select count(*) from finance_ledger.accounting_fact where tenant_id=$1 and legal_entity_id=$2 and source_reference=$3 and status='Posted'",
+            Tenant.Value, Entity, $"inventory-value-correction:{correction.Id:N}"));
+
+        var migrationIssue = await restartedFactory.Services.GetRequiredService<InventoryService>().IssueAsync(Tenant, actor, Entity,
+            new ConfirmStockMovementRequest(byProduct.VariantId, warehouse.WarehouseId, warehouse.LocationId,
+                byProduct.UomId, 1m, today, today, $"t30-d14-upgrade-issue:{Guid.CreateVersion7():N}",
+                "inventory", Guid.CreateVersion7(), StockStatus.Available, byProductLotId, byProductSerialId,
+                CurrencyCode: "EGP"), Guid.CreateVersion7(), null, CancellationToken.None);
+        Assert.Equal("Confirmed", migrationIssue.Status);
+        await AssertValueCorrectionUpgradeBackfillAsync();
+    }
+
+    private static async Task AssertValueCorrectionUpgradeBackfillAsync()
+    {
+        var admin = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION");
+        Assert.False(string.IsNullOrWhiteSpace(admin), "Disposable migration administrator connection is required.");
+        var adminBuilder = new NpgsqlConnectionStringBuilder(admin);
+        Assert.True(adminBuilder.Database?.StartsWith("acceptance_", StringComparison.OrdinalIgnoreCase) == true,
+            "Migration upgrade verification must run only in the disposable acceptance database.");
+        await using var connection = new NpgsqlConnection(adminBuilder.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        var legacyConsumption = await ReadRowInTransactionAsync(connection, transaction, """
+            select c.tenant_id,c.legal_entity_id,c.id,c.movement_id,c.quantity,c.unit_cost,v.value_delta
+            from business_inventory.cost_layer_consumption c
+            join business_inventory.valuation_entry v on v.tenant_id=c.tenant_id
+              and v.legal_entity_id=c.legal_entity_id and v.movement_id=c.movement_id
+            order by c.consumed_at,c.id limit 1
+            """);
+        Assert.NotNull(legacyConsumption);
+        var tenantId = (Guid)legacyConsumption![0];
+        var legalEntityId = (Guid)legacyConsumption[1];
+        var consumptionId = (Guid)legacyConsumption[2];
+        var movementId = (Guid)legacyConsumption[3];
+        var quantity = Convert.ToDecimal(legacyConsumption[4], CultureInfo.InvariantCulture);
+        var sourceMovementValue = Convert.ToDecimal(legacyConsumption[6], CultureInfo.InvariantCulture);
+        Assert.True(quantity > 0m && sourceMovementValue < 0m);
+
+        // Model an earlier schema row whose rounded unit-cost product differs from
+        // the immutable movement value by a fraction; upgrade must conserve the
+        // original fact rather than multiplying the rounded snapshot.
+        await ExecuteInTransactionAsync(connection, transaction,
+            "update business_inventory.cost_layer_consumption set unit_cost=unit_cost+0.000001 where tenant_id=$1 and id=$2",
+            tenantId, consumptionId);
+        await ExecuteInTransactionAsync(connection, transaction, """
+            drop table business_inventory.inventory_value_correction_event;
+            drop table business_inventory.inventory_value_correction_allocation;
+            drop table business_inventory.inventory_value_correction;
+            alter table business_inventory.cost_layer_consumption drop column value_amount;
+            alter table business_inventory.cost_layer drop column remaining_carrying_value;
+            """);
+
+        var migrationPath = FindRepositoryFile("backend/DbMigrator/Database/bootstrap/inventory-forward-fix-value-only-corrections.sql");
+        var migrationSql = await File.ReadAllTextAsync(migrationPath);
+        await ExecuteInTransactionAsync(connection, transaction, migrationSql);
+
+        var reconstructedMovementValue = await ScalarInTransactionAsync<decimal>(connection, transaction, """
+            select sum(c.value_amount) from business_inventory.cost_layer_consumption c
+            where c.tenant_id=$1 and c.legal_entity_id=$2 and c.movement_id=$3
+            """, tenantId, legalEntityId, movementId);
+        Assert.Equal(Math.Abs(sourceMovementValue), reconstructedMovementValue);
+        var layerReconciliation = await ReadRowInTransactionAsync(connection, transaction, """
+            select s.quantity,coalesce(sum(l.remaining_quantity),0),s.carrying_value,
+                   coalesce(sum(l.remaining_carrying_value),0)
+            from business_inventory.cost_state s
+            left join business_inventory.cost_layer l on l.tenant_id=s.tenant_id
+              and l.legal_entity_id=s.legal_entity_id and l.product_variant_id=s.product_variant_id
+            where s.tenant_id=$1 and s.legal_entity_id=$2 and s.product_variant_id=(
+                select product_variant_id from business_inventory.stock_movement_entry
+                where tenant_id=$1 and legal_entity_id=$2 and id=$3)
+            group by s.quantity,s.carrying_value
+            """, tenantId, legalEntityId, movementId);
+        Assert.NotNull(layerReconciliation);
+        Assert.Equal(Convert.ToDecimal(layerReconciliation![0], CultureInfo.InvariantCulture), Convert.ToDecimal(layerReconciliation[1], CultureInfo.InvariantCulture));
+        Assert.Equal(Convert.ToDecimal(layerReconciliation[2], CultureInfo.InvariantCulture), Convert.ToDecimal(layerReconciliation[3], CultureInfo.InvariantCulture));
+        await transaction.RollbackAsync();
+    }
+
+    private static string FindRepositoryFile(string relativePath)
+    {
+        for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(candidate)) return candidate;
+        }
+        throw new FileNotFoundException($"Could not locate governed repository file '{relativePath}'.");
+    }
+
+    private static async Task ExecuteInTransactionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        string sql, params object[] values)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<T> ScalarInTransactionAsync<T>(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        string sql, params object[] values)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value);
+        var result = await command.ExecuteScalarAsync();
+        return result is null ? throw new InvalidOperationException("Expected migration evidence was missing.")
+            : (T)Convert.ChangeType(result, typeof(T), CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<object[]?> ReadRowInTransactionAsync(NpgsqlConnection connection,
+        NpgsqlTransaction transaction, string sql, params object[] values)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var value in values) command.Parameters.AddWithValue(value ?? DBNull.Value);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        var row = new object[reader.FieldCount];
+        reader.GetValues(row);
+        return row;
     }
 
     [Fact(DisplayName = "T33 valued inventory reversal crosses a closed period with exact Ledger reconciliation")]
@@ -954,6 +1362,24 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
                 ? $"Canonical seeded variant {variantId:D} is not visible for tenant {Tenant.Value:D}."
                 : $"Canonical seeded variant {variantId:D} is visible as product {seededState[1]}, but its base UOM is {seededState[2] ?? "<missing>"} (is_base={seededState[3]}); expected {code}.");
         }
+        return ((Guid)row![0], (Guid)row[1]);
+    }
+
+    private static async Task<(Guid VariantId, Guid UomId)> ReadAlternativeVariantAsync(string connection, string uomCode, params Guid[] excludedVariants)
+    {
+        var row = await ReadRowAsync(connection, """
+            select pu.variant_id,pu.uom_id
+              from foundation_catalog.product_uom pu
+              join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id
+              join business_inventory.product_inventory_profile p on p.tenant_id=pu.tenant_id
+                    and p.product_variant_id=pu.variant_id and p.legal_entity_id=$2
+             where pu.tenant_id=$1 and pu.is_base and u.code=$3
+               and not (pu.variant_id=any($4::uuid[]))
+               and not exists(select 1 from business_inventory.stock_movement_entry m
+                               where m.tenant_id=p.tenant_id and m.legal_entity_id=p.legal_entity_id and m.product_variant_id=p.product_variant_id)
+             order by pu.variant_id limit 1
+            """, Tenant.Value, Entity, uomCode, excludedVariants);
+        Assert.NotNull(row);
         return ((Guid)row![0], (Guid)row[1]);
     }
 

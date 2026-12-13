@@ -145,6 +145,22 @@ public sealed record InternalTransferFactPayload(decimal SourceAmount, string So
 public sealed record InventoryValuationFactPayload(decimal Amount, string CurrencyCode, string InventoryGroup, string ValuationRole,
     decimal Quantity = 0m, decimal UnitCost = 0m, Guid? ProductVariantId = null, Guid? MovementId = null,
     string? BaseCurrencyCode = null, decimal? BaseAmount = null) : IAccountingFactPayload;
+/// <summary>
+/// Immutable value-only inventory correction. Positive amounts increase carrying value; negative amounts decrease it.
+/// Correction identity is stable independently of any physical stock movement.
+/// </summary>
+public sealed record InventoryValueCorrectionPayload(
+    Guid CorrectionId,
+    decimal SignedAmount,
+    string CurrencyCode,
+    decimal SignedBaseAmount,
+    string BaseCurrencyCode,
+    string InventoryGroup,
+    string SourceDocumentReference,
+    string? SourceLineReference,
+    Guid? OriginalReceiptMovementId,
+    string ReasonCode,
+    string? ExchangeRateSnapshotReference = null) : IAccountingFactPayload;
 public sealed record InventoryValuationReversalPayload(Guid OriginalFactId, Guid OriginalMovementId, Guid ReversalMovementId,
     string Reason) : IAccountingFactPayload;
 public sealed record ExpenseRecognizedPayload(

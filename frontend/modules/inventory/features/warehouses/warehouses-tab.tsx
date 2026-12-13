@@ -16,7 +16,7 @@ export interface WarehousesTabProps {
 }
 
 export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps): React.JSX.Element {
-  const { t } = useTranslation("inventory");
+  const { t, i18n } = useTranslation("inventory");
 
   const [isAddWarehouseOpen, setIsAddWarehouseOpen] = useState(false);
   const [selectedWarehouseForLocations, setSelectedWarehouseForLocations] = useState<string | null>(
@@ -119,16 +119,25 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
         {warehouses.length === 0 ? (
           <EmptyState title={t("warehouses.title")} description={t("common.empty")} />
         ) : (
-          <InventoryDataTable minWidth="1050px" ariaLabel={t("warehouses.title")}>
+          <InventoryDataTable minWidth="840px" tableLayout="fixed" tableDirection={i18n.dir()} ariaLabel={t("warehouses.title")}>
+            <colgroup>
+              <col style={{ width: "95px" }} />
+              <col style={{ width: "125px" }} />
+              <col style={{ width: "105px" }} />
+              <col style={{ width: "125px" }} />
+              <col style={{ width: "115px" }} />
+              <col style={{ width: "115px" }} />
+              <col style={{ width: "160px" }} />
+            </colgroup>
             <thead>
               <tr style={{ backgroundColor: "var(--color-surface-subtle, #f8fafc)", borderBottom: "1px solid var(--color-border-default)" }}>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.code")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.name")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.mode")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.status")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.pickingEnabled")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.putawayEnabled")}</th>
-                <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("warehouses.actions")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "start" }}>{t("warehouses.code")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "start" }}>{t("warehouses.name")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "start" }}>{t("warehouses.mode")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "start" }}>{t("warehouses.status")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>{t("warehouses.pickingEnabled")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>{t("warehouses.putawayEnabled")}</th>
+                <th style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>{t("warehouses.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -142,8 +151,8 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
                       backgroundColor: isSelected ? "var(--color-brand-subtle, rgba(16, 42, 67, 0.04))" : "transparent"
                     }}
                   >
-                    <td style={{ padding: "0.75rem 1rem", fontWeight: 600 }}>{w.code}</td>
-                    <td style={{ padding: "0.75rem 1rem" }}>
+                    <td style={{ padding: "0.5rem 0.375rem", fontWeight: 600 }}>{w.code}</td>
+                    <td style={{ padding: "0.5rem 0.375rem" }}>
                       <button
                         type="button"
                         onClick={() => setSelectedWarehouseForLocations(w.id)}
@@ -161,28 +170,38 @@ export function WarehousesTab({ legalEntityId, warehouses }: WarehousesTabProps)
                         {w.name}
                       </button>
                     </td>
-                    <td style={{ padding: "0.75rem 1rem" }}>
+                    <td style={{ padding: "0.5rem 0.375rem" }}>
                       {t(`warehouses.modes.${w.locationMode}` as any, { defaultValue: w.locationMode })}
                     </td>
-                    <td style={{ padding: "0.75rem 1rem" }}>
+                    <td style={{ padding: "0.5rem 0.375rem" }}>
                       <InventoryStatusBadge status={w.status} type="warehouse" />
                     </td>
-                    <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
-                      {t(w.pickingEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}
+                    <td style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.375rem" }}>
+                        <span>{t(w.pickingEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}</span>
+                        {canManageWarehouses && (
+                          <Button size="compact" variant="secondary" onPress={() => handlePickingChange(w)} isDisabled={configureWarehousePicking.isPending}
+                            aria-label={t(w.pickingEnabled ? "warehouses.disablePicking" : "warehouses.enablePicking")}>
+                            {t(w.pickingEnabled ? "common.disable" : "common.enable")}
+                          </Button>
+                        )}
+                      </div>
                     </td>
-                    <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
-                      {t(w.putawayEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}
+                    <td style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.375rem" }}>
+                        <span>{t(w.putawayEnabled ? "warehouses.pickingOn" : "warehouses.pickingOff")}</span>
+                        {canManageWarehouses && (
+                          <Button size="compact" variant="secondary" onPress={() => handlePutawayChange(w)} isDisabled={configureWarehousePutaway.isPending}
+                            aria-label={t(w.putawayEnabled ? "warehouses.disablePutaway" : "warehouses.enablePutaway")}>
+                            {t(w.putawayEnabled ? "common.disable" : "common.enable")}
+                          </Button>
+                        )}
+                      </div>
                     </td>
-                    <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
+                    <td style={{ padding: "0.5rem 0.375rem", textAlign: "center" }}>
                       <div style={{ display: "flex", gap: "0.375rem", justifyContent: "center" }}>
                         {canManageWarehouses && (
                           <>
-                            <Button variant="secondary" onPress={() => handlePickingChange(w)} isDisabled={configureWarehousePicking.isPending}>
-                              {t(w.pickingEnabled ? "warehouses.disablePicking" : "warehouses.enablePicking")}
-                            </Button>
-                            <Button variant="secondary" onPress={() => handlePutawayChange(w)} isDisabled={configureWarehousePutaway.isPending}>
-                              {t(w.putawayEnabled ? "warehouses.disablePutaway" : "warehouses.enablePutaway")}
-                            </Button>
                             {w.status !== "Active" && (
                               <Button variant="secondary" onPress={() => handleStatusChange(w.id, "Active")}>
                                 {t("warehouses.activate")}

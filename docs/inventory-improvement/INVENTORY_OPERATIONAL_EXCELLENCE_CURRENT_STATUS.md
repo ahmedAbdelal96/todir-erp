@@ -4,7 +4,138 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
-## Controlled operational delivery — current result, 2026-12-12
+## Final engineering closure — current, 2026-12-13
+
+Status remains **NOT_COMPLETE**. The prior automated UI interaction matrix is
+retained at **12/12**, and the earlier real-stack browser acceptance remains
+valid at its exact recorded scope. Current backend D13/D14 and financial test
+evidence is bound to the uncommitted worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; an exact commit SHA is pending.
+
+- Fresh disposable PostgreSQL TestId `inventory-final-closure-20261213d`
+  applied 339 ordered migration scripts from 29 module manifests and the
+  Development Seed using separate admin/runtime credentials. Integration
+  tests T30/T33/T46 plus D13 policy passed **4/4**; Inventory passed **39/39**;
+  Manufacturing **25/25**; Ledger D14 **4/4**. The runner reported successful
+  acceptance completion and removed its exact container/bind data. The outer
+  PowerShell wrapper returned exit 1 after green test summaries; no test or
+  cleanup error was emitted, so that wrapper anomaly is disclosed separately.
+- T30/T33 now have current PostgreSQL evidence for partial output allocations,
+  WIP and Ledger reconciliation, loss retained in WIP, actual journal facts,
+  correction effective date, source lineage, period rejection and reversal.
+  D14 also passed the forward-upgrade simulation and Ledger integration
+  coverage. This is synthetic policy verification, not a company policy
+  approval.
+- Release builds for Inventory, Manufacturing, Ledger, DbMigrator,
+  IntegrationTests and affected test projects passed with 0 warnings/errors.
+  Architecture tests passed **23/23**. OpenAPI contract now documents three
+  D14 paths and passes with Inventory at 65 paths; API drift/breaking checks,
+  31 module manifests, database policy, 342-file migration policy, frontend
+  boundaries/fixtures/localization, and 73 repository release controls pass.
+  pnpm emitted a non-failing engine warning because local Node is 24.15.0 and
+  package.json requests 24.13.0.
+- Optional warehouse policies passed **2/2** focused real-browser acceptance on
+  separate disposable migrated/seeded PostgreSQL runtimes (`inventory-final-in26-browser-20261213`,
+  `inventory-final-in27-browser-retry-20261213`). Putaway toggling produced/removed
+  suggestions without a receipt step. Picking was absent by default, enabled for
+  the exact lot/location/quantity, disabled again, and direct issue persisted the
+  remaining quantity. The IN27 Arabic screenshot was inspected. TypeScript,
+  frontend architecture fixtures and localization passed after the UI changes.
+  Both runners exited 0 and cleaned their owned container/data; no Docker volume
+  was added. These are bounded policy journeys, not full warehouse authorization
+  or mission acceptance.
+- D13 is implemented using versioned configurable legal-entity/plant
+  allocation rules. D14 supports append-only value-only current-stock
+  corrections for FIFO and Moving Average, preserving movement quantity and
+  historical journals; consumed source-specific value is exposed as
+  unapplied. Company-specific policy and historical recalculation are not
+  claimed.
+- Final-candidate Ledger regression passed **60/60** including real Worker
+  publication after RabbitMQ recovery. Run `inventory-final-ledger-rabbit-20261213`
+  applied 339 ordered scripts/29 manifests plus Development Seed. TRX:
+  `backend/Tests/Modules/Ledger/TestResults/inventory-final-ledger-full-verified.trx`.
+  The temporary broker used authenticated test credentials and ephemeral
+  `tmpfs`; container cleanup passed.
+- Analysis passed **46/46** on `inventory-final-analysis-20261213`, including
+  PostgreSQL integration tests and the Sales analyzer's exact **2,200 EGP**
+  assertion. Collections real-stack browser/API passed **1/1** on
+  `inventory-final-collections-e2e-20261213` using Development Seed,
+  PostgreSQL, API, AnalysisWorker and Vite. The six exact metrics were
+  **622,815 / 622,815 / 622,815 / 30,550 / 592,265 / 592,265 EGP**. The
+  populated result showed **35 recommendations** and **39 evidence items**.
+  Fresh Arabic, English and 390px Arabic screenshots were inspected at
+  `artifacts/analysis-acceptance/product-ux-20261208/collections/`.
+- Current focused QA-27 run passed **2/2** on fresh seeded disposable
+  PostgreSQL `inventory-final-qa27-20261213`: expired-lot issue remained blocked,
+  approved Quality scrap removed exactly 2 units once, replay returned the same
+  owner operation, and the restriction was released. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-qa27-20261213.trx`.
+  T13's expired-scrap acceptance is now PASS; full IN13 lot mutation/lineage
+  reconciliation remains open.
+- IN34 projection-mismatch recovery passed **1/1** on fresh migrated/seeded
+  PostgreSQL `inventory-final-in34-projection-20261213` (339 scripts / 29
+  manifests). The rebuild test repaired stale and missing balances, preserved
+  reservations, rejected an unsafe run and confirmed idempotent replay. TRX:
+  `backend/Tests/Integration/TestResults/inventory-in34-projection-20261213.trx`.
+  This is one recovery scenario, not completion of the IN34 incident matrix.
+- T29 integrated supplier-return financial acceptance passed **1/1** on fresh
+  seeded PostgreSQL `inventory-final-t29-return-20261213` (339 scripts/29
+  manifests). Partial PO receipts, exact invoice/credit-note adjustment,
+  balanced nonempty VendorCreditNote journal, return lineage and replay were
+  asserted. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-t29-return-20261213.trx`.
+  The combined multi-line physical return plus Quality disposition remains open.
+- T11 damaged-transfer receipt is now **PASS (bounded)**. Focused PostgreSQL
+  `InstantAndInTransitTransfersConserveStockAndAreReplaySafe` passed **1/1** on
+  `inventory-final-t11-damage-20261213`: damaged quantity entered destination
+  as unavailable, missing quantity remained in transit, good quantity was later
+  received, totals conserved, over-receipt had no effects, and a changed-status
+  replay conflicted. Real browser multi-line transfer flow passed **1/1** on
+  `inventory-final-t11-browser-copy-20261213`, asserting the Arabic damage
+  control is keyboard operable and persisted Available/Damaged/InTransit
+  balances. Screenshots inspected:
+  `artifacts/inventory-implementation-20261208/screenshots/21-transfer-damaged-receipt-ar.png` and
+  `artifacts/inventory-implementation-20261208/screenshots/12-transfer-multi-line-partial-ar.png`.
+  Additional Quality disposition lifecycle remains outside this exact oracle.
+- D14 value-correction API acceptance passed **1/1** on fresh seeded PostgreSQL
+  `inventory-final-d14-api-20261213` (339 scripts/29 manifests). Scoped create,
+  independent approval, self-approval denial, unauthorized create denial,
+  replay, changed-payload conflict, stable stock quantity and exactly one
+  Ledger fact were asserted. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-d14-api-20261213.trx`.
+  The strengthened final run `inventory-final-d14-value-reconcile-20261213`
+  passed **1/1** after independent carrying-value assertions were added: the
+  valued receipt increased Inventory carrying value by exactly 20 EGP and the
+  approved value correction increased it by exactly 1 EGP (total +21), alongside
+  the single posted Ledger fact and unchanged quantity. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-d14-valuation-reconcile-20261213.trx`.
+  A follow-up real API run `inventory-final-d14-read-auth-retry-20261213`
+  passed **1/1** after the test assertion was corrected to the canonical
+  `requestedSignedValueDelta` response field. It proves creator-only and
+  unprivileged list/detail requests are denied while the independent approver
+  can read the pending correction. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-d14-read-auth-retry-20261213.trx`.
+  This does not close export disclosure or the broader valuation/cost permission
+  matrix. The exact source-value delta is proven; full balance-to-Ledger incident
+  reconciliation remains open.
+- The current Inventory authorization API class passed **5/5** on fresh
+  migrated/seeded PostgreSQL `inventory-final-auth-class-20261213` (339
+  scripts/29 manifests). It covered branch-scoped reads, valued-receipt cost
+  permissions/redaction, D14 correction creation and independent approval,
+  transfer source/destination revocation and recovery, and count-posting
+  permission revalidation. TRX:
+  `backend/Tests/Integration/TestResults/inventory-final-auth-class-20261213.trx`.
+  Remaining browser, list/detail/export disclosure and multi-entity security
+  matrices remain separate.
+- Mandatory closure remains open: additional row-specific owner and
+  authorization/recovery acceptance, full IN33 population/concurrency/latency
+  work, remaining IN34 incident drills, and final individual ledger SHA
+  binding. T42 Sales/Collections financial regression was executed above.
+  IN29 is a
+  separate governed nonblocking deferral; IN35 is human operational signoff.
+  Do not report `READY_FOR_EXPLICIT_OPERATIONAL_ACCEPTANCE` or
+  `MODULE COMPLETE` from this bounded campaign.
+
+## Controlled operational delivery — historical snapshot, 2026-12-12
 
 This bounded assignment began at `9475dc910f0ddd814654cd490f878d8baced4506` and remains separate from the suspended open-ended Inventory mission. The transfer dialog supports stable dynamic lines from the existing two-line minimum through the backend's 100-line limit; its real browser create/ship/partial-receipt regression passed 1/1. The automated interaction matrix now has **12/12 measured PASS cases**. The previously interrupted Transfer-1 row was run once in a focused follow-up after associating visible labels with their controls. The broader Inventory mission remains **NOT COMPLETE**. Previously accepted scoped receipt/issue/revocation runtime remains 3/3. D13/D14, remaining IN33/IN34 work, and human IN35 remain unresolved.
 

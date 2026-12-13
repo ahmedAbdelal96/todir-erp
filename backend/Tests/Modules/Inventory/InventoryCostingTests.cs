@@ -75,6 +75,71 @@ public sealed class InventoryCostingTests
     }
 
     [Fact]
+    public void MovingAverageValueCorrectionChangesCarryingValueButPreservesQuantity()
+    {
+        var plan = InventoryValueCorrectionPlanner.PlanMovingAverage(7m, 35m, -2.345678m);
+
+        Assert.Equal(CostingMethod.MovingAverage, plan.CostingMethod);
+        Assert.Equal(7m, plan.QuantityBasis);
+        Assert.Equal(-2.345678m, plan.SignedValueDelta);
+        Assert.Equal(32.654322m, plan.ResultingCarryingValue);
+        Assert.Equal(7m, Assert.Single(plan.Allocations).QuantityBasis);
+    }
+
+    [Fact]
+    public void FifoValueCorrectionAllocatesByRemainingQuantityAndAssignsExactResidualDeterministically()
+    {
+        var first = new InventoryValueCorrectionLayer(Guid.Parse("00000000-0000-7000-8000-000000000001"),
+            Guid.CreateVersion7(), Guid.CreateVersion7(), new DateOnly(2026, 1, 1), 1m, 10m);
+        var second = new InventoryValueCorrectionLayer(Guid.Parse("00000000-0000-7000-8000-000000000002"),
+            Guid.CreateVersion7(), Guid.CreateVersion7(), new DateOnly(2026, 1, 1), 2m, 20m);
+        var third = new InventoryValueCorrectionLayer(Guid.Parse("00000000-0000-7000-8000-000000000003"),
+            Guid.CreateVersion7(), Guid.CreateVersion7(), new DateOnly(2026, 1, 2), 3m, 30m);
+
+        var forward = InventoryValueCorrectionPlanner.PlanFifo([third, first, second], 1m);
+        var reversed = InventoryValueCorrectionPlanner.PlanFifo([second, first, third], 1m);
+
+        Assert.Equal(6m, forward.QuantityBasis);
+        Assert.Equal(1m, forward.Allocations.Sum(allocation => allocation.SignedValueDelta));
+        Assert.Collection(forward.Allocations,
+            allocation => Assert.Equal(0.166667m, allocation.SignedValueDelta),
+            allocation => Assert.Equal(0.333333m, allocation.SignedValueDelta),
+            allocation => Assert.Equal(0.5m, allocation.SignedValueDelta));
+        Assert.Equal(forward.Allocations, reversed.Allocations);
+        Assert.Equal(61m, forward.ResultingCarryingValue);
+    }
+
+    [Fact]
+    public void FifoValueCorrectionRejectsAnyAllocationThatWouldMakeAnOpenLayerNegative()
+    {
+        var lowValueLayer = new InventoryValueCorrectionLayer(Guid.CreateVersion7(), Guid.CreateVersion7(),
+            Guid.CreateVersion7(), new DateOnly(2026, 1, 1), 1m, 0.1m);
+        var highValueLayer = new InventoryValueCorrectionLayer(Guid.CreateVersion7(), Guid.CreateVersion7(),
+            Guid.CreateVersion7(), new DateOnly(2026, 1, 2), 9m, 100m);
+
+        var error = Assert.Throws<InventoryException>(() =>
+            InventoryValueCorrectionPlanner.PlanFifo([lowValueLayer, highValueLayer], -2m));
+
+        Assert.Equal("inventory.value_correction_exceeds_fifo_layer_value", error.Code);
+    }
+
+    [Fact]
+    public void SourceReceiptValueCorrectionPostsOnlyOpenShareAndReturnsConsumedShareUnapplied()
+    {
+        var sourceMovementId = Guid.CreateVersion7();
+        var sourceLayer = new InventoryValueCorrectionLayer(Guid.CreateVersion7(), Guid.CreateVersion7(),
+            sourceMovementId, new DateOnly(2026, 1, 1), 7m, 35m);
+
+        var plan = InventoryValueCorrectionPlanner.PlanSourceReceiptCostCorrection(sourceLayer, 10m, 3m, 5m);
+
+        Assert.Equal(7m, plan.QuantityBasis);
+        Assert.Equal(3.5m, plan.SignedValueDelta);
+        Assert.Equal(1.5m, plan.UnappliedConsumedValueDelta);
+        Assert.Equal(sourceMovementId, plan.Allocations[0].SourceMovementId);
+        Assert.Equal(7m, sourceLayer.RemainingQuantity);
+    }
+
+    [Fact]
     public void IssueCannotCreateAccidentalNegativeStock()
     {
         var error = Assert.Throws<InventoryException>(() => InventoryCosting.IssueMovingAverage(Empty, 1m));

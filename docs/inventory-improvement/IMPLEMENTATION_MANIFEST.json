@@ -2,10 +2,33 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "aec19d5fe7b440a8d7f1fc1f6973a4257b947437",
-  "candidateStatus": "Automated 1/20/100 Inventory UI interaction matrix measured 12/12; broader Inventory mission remains suspended and NOT COMPLETE",
+  "sourceSha": "ef98adc5f721edc3c3331dd222c8941bb11f711b",
+  "candidateStatus": "Final engineering checkpoint based on ef98adc5f721edc3c3331dd222c8941bb11f711b; D13/D14, damaged-transfer, authorization, Picking/putaway policies and current focused evidence preserved; mission remains NOT_COMPLETE.",
   "execution": "local-only",
-  "currentClosureRuntime": "Focused Transfer-1 follow-up on aec19d5fe7b440a8d7f1fc1f6973a4257b947437: accessible transfer controls; 337 ordered migrations + Development Seed; Playwright 1/1 with trace and bounded timeouts; 8 interactions, one confirmation, create 361ms, shipment 263ms, persisted Received 1/1/1, source 10 to 9, destination 0 to 1. Combined automated matrix is 12/12. Broader mission remains suspended.",
+  "currentClosureRuntime": "Inventory D13/D14 final-candidate tests: Integration 4/4, Inventory 39/39, Manufacturing 25/25, Ledger D14 4/4 on inventory-final-closure-20261213d (339 scripts/29 manifests + Development Seed). Follow-up Ledger full suite 60/60 incl. real Worker broker recovery on inventory-final-ledger-rabbit-20261213; Analysis 46/46 incl. Sales 2,200 EGP on inventory-final-analysis-20261213; Collections real-stack browser/API 1/1 on inventory-final-collections-e2e-20261213 with exact 622815/30550/592265 EGP metrics and observed 35 recommendations/39 evidence items. Broad closure remains NOT_COMPLETE. Focused current-worktree browser acceptance: IN26 and IN27 passed 1/1 each on separate disposable 339-script/29-manifest Development Seed runtimes; frontend typecheck/architecture/localization passed. IN34 real Inventory Worker broker redelivery passed 1/1 on disposable PostgreSQL + ephemeral RabbitMQ; exact-container cleanup succeeded and volume count remained 71.",
+  "finalEngineeringClosure": {
+    "baselineSha": "ef98adc5f721edc3c3331dd222c8941bb11f711b",
+    "status": "NOT_COMPLETE",
+    "ledgerFull": "60/60 PASS; inventory-final-ledger-rabbit-20261213; 339 ordered scripts/29 manifests; real Worker broker recovery PASS; ephemeral RabbitMQ tmpfs cleaned; TRX backend/Tests/Modules/Ledger/TestResults/inventory-final-ledger-full-verified.trx",
+    "analysis": "46/46 PASS; inventory-final-analysis-20261213; exact Sales analyzer 2200 EGP; TRX backend/Tests/Modules/Analysis/TestResults/inventory-final-analysis-20261213.trx",
+    "qualityT13": "QA-27 2/2 PASS; inventory-final-qa27-20261213; expired-lot normal issue denied, approved scrap posted once, idempotent replay and released restriction; TRX backend/Tests/Integration/TestResults/inventory-final-qa27-20261213.trx",
+    "d14Api": "1/1 PASS; inventory-final-d14-api-20261213; strengthened fresh runtime inventory-final-d14-value-reconcile-20261213 also passed 1/1 and independently verifies carrying value +20 EGP receipt then +1 EGP correction, one Ledger fact and unchanged physical quantity; inventory-final-d14-read-auth-retry-20261213 passed 1/1 for creator/unprivileged list/detail denial and reviewer read access; export disclosure remains open; TRX backend/Tests/Integration/TestResults/inventory-final-d14-valuation-reconcile-20261213.trx and backend/Tests/Integration/TestResults/inventory-final-d14-read-auth-retry-20261213.trx",
+    "inventoryAuthorization": "5/5 PASS; inventory-final-auth-class-20261213; 339 scripts/29 manifests + Development Seed; branch read scope, valued receipt cost permission/redaction, D14 create/approve, transfer source/destination revocation/recovery, physical-count post reauthorization; browser and remaining scope/disclosure matrices remain open; TRX backend/Tests/Integration/TestResults/inventory-final-auth-class-20261213.trx",
+    "in34ProjectionMismatch": "1/1 PASS; inventory-final-in34-projection-20261213; 339 scripts/29 manifests + Development Seed; stale/missing projection repair, reservation preservation, unsafe invocation rejection and idempotent replay; TRX backend/Tests/Integration/TestResults/inventory-in34-projection-20261213.trx; other IN34 incident drills remain open",
+    "t29SupplierReturn": "1/1 PASS (bounded); inventory-final-t29-return-20261213; 339 scripts/29 manifests + Development Seed; partial PO receipts, invoice/SupplierCredit correction, balanced journal, return lineage and replay; combined multi-line physical return + Quality disposition remains open; TRX backend/Tests/Integration/TestResults/inventory-final-t29-return-20261213.trx",
+    "t11DamagedTransferReceipt": "PostgreSQL 1/1 PASS; inventory-final-t11-damage-20261213; damaged destination stock is unavailable, outstanding shipment remains InTransit, later good receipt conserves total quantity, changed-status replay conflicts; real browser 1/1 PASS inventory-final-t11-browser-copy-20261213 with keyboard-operable Arabic damage control and persisted Available/Damaged/InTransit assertions; inspected screenshots artifacts/inventory-implementation-20261208/screenshots/21-transfer-damaged-receipt-ar.png and 12-transfer-multi-line-partial-ar.png",
+    "collections": "1/1 real-stack Playwright PASS; inventory-final-collections-e2e-20261213; exact six metrics 622815/622815/622815/30550/592265/592265 EGP; observed 35 recommendations and 39 evidence items; screenshots inspected",
+    "remaining": [
+      "T29 combined multi-line physical return with SupplierCredit and Quality disposition reconciliation; remaining owner/source-lineage integrations.",
+      "Remaining branch/entity/read/detail/export/cost-disclosure and browser transition-revocation/recovery matrices.",
+      "IN33 large-population, high-cardinality, repeated percentile, movement/concurrency, count/rebuild/broker/Ledger rollback workloads; no production-capacity claim.",
+      "IN34 induced Inventory-to-Ledger value mismatch, recalculation, opening-incident and RLS drills; projection rebuild and broker redelivery are bounded passes.",
+      "Reconcile all remaining PARTIAL/NOT RUN INV/T/IN ledger rows and final-source release gates; IN35 human operational signoff remains separate."
+    ],
+    "testedSourceIdentity": "Runtime code tests ran against the current worktree derived from baseline ef98adc5f721edc3c3331dd222c8941bb11f711b. The final browser and Worker runs completed before this checkpoint documentation/manifest update; no production source changed after those runs. The pushed commit is reported separately.",
+    "warehouseOptionalPolicies": "PASS 2/2 real browser: inventory-final-in26-browser-20261213 and inventory-final-in27-browser-retry-20261213; 339 ordered scripts/29 manifests + Development Seed each; default-off toggles, suggestions, direct issue quantity persisted; screenshot for IN27 inspected.",
+    "in34WorkerRecovery": "PASS 1/1 current-worktree real Worker broker redelivery; inventory-final-in34-worker-20261213; 339 scripts/29 manifests + Development Seed; Inventory movement/value/Ledger effects unchanged, one Inbox and Projects fact; TRX backend/Tests/Integration/TestResults/inventory-final-in34-worker-recovery-20261213.trx; PostgreSQL/RabbitMQ exact containers and bind data cleaned, Docker volume count 71."
+  },
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
   "measurementCampaign": {
@@ -104,7 +127,9 @@
     "inventoryClosureFresh": "29/29 in 54s on fresh todir_inventory_closure_20261211d using erp_app after source d60f8914; canonical 328/328 migration/seed; final Inventory regression after Manufacturing valuation changes",
     "inventoryLargeBalancePaging": "PASS 1/1 targeted fresh local run; 1,000 balance positions paged in ten batches with final-row assertion in 44 seconds",
     "apiComposition": "5/5 on the local 328-script runtime against todir_inventory_transfer_doc_20261209j after scoped transfer-document read authorization and line-receipt route changes",
-    "ledger": "56/56",
+    "ledger": "60/60 on final candidate disposable PostgreSQL + RabbitMQ; real Worker recovery included",
+    "analysis": "46/46; PostgreSQL integration included; Sales oracle 2200 EGP",
+    "collectionsOracle": "PASS 1/1 real-stack; 622815/30550/592265 EGP; observed 35 recommendations/39 evidence rows",
     "catalog": "18/18",
     "financeBase": "35/35",
     "architecture": "23/23",
@@ -173,7 +198,7 @@
       "transferDynamicLines": "PASS: stable dynamic add/remove lines from two-line minimum to 100-line cap; existing contract; real-stack browser regression 1/1 includes shipment and partial receipt."
     },
     "sourceSha": "faac456f460ddb77cc4f943ecc00d32d1541e9b5",
-    "t39InventoryOutboxRecovery": "PASS 1/1 in 1:19 on fresh migrated/seeded PostgreSQL + RabbitMQ; 512 seeded backlog events drained before target Expenses/StockIssued publication; no duplicate Project facts/Inbox or Inventory/Ledger effects; consumer-crash nack/requeue remains unproven; TRX backend/Tests/Integration/TestResults/inventory-t39-stock-outbox-20261212b.trx",
+    "t39InventoryOutboxRecovery": "Historical StockIssued backlog-drain evidence remains valid at its recorded source. Current-source consumer-channel close/requeue/redelivery additionally passed 1/1 in inventory-final-in34-worker-20261213; see finalEngineeringClosure.in34WorkerRecovery and TRX backend/Tests/Integration/TestResults/inventory-final-in34-worker-recovery-20261213.trx.",
     "t30": "PASS 1/1 on todir_inventory_owner_20261211c; partial Good output values 15+10=25 EGP, four Posted facts and non-empty balanced journals",
     "t33": "PASS 1/1 on todir_inventory_owner_20261211c; closed-period rejection and later-period Inventory reversal",
     "t46In33": "PASS 3/3 sequential repetitions on one fresh migrated/seeded local PostgreSQL database; 1/20/100/500-line median transaction times 666.6/1430.9/5716.4/25981.9 ms, 500-line range 24968.8-26552.5 ms, 49/676/3316/16516 DB commands per run and 8/8 hot-product commits; backend workload only, no employee-effort or production-capacity claim; TRXs docs/inventory-improvement evidence and backend/Tests/Integration/TestResults/inventory-t46-repeat-{1,2,3}-20261212.trx",
@@ -189,12 +214,11 @@
     "t39Cleanup": "PASS disposable PostgreSQL/RabbitMQ cleanup; no containers remained; Docker volume count 71 before and after"
   },
   "unresolvedMandatoryOracles": [
-    "remaining INV/T/IN matrix reconciliation",
-    "remaining owner financial/reversal acceptance",
-    "large-population/performance/user-effort measurements",
-    "IN34 incident drills beyond projection rebuild",
-    "migration-upgrade/RLS and canonical shared Development runtime recovery",
-    "final affected-module regression and release gates"
+    "T29 combined multi-line physical return, supplier credit and Quality disposition reconciliation; other remaining owner/source-lineage integration rows such as T31.",
+    "Remaining branch/entity/read/detail/export/cost-disclosure and browser revocation/recovery cases.",
+    "IN33 large-population/high-cardinality/performance/concurrency/rebuild/rollback workloads and any remaining exact T46/T48 oracles.",
+    "IN34 induced Inventory-to-Ledger mismatch, recalculation, opening-incident and RLS drills; projection and Worker broker-recovery drills are already bounded PASS.",
+    "All other individual Closure Ledger rows still marked PARTIAL or NOT RUN, final-source release-gate reconciliation, and separate human IN35 signoff."
   ],
   "deferredOrDependencies": [
     "historical FX",

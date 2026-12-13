@@ -152,6 +152,9 @@ public interface ITransactionalInventoryLedgerPostingCapability
     Task<LedgerPostingResult> PostInventoryValuationAsync(ITransactionContext context,
         AccountingFactEnvelope<IAccountingFactPayload> fact, InventoryValuationFactPayload payload,
         CancellationToken cancellationToken = default);
+    Task<LedgerPostingResult> PostInventoryValueCorrectionAsync(ITransactionContext context,
+        AccountingFactEnvelope<IAccountingFactPayload> fact, InventoryValueCorrectionPayload payload,
+        CancellationToken cancellationToken = default);
     Task<LedgerPostingResult> ReverseInventoryValuationAsync(ITransactionContext context,
         AccountingFactEnvelope<IAccountingFactPayload> fact, InventoryValuationReversalPayload payload,
         CancellationToken cancellationToken = default);

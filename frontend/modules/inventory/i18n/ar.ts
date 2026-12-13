@@ -167,7 +167,7 @@ export const ar = {
       HierarchicalLocations: "هيكل هرمي متعدد المستويات"
     },
     statuses: {
-      Active: "نشط ومتاح للعمليات",
+      Active: "نشط",
       Suspended: "معلق مؤقتاً",
       Archived: "مؤرشف"
     }
@@ -269,6 +269,7 @@ export const ar = {
     receiveAction: "استلام التحويل",
     sentQuantity: "الكمية المرسلة",
     receivedQuantity: "الكمية المستلمة",
+    receiveDamaged: "الكمية المستلمة بحالة تالفة",
     remainingInTransit: "المتبقي في الطريق",
     transferId: "رقم التحويل",
     status: "حالة التحويل",
@@ -683,6 +684,8 @@ export const ar = {
     date: "التاريخ",
     status: "الحالة",
     actions: "الإجراءات",
+    enable: "تفعيل",
+    disable: "إيقاف",
     back: "رجوع",
     retry: "إعادة المحاولة"
   }

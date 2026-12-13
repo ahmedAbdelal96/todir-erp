@@ -4810,6 +4810,233 @@
           }
         }
       }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/value-corrections": {
+      "get": {
+        "operationId": "inventoryListValueCorrections",
+        "summary": "List inventory value corrections",
+        "description": "Requires inventory.valuation.read or inventory.revaluation.approve. Results are scoped to the tenant and legal entity.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Value corrections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryValueCorrectionPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory valuation read or revaluation approval permission is required"
+          }
+        }
+      },
+      "post": {
+        "operationId": "inventoryCreateValueCorrection",
+        "summary": "Create a value-only correction",
+        "description": "Requires inventory.revaluation.create. Creates a pending, append-only correction request without changing physical stock quantities.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInventoryValueCorrectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Value correction created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryValueCorrectionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid correction request"
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory revaluation creation permission is required"
+          },
+          "409": {
+            "description": "Correction conflicts with costing, currency, period, or idempotency policy"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/value-corrections/{correctionId}": {
+      "get": {
+        "operationId": "inventoryGetValueCorrection",
+        "summary": "Get inventory value correction",
+        "description": "Requires inventory.valuation.read or inventory.revaluation.approve. Results are scoped to the tenant and legal entity.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Value correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryValueCorrectionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory valuation read or revaluation approval permission is required"
+          },
+          "404": {
+            "description": "Value correction not found"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/value-corrections/{correctionId}/approve": {
+      "post": {
+        "operationId": "inventoryApproveValueCorrection",
+        "summary": "Approve and post inventory value correction",
+        "description": "Requires inventory.revaluation.approve. The requester cannot approve their own correction when separation of duties is enabled.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved value correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryValueCorrectionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required"
+          },
+          "403": {
+            "description": "Inventory revaluation approval permission is required"
+          },
+          "404": {
+            "description": "Value correction not found"
+          },
+          "409": {
+            "description": "Approval, posting period, or correction state conflicts"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6190,6 +6417,14 @@
           "postingDate": {
             "type": "string",
             "format": "date"
+          },
+          "destinationStatus": {
+            "type": "string",
+            "enum": [
+              "Available",
+              "Damaged"
+            ],
+            "default": "Available"
           }
         }
       },
@@ -6952,6 +7187,140 @@
               "$ref": "#/components/schemas/OpeningStockBatchLineValidation"
             }
           }
+        }
+      },
+      "CreateInventoryValueCorrectionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "productVariantId",
+          "signedValueDelta",
+          "currencyCode",
+          "postingDate",
+          "idempotencyKey",
+          "reasonCode"
+        ],
+        "properties": {
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "signedValueDelta": {
+            "type": "number"
+          },
+          "currencyCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "postingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "originalReceiptMovementId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "InventoryValueCorrectionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "correctionScope": {
+            "type": "string"
+          },
+          "costingMethod": {
+            "type": "string"
+          },
+          "requestedSignedValueDelta": {
+            "type": "number"
+          },
+          "postedSignedValueDelta": {
+            "type": "number"
+          },
+          "unappliedConsumedValueDelta": {
+            "type": "number"
+          },
+          "quantitySnapshot": {
+            "type": "number"
+          },
+          "currencyCode": {
+            "type": "string"
+          },
+          "postingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "sourceDocumentReference": {
+            "type": "string"
+          },
+          "sourceLineReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "originalReceiptMovementId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "accountingFactId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "InventoryValueCorrectionPage": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/InventoryValueCorrectionView"
         }
       }
     }

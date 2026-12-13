@@ -1130,7 +1130,26 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     {
         if (query.LegalEntityId == Guid.Empty || query.ProductVariantId == Guid.Empty) throw new InventoryException("inventory.valuation_request_invalid");
         await using var connection = await OpenTenantAsync(tenant, ct);
-        await using var command = new NpgsqlCommand("select coalesce(sum(v.quantity_delta),0),coalesce(sum(v.value_delta),0),count(distinct v.currency_code),min(v.currency_code),min(v.costing_method) from business_inventory.valuation_entry v join business_inventory.product_inventory_profile p on p.tenant_id=v.tenant_id and p.legal_entity_id=v.legal_entity_id and p.product_variant_id=v.product_variant_id where v.tenant_id=$1 and v.legal_entity_id=$2 and v.product_variant_id=$3 and p.valuation_mode='Perpetual' and v.effective_at<($4::date + interval '1 day')", connection);
+        await using var command = new NpgsqlCommand("""
+            with valuation_facts(quantity_delta,value_delta,currency_code,costing_method,effective_at) as (
+                select v.quantity_delta,v.value_delta,v.currency_code,v.costing_method,v.effective_at
+                from business_inventory.valuation_entry v
+                join business_inventory.product_inventory_profile p on p.tenant_id=v.tenant_id
+                  and p.legal_entity_id=v.legal_entity_id and p.product_variant_id=v.product_variant_id
+                where v.tenant_id=$1 and v.legal_entity_id=$2 and v.product_variant_id=$3
+                  and p.valuation_mode='Perpetual' and v.effective_at<($4::date + interval '1 day')
+                union all
+                select 0,c.posted_signed_value_delta,c.currency_code,c.costing_method,c.effective_at
+                from business_inventory.inventory_value_correction c
+                join business_inventory.inventory_value_correction_event e on e.tenant_id=c.tenant_id
+                  and e.legal_entity_id=c.legal_entity_id and e.correction_id=c.id and e.event_type='Posted'
+                where c.tenant_id=$1 and c.legal_entity_id=$2 and c.product_variant_id=$3
+                  and c.effective_at<($4::date + interval '1 day')
+            )
+            select coalesce(sum(quantity_delta),0),coalesce(sum(value_delta),0),count(distinct currency_code),
+                   min(currency_code),min(costing_method)
+            from valuation_facts
+            """, connection);
         Add(command, tenant.Value, query.LegalEntityId, query.ProductVariantId, query.AsOfDate);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct) || reader.IsDBNull(2) || reader.GetInt64(2) == 0 || reader.IsDBNull(3) || reader.IsDBNull(4)) return null;
@@ -1185,7 +1204,24 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     public async Task<InventoryValuationTotal?> GetValuationTotalAsync(TenantId tenant, Guid entity, DateOnly asOfDate, CancellationToken ct)
     {
         await using var connection = await OpenTenantAsync(tenant, ct);
-        await using var command = new NpgsqlCommand("select coalesce(sum(v.quantity_delta),0),coalesce(sum(v.value_delta),0),count(distinct v.currency_code),min(v.currency_code) from business_inventory.valuation_entry v join business_inventory.product_inventory_profile p on p.tenant_id=v.tenant_id and p.legal_entity_id=v.legal_entity_id and p.product_variant_id=v.product_variant_id where v.tenant_id=$1 and v.legal_entity_id=$2 and p.valuation_mode='Perpetual' and v.effective_at<($3::date + interval '1 day')", connection);
+        await using var command = new NpgsqlCommand("""
+            with valuation_facts(quantity_delta,value_delta,currency_code,effective_at) as (
+                select v.quantity_delta,v.value_delta,v.currency_code,v.effective_at
+                from business_inventory.valuation_entry v
+                join business_inventory.product_inventory_profile p on p.tenant_id=v.tenant_id
+                  and p.legal_entity_id=v.legal_entity_id and p.product_variant_id=v.product_variant_id
+                where v.tenant_id=$1 and v.legal_entity_id=$2 and p.valuation_mode='Perpetual'
+                  and v.effective_at<($3::date + interval '1 day')
+                union all
+                select 0,c.posted_signed_value_delta,c.currency_code,c.effective_at
+                from business_inventory.inventory_value_correction c
+                join business_inventory.inventory_value_correction_event e on e.tenant_id=c.tenant_id
+                  and e.legal_entity_id=c.legal_entity_id and e.correction_id=c.id and e.event_type='Posted'
+                where c.tenant_id=$1 and c.legal_entity_id=$2 and c.effective_at<($3::date + interval '1 day')
+            )
+            select coalesce(sum(quantity_delta),0),coalesce(sum(value_delta),0),count(distinct currency_code),min(currency_code)
+            from valuation_facts
+            """, connection);
         Add(command, tenant.Value, entity, asOfDate);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct) || reader.IsDBNull(2) || reader.GetInt64(2) == 0 || reader.IsDBNull(3)) return null;
@@ -2116,10 +2152,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     public async Task<TransferResult> ReceiveTransferAsync(TenantId tenant, Guid actor, Guid entity, Guid transferId, ReceiveTransferRequest request, Guid correlationId, string? traceParent, CancellationToken ct)
     {
-        if (request.Quantity <= 0m || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 || request.PostingDate < request.OperationalDate)
+        if (request.Quantity <= 0m || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 || request.PostingDate < request.OperationalDate
+            || request.DestinationStatus is not (StockStatus.Available or StockStatus.Damaged))
             throw new InventoryException("inventory.transfer_receipt_invalid");
         var now = clock.GetUtcNow();
-        var requestHash = Hash(new { transferId, request.Quantity, request.OperationalDate, request.PostingDate });
+        var requestHash = Hash(new { transferId, request.Quantity, request.OperationalDate, request.PostingDate, request.DestinationStatus });
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
             await LockIdempotencyAsync(context, tenant.Value, entity, $"transfer:{transferId:D}", request.IdempotencyKey, token);
@@ -2145,13 +2182,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             var remaining = transfer.ShippedQuantity - transfer.ReceivedQuantity;
             if (request.Quantity > remaining) throw new InventoryException("inventory.transfer_receipt_exceeds_transit");
             var transit = new StockPosition(tenant.Value, entity, transfer.ProductVariantId, transfer.SourceWarehouseId, transfer.SourceLocationId, StockStatus.InTransit, transfer.LotId, transfer.SerialId);
-            var destination = new StockPosition(tenant.Value, entity, transfer.ProductVariantId, transfer.DestinationWarehouseId, transfer.DestinationLocationId, StockStatus.Available, transfer.LotId, transfer.SerialId);
+            var destination = new StockPosition(tenant.Value, entity, transfer.ProductVariantId, transfer.DestinationWarehouseId, transfer.DestinationLocationId, request.DestinationStatus, transfer.LotId, transfer.SerialId);
             var transitBalance = await ReadBalanceForUpdateAsync(context, transit, token);
             if (request.Quantity > transitBalance.OnHand) throw new InventoryException("inventory.transfer_transit_balance_invalid");
             var operationId = Guid.CreateVersion7(); var operationNumber = OperationNumber(now, operationId);
             await EnsurePostingDateOpenAsync(context, tenant, entity, request.PostingDate, token);
             var operationKey = $"transfer:{transferId:D}:receive:{request.IdempotencyKey}";
-            await InsertConfirmedOperationAsync(context, tenant.Value, operationId, entity, operationNumber, MovementKind.Transfer, "inventory", transferId, operationKey, Hash(new { transferId, request.Quantity, request.IdempotencyKey }), request.OperationalDate, request.PostingDate, actor, correlationId, now, token);
+            await InsertConfirmedOperationAsync(context, tenant.Value, operationId, entity, operationNumber, MovementKind.Transfer, "inventory", transferId, operationKey, Hash(new { transferId, request.Quantity, request.IdempotencyKey, request.DestinationStatus }), request.OperationalDate, request.PostingDate, actor, correlationId, now, token);
             var uom = await catalog.GetBaseUomsBatchAsync(tenant, [transfer.ProductVariantId], new DateTimeOffset(request.OperationalDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), entity, token);
             if (!uom.TryGetValue(transfer.ProductVariantId, out var baseUom)) throw new InventoryException("inventory.base_uom_not_found");
             var transitMovement = await InsertMovementAsync(context, tenant.Value, operationId, entity, transfer.ProductVariantId, transit, baseUom, request.Quantity, 1m, -request.Quantity, "Transfer", request.OperationalDate, request.PostingDate, actor, now, token);
@@ -2391,6 +2428,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             if (storedProfile is null) throw new InventoryException("inventory.profile_not_found");
             if (storedProfile.Valuation == ValuationMode.Perpetual && ledgerPosting is null)
                 throw new InventoryException("inventory.ledger_posting_capability_required");
+            await EnsureOperationalCutoffOpenAsync(context, tenant, entity, request.OperationalDate, token, batchLookupCache);
             if (storedProfile.Valuation == ValuationMode.Perpetual && request.OperationalDate < request.PostingDate)
                 throw new InventoryException("inventory.valued_backdating_requires_revaluation");
             // Purchasing may carry the approved source price for traceability, but
@@ -2398,7 +2436,6 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             // Inventory valuation input or an accounting amount.
             if (storedProfile.Valuation == ValuationMode.NonValuated)
                 request = request with { UnitCost = null, CurrencyCode = null };
-            await EnsureOperationalCutoffOpenAsync(context, tenant, entity, request.OperationalDate, token, batchLookupCache);
             await EnsurePostingDateOpenAsync(context, tenant, entity, request.OperationalDate, token, batchLookupCache);
             if (request.Status == StockStatus.InTransit)
                 throw new InventoryException("inventory.transit_requires_transfer");
@@ -2766,39 +2803,48 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             || quantity + quantityDelta < 0m || carryingValue + valueDelta < 0m)
             throw new InventoryException("inventory.reversal_insufficient_valued_stock");
 
-        var restoredFifoLayers = new List<(decimal Quantity, decimal UnitCost)>();
-        var removedFifoLayerIds = new List<(Guid Id, decimal Quantity)>();
+        var restoredFifoLayers = new List<(decimal Quantity, decimal Value, decimal UnitCost)>();
+        var removedFifoLayerIds = new List<(Guid Id, decimal Quantity, decimal Value)>();
         if (costingMethod == CostingMethod.FIFO.ToString())
         {
             if (quantityDelta > 0m)
             {
-                await using var consumption = new NpgsqlCommand("select quantity,unit_cost from business_inventory.cost_layer_consumption where tenant_id=$1 and legal_entity_id=$2 and movement_id=$3 order by id", context.Connection, context.Transaction);
+                await using var consumption = new NpgsqlCommand("select quantity,value_amount,unit_cost from business_inventory.cost_layer_consumption where tenant_id=$1 and legal_entity_id=$2 and movement_id=$3 order by id", context.Connection, context.Transaction);
                 Add(consumption, tenant.Value, entity, original.Id);
                 await using var reader = await consumption.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct)) restoredFifoLayers.Add((reader.GetDecimal(0), reader.GetDecimal(1)));
-                if (restoredFifoLayers.Count == 0) restoredFifoLayers.Add((quantityDelta, original.OriginalUnitCost.Value));
+                while (await reader.ReadAsync(ct)) restoredFifoLayers.Add((reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2)));
+                if (restoredFifoLayers.Count == 0)
+                    restoredFifoLayers.Add((quantityDelta, original.OriginalValueDelta.Value, original.OriginalUnitCost.Value));
                 if (restoredFifoLayers.Sum(layer => layer.Quantity) != quantityDelta
-                    || decimal.Round(restoredFifoLayers.Sum(layer => layer.Quantity * layer.UnitCost), 6, MidpointRounding.ToEven) != valueDelta)
+                    || restoredFifoLayers.Sum(layer => layer.Value) != valueDelta)
                     throw new InventoryException("inventory.reversal_fifo_cost_evidence_inconsistent");
             }
             else
             {
                 var remaining = -quantityDelta;
-                await using var layers = new NpgsqlCommand("select id,remaining_quantity from business_inventory.cost_layer where tenant_id=$1 and legal_entity_id=$2 and source_valuation_id=$3 and remaining_quantity>0 order by id for update", context.Connection, context.Transaction);
+                await using var correctedSource = new NpgsqlCommand("select exists(select 1 from business_inventory.inventory_value_correction_allocation where tenant_id=$1 and legal_entity_id=$2 and source_valuation_id=$3)", context.Connection, context.Transaction);
+                Add(correctedSource, tenant.Value, entity, original.OriginalValuationId.Value);
+                if ((bool)(await correctedSource.ExecuteScalarAsync(ct) ?? false))
+                    throw new InventoryException("inventory.value_corrected_receipt_reversal_requires_revaluation");
+                await using var layers = new NpgsqlCommand("select id,remaining_quantity,remaining_carrying_value from business_inventory.cost_layer where tenant_id=$1 and legal_entity_id=$2 and source_valuation_id=$3 and remaining_quantity>0 order by id for update", context.Connection, context.Transaction);
                 Add(layers, tenant.Value, entity, original.OriginalValuationId.Value);
                 await using var reader = await layers.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct) && remaining > 0m)
                 {
                     var used = Math.Min(remaining, reader.GetDecimal(1));
-                    removedFifoLayerIds.Add((reader.GetGuid(0), used));
+                    var layerValue = reader.GetDecimal(2);
+                    var removedValue = used == reader.GetDecimal(1)
+                        ? layerValue
+                        : decimal.Round(layerValue * used / reader.GetDecimal(1), 6, MidpointRounding.ToEven);
+                    removedFifoLayerIds.Add((reader.GetGuid(0), used, removedValue));
                     remaining -= used;
                 }
                 if (remaining > 0m) throw new InventoryException("inventory.reversal_fifo_layer_consumed");
                 await reader.DisposeAsync();
                 foreach (var layer in removedFifoLayerIds)
                 {
-                    await using var update = new NpgsqlCommand("update business_inventory.cost_layer set remaining_quantity=remaining_quantity-$4 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
-                    Add(update, tenant.Value, entity, layer.Id, layer.Quantity); await update.ExecuteNonQueryAsync(ct);
+                    await using var update = new NpgsqlCommand("update business_inventory.cost_layer set remaining_quantity=remaining_quantity-$4,remaining_carrying_value=remaining_carrying_value-$5 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
+                    Add(update, tenant.Value, entity, layer.Id, layer.Quantity, layer.Value); await update.ExecuteNonQueryAsync(ct);
                 }
             }
         }
@@ -2826,8 +2872,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }
         foreach (var layer in restoredFifoLayers)
         {
-            await using var insertLayer = new NpgsqlCommand("insert into business_inventory.cost_layer(tenant_id,id,legal_entity_id,product_variant_id,source_valuation_id,effective_at,original_quantity,remaining_quantity,unit_cost,currency_code,created_at) values($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$6)", context.Connection, context.Transaction);
-            Add(insertLayer, tenant.Value, Guid.CreateVersion7(), entity, original.ProductVariantId, valuationId, now, layer.Quantity, layer.UnitCost, currency);
+            await using var insertLayer = new NpgsqlCommand("insert into business_inventory.cost_layer(tenant_id,id,legal_entity_id,product_variant_id,source_valuation_id,effective_at,original_quantity,remaining_quantity,unit_cost,currency_code,created_at,remaining_carrying_value) values($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$6,$10)", context.Connection, context.Transaction);
+            Add(insertLayer, tenant.Value, Guid.CreateVersion7(), entity, original.ProductVariantId, valuationId, now, layer.Quantity, layer.UnitCost, currency, layer.Value);
             await insertLayer.ExecuteNonQueryAsync(ct);
         }
         var nextQuantity = quantity + quantityDelta;
@@ -3211,25 +3257,32 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             else
             {
                 var remaining = requested;
-                await using var layers = new NpgsqlCommand("select id,remaining_quantity,unit_cost from business_inventory.cost_layer where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and remaining_quantity>0 order by effective_at,id for update", context.Connection, context.Transaction);
+                await using var layers = new NpgsqlCommand("select id,remaining_quantity,unit_cost,remaining_carrying_value from business_inventory.cost_layer where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and remaining_quantity>0 order by effective_at,id for update", context.Connection, context.Transaction);
                 Add(layers, tenant.Value, entity, profile.ProductVariantId);
                 await using var reader = await layers.ExecuteReaderAsync(ct);
-                var consumption = new List<(Guid Id, decimal Quantity, decimal UnitCost)>();
+                var consumption = new List<(Guid Id, decimal Quantity, decimal Value, decimal UnitCost)>();
                 while (await reader.ReadAsync(ct) && remaining > 0m)
                 {
-                    var used = Math.Min(remaining, reader.GetDecimal(1));
-                    consumption.Add((reader.GetGuid(0), used, reader.GetDecimal(2)));
-                    value = decimal.Round(checked(value + used * reader.GetDecimal(2)), 6, MidpointRounding.ToEven);
+                    var layerQuantity = reader.GetDecimal(1);
+                    var used = Math.Min(remaining, layerQuantity);
+                    var layerValue = reader.GetDecimal(3);
+                    var consumedValue = used == layerQuantity
+                        ? layerValue
+                        : decimal.Round(layerValue * used / layerQuantity, 6, MidpointRounding.ToEven);
+                    consumption.Add((reader.GetGuid(0), used, consumedValue, reader.GetDecimal(2)));
+                    value = checked(value + consumedValue);
                     remaining -= used;
                 }
                 if (remaining != 0m) throw new InventoryException("inventory.cost_layers_inconsistent");
                 await reader.DisposeAsync();
                 foreach (var item in consumption)
                 {
-                    await using var update = new NpgsqlCommand("update business_inventory.cost_layer set remaining_quantity=remaining_quantity-$4 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
-                    Add(update, tenant.Value, entity, item.Id, item.Quantity); await update.ExecuteNonQueryAsync(ct);
-                    await using var history = new NpgsqlCommand("insert into business_inventory.cost_layer_consumption(tenant_id,id,legal_entity_id,cost_layer_id,movement_id,quantity,unit_cost,consumed_at) values($1,$2,$3,$4,$5,$6,$7,$8)", context.Connection, context.Transaction);
-                    Add(history, tenant.Value, Guid.CreateVersion7(), entity, item.Id, movementId, item.Quantity, item.UnitCost, now); await history.ExecuteNonQueryAsync(ct);
+                    await using var update = new NpgsqlCommand("update business_inventory.cost_layer set remaining_quantity=remaining_quantity-$4,remaining_carrying_value=remaining_carrying_value-$5 where tenant_id=$1 and legal_entity_id=$2 and id=$3", context.Connection, context.Transaction);
+                    Add(update, tenant.Value, entity, item.Id, item.Quantity, item.Value); await update.ExecuteNonQueryAsync(ct);
+                    await using var history = new NpgsqlCommand("insert into business_inventory.cost_layer_consumption(tenant_id,id,legal_entity_id,cost_layer_id,movement_id,quantity,unit_cost,consumed_at,value_amount) values($1,$2,$3,$4,$5,$6,$7,$8,$9)", context.Connection, context.Transaction);
+                    Add(history, tenant.Value, Guid.CreateVersion7(), entity, item.Id, movementId, item.Quantity,
+                        item.Quantity == 0m ? 0m : decimal.Round(item.Value / item.Quantity, 6, MidpointRounding.ToEven), now, item.Value);
+                    await history.ExecuteNonQueryAsync(ct);
                 }
                 unitCost = requested == 0m ? 0m : value / requested;
             }
@@ -3262,8 +3315,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         }
         if (costMethod == CostingMethod.FIFO && isIncrease)
         {
-            await using var layer = new NpgsqlCommand("insert into business_inventory.cost_layer(tenant_id,id,legal_entity_id,product_variant_id,source_valuation_id,effective_at,original_quantity,remaining_quantity,unit_cost,currency_code,created_at) values($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$6)", context.Connection, context.Transaction);
-            Add(layer, tenant.Value, Guid.CreateVersion7(), entity, profile.ProductVariantId, valuationId, now, movement.BaseQuantity, unitCost, currency); await layer.ExecuteNonQueryAsync(ct);
+            await using var layer = new NpgsqlCommand("insert into business_inventory.cost_layer(tenant_id,id,legal_entity_id,product_variant_id,source_valuation_id,effective_at,original_quantity,remaining_quantity,unit_cost,currency_code,created_at,remaining_carrying_value) values($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$6,$10)", context.Connection, context.Transaction);
+            Add(layer, tenant.Value, Guid.CreateVersion7(), entity, profile.ProductVariantId, valuationId, now,
+                movement.BaseQuantity, unitCost, currency, value); await layer.ExecuteNonQueryAsync(ct);
         }
         await using (var update = new NpgsqlCommand("update business_inventory.cost_state set quantity=$4,carrying_value=$5,average_unit_cost=$6,currency_code=$7,version=version+1,updated_at=$8 where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3", context.Connection, context.Transaction))
         {

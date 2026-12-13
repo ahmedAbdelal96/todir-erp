@@ -34,6 +34,15 @@ public sealed record UpdateInventoryPolicyRequest(AdjustmentApprovalMode Adjustm
     bool SeparationOfDuties = true, DateOnly? OperationalCutoffDate = null);
 public sealed record InventoryPolicyView(Guid LegalEntityId, AdjustmentApprovalMode AdjustmentApprovalMode,
     bool SeparationOfDuties, DateOnly? OperationalCutoffDate, long Version);
+public sealed record CreateInventoryValueCorrectionRequest(Guid ProductVariantId, decimal SignedValueDelta,
+    string CurrencyCode, DateOnly PostingDate, string IdempotencyKey, string ReasonCode,
+    Guid? OriginalReceiptMovementId = null);
+public sealed record InventoryValueCorrectionView(Guid Id, Guid LegalEntityId, Guid ProductVariantId,
+    string CorrectionScope, string CostingMethod, decimal RequestedSignedValueDelta, decimal PostedSignedValueDelta,
+    decimal UnappliedConsumedValueDelta, decimal QuantitySnapshot, string CurrencyCode, DateOnly PostingDate,
+    string SourceDocumentReference, string? SourceLineReference, Guid? OriginalReceiptMovementId,
+    string ReasonCode, string Status, Guid CreatedBy, Guid? ApprovedBy, Guid? AccountingFactId,
+    DateTimeOffset CreatedAt, DateTimeOffset? ApprovedAt);
 public sealed record CreateAdjustmentRequest(Guid ProductVariantId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal Quantity, AdjustmentDirection Direction, AdjustmentReason Reason,
     DateOnly OperationalDate, DateOnly PostingDate, string IdempotencyKey, StockStatus Status = StockStatus.Available,
@@ -115,7 +124,8 @@ public sealed record CreateTransferRequest(Guid ProductVariantId, Guid SourceWar
     Guid DestinationWarehouseId, Guid? DestinationLocationId, Guid EnteredUomId, decimal EnteredQuantity,
     string Mode, string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate,
     Guid? SourceDocumentId = null, Guid? LotId = null, Guid? SerialId = null);
-public sealed record ReceiveTransferRequest(decimal Quantity, string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate);
+public sealed record ReceiveTransferRequest(decimal Quantity, string IdempotencyKey, DateOnly OperationalDate,
+    DateOnly PostingDate, StockStatus DestinationStatus = StockStatus.Available);
 public sealed record ReserveStockRequest(Guid ProductVariantId, Guid WarehouseId, Guid? LocationId, decimal Quantity,
     string SourceModule, Guid SourceDocumentId, Guid? SourceLineId, string IdempotencyKey, DateTimeOffset? ExpiresAt = null,
     Guid? LotId = null, Guid? SerialId = null);

@@ -228,6 +228,10 @@ public sealed partial class ManufacturingRepository
                 if (existing.OutputId != request.OutputId || existing.AllocationBasis != request.AllocationBasis || existing.AllocationValue != request.AllocationValue || existing.CurrencyCode != currency || existing.AllocatedAmount != request.AllocatedAmount && request.AllocationBasis == "FixedValue") throw new ManufacturingException("manufacturing.idempotency_conflict");
                 return existing;
             }
+            if (await ScalarAsync<bool>(context,
+                    "select exists(select 1 from business_manufacturing.production_output where tenant_id=$1 and id=$2 and allocation_policy_id is not null)",
+                    token, tenant.Value, request.OutputId))
+                throw new ManufacturingException("manufacturing.output_allocation_already_bound");
             var id = Guid.CreateVersion7();
             var approvedCost = await ReadOutputWipAuthorityAsync(context, tenant.Value, orderId, token);
             if (!approvedCost.HasCost || approvedCost.TotalCost <= 0m) throw new ManufacturingException("manufacturing.output_cost_source_missing");

@@ -166,6 +166,114 @@ test.describe("Inventory operational excellence real stack", () => {
     expect(await getInventory<unknown>(page, entityId, suggestionRoute)).toBeNull();
   });
 
+  test("optional picking suggestions do not gate a confirmed direct issue", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const headers = { "X-Legal-Entity-Id": entityId };
+    const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+    const warehouse = await postInventory<{ id: string; defaultLocationId: string; pickingEnabled: boolean }>(page, entityId, "warehouses", {
+      code: `PICK-${suffix}`,
+      name: `Picking acceptance ${suffix}`,
+      locationMode: "WarehouseOnly"
+    });
+    expect(warehouse.pickingEnabled).toBe(false);
+
+    const variantResponse = await page.request.get("/api/v1/catalog/resolve/EG-1-0002", { headers });
+    expect(variantResponse.status()).toBe(200);
+    const variant = await variantResponse.json() as { variantId: string };
+    const uomResponse = await page.request.get(`/api/v1/catalog/variants/${variant.variantId}/uoms`, { headers });
+    expect(uomResponse.status()).toBe(200);
+    const uoms = await uomResponse.json() as readonly { uomId: string; isBase: boolean; status: string }[];
+    const baseUom = uoms.find(item => item.isBase && item.status === "Active");
+    expect(baseUom).toBeDefined();
+    const today = new Date().toISOString().slice(0, 10);
+    const lot = await postInventory<{ id: string }>(page, entityId, "lots", {
+      productVariantId: variant.variantId,
+      lotNumber: `PICK-LOT-${suffix}`,
+      manufacturedOn: today,
+      expiresOn: `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`,
+      supplierReference: `picking-acceptance-${suffix}`
+    });
+    await postInventory(page, entityId, "receipts/confirm", {
+      productVariantId: variant.variantId,
+      warehouseId: warehouse.id,
+      locationId: warehouse.defaultLocationId,
+      enteredUomId: baseUom!.uomId,
+      enteredQuantity: 3,
+      operationalDate: today,
+      postingDate: today,
+      idempotencyKey: `picking-acceptance-receipt-${suffix}`,
+      sourceModule: "inventory",
+      lotId: lot.id,
+      unitCost: 1,
+      currencyCode: "EGP"
+    });
+
+    const suggestionsRoute = `products/${variant.variantId}/picking-suggestions?warehouseId=${warehouse.id}`;
+    expect(await getInventory<readonly unknown[]>(page, entityId, suggestionsRoute)).toEqual([]);
+    await page.goto("/inventory/warehouses");
+    const row = page.getByRole("row").filter({ hasText: `PICK-${suffix}` });
+    await expect(row).toBeVisible();
+    const pickingStateCell = row.getByRole("cell").nth(4);
+    const putawayStateCell = row.getByRole("cell").nth(5);
+    const codeCell = row.getByRole("cell").first();
+    const statusCell = row.getByRole("cell").nth(3);
+    const warehouseTable = page.locator(".inventory-table-container").filter({ has: row });
+    const actionCell = row.getByRole("cell").last();
+    const tableBounds = await warehouseTable.boundingBox();
+    const actionBounds = await actionCell.boundingBox();
+    expect(tableBounds).not.toBeNull();
+    expect(actionBounds).not.toBeNull();
+    expect(actionBounds!.x).toBeGreaterThanOrEqual(tableBounds!.x);
+    expect(actionBounds!.x + actionBounds!.width).toBeLessThanOrEqual(tableBounds!.x + tableBounds!.width);
+    const codeBounds = await codeCell.boundingBox();
+    expect(codeBounds).not.toBeNull();
+    expect(codeBounds!.x).toBeGreaterThanOrEqual(tableBounds!.x);
+    expect(codeBounds!.x + codeBounds!.width).toBeLessThanOrEqual(tableBounds!.x + tableBounds!.width);
+    const badgeBounds = await statusCell.locator(".ui-status-badge").boundingBox();
+    const statusBounds = await statusCell.boundingBox();
+    expect(badgeBounds).not.toBeNull();
+    expect(statusBounds).not.toBeNull();
+    expect(badgeBounds!.x).toBeGreaterThanOrEqual(statusBounds!.x);
+    expect(badgeBounds!.x + badgeBounds!.width).toBeLessThanOrEqual(statusBounds!.x + statusBounds!.width);
+    await expect(pickingStateCell.getByText("متوقفة", { exact: true })).toBeVisible();
+    await expect(putawayStateCell.getByText("متوقفة", { exact: true })).toBeVisible();
+    const enabledResponse = page.waitForResponse(response => response.url().endsWith(`/warehouses/${warehouse.id}/picking`) && response.request().method() === "PUT");
+    await pickingStateCell.getByRole("button", { name: "تفعيل إرشادات التجهيز", exact: true }).click();
+    expect((await enabledResponse).status()).toBe(200);
+    await expect(pickingStateCell.getByText("مفعّلة", { exact: true })).toBeVisible();
+    await expect(putawayStateCell.getByText("متوقفة", { exact: true })).toBeVisible();
+    const enabledSuggestions = await getInventory<readonly { warehouseId: string; locationId: string; availableQuantity: number }[]>(page, entityId, suggestionsRoute);
+    expect(enabledSuggestions).toHaveLength(1);
+    expect(enabledSuggestions[0]).toMatchObject({ warehouseId: warehouse.id, locationId: warehouse.defaultLocationId, lotId: lot.id, availableQuantity: 3 });
+    await capture(page, "22-warehouse-picking-enabled-ar.png", false);
+
+    const disabledResponse = page.waitForResponse(response => response.url().endsWith(`/warehouses/${warehouse.id}/picking`) && response.request().method() === "PUT");
+    await pickingStateCell.getByRole("button", { name: "إيقاف إرشادات التجهيز", exact: true }).click();
+    expect((await disabledResponse).status()).toBe(200);
+    await expect(pickingStateCell.getByText("متوقفة", { exact: true })).toBeVisible();
+    await expect(putawayStateCell.getByText("متوقفة", { exact: true })).toBeVisible();
+    expect(await getInventory<readonly unknown[]>(page, entityId, suggestionsRoute)).toEqual([]);
+
+    await postInventory(page, entityId, "issues/confirm", {
+      productVariantId: variant.variantId,
+      warehouseId: warehouse.id,
+      locationId: warehouse.defaultLocationId,
+      enteredUomId: baseUom!.uomId,
+      enteredQuantity: 1,
+      operationalDate: today,
+      postingDate: today,
+      idempotencyKey: `picking-acceptance-issue-${suffix}`,
+      sourceModule: "inventory",
+      lotId: lot.id
+    });
+    const balances = await getInventory<readonly { onHandBaseQuantity: number }[]>(page, entityId,
+      `balances?productVariantId=${variant.variantId}&warehouseId=${warehouse.id}&limit=10`);
+    expect(balances.reduce((sum, balance) => sum + balance.onHandBaseQuantity, 0)).toBe(2);
+  });
+
   test("populated overview and authoritative operational workspaces", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -941,10 +1049,17 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect.poll(async () => await inTransitRows.count()).toBeGreaterThanOrEqual(2);
     await transferRows.first().getByRole("button", { name: "استلام التحويل", exact: true }).click();
     const receiveDialog = page.getByRole("dialog");
-    await receiveDialog.getByLabel(/الكمية المستلمة/).fill("0.25");
+    await receiveDialog.getByRole("textbox", { name: /^الكمية المستلمة/ }).fill("0.25");
+    const damagedCondition = receiveDialog.getByRole("checkbox", { name: "الكمية المستلمة بحالة تالفة", exact: true });
+    await damagedCondition.focus();
+    await damagedCondition.press("Space");
+    await expect(damagedCondition).toBeChecked();
+    await capture(page, "21-transfer-damaged-receipt-ar.png", false);
     const receiveResponse = page.waitForResponse(response => response.url().includes("/receipts") && response.request().method() === "POST");
     await receiveDialog.getByRole("button", { name: "استلام التحويل", exact: true }).click();
-    expect((await receiveResponse).status()).toBe(200);
+    const damagedReceiptResponse = await receiveResponse;
+    expect(damagedReceiptResponse.status()).toBe(200);
+    expect(damagedReceiptResponse.request().postDataJSON()).toMatchObject({ quantity: 0.25, destinationStatus: "Damaged" });
 
     const partiallyReceived = await getInventory<{
       status: string;
@@ -959,7 +1074,8 @@ test.describe("Inventory operational excellence real stack", () => {
     const destinationAfter = await getWarehouseOnHandByStatus(page, entityId, variant.variantId, destinationWarehouseId);
     expect((sourceBefore.Available ?? 0) - (sourceAfter.Available ?? 0)).toBe(2);
     expect((sourceAfter.InTransit ?? 0) - (sourceBefore.InTransit ?? 0)).toBe(1.75);
-    expect((destinationAfter.Available ?? 0) - (destinationBefore.Available ?? 0)).toBe(0.25);
+    expect((destinationAfter.Available ?? 0) - (destinationBefore.Available ?? 0)).toBe(0);
+    expect((destinationAfter.Damaged ?? 0) - (destinationBefore.Damaged ?? 0)).toBe(0.25);
 
     await page.reload();
     await expect.poll(async () => await transferRows.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);

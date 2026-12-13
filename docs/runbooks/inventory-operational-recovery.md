@@ -80,13 +80,30 @@ business operation.
    lineage, rounding context and whether the source document was duplicated.
 4. If Inventory source truth is correct and the Ledger delivery is pending,
    recover the approved Outbox/Inbox delivery using the same message identity.
-5. This Inventory delivery does not expose a value-only revaluation command.
-   Do not claim a valuation mismatch is repaired by a quantity adjustment.
-   Keep the affected posting/workflow controlled and refer the discrepancy to
-   the Inventory and Finance owners for an authorized valuation correction.
+5. If an approved source document proves a current-stock value difference, use
+   the Inventory value-correction API at
+   `POST /api/v1/inventory/legal-entities/{entityId}/value-corrections` with
+   the exact product, signed delta, inventory currency, open-period posting
+   date, stable idempotency key, reason and (for a source-specific receipt
+   correction) original receipt movement. Creation requires
+   `inventory.revaluation.create`; the creator cannot approve the request.
+6. A different authorized actor must approve and post the saved request at
+   `POST /api/v1/inventory/legal-entities/{entityId}/value-corrections/{correctionId}/approve`
+   with `inventory.revaluation.approve`. The command revalidates the currency,
+   period/cutoff, locked valuation snapshot and saved layer allocations before
+   posting one Ledger fact. FIFO spreads a general correction over remaining
+   eligible layers by quantity and assigns the exact rounding residual
+   deterministically. Moving Average changes carrying value and recalculates
+   average cost without changing quantity. A source-specific correction
+   retains receipt lineage; only its remaining open share is posted, and the
+   consumed share is explicitly returned as unapplied rather than silently
+   restating COGS.
+7. If no approved source evidence or company accounting policy authorizes the
+   correction, keep the affected workflow controlled and escalate to Inventory
+   and Finance owners. Never treat a quantity adjustment as a value correction.
    A supported source reversal remains a separate compensating movement; never
-   rewrite the original movement or historical layer.
-6. Require zero unexplained quantity/value difference before releasing the
+   rewrite the original movement or historical journal.
+8. Require zero unexplained quantity/value difference before releasing the
    affected financial workflow.
 
 ## Stuck transfer or custody discrepancy

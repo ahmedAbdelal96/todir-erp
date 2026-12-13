@@ -106,21 +106,24 @@ public sealed class ManufacturingExecutionService(ManufacturingRepository reposi
         if (!orderContext.ConversionVerified || orderContext.OrderedBaseQuantity is null or <= 0m
             || orderContext.OrderConversionFactorSnapshot is null or <= 0m)
             throw new ManufacturingException("manufacturing.output_conversion_history_unverified");
+        var pendingRequest = replay?.Request ?? request;
+        if (replay is null && pendingRequest.EffectiveDate is null)
+        {
+            TimeZoneInfo plantTimeZone;
+            try { plantTimeZone = TimeZoneInfo.FindSystemTimeZoneById(orderContext.PlantTimeZone); }
+            catch (TimeZoneNotFoundException) { throw new ManufacturingException("manufacturing.plant_timezone_invalid"); }
+            catch (InvalidTimeZoneException) { throw new ManufacturingException("manufacturing.plant_timezone_invalid"); }
+            pendingRequest = pendingRequest with { EffectiveDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, plantTimeZone).DateTime) };
+            request = pendingRequest;
+        }
         if (request.WarehouseId is null || request.EnteredUomId is null) throw new ManufacturingException("manufacturing.inventory_context_required");
         if (!await repository.IsOutputWarehouseInPlantScopeAsync(tenant, orderId, request.WarehouseId.Value, ct))
             throw new ManufacturingException("manufacturing.output_warehouse_out_of_scope");
         if (order.State is not ("Released" or "InProgress" or "OnHold")) throw new ManufacturingException("manufacturing.production_not_executable");
         if (request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ManufacturingException("manufacturing.output_invalid");
         if (request.OutputType is not ("Good" or "CoProduct" or "ByProduct")) throw new ManufacturingException("manufacturing.output_type_invalid");
-        var pendingRequest = replay?.Request ?? request;
         var outputProductVariantId = pendingRequest.ProductVariantId ?? order.ProductVariantId;
-        await repository.ValidateOutputRequestAsync(tenant, orderId, outputProductVariantId, request.Quantity, request.OutputType, ct);
-        // The separate cost-allocation record is not yet atomically bound to the
-        // Inventory receipt. Never post a zero-valued co-/by-product or let a
-        // primary output absorb a batch that has other economic outputs.
-        if (replay is null && (!string.Equals(pendingRequest.OutputType, "Good", StringComparison.Ordinal)
-            || await repository.RequiresOutputCostAllocationAsync(tenant, orderId, ct)))
-            throw new ManufacturingException("manufacturing.output_cost_allocation_required");
+        await repository.ValidateOutputRequestAsync(tenant, orderId, outputProductVariantId, pendingRequest.Quantity, pendingRequest.OutputType, ct);
 
         ProductionOutputIntentSnapshot intent;
         if (replay is not null)
@@ -139,29 +142,17 @@ public sealed class ManufacturingExecutionService(ManufacturingRepository reposi
                 throw new ManufacturingException("manufacturing.output_uom_invalid");
 
             var accumulatedCost = await repository.GetProductionCostAsync(tenant, orderId, ct);
-            if (accumulatedCost.TotalCost <= 0m)
-                throw new ManufacturingException("manufacturing.output_cost_source_missing");
-            decimal? outputUnitCost = null;
+            if (accumulatedCost.TotalCost <= 0m) throw new ManufacturingException("manufacturing.output_cost_source_missing");
             var currencyCode = accumulatedCost.CurrencyCode;
-            if (accumulatedCost.TotalCost > 0m)
-            {
-                var allocated = await repository.GetCommittedGoodOutputTotalsAsync(tenant, orderId, ct);
-                if (request.OutputType == "Good")
-                {
-                    var requestedBaseQuantity = request.Quantity * allowedUnit.FactorToBase;
-                    outputUnitCost = ManufacturingOutputValuationPolicy.GetGoodOutputUnitCost(accumulatedCost.TotalCost,
-                        allocated.AllocatedValue, orderContext.OrderedBaseQuantity.Value, allocated.AllocatedQuantity, requestedBaseQuantity);
-                }
-            }
             intent = await repository.PrepareOutputIntentAsync(tenant, actor, orderId, request,
-                outputUnitCost ?? 0m, currencyCode, outputProductVariantId, ct, accumulatedCost.TotalCost);
+                0m, currencyCode, outputProductVariantId, ct, accumulatedCost.TotalCost);
         }
 
         var operationRequest = intent.Request;
         var operationId = await ResolveInventoryOperationAsync(tenant.Value, order.LegalEntityId, orderId, operationRequest.IdempotencyKey,
             () => inventory.ReceiveAsync(tenant.Value, actor, new InventoryMovementRequest(operationRequest.ProductVariantId ?? outputProductVariantId, order.LegalEntityId,
                 operationRequest.WarehouseId ?? request.WarehouseId.Value, operationRequest.LocationId, operationRequest.Quantity, operationRequest.EnteredUomId ?? request.EnteredUomId.Value,
-                intent.ConversionFactorSnapshot!.Value, "manufacturing", orderId, operationRequest.IdempotencyKey, order.NeedDate, order.NeedDate, "ProductionOutput",
+                intent.ConversionFactorSnapshot!.Value, "manufacturing", orderId, operationRequest.IdempotencyKey, operationRequest.EffectiveDate ?? throw new ManufacturingException("manufacturing.output_recovery_required"), operationRequest.EffectiveDate.Value, "ProductionOutput",
                 operationRequest.LotId, operationRequest.SerialId, intent.UnitCostSnapshot,
                 intent.CurrencyCode), ct), ct);
         var evidence = await inventory.GetOperationSnapshotAsync(tenant.Value, order.LegalEntityId, operationId, ct)
