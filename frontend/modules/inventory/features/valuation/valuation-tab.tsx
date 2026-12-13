@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { InventoryDataTable } from "../../components/inventory-data-table.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
@@ -14,6 +15,7 @@ import type { Warehouse } from "../../types.ts";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Select } from "../../../../components/primitives/select.tsx";
+import { catalogApi } from "../../../catalog/public.ts";
 
 export interface ValuationTabProps {
   readonly legalEntityId: string;
@@ -43,6 +45,18 @@ export function ValuationTab({
     legalEntityId,
     canCreateValueCorrection || canApproveValueCorrection
   );
+  const correctionVariantIds = [...new Set(corrections.map((correction) => correction.productVariantId))].sort();
+  const { data: correctionProducts = [] } = useQuery({
+    queryKey: ["inventory", "value-correction-products", legalEntityId, correctionVariantIds],
+    queryFn: () => catalogApi.resolveBatch(correctionVariantIds, legalEntityId),
+    enabled: correctionVariantIds.length > 0,
+    staleTime: 5 * 60_000
+  });
+  const correctionProductByVariant = useMemo(
+    () => new Map(correctionProducts.map((product) => [product.variantId, product])),
+    [correctionProducts]
+  );
+  const selectedProduct = correctionProductByVariant.get(productVariantId);
   const mutations = useInventoryMutations(legalEntityId);
 
   // Cost queries are ONLY enabled if canReadCost is TRUE!
@@ -233,7 +247,7 @@ export function ValuationTab({
         }}
       >
         <h4 style={{ margin: "0 0 1rem", fontSize: "1rem", color: "var(--color-brand-primary)" }}>
-          {t("valuation.title")} — <InventoryProductDisplay productVariantId={productVariantId} inline />
+          {t("valuation.title")} — <InventoryProductDisplay productVariantId={productVariantId} displayName={selectedProduct?.displayName} sku={selectedProduct?.sku} inline />
         </h4>
 
         {!valuation ? (
@@ -252,7 +266,7 @@ export function ValuationTab({
             <tbody>
               <tr style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)" }}>
                 <td style={{ padding: "0.75rem 1rem", fontWeight: 600 }}>
-                  <InventoryProductDisplay productVariantId={valuation.productVariantId} />
+                  <InventoryProductDisplay productVariantId={valuation.productVariantId} displayName={selectedProduct?.displayName} sku={selectedProduct?.sku} />
                 </td>
                 <td style={{ padding: "0.75rem 1rem" }}>
                   {t(`valuation.methods.${valuation.costingMethod}` as any, { defaultValue: valuation.costingMethod })}
@@ -299,7 +313,7 @@ export function ValuationTab({
             <tbody>{corrections.map((correction) => (
               <tr key={correction.id}>
                 <td style={{ padding: "0.75rem" }}>{correction.postingDate}</td>
-                <td style={{ padding: "0.75rem" }}><InventoryProductDisplay productVariantId={correction.productVariantId} /></td>
+                <td style={{ padding: "0.75rem" }}><InventoryProductDisplay productVariantId={correction.productVariantId} displayName={correctionProductByVariant.get(correction.productVariantId)?.displayName} sku={correctionProductByVariant.get(correction.productVariantId)?.sku} /></td>
                 <td style={{ padding: "0.75rem", textAlign: "end" }}><MoneyDisplay value={toMoneyVal(correction.requestedSignedValueDelta, correction.currencyCode)} /></td>
                 <td style={{ padding: "0.75rem" }}>{t(`valuation.corrections.reasons.${correction.reasonCode}`, { defaultValue: t("valuation.corrections.reasons.other") })}</td>
                 <td style={{ padding: "0.75rem" }}>{t(`valuation.corrections.statuses.${correction.status}`, { defaultValue: t("valuation.corrections.statuses.unknown") })}</td>

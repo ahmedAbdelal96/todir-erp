@@ -4,7 +4,7 @@
 
 ### Independent review corrections — latest bounded evidence
 
-The reviewed correction started at `ed06aded970998cfe065b131177da5d671259222`.
+The prior reviewed correction started at `ed06aded970998cfe065b131177da5d671259222`.
 Final T30 passed **1/1** on fresh disposable PostgreSQL TestId
 `inventory-d14-t30-final2-20261213`; the runner applied 339 scripts from 29
 manifests and Development Seed, then removed its owned container and storage.
@@ -24,11 +24,44 @@ separately approved -1 EGP correction to compensate the +1 EGP source change
 before reversal; and (5) original movement counts remain unchanged while
 persisted quantity, carrying value, cost layers, correction events and Ledger
 facts are asserted independently. The D14 and D13 workflows are present in the
-existing valuation and Manufacturing costing workspaces. TypeScript passed
-after those UI changes; browser acceptance for these newly exposed UI journeys
-is not claimed. The broader Inventory mission remains **NOT_COMPLETE**.
+existing valuation and Manufacturing costing workspaces. Their latest real
+browser acceptance is recorded below. The broader Inventory mission remains
+**NOT_COMPLETE**.
 
 Source under test was the worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; final commit SHA was pending at capture time. Fresh disposable runtime `inventory-final-closure-20261213d` applied **339 ordered migrations from 29 manifests** and canonical Development Seed with separate admin/runtime roles.
+
+### D13/D14 real-browser workflow acceptance — current candidate
+
+The delivery started from `ecc9e86fc7300fcbcffc8f5eabba44f3d38b4938`, which
+matched `origin/dev`. Playwright campaign
+`inventory-d13-d14-ui-final-20261213` passed **2/2** on one local disposable
+PostgreSQL runtime with 339 ordered scripts, 29 manifests, canonical
+Development Seed, API, Worker, Vite and one browser worker. The test command
+was `node .\node_modules\@playwright\test\cli.js test tests/e2e/inventory-real-stack.spec.ts '--grep=D13|D14' --workers=1 --trace on`.
+
+- D13: created an output allocation policy in the existing Manufacturing
+  costing UI, then approved it as a distinct authorized actor. Persisted state
+  showed `Approved`, one policy rule, and different creator/approver IDs.
+- D14: established a 2-unit × 10 EGP receipt, created a +1.25 EGP correction
+  in Inventory valuation, then independently approved and posted it. API and
+  SQL checks independently found 21.25 EGP carrying value in base currency,
+  unchanged physical quantity, one posted correction fact, one journal and
+  two journal lines with 1.25 EGP debit and credit totals.
+- Both views resolved the product name and SKU through the Catalog public
+  contract. Inspected Arabic screenshots:
+  `artifacts/test-results/inventory-d13-d14-ui-final-20261213/screenshots/d13-policy-draft-ar.png`,
+  `d13-policy-approved-ar.png`, `d14-value-correction-pending-ar.png`, and
+  `d14-value-correction-posted-ar.png`.
+- The test exposed and drove three corrections: effective permission lookup in
+  the D13 panel, missing D14 create/approve grants in the Development
+  administrator seed, and Catalog-resolved product labels in D14 history.
+  Fresh `pnpm run typecheck` passed; API and DbMigrator Debug builds passed
+  with zero warnings/errors. This is focused evidence, not a rerun of the
+  earlier 327/327 frontend suite or full repository release campaign.
+- The prior UI interaction matrix remains **12/12**. Its automated durations
+  are not human handling-time evidence. The Product Owner explicitly deferred
+  million-scale workloads and extended capacity certification on 2026-12-13;
+  those capacities are not claimed as passed. IN35 remains human approval.
 
 | Gate | Result | Scope |
 |---|---|---|

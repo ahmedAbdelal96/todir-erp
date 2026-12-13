@@ -8,7 +8,7 @@ statements; they are preserved as evidence history.
 
 ### Scope and latest verified state
 
-The independent-review corrections started from `ed06aded970998cfe065b131177da5d671259222`. The broader final engineering closure and individual Closure Ledger remain authoritative; this checkpoint does not claim Inventory completion.
+This expedited delivery started from `ecc9e86fc7300fcbcffc8f5eabba44f3d38b4938`, verified equal to `origin/dev`. The broader final engineering closure and individual Closure Ledger remain authoritative; this checkpoint does not claim Inventory completion.
 
 - Current D13/D14 implementation: per-order frozen Manufacturing allocation
   policy/version and order-scoped cumulative totals; current-stock D14 date
@@ -23,15 +23,32 @@ The independent-review corrections started from `ed06aded970998cfe065b131177da5d
   reversal state; T30 also proves 25 EGP allocation for each of two independent
   production orders after an effective policy version change.
 - D14 workspace UI is in Inventory valuation; D13 policy discovery/configuration
-  and approval are in Manufacturing costing. TypeScript passed after the
-  frontend changes. No new browser acceptance is claimed for these two screens.
-- The latest acceptance runner removed the test-owned container and storage;
-  Docker inspection found no container with the test ID, and no matching temp
-  directory remained.
+  and approval are in Manufacturing costing. Fresh real-stack Playwright
+  campaign `inventory-d13-d14-ui-final-20261213` passed **2/2** with 339
+  ordered scripts / 29 manifests + Development Seed, API, Worker, Vite and one
+  browser worker. D13 creation and independent approval persisted an approved
+  one-rule policy with distinct actors. D14 creation and independent approval
+  posted +1.25 EGP after a 20 EGP receipt; independent persisted checks found
+  21.25 EGP carrying value, unchanged quantity, one posted fact, one journal
+  and two balanced lines. Four Arabic screenshots were inspected under
+  `artifacts/test-results/inventory-d13-d14-ui-final-20261213/screenshots/`.
+- Focused Playwright tests passed 2/2, TypeScript passed, and API/DbMigrator
+  Debug builds passed with 0 warnings/errors after the last relevant code
+  change. The disposable TestId runtime completed; its exact container and
+  temporary directory were absent on read-only cleanup inspection.
+- Defects corrected: D13 panel permission resolution, missing D14
+  create/approve permissions in Development administrator seed, and D14
+  product-name resolution from Catalog. Changes are in the seed, D13/D14 UI,
+  and real-stack E2E spec. Prior 12/12 UI matrix and other unchanged evidence
+  are retained, not rerun.
 - Skill/manual receipt: root/backend/frontend `AGENTS.md`, Product Engineering
   Principles, backend and frontend architect skills, plus the applicable
   canonical Inventory and Manufacturing packs were consulted before the code
   changes. Frontend Discovery, Pre-Code and Domain Safety checks were applied.
+- Million-scale workloads and extended capacity certification are explicitly
+  Product Owner-deferred on 2026-12-13; they are not passed. Existing bounded
+  500-line, 1,000-position, concurrency and 12/12 interaction evidence remains
+  at its exact prior scope and does not imply production capacity.
 - Remaining queue is unchanged outside these corrections: finish the remaining
   IN33 measured population/concurrency/latency/user-effort requirements, IN34
   mismatch/recalculation/opening/RLS drills, and the other PARTIAL/NOT RUN

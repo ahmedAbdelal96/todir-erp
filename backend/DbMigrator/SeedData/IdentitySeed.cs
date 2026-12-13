@@ -39,7 +39,7 @@ public static class IdentitySeed
         "inventory.receipt.create", "inventory.receipt.confirm", "inventory.receipt.reverse", "inventory.operation.reverse", "inventory.issue.create", "inventory.issue.confirm", "inventory.issue.reverse", "inventory.stock.negative.override",
         "inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive", "inventory.transfer.reverse",
         "inventory.reservation.create", "inventory.reservation.release", "inventory.reservation.override", "inventory.count.create", "inventory.count.enter", "inventory.count.approve", "inventory.count.post",
-        "inventory.adjustment.create", "inventory.adjustment.approve", "inventory.adjustment.post", "inventory.revaluation.manage", "inventory.warehouse.manage", "inventory.location.manage",
+        "inventory.adjustment.create", "inventory.adjustment.approve", "inventory.adjustment.post", "inventory.revaluation.manage", "inventory.revaluation.create", "inventory.revaluation.approve", "inventory.warehouse.manage", "inventory.location.manage",
         "inventory.profile.manage", "inventory.policy.manage", "inventory.traceability.manage", "inventory.opening.manage", "inventory.opening.post", "inventory.reconciliation.read", "inventory.audit.view",
         "hr.employee.read_basic", "hr.employee.create", "hr.employee.import", "hr.employee.manage", "hr.employee.archive", "hr.employee.link_user", "hr.employee.read_personal", "hr.employee.read_self", "hr.employee.read_team",
         "hr.employee.identifier.read", "hr.employee.identifier.manage", "hr.employee.identifier.reveal", "hr.employee.document.read", "hr.employee.document.read_self", "hr.employee.document.read_sensitive", "hr.employee.document.manage", "hr.employee.document.verify",

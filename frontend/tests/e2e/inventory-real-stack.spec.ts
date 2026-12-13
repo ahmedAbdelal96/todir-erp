@@ -67,6 +67,20 @@ async function postInventory<T>(page: Page, entityId: string, route: string, dat
   return JSON.parse(body) as T;
 }
 
+async function putInventory<T>(page: Page, entityId: string, route: string, data: unknown): Promise<T> {
+  const csrfResponse = await page.request.get("/api/v1/auth/csrf");
+  expect(csrfResponse.status()).toBe(200);
+  const { token } = await csrfResponse.json() as { token: string };
+  const response = await page.request.put(`/api/v1/inventory/legal-entities/${entityId}/${route}`, {
+    headers: { "X-CSRF-TOKEN": token },
+    data
+  });
+  const body = await response.text();
+  expect(response.status(), `${route}: ${body}`).toBeGreaterThanOrEqual(200);
+  expect(response.status(), `${route}: ${body}`).toBeLessThan(300);
+  return JSON.parse(body) as T;
+}
+
 async function getInventory<T>(page: Page, entityId: string, route: string): Promise<T> {
   const response = await page.request.get(`/api/v1/inventory/legal-entities/${entityId}/${route}`, {
     headers: { "X-Legal-Entity-Id": entityId }
@@ -104,6 +118,39 @@ function executeDisposableAdminSql(sql: string): string {
   return execFileSync("docker", ["exec", "-e", `PGPASSWORD=${password}`, container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atqc", sql], { encoding: "utf8", windowsHide: true });
 }
 
+function grantDisposableAdminRoleToInventoryApprover(): void {
+  const provisioned = executeDisposableAdminSql(`
+    with target as (
+      select m.tenant_id,m.id as membership_id
+        from platform.membership m
+        join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id
+       where lower(i.normalized_email)='inventory-approver@atlas.com'
+    ), test_role as (
+      insert into platform.role(tenant_id,id,code,name,is_active)
+      select tenant_id,gen_random_uuid(),'acceptance_d13_d14','D13/D14 disposable acceptance',true from target limit 1
+      on conflict (tenant_id,code) do update set is_active=true
+      returning tenant_id,id
+    ), permissions as (
+      insert into platform.role_permission(tenant_id,role_id,permission_code)
+      select r.tenant_id,r.id,p.code from test_role r cross join unnest(array[
+        'platform.organization.read','catalog.product.read','manufacturing.read','manufacturing.cost.read','manufacturing.cost.manage',
+        'inventory.stock.read','inventory.history.read','inventory.cost.read','inventory.valuation.read',
+        'inventory.receipt.create','inventory.receipt.confirm','inventory.profile.manage',
+        'inventory.revaluation.manage','inventory.revaluation.create','inventory.revaluation.approve'
+      ]) as p(code)
+      on conflict (tenant_id,role_id,permission_code) do update set permission_code=excluded.permission_code
+      returning tenant_id,role_id
+    ), assignment as (
+      insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+      select t.tenant_id,t.membership_id,r.id,'Tenant',null from target t join test_role r using(tenant_id)
+      on conflict (tenant_id,membership_id,role_id,scope_type,scope_id) do update set scope_id=excluded.scope_id
+      returning membership_id
+    )
+    select (select count(*) from assignment)::text || '|' || (select count(*) from permissions)::text;
+  `).trim();
+  if (provisioned !== "1|15") throw new Error(`Could not provision the isolated D13/D14 approval actor: ${provisioned}`);
+}
+
 function readInventoryFinancialEffects(documentId: string): string {
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory effect snapshot requires a canonical document identity.");
   return executeDisposableAdminSql(`WITH document_movements AS (
@@ -132,6 +179,218 @@ function readInventoryMovementSummary(documentId: string): { movementCount: numb
 }
 
 test.describe("Inventory operational excellence real stack", () => {
+  test("D13 creates and independently approves a manufacturing output allocation policy", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    grantDisposableAdminRoleToInventoryApprover();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    let policyListFailure: string | null = null;
+    page.on("response", async response => {
+      if (!response.url().includes("/output-cost-allocation-policies") || response.request().method() !== "GET" || response.status() < 400) return;
+      policyListFailure = `${response.request().method()} ${response.url()} — HTTP ${response.status()}: ${(await response.text()).slice(0, 500)}`;
+    });
+    await page.goto("/manufacturing/costing");
+    await expect(page.getByText("سياسات توزيع تكلفة الإنتاج على المخرجات", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "إعداد سياسة", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "إعداد سياسة توزيع تكلفة المخرجات", exact: true })).toBeVisible();
+    const effectiveFrom = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await dialog.getByLabel("سارية من تاريخ", { exact: true }).fill(effectiveFrom);
+    const productPicker = dialog.getByRole("combobox", { name: "الصنف*", exact: true });
+    await productPicker.fill("EG-1-0002");
+    await page.getByRole("option").filter({ hasText: "EG-1-0002" }).first().click();
+    const createResponsePromise = page.waitForResponse(response =>
+      response.url().includes("/output-cost-allocation-policies") && response.request().method() === "POST");
+    await dialog.getByRole("button", { name: "حفظ كمسودة", exact: true }).click();
+    const createResponse = await createResponsePromise;
+    expect(createResponse.status(), await createResponse.text()).toBe(201);
+    const policy = await createResponse.json() as { id: string; legalEntityId: string; plantId: string; version: number; state: string; lines: readonly unknown[] };
+    expect(policy.legalEntityId).toBe(entityId);
+    expect(policy.state).toBe("Draft");
+    expect(policy.lines).toHaveLength(1);
+    expect(policyListFailure, "Manufacturing policy list API response").toBeNull();
+    await expect(page.getByRole("row").filter({ hasText: effectiveFrom })).toContainText("مسودة بانتظار الاعتماد");
+    await capture(page, "d13-policy-draft-ar.png", false);
+
+    const approverPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      await loginAs(approverPage, "inventory-approver@atlas.com");
+      let approverPolicyListFailure: string | null = null;
+      approverPage.on("response", async response => {
+        if (!response.url().includes("/output-cost-allocation-policies") || response.request().method() !== "GET" || response.status() < 400) return;
+        approverPolicyListFailure = `${response.request().method()} ${response.url()} — HTTP ${response.status()}: ${(await response.text()).slice(0, 500)}`;
+      });
+      await approverPage.goto("/manufacturing/costing");
+      await expect.poll(() => approverPolicyListFailure, { timeout: 2_000 }).toBeNull();
+      await expect(approverPage.getByRole("row").filter({ hasText: effectiveFrom })).toContainText("مسودة بانتظار الاعتماد");
+      const approveResponsePromise = approverPage.waitForResponse(response =>
+        response.url().endsWith(`/output-cost-allocation-policies/${policy.id}/approve`) && response.request().method() === "POST");
+      await approverPage.getByRole("row").filter({ hasText: effectiveFrom }).getByRole("button", { name: "اعتماد السياسة", exact: true }).click();
+      const approveResponse = await approveResponsePromise;
+      expect(approveResponse.status(), await approveResponse.text()).toBe(200);
+      await expect(approverPage.getByRole("row").filter({ hasText: effectiveFrom })).toContainText("معتمدة");
+      const persisted = executeDisposableAdminSql(`
+        select concat_ws('|',p.state,(p.created_by<>p.approved_by)::text,count(l.id)::text)
+          from business_manufacturing.output_cost_allocation_policy p
+          join business_manufacturing.output_cost_allocation_policy_line l on l.tenant_id=p.tenant_id and l.policy_id=p.id
+         where p.id='${policy.id}'::uuid group by p.state,p.created_by,p.approved_by;
+      `).trim();
+      expect(persisted).toBe("Approved|true|1");
+      await capture(approverPage, "d13-policy-approved-ar.png", false);
+    } finally {
+      await approverPage.close();
+    }
+    expect(entityId).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  test("D14 creates, independently approves, posts and persists a value correction", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    grantDisposableAdminRoleToInventoryApprover();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const receiptFixture = executeDisposableAdminSql(`
+      select concat_ws('|',p.sku,p.variant_id::text,le.base_currency_code)
+        from foundation_catalog.catalog_search_projection p
+        join platform.legal_entity le on le.tenant_id=p.tenant_id and le.id='${entityId}'::uuid
+        left join business_inventory.product_inventory_profile ip on ip.tenant_id=p.tenant_id and ip.legal_entity_id=le.id and ip.product_variant_id=p.variant_id
+       where p.status='Active' and p.sku is not null and ip.id is null
+       order by p.sku limit 1;
+    `).trim();
+    expect(receiptFixture, "Development Seed must provide an active Catalog product without an Inventory profile").not.toBe("");
+    const [sku, variantId, baseCurrency] = receiptFixture.split("|");
+    expect(sku).toBeTruthy();
+    const resolvedResponse = await page.request.get(`/api/v1/catalog/resolve/${sku}`, { headers: { "X-Legal-Entity-Id": entityId } });
+    expect(resolvedResponse.status()).toBe(200);
+    const resolvedProduct = await resolvedResponse.json() as { variantId: string; displayName: string; baseUomId: string };
+    expect(resolvedProduct.variantId).toBe(variantId);
+    const product = { sku: sku!, variantId: variantId!, displayName: resolvedProduct.displayName };
+    const asOfDate = new Date().toISOString().slice(0, 10);
+    const warehouseFixture = executeDisposableAdminSql(`
+      select concat_ws('|',id::text,default_location_id::text)
+        from business_inventory.warehouse
+       where legal_entity_id='${entityId}'::uuid and status='Active'
+       order by code limit 1;
+    `).trim();
+    const [warehouseId, locationId] = warehouseFixture.split("|");
+    expect(warehouseId).toMatch(/^[0-9a-f-]{36}$/i);
+    const profile = await putInventory<{ productVariantId: string }>(page, entityId,
+      `profiles/${product.variantId}`, {
+        productVariantId: product.variantId,
+        state: "StockTracked",
+        tracking: "Quantity",
+        valuation: "Perpetual",
+        costing: "MovingAverage",
+        negativeStock: "Disallow",
+        defaultWarehouseId: warehouseId,
+        reservationMode: "Disabled"
+      });
+    expect(profile.productVariantId).toBe(product.variantId);
+    const receiptDocumentId = crypto.randomUUID();
+    const receiptLineId = crypto.randomUUID();
+    const receipt = await postInventory<{ documentId: string; operations: readonly unknown[]; idempotentReplay: boolean }>(page, entityId,
+      "receipts/batch", {
+        documentId: receiptDocumentId,
+        lines: [{
+          lineId: receiptLineId,
+          movement: {
+            productVariantId: product.variantId,
+            warehouseId,
+            locationId: locationId === "" ? null : locationId,
+            enteredUomId: resolvedProduct.baseUomId,
+            enteredQuantity: 2,
+            operationalDate: asOfDate,
+            postingDate: asOfDate,
+            idempotencyKey: `d14-browser-fixture:${receiptDocumentId}:${receiptLineId}`,
+            sourceModule: "inventory",
+            sourceDocumentId: receiptDocumentId,
+            status: "Available",
+            unitCost: 10,
+            currencyCode: baseCurrency
+          }
+        }]
+      });
+    expect(receipt.documentId).toBe(receiptDocumentId);
+    expect(receipt.operations).toHaveLength(1);
+    expect(receipt.idempotentReplay).toBe(false);
+    const expectedCarryingValue = 20;
+    const expectedCurrency = baseCurrency;
+    const productValuation = await getInventory<{ carryingValue: number; currencyCode: string }>(page, entityId,
+      `products/${product.variantId}/valuation?asOfDate=${asOfDate}`);
+    expect(productValuation.carryingValue).toBe(expectedCarryingValue);
+    expect(productValuation.currencyCode).toBe(expectedCurrency);
+    await page.getByRole("tab", { name: "السجل والتهيئة", exact: true }).click();
+    await page.getByRole("tab", { name: "التقييم ومطابقة الأستاذ العام", exact: true }).click();
+    await expect(page.locator("h3").filter({ hasText: "تصحيحات قيمة المخزون" })).toBeVisible();
+    const productPicker = page.getByRole("combobox", { name: "اختيار المنتج أو الخدمة", exact: true });
+    await productPicker.fill(product.sku);
+    await page.getByRole("option").filter({ hasText: product.sku }).first().click();
+    await expect(page.getByRole("button", { name: "طلب تصحيح قيمة", exact: true })).toBeEnabled({ timeout: 20_000 });
+    const before = await getInventory<{ carryingValue: number; currencyCode: string }>(page, entityId,
+      `products/${product.variantId}/valuation?asOfDate=${asOfDate}`);
+    expect(before.carryingValue).toBe(expectedCarryingValue);
+    expect(before.currencyCode).toBe(expectedCurrency);
+    const correctionDialogPromise = page.getByRole("button", { name: "طلب تصحيح قيمة", exact: true }).click();
+    await correctionDialogPromise;
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "طلب تصحيح قيمة المخزون", exact: true })).toBeVisible();
+    await dialog.getByLabel("قيمة التصحيح (موجب للزيادة وسالب للتخفيض)", { exact: true }).fill("1.25");
+    const createResponsePromise = page.waitForResponse(response => response.url().endsWith("/value-corrections") && response.request().method() === "POST");
+    await dialog.getByRole("button", { name: "إرسال للاعتماد", exact: true }).click();
+    const createResponse = await createResponsePromise;
+    expect(createResponse.status(), await createResponse.text()).toBe(201);
+    const correction = await createResponse.json() as { id: string; productVariantId: string; requestedSignedValueDelta: number; currencyCode: string; status: string; createdBy: string };
+    expect(correction.productVariantId).toBe(product.variantId);
+    expect(correction.requestedSignedValueDelta).toBe(1.25);
+    expect(correction.currencyCode).toBe(before.currencyCode);
+    expect(correction.status).toBe("PendingApproval");
+    const correctionRow = page.getByRole("row").filter({ hasText: asOfDate }).filter({ hasText: "1.25" }).filter({ hasText: "مستند تكلفة معتمد" });
+    await expect(correctionRow).toContainText("بانتظار الاعتماد");
+    await expect(correctionRow).toContainText(product.displayName);
+    await capture(page, "d14-value-correction-pending-ar.png", false);
+
+    const approverPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      await loginAs(approverPage, "inventory-approver@atlas.com");
+      await approverPage.getByRole("tab", { name: "السجل والتهيئة", exact: true }).click();
+      await approverPage.getByRole("tab", { name: "التقييم ومطابقة الأستاذ العام", exact: true }).click();
+      const approverCorrectionRow = approverPage.getByRole("row").filter({ hasText: asOfDate }).filter({ hasText: "1.25" }).filter({ hasText: "مستند تكلفة معتمد" });
+      await expect(approverCorrectionRow).toContainText("بانتظار الاعتماد");
+      await expect(approverCorrectionRow).toContainText(product.displayName);
+      const approveResponsePromise = approverPage.waitForResponse(response => response.url().endsWith(`/value-corrections/${correction.id}/approve`) && response.request().method() === "POST");
+      await approverCorrectionRow.getByRole("button", { name: "اعتماد وترحيل", exact: true }).click();
+      const approveResponse = await approveResponsePromise;
+      expect(approveResponse.status(), await approveResponse.text()).toBe(200);
+      await expect(approverCorrectionRow).toContainText("مرحل");
+      const after = await getInventory<{ carryingValue: number; currencyCode: string }>(approverPage, entityId,
+        `products/${product.variantId}/valuation?asOfDate=${asOfDate}`);
+      expect(after.currencyCode).toBe(before.currencyCode);
+      expect(after.carryingValue).toBe(before.carryingValue + 1.25);
+      const persisted = executeDisposableAdminSql(`
+        select concat_ws('|',c.requested_signed_value_delta::text,c.posted_signed_value_delta::text,
+          (c.created_by<>e.actor_id)::text,(e.accounting_fact_id is not null)::text,cs.carrying_value::text)
+          from business_inventory.inventory_value_correction c
+          join business_inventory.inventory_value_correction_event e on e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id and e.correction_id=c.id and e.event_type='Posted'
+          join business_inventory.cost_state cs on cs.tenant_id=c.tenant_id and cs.legal_entity_id=c.legal_entity_id and cs.product_variant_id=c.product_variant_id
+         where c.id='${correction.id}'::uuid;
+      `).trim();
+      expect(persisted).toBe(`1.250000|1.250000|true|true|${(before.carryingValue + 1.25).toFixed(6)}`);
+      const journal = executeDisposableAdminSql(`
+        select concat_ws('|',count(distinct f.id),count(distinct je.id),count(jl.id),sum(jl.debit)::numeric(20,2),sum(jl.credit)::numeric(20,2))
+          from business_inventory.inventory_value_correction_event e
+          join finance_ledger.accounting_fact f on f.tenant_id=e.tenant_id and f.legal_entity_id=e.legal_entity_id and f.id=e.accounting_fact_id and f.status='Posted'
+          join finance_ledger.journal_entry je on je.tenant_id=f.tenant_id and je.fact_id=f.id
+          join finance_ledger.journal_entry_line jl on jl.tenant_id=je.tenant_id and jl.journal_entry_id=je.id
+         where e.correction_id='${correction.id}'::uuid;
+      `).trim();
+      expect(journal).toBe("1|1|2|1.25|1.25");
+      await capture(approverPage, "d14-value-correction-posted-ar.png", false);
+    } finally {
+      await approverPage.close();
+    }
+  });
+
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);

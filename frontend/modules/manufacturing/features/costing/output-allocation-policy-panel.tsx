@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useOptionalPermissions } from "../../../../core/runtime/runtime-provider.tsx";
-import { loadSessionContext } from "../../../../core/api/auth-service.ts";
+import { fetchEffectiveAccess } from "../../../../core/runtime/effective-access.ts";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Select } from "../../../../components/primitives/select.tsx";
@@ -26,10 +26,15 @@ export function OutputAllocationPolicyPanel({ legalEntityId }: { readonly legalE
   const { t } = useTranslation("manufacturing");
   const queryClient = useQueryClient();
   const permissionContext = useOptionalPermissions();
-  const { data: session } = useQuery({ queryKey: ["session", "context"], queryFn: loadSessionContext, staleTime: 60_000 });
-  const sessionPermissions = (session as { permissions?: readonly string[] } | undefined)?.permissions ?? [];
-  const canRead = permissionContext?.hasPermission("manufacturing.cost.read") ?? sessionPermissions.includes("manufacturing.cost.read");
-  const canManage = permissionContext?.hasPermission("manufacturing.cost.manage") ?? sessionPermissions.includes("manufacturing.cost.manage");
+  const { data: effectiveAccess } = useQuery({
+    queryKey: ["manufacturing", "output-allocation-access", legalEntityId],
+    queryFn: () => fetchEffectiveAccess(legalEntityId),
+    enabled: Boolean(legalEntityId && !permissionContext),
+    staleTime: 30_000
+  });
+  const effectivePermissions = effectiveAccess?.permissions ?? [];
+  const canRead = permissionContext?.hasPermission("manufacturing.cost.read") ?? effectivePermissions.includes("manufacturing.cost.read");
+  const canManage = permissionContext?.hasPermission("manufacturing.cost.manage") ?? effectivePermissions.includes("manufacturing.cost.manage");
   const { data: plants = [] } = usePlantsQuery(legalEntityId);
   const [plantId, setPlantId] = useState("");
   const selectedPlantId = plantId || plants[0]?.id || "";

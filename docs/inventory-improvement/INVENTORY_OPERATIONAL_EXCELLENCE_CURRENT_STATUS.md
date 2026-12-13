@@ -6,11 +6,11 @@ that were subsequently superseded.
 
 ## Final engineering closure — current, 2026-12-13
 
-Status remains **NOT_COMPLETE**. The prior automated UI interaction matrix is
-retained at **12/12**, and the earlier real-stack browser acceptance remains
-valid at its exact recorded scope. The independent-review corrections below
-were implemented on top of `ed06aded970998cfe065b131177da5d671259222`; exact
-published source identity is recorded after the checkpoint commit.
+Status remains **NOT_COMPLETE**. The previously measured UI interaction matrix
+is retained at **12/12**; the 500-line measurements, 1,000-position count, and
+concurrency evidence remain bounded evidence at their recorded run identities.
+The current checkout began at `ecc9e86fc7300fcbcffc8f5eabba44f3d38b4938`,
+which matched `origin/dev` before these changes.
 
 - Independent D13/D14 corrections: fresh disposable PostgreSQL TestId
   `inventory-d14-t30-final2-20261213` applied 339 ordered scripts across 29
@@ -39,16 +39,36 @@ published source identity is recorded after the checkpoint commit.
   immutable.
 - The D14 review/create/approve/history workflow is exposed in the existing
   Inventory valuation workspace; D13 policy discovery/configuration/approval
-  is exposed in the existing Manufacturing costing workspace. Frontend
-  TypeScript verification passed. Frontend tests passed **327/327**; frontend
-  architecture fixtures and localization passed; API contract, drift and
-  compatibility checks passed. Real browser evidence for these two new
-  workspace journeys has not been collected.
+  is exposed in the existing Manufacturing costing workspace. A fresh local
+  real-stack browser campaign `inventory-d13-d14-ui-final-20261213` passed
+  **2/2** using one disposable PostgreSQL runtime, 339 ordered scripts, 29
+  manifests, Development Seed, API, Worker, Vite and one browser worker. D13
+  created a policy in the UI and a distinct authorized actor approved it; the
+  persisted policy has one rule and different creator/approver identities.
+  D14 created a +1.25 EGP correction after a seeded +20 EGP receipt, then a
+  distinct actor approved and posted it. Independent PostgreSQL checks found
+  carrying value 21.25 EGP, unchanged physical quantity, one posted correction
+  fact, one journal, and two balanced 1.25 EGP journal lines. The UI displayed
+  the actual product name and SKU. Screenshots were opened and inspected:
+  `artifacts/test-results/inventory-d13-d14-ui-final-20261213/screenshots/`.
+  The final affected Playwright tests, TypeScript typecheck, and API/DbMigrator
+  Debug builds passed after the last source change; broader frontend 327/327
+  remains prior evidence, not rerun in this focused closure.
 - Initial focused T30 runs exposed only acceptance-fixture mistakes (order
   closed before co-product reporting, source correction attempted against a
   Moving Average product, and fixed row-count expectations); these were
   corrected. They are superseded by the final T30 1/1 result and are not
   represented as product failures or passes.
+- Confirmed defects corrected in this delivery: D13 effective permission lookup
+  read a nonexistent session-context field; D14 administrator seed omitted
+  `inventory.revaluation.create` and `.approve`; correction history rendered
+  opaque variant IDs instead of resolving Catalog product labels. These were
+  verified by the two final real-browser journeys above.
+- Product Owner explicitly deferred million-scale workloads and extended
+  capacity certification. They are **not passed** and are excluded from this
+  expedited engineering disposition. Existing bounded 500-line, 1,000-position,
+  concurrency, and 12/12 interaction evidence is retained without a production
+  capacity claim. Human IN35 approval remains separate.
 
 ### Prior verified evidence snapshot (historical source identity)
 
