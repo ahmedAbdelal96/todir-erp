@@ -44,13 +44,58 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             await LoginAsync(branchActor, "office@atlas.com");
             var otherWarehouseId = await CreateBranchlessWarehouseAsync(administrator, fixture);
             var root = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}";
+            await using var profileModeCommand = new NpgsqlCommand("select valuation_mode from business_inventory.product_inventory_profile where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3", admin);
+            profileModeCommand.Parameters.AddWithValue(fixture.TenantId);
+            profileModeCommand.Parameters.AddWithValue(fixture.EntityId);
+            profileModeCommand.Parameters.AddWithValue(fixture.ProductVariantId);
+            var isValuated = (string?)await profileModeCommand.ExecuteScalarAsync() == "Perpetual";
+            var historyDocumentId = Guid.CreateVersion7();
+            var historyFrom = DateTimeOffset.UtcNow.AddSeconds(-1);
+            var historyLines = Enumerable.Range(0, 30).Select(index => new
+            {
+                LineId = Guid.CreateVersion7(),
+                Movement = new
+                {
+                    ProductVariantId = fixture.ProductVariantId,
+                    WarehouseId = fixture.SourceWarehouseId,
+                    LocationId = fixture.SourceLocationId,
+                    EnteredUomId = fixture.UomId,
+                    EnteredQuantity = 1m,
+                    OperationalDate = fixture.Today,
+                    PostingDate = fixture.Today,
+                    IdempotencyKey = $"history-export-page-{historyDocumentId:N}-{index}",
+                    SourceModule = "inventory",
+                    SourceDocumentId = historyDocumentId,
+                    Status = "Available",
+                    UnitCost = isValuated ? 1m : (decimal?)null,
+                    CurrencyCode = isValuated ? "EGP" : null
+                }
+            }).ToArray();
+            using (var receive = await SendAsync(administrator, HttpMethod.Post,
+                       $"{root}/receipts/batch", new { DocumentId = historyDocumentId, Lines = historyLines }))
+            {
+                var body = await receive.Content.ReadAsStringAsync();
+                Assert.True(receive.StatusCode == HttpStatusCode.Created, $"Small paged-export receipt fixture failed: {receive.StatusCode}: {body}");
+                using var result = JsonDocument.Parse(body);
+                Assert.Equal(30, result.RootElement.GetProperty("operations").GetArrayLength());
+            }
+            var historyTo = DateTimeOffset.UtcNow.AddSeconds(1);
 
             using (var scopedRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/balances/page?warehouseId={fixture.SourceWarehouseId:D}&limit=100", null))
                 Assert.Equal(HttpStatusCode.OK, scopedRead.StatusCode);
+            using (var scopedExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/export?warehouseId={fixture.SourceWarehouseId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, scopedExport.StatusCode);
+                Assert.StartsWith("text/csv", scopedExport.Content.Headers.ContentType?.MediaType, StringComparison.OrdinalIgnoreCase);
+            }
             using (var outOfScopeRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/balances/page?warehouseId={otherWarehouseId:D}&limit=100", null))
                 Assert.Equal(HttpStatusCode.Forbidden, outOfScopeRead.StatusCode);
+            using (var outOfScopeExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/balances/export?warehouseId={otherWarehouseId:D}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, outOfScopeExport.StatusCode);
             using (var summaryRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/balances/summary?warehouseId={fixture.SourceWarehouseId:D}", null))
                 Assert.Equal(HttpStatusCode.OK, summaryRead.StatusCode);
@@ -60,12 +105,38 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             using (var historyRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/history?warehouseId={fixture.SourceWarehouseId:D}&productVariantId={fixture.ProductVariantId:D}&limit=20", null))
                 Assert.Equal(HttpStatusCode.OK, historyRead.StatusCode);
+            using (var historyExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/history/export?warehouseId={fixture.SourceWarehouseId:D}&productVariantId={fixture.ProductVariantId:D}&from={Uri.EscapeDataString(historyFrom.ToString("O"))}&to={Uri.EscapeDataString(historyTo.ToString("O"))}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, historyExport.StatusCode);
+                var csvRows = (await historyExport.Content.ReadAsStringAsync()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                Assert.Equal(31, csvRows.Length);
+                Assert.All(csvRows.Skip(1), row => Assert.Equal($"\"{historyDocumentId:D}\"", row.Split(',')[13]));
+            }
+            using (var traceExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/traceability/export?lotId={Guid.CreateVersion7():D}&warehouseId={fixture.SourceWarehouseId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, traceExport.StatusCode);
+                Assert.StartsWith("text/csv", traceExport.Content.Headers.ContentType?.MediaType, StringComparison.OrdinalIgnoreCase);
+            }
             using (var outOfScopeHistoryRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/history?warehouseId={otherWarehouseId:D}&limit=20", null))
                 Assert.Equal(HttpStatusCode.Forbidden, outOfScopeHistoryRead.StatusCode);
+            using (var outOfScopeHistoryExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/history/export?warehouseId={otherWarehouseId:D}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, outOfScopeHistoryExport.StatusCode);
+            using (var outOfScopeTraceExport = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/traceability/export?serialId={Guid.CreateVersion7():D}&warehouseId={otherWarehouseId:D}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, outOfScopeTraceExport.StatusCode);
+            using (var countVarianceDenied = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/counts/{Guid.CreateVersion7():D}/variance/export", null))
+                Assert.Equal(HttpStatusCode.Forbidden, countVarianceDenied.StatusCode);
             using (var costDenied = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/products/{fixture.ProductVariantId:D}/valuation?asOfDate={fixture.Today:yyyy-MM-dd}", null))
                 Assert.Equal(HttpStatusCode.Forbidden, costDenied.StatusCode);
+            using (var costExportDenied = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/valuation/export?asOfDate={fixture.Today:yyyy-MM-dd}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, costExportDenied.StatusCode);
             using (var otherEntityRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/balances/page?warehouseId={fixture.SourceWarehouseId:D}&limit=20", null))
                 Assert.Equal(HttpStatusCode.Forbidden, otherEntityRead.StatusCode);
@@ -587,6 +658,13 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             using (var approve = await SendAsync(reviewerActor, HttpMethod.Post,
                        $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/approve", new { }))
                 Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+            using (var pendingExport = await SendAsync(reviewerActor, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/variance/export", null))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, pendingExport.StatusCode);
+                using var error = JsonDocument.Parse(await pendingExport.Content.ReadAsStringAsync());
+                Assert.Equal("inventory.count_not_posted", error.RootElement.GetProperty("code").GetString());
+            }
 
             await RevokeRoleAsync(admin, fixture.TenantId, postingRoleId, poster.MembershipId);
             var countPostingKey = $"count-post-retry-{Guid.CreateVersion7():N}";
@@ -609,6 +687,16 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             }
             Assert.Equal(1L, await CountAsync(admin, fixture.TenantId,
                 "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_document_id=$3", fixture.TenantId, fixture.EntityId, countId.Value));
+            using (var postedExport = await SendAsync(reviewerActor, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/counts/{countId:D}/variance/export", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, postedExport.StatusCode);
+                Assert.StartsWith("text/csv", postedExport.Content.Headers.ContentType?.MediaType, StringComparison.OrdinalIgnoreCase);
+                var csv = await postedExport.Content.ReadAsStringAsync();
+                var rows = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                Assert.Equal(2, rows.Length);
+                Assert.Matches(",\"-1(?:\\.0+)?\"$", rows[1]);
+            }
         }
         finally
         {

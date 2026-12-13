@@ -212,7 +212,6 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
                   <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.name")}</th>
                   <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("warehouses.locationName")}</th>
                   <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("traceability.currentStatus")}</th>
-                  <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("traceability.lifecycleHistory")}</th>
                   <th style={{ padding: "0.75rem 1rem", textAlign: "center" }}>{t("stock.actions")}</th>
                 </tr>
               </thead>
@@ -248,22 +247,10 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
                         borderRadius: "var(--radius-sm)",
                         fontSize: "0.75rem",
                         fontWeight: 600,
-                        backgroundColor: "#dcfce7",
-                        color: "#15803d"
+                        backgroundColor: sn.status === "OnHand" ? "#dcfce7" : "var(--color-surface-subtle)",
+                        color: sn.status === "OnHand" ? "#15803d" : "var(--color-content-primary)"
                       }}>
-                        {sn.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: "0.75rem 1rem" }}>
-                      <span style={{
-                        padding: "0.25rem 0.5rem",
-                        borderRadius: "var(--radius-sm)",
-                        fontSize: "0.75rem",
-                        backgroundColor: "var(--color-surface-subtle)",
-                        border: "1px solid var(--color-border-subtle)",
-                        color: "var(--color-content-primary)"
-                      }}>
-                        {t(`traceability.lifecycleStages.${sn.lifecycleStage}` as any, { defaultValue: sn.lifecycleStage })} — {t("stockStatuses.Available")}
+                        {t(`traceability.lifecycleStages.${sn.lifecycleStage}` as any, { defaultValue: t("common.notAvailable") })}
                       </span>
                     </td>
                     <td style={{ padding: "0.75rem 1rem", textAlign: "center" }}>
@@ -302,6 +289,7 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
         <LotDetailModal
           isOpen={Boolean(selectedLot)}
           onClose={() => setSelectedLot(null)}
+          legalEntityId={legalEntityId}
           lot={selectedLot}
         />
       )}
@@ -310,6 +298,7 @@ export function TraceabilityTab({ legalEntityId }: TraceabilityTabProps): React.
         <SerialDetailModal
           isOpen={Boolean(selectedSerial)}
           onClose={() => setSelectedSerial(null)}
+          legalEntityId={legalEntityId}
           serial={selectedSerial}
         />
       )}

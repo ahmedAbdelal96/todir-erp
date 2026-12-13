@@ -7,16 +7,19 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { toQty } from "../../utils.ts";
 import type { LotView } from "./traceability-tab.tsx";
+import { TraceabilityMovementHistory } from "./movement-history.tsx";
 
 export interface LotDetailModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
+  readonly legalEntityId: string;
   readonly lot: LotView;
 }
 
 export function LotDetailModal({
   isOpen,
   onClose,
+  legalEntityId,
   lot
 }: LotDetailModalProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
@@ -117,59 +120,9 @@ export function LotDetailModal({
               <QuantityDisplay value={toQty(lot.quantity)} />
             </strong>
           </div>
-          <div>
-            <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
-              {t("traceability.receivedSource")}
-            </span>
-            <span>{t("common.notAvailable")}</span>
-          </div>
         </div>
 
-        {/* Warehouse Distribution */}
-        <div>
-          <h4 style={{ margin: "0 0 0.5rem", fontSize: "0.875rem", color: "var(--color-content-primary)" }}>
-            {t("traceability.distributionTitle")}
-          </h4>
-          <div
-            style={{
-              padding: "0.75rem 1rem",
-              border: "1px solid var(--color-border-subtle)",
-              borderRadius: "var(--radius-sm)",
-              backgroundColor: "var(--color-surface-card)",
-              fontSize: "0.8125rem",
-              color: "var(--color-content-muted)"
-            }}
-          >
-            {t("common.notAvailable")}
-          </div>
-        </div>
-
-        {/* Movement History Table */}
-        <div>
-          <h4 style={{ margin: "0 0 0.5rem", fontSize: "0.875rem", color: "var(--color-content-primary)" }}>
-            {t("traceability.movementHistoryTitle")}
-          </h4>
-          <table style={{ width: "100%", fontSize: "0.8125rem", borderCollapse: "collapse", border: "1px solid var(--color-border-subtle)" }}>
-            <thead>
-              <tr style={{ backgroundColor: "var(--color-surface-subtle)", borderBottom: "1px solid var(--color-border-subtle)" }}>
-                <th style={{ padding: "0.5rem 0.75rem", textAlign: "start" }}>{t("history.date")}</th>
-                <th style={{ padding: "0.5rem 0.75rem", textAlign: "start" }}>{t("history.operationType")}</th>
-                <th style={{ padding: "0.5rem 0.75rem", textAlign: "end" }}>{t("history.quantity")}</th>
-                <th style={{ padding: "0.5rem 0.75rem", textAlign: "start" }}>{t("history.source")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={{ borderBottom: "1px solid var(--color-border-subtle)" }}>
-                <td style={{ padding: "0.5rem 0.75rem" }}>{lot.manufacturedOn ? <LocalDateDisplay value={lot.manufacturedOn} /> : "—"}</td>
-                <td style={{ padding: "0.5rem 0.75rem" }}>{t("movementTypes.Receipt")}</td>
-                <td style={{ padding: "0.5rem 0.75rem", textAlign: "end", fontWeight: 600, color: "var(--color-status-success)" }}>
-                  +{lot.quantity}
-                </td>
-                <td style={{ padding: "0.5rem 0.75rem" }}>{t("common.notAvailable")}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <TraceabilityMovementHistory legalEntityId={legalEntityId} identity={{ lotId: lot.id }} />
 
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.5rem" }}>
           <Button variant="primary" onPress={onClose} type="button">

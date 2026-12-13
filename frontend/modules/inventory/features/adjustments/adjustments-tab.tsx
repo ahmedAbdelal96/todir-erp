@@ -18,11 +18,10 @@ export interface AdjustmentItemView {
   readonly productVariantId: string;
   readonly warehouseName: string;
   readonly quantity: number;
+  readonly operationalDate: string;
   readonly direction: AdjustmentDirection;
   readonly reason: AdjustmentReason;
   readonly status: string;
-  readonly creator?: string;
-  readonly approver?: string | null;
   readonly productDisplayName?: string | null;
   readonly productSku?: string | null;
 }
@@ -44,7 +43,7 @@ export function AdjustmentsTab({
   canPost = true,
   canManageProfile = false
 }: AdjustmentsTabProps): React.JSX.Element {
-  const { t } = useTranslation("inventory");
+  const { t, i18n } = useTranslation("inventory");
 
   const { data: policy } = useInventoryPolicy(legalEntityId);
   const isApprovalRequired = policy?.adjustmentApprovalMode === "ApprovalRequired";
@@ -57,13 +56,12 @@ export function AdjustmentsTab({
   const adjustmentsList: readonly AdjustmentItemView[] = (adjustmentQuery.data ?? []).map(adjustment => ({
     id: adjustment.id,
     productVariantId: adjustment.productVariantId,
-    warehouseName: warehouses.find(warehouse => warehouse.id === adjustment.warehouseId)?.name ?? adjustment.warehouseId,
+    warehouseName: warehouses.find(warehouse => warehouse.id === adjustment.warehouseId)?.name ?? t("common.notAvailable"),
     quantity: adjustment.quantity,
+    operationalDate: adjustment.operationalDate,
     direction: adjustment.direction,
     reason: adjustment.reason,
     status: adjustment.status,
-    creator: adjustment.createdBy,
-    approver: adjustment.approvedBy ?? null,
     productDisplayName: adjustment.productDisplayName ?? null,
     productSku: adjustment.productSku ?? null
   }));
@@ -188,17 +186,17 @@ export function AdjustmentsTab({
       ) : (
         <InventoryDataTable minWidth="100%" tableLayout="fixed" ariaLabel={t("adjustments.title")}>
           <colgroup>
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "24%" }} />
+            <col style={{ width: "14%" }} />
+            <col style={{ width: "23%" }} />
+            <col style={{ width: "13%" }} />
             <col style={{ width: "15%" }} />
             <col style={{ width: "14%" }} />
-            <col style={{ width: "14%" }} />
             <col style={{ width: "9%" }} />
-            <col style={{ width: "13%" }} />
+            <col style={{ width: "12%" }} />
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: "var(--color-surface-subtle, #f8fafc)", borderBottom: "1px solid var(--color-border-default)" }}>
-              <th style={{ padding: "0.75rem 0.75rem", textAlign: "start", fontSize: "0.875rem", whiteSpace: "nowrap" }}>{t("adjustments.adjustmentNumber")}</th>
+              <th style={{ padding: "0.75rem 0.75rem", textAlign: "start", fontSize: "0.875rem", whiteSpace: "normal" }}>{t("adjustments.operationalDate")}</th>
               <th style={{ padding: "0.75rem 0.75rem", textAlign: "start", fontSize: "0.875rem", whiteSpace: "nowrap" }}>{t("adjustments.product")}</th>
               <th style={{ padding: "0.75rem 0.75rem", textAlign: "start", fontSize: "0.875rem", whiteSpace: "nowrap" }}>{t("adjustments.warehouse")}</th>
               <th style={{ padding: "0.75rem 0.75rem", textAlign: "start", fontSize: "0.875rem", whiteSpace: "nowrap" }}>{t("adjustments.change")}</th>
@@ -210,19 +208,11 @@ export function AdjustmentsTab({
           <tbody>
             {adjustmentsList.map((adj) => (
               <tr key={adj.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)", height: "4rem" }}>
-                <td
-                  style={{ padding: "0.5rem 0.625rem", fontWeight: 700, color: "var(--color-brand-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                  title={`${t("adjustments.creator")}: ${adj.creator ?? "—"} | ${t("adjustments.approver")}: ${adj.approver ?? "—"}`}
-                >
-                  <div style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{adj.id}</div>
-                  <div style={{ display: "flex", gap: "0.25rem", minWidth: 0, overflow: "hidden", color: "var(--color-content-muted)", fontSize: "0.6875rem", fontWeight: 400 }}>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{adj.creator ?? "—"}</span>
-                    <span aria-hidden="true">·</span>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{adj.approver ?? "—"}</span>
-                  </div>
+                <td style={{ padding: "0.5rem 0.625rem", whiteSpace: "nowrap" }}>
+                  {new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(`${adj.operationalDate}T00:00:00`))}
                 </td>
                 <td style={{ padding: "0.5rem 0.625rem", overflow: "hidden", verticalAlign: "middle" }}>
-                  <div style={{ minWidth: 0, overflow: "hidden" }} title={adj.productVariantId}>
+                  <div style={{ minWidth: 0, overflow: "hidden" }}>
                     <InventoryProductDisplay productVariantId={adj.productVariantId} displayName={adj.productDisplayName} sku={adj.productSku} />
                   </div>
                 </td>
@@ -256,13 +246,13 @@ export function AdjustmentsTab({
                     </span>
                   </div>
                 </td>
-                <td style={{ padding: "0.5rem 0.625rem", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden" }}>
+                <td style={{ padding: "0.5rem 0.625rem", textAlign: "center", whiteSpace: "normal", overflow: "hidden", verticalAlign: "middle" }}>
                   <InventoryStatusBadge status={adj.status} type="adjustment" />
                 </td>
                 <td style={{ padding: "0.5rem 0.625rem", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden" }}>
                   <div style={{ display: "flex", gap: "0.375rem", justifyContent: "center" }}>
                     {adj.status === "Draft" && (
-                      <span style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>
+                      <span style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem", display: "block", maxWidth: "10rem", whiteSpace: "normal", lineHeight: 1.35, overflowWrap: "anywhere" }}>
                         {t("adjustments.draftNotice")}
                       </span>
                     )}

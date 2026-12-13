@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import { useOptionalPermissions, useLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
 import { PermissionSet } from "../../../core/runtime/permissions.ts";
 import { isPermissionEffective, canPerformAction } from "../../../core/runtime/effective-access.ts";
@@ -309,6 +309,32 @@ export function useMovementHistory(
   return useQuery({
     queryKey: ["inventory", legalEntityId, "history", params],
     queryFn: () => inventoryApi.getHistory(legalEntityId, params),
+    staleTime: 10_000
+  });
+}
+
+export function useTraceabilityMovementHistory(
+  legalEntityId: string,
+  identity: { readonly lotId: string } | { readonly serialId: string }
+) {
+  return useInfiniteQuery({
+    queryKey: ["inventory", legalEntityId, "traceability-history", identity, 25],
+    initialPageParam: null as { beforeEffectiveAt: string; beforeSequence: number; beforeId: string } | null,
+    queryFn: ({ pageParam }) => inventoryApi.getHistory(legalEntityId, {
+      ...identity,
+      ...(pageParam ?? {}),
+      limit: 25
+    }),
+    getNextPageParam: (page) => {
+      if (!page.hasMore) return undefined;
+      const last = page.items.at(-1);
+      return last ? {
+        beforeEffectiveAt: last.effectiveAt,
+        beforeSequence: last.sequence,
+        beforeId: last.id
+      } : undefined;
+    },
+    enabled: Boolean(legalEntityId),
     staleTime: 10_000
   });
 }

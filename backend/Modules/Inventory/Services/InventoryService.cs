@@ -60,6 +60,124 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             item.MovementType, item.SourceModule, item.SourceDocumentId, item.LegacyReference)).ToArray();
     }
     public Task<InventoryValuationSnapshot?> GetValuationAsync(Guid tenantId, InventoryValuationQuery query, CancellationToken cancellationToken = default) => repository.GetValuationAsync(new TenantId(tenantId), query, cancellationToken);
+
+    private const int ExportPageSize = 25;
+
+    public async Task WriteStockBalancesCsvAsync(TenantId tenant, Guid entity, Guid? productVariantId, Guid? warehouseId, Stream output, CancellationToken ct)
+    {
+        await using var writer = CreateCsvWriter(output);
+        await writer.WriteLineAsync("ProductVariantId,WarehouseId,LocationId,StockStatus,LotId,SerialId,OnHandBaseQuantity,ReservedBaseQuantity,AvailableBaseQuantity");
+        string? cursor = null;
+        do
+        {
+            var page = await repository.GetBalancesPageAsync(tenant, entity, productVariantId, warehouseId, cursor, ExportPageSize, ct);
+            foreach (var item in page.Items)
+                await WriteCsvRowAsync(writer, [item.ProductVariantId.ToString("D"), item.WarehouseId.ToString("D"), item.LocationId.ToString("D"), item.StockStatus,
+                    item.LotId?.ToString("D") ?? "", item.SerialId?.ToString("D") ?? "", Number(item.OnHandBaseQuantity), Number(item.ReservedBaseQuantity), Number(item.AvailableBaseQuantity)]);
+            cursor = page.NextCursor;
+            if (!page.HasMore) break;
+        } while (true);
+    }
+
+    public async Task WriteMovementHistoryCsvAsync(TenantId tenant, Guid entity, Guid? productVariantId, Guid? warehouseId,
+        Guid? locationId, Guid? lotId, Guid? serialId, DateTimeOffset? from, DateTimeOffset? to, Stream output, CancellationToken ct)
+    {
+        await using var writer = CreateCsvWriter(output);
+        await writer.WriteLineAsync("MovementId,ProductVariantId,WarehouseId,LocationId,StockStatus,LotId,SerialId,MovementType,SignedBaseQuantity,OperationalDate,PostingDate,EffectiveAt,SourceModule,SourceDocumentId,LegacyReference");
+        DateTimeOffset? beforeEffectiveAt = null;
+        long? beforeSequence = null;
+        Guid? beforeId = null;
+        do
+        {
+            var page = await repository.GetMovementHistoryAsync(tenant, entity, productVariantId, warehouseId, locationId, lotId, serialId,
+                null, beforeEffectiveAt, beforeSequence, beforeId, ExportPageSize, ct, from, to);
+            foreach (var item in page.Items)
+                await WriteCsvRowAsync(writer, [item.Id.ToString("D"), item.ProductVariantId.ToString("D"), item.WarehouseId.ToString("D"), item.LocationId.ToString("D"),
+                    item.StockStatus, item.LotId?.ToString("D") ?? "", item.SerialId?.ToString("D") ?? "", item.MovementType,
+                    item.SignedBaseQuantity.ToString(CultureInfo.InvariantCulture), item.OperationalDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    item.PostingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.EffectiveAt.ToString("O", CultureInfo.InvariantCulture),
+                    item.SourceModule, item.SourceDocumentId?.ToString("D") ?? "", item.LegacyReference ?? ""]);
+            if (!page.HasMore || page.Items.Count == 0) break;
+            var last = page.Items[^1];
+            beforeEffectiveAt = last.EffectiveAt;
+            beforeSequence = last.Sequence;
+            beforeId = last.Id;
+        } while (true);
+    }
+
+    public async Task WritePostedCountVarianceCsvAsync(TenantId tenant, Guid entity, Guid countId, bool revealBlindExpected, Guid actorId, Stream output, CancellationToken ct)
+    {
+        var status = await repository.GetPhysicalCountStatusAsync(tenant, entity, countId, ct);
+        if (status is null) throw new InventoryException("inventory.count_not_found");
+        if (status != "Posted") throw new InventoryException("inventory.count_not_posted");
+
+        await using var writer = CreateCsvWriter(output);
+        await writer.WriteLineAsync("CountLineId,ProductVariantId,WarehouseId,LocationId,StockStatus,LotId,SerialId,ExpectedBaseQuantity,CountedBaseQuantity,VarianceBaseQuantity");
+        var pageNumber = 1;
+        var totalCount = 0;
+        while (true)
+        {
+            var page = await repository.GetPhysicalCountLinesAsync(tenant, entity, countId, null, pageNumber, ExportPageSize, ct, revealBlindExpected, actorId);
+            if (pageNumber == 1)
+            {
+                totalCount = page.TotalCount;
+            }
+            foreach (var item in page.Items)
+            {
+                if (item.Expected is null || item.Counted is null || item.Difference is null || item.Difference == 0m) continue;
+                await WriteCsvRowAsync(writer, [item.Id.ToString("D"), item.ProductVariantId.ToString("D"), item.WarehouseId.ToString("D"), item.LocationId.ToString("D"),
+                    item.StockStatus, item.LotId?.ToString("D") ?? "", item.SerialId?.ToString("D") ?? "", Number(item.Expected.Value), Number(item.Counted.Value), Number(item.Difference.Value)]);
+            }
+            if (page.Items.Count == 0 || pageNumber * page.PageSize >= totalCount) break;
+            pageNumber++;
+        }
+    }
+
+    public async Task WriteValuationCsvAsync(TenantId tenant, Guid entity, DateOnly asOfDate, Stream output, CancellationToken ct)
+    {
+        await using var writer = CreateCsvWriter(output);
+        await writer.WriteLineAsync("ProductVariantId,Quantity,CarryingValue,CurrencyCode,CostingMethod,AsOfDate");
+        Guid? cursor = null;
+        do
+        {
+            var page = await repository.GetValuationReportPageAsync(tenant, entity, asOfDate, cursor, ExportPageSize, ct);
+            foreach (var item in page.Items)
+                await WriteCsvRowAsync(writer, [item.ProductVariantId.ToString("D"), Number(item.Quantity), Number(item.CarryingValue), item.CurrencyCode, item.CostingMethod, asOfDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)]);
+            cursor = page.NextCursor;
+            if (page.NextCursor is null) break;
+        } while (true);
+    }
+
+    public static byte[] SerializeCsvForTesting(string header, IReadOnlyList<string[]> rows) => new UTF8Encoding(false).GetBytes(Csv(header, rows));
+
+    private static StreamWriter CreateCsvWriter(Stream output) => new(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), 64 * 1024, leaveOpen: true);
+
+    private static async Task WriteCsvRowAsync(TextWriter writer, string[] row)
+    {
+        await writer.WriteLineAsync(string.Join(',', row.Select(CsvCell)));
+    }
+
+    private static string Csv(string header, IReadOnlyList<string[]> rows)
+    {
+        var builder = new StringBuilder(Math.Max(128, rows.Count * 128));
+        builder.AppendLine(header);
+        foreach (var row in rows) builder.AppendLine(string.Join(',', row.Select(CsvCell)));
+        return builder.ToString();
+    }
+
+    private static string CsvCell(string value)
+    {
+        var firstMeaningfulCharacter = value.AsSpan().TrimStart();
+        var isNegativeNumericValue = firstMeaningfulCharacter.Length > 1 && firstMeaningfulCharacter[0] == '-'
+            && decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out _);
+        var safe = firstMeaningfulCharacter.Length > 0
+            && (firstMeaningfulCharacter[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            && !isNegativeNumericValue ? $"'{value}" : value;
+        return $"\"{safe.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
+    private static string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     public async Task<Shared.Contracts.Inventory.FixedAssetInventorySourceSnapshot?> GetInternalUseCapitalizationSourceAsync(
         TenantId tenantId, Guid legalEntityId, Guid productVariantId, Guid? serialId, DateOnly asOfDate,
         CancellationToken cancellationToken = default)

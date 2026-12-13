@@ -3,18 +3,20 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
-import { InventoryStatusBadge } from "../../components/inventory-status-badge.tsx";
 import type { SerialView } from "./traceability-tab.tsx";
+import { TraceabilityMovementHistory } from "./movement-history.tsx";
 
 export interface SerialDetailModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
+  readonly legalEntityId: string;
   readonly serial: SerialView;
 }
 
 export function SerialDetailModal({
   isOpen,
   onClose,
+  legalEntityId,
   serial
 }: SerialDetailModalProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
@@ -57,21 +59,13 @@ export function SerialDetailModal({
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.currentStatus")}
             </span>
-            <InventoryStatusBadge status={serial.status} />
+            <strong>{t(`traceability.lifecycleStages.${serial.lifecycleStage}` as any, { defaultValue: t("common.notAvailable") })}</strong>
           </div>
           <div>
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
               {t("traceability.product")}
             </span>
             <InventoryProductDisplay productVariantId={serial.productVariantId} displayName={serial.productDisplayName} sku={serial.productSku} />
-          </div>
-          <div>
-            <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
-              {t("traceability.lifecycleStage")}
-            </span>
-            <strong style={{ color: "var(--color-status-success)" }}>
-              {t(`traceability.lifecycleStages.${serial.lifecycleStage}` as any, { defaultValue: serial.lifecycleStage })}
-            </strong>
           </div>
           <div>
             <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
@@ -85,49 +79,10 @@ export function SerialDetailModal({
             </span>
             <strong>{serial.locationName}</strong>
           </div>
-          <div>
-            <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
-              {t("traceability.receivedSource")}
-            </span>
-            <span>{t("common.notAvailable")}</span>
-          </div>
-          <div>
-            <span style={{ color: "var(--color-content-muted)", display: "block", fontSize: "0.75rem" }}>
-              {t("stock.onHand")}
-            </span>
-            <strong>
-              {t("common.notAvailable")}
-            </strong>
-          </div>
         </div>
 
-        {/* Movement History Timeline */}
-        <div>
-          <h4 style={{ margin: "0 0 0.5rem", fontSize: "0.875rem", color: "var(--color-content-primary)" }}>
-            {t("traceability.movementHistoryTitle")}
-          </h4>
-          <div
-            style={{
-              padding: "0.75rem 1rem",
-              border: "1px solid var(--color-border-subtle)",
-              borderRadius: "var(--radius-sm)",
-              backgroundColor: "var(--color-surface-card)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.5rem",
-              fontSize: "0.8125rem"
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <span style={{ color: "var(--color-status-success)" }}>●</span>
-              <span>{t("common.notAvailable")}</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <span style={{ color: "var(--color-brand-primary)" }}>●</span>
-              <span><strong>{t("operations.title")}: </strong>{t("stockStatuses.Available")} — {serial.warehouseName}</span>
-            </div>
-          </div>
-        </div>
+        {/* Persisted movement and source history from the Inventory owner API. */}
+        <TraceabilityMovementHistory legalEntityId={legalEntityId} identity={{ serialId: serial.id }} />
 
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.5rem" }}>
           <Button variant="primary" onPress={onClose} type="button">

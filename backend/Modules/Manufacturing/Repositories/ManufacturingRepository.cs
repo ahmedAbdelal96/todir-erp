@@ -948,7 +948,9 @@ public sealed partial class ManufacturingRepository(
         if (demandCapabilities is null || !demandCapabilities.Any() || supplyCapabilities is null) throw new ManufacturingException("manufacturing.planning_source_provider_unavailable");
         var demandBatches = await Task.WhenAll(demandCapabilities.Select(provider => provider.ListAcceptedDemandAsync(tenant, run.LegalEntityId, run.HorizonStart, run.HorizonEnd, ct)));
         var demands = demandBatches.SelectMany(batch => batch).ToArray();
-        var supplies = await supplyCapabilities.ListEligibleSupplyAsync(tenant, run.LegalEntityId, run.HorizonStart, run.HorizonEnd, ct);
+        var sourceSupplies = await supplyCapabilities.ListEligibleSupplyAsync(tenant, run.LegalEntityId, run.HorizonStart, run.HorizonEnd, ct);
+        // A date-based plan cannot firm purchase supply without an owner-provided arrival date.
+        var supplies = sourceSupplies.Where(supply => supply.ExpectedDate.HasValue).ToArray();
 
         await coordinator.ExecuteAsync(tenant, async (context, token) =>
         {
@@ -975,12 +977,12 @@ public sealed partial class ManufacturingRepository(
                 var sourceRef = $"PurchaseOrder:{supply.SourceDocumentId:D}:{supply.SourceLineId:D}";
                 var supplyId = await ScalarAsync<Guid?>(context, "select id from business_manufacturing.planned_supply where tenant_id=$1 and planning_run_id=$2 and supply_type='Purchase' and source_ref=$3", token, tenant.Value, runId, sourceRef);
                 if (supplyId is { } existingSupplyId)
-                    await ExecuteAsync(context, "update business_manufacturing.planned_supply set product_variant_id=$1,plant_id=$2,need_date=$3,suggested_start=$3,quantity=$4,uom_code=$5,source_watermark=jsonb_build_object('sourceDocumentId',$6::text,'sourceLineId',$7::text,'sourceState',$8) where tenant_id=$9 and id=$10 and firmed_order_id is null", token, supply.ProductVariantId, Db(run.PlantId), supply.ExpectedDate, supply.RemainingQuantity, supply.UomCode, supply.SourceDocumentId, supply.SourceLineId, supply.State, tenant.Value, existingSupplyId);
+                    await ExecuteAsync(context, "update business_manufacturing.planned_supply set product_variant_id=$1,plant_id=$2,need_date=$3,suggested_start=$3,quantity=$4,uom_code=$5,source_watermark=jsonb_build_object('sourceDocumentId',$6::text,'sourceLineId',$7::text,'sourceState',$8) where tenant_id=$9 and id=$10 and firmed_order_id is null", token, supply.ProductVariantId, Db(run.PlantId), supply.ExpectedDate!.Value, supply.RemainingQuantity, supply.UomCode, supply.SourceDocumentId, supply.SourceLineId, supply.State, tenant.Value, existingSupplyId);
                 else
-                    await ExecuteAsync(context, "insert into business_manufacturing.planned_supply(tenant_id,id,planning_run_id,product_variant_id,plant_id,supply_type,source_ref,need_date,suggested_start,quantity,uom_code,state,source_watermark,firming_key) values($1,$2,$3,$4,$5,'Purchase',$6,$7,$7,$8,$9,'Firmed',jsonb_build_object('sourceDocumentId',$10::text,'sourceLineId',$11::text,'sourceState',$12),$13)", token, tenant.Value, Guid.CreateVersion7(), runId, supply.ProductVariantId, Db(run.PlantId), sourceRef, supply.ExpectedDate, supply.RemainingQuantity, supply.UomCode, supply.SourceDocumentId, supply.SourceLineId, supply.State, $"external-purchase:{runId:D}:{supply.SourceLineId:D}");
+                    await ExecuteAsync(context, "insert into business_manufacturing.planned_supply(tenant_id,id,planning_run_id,product_variant_id,plant_id,supply_type,source_ref,need_date,suggested_start,quantity,uom_code,state,source_watermark,firming_key) values($1,$2,$3,$4,$5,'Purchase',$6,$7,$7,$8,$9,'Firmed',jsonb_build_object('sourceDocumentId',$10::text,'sourceLineId',$11::text,'sourceState',$12),$13)", token, tenant.Value, Guid.CreateVersion7(), runId, supply.ProductVariantId, Db(run.PlantId), sourceRef, supply.ExpectedDate!.Value, supply.RemainingQuantity, supply.UomCode, supply.SourceDocumentId, supply.SourceLineId, supply.State, $"external-purchase:{runId:D}:{supply.SourceLineId:D}");
             }
 
-            await ExecuteAsync(context, "update business_manufacturing.planning_run set source_watermark=jsonb_build_object('refreshedAt',now(),'salesDemandCount',$3,'purchaseSupplyCount',$4) where tenant_id=$1 and id=$2", token, tenant.Value, runId, demands.Length, supplies.Count);
+            await ExecuteAsync(context, "update business_manufacturing.planning_run set source_watermark=jsonb_build_object('refreshedAt',now(),'salesDemandCount',$3,'purchaseSupplyCount',$4) where tenant_id=$1 and id=$2", token, tenant.Value, runId, demands.Length, supplies.Length);
             return true;
         }, ct);
 

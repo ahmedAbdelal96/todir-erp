@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Core.Identity;
 using Core.Modules;
@@ -18,6 +20,7 @@ namespace KernelIntegrationTests;
 public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestBase
 {
     private static readonly string[] DefaultAllowedUses = ["Operating"];
+    private static readonly byte[] EntitlementTestKey = Encoding.UTF8.GetBytes("local-disposable-entitlement-acceptance-key");
 
     private static string GetAdminConnectionString()
     {
@@ -49,6 +52,24 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         }
 
         return conn;
+    }
+
+    private static string SignEntitlement(TenantId tenantId, long version, DateTimeOffset issuedAt,
+        DateTimeOffset validUntil, IReadOnlyCollection<string> modules, IReadOnlyCollection<string> features,
+        IReadOnlyDictionary<string, long> limits)
+    {
+        var canonical = JsonSerializer.Serialize(new
+        {
+            tenant = tenantId.Value,
+            snapshot = version,
+            issued = issuedAt,
+            valid = validUntil,
+            modules = modules.OrderBy(value => value, StringComparer.Ordinal),
+            features = features.OrderBy(value => value, StringComparer.Ordinal),
+            limits = limits.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        });
+        return Convert.ToBase64String(HMACSHA256.HashData(EntitlementTestKey, Encoding.UTF8.GetBytes(canonical)));
     }
 
     private static string GetAppConnectionString(string adminConn)
@@ -2415,6 +2436,7 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
             _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
                 builder.UseEnvironment("Development")
                     .UseSetting("TODIR_DATABASE_CONNECTION", appConn)
+                    .UseSetting("TODIR_ENTITLEMENT_HMAC_KEY", Encoding.UTF8.GetString(EntitlementTestKey))
                     .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
         }
 
@@ -2468,6 +2490,13 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
             var passwordHash = IdentityConventions.HashPassword(password);
 
             var fixture = new NavSecurityFixture(adminConn, appConn, dedicatedDbName, email, tenant, identityId, membershipId, entityA, entityB, branchA1, branchA2);
+
+            var entitlementIssuedAt = DateTimeOffset.UtcNow;
+            entitlementIssuedAt = new DateTimeOffset(entitlementIssuedAt.Ticks - entitlementIssuedAt.Ticks % 10, TimeSpan.Zero);
+            var entitlementValidUntil = entitlementIssuedAt.AddDays(30);
+            var entitledModules = new[] { "banking", "crm", "inventory", "accounting", "sales", "purchasing", "pos", "catalog", "pricing", "payments", "invoicing", "subledger", "tax", "quality" };
+            var entitlementSignature = SignEntitlement(fixture.Tenant, 1, entitlementIssuedAt, entitlementValidUntil,
+                entitledModules, [], new Dictionary<string, long>());
 
             var setupSql = $@"
                 set role erp_owner;
@@ -2559,7 +2588,7 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                     ('{fixture.Tenant.Value}', '{fixture.MembershipId.Value}', '{roleBranchA1Only}', 'Branch', '{fixture.BranchA1}');
 
                 insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature)
-                values ('{fixture.Tenant.Value}', 1, now(), now() + interval '30 days', 'test_key', '[""banking"", ""crm"", ""inventory"", ""accounting"", ""sales"", ""purchasing"", ""pos"", ""catalog"", ""pricing"", ""payments"", ""invoicing"", ""subledger"", ""tax"", ""quality""]'::jsonb, '[]'::jsonb, '{{}}'::jsonb, '[]'::jsonb, 'test_sig');
+                values ('{fixture.Tenant.Value}', 1, '{entitlementIssuedAt:O}', '{entitlementValidUntil:O}', 'current', '{JsonSerializer.Serialize(entitledModules)}'::jsonb, '[]'::jsonb, '{{}}'::jsonb, '[]'::jsonb, '{entitlementSignature}');
 
                 insert into platform.module_instance (id, tenant_id, module_id, scope_type, scope_id, status, manifest_version, version)
                 values

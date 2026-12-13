@@ -41,6 +41,45 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
 
     public InventoryOwnerFinancialAcceptanceTests(ITestOutputHelper output) => this.output = output;
 
+    [Fact(DisplayName = "Purchasing supply does not treat order date as a promised delivery date")]
+    public async Task PurchasingSupplyLeavesPromiseUnknownAndPreservesSourceIdentity()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = Guid.CreateVersion7();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var planning = factory.Services.GetRequiredService<PlanningRepository>();
+        var product = await ReadVariantAsync(connection, "4eb9a971-d48b-9659-9458-e144cd0d8a10", "EA");
+        var supplier = await ReadSupplierAsync(connection);
+        var bucketSeed = await ReadRowAsync(connection,
+            "select plan_version_id,policy_id from business_planning.budget_control_bucket where tenant_id=$1 and legal_entity_id=$2 limit 1",
+            Tenant.Value, Entity);
+        Assert.NotNull(bucketSeed);
+        var budgetBucket = await planning.CreateBucketAsync(Tenant,
+            new BudgetBucketRequest((Guid)bucketSeed![0], (Guid)bucketSeed[1], Entity, new DateOnly(today.Year, today.Month, 1), "OPEX",
+                JsonDocument.Parse("{}").RootElement, 100000m, "EGP"), CancellationToken.None);
+        var purchaseOrderId = await purchasing.CreateAsync(Tenant, actor,
+            new CreatePurchaseOrderRequest(Entity, null, supplier, "EGP", today, null, false,
+                [new PurchaseOrderLineRequest(product.VariantId, product.UomId, "EA", "Undated purchase supply", 2m, 10m, "Owner-date acceptance")],
+                BudgetBucketId: budgetBucket),
+            canOverridePrice: true, Guid.CreateVersion7(), CancellationToken.None);
+        var order = await purchasing.GetAsync(Tenant, Entity, purchaseOrderId, true, CancellationToken.None)
+            ?? throw new InvalidOperationException("Purchase order source was not readable.");
+        await purchasing.ApproveAsync(Tenant, actor, Entity, order.Id,
+            new PurchaseOrderCommandRequest(order.Version, $"owner-date-approve:{Guid.CreateVersion7():N}"), Guid.CreateVersion7(), CancellationToken.None);
+        var approved = await purchasing.GetAsync(Tenant, Entity, order.Id, true, CancellationToken.None)
+            ?? throw new InvalidOperationException("Approved purchase order source was not readable.");
+        var line = Assert.Single(approved.Lines);
+
+        var supplies = await purchasing.ListEligibleSupplyAsync(Tenant, Entity, today.AddDays(-1), today.AddDays(1), CancellationToken.None);
+        var snapshot = Assert.Single(supplies, item => item.SourceDocumentId == approved.Id && item.SourceLineId == line.Id);
+        Assert.Null(snapshot.ExpectedDate);
+        Assert.Equal(2m, snapshot.RemainingQuantity);
+        Assert.Equal("PurchaseOrder", snapshot.SupplyType);
+        Assert.Equal(approved.Id.ToString("D"), snapshot.SourceReference);
+    }
+
     [Fact(DisplayName = "T29 supplier return credit reconciles PO receipt, correction and Ledger once")]
     public async Task T29SupplierCreditReturnPostsExactFinancialCorrectionOnce()
     {

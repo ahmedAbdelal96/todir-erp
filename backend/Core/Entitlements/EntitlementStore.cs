@@ -9,6 +9,11 @@ public interface IEntitlementSnapshotStore
     Task<EntitlementSnapshot?> LoadLatestAsync(TenantId tenantId, CancellationToken cancellationToken = default);
 }
 
+public sealed class NullEntitlementSnapshotStore : IEntitlementSnapshotStore
+{
+    public Task<EntitlementSnapshot?> LoadLatestAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<EntitlementSnapshot?>(null);
+}
+
 public sealed class NpgsqlEntitlementSnapshotStore(NpgsqlDataSource dataSource) : IEntitlementSnapshotStore
 {
     public async Task<EntitlementSnapshot?> LoadLatestAsync(TenantId tenantId, CancellationToken cancellationToken = default)

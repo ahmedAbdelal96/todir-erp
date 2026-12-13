@@ -453,6 +453,56 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByText("12.00", { exact: false }).first()).toBeVisible();
   });
 
+  test("adjustment queue shows business context without exposing technical identities", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const warehouses = await getInventory<readonly { id: string; code: string; status: string }[]>(page, entityId, "warehouses");
+    const warehouse = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
+    expect(warehouse, "Development Seed must provide an active main warehouse").toBeDefined();
+    const catalogResponse = await page.request.get("/api/v1/catalog/resolve/EG-1-0002", {
+      headers: { "X-Legal-Entity-Id": entityId }
+    });
+    expect(catalogResponse.status()).toBe(200);
+    const product = await catalogResponse.json() as { variantId: string; displayName: string; sku: string; baseUomId: string };
+    const operationalDate = new Date().toISOString().slice(0, 10);
+    const adjustment = await postInventory<{ id: string; status: string; operationalDate: string }>(page, entityId,
+      "adjustment-requests", {
+        productVariantId: product.variantId,
+        warehouseId: warehouse!.id,
+        locationId: null,
+        enteredUomId: product.baseUomId,
+        quantity: 1,
+        direction: "Increase",
+        reason: "FoundStock",
+        operationalDate,
+        postingDate: operationalDate,
+        idempotencyKey: `inventory-adjustment-queue:${crypto.randomUUID()}`
+      });
+
+    await page.goto("/inventory/adjustments");
+    await expect(page.getByTestId("inventory-adjustments-page")).toBeVisible();
+    await expect(page.getByText("تسجيل تسويات الزيادة أو النقصان وتوثيق أسبابها قبل ترحيل أثرها على الرصيد.", { exact: true })).toBeVisible();
+    const persistedRequests = await getInventory<readonly { id: string; operationalDate: string; status: string }[]>(page, entityId,
+      "adjustment-requests?limit=200");
+    const persisted = persistedRequests.find(item => item.id === adjustment.id);
+    expect(persisted).toMatchObject({ operationalDate, status: adjustment.status });
+    const row = page.getByRole("row").filter({ hasText: product.sku }).last();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toContainText(/[0-9٠-٩]{1,2}\D+[0-9٠-٩]{1,2}\D+[0-9٠-٩]{4}/);
+    const rowText = await row.innerText();
+    expect(rowText).not.toContain(adjustment.id);
+    expect(rowText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i);
+    await capture(page, "inventory-adjustment-queue-business-context-ar.png", false);
+    const preferenceSave = page.waitForResponse(response => response.url().endsWith("/api/v1/me/preferences") && response.request().method() === "PATCH");
+    await page.getByRole("button", { name: "التبديل إلى الإنجليزية", exact: true }).click();
+    expect((await preferenceSave).status()).toBeLessThan(300);
+    await expect(page.getByRole("heading", { name: "Inventory Adjustments", exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByText("Record stock increases or decreases and document the reason before posting the balance change.", { exact: true })).toBeVisible();
+    await capture(page, "inventory-adjustment-queue-business-context-en.png", false);
+  });
+
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -683,6 +733,58 @@ test.describe("Inventory operational excellence real stack", () => {
     await capture(page, "07-overview-mobile-en.png", false);
   });
 
+  test("receipt location entry follows each warehouse tracking mode", async ({ page }) => {
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+    const simpleWarehouse = await postInventory<{ id: string; code: string; name: string; locationMode: string }>(page, entityId, "warehouses", {
+      code: `SIMPLE-${suffix}`,
+      name: `Simple receipt ${suffix}`,
+      locationMode: "WarehouseOnly",
+      pickingEnabled: false,
+      putawayEnabled: false
+    });
+    const locationWarehouse = await postInventory<{ id: string; code: string; name: string; defaultLocationId: string; locationMode: string }>(page, entityId, "warehouses", {
+      code: `LOC-${suffix}`,
+      name: `Located receipt ${suffix}`,
+      locationMode: "Locations",
+      pickingEnabled: false,
+      putawayEnabled: false
+    });
+    const receivingLocation = await postInventory<{ id: string; code: string; name: string }>(page, entityId, "locations", {
+      warehouseId: locationWarehouse.id,
+      parentLocationId: locationWarehouse.defaultLocationId,
+      code: `BIN-${suffix}`,
+      name: `Receiving bin ${suffix}`,
+      locationType: "Bin",
+      canHoldStock: true,
+      canReceiveInto: true,
+      canPickFrom: true
+    });
+    expect(simpleWarehouse.locationMode).toBe("WarehouseOnly");
+    expect(locationWarehouse.locationMode).toBe("Locations");
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "المخزون المستودعي", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /إذن استلام بضاعة/ }).first().click();
+    const dialog = page.getByRole("dialog");
+    const warehouseSelect = dialog.getByRole("combobox", { name: "المستودع", exact: true });
+    const line = dialog.getByRole("region", { name: "السطر 1", exact: true });
+    const locationSelect = line.getByRole("combobox", { name: "الموقع الداخلي", exact: true });
+
+    await warehouseSelect.selectOption(simpleWarehouse.id);
+    await expect(locationSelect).toHaveCount(0);
+
+    await warehouseSelect.selectOption(locationWarehouse.id);
+    await expect(locationSelect).toBeVisible();
+    await expect(locationSelect.locator("option", { hasText: `${receivingLocation.code} - ${receivingLocation.name}` })).toHaveCount(1);
+    const productPicker = line.getByRole("combobox", { name: "الصنف*", exact: true });
+    await productPicker.fill("EG-2-0001");
+    await page.getByRole("option").filter({ hasText: "EG-2-0001" }).first().click();
+    await expect(line.getByRole("combobox", { name: "رقم التشغيلة / الدفعة", exact: true })).toHaveCount(0);
+    await expect(line.getByRole("combobox", { name: "الرقم التسلسلي", exact: true })).toHaveCount(0);
+  });
+
   test("records a one-line receipt and a multi-line receipt with lost-response replay recovery", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -727,14 +829,40 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(oneLine.getByRole("combobox", { name: "وحدة القياس", exact: true })).toHaveValue(firstBaseUom);
     await oneLine.getByRole("spinbutton", { name: /الكمية/ }).fill("1");
     oneLineUiActions++;
+    const operationalDateField = oneLineDialog.getByLabel("تاريخ العملية الفعلي", { exact: true });
+    const postingDateField = oneLineDialog.getByLabel("تاريخ الترحيل المحاسبي", { exact: true });
+    const expectedOperationalDate = await operationalDateField.inputValue();
+    const expectedPostingDate = await postingDateField.inputValue();
+    expect(expectedOperationalDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(expectedPostingDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const priorOperationalDate = new Date(`${expectedOperationalDate}T00:00:00.000Z`);
+    priorOperationalDate.setUTCDate(priorOperationalDate.getUTCDate() - 1);
+    const selectedOperationalDate = priorOperationalDate.toISOString().slice(0, 10);
+    await operationalDateField.fill(selectedOperationalDate);
+    await expect(postingDateField).toHaveValue(expectedPostingDate);
+    expect(expectedPostingDate > selectedOperationalDate).toBe(true);
+    const oneLineRequestPromise = page.waitForRequest(request => request.url().endsWith("/receipts/batch") && request.method() === "POST");
     const oneLineResponsePromise = page.waitForResponse((response) => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
     await oneLineDialog.getByRole("button", { name: "تأكيد الاستلام", exact: true }).click();
     oneLineUiActions++;
+    const oneLineRequest = await oneLineRequestPromise;
+    const oneLineRequestBody = oneLineRequest.postDataJSON() as { lines: readonly { movement: { operationalDate: string; postingDate: string } }[] };
+    expect(oneLineRequestBody.lines).toHaveLength(1);
+    expect(oneLineRequestBody.lines[0]?.movement).toMatchObject({
+      operationalDate: selectedOperationalDate,
+      postingDate: expectedPostingDate
+    });
     const oneLineResponse = await oneLineResponsePromise;
     expect(oneLineResponse.status()).toBe(201);
     const oneLineBody = await oneLineResponse.json() as { documentId: string; operations: readonly unknown[]; idempotentReplay: boolean };
     expect(oneLineBody.operations).toHaveLength(1);
     expect(oneLineBody.idempotentReplay).toBe(false);
+    const persistedDateHistory = await getInventory<{
+      items: readonly { sourceDocumentId?: string | null; operationalDate?: string; postingDate?: string }[];
+    }>(page, entityId, `history?productVariantId=${firstProduct.variantId}&warehouseId=${warehouse!.id}&limit=100`);
+    const persistedReceipt = persistedDateHistory.items.find(item => item.sourceDocumentId === oneLineBody.documentId);
+    expect(persistedReceipt).toBeDefined();
+    expect(persistedReceipt).toMatchObject({ operationalDate: selectedOperationalDate, postingDate: expectedPostingDate });
     await expect(oneLineDialog.getByRole("status")).toContainText("تم تسجيل 1 سطر استلام");
     await expect(oneLineDialog.getByRole("status")).not.toContainText(/INV_/i);
     await capture(page, "16-receipt-one-line-confirmed-ar.png", false);
@@ -928,13 +1056,13 @@ test.describe("Inventory operational excellence real stack", () => {
     await page.unroute("**/api/v1/inventory/legal-entities/*/issues/batch");
   });
 
-  test("receives and issues lot- and serial-tracked products with persisted traceability", async ({ page }) => {
-    test.setTimeout(90_000);
+  test("receives and issues lot- and serial-tracked products with persisted traceability", async ({ page, browser }) => {
+    test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     const entityId = await page.locator("#entity-select").inputValue();
     const headers = { "X-Legal-Entity-Id": entityId };
-    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
+    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string; defaultLocationId?: string | null }[]>(page, entityId, "warehouses");
     const warehouse = warehouses.find(item => item.code === "CAIRO-DC" && item.status === "Active");
     expect(warehouse, "the canonical structured warehouse is required for tracked stock").toBeDefined();
     const warehouseLabel = `${warehouse!.code} - ${warehouse!.name}`;
@@ -968,11 +1096,16 @@ test.describe("Inventory operational excellence real stack", () => {
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("combobox", { name: "المستودع", exact: true }).selectOption({ label: warehouseLabel });
       const line = dialog.getByRole("region", { name: "السطر 1", exact: true });
+      const lotField = line.getByRole("combobox", { name: "رقم التشغيلة / الدفعة", exact: true });
+      const serialField = line.getByRole("combobox", { name: "الرقم التسلسلي", exact: true });
+      await expect(lotField).toHaveCount(0);
+      await expect(serialField).toHaveCount(0);
       await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill(sku);
       await page.getByRole("option").filter({ hasText: sku }).first().click();
       await line.getByRole("spinbutton", { name: /الكمية/ }).fill(quantity);
       const trace = line.getByRole("combobox", { name: traceLabel, exact: true });
       await expect(trace).toBeVisible();
+      await expect(traceLabel.includes("التشغيلة") ? serialField : lotField).toHaveCount(0);
       await trace.selectOption(traceId);
       const submitted = page.waitForRequest(request => request.url().endsWith("/receipts/batch") && request.method() === "POST");
       const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
@@ -1037,6 +1170,91 @@ test.describe("Inventory operational excellence real stack", () => {
     const serialIssueHistory = await getInventory<{ items: readonly { serialId?: string | null; movementType: string }[] }>(page, entityId,
       `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
     expect(serialIssueHistory.items.some(item => item.serialId === createdSerial.id && item.movementType === "Issue")).toBe(true);
+
+    const operationalDate = new Date().toISOString().slice(0, 10);
+    const lotBaseUomId = await uomFor(lotProduct);
+    for (let index = 0; index < 24; index++) {
+      const documentId = crypto.randomUUID();
+      await postInventory(page, entityId, "receipts/batch", {
+        documentId,
+        lines: [{
+          lineId: crypto.randomUUID(),
+          movement: {
+            productVariantId: lotProduct,
+            warehouseId: warehouse!.id,
+            locationId: warehouse!.defaultLocationId,
+            enteredUomId: lotBaseUomId,
+            enteredQuantity: 1,
+            operationalDate,
+            postingDate: operationalDate,
+            idempotencyKey: `trace-history-page-${documentId}`,
+            sourceModule: "inventory",
+            sourceDocumentId: documentId,
+            lotId: seededLot!.id
+          }
+        }]
+      });
+    }
+
+    const secondSessionContext = await browser.newContext();
+    try {
+      const secondSessionPage = await secondSessionContext.newPage();
+      await loginAs(secondSessionPage);
+      const secondSessionEntityId = await secondSessionPage.locator("#entity-select").inputValue();
+      expect(secondSessionEntityId).toBe(entityId);
+      const secondSessionLotHistory = await getInventory<{
+        items: readonly { sourceDocumentId?: string | null; lotId?: string | null; movementType: string }[];
+      }>(secondSessionPage, secondSessionEntityId,
+        `history?productVariantId=${lotProduct}&warehouseId=${warehouse!.id}&lotId=${seededLot!.id}&limit=100`);
+      expect(secondSessionLotHistory.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ sourceDocumentId: lotDocument, lotId: seededLot!.id, movementType: "Receipt" }),
+        expect.objectContaining({ lotId: seededLot!.id, movementType: "Issue" })
+      ]));
+
+      const secondSessionSerialHistory = await getInventory<{
+        items: readonly { sourceDocumentId?: string | null; serialId?: string | null; movementType: string }[];
+      }>(secondSessionPage, secondSessionEntityId,
+        `history?productVariantId=${serialProduct}&warehouseId=${warehouse!.id}&serialId=${createdSerial.id}&limit=100`);
+      expect(secondSessionSerialHistory.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ sourceDocumentId: serialDocument, serialId: createdSerial.id, movementType: "Receipt" }),
+        expect.objectContaining({ serialId: createdSerial.id, movementType: "Issue" })
+      ]));
+
+      await secondSessionPage.goto("/inventory/traceability");
+      const traceabilityPage = secondSessionPage.getByTestId("inventory-traceability-page");
+      await expect(traceabilityPage.getByRole("table", { name: "تشغيلات ودفعات الإنتاج" })).toBeVisible();
+      const lotRow = traceabilityPage.getByRole("row").filter({ hasText: "LOT-SEED-001" });
+      await expect(lotRow).toBeVisible();
+      await lotRow.getByRole("button", { name: "عرض التفاصيل", exact: true }).click();
+      const lotDetail = secondSessionPage.getByRole("dialog");
+      const lotMovementHistory = lotDetail.getByRole("table", { name: "سجل الحركات والتتبع", exact: true });
+      const lotMovementRows = lotMovementHistory.locator("tbody tr");
+      await expect.poll(() => lotMovementRows.count()).toBe(25);
+      await expect(lotMovementHistory).toContainText("استلام مخزني");
+      await expect(lotMovementHistory).toContainText("صرف مخزني");
+      await expect(lotMovementHistory).toContainText("إدارة المخزون");
+      const olderMovements = lotDetail.getByRole("button", { name: "عرض الحركات الأقدم", exact: true });
+      await expect(olderMovements).toBeVisible();
+      await olderMovements.click();
+      await expect.poll(() => lotMovementRows.count()).toBe(26);
+      await capture(secondSessionPage, "traceability-lot-detail-second-session-ar.png");
+      await lotDetail.getByRole("button", { name: "إغلاق", exact: true }).click();
+
+      await traceabilityPage.getByRole("button", { name: "الأرقام التسلسلية للقطع", exact: true }).click();
+      const serialRow = traceabilityPage.getByRole("row").filter({ hasText: serialNumber });
+      await expect(serialRow).toBeVisible();
+      await serialRow.getByRole("button", { name: "عرض التفاصيل", exact: true }).click();
+      const serialDetail = secondSessionPage.getByRole("dialog");
+      await expect(serialDetail.getByText("تم الصرف", { exact: true })).toBeVisible();
+      await expect(serialDetail).not.toContainText("غير متاح");
+      const serialMovementHistory = serialDetail.getByRole("table", { name: "سجل الحركات والتتبع", exact: true });
+      await expect(serialMovementHistory).toContainText("استلام مخزني");
+      await expect(serialMovementHistory).toContainText("صرف مخزني");
+      await expect(serialMovementHistory).toContainText("إدارة المخزون");
+      await capture(secondSessionPage, "traceability-serial-detail-second-session-ar.png");
+    } finally {
+      await secondSessionContext.close();
+    }
   });
 
   test("recovers and posts an opening-stock batch through the real browser after its create response is lost", async ({ page }) => {
@@ -1643,11 +1861,15 @@ test.describe("Inventory operational excellence real stack", () => {
     await documentDialog.getByRole("button", { name: "إنشاء وشحن التحويل", exact: true }).click();
     const retriedRequest = await retryRequest;
     const retriedBody = retriedRequest.postDataJSON() as { idempotencyKey: string };
-    expect(retriedBody.idempotencyKey).toBe(firstRequest?.idempotencyKey);
+    const capturedFirstRequest = firstRequest as { idempotencyKey: string } | null;
+    if (!capturedFirstRequest) throw new Error("The committed transfer create request was not captured.");
+    expect(retriedBody.idempotencyKey).toBe(capturedFirstRequest.idempotencyKey);
     const retriedCreate = await retryResponse;
     expect(retriedCreate.status()).toBe(201);
     const retriedDocument = await retriedCreate.json() as { id: string; lines: readonly unknown[] };
-    expect(retriedDocument.id).toBe(firstCreate?.id);
+    const capturedFirstCreate = firstCreate as { id: string; idempotencyKey: string } | null;
+    if (!capturedFirstCreate) throw new Error("The committed transfer response was not captured.");
+    expect(retriedDocument.id).toBe(capturedFirstCreate.id);
     expect(retriedDocument.lines).toHaveLength(2);
     expect((await shipResponse).status()).toBe(200);
     await expect(documentDialog).toBeHidden();
@@ -2373,7 +2595,7 @@ test.describe("Inventory operational excellence real stack", () => {
       let startedAt = Date.now();
       let interactions = 0;
       let apiSubmissionDurationMs: number | null = null;
-      const readinessFailure = stackUnavailable ?? await stackReadinessFailure();
+      const readinessFailure: string | null = stackUnavailable ?? await stackReadinessFailure();
       if (readinessFailure) { stackUnavailable = readinessFailure; blockAfterStackLoss(`receipt-${size}`, size, readinessFailure); continue; }
       try {
         await page.goto("/inventory");

@@ -3,7 +3,11 @@ using Shared.Primitives.Identifiers;
 
 namespace Core.Modules;
 
-public sealed class NpgsqlModuleLifecycleEnforcer(NpgsqlDataSource dataSource, IModuleRegistry? registry = null) : IModuleLifecycleEnforcer
+public sealed class NpgsqlModuleLifecycleEnforcer(
+    NpgsqlDataSource dataSource,
+    IModuleRegistry? registry = null,
+    Core.Entitlements.IEntitlementSnapshotStore? entitlementStore = null,
+    Core.Entitlements.IEntitlementVerifier? entitlementVerifier = null) : IModuleLifecycleEnforcer
 {
     private static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -37,6 +41,18 @@ public sealed class NpgsqlModuleLifecycleEnforcer(NpgsqlDataSource dataSource, I
             return new ModuleAccessDecision(false, false, "Disabled", "module.registry_unavailable");
         }
 
+        if (manifest.Purchasable)
+        {
+            var snapshot = entitlementStore is null
+                ? null
+                : await entitlementStore.LoadLatestAsync(tenantId, cancellationToken);
+            if (snapshot is null || entitlementVerifier?.Verify(snapshot) != true ||
+                !snapshot.Modules.Contains(normalizedModuleId, StringComparer.OrdinalIgnoreCase))
+            {
+                return new ModuleAccessDecision(false, false, "Disabled", "module.unentitled");
+            }
+        }
+
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var tx = await connection.BeginTransactionAsync(cancellationToken);
         await using (var setTenant = new NpgsqlCommand("select set_config('app.tenant_id', $1, true)", connection, tx))
@@ -45,33 +61,12 @@ public sealed class NpgsqlModuleLifecycleEnforcer(NpgsqlDataSource dataSource, I
             await setTenant.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        // 2. Commercial Entitlement Check for Purchasable Modules (FAIL CLOSED)
-        if (manifest.Purchasable)
-        {
-            const string entitlementSql = """
-                select exists (
-                    select 1 from platform.entitlement_snapshot 
-                    where tenant_id = $1 and valid_until > now() 
-                      and modules::jsonb ? $2
-                )
-                """;
-            await using var entCommand = new NpgsqlCommand(entitlementSql, connection, tx);
-            entCommand.Parameters.AddWithValue(tenantId.Value);
-            entCommand.Parameters.AddWithValue(normalizedModuleId);
-            var isEntitled = (bool)(await entCommand.ExecuteScalarAsync(cancellationToken) ?? false);
-            if (!isEntitled)
-            {
-                await tx.CommitAsync(cancellationToken);
-                return new ModuleAccessDecision(false, false, "Disabled", "module.unentitled");
-            }
-        }
-
-        // 3. Scoped Module Instance Status Resolution (LegalEntity override, fallback to Tenant scope)
+        // Scoped Module Instance Status Resolution (LegalEntity override, fallback to Tenant scope)
         const string instanceSql = """
-            select status from platform.module_instance 
+            select status from platform.module_instance
             where tenant_id = $1 and lower(module_id) = lower($2) 
               and (
-                (scope_type = 'legal_entity' and scope_id = $3) 
+                (scope_type = 'legal_entity' and scope_id = $3)
                 or (scope_type = 'tenant')
               )
             order by case when scope_type = 'legal_entity' then 0 else 1 end

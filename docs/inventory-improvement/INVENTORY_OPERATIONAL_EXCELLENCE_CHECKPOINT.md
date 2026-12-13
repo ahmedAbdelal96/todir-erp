@@ -4,6 +4,92 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
+## Accelerated continuation checkpoint — current, 2026-12-14
+
+Baseline remains `249877aed3ffbb9207d500007cb7105d01e15c5e`; no history was
+rewritten. The small-fixture directive is active and the broader mission has
+not been marked complete.
+
+- Latest real-stack result: `inv-adjustment-queue-release-20261214` passed
+  1/1, persisted a draft adjustment, and matched the UI business date/product
+  context against the API record. Arabic and English screenshots were
+  inspected. Disposable PostgreSQL applied 340 scripts / 29 manifests and
+  Development Seed; owned runtime cleanup succeeded.
+- Focused verification retained: Core 26/26 after the module-lifecycle fix;
+  Architecture 23/23; Inventory
+  closure 6/6; Integration acceptance 5/5; Integration Release build clean;
+  frontend typecheck/build passed. Traceability remains 1/1 at its recorded
+  run. Existing accepted performance datasets were not rerun.
+- Current ledger disposition: 78 PASS / 32 PARTIAL / 2 separately governed
+  rows (IN29 and IN35). INV-05 and IN17 received new persisted-queue UI
+  evidence but remain PARTIAL because browser approval/post and audit recovery
+  are not established.
+- Next executable action: continue the first still-open mandatory row in the
+  existing Closure Ledger, starting with fresh-tenant Inventory activation.
+  Remaining partial rows and their evidence gaps are enumerated there.
+- Interruption reason: none. Last Inventory UI change is the adjustment queue
+  context/layout correction, verified by the exact Playwright run above. A
+  subsequent Core change corrected legal-entity scope parsing and static
+  analyzer findings in the durable module-lifecycle command; IntegrationTests
+  Release build and Core 26/26 passed afterward. The new command's real
+  PostgreSQL acceptance remains open and must not be inferred from those
+  checks. This checkpoint is not an acceptance claim.
+
+## Accelerated execution — current, 2026-12-13
+
+Starting baseline `249877aed3ffbb9207d500007cb7105d01e15c5e` matched
+`origin/dev`. The Product Owner's small-fixture instruction governs this
+continuation. The root/backend/frontend manuals and relevant backend/frontend
+architect skills were consulted; no capacity dataset or production limit was
+introduced.
+
+- Current verified additions: Purchasing unknown promised-date/source identity
+  1/1; branch export authorization/count variance; 30-row export across two
+  25-row pages; warehouse-mode/date/replay browser journeys 2/2; traceability
+  detail/history browser journey 1/1 in `inv-group-a-trace-pages-20261213`.
+  The traceability journey persisted lot receipt 2 / issue 1, tracked serial
+  pending → received → issued, then loaded both details in a second browser
+  session; all 26 lot movements appeared across 25 + 1 rows. Arabic detail
+  screenshots were inspected. API and Vite were launched by Playwright against
+  the disposable PostgreSQL runtime; 339 ordered scripts / 29 manifests and
+  Development Seed applied; owned container and bind data were cleaned.
+- The real detail view now uses owner movement history, translated statuses,
+  signed direction-isolated quantities, and older-page continuation; it has
+  loading/error/retry/empty states and does not leak source UUIDs. This fixes
+  static placeholder traceability and the false `Available` serial label.
+  Frontend typecheck, inventory slice tests 13/13, architecture/fixture and
+  localization checks, API drift (64 paths), Vite production build, and
+  focused Playwright 1/1 passed after the UI change. Vite build retains the
+  existing large shared-chunk warning; no unrelated optimization was made.
+- Closure Ledger records **78 PASS / 32 PARTIAL** of 110 engineering rows.
+  Newly reconciled exact evidence closed INV-01, INV-04, INV-20, INV-21, T37,
+  IN08, IN12, IN13 and IN30. Existing 500-line, 1,000-position, concurrency
+  and 12/12 interaction evidence was not repeated.
+- The first export API test campaign had a test-only scale-format expectation
+  failure (`-1` versus `-1.000000`). Only that assertion was corrected and the
+  exact count test passed 1/1 on the retry runtime. The 30-row streaming test
+  passed independently 1/1 on `inv-export-pages-20261213`.
+- Closure Ledger now records **69 PASS / 41 PARTIAL** of 110 engineering rows;
+  INV-25 is closed for the exact unknown-promise oracle. The 41 remaining rows
+  keep their individual gaps. Earlier accepted rows and 500-line, 1,000-position,
+  concurrency and 12/12 interaction evidence were not rerun.
+- Last meaningful production change: traceability detail uses actual paginated
+  movement history; serial lifecycle status and RTL signed quantity display
+  are truthful. Last acceptance change: 26-entry lot history page continuation
+  plus second-session lot/serial details passed in real Chromium.
+- Unfinished: continue Groups A–G from the individual ledger, starting with
+  the still-missing fresh-tenant Inventory activation proof (IN02), then the
+  remaining owner, opening/adjustment, permission/disclosure, restart/recovery,
+  query-plan and bounded operating assertions. No broad suite should be
+  repeated without a relevant change.
+  Approved capacity deferrals, IN29 and human IN35 remain separate.
+- Next executable action: continue with the first uncovered Group A row in the
+  Closure Ledger, starting with fresh-tenant activation and authorized
+  lot/serial list/detail proof. Do not repeat current passing export or date
+  scenarios absent a relevant regression.
+
+Overall status remains `NOT_COMPLETE`; there is no claim of module completion.
+
 ## Remaining 44-row update — current, 2026-12-13
 
 This bounded assignment began at `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10`,

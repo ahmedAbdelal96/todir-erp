@@ -56,6 +56,8 @@ export const coreApiPaths = [
   "/api/v1/tenants/{tenantId}/entitlement",
   "/api/v1/tenants/{tenantId}/login-domain",
   "/api/v1/tenants/{tenantId}/modules",
+  "/api/v1/tenants/{tenantId}/modules/{moduleInstanceId}/activate",
+  "/api/v1/tenants/{tenantId}/modules/{moduleInstanceId}/go-live",
   "/api/v1/tenants/{tenantId}/organization",
   "/api/v1/tenants/{tenantId}/roles",
   "/api/v1/tenants/{tenantId}/settings",

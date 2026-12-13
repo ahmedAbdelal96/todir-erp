@@ -5037,6 +5037,61 @@
           }
         }
       }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/balances/export": {
+      "get": {
+        "operationId": "inventoryExportBalances",
+        "summary": "Export stock balances",
+        "description": "Server-generated, tenant/entity/warehouse-scoped CSV. Requires inventory.stock.read.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"productVariantId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"warehouseId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Server-generated CSV export","content":{"text/csv":{"schema":{"type":"string"}}}},"400":{"description":"Invalid export filter"},"403":{"description":"Inventory permission or scope is required"},"404":{"description":"Inventory record was not found"}}
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/history/export": {
+      "get": {
+        "operationId": "inventoryExportMovementHistory",
+        "summary": "Export movement history",
+        "description": "Server-generated, tenant/entity/warehouse-scoped CSV. Requires inventory.stock.read.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"productVariantId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"warehouseId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"locationId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date-time"}},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date-time"}}],
+        "responses": {"200":{"description":"Server-generated CSV export","content":{"text/csv":{"schema":{"type":"string"}}}},"400":{"description":"Invalid export filter"},"403":{"description":"Inventory permission or scope is required"}}
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/traceability/export": {
+      "get": {
+        "operationId": "inventoryExportTraceability",
+        "summary": "Export traceability history",
+        "description": "Server-generated, tenant/entity-scoped CSV. Requires inventory.traceability.read.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"lotId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"serialId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"warehouseId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date-time"}},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date-time"}}],
+        "responses": {"200":{"description":"Server-generated CSV export","content":{"text/csv":{"schema":{"type":"string"}}}},"403":{"description":"Inventory permission or scope is required"}}
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/valuation/export": {
+      "get": {
+        "operationId": "inventoryExportValuation",
+        "summary": "Export inventory valuation",
+        "description": "Server-generated CSV. Requires inventory.cost.read.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"asOfDate","in":"query","required":true,"schema":{"type":"string","format":"date"}}],
+        "responses": {"200":{"description":"Server-generated CSV export","content":{"text/csv":{"schema":{"type":"string"}}}},"403":{"description":"Inventory cost permission is required"}}
+      }
+    },
+    "/api/v1/inventory/legal-entities/{entityId}/counts/{countId}/variance/export": {
+      "get": {
+        "operationId": "inventoryExportPostedCountVariance",
+        "summary": "Export posted count variance",
+        "description": "Server-generated CSV for a posted count. Requires inventory.count.approve.",
+        "tags": ["Inventory"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"entityId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"countId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Server-generated CSV export","content":{"text/csv":{"schema":{"type":"string"}}}},"403":{"description":"Inventory approval permission is required"},"409":{"description":"The count is not posted"}}
+      }
     }
   },
   "components": {

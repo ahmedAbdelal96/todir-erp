@@ -374,6 +374,7 @@ foreach (var script in scripts)
     Console.WriteLine(appliedChecksum is null ? $"Applying {scriptName}" : $"Reapplying idempotent finalization {scriptName}");
     var maintenanceTables = Path.GetFileName(script) switch
     {
+        "platform-kernel-forward-fix-module-instance-scope-identity.sql" => new[] { "platform.module_instance" },
         "catalog-forward-fix-product-template-code.sql" => new[] { "foundation_catalog.product_template" },
         "finbase-forward-fix-canonical-ratio-due-rules.sql" => new[] { "foundation_finbase.payment_term_rule" },
         "finbase-forward-fix-rounding-contexts.sql" => new[] { "foundation_finbase.financial_rounding_policy" },

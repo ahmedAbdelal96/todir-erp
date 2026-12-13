@@ -19,6 +19,7 @@ public interface IPlatformAdminSurfaceStore
     Task<bool> OrganizationScopeExistsAsync(TenantId tenantId, Guid? legalEntityId, Guid? branchId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RoleSummary>> ListRolesAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ModuleInstanceSummary>> ListModuleInstancesAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ModuleInstanceSummary>> ListModuleInstancesForAccessAsync(TenantId tenantId, Guid? legalEntityId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SettingSummary>> ListSettingsAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuditSummary>> ListAuditAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
     Task<EntitlementSummary?> LoadEntitlementAsync(TenantId tenantId, CancellationToken cancellationToken = default);
@@ -30,6 +31,7 @@ public sealed class NullPlatformAdminSurfaceStore : IPlatformAdminSurfaceStore
     public Task<bool> OrganizationScopeExistsAsync(TenantId tenantId, Guid? legalEntityId, Guid? branchId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     public Task<IReadOnlyList<RoleSummary>> ListRolesAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<RoleSummary>>([]);
     public Task<IReadOnlyList<ModuleInstanceSummary>> ListModuleInstancesAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ModuleInstanceSummary>>([]);
+    public Task<IReadOnlyList<ModuleInstanceSummary>> ListModuleInstancesForAccessAsync(TenantId tenantId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ModuleInstanceSummary>>([]);
     public Task<IReadOnlyList<SettingSummary>> ListSettingsAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SettingSummary>>([]);
     public Task<IReadOnlyList<AuditSummary>> ListAuditAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AuditSummary>>([]);
     public Task<EntitlementSummary?> LoadEntitlementAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<EntitlementSummary?>(null);
@@ -79,7 +81,7 @@ public sealed class NpgsqlPlatformAdminSurfaceStore(NpgsqlDataSource dataSource)
             await using var command = new NpgsqlCommand(sql, connection, transaction);
             command.Parameters.AddWithValue(tenantId.Value);
             command.Parameters.AddWithValue((object?)branchId ?? DBNull.Value);
-            command.Parameters.AddWithValue((object?)legalEntityId ?? DBNull.Value);
+            command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid, (object?)legalEntityId ?? DBNull.Value);
             return (bool)(await command.ExecuteScalarAsync(token))!;
         }, cancellationToken);
     }
@@ -106,6 +108,27 @@ public sealed class NpgsqlPlatformAdminSurfaceStore(NpgsqlDataSource dataSource)
         {
             await using var command = new NpgsqlCommand("select id, module_id, scope_type, scope_id, status, manifest_version, version from platform.module_instance where tenant_id = $1 order by module_id, id limit $2 offset $3", connection, transaction);
             command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(limit); command.Parameters.AddWithValue(offset);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            var result = new List<ModuleInstanceSummary>();
+            while (await reader.ReadAsync(token)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6)));
+            return result;
+        }, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ModuleInstanceSummary>> ListModuleInstancesForAccessAsync(TenantId tenantId, Guid? legalEntityId, CancellationToken cancellationToken = default)
+    {
+        return await WithTenantTransactionAsync(tenantId, async (connection, transaction, token) =>
+        {
+            const string sql = """
+                select id, module_id, scope_type, scope_id, status, manifest_version, version
+                from platform.module_instance
+                where tenant_id = $1 and (scope_type = 'tenant' or (scope_type = 'legal_entity' and scope_id = $2))
+                order by module_id, case when scope_type = 'legal_entity' then 0 else 1 end
+                limit 128
+                """;
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            command.Parameters.AddWithValue(tenantId.Value);
+            command.Parameters.AddWithValue((object?)legalEntityId ?? DBNull.Value);
             await using var reader = await command.ExecuteReaderAsync(token);
             var result = new List<ModuleInstanceSummary>();
             while (await reader.ReadAsync(token)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6)));

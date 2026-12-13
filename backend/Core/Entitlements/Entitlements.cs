@@ -13,7 +13,9 @@ public sealed class HmacEntitlementVerifier(IReadOnlyDictionary<string, byte[]> 
 {
     public bool Verify(EntitlementSnapshot snapshot)
     {
-        if (!keys.TryGetValue(snapshot.KeyId, out var key) || snapshot.ValidUntil <= DateTimeOffset.UtcNow) return false;
+        var now = DateTimeOffset.UtcNow;
+        if (snapshot.SnapshotVersion <= 0 || snapshot.IssuedAt > now || snapshot.ValidUntil <= now || snapshot.ValidUntil <= snapshot.IssuedAt ||
+            !keys.TryGetValue(snapshot.KeyId, out var key)) return false;
         var canonical = JsonSerializer.Serialize(new
         {
             tenant = snapshot.TenantId.Value,
@@ -31,8 +33,21 @@ public sealed class EntitlementGuard(IEntitlementVerifier? verifier = null) : IE
 {
     private readonly Dictionary<TenantId, EntitlementSnapshot> snapshots = [];
     private readonly object gate = new();
-    public bool IsEntitled(TenantId tenantId, string moduleId) { lock (gate) return snapshots.TryGetValue(tenantId, out var s) && s.ValidUntil > DateTimeOffset.UtcNow && s.Modules.Contains(moduleId); }
-    public void SetSnapshot(EntitlementSnapshot snapshot) { if (verifier is not null && !verifier.Verify(snapshot)) throw new InvalidOperationException("entitlement.invalid_signature"); lock (gate) if (!snapshots.TryGetValue(snapshot.TenantId, out var current) || snapshot.SnapshotVersion >= current.SnapshotVersion) snapshots[snapshot.TenantId] = snapshot; }
+    public bool IsEntitled(TenantId tenantId, string moduleId) { lock (gate) return snapshots.TryGetValue(tenantId, out var snapshot) && verifier?.Verify(snapshot) == true && snapshot.Modules.Contains(moduleId, StringComparer.OrdinalIgnoreCase); }
+    public void SetSnapshot(EntitlementSnapshot snapshot)
+    {
+        if (verifier?.Verify(snapshot) != true) throw new InvalidOperationException("entitlement.invalid_signature");
+        lock (gate)
+        {
+            if (snapshots.TryGetValue(snapshot.TenantId, out var current))
+            {
+                if (snapshot.SnapshotVersion < current.SnapshotVersion) throw new InvalidOperationException("entitlement.stale_snapshot");
+                if (snapshot.SnapshotVersion == current.SnapshotVersion && !string.Equals(snapshot.Signature, current.Signature, StringComparison.Ordinal))
+                    throw new InvalidOperationException("entitlement.conflicting_snapshot");
+            }
+            snapshots[snapshot.TenantId] = snapshot;
+        }
+    }
 }
 public interface ICapabilityProvider { string Capability { get; } }
 public interface ICapabilityResolver { T Resolve<T>(CapabilityContext context) where T : class; bool IsAvailable<T>(CapabilityContext context) where T : class; }

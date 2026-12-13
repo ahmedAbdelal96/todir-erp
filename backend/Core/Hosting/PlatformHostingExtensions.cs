@@ -214,14 +214,18 @@ public static class PlatformHostingExtensions
         var entitlementKey = configuration["TODIR_ENTITLEMENT_HMAC_KEY"];
         services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(string.IsNullOrWhiteSpace(entitlementKey) ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { ["current"] = Encoding.UTF8.GetBytes(entitlementKey) }));
         services.AddSingleton<IEntitlementGuard, EntitlementGuard>();
-        if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<IEntitlementSnapshotStore, NpgsqlEntitlementSnapshotStore>();
+        services.AddSingleton<IEntitlementSnapshotStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlEntitlementSnapshotStore(dataSource)
+            : new NullEntitlementSnapshotStore());
         services.AddSingleton<ICapabilityResolver, CapabilityResolver>();
         services.AddSingleton<IPermissionAuthorizer, PermissionAuthorizer>();
         services.AddSingleton(new AuthorizationSubjectCacheOptions(configuration.GetValue("TODIR_AUTHORIZATION_REQUEST_CACHE_ENABLED", true)));
         services.AddSingleton<IAuthorizationSubjectStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlAuthorizationSubjectStore(dataSource, provider.GetRequiredService<IHttpContextAccessor>(), provider.GetRequiredService<AuthorizationSubjectCacheOptions>())
             : new NullAuthorizationSubjectStore());
-        services.AddSingleton<IModuleLifecycleEnforcer>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlModuleLifecycleEnforcer(dataSource, provider.GetService<IModuleRegistry>()) : new UnavailableModuleLifecycleEnforcer());
+        services.AddSingleton<IModuleLifecycleEnforcer>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlModuleLifecycleEnforcer(dataSource, provider.GetService<IModuleRegistry>(), provider.GetService<IEntitlementSnapshotStore>(), provider.GetRequiredService<IEntitlementVerifier>())
+            : new UnavailableModuleLifecycleEnforcer());
         var fileSigningSecret = configuration["TODIR_FILE_SIGNING_SECRET"];
         if (!string.IsNullOrWhiteSpace(fileSigningSecret)) services.AddSingleton<IFileAccessSigner>(_ => new HmacFileAccessSigner(fileSigningSecret));
         services.AddSingleton<IAuditWriter>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlAuditWriter(dataSource) : new InMemoryAuditWriter());
@@ -260,6 +264,7 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));
         services.AddSingleton<IModuleRegistry>(provider => new ModuleRegistry(provider.GetRequiredService<IEnumerable<IModuleManifestProvider>>().Select(source => source.Manifest)));
         services.AddSingleton<ModuleLifecycleService>();
+        if (platformDataSource is not null) services.AddSingleton<NpgsqlModuleLifecycleCommandService>();
         return services;
     }
 
@@ -464,7 +469,7 @@ public static class PlatformHostingExtensions
             if (isSuper) perms.Add("*");
             return Results.Ok(perms);
         }).RequireAuthorization();
-        group.MapGet("/authorization/effective-access", async (HttpContext context, IAuthorizationSubjectStore subjectStore, IPlatformAdminSurfaceStore surfaceStore, IModuleRegistry moduleRegistry, CancellationToken cancellationToken) =>
+        group.MapGet("/authorization/effective-access", async (HttpContext context, IAuthorizationSubjectStore subjectStore, IPlatformAdminSurfaceStore surfaceStore, IEntitlementSnapshotStore entitlementStore, IEntitlementVerifier entitlementVerifier, IModuleRegistry moduleRegistry, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
             var subject = await subjectStore.LoadAsync(new(tenantId), membershipId, cancellationToken);
@@ -478,6 +483,12 @@ public static class PlatformHostingExtensions
             Guid? branchId = context.Request.Query.TryGetValue("branchId", out var qBid) && Guid.TryParse(qBid, out var parsedBid)
                 ? parsedBid
                 : Guid.TryParse(branchClaim, out var bid) ? bid : null;
+
+            if ((legalEntityId.HasValue || branchId.HasValue) &&
+                !await surfaceStore.OrganizationScopeExistsAsync(new(tenantId), legalEntityId, branchId, cancellationToken))
+            {
+                return Results.NotFound();
+            }
 
             var scope = branchId.HasValue && legalEntityId.HasValue
                 ? PermissionScope.ForBranch(new(tenantId), new(legalEntityId.Value), new(branchId.Value))
@@ -514,8 +525,8 @@ public static class PlatformHostingExtensions
                 }
             }
 
-            var entitlement = await surfaceStore.LoadEntitlementAsync(new(tenantId), cancellationToken);
-            var isEntitlementValid = entitlement is not null && entitlement.ValidUntil > DateTimeOffset.UtcNow;
+            var entitlement = await entitlementStore.LoadLatestAsync(new(tenantId), cancellationToken);
+            var isEntitlementValid = entitlement is not null && entitlementVerifier.Verify(entitlement);
 
             var entitledModulesSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -535,7 +546,7 @@ public static class PlatformHostingExtensions
                 }
             }
 
-            var moduleInstances = await surfaceStore.ListModuleInstancesAsync(new(tenantId), 0, 100, cancellationToken);
+            var moduleInstances = await surfaceStore.ListModuleInstancesForAccessAsync(new(tenantId), legalEntityId, cancellationToken);
             var moduleStatuses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var manifest in allManifests)
@@ -661,6 +672,10 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await surfaceStore.ListModuleInstancesAsync(new(tenantId), offset ?? 0, limit ?? 100, cancellationToken)); }
             catch (ArgumentOutOfRangeException exception) { return Problem(StatusCodes.Status400BadRequest, "platform.pagination_invalid", exception.Message); }
         }).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/activate", async (Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, context, commands, subjectStore, authorizer, mfa, policy, goLive: false, cancellationToken)).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/go-live", async (Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, context, commands, subjectStore, authorizer, mfa, policy, goLive: true, cancellationToken)).RequireAuthorization();
         group.MapGet("/tenants/{tenantId:guid}/settings", async (Guid tenantId, int? offset, int? limit, HttpContext context, IPlatformAdminSurfaceStore surfaceStore, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             if (!await HasTenantPermissionAsync(context, new(tenantId), "platform.settings.read", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
@@ -835,6 +850,30 @@ public static class PlatformHostingExtensions
         if (!Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) || !string.Equals(context.User.FindFirstValue("tenant_id"), tenant.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)) return false;
         var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
         return subject is not null && authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
+    }
+
+    private static async Task<IResult> RunModuleLifecycleCommandAsync(Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, bool goLive, CancellationToken cancellationToken)
+    {
+        var tenant = new TenantId(tenantId);
+        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ||
+            !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
+        if (!await HasTenantPermissionAsync(context, tenant, "platform.module.activate", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
+        if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
+            return Problem(StatusCodes.Status403Forbidden, "auth.mfa_required", "Recent multi-factor verification is required");
+        var idempotencyKey = context.Request.Headers["Idempotency-Key"].ToString();
+        if (string.IsNullOrWhiteSpace(idempotencyKey)) return Problem(StatusCodes.Status400BadRequest, "module.operation_idempotency_key_required", "An idempotency key is required");
+        try
+        {
+            var result = goLive
+                ? await commands.GoLiveAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, cancellationToken)
+                : await commands.ActivateAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (KeyNotFoundException) { return Results.NotFound(); }
+        catch (ArgumentException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Message, "Module operation could not be started"); }
+        catch (InvalidOperationException exception) when (exception.Message is "module.not_entitled" or "module.go_live_not_entitled" or "module.entitlement_changed_during_activation")
+        { return Problem(StatusCodes.Status403Forbidden, exception.Message, "The current entitlement does not allow this operation"); }
+        catch (InvalidOperationException exception) { return Problem(StatusCodes.Status409Conflict, exception.Message.Split(':')[0], "Module operation could not be completed"); }
     }
 
 }

@@ -106,6 +106,16 @@ public interface IModuleLifecycleContributor
     Task WindDownAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
+public sealed record ModuleLifecycleOperationContext(Guid OperationId, string IdempotencyKey);
+
+/// <summary>Lifecycle side effects that can safely replay after a process interruption.</summary>
+public interface IRecoverableModuleLifecycleContributor : IModuleLifecycleContributor
+{
+    Task ValidateActivationAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default);
+    Task ProvisionAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default);
+    Task PrepareGoLiveAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default);
+}
+
 public sealed class ModuleLifecycleService
 {
     private readonly IModuleRegistry registry;
@@ -136,13 +146,21 @@ public sealed class ModuleLifecycleService
         }
     }
 
-    public async Task<ModuleInstance> ActivateAsync(ModuleInstance instance, bool entitled, string operationKey, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, CancellationToken cancellationToken = default)
+    public Task<ModuleInstance> ActivateAsync(ModuleInstance instance, bool entitled, string operationKey, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, CancellationToken cancellationToken = default)
+        => ActivateCoreAsync(instance, entitled, operationKey, dependencyInstances, null, null, cancellationToken);
+
+    public Task<ModuleInstance> ActivateDurableAsync(ModuleInstance instance, bool entitled, ModuleLifecycleOperationContext operation, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress = null, CancellationToken cancellationToken = default)
+        => ActivateCoreAsync(instance, entitled, operation.IdempotencyKey, dependencyInstances, operation, persistProgress, cancellationToken);
+
+    private async Task<ModuleInstance> ActivateCoreAsync(ModuleInstance instance, bool entitled, string operationKey, IReadOnlyCollection<ModuleInstance>? dependencyInstances, ModuleLifecycleOperationContext? operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationKey);
         if (!entitled) throw new InvalidOperationException("module.not_entitled");
         var manifest = registry.Find(instance.ModuleId);
-        var missing = manifest.Dependencies.Hard.Where(dependency => dependencyInstances?.Any(candidate => candidate.TenantId == instance.TenantId && candidate.ModuleId == dependency && candidate.Status == ModuleInstanceStatus.Active) != true).ToArray();
+        ValidateScopeIdentity(instance);
+        var missing = manifest.Dependencies.Hard.Where(dependency => !HasActiveDependency(instance, dependency, dependencyInstances)).ToArray();
         if (missing.Length > 0) throw new InvalidOperationException($"module.dependency_not_active:{missing[0]}");
+        if (instance.Status == ModuleInstanceStatus.Active) return instance;
 
         var executionKey = ExecutionKey(instance, operationKey);
         var gate = locks.GetOrAdd(executionKey, _ => new SemaphoreSlim(1, 1));
@@ -155,28 +173,85 @@ public sealed class ModuleLifecycleService
             if (!execution.Validated)
             {
                 execution.Instance = execution.Instance with { Status = ModuleInstanceStatus.Validating, Version = execution.Instance.Version + 1 };
-                if (contributor is not null) await contributor.ValidateActivationAsync(execution.Instance, cancellationToken);
+                if (persistProgress is not null) await persistProgress(execution.Instance.Status, cancellationToken);
+                if (contributor is not null)
+                {
+                    if (operation is not null)
+                    {
+                        if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                        await recoverable.ValidateActivationAsync(execution.Instance, operation, cancellationToken);
+                    }
+                    else await contributor.ValidateActivationAsync(execution.Instance, cancellationToken);
+                }
                 execution.Validated = true;
             }
             if (!execution.Provisioned)
             {
                 execution.Instance = execution.Instance with { Status = ModuleInstanceStatus.Provisioning, Version = execution.Instance.Version + 1 };
-                if (contributor is not null) await contributor.ProvisionAsync(execution.Instance, cancellationToken);
+                if (persistProgress is not null) await persistProgress(execution.Instance.Status, cancellationToken);
+                if (contributor is not null)
+                {
+                    if (operation is not null)
+                    {
+                        if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                        await recoverable.ProvisionAsync(execution.Instance, operation, cancellationToken);
+                    }
+                    else await contributor.ProvisionAsync(execution.Instance, cancellationToken);
+                }
                 execution.Provisioned = true;
             }
             if (manifest.Lifecycle.SupportsGoLive)
             {
                 execution.Instance = execution.Instance with { Status = ModuleInstanceStatus.AwaitingGoLive, Version = execution.Instance.Version + 1 };
+                if (persistProgress is not null) await persistProgress(execution.Instance.Status, cancellationToken);
                 return execution.Instance;
             }
             execution.Instance = execution.Instance with { Status = ModuleInstanceStatus.Active, Version = execution.Instance.Version + 1 };
+            if (persistProgress is not null) await persistProgress(execution.Instance.Status, cancellationToken);
             execution.Completed = true;
             return execution.Instance;
         }
         finally { gate.Release(); }
     }
 
+    private static bool HasActiveDependency(ModuleInstance target, string dependencyModuleId, IReadOnlyCollection<ModuleInstance>? instances)
+    {
+        if (instances is null) return false;
+        var candidates = instances.Where(candidate =>
+            candidate.TenantId == target.TenantId &&
+            string.Equals(candidate.ModuleId, dependencyModuleId, StringComparison.OrdinalIgnoreCase));
+
+        ModuleInstance? effective = null;
+        if (string.Equals(target.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            effective = candidates.FirstOrDefault(candidate => string.Equals(candidate.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase) && candidate.ScopeId is null);
+        }
+        else if (string.Equals(target.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase))
+        {
+            effective = candidates.FirstOrDefault(candidate => string.Equals(candidate.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase) && candidate.ScopeId == target.ScopeId)
+                ?? candidates.FirstOrDefault(candidate => string.Equals(candidate.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase) && candidate.ScopeId is null);
+        }
+        return effective?.Status == ModuleInstanceStatus.Active;
+    }
+
+    private static void ValidateScopeIdentity(ModuleInstance instance)
+    {
+        if ((string.Equals(instance.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase) && instance.ScopeId is not null) ||
+            (string.Equals(instance.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase) &&
+                (!Guid.TryParse(instance.ScopeId, out var legalEntityId) || legalEntityId == Guid.Empty)) ||
+            (!string.Equals(instance.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase) && !string.Equals(instance.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("module.invalid_scope");
+        }
+    }
+
     public async Task<ModuleInstance> CompleteGoLiveAsync(ModuleInstance instance, string operationKey, CancellationToken cancellationToken = default)
+        => await CompleteGoLiveCoreAsync(instance, operationKey, null, null, cancellationToken);
+
+    public Task<ModuleInstance> CompleteGoLiveDurableAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress = null, CancellationToken cancellationToken = default)
+        => CompleteGoLiveCoreAsync(instance, operation.IdempotencyKey, operation, persistProgress, cancellationToken);
+
+    private async Task<ModuleInstance> CompleteGoLiveCoreAsync(ModuleInstance instance, string operationKey, ModuleLifecycleOperationContext? operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationKey);
         var executionKey = ExecutionKey(instance, operationKey);
@@ -187,8 +262,18 @@ public sealed class ModuleLifecycleService
         {
             if (execution.Completed) return execution.Instance;
             if (execution.Instance.Status != ModuleInstanceStatus.AwaitingGoLive) throw new InvalidOperationException("module.go_live_not_pending");
-            if (contributors.GetValueOrDefault(instance.ModuleId) is { } contributor) await contributor.PrepareGoLiveAsync(execution.Instance, cancellationToken);
+            if (persistProgress is not null) await persistProgress(ModuleInstanceStatus.AwaitingGoLive, cancellationToken);
+            if (contributors.GetValueOrDefault(instance.ModuleId) is { } contributor)
+            {
+                if (operation is not null)
+                {
+                    if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                    await recoverable.PrepareGoLiveAsync(execution.Instance, operation, cancellationToken);
+                }
+                else await contributor.PrepareGoLiveAsync(execution.Instance, cancellationToken);
+            }
             execution.Instance = execution.Instance with { Status = ModuleInstanceStatus.Active, Version = execution.Instance.Version + 1 };
+            if (persistProgress is not null) await persistProgress(execution.Instance.Status, cancellationToken);
             execution.Completed = true;
             return execution.Instance;
         }

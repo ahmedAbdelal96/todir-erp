@@ -92,6 +92,37 @@ public sealed class ModuleAndPlatformServiceTests
     }
 
     [Fact]
+    public async Task TenantScopedActivationCannotBorrowAnEntityScopedDependency()
+    {
+        var tenantId = TenantId.New().Value.ToString("D");
+        var entityId = Guid.NewGuid();
+        var registry = new ModuleRegistry([Manifest("base", []), Manifest("feature", ["base"])]);
+        var service = new ModuleLifecycleService(registry);
+        var target = new ModuleInstance(Guid.NewGuid().ToString("D"), tenantId, "feature", "tenant", null, ModuleInstanceStatus.Requested, 1);
+        var dependency = new ModuleInstance(Guid.NewGuid().ToString("D"), tenantId, "base", "legal_entity", entityId.ToString("D"), ModuleInstanceStatus.Active, 1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ActivateAsync(target, true, "tenant-target", [dependency]));
+    }
+
+    [Fact]
+    public async Task EntityScopedActivationHonorsEntityOverrideBeforeTenantFallback()
+    {
+        var tenantId = TenantId.New().Value.ToString("D");
+        var entityId = Guid.NewGuid();
+        var registry = new ModuleRegistry([Manifest("base", []), Manifest("feature", ["base"], scope: "legal_entity")]);
+        var service = new ModuleLifecycleService(registry);
+        var target = new ModuleInstance(Guid.NewGuid().ToString("D"), tenantId, "feature", "legal_entity", entityId.ToString("D"), ModuleInstanceStatus.Requested, 1);
+        var tenantDependency = new ModuleInstance(Guid.NewGuid().ToString("D"), tenantId, "base", "tenant", null, ModuleInstanceStatus.Active, 1);
+        var entityOverride = new ModuleInstance(Guid.NewGuid().ToString("D"), tenantId, "base", "legal_entity", entityId.ToString("D"), ModuleInstanceStatus.Disabled, 2);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ActivateAsync(target, true, "entity-target", [tenantDependency, entityOverride]));
+
+        var fallbackService = new ModuleLifecycleService(registry);
+        var activated = await fallbackService.ActivateAsync(target, true, "entity-fallback", [tenantDependency]);
+        Assert.Equal(ModuleInstanceStatus.Active, activated.Status);
+    }
+
+    [Fact]
     public async Task SequenceAllocatorIsUniqueAndDeterministicUnderConcurrency()
     {
         var allocator = new InMemorySequenceAllocator();
@@ -288,14 +319,30 @@ public sealed class ModuleAndPlatformServiceTests
     }
 
     [Fact]
+    public void OrdinaryCoreAndPreviouslyActivatedModulesKeepTheirAccessSemantics()
+    {
+        var ordinaryCoreModule = NpgsqlModuleLifecycleEnforcer.EvaluateStatus(null, isPurchasable: false, isMutation: true);
+        var paidModuleWithoutInstance = NpgsqlModuleLifecycleEnforcer.EvaluateStatus(null, isPurchasable: true, isMutation: true);
+        var previouslyActivated = NpgsqlModuleLifecycleEnforcer.EvaluateStatus("Active", isPurchasable: true, isMutation: true);
+        var historicalReadOnly = NpgsqlModuleLifecycleEnforcer.EvaluateStatus("ReadOnly", isPurchasable: true, isMutation: false);
+
+        Assert.True(ordinaryCoreModule.Allowed);
+        Assert.Equal("module.not_activated", paidModuleWithoutInstance.DeniedReason);
+        Assert.True(previouslyActivated.Allowed);
+        Assert.True(historicalReadOnly.Allowed);
+        Assert.True(historicalReadOnly.IsReadOnly);
+    }
+
+    [Fact]
     public async Task LifecycleProvisioningResumesAndActivationIsIdempotent()
     {
-        var registry = new ModuleRegistry([Manifest("base", []), Manifest("feature", ["base"])]);
+        var registry = new ModuleRegistry([Manifest("base", [], scope: "legal_entity"), Manifest("feature", ["base"])]);
         var contributor = new RecordingLifecycleContributor("feature") { FailProvisionOnce = true };
         var lifecycle = new ModuleLifecycleService(registry, [contributor]);
         var tenant = TenantId.New().Value.ToString("D");
         var baseInstance = new ModuleInstance("base-instance", tenant, "base", "tenant", null, ModuleInstanceStatus.Active, 3);
-        var feature = new ModuleInstance("feature-instance", tenant, "feature", "tenant", "configuration-1", ModuleInstanceStatus.Requested, 1);
+        var configurationId = Guid.NewGuid().ToString("D");
+        var feature = new ModuleInstance("feature-instance", tenant, "feature", "legal_entity", configurationId, ModuleInstanceStatus.Requested, 1);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => lifecycle.ActivateAsync(feature, true, "activate-1", [baseInstance]));
         var activated = await lifecycle.ActivateAsync(feature, true, "activate-1", [baseInstance]);
@@ -305,7 +352,29 @@ public sealed class ModuleAndPlatformServiceTests
         Assert.Equal(activated, retry);
         Assert.Equal(1, contributor.ValidationCalls);
         Assert.Equal(2, contributor.ProvisionCalls);
-        Assert.Equal("configuration-1", retry.ScopeId);
+        Assert.Equal(configurationId, retry.ScopeId);
+    }
+
+    [Fact]
+    public async Task DurableLifecycleResumesWithTheSameOperationIdentity()
+    {
+        var registry = new ModuleRegistry([Manifest("recoverable", [])]);
+        var contributor = new RecoverableRecordingLifecycleContributor("recoverable") { FailProvisionOnce = true };
+        var lifecycle = new ModuleLifecycleService(registry, [contributor]);
+        var tenant = TenantId.New().Value.ToString("D");
+        var instance = new ModuleInstance("recoverable-instance", tenant, "recoverable", "tenant", null, ModuleInstanceStatus.Requested, 1);
+        var operation = new ModuleLifecycleOperationContext(Guid.NewGuid(), "operation-key-1");
+        var progress = new List<ModuleInstanceStatus>();
+        Task RecordProgress(ModuleInstanceStatus status, CancellationToken _) { progress.Add(status); return Task.CompletedTask; }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => lifecycle.ActivateDurableAsync(instance, true, operation, [], RecordProgress));
+        var resumed = await lifecycle.ActivateDurableAsync(instance, true, operation, [], RecordProgress);
+
+        Assert.Equal(ModuleInstanceStatus.Active, resumed.Status);
+        Assert.Equal(2, contributor.ProvisionCalls);
+        Assert.All(contributor.OperationIds, id => Assert.Equal(operation.OperationId, id));
+        Assert.All(contributor.IdempotencyKeys, key => Assert.Equal(operation.IdempotencyKey, key));
+        Assert.Equal(new[] { ModuleInstanceStatus.Validating, ModuleInstanceStatus.Provisioning, ModuleInstanceStatus.Provisioning, ModuleInstanceStatus.Active }, progress);
     }
 
     [Fact]
@@ -350,19 +419,20 @@ public sealed class ModuleAndPlatformServiceTests
     [Fact]
     public async Task LifecycleReactivationPreservesInstanceIdentityAndConfiguration()
     {
-        var registry = new ModuleRegistry([Manifest("base", [])]);
+        var registry = new ModuleRegistry([Manifest("base", [], scope: "legal_entity")]);
         var lifecycle = new ModuleLifecycleService(registry);
-        var instance = new ModuleInstance("base-instance", TenantId.New().Value.ToString("D"), "base", "tenant", "retained-configuration", ModuleInstanceStatus.Disabled, 8);
+        var scopeId = Guid.NewGuid().ToString("D");
+        var instance = new ModuleInstance("base-instance", TenantId.New().Value.ToString("D"), "base", "legal_entity", scopeId, ModuleInstanceStatus.Disabled, 8);
 
         var reactivated = await lifecycle.ActivateAsync(instance, true, "reactivate-1", []);
 
         Assert.Equal(ModuleInstanceStatus.Active, reactivated.Status);
         Assert.Equal(instance.Id, reactivated.Id);
-        Assert.Equal(instance.ScopeId, reactivated.ScopeId);
+        Assert.Equal(scopeId, reactivated.ScopeId);
         Assert.True(reactivated.Version > instance.Version);
     }
 
-    private static ModuleManifest Manifest(string id, IReadOnlyList<string> hard, bool supportsGoLive = false, string deactivationPolicy = "never_disable") => new(id, "1.0.0", 1, "L0", "kernel", false, "tenant", new(hard, []), new(id, []), [], new([], []), new([], []), new(supportsGoLive, deactivationPolicy));
+    private static ModuleManifest Manifest(string id, IReadOnlyList<string> hard, bool supportsGoLive = false, string deactivationPolicy = "never_disable", string scope = "tenant") => new(id, "1.0.0", 1, "L0", "kernel", false, scope, new(hard, []), new(id, []), [], new([], []), new([], []), new(supportsGoLive, deactivationPolicy));
 
     private sealed class TestTimeProvider(DateTimeOffset current) : TimeProvider
     {
@@ -424,5 +494,31 @@ public sealed class ModuleAndPlatformServiceTests
             WindDownCalls++;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RecoverableRecordingLifecycleContributor(string moduleId) : IRecoverableModuleLifecycleContributor
+    {
+        public string ModuleId => moduleId;
+        public bool FailProvisionOnce { get; set; }
+        public int ProvisionCalls { get; private set; }
+        public List<Guid> OperationIds { get; } = [];
+        public List<string> IdempotencyKeys { get; } = [];
+        public Task ValidateActivationAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ProvisionAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task PrepareGoLiveAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ValidateActivationAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ProvisionAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default)
+        {
+            ProvisionCalls++;
+            OperationIds.Add(operation.OperationId);
+            IdempotencyKeys.Add(operation.IdempotencyKey);
+            if (FailProvisionOnce)
+            {
+                FailProvisionOnce = false;
+                throw new InvalidOperationException("controlled.provisioning_failure");
+            }
+            return Task.CompletedTask;
+        }
+        public Task PrepareGoLiveAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

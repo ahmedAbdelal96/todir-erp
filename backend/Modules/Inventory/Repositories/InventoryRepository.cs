@@ -303,6 +303,14 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return await command.ExecuteScalarAsync(ct) as Guid?;
     }
 
+    public async Task<string?> GetPhysicalCountStatusAsync(TenantId tenant, Guid entity, Guid countId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select status from business_inventory.physical_count where tenant_id=$1 and legal_entity_id=$2 and id=$3", connection);
+        Add(command, tenant.Value, entity, countId);
+        return await command.ExecuteScalarAsync(ct) as string;
+    }
+
     public async Task<Guid?> GetAdjustmentWarehouseIdAsync(TenantId tenant, Guid entity, Guid requestId, CancellationToken ct)
     {
         await using var connection = await OpenTenantAsync(tenant, ct);
@@ -1267,6 +1275,48 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (!await reader.ReadAsync(ct) || reader.IsDBNull(2) || reader.GetInt64(2) == 0 || reader.IsDBNull(3)) return null;
         if (reader.GetInt64(2) != 1) throw new InventoryException("inventory.valuation_currency_mixed");
         return new InventoryValuationTotal(reader.GetDecimal(0), reader.GetDecimal(1), reader.GetString(3));
+    }
+
+    public async Task<(IReadOnlyList<(Guid ProductVariantId, decimal Quantity, decimal CarryingValue, string CurrencyCode, string CostingMethod)> Items, Guid? NextCursor)> GetValuationReportPageAsync(
+        TenantId tenant, Guid entity, DateOnly asOfDate, Guid? afterProductVariantId, int limit, CancellationToken ct)
+    {
+        if (limit is < 1 or > 200) throw new InventoryException("inventory.page_size_invalid");
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("""
+            with facts as (
+                select v.product_variant_id,v.quantity_delta,v.value_delta,v.currency_code,v.costing_method
+                from business_inventory.valuation_entry v
+                where v.tenant_id=$1 and v.legal_entity_id=$2 and v.effective_at<($3::date + interval '1 day')
+                union all
+                select c.product_variant_id,0,c.posted_signed_value_delta,c.currency_code,c.costing_method
+                from business_inventory.inventory_value_correction c
+                join business_inventory.inventory_value_correction_event e on e.tenant_id=c.tenant_id
+                  and e.legal_entity_id=c.legal_entity_id and e.correction_id=c.id and e.event_type='Posted'
+                where c.tenant_id=$1 and c.legal_entity_id=$2 and c.effective_at<($3::date + interval '1 day')
+            ), valued_products as (
+                select p.product_variant_id,coalesce(sum(f.quantity_delta),0) quantity,
+                       coalesce(sum(f.value_delta),0) carrying_value,count(distinct f.currency_code) currency_count,
+                       min(f.currency_code) currency_code,min(f.costing_method) costing_method
+                from business_inventory.product_inventory_profile p
+                join facts f on f.product_variant_id=p.product_variant_id
+                where p.tenant_id=$1 and p.legal_entity_id=$2 and p.valuation_mode='Perpetual'
+                  and ($4::uuid is null or p.product_variant_id>$4)
+                group by p.product_variant_id
+            )
+            select product_variant_id,quantity,carrying_value,currency_count,currency_code,costing_method
+            from valued_products order by product_variant_id limit $5
+            """, connection);
+        Add(command, tenant.Value, entity, asOfDate, afterProductVariantId ?? (object)DBNull.Value, limit + 1);
+        var rows = new List<(Guid ProductVariantId, decimal Quantity, decimal CarryingValue, string CurrencyCode, string CostingMethod)>(limit + 1);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            if (reader.GetInt64(3) != 1) throw new InventoryException("inventory.valuation_currency_mixed");
+            rows.Add((reader.GetGuid(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetString(4), reader.GetString(5)));
+        }
+        var hasMore = rows.Count > limit;
+        if (hasMore) rows.RemoveAt(rows.Count - 1);
+        return (rows, hasMore && rows.Count > 0 ? rows[^1].ProductVariantId : null);
     }
 
     public async Task<InventoryMovementPage> GetMovementHistoryAsync(TenantId tenant, Guid entity, Guid? productVariantId, Guid? warehouseId,

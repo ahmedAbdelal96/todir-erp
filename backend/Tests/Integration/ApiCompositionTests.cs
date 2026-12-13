@@ -189,7 +189,17 @@ public sealed class ApiCompositionTests : DatabaseIntegrationTestBase
         Assert.True(putawayPolicy.TryGetProperty("put", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/balances", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/balances/page", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/balances/export", out var balanceExport));
+        Assert.True(balanceExport.TryGetProperty("get", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/history", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/history/export", out var historyExport));
+        Assert.True(historyExport.TryGetProperty("get", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/traceability/export", out var traceExport));
+        Assert.True(traceExport.TryGetProperty("get", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/counts/{countId}/variance/export", out var varianceExport));
+        Assert.True(varianceExport.TryGetProperty("get", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/valuation/export", out var valuationExport));
+        Assert.True(valuationExport.TryGetProperty("get", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/receipts/confirm", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/issues/confirm", out _));
         Assert.True(paths.TryGetProperty("/api/v1/inventory/legal-entities/{entityId}/stock-status/change", out _));

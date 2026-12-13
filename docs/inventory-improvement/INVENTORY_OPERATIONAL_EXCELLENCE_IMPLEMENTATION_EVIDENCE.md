@@ -1,5 +1,132 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Current accelerated acceptance evidence — 2026-12-14
+
+- Real-stack Playwright `inv-adjustment-queue-release-20261214` passed 1/1 on
+  the latest Inventory UI candidate. It created and persisted a draft
+  adjustment through the real API, asserted its status/business date/product
+  in the browser without internal IDs, and verified both Arabic and English
+  page title/subtitle. Fresh screenshots were inspected:
+  `artifacts/test-results/inv-adjustment-queue-release-20261214/screenshots/inventory-adjustment-queue-business-context-ar.png`
+  and `...-en.png`.
+- The disposable runtime applied 340 ordered migration scripts across 29
+  manifests and Development Seed, and its owned container/data path were
+  cleaned. No shared database, credentials, RLS policy, or business volume was
+  modified.
+- After the latest module-lifecycle correction, Core scope/entitlement passed
+  26/26 and IntegrationTests Release build passed with 0 warnings/errors.
+  Architecture 23/23, Inventory closure 6/6, and focused Integration 5/5 are
+  earlier bounded runs and are not represented as final-source regression.
+  Frontend typecheck/build passed after the Inventory UI correction (existing
+  Vite large-chunk advisory); final Playwright passed 1/1.
+  Prior real-stack lot/serial lifecycle/history acceptance 1/1 and its
+  inspected Arabic screenshots remain valid because traceability source did
+  not change after that run.
+- This evidence supports the visible adjustment queue row, not the full
+  adjustment approval/post/audit journey. INV-05 and IN17 remain PARTIAL.
+  Overall engineering disposition remains NOT_COMPLETE; capacity deferrals,
+  IN29 and human IN35 remain separately identified.
+- After the browser run, the durable module-lifecycle command's legal-entity
+  scope parser and static analyzer findings were corrected. IntegrationTests
+  Release build completed with 0 warnings/errors and focused Core tests passed
+  26/26 afterward. These are compile/unit results only; they do not verify the
+  command's PostgreSQL activation, entitlement-revocation, or retry behavior.
+- Final repository gates on the current docs/source candidate: OpenAPI contract
+  validation passed (Platform 66 paths; Inventory 70 paths), generated API
+  drift passed for 66 paths, and migration policy validated 343 SQL files.
+  The Inventory OpenAPI document now describes all five existing
+  server-generated export routes; the Platform contract describes durable
+  activation/go-live routes. The regenerated client passed typecheck and
+  production build (2,409 modules; existing large-chunk advisory).
+
+## Accelerated acceptance evidence — 2026-12-13
+
+### Current UI correction and traceability acceptance
+
+- Confirmed defect: lot and serial detail modals showed static placeholder
+  movement rows and `Not available` source values instead of persisted owner
+  history. Serial rows also showed raw lifecycle codes and appended `Available`
+  even after issue. Replaced placeholders with filtered Inventory API movement
+  history, translated movement/status labels, source module or legacy reference,
+  signed RTL-isolated quantities, 25-row continuation, and loading/error/retry/
+  empty states. No UUID source identity is rendered.
+- Real-stack run `inv-group-a-trace-pages-20261213` passed 1/1 on a newly
+  migrated/seeded disposable runtime (339 ordered scripts / 29 manifests).
+  The scenario received a lot-tracked item (2), issued 1, and received/issued a
+  serial-tracked item; PostgreSQL-backed API checks verified exact lot/serial
+  source identities, quantities, and lifecycle. A second authenticated browser
+  session opened list/detail views and read persisted receipt/issue history.
+  24 additional small receipt movements created a 26-row lot history; the UI
+  loaded the first 25 then the remaining row. The runner cleaned its owned
+  container and data directory.
+- Inspected Arabic detail screenshots:
+  `artifacts/test-results/inv-group-a-trace-pages-20261213/screenshots/traceability-lot-detail-second-session-ar.png`
+  and `.../traceability-serial-detail-second-session-ar.png`. The lot quantity
+  and signed issue quantity are legible; the serial status reads `تم الصرف` and
+  shows no current warehouse/location after issue.
+- Post-change verification: frontend typecheck PASS; inventory slice tests
+  13/13; frontend architecture and fixture gates PASS; localization PASS; API
+  drift PASS for 64 API paths; Vite production build PASS (existing shared
+  `grid`/`index` chunks exceed the warning threshold; no chunk-limit change or
+  unrelated optimization was made).
+- Reconciled exact accumulated evidence to PASS for INV-01, INV-04, INV-20,
+  INV-21, T37, IN08, IN12, IN13, and IN30. The authoritative ledger now has
+  **78 PASS / 32 PARTIAL**. INV-02 remains PARTIAL because the API has no
+  human-readable document reference for every source identity; the UI therefore
+  identifies the source module without exposing UUIDs.
+
+Candidate base `249877aed3ffbb9207d500007cb7105d01e15c5e` matched
+`origin/dev`. This section records the latest focused, local evidence; it does
+not claim completion of Groups A–G.
+
+- Builds: Release IntegrationTests and InventoryTests succeeded with 0
+  warnings/errors; Debug API and AnalysisWorker succeeded with 0 warnings/errors.
+  Frontend TypeScript check passed.
+- Disposable runtime `inv-closure-fast-20261213`: 339 ordered scripts / 29
+  manifests plus Development Seed. Five selected API cases were exercised;
+  four passed in the first run. The physical-count export assertion failed
+  because it expected `-1` text while the correct CSV emitted `-1.000000`.
+  Only that assertion was corrected. On a new clean runtime
+  `inv-closure-fast-retry-20261213`, the exact count API test passed 1/1. The
+  resulting unique API cases passed 5/5 across these runs. The CSV response
+  rejected an approved-but-unposted count with
+  `inventory.count_not_posted`, then contained the persisted -1 variance after
+  post. Branch authorization allowed in-scope balance/history/trace exports
+  and denied out-of-scope warehouse exports, cross-entity reads, and valuation
+  export without cost access.
+- After reducing only the server-side export page chunk to 25 rows (no total
+  result limit), focused `BranchActorReadsOnlyWarehouseScopedInventoryAndVisibleWarehouseList`
+  passed 1/1 on fresh runtime `inv-export-pages-20261213`. It created one
+  30-line receipt document through the Inventory API, then a branch-scoped
+  actor exported its movement history. The CSV contained the header plus all
+  30 movements across two pages, and each row had the expected source-document
+  ID. Build and focused Inventory closure tests were rerun after this change;
+  both builds had 0 warnings/errors and the unit group passed 6/6.
+- `PurchasingSupplyLeavesPromiseUnknownAndPreservesSourceIdentity` passed 1/1
+  on the first runtime. The PO's order date was not treated as a supplier
+  promise; PO and line identities and remaining quantity remained intact.
+- Real-stack Chromium Playwright passed 2/2 on the retry runtime: warehouse
+  mode/location/traceability-field visibility, and receipt-date persistence
+  plus one-line receipt, two-line receipt/issue and exact lost-response replay.
+  The exact effects remained unchanged on replay. The automated interaction
+  counts were 6 for one-line receipt, 12 for two-line receipt, and 10 for
+  two-line issue; elapsed browser durations include API/catalog waits and are
+  not human handling-time measurements. Captured screenshots 16–18 were
+  opened and inspected under
+  `artifacts/test-results/inv-closure-fast-retry-20261213/screenshots/`.
+- Inventory CSV closure tests passed 6/6 after replacing an unnecessary
+  10,001-row serializer fixture with 30 rows. The product has no new export
+  row cap.
+- INV-25 is PASS for the tested unknown promised-date rule. The branch-scope
+  export, warehouse-mode/date, and existing traceability evidence only narrow
+  T25/T26/T37/T44 and IN02/04/12/31/32; these requirements remain PARTIAL in
+  the ledger where their complete oracles are not covered. Current tally:
+  **69 PASS / 41 PARTIAL** of 110 engineering rows. Capacity deferrals, IN29
+  and human IN35 retain their separate dispositions. Overall status remains
+  `NOT_COMPLETE`.
+
+## Earlier evidence snapshot — historical, 2026-12-13
+
 ## Latest final-source targeted evidence — 2026-12-13
 
 Baseline `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10` matched `origin/dev`.

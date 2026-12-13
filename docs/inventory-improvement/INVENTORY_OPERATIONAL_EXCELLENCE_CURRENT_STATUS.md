@@ -4,7 +4,111 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
-## Final acceptance update — current, 2026-12-13
+## Accelerated acceptance continuation — current, 2026-12-14
+
+The candidate continues from `249877aed3ffbb9207d500007cb7105d01e15c5e`.
+Small fixtures were used as instructed; existing high-volume and interaction
+measurements were retained without rerunning them.
+
+- Disposable PostgreSQL runtime `inv-adjustment-queue-release-20261214`
+  applied 340 ordered scripts / 29 manifests and Development Seed. The runner
+  removed its owned container and temporary data directory.
+- Real-stack Playwright passed 1/1 for a persisted Inventory adjustment queue
+  row. API state and browser business date/product context matched; Arabic and
+  English views concealed internal UUIDs. Screenshots were inspected under
+  `artifacts/test-results/inv-adjustment-queue-release-20261214/screenshots/`.
+  This supplements, but does not replace, browser approval/post and audit
+  evidence, so INV-05 and IN17 remain PARTIAL.
+- After the latest module-lifecycle source correction, Core scope/entitlement
+  tests passed 26/26 and IntegrationTests Release build passed with 0
+  warnings/errors. Architecture 23/23, Inventory closure 6/6, and focused
+  Integration 5/5 are earlier bounded runs, not a full final-source regression.
+  Frontend typecheck/build and adjustment browser 1/1 followed the last
+  Inventory UI correction (the existing chunk advisory remains); prior
+  traceability browser acceptance 1/1 remains valid.
+- The durable module-lifecycle command's legal-entity scope parsing and
+  analyzer issues were corrected after the latest browser run. IntegrationTests
+  Release build and Core 26/26 passed after that correction. Its actual
+  PostgreSQL activation/recovery path remains unverified; it is an engineering
+  gap, not a waiver.
+- API contract validation passed with Platform at 66 and Inventory at 70
+  OpenAPI paths; generated API drift passed for 66 paths. The generated client
+  passed typecheck and frontend production build (2,409 modules; existing
+  large-chunk advisory). Migration policy validated 343 SQL files.
+- The ledger has 78 PASS / 32 PARTIAL among 110 engineering rows. IN29 is
+  separately deferred and IN35 remains human operational acceptance.
+  Million-scale and extended capacity certification remain deferred. Overall
+  status is **NOT_COMPLETE**.
+
+Next action is to continue the existing Closure Ledger at its first uncovered
+mandatory PARTIAL row; do not repeat accepted export, traceability, or large
+population runs without a relevant change.
+
+## Accelerated acceptance update — current, 2026-12-13
+
+This block supersedes older opening claims where they conflict. The candidate
+started at `249877aed3ffbb9207d500007cb7105d01e15c5e` (`origin/dev`). The
+Product Owner's small-fixture direction was applied; prior accepted evidence
+and the approved capacity deferral were preserved.
+
+- Focused Release builds passed: IntegrationTests (0 warnings/errors),
+  InventoryTests (0 warnings/errors), plus Debug API and AnalysisWorker
+  builds (0 warnings/errors). Frontend `pnpm run typecheck` passed.
+- Fresh disposable runtime `inv-closure-fast-20261213` applied 339 ordered
+  scripts / 29 manifests and Development Seed. Four selected Integration
+  cases passed; the count-export test initially failed only because the test
+  expected `-1` while the correct CSV represented it as `-1.000000`. A second
+  fresh run `inv-closure-fast-retry-20261213` reran that exact test and passed
+  1/1. The unique focused API cases therefore passed 5/5 after the targeted
+  assertion correction. Both disposable runs cleaned their owned container
+  and bind storage.
+- Purchasing promised-date acceptance passed 1/1: an approved PO without a
+  supplier promise keeps `ExpectedDate` null, preserves the PO/line identity,
+  and does not infer a delivery date from order creation. INV-25 is now PASS
+  for that stated invariant.
+- The branch authorization/export test passed 1/1 for in-scope balance,
+  history and trace exports; out-of-scope exports, valuation export without
+  cost permission, count variance export without approval, and cross-entity
+  balance access were denied. Authorized variance export rejects pending
+  counts and returned the persisted -1 quantity variance after posting.
+- Export continuation passed 1/1 in fresh disposable runtime
+  `inv-export-pages-20261213`: an authenticated branch actor received all 30
+  persisted receipt movements through a CSV streamed using 25-row pages; every
+  row retained the independently checked source-document identity. No export
+  population cap was added. This covers the small-paging oracle, while
+  query-plan/N+1 evidence remains open.
+- Real-stack Chromium Playwright passed 2/2 on the retry runtime: comparative
+  WarehouseOnly/Locations field visibility and a real receipt workflow with
+  distinct operational/posting dates, multi-line exact replay, and persisted
+  receipt/issue effects. Receipt UI actions measured 6 for the one-line receipt
+  and 12 for the two-line receipt; the issue used 10. Browser elapsed time
+  includes automated waits and API work and is not employee handling time.
+  Fresh screenshots `16`, `17`, and `18` were opened and inspected under
+  `artifacts/test-results/inv-closure-fast-retry-20261213/screenshots/`.
+- Inventory CSV closure unit cases passed 6/6. The serializer fixture uses 30
+  rows per the approved test-size guidance; no production row cap was added.
+- A fresh seeded real-stack run `inv-group-a-trace-pages-20261213` passed the
+  lot/serial receipt, issue, detail and history journey 1/1 after the UI
+  correction. It used 339 ordered scripts / 29 manifests + Development Seed.
+  The browser asserted lot quantity 2 received then 1 issued, a serial's
+  PendingReceipt → OnHand → Issued lifecycle, and persisted history in a second
+  session. It added 24 small receipt movements to prove 26-history pagination
+  across 25 + 1 rows. Arabic screenshots of both detail modals were inspected.
+- The detail modal now loads real owner history with signed quantities, dates,
+  movement type, source module and legacy reference when supplied; it paginates
+  older entries, shows loading/error/retry/empty states, and does not display
+  source UUIDs. The serial lifecycle displays its translated current status;
+  RTL negative quantities are direction-isolated. This corrected the prior
+  static placeholder history and false `Available`/untranslated status.
+- The ledger is now **78 PASS / 32 PARTIAL** across the 110 engineering rows.
+  Exact accumulated evidence closed INV-01, INV-04, INV-20, INV-21, T37, IN08,
+  IN12, IN13 and IN30. Group A–G still have individual open requirements;
+  their row-level gaps remain in the Closure Ledger. IN29 remains a separately governed non-blocking
+  deferral, million-scale/extended certification stays explicitly deferred,
+  and IN35 remains human operational acceptance. Overall status:
+  **NOT_COMPLETE**. No module completion or production certification claim.
+
+## Previous bounded acceptance update — historical, 2026-12-13
 
 This section supersedes older opening claims about the 44 remaining rows.
 Baseline `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10` matched `origin/dev`.
