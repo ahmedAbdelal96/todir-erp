@@ -2,12 +2,12 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "4e408d24645bb21dba81b5c72b3cee29c3ea6fa3",
-  "candidateStatus": "Focused final-remainder candidate based on 4e408d24645bb21dba81b5c72b3cee29c3ea6fa3. T29 1/1, T34 1/1, Service T31 1/1, and Ledger rollback/RLS 11/11 verified locally; final delivery SHA is added after commit. Inventory closure remains NOT_COMPLETE.",
+  "sourceSha": "c774051b2234ca4f6afdaa205c484c1222f011e3",
+  "candidateStatus": "Final acceptance documentation checkpoint based on tested source c774051b2234ca4f6afdaa205c484c1222f011e3. Inventory selected PostgreSQL tests 16/16; focused clean-seed authorization tests 4/4. No production source changes; status NOT_COMPLETE.",
   "execution": "local-only",
-  "currentClosureRuntime": "Baseline 4e408d24645bb21dba81b5c72b3cee29c3ea6fa3 matched origin/dev. Pre-runtime reconciliation reviewed all 112 ledger rows. T29/T34 passed 1/1 each on disposable inventory-close-rem-20261213 after 339 scripts/29 manifests + Development Seed. Service T31 passed 1/1 and Ledger atomicity/security passed 11/11 on inventory-close-final2-20261213 with the same canonical migration/seed set. IntegrationTests and LedgerTests Release builds passed with 0 warnings/errors. Runtime runners cleaned owned containers and bind storage. Existing Sales/Collections, D13/D14, bounded capacity and recovery evidence is retained at its recorded identities. Historical restatement is outside supported correction policy; million-scale/extended capacity are Product Owner-deferred; IN35 remains human approval. Overall NOT_COMPLETE.",
+  "currentClosureRuntime": "Baseline c774051b2234ca4f6afdaa205c484c1222f011e3 matched origin/dev. InventoryTests and IntegrationTests Release builds passed with 0 warnings/errors. Disposable inventory-final-accept-20261213 applied 339 scripts/29 manifests + Development Seed; selected Inventory PostgreSQL acceptance passed 16/16. The initial same-seed auth selection was 2/4 due mutated-seed fixture dependencies; focused clean runtime inventory-auth-clean-20261213 passed the four authorization cases 4/4. Both owned runtimes cleaned. Accepted T29/T31/T34, Ledger, D13/D14, Sales/Collections, Worker, and 12/12 matrix evidence reused at recorded identities. Million-scale/extended capacity deferred; IN29 approved non-blocking; IN35 human acceptance. NOT_COMPLETE.",
   "finalEngineeringClosure": {
-    "baselineSha": "4e408d24645bb21dba81b5c72b3cee29c3ea6fa3",
+    "baselineSha": "c774051b2234ca4f6afdaa205c484c1222f011e3",
     "status": "NOT_COMPLETE",
     "ledgerFull": "60/60 PASS; inventory-final-ledger-rabbit-20261213; 339 ordered scripts/29 manifests; real Worker broker recovery PASS; ephemeral RabbitMQ tmpfs cleaned; TRX backend/Tests/Modules/Ledger/TestResults/inventory-final-ledger-full-verified.trx",
     "analysis": "46/46 PASS; inventory-final-analysis-20261213; exact Sales analyzer 2200 EGP; TRX backend/Tests/Modules/Analysis/TestResults/inventory-final-analysis-20261213.trx",
@@ -19,12 +19,12 @@
     "t11DamagedTransferReceipt": "PostgreSQL 1/1 PASS; inventory-final-t11-damage-20261213; damaged destination stock is unavailable, outstanding shipment remains InTransit, later good receipt conserves total quantity, changed-status replay conflicts; real browser 1/1 PASS inventory-final-t11-browser-copy-20261213 with keyboard-operable Arabic damage control and persisted Available/Damaged/InTransit assertions; inspected screenshots artifacts/inventory-implementation-20261208/screenshots/21-transfer-damaged-receipt-ar.png and 12-transfer-multi-line-partial-ar.png",
     "collections": "1/1 real-stack Playwright PASS; inventory-final-collections-e2e-20261213; exact six metrics 622815/622815/622815/30550/592265/592265 EGP; observed 35 recommendations and 39 evidence items; screenshots inspected",
     "remaining": [
-      "Still-PARTIAL mandatory INV findings: INV-01, INV-02, INV-04–INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-23–INV-28; each row retains its distinct unproven behavior (traceability/read surfaces, reservation/adjustment/opening/UOM/cost, returns, count policy, owner allocation, authorization or disclosure).",
-      "Still-PARTIAL mandatory test oracles: T03, T21, T25, T26, T28, T36–T38, T43–T44 and T48; their individual rows state the specific uncovered state, authorization, recovery, owner, or browser assertion.",
-      "Still-PARTIAL canonical operational gates: IN02, IN04–IN10, IN12–IN18, IN28 and IN30–IN34. IN33 still has non-capacity workload gaps; million-scale and extended capacity certification are approved deferrals, not passes. IN34 has only distinct supported incident drills not already evidenced by projection rebuild, broker, opening, transfer, D14 and Ledger rollback/RLS.",
-      "IN29 remains an approved non-blocking capability deferral. IN35 requires separate explicit human operational acceptance. No production certification or MODULE COMPLETE claim."
+      "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
+      "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T43, T44, T48.",
+      "PARTIAL IN rows: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34; million-scale/extended capacity are explicitly deferred and not PASS.",
+      "IN29 is approved non-blocking deferred capability; IN35 is separate human operational acceptance. No MODULE COMPLETE or production certification."
     ],
-    "testedSourceIdentity": "Worktree began at 4e408d24645bb21dba81b5c72b3cee29c3ea6fa3. T29/T34 fixtures and relevant code paths were verified on inventory-close-rem-20261213; the subsequent Service-only implementation correction was rebuilt and Service/Ledger acceptance passed on inventory-close-final2-20261213. Final source SHA is recorded after commit; documentation-only changes followed those tests.",
+    "testedSourceIdentity": "All new acceptance executed against source c774051b2234ca4f6afdaa205c484c1222f011e3, verified equal to origin/dev before testing. The only subsequent changes are documentation, manifest and checksum records; production code and test source were unchanged.",
     "warehouseOptionalPolicies": "PASS 2/2 real browser: inventory-final-in26-browser-20261213 and inventory-final-in27-browser-retry-20261213; 339 ordered scripts/29 manifests + Development Seed each; default-off toggles, suggestions, direct issue quantity persisted; screenshot for IN27 inspected.",
     "in34WorkerRecovery": "PASS 1/1 current-worktree real Worker broker redelivery; inventory-final-in34-worker-20261213; 339 scripts/29 manifests + Development Seed; Inventory movement/value/Ledger effects unchanged, one Inbox and Projects fact; TRX backend/Tests/Integration/TestResults/inventory-final-in34-worker-recovery-20261213.trx; PostgreSQL/RabbitMQ exact containers and bind data cleaned, Docker volume count 71.",
     "d13d14BrowserAcceptance": "PASS 2/2; inventory-d13-d14-ui-final-20261213; disposable PostgreSQL with 339 ordered scripts/29 manifests + Development Seed, API/Worker/Vite, one browser worker. D13 UI creation and distinct-actor approval persisted Approved/one line/different actors. D14 UI correction +1.25 EGP after a 2 x 10 EGP receipt; independent API/SQL verified 21.25 EGP carrying value, unchanged quantity, one posted fact, one journal, two balanced 1.25 EGP lines. Inspected Arabic screenshots under artifacts/test-results/inventory-d13-d14-ui-final-20261213/screenshots/.",
@@ -56,8 +56,16 @@
       "docs/inventory-improvement/CHECKSUMS.sha256",
       "backend/Modules/Service/Repositories/ServiceService.cs"
     ],
-    "currentRuntimeTestResults": "IntegrationTests Release build 0 warnings/errors; LedgerTests Release build 0 warnings/errors. T29 1/1 and T34 1/1: backend/Tests/Integration/TestResults/inventory-close-t29-20261213.trx and inventory-close-t34-20261213.trx. Service T31 1/1: backend/Tests/Integration/TestResults/inventory-close-t31-service-final-retry-20261213.trx. Ledger atomicity/security 11/11: backend/Tests/Modules/Ledger/TestResults/inventory-close-ledger-rollback-rls-final-20261213.trx. First Service retest had an incorrect expected total-vs-one-unit return value; corrected independent expected value and focused retry passed.",
-    "supersededT30Attempt": "inventory-final-rem-t30-return-fixed-20261213.trx failed because the fixture hardcoded 2.5 EGP instead of computing weighted unit cost from two persisted Inventory issue valuation operations (actual 2.604167 EGP). The later independent expectation and final run inventory-final-rem-t30-return-20261213.trx passed 1/1."
+    "currentRuntimeTestResults": "InventoryTests Release build PASS 0 warnings/errors; IntegrationTests Release build PASS 0 warnings/errors. `inventory-final-accept-20261213`: 339 scripts/29 manifests + Development Seed; selected Inventory PostgreSQL tests 16/16 PASS. Initial same-seed authorization set 2/4 after earlier mutating fixtures; focused clean-seed `inventory-auth-clean-20261213` passed 4/4. TRX: backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx and backend/Tests/Integration/TestResults/inventory-final-acceptance-authorization-clean-20261213.trx. No source code changed.",
+    "supersededT30Attempt": "inventory-final-rem-t30-return-fixed-20261213.trx failed because the fixture hardcoded 2.5 EGP instead of computing weighted unit cost from two persisted Inventory issue valuation operations (actual 2.604167 EGP). The later independent expectation and final run inventory-final-rem-t30-return-20261213.trx passed 1/1.",
+    "currentAcceptanceChanges": [
+      "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md",
+      "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CURRENT_STATUS.md",
+      "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CHECKPOINT.md",
+      "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_IMPLEMENTATION_EVIDENCE.md",
+      "docs/inventory-improvement/IMPLEMENTATION_MANIFEST.json",
+      "docs/inventory-improvement/CHECKSUMS.sha256"
+    ]
   },
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
@@ -248,10 +256,10 @@
     "valuationReconciliationUi": "Real-stack Playwright 1/1 across loading, unavailable, error/retry, matched and actual discrepancy; absent response is not rendered as financial discrepancy. Frontend typecheck PASS; frontend architecture/fixture/localization PASS; Inventory frontend slice 13/13. IntegrationTests Release build 0 warnings/errors."
   },
   "unresolvedMandatoryOracles": [
-    "Still-PARTIAL mandatory INV findings: INV-01, INV-02, INV-04–INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-23–INV-28; each row retains its distinct unproven behavior (traceability/read surfaces, reservation/adjustment/opening/UOM/cost, returns, count policy, owner allocation, authorization or disclosure).",
-    "Still-PARTIAL mandatory test oracles: T03, T21, T25, T26, T28, T36–T38, T43–T44 and T48; their individual rows state the specific uncovered state, authorization, recovery, owner, or browser assertion.",
-    "Still-PARTIAL canonical operational gates: IN02, IN04–IN10, IN12–IN18, IN28 and IN30–IN34. IN33 still has non-capacity workload gaps; million-scale and extended capacity certification are approved deferrals, not passes. IN34 has only distinct supported incident drills not already evidenced by projection rebuild, broker, opening, transfer, D14 and Ledger rollback/RLS.",
-    "IN29 remains an approved non-blocking capability deferral. IN35 requires separate explicit human operational acceptance. No production certification or MODULE COMPLETE claim."
+    "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
+    "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T43, T44, T48.",
+    "PARTIAL IN rows: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34; million-scale/extended capacity are explicitly deferred and not PASS.",
+    "IN29 is approved non-blocking deferred capability; IN35 is separate human operational acceptance. No MODULE COMPLETE or production certification."
   ],
   "deferredOrDependencies": [
     "historical FX",

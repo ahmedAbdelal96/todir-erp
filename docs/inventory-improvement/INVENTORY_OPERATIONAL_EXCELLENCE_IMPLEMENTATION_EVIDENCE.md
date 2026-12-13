@@ -1,5 +1,16 @@
 # Inventory Operational Excellence — Implementation Evidence
 
+## Current final acceptance evidence — 2026-12-13
+
+Tested source: `c774051b2234ca4f6afdaa205c484c1222f011e3` (equal to origin/dev); no production source changes in this acceptance.
+
+- Release builds: InventoryTests and IntegrationTests, PASS with 0 warnings/errors.
+- Disposable runtime `inventory-final-accept-20261213`: 339 canonical ordered scripts / 29 manifests + Development Seed. Selected PostgreSQL Inventory acceptance passed 16/16; TRX `backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx`. It covers receipt/issue/reserve/release exact quantities, changed-payload conflicts, opening batch recovery, lot/serial transitions, factor-12 UOM, count snapshots/scope/movement reconciliation/zero variance/scanning, held/damaged availability, quality hold/release, count approval/cutoff/policy races, and warehouse modes.
+- The same-seed authorization selection after mutating Inventory tests produced 2/4; fixtures relying on seeded balance state failed (transfer expected OK/actual BadRequest; count expected position not found). Focused run on clean seed `inventory-auth-clean-20261213` passed 4/4, TRX `backend/Tests/Integration/TestResults/inventory-final-acceptance-authorization-clean-20261213.trx`. It covered transfer source/destination authorization and revocation, branch read scope, cost permission/redaction, and post reauthorization. The initial failures remain diagnostic, are not counted as passes, and do not establish a production defect.
+- Runners completed cleanup; exact test-ID-owned containers/volumes were absent after completion. Shared development data/security settings were untouched.
+- The full 112-row ledger now cites current overlap and preserves distinct gaps. The current disposition remains NOT_COMPLETE. Previously accepted T29/T31/T34, T27, T30/T33, Ledger rollback/RLS, D13/D14, broker, Sales/Collections, and 12/12 interaction evidence was retained without reruns.
+
+
 ## Current final remainder evidence — 2026-12-13
 
 Baseline `4e408d24645bb21dba81b5c72b3cee29c3ea6fa3` matched `origin/dev`.

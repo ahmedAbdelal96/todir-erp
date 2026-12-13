@@ -4,6 +4,37 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
+## Final acceptance reconciliation — current, 2026-12-13
+
+This block supersedes prior opening status where it conflicts. Starting tested
+source `c774051b2234ca4f6afdaa205c484c1222f011e3` matched `origin/dev`; no
+production source changed in this acceptance.
+
+- Inventory Release build: PASS, 0 warnings/errors. IntegrationTests Release
+  build: PASS, 0 warnings/errors.
+- Disposable PostgreSQL acceptance `inventory-final-accept-20261213` applied
+  339 ordered scripts / 29 manifests plus Development Seed. Selected Inventory
+  PostgreSQL tests: **16/16 PASS** (`backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx`).
+- The first four-test authorization batch after those mutating Inventory
+  cases was **2/4** because transfer/count fixture seed balances were consumed
+  by execution order. The two failed assertions were the expected shipment
+  response (`OK`, actual `BadRequest`) and expected count position lookup.
+  Focused clean-seed authorization rerun `inventory-auth-clean-20261213`: **4/4
+  PASS**, including transfer source/destination revocation, branch read scope,
+  valuation permission/cost redaction and count-post reauthorization
+  (`backend/Tests/Integration/TestResults/inventory-final-acceptance-authorization-clean-20261213.trx`).
+  Failed mixed-seed evidence remains diagnostic and is not counted as PASS.
+- Both exact acceptance runners completed their cleanup; no owned acceptance
+  container or volume remained. No shared database, credential or RLS change.
+- The Closure Ledger was reconciled requirement-by-requirement; exact remaining
+  PARTIAL engineering rows are: INV: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28; T: T25, T26, T28, T36, T37, T38, T43, T44, T48; IN: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34. IN29 remains separately approved and
+  non-blocking; million-scale/extended capacity are explicitly deferred; IN35
+  is separate human operational approval. Engineering disposition remains
+  **NOT_COMPLETE**; this is not MODULE COMPLETE or production certification.
+- Previously accepted T29/T31/T34, Ledger rollback/RLS, D13/D14, Sales and
+  Collections, broker recovery, and 12/12 interaction matrix were reused at
+  their recorded source/run identities and not rerun.
+
 ## Final engineering closure — current, 2026-12-13
 
 ### Reconciled owner, Ledger and security acceptance — current continuation

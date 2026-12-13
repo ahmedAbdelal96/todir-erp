@@ -4,6 +4,19 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
+## Final acceptance checkpoint — current, 2026-12-13
+
+The active bounded assignment began at `c774051b2234ca4f6afdaa205c484c1222f011e3`, equal to `origin/dev`. Backend governance receipt: root and backend manuals, Product Engineering Principles, and `erp-backend-architect` skill were loaded; canonical Inventory implementation scope and the individual Closure Ledger were used as the acceptance authority. No frontend/source implementation changed.
+
+- Release builds: InventoryTests and IntegrationTests PASS, 0 warnings/errors.
+- PostgreSQL campaign `inventory-final-accept-20261213`: 339 ordered scripts / 29 manifests + Development Seed; selected Inventory tests 16/16 PASS, TRX `backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx`.
+- Initial same-seed authorization selection was 2/4 after mutating Inventory fixtures altered seeded balances; the two failures were transfer shipment expected OK/actual BadRequest and count fixture position not found. Focused clean disposable retry `inventory-auth-clean-20261213` passed 4/4, TRX `backend/Tests/Integration/TestResults/inventory-final-acceptance-authorization-clean-20261213.trx`. No source/test change was made between runs.
+- Both runners cleaned their exact test-ID resources; no container/volume residue was found.
+- Stale evidence rows were updated only when exact current or accumulated evidence satisfied that row. Remaining PARTIAL IDs: INV: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28; T: T25, T26, T28, T36, T37, T38, T43, T44, T48; IN: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34. Their individual gaps are in the ledger. D13/D14, T27/T29/T30/T31/T34, Ledger, broker, Sales/Collections and T46 evidence remain at their recorded identities.
+- Capacity deferrals: million-scale and extended certification. IN29 is approved/non-blocking; IN35 is human approval. Status `NOT_COMPLETE`.
+
+**Next action:** validate the revised ledger/manifest/checksum and docs-only diff, commit and push this evidence checkpoint to `origin/dev`, verify remote SHA/clean worktree, then terminate this bounded assignment. Do not start Inventory Analysis or resume the suspended broad mission here.
+
 ## Final engineering closure checkpoint — current, 2026-12-13
 
 ### Reconciled owner/Ledger continuation — current
