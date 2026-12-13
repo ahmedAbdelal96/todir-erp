@@ -4,9 +4,31 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
-## Final acceptance checkpoint — current, 2026-12-13
+## Remaining 44-row update — current, 2026-12-13
 
-The active bounded assignment began at `c774051b2234ca4f6afdaa205c484c1222f011e3`, equal to `origin/dev`. Backend governance receipt: root and backend manuals, Product Engineering Principles, and `erp-backend-architect` skill were loaded; canonical Inventory implementation scope and the individual Closure Ledger were used as the acceptance authority. No frontend/source implementation changed.
+This bounded assignment began at `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10`,
+equal to `origin/dev`. The 66 accepted rows and evidence were preserved.
+Backend governance receipt: root/backend manuals, Product Engineering
+Principles, `erp-backend-architect` and canonical Inventory scope were used;
+frontend manual and architect skill were consulted for the UX acceptance
+boundary. No frontend code changed.
+
+- Closed INV-08 bounded transfer snapshot through `TransferKeepsCatalogConversionSnapshotAfterLaterCatalogChange`, 1/1 on `inventory-transfer-conversion-20261213`; TRX `backend/Tests/Modules/Inventory/TestResults/inventory-transfer-conversion-20261213.trx`.
+- Corrected POS UOM conversion. Reservation now uses `BaseQuantity`, and the resolved factor snapshot flows through the internal Sales-to-Inventory capability. The final paired PostgreSQL acceptance (`inventory-uom-owner-final-20261213`) passed POS factor-12 sale/physical-return and Sales T27 fulfillment/return 2/2; TRX `backend/Tests/Integration/TestResults/inventory-44-uom-owner-final-20261213.trx`.
+- Group D API read matrix additionally passed 1/1 (`inventory-auth-read-matrix-20261213`): scoped balance/summary/history/list allowed; out-of-scope warehouse history, valuation without permission and cross-entity balance denied. TRX `backend/Tests/Integration/TestResults/inventory-44-auth-read-matrix-20261213.trx`. This is additional evidence, not closure of the full D group.
+- Authorization TRX run identity is `6baeed67-94a9-459c-b3d2-1da12cfa4ce8`; exact tested blob for `InventoryTransferAuthorizationAcceptanceTests.cs` is `5937a7a783aea76860e540eb7c4a04f22365db3e`.
+- The adjustment queue/replay defect is corrected and its focused PostgreSQL oracle passed again within the final 2/2 campaign `inventory-final-g-concurrency-20261213`, TRX run `322b2ff5-0151-4c03-948f-ccfcd94bfe02`. Exact create replay returns the stored request; changed payload conflicts; approval/cutoff/posting states are persisted; post replay adds no effects. Tested blobs: `InventoryRepository.cs` `a496871562954709e296e200838c35debaf9540e`; `InventoryPostgresIntegrationTests.cs` `2f7ee991936ba50177deb2b31834bdc666b2f312`.
+- The concurrent Inventory read/write oracle also passed 1/1 in that campaign: six issues overlapped twelve balance/summary/history readers; final stock was exactly 14 after six issues from 20, and later reads had no side effects. T48 remains partial because POS/receipt concurrency and lock/latency evidence are outstanding.
+- Final release checks after these changes: ArchitectureTests 23/23 (`8cbf6cf1-1cff-4c3c-9e14-41189f76b802`), disposable OpenAPI contract 1/1 (`544e2705-5e85-41d4-9ecb-8bc1cbb9af0e`), and fresh-tenant Quality lifecycle API 1/1 (`2f3b8f4f-de92-49ad-97cd-0f062f9f7514`) for ReadOnly, Disabled and unentitled mutation denial. T43 is PASS for this bounded lifecycle/authorization absence oracle.
+- IntegrationTests and InventoryTests Release builds passed with 0 warnings/errors. Final targeted PostgreSQL runtime applied 339 ordered scripts / 29 manifests and Development Seed, and cleaned its owned resources.
+- Dispositions: 68 PASS / 42 PARTIAL across 110 engineering rows. Remaining IDs are listed in Current Status and each exact gap remains in the individual ledger row. Groups A, C, F and G are not closed by this update; group D remains partial; group B's remaining reservation/purchasing assertions also remain open. Group H/T43 is closed for its bounded lifecycle/authorization absence oracle. IN29/capacity deferrals and IN35 remain separate.
+- Last meaningful change: adjustment-request exact replay and payload conflict handling in `InventoryRepository`, with expanded queue/approval/cutoff/post replay assertions. InventoryTests Release build and the focused PostgreSQL test passed; no UI, migration, seed or public API changes followed.
+
+**Next required action:** continue with the outstanding rows in groups A-G using their exact runtime/browser/query/recovery oracles; do not infer completion from bounded evidence. Keep overall status `NOT_COMPLETE`.
+
+## Historical final acceptance checkpoint — 2026-12-13 (superseded)
+
+The preceding bounded assignment began at `c774051b2234ca4f6afdaa205c484c1222f011e3`, equal to `origin/dev` at that time. Its original status is retained historically.
 
 - Release builds: InventoryTests and IntegrationTests PASS, 0 warnings/errors.
 - PostgreSQL campaign `inventory-final-accept-20261213`: 339 ordered scripts / 29 manifests + Development Seed; selected Inventory tests 16/16 PASS, TRX `backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx`.

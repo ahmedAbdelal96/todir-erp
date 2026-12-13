@@ -25,8 +25,11 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         var fixture = await ReadFixtureAsync(admin);
         var membership = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
         var roleId = Guid.CreateVersion7();
+        var historyRoleId = Guid.CreateVersion7();
         await GrantRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId, "Branch", fixture.SourceBranchId,
             "inventory.stock.read");
+        await GrantRoleAsync(admin, fixture.TenantId, historyRoleId, membership.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.history.read");
 
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
@@ -54,6 +57,18 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             using (var otherSummaryRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"{root}/balances/summary?warehouseId={otherWarehouseId:D}", null))
                 Assert.Equal(HttpStatusCode.Forbidden, otherSummaryRead.StatusCode);
+            using (var historyRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/history?warehouseId={fixture.SourceWarehouseId:D}&productVariantId={fixture.ProductVariantId:D}&limit=20", null))
+                Assert.Equal(HttpStatusCode.OK, historyRead.StatusCode);
+            using (var outOfScopeHistoryRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/history?warehouseId={otherWarehouseId:D}&limit=20", null))
+                Assert.Equal(HttpStatusCode.Forbidden, outOfScopeHistoryRead.StatusCode);
+            using (var costDenied = await SendAsync(branchActor, HttpMethod.Get,
+                       $"{root}/products/{fixture.ProductVariantId:D}/valuation?asOfDate={fixture.Today:yyyy-MM-dd}", null))
+                Assert.Equal(HttpStatusCode.Forbidden, costDenied.StatusCode);
+            using (var otherEntityRead = await SendAsync(branchActor, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/balances/page?warehouseId={fixture.SourceWarehouseId:D}&limit=20", null))
+                Assert.Equal(HttpStatusCode.Forbidden, otherEntityRead.StatusCode);
             using (var warehousesRead = await SendAsync(branchActor, HttpMethod.Get, $"{root}/warehouses", null))
             {
                 Assert.Equal(HttpStatusCode.OK, warehousesRead.StatusCode);
@@ -66,6 +81,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
         finally
         {
             await RevokeRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId);
+            await RevokeRoleAsync(admin, fixture.TenantId, historyRoleId, membership.MembershipId);
         }
     }
 

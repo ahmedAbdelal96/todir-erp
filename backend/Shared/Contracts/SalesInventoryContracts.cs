@@ -40,7 +40,8 @@ public sealed record SalesInventoryIssueRequest(
     DateOnly OperationalDate,
     DateOnly PostingDate,
     Guid? LotId = null,
-    Guid? SerialId = null);
+    Guid? SerialId = null,
+    decimal? ConversionFactorSnapshot = null);
 
 public sealed record SalesInventoryIssueResult(Guid OperationId, decimal FulfilledQuantity);
 

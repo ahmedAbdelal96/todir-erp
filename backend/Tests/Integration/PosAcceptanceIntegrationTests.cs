@@ -1026,6 +1026,135 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
     }
 
     [Fact]
+    public async Task PosCartAndInventoryIssuePreserveFactorTwelveConversion()
+    {
+        var connectionString = Required("TODIR_DATABASE_CONNECTION");
+        var adminConnectionString = Required("TODIR_P04_ADMIN_CONNECTION");
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", connectionString)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await LoginAsync(client, "admin@atlas.com", Required("SEED_DEFAULT_PASSWORD"), AtlasTenant);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var product = await ReadProduct1Async(admin);
+        var boxUomId = await ReadBoxUomIdAsync(admin);
+        using var conversionResponse = await PostJsonAsync(client,
+            $"/api/v1/catalog/products/{product.TemplateId:D}/variants/{product.VariantId:D}/uoms",
+            new { uomId = boxUomId, factorToBase = 12m, effectiveFrom = new DateTimeOffset(today.AddDays(-1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) });
+        Assert.Equal(HttpStatusCode.Created, conversionResponse.StatusCode);
+        Assert.Equal(12m, await ReadCatalogFactorAsync(admin, product.VariantId, boxUomId, today));
+
+        var priceLists = await GetJsonAsync(client, $"/api/v1/pricing/price-lists?legalEntityId={AtlasEntity:D}");
+        var retail = priceLists.EnumerateArray().Single(x => x.GetProperty("code").GetString() == "RETAIL");
+        var priceListId = retail.GetProperty("id").GetGuid();
+        var listVersion = retail.GetProperty("version").GetInt64();
+        using var draftResponse = await PostJsonAsync(client,
+            $"/api/v1/pricing/price-lists/{priceListId:D}/versions?legalEntityId={AtlasEntity:D}",
+            new { effectiveFrom = today, expectedListVersion = listVersion });
+        Assert.Equal(HttpStatusCode.Created, draftResponse.StatusCode);
+        var draft = await ReadJsonAsync(draftResponse);
+        var versionId = draft.GetProperty("id").GetGuid();
+        using var priceResponse = await PostJsonAsync(client,
+            $"/api/v1/pricing/versions/{versionId:D}/entries?listId={priceListId:D}&legalEntityId={AtlasEntity:D}",
+            new { variantId = product.VariantId, uomId = boxUomId, minQuantity = 0m, unitPrice = "240", validFrom = today, priority = 1 });
+        Assert.Equal(HttpStatusCode.Created, priceResponse.StatusCode);
+        using var validation = await PostJsonAsync(client,
+            $"/api/v1/pricing/versions/{versionId:D}/validate?legalEntityId={AtlasEntity:D}", new { });
+        Assert.True(validation.IsSuccessStatusCode, await validation.Content.ReadAsStringAsync());
+        using var activation = await PostJsonAsync(client,
+            $"/api/v1/pricing/versions/{versionId:D}/activate?legalEntityId={AtlasEntity:D}", new { });
+        Assert.True(activation.IsSuccessStatusCode, await activation.Content.ReadAsStringAsync());
+
+        var register = (await GetJsonAsync(client, $"/api/v1/pos/registers?legalEntityId={AtlasEntity:D}")).EnumerateArray().First();
+        var registerId = register.GetProperty("id").GetGuid();
+        var branchId = register.GetProperty("branchId").GetGuid();
+        var sessionId = (await GetJsonAsync(client, $"/api/v1/pos/sessions/current?registerId={registerId:D}")).GetProperty("id").GetGuid();
+        var customerPartyId = (await GetJsonAsync(client, "/api/v1/directory/parties?partyType=Customer&role=Customer&page=1&pageSize=1"))
+            .GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
+        var account = (await GetJsonAsync(client, $"/api/v1/payments/legal-entities/{AtlasEntity:D}/accounts")).EnumerateArray()
+            .Single(x => x.GetProperty("type").GetString() == "Cashbox" && x.GetProperty("branchId").GetGuid() == branchId)
+            .GetProperty("id").GetGuid();
+        var warehouseId = await GuidScalarAsync(admin,
+            "select warehouse_id from business_pos.pos_register where tenant_id=$1 and id=$2", AtlasTenant, registerId);
+        var warehouse = (await GetJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/warehouses"))
+            .EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == warehouseId);
+        var locationId = warehouse.GetProperty("defaultLocationId").GetGuid();
+
+        using var receipt = await PostJsonAsync(client, $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/receipts/confirm", new
+        {
+            productVariantId = product.VariantId, warehouseId, locationId, enteredUomId = boxUomId,
+            enteredQuantity = 1m, operationalDate = today, postingDate = today,
+            idempotencyKey = $"pos-factor12-receipt-{Guid.CreateVersion7():N}", sourceModule = "pos-factor12-acceptance",
+            status = "Available", unitCost = 10m, currencyCode = "EGP"
+        });
+        Assert.True(receipt.StatusCode == HttpStatusCode.Created, await receipt.Content.ReadAsStringAsync());
+
+        using var cartResponse = await PostJsonAsync(client, "/api/v1/pos/carts", new { sessionId, currencyCode = "EGP", customerPartyId });
+        Assert.Equal(HttpStatusCode.Created, cartResponse.StatusCode);
+        var cartId = (await ReadJsonAsync(cartResponse)).GetProperty("id").GetGuid();
+        using var addLine = await PostJsonAsync(client, $"/api/v1/pos/carts/{cartId:D}/lines", new
+        {
+            variantId = product.VariantId, description = "POS factor-12 acceptance", uomCode = "BOX", quantity = 1m,
+            legalEntityId = AtlasEntity, productTemplateId = product.TemplateId, unitOfMeasureId = boxUomId,
+            priceListId, pricingDate = today
+        });
+        Assert.Equal(HttpStatusCode.Created, addLine.StatusCode);
+        var cart = await ReadJsonAsync(addLine);
+        Assert.Equal(240m, cart.GetProperty("grandTotal").GetDecimal());
+        var checkoutKey = $"pos-factor12-checkout-{Guid.CreateVersion7():N}";
+        using var checkoutResponse = await PostJsonAsync(client, $"/api/v1/pos/carts/{cartId:D}/checkout", new
+        {
+            idempotencyKey = checkoutKey,
+            tenders = new[] { new { method = "Cash", amount = cart.GetProperty("grandTotal").GetDecimal(), paymentAccountId = account } }
+        });
+        Assert.Equal(HttpStatusCode.Accepted, checkoutResponse.StatusCode);
+        var checkout = await ReadJsonAsync(checkoutResponse);
+        if (!string.Equals(checkout.GetProperty("state").GetString(), "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            var checkoutId = checkout.GetProperty("checkoutId").GetGuid();
+            var saleId = checkout.GetProperty("saleId").GetGuid();
+            using var recovery = await PostJsonAsync(client, $"/api/v1/pos/checkouts/{checkoutId:D}/recover", new { });
+            var responseText = await recovery.Content.ReadAsStringAsync();
+            var diagnostic = await ReadPosCheckoutDiagnosticAsync(admin, checkoutId, saleId, product.VariantId);
+            Assert.True(recovery.IsSuccessStatusCode, $"POS checkout recovery failed. {diagnostic}; response={responseText}");
+            checkout = await ReadJsonAsync(recovery);
+        }
+        Assert.Equal("Completed", checkout.GetProperty("state").GetString());
+        var completedSaleId = checkout.GetProperty("saleId").GetGuid();
+
+        var saleLineId = await GuidScalarAsync(admin,
+            "select id from business_pos.pos_sale_line where tenant_id=$1 and sale_id=$2", AtlasTenant, completedSaleId);
+        Assert.Equal((12m, 0m, "Consumed"), await ReadPosReservationStateAsync(admin, completedSaleId));
+        Assert.Equal(1m, await DecimalScalarAsync(admin,
+            "select quantity from business_pos.pos_sale_line where tenant_id=$1 and id=$2", AtlasTenant, saleLineId));
+        Assert.Equal(boxUomId, await GuidScalarAsync(admin,
+            "select unit_of_measure_id from business_pos.pos_sale_line where tenant_id=$1 and id=$2", AtlasTenant, saleLineId));
+        Assert.Equal((1m, 12m, 12m), await ReadPosIssueConversionAsync(admin, completedSaleId));
+        Assert.Equal(1L, await ScalarAsync(admin,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and source_module='sales' and source_document_id=$2 and operation_type='Issue' and status='Confirmed'",
+            AtlasTenant, completedSaleId));
+
+        using var returnResponse = await PostJsonAsync(client, "/api/v1/pos/returns", new
+        {
+            originalSaleId = completedSaleId, sessionId,
+            lines = new[] { new { originalSaleLineId = saleLineId, quantity = 1m, amount = 240m } },
+            reason = "Factor-12 return reconciliation", disposition = "Restock"
+        });
+        Assert.Equal(HttpStatusCode.Created, returnResponse.StatusCode);
+        var returnId = (await ReadJsonAsync(returnResponse)).GetGuid();
+        Assert.Equal(1L, await ScalarAsync(admin,
+            "select count(*) from business_pos.pos_return where tenant_id=$1 and id=$2 and state='Completed'", AtlasTenant, returnId));
+        Assert.Equal((1m, 12m, 12m), await ReadPosReturnConversionAsync(admin, saleLineId));
+        Assert.Equal(1L, await ScalarAsync(admin,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and source_module='sales' and source_document_id=$2 and operation_type='Return' and status='Confirmed'",
+            AtlasTenant, saleLineId));
+    }
+
+    [Fact]
     public async Task ConcurrentCashSalesForOneSerialHaveOneEconomicWinner()
     {
         var connectionString = Required("TODIR_DATABASE_CONNECTION");
@@ -1199,6 +1328,83 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
     }
 
     private static string Required(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException($"Set {name} for POS acceptance tests.");
+
+    private static async Task<(Guid TemplateId, Guid VariantId)> ReadProduct1Async(NpgsqlConnection connection)
+    {
+        await using var command = new NpgsqlCommand("select t.id,v.id from foundation_catalog.product_template t join foundation_catalog.product_variant v on v.tenant_id=t.tenant_id and v.product_template_id=t.id and v.is_default_variant where t.tenant_id=$1 and t.product_template_code='SEED-PRD-000001' and t.status='Active'", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "The canonical active quantity-tracked seeded product 1 must exist for the factor-12 POS fixture.");
+        return (reader.GetGuid(0), reader.GetGuid(1));
+    }
+
+    private static async Task<Guid> ReadBoxUomIdAsync(NpgsqlConnection connection)
+    {
+        await using var command = new NpgsqlCommand("select id from foundation_catalog.uom where tenant_id=$1 and code='BOX' and status='Active'", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        return (Guid)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static async Task<decimal> ReadCatalogFactorAsync(NpgsqlConnection connection, Guid variantId, Guid uomId, DateOnly date)
+    {
+        await using var command = new NpgsqlCommand("select factor_to_base from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and uom_id=$3 and status='Active' and effective_from<=$4 and (effective_to is null or effective_to>$4)", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        command.Parameters.AddWithValue(variantId);
+        command.Parameters.AddWithValue(uomId);
+        command.Parameters.AddWithValue(date);
+        return Convert.ToDecimal(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<(decimal Entered, decimal Factor, decimal Base)> ReadPosIssueConversionAsync(NpgsqlConnection connection, Guid saleId)
+    {
+        await using var command = new NpgsqlCommand("select entered_quantity,conversion_factor_snapshot,base_quantity from business_inventory.stock_movement_entry where tenant_id=$1 and source_module='sales' and source_document_id=$2 and movement_type='Issue'", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        command.Parameters.AddWithValue(saleId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "The POS sale must create its authoritative Inventory issue movement.");
+        return (reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2));
+    }
+
+    private static async Task<(decimal Requested, decimal Reserved, string Status)> ReadPosReservationStateAsync(NpgsqlConnection connection, Guid saleId)
+    {
+        await using var command = new NpgsqlCommand("select requested_quantity,reserved_quantity,status from business_inventory.reservation where tenant_id=$1 and source_module='sales' and source_document_id=$2", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        command.Parameters.AddWithValue(saleId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "The POS checkout must retain its source-linked reservation.");
+        return (reader.GetDecimal(0), reader.GetDecimal(1), reader.GetString(2));
+    }
+
+    private static async Task<(decimal Entered, decimal Factor, decimal Base)> ReadPosReturnConversionAsync(NpgsqlConnection connection, Guid sourceSaleLineId)
+    {
+        await using var command = new NpgsqlCommand("select entered_quantity,conversion_factor_snapshot,base_quantity from business_inventory.stock_movement_entry where tenant_id=$1 and source_module='sales' and source_document_id=$2 and movement_type='Return'", connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        command.Parameters.AddWithValue(sourceSaleLineId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "The POS physical return must create its authoritative Inventory return movement.");
+        return (reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2));
+    }
+
+    private static async Task<string> ReadPosCheckoutDiagnosticAsync(NpgsqlConnection connection, Guid checkoutId, Guid saleId, Guid productVariantId)
+    {
+        const string sql = """
+            select concat_ws('|',
+                'checkout=' || ch.state,
+                'inventory=' || ch.inventory_state,
+                'document=' || ch.document_state,
+                'accounting=' || ch.accounting_state,
+                'operations=' || (select count(*) from business_inventory.inventory_operation where tenant_id=ch.tenant_id and source_module='sales' and source_document_id=$2),
+                'movements=' || (select count(*) from business_inventory.stock_movement_entry where tenant_id=ch.tenant_id and source_module='sales' and source_document_id=$2),
+                'reservations=' || coalesce((select string_agg(status || ':' || reserved_quantity::text, ',') from business_inventory.reservation where tenant_id=ch.tenant_id and source_module='sales' and source_document_id=$2 and product_variant_id=$3), 'none'))
+              from business_pos.pos_checkout ch where ch.tenant_id=$1 and ch.id=$4
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue(AtlasTenant);
+        command.Parameters.AddWithValue(saleId);
+        command.Parameters.AddWithValue(productVariantId);
+        command.Parameters.AddWithValue(checkoutId);
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
 
     private static async Task<(Guid CartId, decimal Total)> CreateAndScanAsync(HttpClient client, Guid sessionId, Guid customerPartyId, Guid priceListId, string sku, Guid? lotId, Guid? serialId)
     {

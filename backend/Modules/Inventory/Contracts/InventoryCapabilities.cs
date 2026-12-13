@@ -12,7 +12,7 @@ public sealed record InventoryAdjustmentRequest(Guid ProductVariantId, Guid Lega
     DateOnly OperationalDate, DateOnly PostingDate, string IdempotencyKey, string StockStatus = "Available",
     Guid? LotId = null, decimal? UnitCost = null, string? CurrencyCode = null);
 public sealed record InventoryMovementRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId,
-    Guid? LocationId, decimal Quantity, Guid EnteredUomId, decimal ConversionFactorSnapshot,
+    Guid? LocationId, decimal Quantity, Guid EnteredUomId, decimal? ConversionFactorSnapshot,
     string SourceModule, Guid? SourceDocumentId, string IdempotencyKey, DateOnly OperationalDate,
     DateOnly PostingDate, string? ReasonCode = null, Guid? LotId = null, Guid? SerialId = null,
     decimal? UnitCost = null, string? CurrencyCode = null);

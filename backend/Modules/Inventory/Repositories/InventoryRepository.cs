@@ -391,16 +391,56 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         var policy = await GetPolicyAsync(tenant, entity, ct);
         var id = Guid.CreateVersion7(); var now = clock.GetUtcNow();
         var status = policy.AdjustmentApprovalMode == AdjustmentApprovalMode.ApprovalRequired ? AdjustmentRequestStatus.PendingApproval : AdjustmentRequestStatus.Draft;
-        await transactions.ExecuteAsync(tenant, async (context, token) =>
+        return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
             await using var command = new NpgsqlCommand("insert into business_inventory.inventory_adjustment_request(tenant_id,id,legal_entity_id,product_variant_id,warehouse_id,location_id,entered_uom_id,quantity,direction,reason,status,approval_mode,stock_status,lot_id,serial_id,unit_cost,currency_code,operational_date,posting_date,idempotency_key,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22) on conflict(tenant_id,legal_entity_id,idempotency_key) do nothing", context.Connection, context.Transaction);
             Add(command, tenant.Value, id, entity, request.ProductVariantId, request.WarehouseId, request.LocationId ?? (object)DBNull.Value, request.EnteredUomId, request.Quantity, request.Direction.ToString(), request.Reason.ToString(), status.ToString(), policy.AdjustmentApprovalMode.ToString(), request.Status.ToString(), request.LotId ?? (object)DBNull.Value, request.SerialId ?? (object)DBNull.Value, request.UnitCost ?? (object)DBNull.Value, request.CurrencyCode ?? (object)DBNull.Value, request.OperationalDate, request.PostingDate, request.IdempotencyKey, actor, now);
-            try { await command.ExecuteNonQueryAsync(token); }
+            int inserted;
+            try { inserted = await command.ExecuteNonQueryAsync(token); }
             catch (PostgresException ex) when (ex.SqlState == "23505") { throw new InventoryException("inventory.adjustment_duplicate"); }
-            await AuditAsync(context, tenant.Value, entity, actor, "adjustment.requested", "InventoryAdjustmentRequest", id, correlationId, now, token);
-            return true;
+            if (inserted == 1)
+            {
+                await AuditAsync(context, tenant.Value, entity, actor, "adjustment.requested", "InventoryAdjustmentRequest", id, correlationId, now, token);
+                return new AdjustmentRequestView(id, entity, request.ProductVariantId, request.WarehouseId, request.LocationId,
+                    request.Quantity, request.Direction, request.Reason, request.OperationalDate, request.PostingDate,
+                    policy.AdjustmentApprovalMode, status, actor, null, null);
+            }
+
+            await using var existingCommand = new NpgsqlCommand("""
+                select id,product_variant_id,warehouse_id,location_id,entered_uom_id,quantity,direction,reason,
+                       operational_date,posting_date,approval_mode,status,created_by,approved_by,posted_operation_id,
+                       stock_status,lot_id,serial_id,unit_cost,currency_code
+                from business_inventory.inventory_adjustment_request
+                where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3
+                for update
+                """, context.Connection, context.Transaction);
+            Add(existingCommand, tenant.Value, entity, request.IdempotencyKey);
+            await using var reader = await existingCommand.ExecuteReaderAsync(token);
+            if (!await reader.ReadAsync(token)) throw new InventoryException("inventory.adjustment_request_not_found");
+
+            var matches = reader.GetGuid(1) == request.ProductVariantId
+                && reader.GetGuid(2) == request.WarehouseId
+                && NullGuid(reader, 3) == request.LocationId
+                && reader.GetGuid(4) == request.EnteredUomId
+                && reader.GetDecimal(5) == request.Quantity
+                && Enum.Parse<AdjustmentDirection>(reader.GetString(6)) == request.Direction
+                && Enum.Parse<AdjustmentReason>(reader.GetString(7)) == request.Reason
+                && reader.GetFieldValue<DateOnly>(8) == request.OperationalDate
+                && reader.GetFieldValue<DateOnly>(9) == request.PostingDate
+                && Enum.Parse<StockStatus>(reader.GetString(15)) == request.Status
+                && NullGuid(reader, 16) == request.LotId
+                && NullGuid(reader, 17) == request.SerialId
+                && (reader.IsDBNull(18) ? null : reader.GetDecimal(18)) == request.UnitCost
+                && (reader.IsDBNull(19) ? null : reader.GetString(19)) == request.CurrencyCode;
+            if (!matches) throw new InventoryException("inventory.idempotency_conflict");
+
+            var persisted = new AdjustmentRequestView(reader.GetGuid(0), entity, reader.GetGuid(1), reader.GetGuid(2),
+                NullGuid(reader, 3), reader.GetDecimal(5), Enum.Parse<AdjustmentDirection>(reader.GetString(6)),
+                Enum.Parse<AdjustmentReason>(reader.GetString(7)), reader.GetFieldValue<DateOnly>(8), reader.GetFieldValue<DateOnly>(9),
+                Enum.Parse<AdjustmentApprovalMode>(reader.GetString(10)), Enum.Parse<AdjustmentRequestStatus>(reader.GetString(11)),
+                reader.GetGuid(12), NullGuid(reader, 13), NullGuid(reader, 14));
+            return persisted;
         }, ct);
-        return new(id, entity, request.ProductVariantId, request.WarehouseId, request.LocationId, request.Quantity, request.Direction, request.Reason, request.OperationalDate, request.PostingDate, policy.AdjustmentApprovalMode, status, actor, null, null);
     }
 
     public async Task<AdjustmentRequestView> ApproveAdjustmentRequestAsync(TenantId tenant, Guid actor, Guid entity, Guid requestId, Guid correlationId, CancellationToken ct)

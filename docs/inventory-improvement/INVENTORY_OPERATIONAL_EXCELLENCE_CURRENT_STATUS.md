@@ -4,7 +4,26 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
-## Final acceptance reconciliation — current, 2026-12-13
+## Final acceptance update — current, 2026-12-13
+
+This section supersedes older opening claims about the 44 remaining rows.
+Baseline `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10` matched `origin/dev`.
+The 66 accepted rows remain intact. No UI, migrations, seed, or public HTTP
+endpoints changed; the POS correction is within the existing internal owner
+contract. Sales/Collections oracle and accepted evidence are preserved.
+
+- IntegrationTests and InventoryTests Release builds passed with 0 warnings/errors before the final adjustment/concurrency test additions; after them, InventoryTests Release build passed with 0 warnings/errors and the combined PostgreSQL run passed 2/2.
+- Transfer conversion acceptance `TransferKeepsCatalogConversionSnapshotAfterLaterCatalogChange` passed 1/1 on `inventory-transfer-conversion-20261213` after 339 ordered scripts / 29 manifests + Development Seed. The persisted factor-12 transfer snapshot remained 12 base units after Catalog changed its effective conversion to factor 24. TRX: `backend/Tests/Modules/Inventory/TestResults/inventory-transfer-conversion-20261213.trx`.
+- Final POS/Sales UOM regression passed 2/2 on `inventory-uom-owner-final-20261213`, same migration/seed set. The new factor-12 POS test verifies one BOX reserved as 12 base units, one issue movement (entered 1, factor 12, base 12), and a completed physical return with the same conversion snapshot and original sale-line lineage; the existing T27 Sales fulfillment/return test also passed. TRX: `backend/Tests/Integration/TestResults/inventory-44-uom-owner-final-20261213.trx`.
+- Corrected POS to reserve the resolved base quantity and pass the actual Catalog factor snapshot through the Inventory owner contract. This was a demonstrated defect; Inventory records the authoritative entered quantity, factor and base quantity. Only targeted POS/T27 acceptance was run after the change, not a full POS or repository regression.
+- Group D scoped authorization test passed 1/1 on `inventory-auth-read-matrix-20261213` after the same migrations/seed (TRX run `6baeed67-94a9-459c-b3d2-1da12cfa4ce8`): branch actor reads balance/summary/history/warehouse list within scope; out-of-scope history, product valuation without cost permission, and cross-entity balance read are forbidden. Exact test-file blob: `5937a7a783aea76860e540eb7c4a04f22365db3e`. TRX: `backend/Tests/Integration/TestResults/inventory-44-auth-read-matrix-20261213.trx`. The rest of the matrix remains open.
+- Group C adjustment queue/replay acceptance passed within the final 2/2 campaign `inventory-final-g-concurrency-20261213` (TRX run `322b2ff5-0151-4c03-948f-ccfcd94bfe02`). It exposed and corrected adjustment-request idempotency: exact replay returns the persisted request and changed payload is rejected; PostgreSQL assertions verify pending/approved/posted states, cutoff failure without effects, and no new operation/movement/outbox on exact post replay. Adjustment UI refresh and audit-record inspection remain open. Tested blobs: `InventoryRepository.cs` `a496871562954709e296e200838c35debaf9540e`; `InventoryPostgresIntegrationTests.cs` `2f7ee991936ba50177deb2b31834bdc666b2f312`.
+- Group G/T48 concurrency acceptance passed 1/1 in `inventory-final-g-concurrency-20261213` (TRX run `322b2ff5-0151-4c03-948f-ccfcd94bfe02`): six issues overlapped twelve balance/summary/history reads, the final quantity reconciled to 14 from 20 less six, and repeat reads added no operation/movement/outbox effects. Test blob: `2f7ee991936ba50177deb2b31834bdc666b2f312`. POS/receipt contention and latency/lock evidence remain open.
+- Group H/T43 bounded acceptance passed: ArchitectureTests 23/23 (`8cbf6cf1-1cff-4c3c-9e14-41189f76b802`), disposable OpenAPI contract 1/1 (`544e2705-5e85-41d4-9ecb-8bc1cbb9af0e`), and the fresh-tenant module-lifecycle API case 1/1 (`2f3b8f4f-de92-49ad-97cd-0f062f9f7514`), proving ReadOnly, Disabled and unentitled mutation denials.
+- Current ledger: **68 PASS / 42 PARTIAL** among the 110 engineering rows. INV-08 and T43 are closed for their bounded oracles. INV-18 remains PARTIAL because its independent legacy-origin classification assertion is not covered by this POS fixture. Remaining PARTIAL rows are INV-01, 02, 04, 05, 06, 07, 09, 10, 11, 14, 17, 18, 20, 21, 24, 25, 26, 27, 28; T25, 26, 28, 36, 37, 38, 44, 48; IN02, 04, 05, 08, 09, 12, 13, 17, 18, 28, 30, 31, 32, 33, 34. Group D gained read-scope evidence but remains open; Group C gained adjustment queue/replay API evidence but remains open. Groups A and F have no new closures; Group G evidence is bounded but incomplete. Group H T43 is closed for the supported lifecycle/authorization oracle. Group B's other source/cancellation/date assertions remain open. Remaining distinct gaps are detailed in each ledger row. IN29, capacity deferrals, and human IN35 remain separate.
+- Status remains **NOT_COMPLETE**. No module completion or production certification claim.
+
+## Historical final acceptance reconciliation — 2026-12-13 (superseded)
 
 This block supersedes prior opening status where it conflicts. Starting tested
 source `c774051b2234ca4f6afdaa205c484c1222f011e3` matched `origin/dev`; no
@@ -26,8 +45,8 @@ production source changed in this acceptance.
   Failed mixed-seed evidence remains diagnostic and is not counted as PASS.
 - Both exact acceptance runners completed their cleanup; no owned acceptance
   container or volume remained. No shared database, credential or RLS change.
-- The Closure Ledger was reconciled requirement-by-requirement; exact remaining
-  PARTIAL engineering rows are: INV: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28; T: T25, T26, T28, T36, T37, T38, T43, T44, T48; IN: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34. IN29 remains separately approved and
+- The Closure Ledger was reconciled requirement-by-requirement; at that historical point exact remaining
+  PARTIAL engineering rows were: INV: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28; T: T25, T26, T28, T36, T37, T38, T43, T44, T48; IN: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34. IN29 remains separately approved and
   non-blocking; million-scale/extended capacity are explicitly deferred; IN35
   is separate human operational approval. Engineering disposition remains
   **NOT_COMPLETE**; this is not MODULE COMPLETE or production certification.

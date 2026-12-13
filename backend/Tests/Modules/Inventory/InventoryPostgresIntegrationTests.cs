@@ -738,6 +738,73 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task TransferKeepsCatalogConversionSnapshotAfterLaterCatalogChange()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var seededVariantId = Stable($"{tenantId:D}:variant:0002:default");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var master = new CatalogMasterDataService(new CatalogMasterDataRepository(coordinator, dataSource));
+        var productService = new ProductService(new ProductRepository(coordinator, dataSource));
+        var detail = new CatalogDetailService(new CatalogDetailRepository(coordinator, dataSource));
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var inventory = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime).AddDays(1);
+        var seedBaseUomId = await FindBaseUomAsync(dataSource, tenantId, seededVariantId);
+        var carton = await master.CreateUomAsync(tenant,
+            new CreateUomRequest($"CT{suffix[..6]}", "كرتونة", "Carton", UomDimension.Count, false, 0), default);
+        var product = await productService.CreateAsync(tenant, actorId, Guid.CreateVersion7(),
+            new CreateProductRequest($"Transfer conversion {suffix[..8]}", ProductNature.Goods, $"TC-{suffix[..8]}",
+                "اختبار تحويل", "Conversion test", null, null, seedBaseUomId), Guid.CreateVersion7(), null, default);
+        var variantId = product.DefaultVariantId;
+        var baseUomId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var effectiveBoundary = now.AddDays(2);
+        await detail.AddUomAsync(tenant, product.Id, variantId,
+            new AddProductUomRequest(carton.Id, 12m, now.AddDays(-1), effectiveBoundary), default);
+        await inventory.SaveProfileAsync(tenant, actorId, entityId,
+            new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled), Guid.CreateVersion7(), default);
+        var source = await inventory.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"TC-S-{suffix[..8]}", "Conversion source", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var destination = await inventory.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"TC-D-{suffix[..8]}", "Conversion destination", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        await inventory.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, source.Id, source.DefaultLocationId, baseUomId, 24m, today, today,
+                $"transfer-conversion-stock-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+
+        var transfer = await inventory.CreateTransferAsync(tenant, actorId, entityId,
+            new CreateTransferRequest(variantId, source.Id, source.DefaultLocationId, destination.Id, destination.DefaultLocationId,
+                carton.Id, 1m, TransferMode.InTransit.ToString(), $"transfer-conversion-{suffix}", today, today),
+            Guid.CreateVersion7(), default);
+        Assert.Equal(12m, transfer.RequestedQuantity);
+        var snapshot = await ReadTransferConversionSnapshotAsync(dataSource, tenantId, entityId, transfer.TransferId);
+        Assert.Equal((1m, 12m, 12m), snapshot);
+
+        await detail.AddUomAsync(tenant, product.Id, variantId,
+            new AddProductUomRequest(carton.Id, 24m, effectiveBoundary), default);
+        var futureDate = DateOnly.FromDateTime(effectiveBoundary.UtcDateTime).AddDays(1);
+        Assert.Equal(24m, (await catalog.ConvertAsync(tenant, variantId, carton.Id, 1m,
+            effectiveBoundary.AddHours(1), entityId, default))!.BaseQuantity);
+        Assert.Equal("Shipped", (await inventory.ShipTransferAsync(tenant, actorId, entityId,
+            transfer.TransferId, Guid.CreateVersion7(), null, default)).Status);
+        var received = await inventory.ReceiveTransferAsync(tenant, actorId, entityId, transfer.TransferId,
+            new ReceiveTransferRequest(12m, $"transfer-conversion-receive-{suffix}", futureDate, futureDate),
+            Guid.CreateVersion7(), null, default);
+        Assert.Equal("Received", received.Status);
+        var destinationBalance = Assert.Single(await inventory.GetBalancesAsync(tenant, entityId, variantId, destination.Id, 20, default));
+        Assert.Equal(12m, destinationBalance.OnHandBaseQuantity);
+        Assert.Equal(12m, destinationBalance.AvailableBaseQuantity);
+    }
+
+    [Fact]
     public async Task AdjustmentApprovalAndOperationalCutoffDoNotMutateStockBeforePosting()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
@@ -769,6 +836,16 @@ public sealed class InventoryPostgresIntegrationTests
                 new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 1m, AdjustmentDirection.Increase,
                     AdjustmentReason.FoundStock, today.AddDays(-1), today, $"inventory-approval-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default);
             Assert.Equal(AdjustmentRequestStatus.PendingApproval, request.Status);
+            Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == request.Id && row.Status == AdjustmentRequestStatus.PendingApproval);
+            var replayedRequest = await repository.CreateAdjustmentRequestAsync(tenant, creatorId, entityId,
+                new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 1m, AdjustmentDirection.Increase,
+                    AdjustmentReason.FoundStock, today.AddDays(-1), today, $"inventory-approval-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default);
+            Assert.Equal(request.Id, replayedRequest.Id);
+            Assert.Equal(request.Status, replayedRequest.Status);
+            var changedPayload = await Assert.ThrowsAsync<InventoryException>(() => repository.CreateAdjustmentRequestAsync(tenant, creatorId, entityId,
+                new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 2m, AdjustmentDirection.Increase,
+                    AdjustmentReason.FoundStock, today.AddDays(-1), today, $"inventory-approval-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default));
+            Assert.Equal("inventory.idempotency_conflict", changedPayload.Code);
             var afterRequest = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
             Assert.Equal(before.Operations, afterRequest.Operations);
             Assert.Equal(before.Movements, afterRequest.Movements);
@@ -787,6 +864,24 @@ public sealed class InventoryPostgresIntegrationTests
             Assert.Equal(before.Outbox, afterCutoff.Outbox);
             Assert.Equal(before.Facts, afterCutoff.Facts);
             Assert.Equal(before.Entries, afterCutoff.Entries);
+
+            var postableRequest = await repository.CreateAdjustmentRequestAsync(tenant, creatorId, entityId,
+                new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 1m, AdjustmentDirection.Increase,
+                    AdjustmentReason.FoundStock, today, today, $"inventory-approval-post-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default);
+            Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == postableRequest.Id && row.Status == AdjustmentRequestStatus.PendingApproval);
+            await repository.ApproveAdjustmentRequestAsync(tenant, approverId, entityId, postableRequest.Id, Guid.CreateVersion7(), default);
+            Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == postableRequest.Id && row.Status == AdjustmentRequestStatus.Approved && row.ApprovedBy == approverId);
+            var beforePost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+            var posted = await repository.PostAdjustmentRequestAsync(tenant, approverId, entityId, postableRequest.Id, Guid.CreateVersion7(), null, default);
+            Assert.Single(posted.MovementIds);
+            var afterPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+            Assert.Equal(beforePost.Operations + 1, afterPost.Operations);
+            Assert.Equal(beforePost.Movements + 1, afterPost.Movements);
+            Assert.Equal(beforePost.Outbox + 1, afterPost.Outbox);
+            Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == postableRequest.Id && row.Status == AdjustmentRequestStatus.Posted && row.PostedOperationId == posted.OperationId);
+            var postedReplay = await repository.PostAdjustmentRequestAsync(tenant, approverId, entityId, postableRequest.Id, Guid.CreateVersion7(), null, default);
+            Assert.True(postedReplay.IdempotentReplay);
+            Assert.Equal(afterPost, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
         }
         finally
         {
@@ -1682,6 +1777,77 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task ConcurrentBalanceHistoryReadsRemainConsistentDuringIssuesWithoutReadSideEffects()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0008:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var repository = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (!await HasInventoryProfileAsync(dataSource, tenantId, entityId, variantId))
+            await repository.SaveProfileAsync(tenant, actorId, entityId,
+                new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled), Guid.CreateVersion7(), default);
+        var warehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"CR-{suffix[..8]}", "Concurrent read and issue", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        await repository.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, warehouse.DefaultLocationId, unitId, 20m, today, today,
+                $"concurrent-read-opening-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
+        var beforeConcurrentWork = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        using var release = new ManualResetEventSlim(false);
+        var issueTasks = Enumerable.Range(0, 6).Select(index => Task.Run(async () =>
+        {
+            release.Wait();
+            return await repository.IssueAsync(tenant, actorId, entityId,
+                new ConfirmStockMovementRequest(variantId, warehouse.Id, warehouse.DefaultLocationId, unitId, 1m, today, today,
+                    $"concurrent-read-issue-{suffix}-{index}", "inventory", null), Guid.CreateVersion7(), null, default);
+        })).ToArray();
+        var readTasks = Enumerable.Range(0, 12).Select(_ => Task.Run(async () =>
+        {
+            release.Wait();
+            var balances = await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 20, default);
+            var summary = await repository.GetBalanceSummaryAsync(tenant, entityId, warehouse.Id, default);
+            var history = await repository.GetMovementHistoryAsync(tenant, entityId, variantId, warehouse.Id,
+                warehouse.DefaultLocationId, null, null, null, null, null, null, 20, default);
+            var balance = Assert.Single(balances);
+            Assert.InRange(balance.OnHandBaseQuantity, 14m, 20m);
+            Assert.Equal(balance.OnHandBaseQuantity, balance.AvailableBaseQuantity);
+            Assert.True(summary.PositionCount >= 1);
+            Assert.InRange(history.Items.Count, 1, 7);
+        })).ToArray();
+        release.Set();
+        var issues = await Task.WhenAll(issueTasks);
+        await Task.WhenAll(readTasks);
+        Assert.Equal(6, issues.Length);
+        Assert.Equal(6, issues.SelectMany(result => result.MovementIds).Distinct().Count());
+        var finalBalance = Assert.Single(await repository.GetBalancesAsync(tenant, entityId, variantId, warehouse.Id, 20, default));
+        Assert.Equal(14m, finalBalance.OnHandBaseQuantity);
+        Assert.Equal(14m, finalBalance.AvailableBaseQuantity);
+        var afterConcurrentWork = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
+        Assert.Equal(beforeConcurrentWork.Operations + 6, afterConcurrentWork.Operations);
+        Assert.Equal(beforeConcurrentWork.Movements + 6, afterConcurrentWork.Movements);
+        Assert.Equal(beforeConcurrentWork.Outbox + 6, afterConcurrentWork.Outbox);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await repository.GetBalancesPageAsync(tenant, entityId, variantId, warehouse.Id, null, 10, default);
+            await repository.GetMovementHistoryAsync(tenant, entityId, variantId, warehouse.Id,
+                warehouse.DefaultLocationId, null, null, null, null, null, null, 20, default);
+        }));
+        Assert.Equal(afterConcurrentWork, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
+    }
+
+    [Fact]
     public async Task SameWarehouseDistinctLocationsAreValidTransferPositions()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
@@ -2370,6 +2536,26 @@ public sealed class InventoryPostgresIntegrationTests
         command.Parameters.AddWithValue(tenantId);
         command.Parameters.AddWithValue(variantId);
         return await command.ExecuteScalarAsync() as Guid? ?? throw new InvalidOperationException("Seeded product has no active base unit.");
+    }
+
+    private static async Task<(decimal EnteredQuantity, decimal ConversionFactor, decimal BaseQuantity)> ReadTransferConversionSnapshotAsync(
+        NpgsqlDataSource dataSource, Guid tenantId, Guid entityId, Guid transferId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using (var context = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            context.Parameters.AddWithValue(tenantId.ToString("D"));
+            await context.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand(
+            "select entered_quantity,conversion_factor_snapshot,requested_quantity from business_inventory.inventory_transfer where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            connection);
+        command.Parameters.AddWithValue(tenantId);
+        command.Parameters.AddWithValue(entityId);
+        command.Parameters.AddWithValue(transferId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "Transfer must persist its entered-UOM conversion snapshot.");
+        return (reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2));
     }
 
     private static async Task<string> ReadOperationTypeAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid entityId, Guid operationId)

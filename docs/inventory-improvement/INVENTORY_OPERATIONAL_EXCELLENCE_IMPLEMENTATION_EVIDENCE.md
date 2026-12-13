@@ -1,6 +1,22 @@
 # Inventory Operational Excellence — Implementation Evidence
 
-## Current final acceptance evidence — 2026-12-13
+## Latest final-source targeted evidence — 2026-12-13
+
+Baseline `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10` matched `origin/dev`.
+The 66 previous accepted rows and their evidence are preserved.
+
+- Release builds: IntegrationTests and InventoryTests passed with 0 warnings/errors before the final adjustment/concurrency assertions; after those changes, InventoryTests passed again with 0 warnings/errors, and IntegrationTests was rebuilt successfully after the adjustment source change.
+- Disposable PostgreSQL `inventory-transfer-conversion-20261213`: 339 migration scripts / 29 manifests + Development Seed; `TransferKeepsCatalogConversionSnapshotAfterLaterCatalogChange` passed 1/1. TRX `backend/Tests/Modules/Inventory/TestResults/inventory-transfer-conversion-20261213.trx`.
+- Disposable PostgreSQL `inventory-uom-owner-final-20261213`: same migration/seed set; `PosCartAndInventoryIssuePreserveFactorTwelveConversion` and `T27PartialSalesFulfillmentAndReturnPreserveStockAndRemainingOrder` passed 2/2. TRX `backend/Tests/Integration/TestResults/inventory-44-uom-owner-final-20261213.trx`.
+- POS oracle: 1 BOX × factor 12 reserves 12 base units; one source-linked sale issue stores entered 1/factor 12/base 12; the completed physical return restores one BOX with the same factor/base quantity and source sale-line identity. Sales T27 remained passing in the same final run.
+- Group D scoped API read authorization: `BranchActorReadsOnlyWarehouseScopedInventoryAndVisibleWarehouseList` passed 1/1 on disposable `inventory-auth-read-matrix-20261213`, TRX run `6baeed67-94a9-459c-b3d2-1da12cfa4ce8`, after 339 ordered scripts/29 manifests + Development Seed. It verifies allowed branch-scoped balance/summary/history/warehouse reads and denies cross-branch history, valuation without permission and cross-entity balance reads. TRX `backend/Tests/Integration/TestResults/inventory-44-auth-read-matrix-20261213.trx`; tested file blob `5937a7a783aea76860e540eb7c4a04f22365db3e`. This is partial Group D evidence; detail/export/UI and remaining route cases are open.
+- Group C adjustment acceptance passed in the final combined 2/2 PostgreSQL campaign `inventory-final-g-concurrency-20261213` (TRX run `322b2ff5-0151-4c03-948f-ccfcd94bfe02`): exact request replay returns the persisted ID/state, changed payload conflicts, queue states persist, cutoff denial has no effects, and posting/replay produces one movement with no repeated outbox effects. The source defect was corrected in `InventoryRepository.cs`; adjustment UI and audit-record inspection remain open. Tested blobs: repository `a496871562954709e296e200838c35debaf9540e`; test file `2f7ee991936ba50177deb2b31834bdc666b2f312`.
+- Group G/T48 concurrent Inventory read/write oracle passed 1/1 in `inventory-final-g-concurrency-20261213`, TRX run `322b2ff5-0151-4c03-948f-ccfcd94bfe02`, after 339 scripts/29 manifests + Development Seed. Six issues overlapped twelve balance/summary/history reads; final stock was independently 14 from 20 less six, and subsequent reads added no operation/movement/outbox effects. POS/receipt contention and latency/lock measurement remain open. Test blob: `2f7ee991936ba50177deb2b31834bdc666b2f312`.
+- Group H/T43 bounded gates: ArchitectureTests passed 23/23 (TRX run `8cbf6cf1-1cff-4c3c-9e14-41189f76b802`); disposable OpenAPI contract passed 1/1 (TRX run `544e2705-5e85-41d4-9ecb-8bc1cbb9af0e`); fresh-tenant Quality lifecycle API acceptance passed 1/1 (TRX run `2f3b8f4f-de92-49ad-97cd-0f062f9f7514`) for ReadOnly, Disabled and unentitled mutation denial. T43 is PASS for this bounded optional-module lifecycle/authorization absence oracle.
+- Production correction: POS now reserves `CatalogQuantityConversion.BaseQuantity` and passes its resolved conversion factor through the owner capability. No public API, migrations, UI, seed, or pricing/cost formula changed.
+- Scope status: INV-08 is PASS for frozen transfer conversion; T43 is PASS for its bounded lifecycle/authorization absence oracle. INV-18 remains PARTIAL due independent legacy-origin classification. Current count is 68 PASS / 42 PARTIAL of 110 engineering rows. No full POS/repository regression was run. Overall NOT_COMPLETE.
+
+## Historical final acceptance evidence — 2026-12-13 (superseded)
 
 Tested source: `c774051b2234ca4f6afdaa205c484c1222f011e3` (equal to origin/dev); no production source changes in this acceptance.
 

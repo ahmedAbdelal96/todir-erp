@@ -34,7 +34,7 @@ public sealed class SalesInventoryCapabilities(IInventoryCapabilities inventory)
     {
         var operationId = await inventory.ConsumeReservationAsync(tenantId, actorId, request.ReservationId,
             new InventoryMovementRequest(request.ProductVariantId, request.LegalEntityId, request.WarehouseId, null,
-                request.Quantity, request.UnitOfMeasureId, 1m, "sales", request.SourceDocumentId, request.IdempotencyKey,
+                request.Quantity, request.UnitOfMeasureId, request.ConversionFactorSnapshot, "sales", request.SourceDocumentId, request.IdempotencyKey,
                 request.OperationalDate, request.PostingDate, LotId: request.LotId, SerialId: request.SerialId), cancellationToken);
         return new SalesInventoryIssueResult(operationId, request.Quantity);
     }

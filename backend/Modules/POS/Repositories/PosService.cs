@@ -1720,8 +1720,8 @@ public sealed class PosService(ITransactionCoordinator coordinator, NpgsqlDataSo
             if (await HasInventoryIssueAsync(tenant, saleId, issueKey, ct)) continue;
             var conversion = await quantityConversion.ConvertAsync(tenant, line.ProductVariantId, unitId, line.Quantity, DateTimeOffset.UtcNow, context.LegalEntityId, ct)
                 ?? throw new InvalidOperationException("pos.inventory_uom_invalid");
-            var reservation = await inventory.ReserveAsync(tenant.Value, actor, new SalesInventoryReservationRequest(context.LegalEntityId, line.ProductVariantId, warehouseId, line.Quantity, saleId, line.Id, $"pos:{idempotencyKey}:reserve:{line.Id:D}", LotId: line.LotId, SerialId: line.SerialId), ct);
-            var issued = await inventory.IssueAsync(tenant.Value, actor, new SalesInventoryIssueRequest(context.LegalEntityId, reservation, line.ProductVariantId, unitId, warehouseId, conversion.Quantity, saleId, line.Id, issueKey, date, date, line.LotId, line.SerialId), ct);
+            var reservation = await inventory.ReserveAsync(tenant.Value, actor, new SalesInventoryReservationRequest(context.LegalEntityId, line.ProductVariantId, warehouseId, conversion.BaseQuantity, saleId, line.Id, $"pos:{idempotencyKey}:reserve:{line.Id:D}", LotId: line.LotId, SerialId: line.SerialId), ct);
+            var issued = await inventory.IssueAsync(tenant.Value, actor, new SalesInventoryIssueRequest(context.LegalEntityId, reservation, line.ProductVariantId, unitId, warehouseId, line.Quantity, saleId, line.Id, issueKey, date, date, line.LotId, line.SerialId, conversion.FactorToBase), ct);
             await coordinator.ExecuteAsync<object?>(tenant, async (ctx, token) =>
             {
                 await using var update = new NpgsqlCommand("update business_pos.pos_sale_line set inventory_source_ref=$3 where tenant_id=$1 and id=$2 and inventory_source_ref is null", ctx.Connection, ctx.Transaction);
@@ -1743,10 +1743,10 @@ public sealed class PosService(ITransactionCoordinator coordinator, NpgsqlDataSo
             foreach (var line in lines)
             {
                 if (line.UnitOfMeasureId is not { }) throw new InvalidOperationException("pos.inventory_uom_required");
-                _ = await quantityConversion.ConvertAsync(tenant, line.ProductVariantId, line.UnitOfMeasureId.Value, line.Quantity, DateTimeOffset.UtcNow, context.LegalEntityId, ct)
+                var conversion = await quantityConversion.ConvertAsync(tenant, line.ProductVariantId, line.UnitOfMeasureId.Value, line.Quantity, DateTimeOffset.UtcNow, context.LegalEntityId, ct)
                     ?? throw new InvalidOperationException("pos.inventory_uom_invalid");
                 var reservation = await inventory.ReserveAsync(tenant.Value, actor,
-                    new SalesInventoryReservationRequest(context.LegalEntityId, line.ProductVariantId, warehouseId, line.Quantity, saleId, line.Id,
+                    new SalesInventoryReservationRequest(context.LegalEntityId, line.ProductVariantId, warehouseId, conversion.BaseQuantity, saleId, line.Id,
                         $"pos:{idempotencyKey}:reserve:{line.Id:D}", null, line.LotId, line.SerialId), ct);
                 reserved.Add(reservation);
             }

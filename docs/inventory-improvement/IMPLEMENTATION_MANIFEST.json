@@ -2,12 +2,12 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "c774051b2234ca4f6afdaa205c484c1222f011e3",
-  "candidateStatus": "Final acceptance documentation checkpoint based on tested source c774051b2234ca4f6afdaa205c484c1222f011e3. Inventory selected PostgreSQL tests 16/16; focused clean-seed authorization tests 4/4. No production source changes; status NOT_COMPLETE.",
+  "sourceSha": "4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10",
+  "candidateStatus": "NOT_COMPLETE. Baseline 4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10 matched origin/dev. INV-08 transfer conversion snapshot passed 1/1; POS factor-12 plus T27 passed 2/2; scoped read authorization passed 1/1; adjustment idempotency and concurrent read/write passed 2/2; architecture passed 23/23, OpenAPI contract test 1/1, and fresh-tenant optional-module lifecycle API test 1/1. POS conversion and adjustment replay defects corrected. 68 PASS / 42 PARTIAL of 110 engineering rows; no full regression or module completion claim.",
   "execution": "local-only",
-  "currentClosureRuntime": "Baseline c774051b2234ca4f6afdaa205c484c1222f011e3 matched origin/dev. InventoryTests and IntegrationTests Release builds passed with 0 warnings/errors. Disposable inventory-final-accept-20261213 applied 339 scripts/29 manifests + Development Seed; selected Inventory PostgreSQL acceptance passed 16/16. The initial same-seed auth selection was 2/4 due mutated-seed fixture dependencies; focused clean runtime inventory-auth-clean-20261213 passed the four authorization cases 4/4. Both owned runtimes cleaned. Accepted T29/T31/T34, Ledger, D13/D14, Sales/Collections, Worker, and 12/12 matrix evidence reused at recorded identities. Million-scale/extended capacity deferred; IN29 approved non-blocking; IN35 human acceptance. NOT_COMPLETE.",
+  "currentClosureRuntime": "Baseline 4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10 matched origin/dev. IntegrationTests and InventoryTests Release builds passed before the final adjustment change; after it, InventoryTests Release build passed with 0 warnings/errors. Disposable inventory-transfer-conversion-20261213 applied 339 scripts/29 manifests + Development Seed; INV-08 conversion snapshot passed 1/1. Disposable inventory-uom-owner-final-20261213 applied the same migrations/seed; POS factor-12 sale/physical return plus T27 Sales fulfillment passed 2/2. Disposable inventory-auth-read-matrix-20261213 applied the same migrations/seed; scoped read matrix passed 1/1 (TRX run 6baeed67-94a9-459c-b3d2-1da12cfa4ce8). Disposable inventory-adjustment-replay-final-20261213 applied the same migration/seed set; adjustment queue/idempotency/post replay passed 1/1 (TRX run aabbc9ab-1539-4b66-9539-a656ea2ba16d). Owned runners cleaned. The 66 prior accepted rows were preserved; current 68 PASS / 42 PARTIAL. Earlier T29/T31/T34, Ledger, D13/D14, Sales/Collections, Worker and 12/12 matrix evidence remain at recorded identities. Million-scale/extended capacity deferred; IN29 approved non-blocking; IN35 human acceptance. NOT_COMPLETE.",
   "finalEngineeringClosure": {
-    "baselineSha": "c774051b2234ca4f6afdaa205c484c1222f011e3",
+    "baselineSha": "4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10",
     "status": "NOT_COMPLETE",
     "ledgerFull": "60/60 PASS; inventory-final-ledger-rabbit-20261213; 339 ordered scripts/29 manifests; real Worker broker recovery PASS; ephemeral RabbitMQ tmpfs cleaned; TRX backend/Tests/Modules/Ledger/TestResults/inventory-final-ledger-full-verified.trx",
     "analysis": "46/46 PASS; inventory-final-analysis-20261213; exact Sales analyzer 2200 EGP; TRX backend/Tests/Modules/Analysis/TestResults/inventory-final-analysis-20261213.trx",
@@ -19,12 +19,44 @@
     "t11DamagedTransferReceipt": "PostgreSQL 1/1 PASS; inventory-final-t11-damage-20261213; damaged destination stock is unavailable, outstanding shipment remains InTransit, later good receipt conserves total quantity, changed-status replay conflicts; real browser 1/1 PASS inventory-final-t11-browser-copy-20261213 with keyboard-operable Arabic damage control and persisted Available/Damaged/InTransit assertions; inspected screenshots artifacts/inventory-implementation-20261208/screenshots/21-transfer-damaged-receipt-ar.png and 12-transfer-multi-line-partial-ar.png",
     "collections": "1/1 real-stack Playwright PASS; inventory-final-collections-e2e-20261213; exact six metrics 622815/622815/622815/30550/592265/592265 EGP; observed 35 recommendations and 39 evidence items; screenshots inspected",
     "remaining": [
-      "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
-      "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T43, T44, T48.",
+      "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
+      "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T44, T48.",
       "PARTIAL IN rows: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34; million-scale/extended capacity are explicitly deferred and not PASS.",
       "IN29 is approved non-blocking deferred capability; IN35 is separate human operational acceptance. No MODULE COMPLETE or production certification."
     ],
-    "testedSourceIdentity": "All new acceptance executed against source c774051b2234ca4f6afdaa205c484c1222f011e3, verified equal to origin/dev before testing. The only subsequent changes are documentation, manifest and checksum records; production code and test source were unchanged.",
+    "testedSourceIdentity": "Baseline 4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10 matched origin/dev. POS/Inventory changes were covered by Release builds and focused runtimes (transfer 1/1; POS factor-12 + T27 2/2). The authorization test was then added; IntegrationTests Release build and disposable read matrix passed 1/1. Adjustment replay and concurrent read/write assertions were then added; InventoryTests Release build and final combined disposable PostgreSQL campaign passed 2/2. Final ArchitectureTests passed 23/23 and disposable OpenAPI contract check passed 1/1. No source changed after these verifications; only acceptance documentation, manifest and checksums followed.",
+    "affectedReleaseGates": "ArchitectureTests 23/23, TRX run 8cbf6cf1-1cff-4c3c-9e14-41189f76b802; OpenAPI contract 1/1 after 339 scripts/29 manifests + Development Seed, TRX run 544e2705-5e85-41d4-9ecb-8bc1cbb9af0e; fresh-tenant optional-module lifecycle/authorization API 1/1, TRX run 2f3b8f4f-de92-49ad-97cd-0f062f9f7514 (ReadOnly, Disabled, unentitled mutation denials). T43 is PASS for this bounded oracle.",
+    "inventoryUomAcceptance": "PASS bounded: INV-08 transfer snapshot 1/1, run 3a021729-af5c-427c-a51d-a246b4b58253, inventory-transfer-conversion-20261213; POS factor-12 1/1 + T27 Sales fulfillment/return 1/1, run 2671a94c-9caa-4799-ad74-1ed7d6b8fb09, inventory-uom-owner-final-20261213, TRX backend/Tests/Integration/TestResults/inventory-44-uom-owner-final-20261213.trx. POS proves reservation 12 base units, sale issue entered 1/factor 12/base 12, and physical return entered 1/factor 12/base 12 with source lineage. No full POS regression was run.",
+    "inventoryUomTestedFileBlobs": {
+      "backend/Modules/POS/Repositories/PosService.cs": "ca03d7ef8bfd9fd18b58e15d0851fba43a9701ce",
+      "backend/Modules/Inventory/Contracts/InventoryCapabilities.cs": "c96ca6646acef44e1b6e249eceac91c25ed1a7d3",
+      "backend/Modules/Inventory/Contracts/SalesInventoryCapabilities.cs": "8764be1a17a755a50e03d4e19711c191790880ca",
+      "backend/Shared/Contracts/InventoryCapabilities.cs": "b083c18ef6267928784ed77a7a87afbe2d142551",
+      "backend/Shared/Contracts/SalesInventoryContracts.cs": "34a2503a4a1fc346f59adcc782bd7a55855a4db2",
+      "backend/Tests/Integration/PosAcceptanceIntegrationTests.cs": "1e37bf14b5a09c7c9b5b9db617b288f266e2d4c8",
+      "backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs": "97392839882cbdd8ebcce247b8ebc33bf1212378"
+    },
+    "finalCandidateFileBlobs": {
+      "backend/Modules/POS/Repositories/PosService.cs": "ca03d7ef8bfd9fd18b58e15d0851fba43a9701ce",
+      "backend/Modules/Inventory/Contracts/InventoryCapabilities.cs": "c96ca6646acef44e1b6e249eceac91c25ed1a7d3",
+      "backend/Modules/Inventory/Contracts/SalesInventoryCapabilities.cs": "8764be1a17a755a50e03d4e19711c191790880ca",
+      "backend/Shared/Contracts/InventoryCapabilities.cs": "b083c18ef6267928784ed77a7a87afbe2d142551",
+      "backend/Shared/Contracts/SalesInventoryContracts.cs": "34a2503a4a1fc346f59adcc782bd7a55855a4db2",
+      "backend/Modules/Inventory/Repositories/InventoryRepository.cs": "a496871562954709e296e200838c35debaf9540e",
+      "backend/Tests/Integration/PosAcceptanceIntegrationTests.cs": "1e37bf14b5a09c7c9b5b9db617b288f266e2d4c8",
+      "backend/Tests/Integration/InventoryTransferAuthorizationAcceptanceTests.cs": "5937a7a783aea76860e540eb7c4a04f22365db3e",
+      "backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs": "2f7ee991936ba50177deb2b31834bdc666b2f312"
+    },
+    "adjustmentReplayAcceptance": "PASS 1/1 in final combined campaign inventory-final-g-concurrency-20261213, run 322b2ff5-0151-4c03-948f-ccfcd94bfe02; exact adjustment request replay returns persisted ID/state, changed payload conflicts, queue states PendingApproval/Approved/Posted, cutoff denial has no effects, post replay adds no movement/outbox. TRX backend/Tests/Modules/Inventory/TestResults/inventory-final-g-concurrency-20261213.trx.",
+    "adjustmentReplayTestedFileBlobs": {
+      "backend/Modules/Inventory/Repositories/InventoryRepository.cs": "a496871562954709e296e200838c35debaf9540e",
+      "backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs": "2f7ee991936ba50177deb2b31834bdc666b2f312"
+    },
+    "concurrentInventoryReadAcceptance": "PASS 1/1 in inventory-final-g-concurrency-20261213, run 322b2ff5-0151-4c03-948f-ccfcd94bfe02; six issues concurrent with twelve balance/summary/history readers, final quantity 14 from independent 20-6 oracle, later reads have no stock/outbox side effects. POS/receipt contention and lock/latency scope remain open.",
+    "authorizationReadMatrixTestedFileBlob": {
+      "path": "backend/Tests/Integration/InventoryTransferAuthorizationAcceptanceTests.cs",
+      "gitBlobSha": "5937a7a783aea76860e540eb7c4a04f22365db3e"
+    },
     "warehouseOptionalPolicies": "PASS 2/2 real browser: inventory-final-in26-browser-20261213 and inventory-final-in27-browser-retry-20261213; 339 ordered scripts/29 manifests + Development Seed each; default-off toggles, suggestions, direct issue quantity persisted; screenshot for IN27 inspected.",
     "in34WorkerRecovery": "PASS 1/1 current-worktree real Worker broker redelivery; inventory-final-in34-worker-20261213; 339 scripts/29 manifests + Development Seed; Inventory movement/value/Ledger effects unchanged, one Inbox and Projects fact; TRX backend/Tests/Integration/TestResults/inventory-final-in34-worker-recovery-20261213.trx; PostgreSQL/RabbitMQ exact containers and bind data cleaned, Docker volume count 71.",
     "d13d14BrowserAcceptance": "PASS 2/2; inventory-d13-d14-ui-final-20261213; disposable PostgreSQL with 339 ordered scripts/29 manifests + Development Seed, API/Worker/Vite, one browser worker. D13 UI creation and distinct-actor approval persisted Approved/one line/different actors. D14 UI correction +1.25 EGP after a 2 x 10 EGP receipt; independent API/SQL verified 21.25 EGP carrying value, unchanged quantity, one posted fact, one journal, two balanced 1.25 EGP lines. Inspected Arabic screenshots under artifacts/test-results/inventory-d13-d14-ui-final-20261213/screenshots/.",
@@ -54,9 +86,17 @@
       "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_IMPLEMENTATION_EVIDENCE.md",
       "docs/inventory-improvement/IMPLEMENTATION_MANIFEST.json",
       "docs/inventory-improvement/CHECKSUMS.sha256",
-      "backend/Modules/Service/Repositories/ServiceService.cs"
+      "backend/Modules/Service/Repositories/ServiceService.cs",
+      "backend/Modules/POS/Repositories/PosService.cs",
+      "backend/Modules/Inventory/Contracts/InventoryCapabilities.cs",
+      "backend/Modules/Inventory/Contracts/SalesInventoryCapabilities.cs",
+      "backend/Shared/Contracts/InventoryCapabilities.cs",
+      "backend/Shared/Contracts/SalesInventoryContracts.cs",
+      "backend/Tests/Integration/PosAcceptanceIntegrationTests.cs",
+      "backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs",
+      "backend/Tests/Integration/InventoryTransferAuthorizationAcceptanceTests.cs"
     ],
-    "currentRuntimeTestResults": "InventoryTests Release build PASS 0 warnings/errors; IntegrationTests Release build PASS 0 warnings/errors. `inventory-final-accept-20261213`: 339 scripts/29 manifests + Development Seed; selected Inventory PostgreSQL tests 16/16 PASS. Initial same-seed authorization set 2/4 after earlier mutating fixtures; focused clean-seed `inventory-auth-clean-20261213` passed 4/4. TRX: backend/Tests/Modules/Inventory/TestResults/inventory-final-acceptance-inventory-20261213.trx and backend/Tests/Integration/TestResults/inventory-final-acceptance-authorization-clean-20261213.trx. No source code changed.",
+    "currentRuntimeTestResults": "IntegrationTests and InventoryTests Release builds passed with 0 warnings/errors before final test additions; after the adjustment and concurrency test additions, InventoryTests Release build passed with 0 warnings/errors and combined focused disposable PostgreSQL run passed 2/2 (adjustment queue/replay and concurrent balance/history reads during issues). ArchitectureTests passed 23/23; disposable OpenAPI contract check passed 1/1; optional-module lifecycle/authorization acceptance passed 1/1 on retry after setting the required disposable-runtime guard environment variable. Earlier inventory-final-accept-20261213 selected Inventory PostgreSQL tests 16/16 and inventory-auth-clean-20261213 authorization 4/4 remain valid for their source. Current disposable runs: inventory-transfer-conversion-20261213 passed INV-08 1/1; inventory-uom-owner-final-20261213 passed POS factor-12 + T27 2/2; inventory-auth-read-matrix-20261213 passed scoped API read authorization 1/1; inventory-final-g-concurrency-20261213 passed 2/2. All disposable runtimes applied 339 ordered scripts/29 manifests + Development Seed and cleaned. Full repository regression was not run.",
     "supersededT30Attempt": "inventory-final-rem-t30-return-fixed-20261213.trx failed because the fixture hardcoded 2.5 EGP instead of computing weighted unit cost from two persisted Inventory issue valuation operations (actual 2.604167 EGP). The later independent expectation and final run inventory-final-rem-t30-return-20261213.trx passed 1/1.",
     "currentAcceptanceChanges": [
       "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CLOSURE_LEDGER.md",
@@ -65,7 +105,8 @@
       "docs/inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_IMPLEMENTATION_EVIDENCE.md",
       "docs/inventory-improvement/IMPLEMENTATION_MANIFEST.json",
       "docs/inventory-improvement/CHECKSUMS.sha256"
-    ]
+    ],
+    "optionalModuleLifecycleAcceptance": "PASS 1/1 on disposable fresh-tenant runtime inventory-final-optional-module-20261213; ReadOnly, Disabled and unentitled mutation requests were denied with expected module.lifecycle/module.disabled/module.unentitled outcomes. TRX backend/Tests/Integration/TestResults/inventory-final-optional-module-20261213-retry.trx; run 2f3b8f4f-de92-49ad-97cd-0f062f9f7514."
   },
   "boundedDeliveryStartSha": "9475dc910f0ddd814654cd490f878d8baced4506",
   "boundedDeliveryStatus": "NOT_COMPLETE",
@@ -256,8 +297,8 @@
     "valuationReconciliationUi": "Real-stack Playwright 1/1 across loading, unavailable, error/retry, matched and actual discrepancy; absent response is not rendered as financial discrepancy. Frontend typecheck PASS; frontend architecture/fixture/localization PASS; Inventory frontend slice 13/13. IntegrationTests Release build 0 warnings/errors."
   },
   "unresolvedMandatoryOracles": [
-    "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-08, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
-    "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T43, T44, T48.",
+    "PARTIAL mandatory INV rows: INV-01, INV-02, INV-04, INV-05, INV-06, INV-07, INV-09, INV-10, INV-11, INV-14, INV-17, INV-18, INV-20, INV-21, INV-24, INV-25, INV-26, INV-27, INV-28.",
+    "PARTIAL T rows: T25, T26, T28, T36, T37, T38, T44, T48.",
     "PARTIAL IN rows: IN02, IN04, IN05, IN08, IN09, IN12, IN13, IN17, IN18, IN28, IN30, IN31, IN32, IN33, IN34; million-scale/extended capacity are explicitly deferred and not PASS.",
     "IN29 is approved non-blocking deferred capability; IN35 is separate human operational acceptance. No MODULE COMPLETE or production certification."
   ],
