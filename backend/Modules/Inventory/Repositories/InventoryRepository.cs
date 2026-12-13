@@ -3302,7 +3302,11 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         if (value > 0m)
         {
             var factId = Guid.CreateVersion7(); accountingFactId = factId;
-            var role = isAdjustment ? isIncrease ? "Increase" : "Decrease" : kind == MovementKind.Issue ? "Issue" : kind == MovementKind.Opening ? "Opening" : "Receipt";
+            var role = isAdjustment ? isIncrease ? "Increase" : "Decrease"
+                : kind == MovementKind.Issue ? "Issue"
+                : kind == MovementKind.Opening ? "Opening"
+                : kind == MovementKind.Return && string.Equals(movement.SourceModule, "manufacturing", StringComparison.OrdinalIgnoreCase) ? "ManufacturingReturn"
+                : "Receipt";
             var payload = new InventoryValuationFactPayload(value, currency, "PRODUCT", role, movement.BaseQuantity, unitCost, profile.ProductVariantId, movementId, currency, value);
             var fact = new AccountingFactEnvelope<IAccountingFactPayload>(factId, tenant, new LegalEntityId(entity), factType, 1, "inventory",
                 movementId.ToString("D"), $"inventory:{movementId:D}:valuation", movement.OperationalDate, movement.PostingDate,

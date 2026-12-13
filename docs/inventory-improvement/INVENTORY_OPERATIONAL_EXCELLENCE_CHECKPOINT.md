@@ -6,6 +6,23 @@ statements; they are preserved as evidence history.
 
 ## Final engineering closure checkpoint — current, 2026-12-13
 
+### Latest integrated verification continuation
+
+This is the latest execution checkpoint, based on `14261f40968516b829f5f94d2ac11588236c91c3` (equal to `origin/dev` at start). Scope remains bounded by the accepted Inventory final-delivery remainder; the broader mission is not complete.
+
+- Changed Manufacturing material return valuation to derive cost and currency from persisted Inventory issue valuation facts; Ledger now credits COGS for the corresponding Manufacturing return. Strengthened T30 owner financial assertions and a Service test fixture.
+- Corrected valuation reconciliation display so absent data does not claim a discrepancy; explicit loading/unavailable/error/matched/difference states and retry are covered in real-stack UI acceptance.
+- Current disposable runtime `inventory-final-rem-service-ui-verified-20261213`: 339 scripts / 29 manifests + Development Seed. Release IntegrationTests build 0 warnings/errors. POS return 1/1, T27 1/1, T29 1/1, T30 1/1, QA12/QA14 2/2, Service 1/1. Valuation UI Playwright 1/1. TypeScript, frontend architecture/fixture/localization, and focused Inventory slice tests 13/13 passed. Test runner cleaned its owned container and bind directory.
+- T29 is still partial because combined multi-line physical return, SupplierCredit and Quality disposition are not one integrated oracle. T31 is partial for complete Manufacturing+Service source/UOM/replay coverage. T34 lacks the independent mixed-UOM/currency reporting fixture. IN34 still lacks valuation-mismatch, recalculation, opening-incident and RLS drills; IN33 has outstanding non-capacity oracles. Million-scale and extended capacity work remains Product Owner-deferred; IN35 remains human approval.
+- Preserved prior accepted Sales/Collections financial oracles, D13/D14 browser acceptance, 12/12 interaction matrix, bounded workloads and earlier recovery evidence at their original exact run identities.
+- Exact changed source list and actual evidence are in the latest Closure Ledger section. No module completion claim. Final required steps: reconcile manifest/checksums, review diff, commit and push the verified candidate.
+
+### Prior D13/D14 checkpoint snapshot — preserved historical evidence
+
+The following section reflects the earlier D13/D14-focused checkpoint and its
+source identity. The latest continuation above supersedes it for current
+source status and open-gap wording.
+
 ### Scope and latest verified state
 
 This expedited delivery started from `ecc9e86fc7300fcbcffc8f5eabba44f3d38b4938`, verified equal to `origin/dev`. The broader final engineering closure and individual Closure Ledger remain authoritative; this checkpoint does not claim Inventory completion.

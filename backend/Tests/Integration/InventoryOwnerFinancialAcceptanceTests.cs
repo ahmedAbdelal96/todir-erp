@@ -271,19 +271,10 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         var multiOutputFormula = await manufacturing.CreateFormulaAsync(Tenant, actor,
             new Modules.Manufacturing.DTOs.CreateFormulaRequest(output.VariantId, $"T30-MULTI-{Guid.CreateVersion7():N}", "T30 multi-output allocation guard"), CancellationToken.None);
         var byProduct = await ReadAlternativeVariantAsync(connection, "EA", component.VariantId, output.VariantId);
-        var byProductProfile = await ReadRowAsync(connection, """
-            select inventory_state,tracking_mode,negative_stock_policy,reservation_mode,default_warehouse_id
-              from business_inventory.product_inventory_profile
-             where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3
-            """, Tenant.Value, Entity, byProduct.VariantId);
-        Assert.NotNull(byProductProfile);
         var configuredByProduct = await inventory.SaveProfileAsync(Tenant, actor, Entity,
-            new CreateInventoryProfileRequest(byProduct.VariantId,
-                Enum.Parse<InventoryState>((string)byProductProfile![0]),
-                Enum.Parse<TrackingMode>((string)byProductProfile[1]), ValuationMode.Perpetual, CostingMethod.FIFO,
-                Enum.Parse<NegativeStockPolicy>((string)byProductProfile[2]),
-                byProductProfile[4] is DBNull ? null : (Guid)byProductProfile[4],
-                Enum.Parse<ReservationMode>((string)byProductProfile[3])), Guid.CreateVersion7(), CancellationToken.None);
+            new CreateInventoryProfileRequest(byProduct.VariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                ValuationMode.Perpetual, CostingMethod.FIFO, NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
         Assert.Equal(ValuationMode.Perpetual, configuredByProduct.Valuation);
         Assert.Equal(CostingMethod.FIFO, configuredByProduct.Costing);
         var multiOutputVersion = await manufacturing.CreateFormulaVersionAsync(Tenant, actor, multiOutputFormula.Id,
@@ -820,11 +811,27 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         await execution.RecordMaterialAsync(Tenant, actor, order.Id,
             new MaterialActionRequest(requirement.Id, 10m, "EA", "Issued", additionalIssueKey, WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId, InventoryReservationId: reservationId),
             Guid.CreateVersion7(), CancellationToken.None);
-        await execution.RecordMaterialAsync(Tenant, actor, order.Id,
-            new MaterialActionRequest(requirement.Id, 10m, "EA", "Consumed", $"t30-consume-additional:{Guid.CreateVersion7():N}"),
-            Guid.CreateVersion7(), CancellationToken.None);
         var additionalMaterialOperation = await ReadOperationAsync(connection, "manufacturing", order.Id, additionalIssueKey);
         Assert.Equal(10m, additionalMaterialOperation.BaseQuantity);
+        var expectedReturnUnitCost = decimal.Round(
+            (materialOperation.ValuationAmount + additionalMaterialOperation.ValuationAmount)
+            / (materialOperation.BaseQuantity + additionalMaterialOperation.BaseQuantity), 6, MidpointRounding.ToEven);
+        var materialReturnKey = $"t30-material-return:{Guid.CreateVersion7():N}";
+        var returnedMaterial = await execution.RecordMaterialAsync(Tenant, actor, order.Id,
+            new MaterialActionRequest(requirement.Id, 1m, "EA", "Returned", materialReturnKey,
+                WarehouseId: warehouse.WarehouseId, LocationId: warehouse.LocationId, EnteredUomId: component.UomId),
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(1m, returnedMaterial.ReturnedQty);
+        var materialReturnOperation = await ReadOperationAsync(connection, "manufacturing", order.Id, materialReturnKey);
+        Assert.Equal(1m, materialReturnOperation.BaseQuantity);
+        Assert.Equal("EGP", materialReturnOperation.CurrencyCode);
+        Assert.Equal(expectedReturnUnitCost, materialReturnOperation.ValuationAmount);
+        Assert.Equal(-materialReturnOperation.ValuationAmount, await ScalarDecimalAsync(connection,
+            "select amount from business_manufacturing.production_actual_cost_fact where tenant_id=$1 and production_order_id=$2 and idempotency_key=$3",
+            Tenant.Value, order.Id, $"inventory-material:{materialReturnOperation.OperationId:D}"));
+        await execution.RecordMaterialAsync(Tenant, actor, order.Id,
+            new MaterialActionRequest(requirement.Id, 9m, "EA", "Consumed", $"t30-consume-additional:{Guid.CreateVersion7():N}"),
+            Guid.CreateVersion7(), CancellationToken.None);
         // Manufacturing's persisted cost facts are the WIP authority. Inventory
         // issue valuation can differ by sub-cent rounding and must not be used to
         // authorize more output value than Manufacturing has actually accrued.
@@ -1016,19 +1023,22 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             """;
         var ledgerEvidence = await ReadRowAsync(connection, ledgerEvidenceSql, Tenant.Value, Entity, purchase.Id, order.Id);
         Assert.NotNull(ledgerEvidence);
-        Assert.Equal(6L, Convert.ToInt64(ledgerEvidence![0], CultureInfo.InvariantCulture));
-        Assert.Equal(6L, Convert.ToInt64(ledgerEvidence[1], CultureInfo.InvariantCulture));
-        Assert.Equal(12L, Convert.ToInt64(ledgerEvidence[2], CultureInfo.InvariantCulture));
+        var expectedInventoryReceipts = 50m + materialReturnOperation.ValuationAmount + expectedFirstOutputValue + expectedSecondOutputValue + expectedThirdOutputValue;
+        var expectedStandardReceiptOffset = 50m + expectedFirstOutputValue + expectedSecondOutputValue + expectedThirdOutputValue;
+        var expectedIssuedInventoryValue = materialOperation.ValuationAmount + additionalMaterialOperation.ValuationAmount;
+        Assert.Equal(7L, Convert.ToInt64(ledgerEvidence![0], CultureInfo.InvariantCulture));
+        Assert.Equal(7L, Convert.ToInt64(ledgerEvidence[1], CultureInfo.InvariantCulture));
+        Assert.Equal(14L, Convert.ToInt64(ledgerEvidence[2], CultureInfo.InvariantCulture));
         Assert.Equal(3L, Convert.ToInt64(ledgerEvidence[3], CultureInfo.InvariantCulture));
         Assert.Equal(1L, Convert.ToInt64(ledgerEvidence[4], CultureInfo.InvariantCulture));
-        Assert.Equal(50m + expectedFirstOutputValue + expectedSecondOutputValue + expectedThirdOutputValue, Convert.ToDecimal(ledgerEvidence[5], CultureInfo.InvariantCulture));
-        Assert.Equal(totalApprovedCost, Convert.ToDecimal(ledgerEvidence[6], CultureInfo.InvariantCulture));
+        Assert.Equal(expectedInventoryReceipts, Convert.ToDecimal(ledgerEvidence[5], CultureInfo.InvariantCulture));
+        Assert.Equal(expectedIssuedInventoryValue, Convert.ToDecimal(ledgerEvidence[6], CultureInfo.InvariantCulture));
         Assert.Equal(0m, Convert.ToDecimal(ledgerEvidence[7], CultureInfo.InvariantCulture));
-        Assert.Equal(50m + expectedFirstOutputValue + expectedSecondOutputValue + expectedThirdOutputValue, Convert.ToDecimal(ledgerEvidence[8], CultureInfo.InvariantCulture));
-        Assert.Equal(totalApprovedCost, Convert.ToDecimal(ledgerEvidence[9], CultureInfo.InvariantCulture));
-        Assert.Equal(0m, Convert.ToDecimal(ledgerEvidence[10], CultureInfo.InvariantCulture));
+        Assert.Equal(expectedStandardReceiptOffset, Convert.ToDecimal(ledgerEvidence[8], CultureInfo.InvariantCulture));
+        Assert.Equal(expectedIssuedInventoryValue, Convert.ToDecimal(ledgerEvidence[9], CultureInfo.InvariantCulture));
+        Assert.Equal(materialReturnOperation.ValuationAmount, Convert.ToDecimal(ledgerEvidence[10], CultureInfo.InvariantCulture));
         Assert.Equal(Convert.ToDecimal(ledgerEvidence[11], CultureInfo.InvariantCulture), Convert.ToDecimal(ledgerEvidence[12], CultureInfo.InvariantCulture));
-        Assert.Equal(6L, await CountAsync(connection, """
+        Assert.Equal(7L, await CountAsync(connection, """
             select count(distinct f.id)
             from business_inventory.valuation_entry v
             join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.id=v.accounting_fact_id and f.status='Posted'
@@ -1540,12 +1550,12 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             select pu.variant_id,pu.uom_id
               from foundation_catalog.product_uom pu
               join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id
-              join business_inventory.product_inventory_profile p on p.tenant_id=pu.tenant_id
-                    and p.product_variant_id=pu.variant_id and p.legal_entity_id=$2
              where pu.tenant_id=$1 and pu.is_base and u.code=$3
                and not (pu.variant_id=any($4::uuid[]))
+               and not exists(select 1 from business_inventory.product_inventory_profile p
+                               where p.tenant_id=pu.tenant_id and p.legal_entity_id=$2 and p.product_variant_id=pu.variant_id)
                and not exists(select 1 from business_inventory.stock_movement_entry m
-                               where m.tenant_id=p.tenant_id and m.legal_entity_id=p.legal_entity_id and m.product_variant_id=p.product_variant_id)
+                               where m.tenant_id=pu.tenant_id and m.legal_entity_id=$2 and m.product_variant_id=pu.variant_id)
              order by pu.variant_id limit 1
             """, Tenant.Value, Entity, uomCode, excludedVariants);
         Assert.NotNull(row);

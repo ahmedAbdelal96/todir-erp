@@ -2,6 +2,42 @@
 
 ## Final engineering closure evidence — current, 2026-12-13
 
+### Latest owner-integration and reconciliation-display evidence
+
+Baseline `14261f40968516b829f5f94d2ac11588236c91c3` matched `origin/dev`.
+On one fresh disposable runtime, `inventory-final-rem-service-ui-verified-20261213`,
+339 ordered scripts from 29 manifests and Development Seed were applied.
+IntegrationTests Release build completed with 0 warnings/errors. Sequential
+focused PostgreSQL results were POS lot/serial return 1/1, T27 partial Sales
+fulfillment/physical return 1/1, T29 supplier credit 1/1, T30 Manufacturing
+valued material return/output 1/1, QA12/QA14 return restriction/failure 2/2,
+and Service cross-owner outcomes 1/1. TRX files are in
+`backend/Tests/Integration/TestResults/` under the exact TestId-derived names.
+The acceptance runner completed and removed its owned container and bind data.
+
+Manufacturing material returns now receive cost/currency derived from persisted
+Inventory issue valuation facts. T30 independently checks return quantity and
+value, Inventory source lineage, WIP/output allocation, accounting facts and
+journal rows, semantic account roles and amounts, and Inventory control
+reconciliation. Ledger classifies this return as a COGS reversal. The T29
+supplier-credit and QA control cases passed separately; T29 still lacks one
+combined multi-line physical-return/SupplierCredit/Quality disposition oracle.
+Service test outcome passed with a fixture selecting eligible stock in the
+configured default location.
+
+The valuation UI now distinguishes loading, unavailable, API error, matched
+and actual discrepancy; no missing reconciliation result is presented as a
+financial difference. The real-stack valuation state Playwright case passed
+1/1. Frontend `pnpm run typecheck` passed, root `pnpm -w run
+architecture:frontend` passed boundaries/fixtures/localization, and the focused
+Inventory slice suite passed 13/13. Node emitted the known non-failing engine
+version warning (project asks for 24.13.0; local runtime is 24.15.0).
+
+Disposition remains NOT_COMPLETE. T31, T34, broader owner oracles, non-capacity
+IN33 and remaining IN34 drills are still open; capacity deferral and human IN35
+remain separate. The accepted Sales and Collections financial oracles and the
+12/12 UI interaction matrix were preserved at their recorded run identities.
+
 ### Independent review corrections — latest bounded evidence
 
 The prior reviewed correction started at `ed06aded970998cfe065b131177da5d671259222`.

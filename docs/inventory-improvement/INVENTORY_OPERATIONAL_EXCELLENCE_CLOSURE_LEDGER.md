@@ -2,6 +2,85 @@
 
 Status: `NOT_COMPLETE`
 
+## Current bounded owner-integration closure — 2026-12-13
+
+This section is the latest source-bound evidence and supersedes conflicting
+older dispositions below. Overall Inventory engineering remains
+`NOT_COMPLETE`; IN35 is human operational acceptance, not engineering proof.
+
+- Starting source was `14261f40968516b829f5f94d2ac11588236c91c3`, equal to
+  `origin/dev` before this continuation. Fresh disposable runtime
+  `inventory-final-rem-service-ui-verified-20261213` applied 339 ordered
+  database scripts from 29 module manifests plus Development Seed. Release
+  IntegrationTests build succeeded with 0 warnings and 0 errors.
+- Independent PostgreSQL owner acceptance passed sequentially: POS
+  lot/serial-return lineage **1/1**;
+  `T27PartialSalesFulfillmentAndReturnPreserveStockAndRemainingOrder` **1/1**;
+  `T29SupplierCreditReturnPostsExactFinancialCorrectionOnce` **1/1**;
+  T30 Manufacturing issue/valued-return/output financial lineage **1/1**;
+  QA12/QA14 supplier-return restriction and failed-disposition cases **2/2**;
+  `RealServiceOutcomesReconcileAcrossOwnedModules` **1/1**. The final Service
+  fixture uses available stock in its actual default location and passed with
+  the required runtime connection. These focused results do not constitute
+  every owner-module or source-lineage scenario.
+- Exact integration result files are
+  `inventory-final-rem-posreturns-20261213.trx`,
+  `inventory-final-rem-t27-20261213.trx`,
+  `inventory-final-rem-t29-20261213.trx`,
+  `inventory-final-rem-t30-return-20261213.trx`,
+  `inventory-final-rem-qa12-20261213.trx`,
+  `inventory-final-rem-qa14-20261213.trx`, and
+  `inventory-final-rem-service-20261213.trx`, under
+  `backend/Tests/Integration/TestResults/`.
+- A preceding T30 return-fixture attempt
+  (`inventory-final-rem-t30-return-fixed-20261213.trx`) failed because its
+  hardcoded 2.5 EGP expected value ignored the weighted unit cost across the
+  two persisted Inventory issue operations (actual 2.604167 EGP). The oracle
+  was corrected to calculate the expected value independently from those
+  persisted issue valuations and quantities; the later
+  `inventory-final-rem-t30-return-20261213.trx` passed 1/1. The failed attempt
+  is retained as superseded evidence, not counted as a product pass.
+- T27's independent fixture now proves partial Sales fulfillment and a
+  physical return with persisted stock/order outcomes. This is bounded PASS
+  evidence for that oracle; credit-only return behavior remains covered only
+  where separately recorded and must not be inferred from the physical return.
+- T29 proves partial PO receipt, supplier credit correction, exact tax/net/gross
+  journal values, replay, and the QA restriction/failure paths across separate
+  fixtures. It remains `PARTIAL`: one integrated multi-line physical return,
+  SupplierCredit and Quality disposition reconciliation is not proven.
+- T30 now returns unused issued Manufacturing material using cost derived from
+  persisted Inventory issue valuation facts (including currency consistency),
+  rather than an unvalued receipt. Its fresh PostgreSQL assertions verify the
+  returned value, quantity and source, non-empty journal facts/entries, account
+  roles and amounts, WIP allocation, output valuation and Inventory control
+  reconciliation. Manufacturing-return receipts credit COGS to reverse the
+  corresponding issue expense. This is bounded evidence; broader owner/currency
+  and reversal cases remain in the individual rows.
+- Service's real PostgreSQL source-outcome test passed **1/1** in this runtime.
+  T31 remains `PARTIAL`: the complete Manufacturing + Service parts replay,
+  UOM snapshot and no-duplicate-completion matrix is not all asserted by the
+  combined current fixtures.
+- The Inventory valuation UI now distinguishes loading, unavailable, error,
+  matched and actual discrepancy states. Missing data displays no financial
+  difference. Focused real-stack Playwright passed **1/1** in the same campaign;
+  frontend typecheck passed, frontend architecture/fixture/localization gates
+  passed, and Inventory frontend slice tests passed **13/13**. Browser case:
+  `valuation reconciliation shows unavailable, loading, error, matched and
+  actual difference states` in `frontend/tests/e2e/inventory-real-stack.spec.ts`.
+- Disposable acceptance runner reported completion and cleaned its owned
+  container and bind directory. No shared development database, credentials,
+  RLS or volumes were changed.
+- T34 remains `PARTIAL`: a dedicated mixed-currency and mixed-UOM reporting
+  fixture is not executed. IN34 remains `PARTIAL`: projection mismatch and
+  Worker redelivery are proven, but induced valuation mismatch, recalculation,
+  opening-incident and RLS drills remain. IN33 capacity deferral remains as
+  approved; it is not passed. T29's integrated Quality gap, other individual
+  mandatory ledger rows, and separate human IN35 remain open.
+
+The complete accumulated queue and prior evidence snapshots follow. Older
+sections are historical at their stated run identities and do not override
+this current disposition.
+
 ## Current final-closure evidence — 2026-12-13
 
 The broad engineering closure remains `NOT_COMPLETE`; this block supersedes
@@ -351,11 +430,11 @@ runs cleaned their containers/storage and created no Docker volumes.
 | T24 | Warehouse/branch scope controls reads, ship and receive. | Consolidated disposable real-stack browser run `inventory-final-runtime-cc6804` passed transfer revocation journey on tested source `faac456f460ddb77cc4f943ecc00d32d1541e9b5`: after shipment, destination permission was revoked; browser receipt returned 403; received quantities remained zero and status stayed Shipped; permission regrant allowed partial receipt. Current API authorization class `inventory-final-auth-class-20261213` **5/5** additionally verifies branch-scoped reads/warehouse visibility and source/destination transition authorization/revocation. | Other branch/entity resource read/detail combinations remain outside these exact scenarios. | PASS (bounded API + browser scope/revocation coverage) | Current worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; historical browser source SHA retained above |
 | T25 | Cost-restricted user performs physical task without cost in API/UI/history/export. | Fresh class `inventory-final-auth-class-20261213` passed **5/5**, including `CostedReceiptRequiresSeparateValuationPermissionWithoutExposingCost`: receipt-only permission denied with zero operation; `inventory.revaluation.manage` enabled exact 10 EGP valuation while response omitted cost. D14 follow-up `inventory-final-d14-read-auth-retry-20261213` passed **1/1**: creator and unprivileged actors were denied correction list/detail; independent approver read the pending correction and requested amount. | Browser cost-entry visibility, history/export disclosure and the broader cost permission matrix remain. | PARTIAL — real API receipt redaction and D14 list/detail authorization verified; UI/history/export open | Current worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; final commit SHA pending |
 | T26 | Cross-tenant/entity IDs and revoked access fail closed with no leakage. | Real API cross-entity/revocation pass. | Browser and all read/detail routes. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
-| T27 | Partial sales fulfillment/return changes actual issue/return only; credit-only return no stock. | Sales/POS bounded suites pass. | Exact partial fulfillment/return independent fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
+| T27 | Partial sales fulfillment/return changes actual issue/return only; credit-only return no stock. | `T27PartialSalesFulfillmentAndReturnPreserveStockAndRemainingOrder` passed **1/1** on fresh migrated/seeded `inventory-final-rem-service-ui-verified-20261213`; persisted partial fulfillment and physical return quantity/order results were asserted. | Credit-only return must be assessed by its separate oracle; this physical-return case does not establish it. | PASS (physical partial fulfillment/return bounded oracle) | Worktree based on `14261f40968516b829f5f94d2ac11588236c91c3`; final delivery identity recorded after commit |
 | T28 | POS cash/card/anonymous/named/offline recovery moves stock once and retains latency gate. | POS 16/16 historical accepted. | Rebind exact oracle to current SHA/runtime. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
 | T29 | PO partial receipt/return/quality hold; owner remaining qty and financial credit are correct. | Fresh migrated/seeded T29 passed **1/1** on `inventory-final-t29-return-20261213` (`backend/Tests/Integration/TestResults/inventory-final-t29-return-20261213.trx`; 339 scripts/29 manifests). Approved 2-unit PO received in two independently keyed 1-unit commands; persisted received quantity advanced 1→2; supplier invoice, one-unit SupplierCredit credit note, exact line net/tax/gross correction, posted VendorCreditNote fact, nonempty balanced journal, credit-only return lineage, and replay without duplicate effects passed. Prior QA-11b–e/QA-12 and QA-13/14 runs retain exact replay, changed-payload rejection, stale-version recovery, admission policy/concurrency and QualityHold evidence. | Combined multi-line physical-return, SupplierCredit and Quality disposition reconciliation remains. | PARTIAL — split receipt plus supplier-credit financial/lineage oracle passed | Current worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; final commit SHA pending |
-| T30 | Valued PO receipt and manufacturing output reconcile immutable cost/currency/Ledger. | Final T30 passed **1/1** on `inventory-d14-t30-final2-20261213`; exact 339 scripts/29 manifests and Development Seed. Independently asserts actual receipt, issue and output values; nonempty accounting facts/journals and roles/amounts; WIP allocation; partial/subsequent output; added cost; frozen versioned fixed/percentage/residual policy; two separate orders each allocating 25 EGP; retained Loss in WIP; date boundary; stale-source reversal; posted-source compensation; and exact persisted values. T33 plus D13 policy oracle passed **2/2** on `inventory-d13-d14-final3-20261213`. | Wider currencies/owner matrix, browser workflow for the new policy UI and full final-baseline binding remain. Company-specific policy approval is not claimed. | PASS (bounded owner and correction fixture) | Worktree from `ed06aded970998cfe065b131177da5d671259222`; final commit recorded at delivery |
-| T31 | Production issue/return/output and service parts preserve source/UOM/cost and no duplicate completion. | Service 2/2 and focused Projects evidence. | Manufacturing plus complete service parts fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
+| T30 | Valued PO receipt and manufacturing output reconcile immutable cost/currency/Ledger. | Final T30 passed **1/1** on `inventory-d14-t30-final2-20261213`; plus the current-source integrated return/output case passed **1/1** on `inventory-final-rem-service-ui-verified-20261213`, with 339 scripts/29 manifests and Development Seed. The latest fixture derives returned material cost/currency from persisted Inventory issue valuation facts and independently asserts return value/quantity/source, nonempty accounting facts/journals, account roles and amounts, WIP/output allocation and Inventory control reconciliation. Existing T30 also covers valued receipt/issue/output, partial/subsequent output, additional cost, frozen allocation policy, two independent orders, date boundary and reversal controls. | Broader currency and owner matrix remain; company-specific policy approval is not claimed. | PASS (bounded owner and correction fixtures) | Worktree based on `14261f40968516b829f5f94d2ac11588236c91c3`; final delivery identity recorded after commit |
+| T31 | Production issue/return/output and service parts preserve source/UOM/cost and no duplicate completion. | Current source has T30 valued Manufacturing return/output **1/1** and `RealServiceOutcomesReconcileAcrossOwnedModules` **1/1** on `inventory-final-rem-service-ui-verified-20261213` (339 scripts/29 manifests + Development Seed). | Complete combined Manufacturing and Service parts source/UOM snapshot, replay and no-duplicate-completion assertions are not covered by these separate fixtures. | PARTIAL | Worktree based on `14261f40968516b829f5f94d2ac11588236c91c3`; final delivery identity recorded after commit |
 | T32 | Project consumption/reversal and asset candidate have one actual owner event. | Fresh seeded PostgreSQL paired T30/PJ45 passed **2/2** after extending the workflow through FixedAssets candidate approval and allocation (`backend/Tests/Integration/TestResults/inventory-fixedassets-allocation-t32-20261212.trx`). A real 2-unit/200 EGP Inventory source becomes one Approved candidate; allocation to a same-entity EGP asset increases book original cost by exactly 200 EGP and writes one Acquisition book transaction tied to the source allocation. Project issue/reversal assertions also pass after T30 in the same database. | No gap for the stated bounded owner-event oracle. Wider owner/reversal and Ledger accounting matrix remains under T27/T33/IN19–IN25. | PASS (bounded Inventory→FixedAssets allocation and Projects issue/reversal) | Dirty candidate based on 39c47f77202f8b5c2b7b07815e842e7ba39aee6d |
 | T33 | Cross-period reversal retains original and posts signed compensating entries. | Fresh disposable PostgreSQL + Development Seed, TestId `inventory-final-closure-20261213d`: selected Integration test passed within 4/4. Assertions cover signed quantity/value, immutable original movement, nonempty reversal accounting fact/journal, exact amounts, zero scoped reconciliation, closed-period denial, and authorized next-period reversal. | Broader currencies/owner reversal matrix and final-baseline binding remain. | PASS (bounded cross-period Inventory reversal) | Worktree based on `ef98adc5f721edc3c3331dd222c8941bb11f711b`; final commit SHA pending |
 | T34 | Mixed units/currencies are not meaninglessly summed; known/unknown stay separate. | Mixed-currency fail-closed path exists. | Independent mixed unit/currency report fixture. | PARTIAL | 62f83216be22c4e02bab505c591792923abbad81 |
@@ -490,3 +569,4 @@ final position after the first page. The targeted rerun passed **1/1** in
   project passed **28/28** in **53 seconds** with the runtime role `erp_app`,
   including T01, T02, T04, T12 and the valued Inventory/Ledger reconciliation
   assertions. No admin connection was used by the test process.
+

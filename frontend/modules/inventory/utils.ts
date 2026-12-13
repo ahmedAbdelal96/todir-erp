@@ -1,5 +1,20 @@
 import type { QuantityValue, MoneyValue } from "../../components/contracts/domain-values.ts";
-import type { StockBalance } from "./types.ts";
+import type { InventoryReconciliationSnapshot, StockBalance } from "./types.ts";
+
+export type InventoryReconciliationDisplayState = "loading" | "unavailable" | "error" | "matched" | "discrepancy";
+
+export function resolveInventoryReconciliationDisplayState(input: {
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly data: InventoryReconciliationSnapshot | null | undefined;
+}): InventoryReconciliationDisplayState {
+  if (input.isError) return "error";
+  if (input.isPending) return "loading";
+  if (!input.data) return "unavailable";
+  if (input.data.status === "Reconciled" && input.data.difference === 0) return "matched";
+  if (input.data.status === "Difference" && input.data.difference !== 0) return "discrepancy";
+  return "error";
+}
 
 export interface StockAvailabilitySummary {
   readonly onHandBaseQuantity: string;

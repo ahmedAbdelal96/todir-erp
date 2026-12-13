@@ -12,7 +12,7 @@ import type {
   InventoryValuationSnapshot,
   ReceiveStockBatchRequest
 } from "../public.ts";
-import { compareQuantities, multiplyQuantities, summarizeStockBalances, toQty, toMoneyVal } from "../utils.ts";
+import { compareQuantities, multiplyQuantities, resolveInventoryReconciliationDisplayState, summarizeStockBalances, toQty, toMoneyVal } from "../utils.ts";
 import { mapInventoryError, mapInventoryErrorCode } from "../services/inventory-error-map.ts";
 import { inventoryApi } from "../services/inventory-api.ts";
 import { resetCsrfToken } from "../../../core/api/http-client.ts";
@@ -25,6 +25,24 @@ describe("Inventory Domain Invariants & Frontend Slice Contracts", () => {
     assert.deepEqual(toMoneyVal(150.75), { amount: "150.75", currency: "—" });
     assert.deepEqual(toMoneyVal("1200", "USD"), { amount: "1200.00", currency: "USD" });
     assert.deepEqual(toMoneyVal(undefined), { amount: "0.00", currency: "—" });
+  });
+
+  it("keeps missing and failed reconciliation data distinct from a real financial discrepancy", () => {
+    const reconciled = {
+      legalEntityId: "entity-a", asOfDate: "2026-12-13", inventoryValue: 100,
+      ledgerValue: 100, difference: 0, currencyCode: "EGP", status: "Reconciled", diagnostics: []
+    } as const;
+    const discrepancy = {
+      ...reconciled, ledgerValue: 90, difference: 10, status: "Difference",
+      diagnostics: ["inventory_ledger_balance_difference"]
+    } as const;
+
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: true, isError: false, data: undefined }), "loading");
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: false, isError: false, data: null }), "unavailable");
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: false, isError: true, data: undefined }), "error");
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: false, isError: false, data: reconciled }), "matched");
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: false, isError: false, data: discrepancy }), "discrepancy");
+    assert.equal(resolveInventoryReconciliationDisplayState({ isPending: false, isError: false, data: { ...reconciled, difference: 10 } }), "error");
   });
 
   it("summarizes available stock with exact decimal quantities for operational dialogs", () => {

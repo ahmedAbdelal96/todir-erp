@@ -548,8 +548,12 @@ export const en = {
       difference: "Discrepancy Difference",
       status: "Reconciliation Status",
       diagnosticsTitle: "Reconciliation Diagnostics & Notes",
+      statusLoading: "Loading reconciliation",
+      statusUnavailable: "Reconciliation data is unavailable",
+      statusError: "Reconciliation could not be loaded",
       statusMatched: "Fully Reconciled & Matched",
-      statusDiscrepancy: "Variance Discrepancy Detected"
+      statusDiscrepancy: "Variance Discrepancy Detected",
+      retry: "Try again"
     },
     corrections: {
       title: "Inventory Value Corrections",

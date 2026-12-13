@@ -14,6 +14,97 @@ namespace KernelIntegrationTests;
 [Collection("database-integration")]
 public sealed class CrossOwnerAcceptanceTests
 {
+    [Fact(DisplayName = "T27 partial sales fulfillment and physical return reconcile source quantity exactly once")]
+    public async Task T27PartialSalesFulfillmentAndReturnPreserveStockAndRemainingOrder()
+    {
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")!;
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")!;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        await LoginAsync(client, "admin@atlas.com");
+        var facts = await ReadStockFactsAsync(adminConnection, "atlas-trading");
+        var stock = await ReadSaleStockFixtureAsync(adminConnection, facts.EntityId);
+        var created = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/orders", new
+        {
+            LegalEntityId = facts.EntityId,
+            PartyId = facts.CustomerPartyId,
+            CurrencyCode = "EGP",
+            OrderDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            Lines = new[] { new { ProductVariantId = stock.ProductVariantId, UnitOfMeasureId = stock.UomId, Description = "T27 partial fulfillment", Quantity = 2m, UnitPrice = 50m, DiscountAmount = 0m, UomCode = stock.UomCode } },
+            WarehouseId = stock.WarehouseId
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var orderId = await created.Content.ReadFromJsonAsync<Guid>();
+        var order = await client.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{facts.EntityId:D}/orders/{orderId:D}");
+        var orderLineId = order.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var confirmed = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/orders/{orderId:D}/confirm", new
+        {
+            Version = order.GetProperty("version").GetInt64(), IdempotencyKey = $"t27-confirm-{Guid.CreateVersion7():N}"
+        });
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        order = await client.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{facts.EntityId:D}/orders/{orderId:D}");
+        var beforeFulfillment = await ScalarAsync<decimal>(adminConnection,
+            "select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4",
+            facts.TenantId, facts.EntityId, stock.ProductVariantId, stock.WarehouseId);
+        var fulfilled = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/orders/{orderId:D}/fulfill", new
+        {
+            Version = order.GetProperty("version").GetInt64(), IdempotencyKey = $"t27-fulfill-{Guid.CreateVersion7():N}",
+            Lines = new[] { new { OrderLineId = orderLineId, Quantity = 1m, WarehouseId = stock.WarehouseId } }
+        });
+        Assert.Equal(HttpStatusCode.OK, fulfilled.StatusCode);
+        var afterFulfillment = await ScalarAsync<decimal>(adminConnection,
+            "select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4",
+            facts.TenantId, facts.EntityId, stock.ProductVariantId, stock.WarehouseId);
+        Assert.Equal(beforeFulfillment - 1m, afterFulfillment);
+        Assert.Equal(1m, await ScalarAsync<decimal>(adminConnection,
+            "select fulfilled_quantity from business_sales.sales_order_line where tenant_id=$1 and id=$2", facts.TenantId, orderLineId));
+
+        var returnCreated = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/returns", new
+        {
+            LegalEntityId = facts.EntityId,
+            PartyId = facts.CustomerPartyId,
+            SourceDocumentId = orderId,
+            SourceDocumentType = "SalesOrder",
+            Reason = "T27 partial physical return",
+            Lines = new[] { new { SourceLineId = orderLineId, ProductVariantId = stock.ProductVariantId, Quantity = 1m, Description = "Returned quantity", UnitOfMeasureId = stock.UomId, WarehouseId = stock.WarehouseId, LocationId = stock.LocationId, StockStatus = "Available" } }
+        });
+        Assert.Equal(HttpStatusCode.Created, returnCreated.StatusCode);
+        var returnId = (await returnCreated.Content.ReadFromJsonAsync<Guid>());
+        var returnView = await client.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{facts.EntityId:D}/returns/{returnId:D}");
+        var approval = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/returns/{returnId:D}/approve", new
+        {
+            Version = returnView.GetProperty("version").GetInt64(), IdempotencyKey = $"t27-approve-{Guid.CreateVersion7():N}"
+        });
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        returnView = await client.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{facts.EntityId:D}/returns/{returnId:D}");
+        var executed = await SendAsync(client, HttpMethod.Post, $"/api/v1/sales/legal-entities/{facts.EntityId:D}/returns/{returnId:D}/execute", new
+        {
+            Version = returnView.GetProperty("version").GetInt64(), IdempotencyKey = $"t27-execute-{Guid.CreateVersion7():N}"
+        });
+        var executedBody = await executed.Content.ReadAsStringAsync();
+        var executionFailure = executed.StatusCode == HttpStatusCode.OK ? "none" : await ScalarAsync<string>(adminConnection,
+            "select coalesce(failure_code,'unknown') from business_sales.sales_return_request where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            facts.TenantId, facts.EntityId, returnId);
+        Assert.True(executed.StatusCode == HttpStatusCode.OK, $"{executedBody}; owner failure={executionFailure}");
+        using var resultDocument = JsonDocument.Parse(executedBody);
+        var result = resultDocument.RootElement;
+        Assert.Equal("Executed", result.GetProperty("state").GetString());
+        Assert.NotEqual(Guid.Empty, result.GetProperty("inventoryReceiptId").GetGuid());
+        var afterReturn = await ScalarAsync<decimal>(adminConnection,
+            "select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4",
+            facts.TenantId, facts.EntityId, stock.ProductVariantId, stock.WarehouseId);
+        Assert.Equal(afterFulfillment + 1m, afterReturn);
+        Assert.Equal(1L, await ScalarAsync<long>(adminConnection,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='sales' and source_document_id=$3 and operation_type='Return' and status='Confirmed'",
+            facts.TenantId, facts.EntityId, returnId));
+        Assert.Equal(0m, await ScalarAsync<decimal>(adminConnection,
+            "select fulfilled_quantity-coalesce((select sum(l.quantity) from business_sales.sales_return_request_line l join business_sales.sales_return_request r on r.tenant_id=l.tenant_id and r.id=l.return_id where r.source_document_id=$1 and l.source_line_id=$2 and r.state not in ('Rejected','Cancelled')),0) from business_sales.sales_order_line where id=$2",
+            orderId, orderLineId));
+    }
+
     [Fact]
     public async Task SalesAndPaymentsRecoverAfterOwnerCommitBeforeSupportCompletion()
     {
@@ -193,11 +284,31 @@ public sealed class CrossOwnerAcceptanceTests
     { var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId:D}/execute", new { }); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode); var body = await response.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal(code, body.GetProperty("code").GetString()); }
     private static async Task<JsonElement> ExecuteHandoffAsync(HttpClient client, Guid handoffId) { var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/handoffs/{handoffId:D}/execute", new { }); Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync()); return await response.Content.ReadFromJsonAsync<JsonElement>(); }
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object body, params (string Name, string Value)[] headers) { var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf"); using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) }; request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString()); foreach (var header in headers) request.Headers.Add(header.Name, header.Value); return await client.SendAsync(request); }
-    private static async Task LoginAsync(HttpClient client, string email) { var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf"); using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login") { Content = JsonContent.Create(new { email, password = "TodirDev2026!" }) }; request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString()); var response = await client.SendAsync(request); Assert.Equal(HttpStatusCode.OK, response.StatusCode); }
+    private static async Task LoginAsync(HttpClient client, string email) { var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf"); using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login") { Content = JsonContent.Create(new { email, password = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? "TodirDev2026!" }) }; request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString()); var response = await client.SendAsync(request); Assert.Equal(HttpStatusCode.OK, response.StatusCode); }
     private static async Task<T> ScalarAsync<T>(string connectionString, string sql, params object[] values) { await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync(); await using var command = new NpgsqlCommand(sql, connection); for (var i = 0; i < values.Length; i++) command.Parameters.AddWithValue(values[i]); var value = await command.ExecuteScalarAsync(); return (T)Convert.ChangeType(value!, typeof(T), System.Globalization.CultureInfo.InvariantCulture); }
     private static Task<(Guid TenantId, Guid EntityId, Guid CustomerPartyId)> ReadFactsAsync(string cs) => ReadStockFactsAsync(cs, "delta-supplies");
     private static async Task<(Guid TenantId, Guid EntityId, Guid CustomerPartyId)> ReadStockFactsAsync(string cs, string tenantSlug) { await using var connection = new NpgsqlConnection(cs); await connection.OpenAsync(); await using var command = new NpgsqlCommand($"select t.id,le.id,p.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id where t.slug='{tenantSlug}' and (exists (select 1 from business_inventory.stock_balance sb where sb.tenant_id=t.id and sb.legal_entity_id=le.id and sb.on_hand_base_quantity-sb.reserved_base_quantity>0) or exists (select 1 from business_sales.sales_order so join business_sales.sales_order_line sl on sl.tenant_id=so.tenant_id and sl.order_id=so.id where so.tenant_id=t.id and so.legal_entity_id=le.id and sl.fulfilled_quantity>coalesce((select sum(rl.quantity) from business_sales.sales_return_request_line rl join business_sales.sales_return_request rr on rr.tenant_id=so.tenant_id and rr.id=rl.return_id where rr.source_document_id=so.id and rl.source_line_id=sl.id and rr.state not in ('Rejected','Cancelled')),0))) order by le.id,p.id limit 1", connection); await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync()); return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2)); }
     private static async Task<(Guid TenantId, Guid EntityId, Guid CustomerPartyId)> ReadBasicFactsAsync(string cs) { await using var connection = new NpgsqlConnection(cs); await connection.OpenAsync(); await using var command = new NpgsqlCommand("select t.id,le.id,p.id from platform.tenant t join platform.legal_entity le on le.tenant_id=t.id join foundation_directory.party p on p.tenant_id=t.id where t.slug='delta-supplies' order by le.id,p.id limit 1", connection); await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync()); return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2)); }
+    private static async Task<(Guid ProductVariantId, Guid WarehouseId, Guid LocationId, Guid UomId, string UomCode)> ReadSaleStockFixtureAsync(string cs, Guid entity)
+    {
+        await using var connection = new NpgsqlConnection(cs);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            select b.product_variant_id,b.warehouse_id,w.default_location_id,pu.uom_id,u.code
+            from business_inventory.stock_balance b
+            join business_inventory.warehouse w on w.tenant_id=b.tenant_id and w.legal_entity_id=b.legal_entity_id and w.id=b.warehouse_id
+            join business_inventory.product_inventory_profile profile on profile.tenant_id=b.tenant_id and profile.legal_entity_id=b.legal_entity_id and profile.product_variant_id=b.product_variant_id and profile.tracking_mode='Quantity'
+            join foundation_catalog.product_uom pu on pu.tenant_id=b.tenant_id and pu.variant_id=b.product_variant_id and pu.is_base and pu.status='Active'
+            join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id
+            where b.tenant_id=(select id from platform.tenant where slug='atlas-trading') and b.legal_entity_id=$1
+              and b.on_hand_base_quantity-b.reserved_base_quantity>=2 and w.default_location_id is not null
+            order by b.product_variant_id,b.warehouse_id limit 1
+            """, connection);
+        command.Parameters.AddWithValue(entity);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "T27 requires a seeded stock position with two available base units and a warehouse default location.");
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4));
+    }
     private static async Task<(Guid EntityId, Guid PartyId, Guid PaymentId, Guid AccountId)> ReadPaymentAsync(string cs) { await using var connection = new NpgsqlConnection(cs); await connection.OpenAsync(); await using var command = new NpgsqlCommand("select p.legal_entity_id,p.party_id,p.id,p.payment_account_id from finance_payments.payment p where p.tenant_id=(select id from platform.tenant where slug='atlas-trading') and p.party_id is not null order by p.created_at limit 1", connection); await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync()); return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3)); }
     private static async Task<(Guid OrderId, Guid LineId, Guid ProductVariantId, Guid UomId)> CreateFulfilledOrderAsync(HttpClient admin, HttpClient sales, string cs, Guid entity, Guid party, string tenantSlug = "delta-supplies") { await using var connection = new NpgsqlConnection(cs); await connection.OpenAsync(); var existing = await FindExistingReturnableOrderAsync(connection, entity, party, tenantSlug); if (existing is not null) return existing.Value; await using var command = new NpgsqlCommand($"select sb.product_variant_id,sb.warehouse_id,pu.uom_id from business_inventory.stock_balance sb join foundation_catalog.product_uom pu on pu.tenant_id=sb.tenant_id and pu.variant_id=sb.product_variant_id and pu.is_base and pu.status='Active' where sb.tenant_id=(select id from platform.tenant where slug='{tenantSlug}') and sb.legal_entity_id=$1 and sb.on_hand_base_quantity-sb.reserved_base_quantity>0 limit 1", connection); command.Parameters.AddWithValue(entity); await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync()); var variant = reader.GetGuid(0); var warehouse = reader.GetGuid(1); var uom = reader.GetGuid(2); await reader.CloseAsync(); var created = await SendAsync(admin, HttpMethod.Post, $"/api/v1/sales/legal-entities/{entity:D}/orders", new { LegalEntityId = entity, PartyId = party, CurrencyCode = "EGP", OrderDate = DateOnly.FromDateTime(DateTime.UtcNow), Lines = new[] { new { ProductVariantId = variant, UnitOfMeasureId = uom, Description = "Cross-owner fixture", Quantity = 1m, UnitPrice = 100m, DiscountAmount = 0m, UomCode = "EA" } }, WarehouseId = warehouse }); Assert.Equal(HttpStatusCode.Created, created.StatusCode); var order = (await created.Content.ReadFromJsonAsync<Guid>()); var detail = await sales.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{entity:D}/orders/{order:D}"); var confirmed = await SendAsync(sales, HttpMethod.Post, $"/api/v1/sales/legal-entities/{entity:D}/orders/{order:D}/confirm", new { Version = detail.GetProperty("version").GetInt64(), IdempotencyKey = $"confirm-{Guid.CreateVersion7():N}" }); Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode); detail = await sales.GetFromJsonAsync<JsonElement>($"/api/v1/sales/legal-entities/{entity:D}/orders/{order:D}"); var line = detail.GetProperty("lines")[0]; var fulfilled = await SendAsync(sales, HttpMethod.Post, $"/api/v1/sales/legal-entities/{entity:D}/orders/{order:D}/fulfill", new { Version = detail.GetProperty("version").GetInt64(), IdempotencyKey = $"fulfill-{Guid.CreateVersion7():N}", Lines = new[] { new { OrderLineId = line.GetProperty("id").GetGuid(), Quantity = 1m, WarehouseId = warehouse } } }); Assert.Equal(HttpStatusCode.OK, fulfilled.StatusCode); Assert.Equal(1m, await ScalarAsync<decimal>(cs, $"select fulfilled_quantity from business_sales.sales_order_line where tenant_id=(select id from platform.tenant where slug='{tenantSlug}') and id=$1", line.GetProperty("id").GetGuid())); return (order, line.GetProperty("id").GetGuid(), variant, uom); }
     private static async Task<(Guid OrderId, Guid LineId, Guid ProductVariantId, Guid UomId)?> FindExistingReturnableOrderAsync(NpgsqlConnection connection, Guid entity, Guid party, string tenantSlug = "delta-supplies") { await using var command = new NpgsqlCommand($"select o.id,l.id,l.product_variant_id,l.unit_of_measure_id from business_sales.sales_order o join business_sales.sales_order_line l on l.tenant_id=o.tenant_id and l.order_id=o.id where o.tenant_id=(select id from platform.tenant where slug='{tenantSlug}') and o.legal_entity_id=$1 and o.party_id=$2 and l.fulfilled_quantity>coalesce((select sum(rl.quantity) from business_sales.sales_return_request_line rl join business_sales.sales_return_request rr on rr.id=rl.return_id where rr.tenant_id=o.tenant_id and rr.source_document_id=o.id and rl.source_line_id=l.id and rr.state not in ('Rejected','Cancelled')),0) order by o.created_at limit 1", connection); command.Parameters.AddWithValue(entity); command.Parameters.AddWithValue(party); await using var reader = await command.ExecuteReaderAsync(); return await reader.ReadAsync() ? (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3)) : null; }

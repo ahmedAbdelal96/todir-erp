@@ -888,7 +888,12 @@ public sealed class LedgerRepository(
         var asset = await ResolveSemanticAccountIdAsync(context, fact, configuration, "InventoryAsset", ct);
         var counterpartRole = fact.FactType switch
         {
-            AccountingFactTypes.InventoryReceiptValued => payload.ValuationRole == "Opening" ? "RetainedEarnings" : "InventoryOffset",
+            AccountingFactTypes.InventoryReceiptValued => payload.ValuationRole switch
+            {
+                "Opening" => "RetainedEarnings",
+                "ManufacturingReturn" => "COGS",
+                _ => "InventoryOffset"
+            },
             AccountingFactTypes.InventoryIssueValued => "COGS",
             AccountingFactTypes.InventoryCostAdjustment => payload.ValuationRole == "Increase" ? "InventoryAdjustmentGain" : "InventoryAdjustmentLoss",
             _ => throw new LedgerDomainException("ledger.inventory_fact_invalid", "This Inventory valuation fact type is not supported.")

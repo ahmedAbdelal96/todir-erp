@@ -548,8 +548,12 @@ export const ar = {
       difference: "فارق المطابقة",
       status: "حالة المطابقة",
       diagnosticsTitle: "تشخيص الفروقات والملاحظات المحاسبية",
+      statusLoading: "جارٍ تحميل المطابقة",
+      statusUnavailable: "بيانات المطابقة غير متاحة",
+      statusError: "تعذر تحميل المطابقة",
       statusMatched: "مطابق تماماً",
-      statusDiscrepancy: "يوجد فارق يتطلب المراجعة"
+      statusDiscrepancy: "يوجد فارق يتطلب المراجعة",
+      retry: "إعادة المحاولة"
     },
     corrections: {
       title: "تصحيحات قيمة المخزون",

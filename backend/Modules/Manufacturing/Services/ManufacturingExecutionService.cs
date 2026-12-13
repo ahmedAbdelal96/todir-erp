@@ -71,8 +71,13 @@ public sealed class ManufacturingExecutionService(ManufacturingRepository reposi
             }
             else
             {
+                var returnValuation = await repository.GetMaterialReturnValuationAsync(tenant, orderId,
+                    request.RequirementId, inventoryProductVariantId, ct);
                 operationId = await ResolveInventoryOperationAsync(tenant.Value, order.LegalEntityId, orderId, request.IdempotencyKey,
-                    () => inventory.ReceiveReturnAsync(tenant.Value, actor, new InventoryReturnRequest(inventoryProductVariantId, order.LegalEntityId, request.WarehouseId.Value, request.LocationId, request.EnteredUomId.Value, request.Quantity, "manufacturing", orderId, request.RequirementId, request.IdempotencyKey, order.NeedDate, order.NeedDate), ct), ct);
+                    () => inventory.ReceiveReturnAsync(tenant.Value, actor, new InventoryReturnRequest(inventoryProductVariantId, order.LegalEntityId,
+                        request.WarehouseId.Value, request.LocationId, request.EnteredUomId.Value, request.Quantity, "manufacturing", orderId,
+                        request.RequirementId, request.IdempotencyKey, order.NeedDate, order.NeedDate,
+                        UnitCost: returnValuation.UnitCost, CurrencyCode: returnValuation.CurrencyCode), ct), ct);
                 inventoryEvidence = await inventory.GetOperationSnapshotAsync(tenant.Value, order.LegalEntityId, operationId!.Value, ct)
                     ?? throw new ManufacturingException("manufacturing.inventory_operation_unknown");
                 if (!string.Equals(inventoryEvidence.Status, "Confirmed", StringComparison.Ordinal)) throw new ManufacturingException("manufacturing.inventory_operation_not_confirmed");

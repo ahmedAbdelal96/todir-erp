@@ -391,6 +391,68 @@ test.describe("Inventory operational excellence real stack", () => {
     }
   });
 
+  test("valuation reconciliation shows unavailable, loading, error, matched and actual difference states", async ({ page }) => {
+    test.setTimeout(45_000);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(page);
+
+    type ReconciliationMode = "loading" | "unavailable" | "error" | "matched" | "difference";
+    let mode: ReconciliationMode = "loading";
+    let releaseLoading: (() => void) | undefined;
+    await page.route("**/api/v1/inventory/legal-entities/*/reconciliation**", async route => {
+      if (mode === "loading") {
+        await new Promise<void>(resolve => { releaseLoading = resolve; });
+        await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+        return;
+      }
+      if (mode === "unavailable") {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+        return;
+      }
+      if (mode === "error") {
+        await route.fulfill({ status: 503, contentType: "application/problem+json", body: JSON.stringify({ title: "Unavailable" }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          legalEntityId: "aad8a34b-344c-9e5b-8d58-57f182fc6528",
+          asOfDate: new Date().toISOString().slice(0, 10),
+          inventoryValue: mode === "matched" ? 100 : 112,
+          ledgerValue: 100,
+          difference: mode === "matched" ? 0 : 12,
+          currencyCode: "EGP",
+          status: mode === "matched" ? "Reconciled" : "Difference",
+          diagnostics: mode === "matched" ? [] : ["inventory_ledger_balance_difference"]
+        })
+      });
+    });
+
+    await page.goto("/inventory");
+    await page.getByRole("tab", { name: "السجل والتهيئة", exact: true }).click();
+    await page.getByRole("tab", { name: "التقييم ومطابقة الأستاذ العام", exact: true }).click();
+    await expect(page.getByText("جارٍ تحميل المطابقة", { exact: true })).toBeVisible();
+    releaseLoading?.();
+    await expect(page.getByText("بيانات المطابقة غير متاحة", { exact: true })).toBeVisible();
+    await expect(page.getByText("يوجد فارق يتطلب المراجعة", { exact: true })).toHaveCount(0);
+
+    mode = "error";
+    await page.reload();
+    await expect(page.getByText("تعذر تحميل المطابقة", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "إعادة المحاولة", exact: true })).toBeVisible();
+
+    mode = "matched";
+    await page.getByRole("button", { name: "إعادة المحاولة", exact: true }).click();
+    await expect(page.getByText("مطابق تماماً", { exact: true })).toBeVisible();
+    await expect(page.getByText("يوجد فارق يتطلب المراجعة", { exact: true })).toHaveCount(0);
+
+    mode = "difference";
+    await page.reload();
+    await expect(page.getByText("يوجد فارق يتطلب المراجعة", { exact: true })).toBeVisible();
+    await expect(page.getByText("12.00", { exact: false }).first()).toBeVisible();
+  });
+
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);

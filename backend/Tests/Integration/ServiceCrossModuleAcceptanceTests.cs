@@ -32,7 +32,18 @@ public sealed class ServiceCrossModuleAcceptanceTests
         var installedBase = await ScalarAsync<Guid>(connectionString, AtlasTenant,
             "select id from business_service.installed_base_item where tenant_id=$1 and state='Active' order by id limit 1");
         var product = await ScalarAsync<Guid>(connectionString, AtlasTenant,
-            "select product_variant_id from business_inventory.stock_balance where tenant_id=$1 and on_hand_base_quantity > 0 order by product_variant_id limit 1");
+            """
+            select b.product_variant_id
+              from business_inventory.stock_balance b
+              join business_inventory.warehouse w on w.tenant_id=b.tenant_id and w.legal_entity_id=b.legal_entity_id and w.id=b.warehouse_id
+              join business_inventory.product_inventory_profile p on p.tenant_id=b.tenant_id and p.legal_entity_id=b.legal_entity_id and p.product_variant_id=b.product_variant_id
+              join foundation_catalog.product_uom u on u.tenant_id=b.tenant_id and u.variant_id=b.product_variant_id and u.is_base and u.status='Active'
+             where b.tenant_id=$1 and b.legal_entity_id=$2 and w.code='MAIN'
+               and b.location_id=w.default_location_id and b.stock_status='Available'
+               and b.on_hand_base_quantity-b.reserved_base_quantity>=3
+               and p.inventory_state='StockTracked' and p.tracking_mode='Quantity'
+             order by b.product_variant_id limit 1
+            """, entity);
         var uom = await ScalarAsync<Guid>(connectionString, AtlasTenant,
             "select pu.uom_id from foundation_catalog.product_uom pu where pu.tenant_id=$1 and pu.variant_id=$2 and pu.is_base and pu.status='Active' limit 1", product);
         var warehouse = await ScalarAsync<Guid>(connectionString, AtlasTenant,

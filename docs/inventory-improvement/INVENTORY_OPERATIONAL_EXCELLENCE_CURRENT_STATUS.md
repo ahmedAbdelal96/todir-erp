@@ -6,6 +6,60 @@ that were subsequently superseded.
 
 ## Final engineering closure — current, 2026-12-13
 
+### Latest bounded owner-integration and valuation-display verification
+
+This subsection supersedes earlier 2026-12-13 opening status where it conflicts.
+Status remains **NOT_COMPLETE**. The checkout started at
+`14261f40968516b829f5f94d2ac11588236c91c3`, equal to `origin/dev`.
+
+- One fresh disposable PostgreSQL runtime,
+  `inventory-final-rem-service-ui-verified-20261213`, applied 339 ordered
+  scripts across 29 manifests and Development Seed. The Release IntegrationTests
+  build passed with 0 warnings/errors. Focused sequential PostgreSQL results:
+  POS lot/serial return **1/1**; T27 partial fulfillment/physical return
+  **1/1**; T29 supplier credit **1/1**; T30 valued Manufacturing return/output
+  **1/1**; QA12/QA14 supplier return controls **2/2**; Service owner outcomes
+  **1/1**. The runtime callback completed and removed its owned container and
+  bind storage.
+- T27's fixture now verifies persisted partial Sales fulfillment and physical
+  return effects. T29 verifies split PO receipt, exact supplier credit and
+  journal values, return lineage/replay, plus separately exercised Quality
+  restriction/failure behavior. T29 remains **PARTIAL** because one combined
+  multi-line physical return + SupplierCredit + Quality disposition oracle is
+  not covered.
+- T30 derives Manufacturing return cost/currency from persisted Inventory
+  issue valuation facts. Its assertions cover return value and lineage,
+  Inventory quantity, WIP/output allocation, nonempty accounting facts and
+  journal entries, account roles and exact amounts, and Inventory control
+  reconciliation. Ledger posts the Manufacturing return counterpart to COGS.
+  This closes only the tested bounded return/output fixture.
+- `RealServiceOutcomesReconcileAcrossOwnedModules` passed **1/1** with the
+  runtime database environment. T31 remains **PARTIAL** pending a complete
+  combined source/UOM/replay/no-duplicate Manufacturing and Service parts
+  oracle. T34 remains **PARTIAL** pending a direct mixed-currency and
+  mixed-UOM report fixture.
+- Inventory valuation reconciliation now reports loading, unavailable, error,
+  matched and actual discrepancy separately; absent data no longer appears as
+  a financial discrepancy. Focused real-stack Playwright passed **1/1**.
+  Frontend typecheck passed; frontend architecture, fixture and localization
+  gates passed; focused Inventory slice tests passed **13/13**. Integration
+  Release build passed with 0 warnings/errors.
+- Previously accepted Sales 2,200 EGP, Collections 622,815/30,550/592,265 EGP,
+  the 12/12 UI interaction matrix, bounded workloads, D13/D14, Inventory and
+  Worker evidence remain at their recorded run identities and were not
+  needlessly repeated. Million-scale and extended capacity certification stay
+  explicitly Product Owner-deferred; IN35 remains human operational approval.
+- Remaining engineering work is not represented as complete: integrated T29
+  Quality return, T31/T34 gaps, other open individual INV/T/IN rows, the
+  outstanding IN33 non-capacity oracles and IN34 incident drills remain.
+  Overall status: **NOT_COMPLETE**.
+
+### Earlier D13/D14 campaign snapshot — preserved historical evidence
+
+The following campaign records its exact historical run identities; it is
+superseded by the latest bounded verification subsection above wherever the
+current source or dispositions differ.
+
 Status remains **NOT_COMPLETE**. The previously measured UI interaction matrix
 is retained at **12/12**; the 500-line measurements, 1,000-position count, and
 concurrency evidence remain bounded evidence at their recorded run identities.

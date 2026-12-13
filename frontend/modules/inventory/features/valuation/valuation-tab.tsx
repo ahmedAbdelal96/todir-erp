@@ -10,7 +10,7 @@ import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
 import { useValuation, useReconciliation, useInventoryValueCorrections, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
-import { toQty, toMoneyVal } from "../../utils.ts";
+import { resolveInventoryReconciliationDisplayState, toQty, toMoneyVal } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
@@ -67,7 +67,13 @@ export function ValuationTab({
     canReadCost
   );
 
-  const { data: reconciliation } = useReconciliation(
+  const {
+    data: reconciliation,
+    isPending: reconciliationLoading,
+    isError: reconciliationError,
+    isFetching: reconciliationFetching,
+    refetch: retryReconciliation
+  } = useReconciliation(
     legalEntityId,
     asOfDate,
     canReadCost
@@ -98,7 +104,14 @@ export function ValuationTab({
     );
   }
 
-  const isMatched = reconciliation ? (reconciliation.status === "Matched" || reconciliation.difference === 0) : false;
+  const reconciliationState = resolveInventoryReconciliationDisplayState({
+    isPending: reconciliationLoading,
+    isError: reconciliationError,
+    data: reconciliation
+  });
+  const hasReconciliationResult = reconciliationState === "matched" || reconciliationState === "discrepancy";
+  const hasDiscrepancy = reconciliationState === "discrepancy";
+  const reconciliationLabel = t(`valuation.reconciliationCard.status${reconciliationState[0]?.toUpperCase()}${reconciliationState.slice(1)}` as any);
   const createCorrection = async () => {
     if (!valuation || !productVariantId || !correctionAmount || Number(correctionAmount) === 0) return;
     await mutations.createValueCorrection.mutateAsync({
@@ -160,30 +173,35 @@ export function ValuationTab({
         style={{
           padding: "1.25rem",
           backgroundColor: "var(--color-surface-card)",
-          border: `1px solid ${isMatched ? "var(--color-border-default)" : "#fca5a5"}`,
-          borderTop: `3px solid ${isMatched ? "var(--color-status-success)" : "var(--color-status-danger)"}`,
+          border: `1px solid ${hasDiscrepancy ? "#fca5a5" : "var(--color-border-default)"}`,
+          borderTop: `3px solid ${hasDiscrepancy ? "var(--color-status-danger)" : reconciliationState === "matched" ? "var(--color-status-success)" : "var(--color-border-default)"}`,
           borderRadius: "var(--radius-md)",
           boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)"
         }}
+        aria-busy={reconciliationFetching}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
           <h4 style={{ margin: 0, fontSize: "1rem", color: "var(--color-brand-primary)" }}>
             {t("valuation.reconciliationCard.title")}
           </h4>
           <span
+            role="status"
             style={{
               padding: "0.25rem 0.625rem",
               borderRadius: "var(--radius-sm)",
               fontSize: "0.75rem",
               fontWeight: 600,
-              backgroundColor: isMatched ? "#dcfce7" : "#fee2e2",
-              color: isMatched ? "#15803d" : "#b91c1c"
+              backgroundColor: hasDiscrepancy ? "#fee2e2" : reconciliationState === "matched" ? "#dcfce7" : "var(--color-surface-subtle)",
+              color: hasDiscrepancy ? "#b91c1c" : reconciliationState === "matched" ? "#15803d" : "var(--color-content-muted)"
             }}
           >
-            {isMatched
-              ? t("valuation.reconciliationCard.statusMatched")
-              : t("valuation.reconciliationCard.statusDiscrepancy")}
+            {reconciliationLabel}
           </span>
+          {reconciliationState === "error" && (
+            <Button variant="secondary" size="compact" onPress={() => void retryReconciliation()} isDisabled={reconciliationFetching}>
+              {t("valuation.reconciliationCard.retry")}
+            </Button>
+          )}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
@@ -192,7 +210,7 @@ export function ValuationTab({
               {t("valuation.reconciliationCard.inventoryValue")}
             </span>
             <span style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>
-              {reconciliation ? (
+              {hasReconciliationResult && reconciliation ? (
                 <MoneyDisplay value={toMoneyVal(reconciliation.inventoryValue, reconciliation.currencyCode)} />
               ) : "—"}
             </span>
@@ -203,7 +221,7 @@ export function ValuationTab({
               {t("valuation.reconciliationCard.ledgerValue")}
             </span>
             <span style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>
-              {reconciliation ? (
+              {hasReconciliationResult && reconciliation ? (
                 <MoneyDisplay value={toMoneyVal(reconciliation.ledgerValue, reconciliation.currencyCode)} />
               ) : "—"}
             </span>
@@ -213,8 +231,8 @@ export function ValuationTab({
             <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)", display: "block" }}>
               {t("valuation.reconciliationCard.difference")}
             </span>
-            <span style={{ fontSize: "1.25rem", fontWeight: 700, color: (reconciliation?.difference ?? 0) === 0 ? "var(--color-status-success)" : "var(--color-status-danger)" }}>
-              {reconciliation ? (
+            <span style={{ fontSize: "1.25rem", fontWeight: 700, color: hasDiscrepancy ? "var(--color-status-danger)" : reconciliationState === "matched" ? "var(--color-status-success)" : "var(--color-content-muted)" }}>
+              {hasReconciliationResult && reconciliation ? (
                 <MoneyDisplay value={toMoneyVal(reconciliation.difference, reconciliation.currencyCode)} />
               ) : "—"}
             </span>
@@ -222,7 +240,7 @@ export function ValuationTab({
         </div>
 
         {/* Diagnostics list if discrepancy */}
-        {reconciliation?.diagnostics && reconciliation.diagnostics.length > 0 && (
+        {hasDiscrepancy && reconciliation?.diagnostics && reconciliation.diagnostics.length > 0 && (
           <div style={{ padding: "0.75rem", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem", color: "#92400e" }}>
             <div style={{ fontWeight: 600, marginBottom: "0.25rem" }}>
               {t("valuation.reconciliationCard.diagnosticsTitle")}:

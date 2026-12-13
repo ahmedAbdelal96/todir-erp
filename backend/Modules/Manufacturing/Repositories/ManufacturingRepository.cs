@@ -442,6 +442,28 @@ public sealed partial class ManufacturingRepository(
         await using var reader = await command.ExecuteReaderAsync(token); var result = new List<ProductionMaterialResponse>(); while (await reader.ReadAsync(token)) result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5), reader.GetDecimal(6), reader.GetDecimal(7), reader.GetDecimal(8), reader.GetString(9), reader.GetString(10))); return (IReadOnlyList<ProductionMaterialResponse>)result;
     }, ct);
 
+    public Task<(decimal? UnitCost, string? CurrencyCode)> GetMaterialReturnValuationAsync(
+        TenantId tenant, Guid orderId, Guid requirementId, Guid productVariantId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        await using var command = Command(context, """
+            select count(distinct f.currency_code),min(f.currency_code),
+                   case when coalesce(sum(f.quantity),0)=0 then null else sum(f.amount)/sum(f.quantity) end
+              from business_manufacturing.production_material_event e
+              join business_manufacturing.production_actual_cost_fact f
+                on f.tenant_id=e.tenant_id and f.production_order_id=$2
+               and f.source_type='InventoryOperation' and f.cost_category='Material'
+               and f.source_id=e.inventory_operation_id::text
+             where e.tenant_id=$1 and e.requirement_id=$3 and e.product_variant_id=$4
+               and e.event_type='Issued' and e.inventory_operation_id is not null
+            """, tenant.Value, orderId, requirementId, productVariantId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token) || reader.GetInt64(0) == 0 || reader.IsDBNull(2))
+            return (UnitCost: (decimal?)null, CurrencyCode: (string?)null);
+        if (reader.GetInt64(0) != 1)
+            throw new ManufacturingException("manufacturing.material_return_currency_mismatch");
+        return (UnitCost: (decimal?)reader.GetDecimal(2), CurrencyCode: reader.GetString(1).Trim().ToUpperInvariant());
+    }, ct);
+
     public Task<ProductionMaterialResponse> RecordMaterialAsync(TenantId tenant, Guid actor, Guid orderId, MaterialActionRequest request, Guid correlationId, CancellationToken ct,
         Shared.Contracts.Inventory.InventoryOperationSnapshot? inventoryEvidence = null) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
