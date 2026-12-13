@@ -64,7 +64,7 @@ public sealed class NpgsqlModuleLifecycleEnforcer(
         // Scoped Module Instance Status Resolution (LegalEntity override, fallback to Tenant scope)
         const string instanceSql = """
             select status from platform.module_instance
-            where tenant_id = $1 and lower(module_id) = lower($2) 
+            where tenant_id = $1 and lower(module_id) = lower($2)
               and (
                 (scope_type = 'legal_entity' and scope_id = $3)
                 or (scope_type = 'tenant')
