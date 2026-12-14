@@ -182,6 +182,42 @@ function grantDisposableAdjustmentApprovalToInventoryApprover(): void {
   if (provisioned !== "1|5") throw new Error(`Could not provision the isolated adjustment approver: ${provisioned}`);
 }
 
+function grantDisposableNoCostInventoryClerk(): void {
+  const provisioned = executeDisposableAdminSql(`
+    with target as (
+      select m.tenant_id,m.id as membership_id
+        from platform.membership m
+        join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id
+       where lower(i.normalized_email)='inventory-approver@atlas.com'
+    ), removed as (
+      delete from platform.membership_role_assignment a using target t
+       where a.tenant_id=t.tenant_id and a.membership_id=t.membership_id
+       returning a.tenant_id,a.membership_id
+    ), test_role as (
+      insert into platform.role(tenant_id,id,code,name,is_active)
+      select t.tenant_id,gen_random_uuid(),'acceptance_inventory_no_cost','Inventory clerk without valuation access',true
+        from target t cross join (select count(*) from removed) completed
+      on conflict (tenant_id,code) do update set is_active=true
+      returning tenant_id,id
+    ), permissions as (
+      insert into platform.role_permission(tenant_id,role_id,permission_code)
+      select r.tenant_id,r.id,p.code from test_role r cross join unnest(array[
+        'platform.organization.read','catalog.product.read','inventory.stock.read',
+        'inventory.history.read','inventory.receipt.create','inventory.receipt.confirm'
+      ]) as p(code)
+      on conflict (tenant_id,role_id,permission_code) do update set permission_code=excluded.permission_code
+      returning tenant_id,role_id
+    ), assignment as (
+      insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+      select t.tenant_id,t.membership_id,r.id,'Tenant',null from target t join test_role r using(tenant_id)
+      on conflict (tenant_id,membership_id,role_id,scope_type,scope_id) do update set scope_id=excluded.scope_id
+      returning membership_id
+    )
+    select (select count(*) from assignment)::text || '|' || (select count(*) from permissions)::text;
+  `).trim();
+  if (provisioned !== "1|6") throw new Error(`Could not provision the no-cost Inventory actor: ${provisioned}`);
+}
+
 function readInventoryFinancialEffects(documentId: string): string {
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory effect snapshot requires a canonical document identity.");
   return executeDisposableAdminSql(`WITH document_movements AS (
@@ -582,6 +618,80 @@ test.describe("Inventory operational excellence real stack", () => {
     } finally {
       await approverPage.close();
     }
+  });
+
+  test("cost-restricted clerk can complete a receipt without cost fields or valuation disclosure", async ({ page }) => {
+    grantDisposableNoCostInventoryClerk();
+    await loginAs(page, "inventory-approver@atlas.com");
+    const entityId = await page.locator("#entity-select").inputValue();
+    const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
+    const warehouse = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
+    expect(warehouse).toBeDefined();
+    const productResponse = await page.request.get("/api/v1/catalog/resolve/EG-2-0001", { headers: { "X-Legal-Entity-Id": entityId } });
+    expect(productResponse.status()).toBe(200);
+    const product = await productResponse.json() as { variantId: string; sku: string };
+    const before = await getWarehouseOnHandByStatus(page, entityId, product.variantId, warehouse!.id);
+
+    const valuationResponse = await page.request.get(
+      `/api/v1/inventory/legal-entities/${entityId}/products/${product.variantId}/valuation?asOfDate=${new Date().toISOString().slice(0, 10)}`,
+      { headers: { "X-Legal-Entity-Id": entityId } }
+    );
+    expect(valuationResponse.status()).toBe(403);
+    const deniedBody = await valuationResponse.text();
+    expect(deniedBody).not.toContain("carryingValue");
+    expect(deniedBody).not.toContain("unitCost");
+
+    await page.getByRole("button", { name: /إذن استلام بضاعة/ }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "إذن استلام بضاعة جديد", exact: true })).toBeVisible();
+    await expect(dialog.getByLabel("تكلفة الوحدة", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel("العملة", { exact: true })).toHaveCount(0);
+    await dialog.getByRole("combobox", { name: "المستودع", exact: true }).selectOption(warehouse!.id);
+    const line = dialog.getByRole("region", { name: "السطر 1", exact: true });
+    await line.getByRole("combobox", { name: "الصنف*", exact: true }).fill(product.sku);
+    await page.getByRole("option").filter({ hasText: product.sku }).first().click();
+    await line.getByRole("spinbutton", { name: /الكمية/ }).fill("1");
+    await expect(dialog.getByLabel("تكلفة الوحدة", { exact: true })).toHaveCount(0);
+    const responsePromise = page.waitForResponse(response => response.url().endsWith("/receipts/batch") && response.request().method() === "POST");
+    await dialog.getByRole("button", { name: "تأكيد الاستلام", exact: true }).click();
+    const response = await responsePromise;
+    const responseText = await response.text();
+    expect(response.status(), responseText).toBe(201);
+    const receipt = JSON.parse(responseText) as { documentId: string; operations: readonly unknown[] };
+    expect(receipt.operations).toHaveLength(1);
+    expect(responseText).not.toMatch(/"(?:unitCost|carryingValue|valuationAmount)"/i);
+    const movement = readInventoryMovementSummary(receipt.documentId);
+    expect(movement).toEqual({ movementCount: 1, signedBaseQuantity: 1 });
+    const history = await getInventory<{ items: readonly { sourceDocumentId?: string | null }[] }>(
+      page, entityId, `history?productVariantId=${product.variantId}&warehouseId=${warehouse!.id}&limit=100`
+    );
+    expect(history.items.some(item => item.sourceDocumentId === receipt.documentId)).toBe(true);
+    const balancesExport = await page.request.get(
+      `/api/v1/inventory/legal-entities/${entityId}/balances/export?productVariantId=${product.variantId}&warehouseId=${warehouse!.id}`,
+      { headers: { "X-Legal-Entity-Id": entityId } }
+    );
+    expect(balancesExport.status()).toBe(200);
+    const balancesCsv = await balancesExport.text();
+    expect(balancesCsv).toContain("OnHandBaseQuantity");
+    expect(balancesCsv).not.toMatch(/CarryingValue|UnitCost|CurrencyCode|Valuation/i);
+    const historyExport = await page.request.get(
+      `/api/v1/inventory/legal-entities/${entityId}/history/export?productVariantId=${product.variantId}&warehouseId=${warehouse!.id}`,
+      { headers: { "X-Legal-Entity-Id": entityId } }
+    );
+    expect(historyExport.status()).toBe(200);
+    const historyCsv = await historyExport.text();
+    expect(historyCsv).toContain("SourceDocumentId");
+    expect(historyCsv).not.toMatch(/CarryingValue|UnitCost|CurrencyCode|Valuation/i);
+    const valuationExport = await page.request.get(
+      `/api/v1/inventory/legal-entities/${entityId}/valuation/export?asOfDate=${new Date().toISOString().slice(0, 10)}`,
+      { headers: { "X-Legal-Entity-Id": entityId } }
+    );
+    expect(valuationExport.status()).toBe(403);
+    expect(await valuationExport.text()).not.toMatch(/CarryingValue|UnitCost|CurrencyCode/i);
+    const after = await getWarehouseOnHandByStatus(page, entityId, product.variantId, warehouse!.id);
+    expect(after.Available ?? 0).toBe((before.Available ?? 0) + 1);
+    await capture(page, "cost-restricted-receipt-no-cost-fields-ar.png", false);
+    await page.keyboard.press("Escape");
   });
 
   test("manual reservation recovers an uncertain commit without duplicating it or exposing source UUIDs", async ({ page }) => {
