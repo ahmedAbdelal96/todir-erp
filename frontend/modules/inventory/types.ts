@@ -148,6 +148,7 @@ export interface IssueStockBatchLineRequest {
 export interface IssueStockBatchRequest {
   readonly documentId: string;
   readonly lines: readonly IssueStockBatchLineRequest[];
+  readonly purposeCode?: "InternalConsumption" | "DepartmentUse" | "Samples" | "AuthorizedManual";
 }
 
 export interface IssueStockBatchResult {

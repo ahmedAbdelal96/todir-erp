@@ -185,6 +185,8 @@ export const en = {
     baseUom: "base",
     operationalDate: "Operational Date",
     postingDate: "Posting Date",
+    issuePurpose: "Issue purpose",
+    issuePurposes: { internalConsumption: "Internal consumption", departmentUse: "Department use", samples: "Samples", authorizedManual: "Authorized manual issue" },
     unitCost: "Unit Cost",
     currency: "Currency",
     lotNumber: "Lot / Batch Number",
@@ -691,6 +693,7 @@ export const en = {
     forbidden: "You do not have permission to perform this inventory operation.",
     stockDataLoadFailed: "Inventory data could not be loaded",
     operationFailed: "The inventory operation could not be confirmed",
+    issuePurposeInvalid: "Choose a supported purpose for this issue.",
     stockDataLoadFailedDescription: "We could not retrieve stock balances right now. Retry to load the latest data.",
     generic: "An error occurred during the inventory operation."
   },

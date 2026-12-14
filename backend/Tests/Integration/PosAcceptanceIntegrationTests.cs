@@ -860,12 +860,19 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
     public async Task RepresentativeCatalogAndReportReadsStayBoundedUnderRepeatedRuntimeLoad()
     {
         var connectionString = Required("TODIR_DATABASE_CONNECTION");
+        var adminConnectionString = Required("TODIR_P04_ADMIN_CONNECTION");
+        const string entitlementKey = "pos-read-performance-acceptance-entitlement-key";
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await ProvisionTestEntitlementAsync(admin, AtlasTenant, entitlementKey);
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
             .UseSetting("TODIR_DATABASE_CONNECTION", connectionString)
+            .UseSetting("TODIR_ENTITLEMENT_HMAC_KEY", entitlementKey)
             .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
-        await LoginAsync(client, "pos-manager@atlas.com", Required("SEED_DEFAULT_PASSWORD"), AtlasTenant);
+        // This case measures service/query latency; scoped-role authorization is covered independently.
+        await LoginAsync(client, "admin@atlas.com", Required("SEED_DEFAULT_PASSWORD"), AtlasTenant);
         var catalogPath = $"/api/v1/pos/catalog/barcode/EG-2-0001?legalEntityId={AtlasEntity:D}";
         var reportPath = $"/api/v1/pos/reports/sales?legalEntityId={AtlasEntity:D}&page=1&pageSize=25";
         for (var warmup = 0; warmup < 3; warmup++)
@@ -1467,7 +1474,8 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"GET {path} returned {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return await ReadJsonAsync(response);
     }
 

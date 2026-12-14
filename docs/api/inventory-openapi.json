@@ -5495,6 +5495,7 @@
         "required": ["documentId", "lines"],
         "properties": {
           "documentId": {"type":"string","format":"uuid"},
+          "purposeCode": {"type":"string","enum":["InternalConsumption","DepartmentUse","Samples","AuthorizedManual"]},
           "lines": {"type":"array","minItems":1,"maxItems":500,"items":{"$ref":"#/components/schemas/IssueStockBatchLineRequest"}}
         }
       },

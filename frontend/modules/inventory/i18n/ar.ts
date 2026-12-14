@@ -185,6 +185,8 @@ export const ar = {
     baseUom: "الأساسية",
     operationalDate: "تاريخ العملية الفعلي",
     postingDate: "تاريخ الترحيل المحاسبي",
+    issuePurpose: "غرض الصرف",
+    issuePurposes: { internalConsumption: "استهلاك داخلي", departmentUse: "استخدام القسم", samples: "عينات", authorizedManual: "صرف يدوي مصرح" },
     unitCost: "تكلفة الوحدة",
     currency: "العملة",
     lotNumber: "رقم التشغيلة / الدفعة",
@@ -691,6 +693,7 @@ export const ar = {
     forbidden: "ليست لديك الصلاحية المطلوبة لتنفيذ هذه العملية المخزنية.",
     stockDataLoadFailed: "تعذر تحميل بيانات المخزون",
     operationFailed: "تعذر تأكيد العملية المخزنية",
+    issuePurposeInvalid: "اختر غرضًا معتمدًا للصرف.",
     stockDataLoadFailedDescription: "لم نتمكن من جلب الأرصدة الآن. أعد المحاولة لعرض البيانات الحالية.",
     generic: "حدث خطأ أثناء تنفيذ العملية المخزنية."
   },

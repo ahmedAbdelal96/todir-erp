@@ -60,7 +60,8 @@ public sealed record PhysicalCountScanResult(PhysicalCountView Summary, Guid Lin
 public sealed record InventoryOperationResult(Guid OperationId, string OperationNumber, string Status,
     IReadOnlyList<Guid> MovementIds, bool IdempotentReplay);
 public sealed record IssueStockBatchLineRequest(Guid LineId, ConfirmStockMovementRequest Movement);
-public sealed record IssueStockBatchRequest(Guid DocumentId, IReadOnlyList<IssueStockBatchLineRequest> Lines);
+public sealed record IssueStockBatchRequest(Guid DocumentId, IReadOnlyList<IssueStockBatchLineRequest> Lines,
+    string? PurposeCode = null);
 public sealed record IssueStockBatchResult(Guid DocumentId, IReadOnlyList<InventoryOperationResult> Operations,
     bool IdempotentReplay);
 public sealed record ReceiveStockBatchLineRequest(Guid LineId, ConfirmStockMovementRequest Movement);

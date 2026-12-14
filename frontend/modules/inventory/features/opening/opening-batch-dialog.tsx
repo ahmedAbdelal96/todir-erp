@@ -7,7 +7,6 @@ import { useProductUoms } from "../../../catalog/public.ts";
 import { useInventoryMutations, useInventoryLots, useInventoryScope, useInventorySerials, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { inventoryApi } from "../../services/inventory-api.ts";
 import { mapInventoryError, mapInventoryErrorCode } from "../../services/inventory-error-map.ts";
-import { getLocalDateInputValue } from "../../../../components/formatting/date-formatter.ts";
 import type {
   ConfirmStockMovementRequest,
   CreateOpeningStockBatchRequest,
@@ -208,8 +207,7 @@ function newLine(currencyCode = ""): OpeningLineDraft {
 
 export function OpeningBatchDialog({ isOpen, onClose, legalEntityId, warehouses, canManageValuation, canPost }: OpeningBatchDialogProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const { baseCurrencyCode = "" } = useInventoryScope({ legalEntityId });
-  const today = getLocalDateInputValue();
+  const { baseCurrencyCode = "", today } = useInventoryScope({ legalEntityId });
   const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
   const [operationalDate, setOperationalDate] = useState(today);
   const [postingDate, setPostingDate] = useState(today);

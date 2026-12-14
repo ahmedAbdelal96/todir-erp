@@ -89,6 +89,11 @@ const INVENTORY_ERROR_DEFINITIONS: Record<string, { messageKey: string; fallback
     fallbackEn: "Movement quantity must be greater than zero.",
     fallbackAr: "الكمية يجب أن تكون أكبر من الصفر."
   },
+  "inventory.issue_purpose_invalid": {
+    messageKey: "errors.issuePurposeInvalid",
+    fallbackEn: "Choose a supported purpose for this issue.",
+    fallbackAr: "اختر غرضًا معتمدًا للصرف."
+  },
   "inventory.posting_before_operation_invalid": {
     messageKey: "errors.postingBeforeOperationInvalid",
     fallbackEn: "Posting date cannot be earlier than operational date.",

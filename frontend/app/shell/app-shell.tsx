@@ -53,7 +53,7 @@ type Session = {
   tenantId: string;
   identityId: string;
   memberships?: Array<{ id: string; tenantId: string; displayName: string }> | undefined;
-  context: { displayName?: string; legalEntities: Array<{ id: string; code: string; name: string }>; branches: Array<{ id: string; legalEntityId: string; code: string; name: string }> };
+  context: { displayName?: string; legalEntities: Array<{ id: string; code: string; name: string; timeZone: string; locale: string }>; branches: Array<{ id: string; legalEntityId: string; code: string; name: string }> };
   session?: { inactivityExpiresAt: string; reauthenticationExpiresAt: string } | undefined;
 };
 
@@ -1027,7 +1027,7 @@ export function AppShell() {
         <main className="content" aria-live="polite">
           {contextError ? <div className="error" role="alert">{contextError}</div> : null}
           <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "var(--color-content-muted)" }}>{labels.loading}</div>}>
-            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntities, branches, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
+            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntityTimeZone: activeLegalEntity?.timeZone, legalEntities, branches, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
           </Suspense>
         </main>
       </div>

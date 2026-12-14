@@ -6,7 +6,7 @@ import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
 import { InventoryAvailabilityPanel } from "../../components/inventory-availability-panel.tsx";
-import { useInventoryMutations, useLocations, useStockBalances } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope, useLocations, useStockBalances } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { compareQuantities, summarizeStockBalances } from "../../utils.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
@@ -28,7 +28,7 @@ export function TransferModal({
   initialProductVariantId
 }: TransferModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
   const controlId = useId();
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");

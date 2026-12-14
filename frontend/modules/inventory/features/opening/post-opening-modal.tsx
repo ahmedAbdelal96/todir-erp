@@ -5,11 +5,10 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { Warehouse } from "../../types.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
-import { getLocalDateInputValue } from "../../../../components/formatting/date-formatter.ts";
 
 export interface PostOpeningModalProps {
   readonly isOpen: boolean;
@@ -29,7 +28,7 @@ export function PostOpeningModal({
   onOpeningPosted
 }: PostOpeningModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = getLocalDateInputValue();
+  const today = useInventoryScope().today;
 
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");

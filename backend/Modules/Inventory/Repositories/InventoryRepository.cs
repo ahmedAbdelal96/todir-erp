@@ -595,6 +595,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         IssueStockBatchRequest request, Guid correlationId, string? traceParent, CancellationToken ct,
         bool canOverrideNegativeStock = false)
     {
+        var purposeCode = string.IsNullOrWhiteSpace(request.PurposeCode) ? "AuthorizedManual" : request.PurposeCode.Trim();
+        if (purposeCode is not ("InternalConsumption" or "DepartmentUse" or "Samples" or "AuthorizedManual"))
+            throw new InventoryException("inventory.issue_purpose_invalid");
         if (request.DocumentId == Guid.Empty || request.Lines.Count is < 1 or > 500
             || request.Lines.Any(line => line.LineId == Guid.Empty)
             || request.Lines.Select(line => line.LineId).Distinct().Count() != request.Lines.Count
@@ -610,7 +613,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             SourceDocumentId = request.DocumentId,
             IdempotencyKey = $"issue-batch:{request.DocumentId:D}:{line.LineId:D}"
         }).ToArray();
-        var hash = Hash(new { request.DocumentId, Lines = request.Lines.Select((line, index) => new { line.LineId, Movement = normalized[index] }).ToArray() });
+        var hash = Hash(new { request.DocumentId, PurposeCode = purposeCode, Lines = request.Lines.Select((line, index) => new { line.LineId, Movement = normalized[index] }).ToArray() });
 
         var results = await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
@@ -646,7 +649,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             foreach (var movement in normalized)
                 operations.Add(await ConfirmMovementInTransactionAsync(context, tenant, actor, entity, movement,
                     MovementKind.Issue, correlationId, traceParent, token, canOverrideNegativeStock,
-                    batchLookupCache: batchLookupCache));
+                    reasonCode: purposeCode, batchLookupCache: batchLookupCache));
 
             var createdAt = clock.GetUtcNow();
             await using (var header = new NpgsqlCommand("insert into business_inventory.issue_batch(tenant_id,legal_entity_id,document_id,request_hash,line_count,created_by,created_at) values($1,$2,$3,$4,$5,$6,$7)", context.Connection, context.Transaction))

@@ -9,7 +9,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { OperationDetailModal } from "./operation-detail-modal.tsx";
-import { useMovementHistory, useStockAsOf, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useMovementHistory, useStockAsOf, useInventoryMutations, useInventoryScope } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { toQty } from "../../utils.ts";
 import type { InventoryMovement, Warehouse } from "../../types.ts";
@@ -22,7 +22,7 @@ export interface HistoryTabProps {
 
 export function HistoryTab({ legalEntityId, warehouses, canReverse = true }: HistoryTabProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
 
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
   const [selectedMovement, setSelectedMovement] = useState<InventoryMovement | null>(null);

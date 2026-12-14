@@ -9,7 +9,7 @@ import { QuantityDisplay } from "../../../../components/fields/quantity-display.
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useValuation, useReconciliation, useInventoryValueCorrections, useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useValuation, useReconciliation, useInventoryValueCorrections, useInventoryMutations, useInventoryScope } from "../../hooks/use-inventory-queries.ts";
 import { resolveInventoryReconciliationDisplayState, toQty, toMoneyVal } from "../../utils.ts";
 import type { Warehouse } from "../../types.ts";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -33,7 +33,7 @@ export function ValuationTab({
   warehouses
 }: ValuationTabProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
 
   const [asOfDate, setAsOfDate] = useState<string>(today);
   const [productVariantId, setProductVariantId] = useState<string>("");
