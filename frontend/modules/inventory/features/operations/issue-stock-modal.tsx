@@ -8,7 +8,7 @@ import { LocalDateField } from "../../../../components/fields/local-date-field.t
 import { Alert } from "../../../../components/primitives/alert.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
 import { InventoryAvailabilityPanel } from "../../components/inventory-availability-panel.tsx";
-import { useCompleteProductBalances, useInventoryLots, useInventoryMutations, useInventorySerials, useLocations } from "../../hooks/use-inventory-queries.ts";
+import { useCompleteProductBalances, useInventoryLots, useInventoryMutations, useInventoryScope, useInventorySerials, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { compareQuantities, multiplyQuantities, summarizeStockBalances } from "../../utils.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
@@ -32,6 +32,7 @@ interface IssueRecoverySnapshot {
   readonly warehouseId: string;
   readonly operationalDate: string;
   readonly postingDate: string;
+  readonly purposeCode: "InternalConsumption" | "DepartmentUse" | "Samples" | "AuthorizedManual";
   readonly allowNegativeOverride: boolean;
   readonly submitted: boolean;
 }
@@ -47,7 +48,7 @@ function readIssueRecovery(legalEntityId: string): IssueRecoverySnapshot | null 
         || typeof value.warehouseId !== "string" || typeof value.operationalDate !== "string"
         || typeof value.postingDate !== "string" || typeof value.allowNegativeOverride !== "boolean"
         || typeof value.submitted !== "boolean") return null;
-    return value as IssueRecoverySnapshot;
+    return { ...value, purposeCode: value.purposeCode ?? "AuthorizedManual" } as IssueRecoverySnapshot;
   } catch { return null; }
 }
 function saveIssueRecovery(snapshot: IssueRecoverySnapshot): void {
@@ -201,13 +202,14 @@ export interface IssueStockModalProps {
 
 export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, canOverrideNegative = false, canReadStock = true, canReadTraceability = true, initialProductVariantId, initialWarehouseId }: IssueStockModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
   const [initialRecovery] = useState(() => readIssueRecovery(legalEntityId));
   const [documentId, setDocumentId] = useState(() => initialRecovery?.documentId ?? crypto.randomUUID());
   const [lines, setLines] = useState<IssueLineDraft[]>(() => initialRecovery?.lines.map(line => ({ ...line })) ?? [{ ...newLine(), productVariantId: initialProductVariantId ?? "" }]);
   const [warehouseId, setWarehouseId] = useState(() => initialRecovery?.warehouseId ?? initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
   const [opDate, setOpDate] = useState(() => initialRecovery?.operationalDate ?? today);
   const [postDate, setPostDate] = useState(() => initialRecovery?.postingDate ?? today);
+  const [purposeCode, setPurposeCode] = useState<IssueStockBatchRequest["purposeCode"]>(() => initialRecovery?.purposeCode ?? "InternalConsumption");
   const [allowNegativeOverride, setAllowNegativeOverride] = useState(() => initialRecovery?.allowNegativeOverride ?? false);
   const [recoverySubmitted, setRecoverySubmitted] = useState(() => initialRecovery?.submitted ?? false);
   const [insufficientLineIds, setInsufficientLineIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -222,8 +224,8 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
 
   useEffect(() => {
     if (isCommitted) return;
-    saveIssueRecovery({ legalEntityId, documentId, lines, warehouseId, operationalDate: opDate, postingDate: postDate, allowNegativeOverride, submitted: recoverySubmitted });
-  }, [legalEntityId, documentId, lines, warehouseId, opDate, postDate, allowNegativeOverride, recoverySubmitted, isCommitted]);
+    saveIssueRecovery({ legalEntityId, documentId, lines, warehouseId, operationalDate: opDate, postingDate: postDate, purposeCode: purposeCode ?? "InternalConsumption", allowNegativeOverride, submitted: recoverySubmitted });
+  }, [legalEntityId, documentId, lines, warehouseId, opDate, postDate, purposeCode, allowNegativeOverride, recoverySubmitted, isCommitted]);
 
   const normalizedLines = useMemo(() => lines.map((line) => ({
     line,
@@ -252,6 +254,7 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
       setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
       setOpDate(today);
       setPostDate(today);
+      setPurposeCode("InternalConsumption");
       setAllowNegativeOverride(false);
       setInsufficientLineIds(new Set());
       setLineErrors({});
@@ -290,6 +293,7 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
 
     const request: IssueStockBatchRequest = {
         documentId,
+        purposeCode: purposeCode ?? "InternalConsumption",
         lines: normalizedLines.map(({ line, quantity }) => ({
           lineId: line.id,
           movement: {
@@ -310,7 +314,7 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
           }
         }))
       };
-    saveIssueRecovery({ legalEntityId, documentId, lines, warehouseId, operationalDate: opDate, postingDate: postDate, allowNegativeOverride, submitted: true });
+    saveIssueRecovery({ legalEntityId, documentId, lines, warehouseId, operationalDate: opDate, postingDate: postDate, purposeCode: purposeCode ?? "InternalConsumption", allowNegativeOverride, submitted: true });
     setRecoverySubmitted(true);
     try {
       const result = await issueStockBatch.mutateAsync(request);
@@ -351,6 +355,15 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
           </label>
           <LocalDateField label={t("operations.operationalDate")} value={opDate} onChange={(value) => setOpDate(value ?? "")} isDisabled={recoverySubmitted} />
           <LocalDateField label={t("operations.postingDate")} value={postDate} onChange={(value) => setPostDate(value ?? "")} isDisabled={recoverySubmitted} />
+          <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+            {t("operations.issuePurpose")}
+            <select value={purposeCode ?? "InternalConsumption"} onChange={(event) => setPurposeCode(event.target.value as IssueStockBatchRequest["purposeCode"])} disabled={recoverySubmitted} required aria-label={t("operations.issuePurpose")} style={selectStyle}>
+              <option value="InternalConsumption">{t("operations.issuePurposes.internalConsumption")}</option>
+              <option value="DepartmentUse">{t("operations.issuePurposes.departmentUse")}</option>
+              <option value="Samples">{t("operations.issuePurposes.samples")}</option>
+              <option value="AuthorizedManual">{t("operations.issuePurposes.authorizedManual")}</option>
+            </select>
+          </label>
         </div>
         {lines.map((line, index) => <IssueLineEditor
           key={line.id}

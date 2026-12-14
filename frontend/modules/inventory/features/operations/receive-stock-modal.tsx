@@ -6,7 +6,7 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useInventoryMutations, useInventoryProfile, useLocations, useReceiptTraceabilityOptions } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryProfile, useInventoryScope, useLocations, useReceiptTraceabilityOptions } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { multiplyQuantities } from "../../utils.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
@@ -248,7 +248,7 @@ export function ReceiveStockModal({
   initialWarehouseId
 }: ReceiveStockModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
   const [initialRecovery] = useState(() => readReceiptRecovery(legalEntityId));
   const [documentId, setDocumentId] = useState(() => initialRecovery?.documentId ?? crypto.randomUUID());
   const [lines, setLines] = useState<ReceiptLineDraft[]>(() => initialRecovery?.lines.map(line => ({ ...line })) ?? [newReceiptLine(initialProductVariantId)]);
@@ -349,8 +349,8 @@ export function ReceiveStockModal({
       setDocumentId(crypto.randomUUID());
       setLines([newReceiptLine(initialProductVariantId)]);
       setWarehouseId(initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
-      setOpDate(new Date().toISOString().slice(0, 10));
-      setPostDate(new Date().toISOString().slice(0, 10));
+      setOpDate(today);
+      setPostDate(today);
       setCurrency("");
       setLineErrors({});
       setSuccessMessage(t(result.idempotentReplay ? "operations.batchReceiptReplay" : "operations.batchReceiptSuccess", { count: result.operations.length }));

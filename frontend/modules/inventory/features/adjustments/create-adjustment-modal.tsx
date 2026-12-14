@@ -5,7 +5,7 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useInventoryMutations, useLocations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
 import type { AdjustmentDirection, AdjustmentReason, Warehouse } from "../../types.ts";
@@ -41,7 +41,7 @@ export function CreateAdjustmentModal({
   onAdjustmentCreated
 }: CreateAdjustmentModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");
   const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");

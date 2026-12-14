@@ -108,6 +108,12 @@ describe("Formatting & Domain Value Contracts", () => {
     assert.equal(getLocalDateInputValue(localAfternoon), "2026-12-11");
   });
 
+  it("builds date-input defaults from the legal entity business timezone", () => {
+    const instant = new Date("2026-12-14T23:30:00.000Z");
+    assert.equal(getLocalDateInputValue(instant, "Africa/Cairo"), "2026-12-15");
+    assert.equal(getLocalDateInputValue(instant, "America/New_York"), "2026-12-14");
+  });
+
   it("uses natural Arabic month names for long dates", () => {
     const formattedDate = formatDate("2026-05-15", { locale: "ar-u-nu-latn", dateStyle: "long" });
     assert.match(formattedDate, /مايو/);

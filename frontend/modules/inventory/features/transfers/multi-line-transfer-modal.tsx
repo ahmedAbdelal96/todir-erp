@@ -4,7 +4,7 @@ import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useInventoryMutations, useLocations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope, useLocations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import { useProductUoms } from "../../../catalog/public.ts";
 import type { CreateTransferDocumentRequest, TransferDocumentLineRequest, Warehouse } from "../../types.ts";
@@ -82,7 +82,7 @@ export interface MultiLineTransferModalProps {
 
 export function MultiLineTransferModal({ isOpen, onClose, legalEntityId, warehouses }: MultiLineTransferModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [sourceLocationId, setSourceLocationId] = useState("");
   const [destinationWarehouseId, setDestinationWarehouseId] = useState("");

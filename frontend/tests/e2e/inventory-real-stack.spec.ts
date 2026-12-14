@@ -238,6 +238,12 @@ function readInventoryFinancialEffects(documentId: string): string {
     );`).trim();
 }
 
+function readInventoryIssuePurpose(documentId: string): string[] {
+  if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory issue purpose snapshot requires a canonical document identity.");
+  const result = executeDisposableAdminSql(`SELECT coalesce(array_to_string(array_agg(DISTINCT reason_code ORDER BY reason_code),','),'') FROM business_inventory.inventory_operation WHERE source_module='inventory' AND source_document_id='${documentId}'::uuid;`).trim();
+  return result ? result.split(",") : [];
+}
+
 function readInventoryMovementSummary(documentId: string): { movementCount: number; signedBaseQuantity: number } {
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory movement snapshot requires a canonical document identity.");
   const result = executeDisposableAdminSql(`SELECT concat_ws('|',count(*),coalesce(sum(signed_base_quantity),0)) FROM business_inventory.stock_movement_entry WHERE source_module='inventory' AND source_document_id='${documentId}'::uuid;`).trim();
@@ -1071,6 +1077,23 @@ test.describe("Inventory operational excellence real stack", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     const entityId = await page.locator("#entity-select").inputValue();
+    const sessionContextResponse = await page.request.get("/api/v1/session/context");
+    expect(sessionContextResponse.status(), "session context provides the active legal entity timezone").toBe(200);
+    const sessionContext = await sessionContextResponse.json() as {
+      context?: { legalEntities?: readonly { id: string; timeZone: string }[] };
+    };
+    const businessTimeZone = sessionContext.context?.legalEntities?.find(entity => entity.id === entityId)?.timeZone;
+    expect(businessTimeZone, "the active legal entity has a configured business timezone").toBeTruthy();
+    const expectedBusinessDate = await page.evaluate((timeZone) => {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(new Date());
+      const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+      return `${part("year")}-${part("month")}-${part("day")}`;
+    }, businessTimeZone!);
     const headers = { "X-Legal-Entity-Id": entityId };
     const warehouses = await getInventory<readonly { id: string; code: string; name: string; status: string }[]>(page, entityId, "warehouses");
     const warehouse = warehouses.find((item) => item.code === "MAIN" && item.status === "Active");
@@ -1116,6 +1139,8 @@ test.describe("Inventory operational excellence real stack", () => {
     const expectedPostingDate = await postingDateField.inputValue();
     expect(expectedOperationalDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(expectedPostingDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(expectedOperationalDate).toBe(expectedBusinessDate);
+    expect(expectedPostingDate).toBe(expectedBusinessDate);
     const priorOperationalDate = new Date(`${expectedOperationalDate}T00:00:00.000Z`);
     priorOperationalDate.setUTCDate(priorOperationalDate.getUTCDate() - 1);
     const selectedOperationalDate = priorOperationalDate.toISOString().slice(0, 10);
@@ -1286,7 +1311,9 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(issueDialog.getByRole("alert")).toBeVisible();
     expect(issueCommitStatus).toBe(201);
     expect(issueBodies).toHaveLength(1);
-    const issueBody = issueBodies[0] as { documentId: string; lines: readonly unknown[] };
+    const issueBody = issueBodies[0] as { documentId: string; purposeCode: string; lines: readonly unknown[] };
+    expect(issueBody.purposeCode).toBe("InternalConsumption");
+    expect(readInventoryIssuePurpose(issueBody.documentId)).toEqual(["InternalConsumption"]);
     const issueEffectsBeforeReplay = readInventoryFinancialEffects(issueBody.documentId);
     expect(issueEffectsBeforeReplay.split("|")[0]).toBe("2");
     expect(issueBody.lines).toHaveLength(2);
@@ -2552,8 +2579,10 @@ test.describe("Inventory operational excellence real stack", () => {
     });
 
     const scanInput = detailDialog.getByPlaceholder("امسح الباركود أو كود الصنف", { exact: true });
+    await scanInput.focus();
+    await expect(scanInput).toBeFocused();
     await scanInput.fill(lotNumber);
-    await detailDialog.getByRole("button", { name: "تطبيق المسح", exact: true }).click();
+    await scanInput.press("Enter");
     await expect.poll(() => intercepted).toBe(true);
 
     await page.reload();

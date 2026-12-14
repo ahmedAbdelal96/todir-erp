@@ -5,7 +5,7 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { Checkbox } from "../../../../components/primitives/checkbox.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
-import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 
 export interface ReceiveTransferModalProps {
@@ -24,7 +24,7 @@ export function ReceiveTransferModal({
   remainingQuantity
 }: ReceiveTransferModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
 
   const [quantity, setQuantity] = useState(String(remainingQuantity > 0 ? remainingQuantity : 1));
   const [opDate, setOpDate] = useState(today);

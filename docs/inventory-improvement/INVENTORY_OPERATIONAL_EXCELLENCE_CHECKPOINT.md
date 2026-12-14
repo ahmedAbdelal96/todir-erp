@@ -4,6 +4,37 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
+## Current verified checkpoint — 2026-12-14
+
+Tested source: `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`.
+All five remaining executable rows from the bounded 32-row assignment are
+reconciled to PASS. Ledger status: **109 PASS / 0 PARTIAL / 1 OWNER-APPROVED
+DEFERRED** among 110 engineering rows. No further implementation is in this
+bounded assignment. IN29 and extended-capacity certification remain governed
+deferrals; IN35 is human acceptance.
+
+- Real-stack disposable run `inv-final-five-row-closure-20261214`: 345 ordered
+  scripts / 31 manifests + Development Seed; Playwright 2/2; receipt/issue
+  persistence and retry idempotency, Enter-key scanner replay, API and Vite
+  readiness, owned-resource cleanup verified. Traces inspected.
+- Final source changes: timezone-aware Inventory defaults across forms; explicit
+  stable issue-purpose contract and localized selector; POS latency fixture
+  valid signed entitlement; test-tenant RLS context; disposable-runner
+  acceptance environment aliases; corresponding unit/browser/PostgreSQL tests
+  and OpenAPI schema.
+- Frontend typecheck, frontend architecture/localization, Vite build, API
+  contract/drift, formatting 11/11 and API Debug build succeeded. POS repeated
+  read acceptance passed 1/1; previously valid POS/authorization/workflow
+  evidence was reused.
+- Source commit `df37576684d2644d87e2d2d1d5d1395a0f3df3f4` contains the verified
+  production, test, runner and OpenAPI changes. Manifest/checksums and this
+  closure reconciliation are documentation-only and bind to that tested
+  source. Remote `origin/dev` was fetched and remains the expected ancestor
+  `e8d2245e0628e918c73990c4b180842c2562908e`.
+- Next action: verify documentation checksums and full diff, commit the
+  documentation-only closure, push both commits once, verify remote SHA and a
+  clean worktree. Do not claim `MODULE COMPLETE`.
+
 ## Current execution checkpoint — 2026-12-14
 
 Continuation checkpoint: `f635d790534c26e9f41113a63d92d2e8da094e5a`;

@@ -5,7 +5,7 @@ import { Button } from "../../../../components/primitives/button.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { LocalDateField } from "../../../../components/fields/local-date-field.tsx";
 import { InventoryProductPicker } from "../../components/inventory-product-picker.tsx";
-import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
+import { useInventoryMutations, useInventoryScope } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 
 export interface CreateLotModalProps {
@@ -24,7 +24,7 @@ export function CreateLotModal({
   onLotCreated
 }: CreateLotModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useInventoryScope().today;
   const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
 
   const [productId, setProductId] = useState(initialProductVariantId ?? "");

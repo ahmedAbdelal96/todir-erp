@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
 using Modules.Catalog.DTOs;
 using Modules.Catalog.Entities;
 using Modules.Catalog.Repositories;
@@ -537,11 +538,25 @@ public sealed class InventoryPostgresIntegrationTests
         IssueStockBatchLineRequest Line(decimal quantity) => new(Guid.CreateVersion7(),
             new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, quantity, today, today,
                 "caller-key-is-normalized", "inventory", null, LotId: lot.Id));
-        var request = new IssueStockBatchRequest(documentId, Enumerable.Range(0, 20).Select(_ => Line(1m)).ToArray());
+        var request = new IssueStockBatchRequest(documentId, Enumerable.Range(0, 20).Select(_ => Line(1m)).ToArray(), "InternalConsumption");
         var before = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
         var posted = await repository.IssueBatchAsync(tenant, actorId, entityId, request, Guid.CreateVersion7(), null, default);
         Assert.False(posted.IdempotentReplay);
         Assert.Equal(20, posted.Operations.Count);
+        await using (var purposeConnection = await dataSource.OpenConnectionAsync())
+        {
+            await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", purposeConnection))
+            {
+                tenantContext.Parameters.AddWithValue(tenantId.ToString("D"));
+                await tenantContext.ExecuteNonQueryAsync();
+            }
+            await using var purposeCommand = new NpgsqlCommand("select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and id=any($3) and reason_code=$4", purposeConnection);
+            purposeCommand.Parameters.AddWithValue(tenantId);
+            purposeCommand.Parameters.AddWithValue(entityId);
+            purposeCommand.Parameters.AddWithValue(posted.Operations.Select(operation => operation.OperationId).ToArray());
+            purposeCommand.Parameters.AddWithValue("InternalConsumption");
+            Assert.Equal(20L, Convert.ToInt64(await purposeCommand.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
+        }
         var afterPost = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
         Assert.Equal(before.Operations + 20, afterPost.Operations);
         Assert.Equal(before.Movements + 20, afterPost.Movements);
@@ -558,6 +573,9 @@ public sealed class InventoryPostgresIntegrationTests
         var changed = request with { Lines = [request.Lines[0], request.Lines[1] with { Movement = request.Lines[1].Movement with { EnteredQuantity = 2m } }, .. request.Lines.Skip(2)] };
         var conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId,
             entityId, changed, Guid.CreateVersion7(), null, default));
+        Assert.Equal("inventory.idempotency_conflict", conflict.Code);
+        conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId,
+            entityId, request with { PurposeCode = "DepartmentUse" }, Guid.CreateVersion7(), null, default));
         Assert.Equal("inventory.idempotency_conflict", conflict.Code);
         var addedLine = request with { Lines = [.. request.Lines, Line(1m)] };
         conflict = await Assert.ThrowsAsync<InventoryException>(() => repository.IssueBatchAsync(tenant, actorId,

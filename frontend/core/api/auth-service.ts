@@ -14,7 +14,7 @@ export interface SessionSnapshot {
   readonly authenticated: boolean;
   readonly tenantId: string;
   readonly context?: {
-    readonly legalEntities: ReadonlyArray<{ readonly id: string; readonly code: string; readonly name: string }>;
+    readonly legalEntities: ReadonlyArray<{ readonly id: string; readonly code: string; readonly name: string; readonly timeZone: string; readonly locale: string }>;
     readonly branches: ReadonlyArray<{ readonly id: string; readonly legalEntityId: string; readonly code: string; readonly name: string }>;
   } | undefined;
   readonly session?: {

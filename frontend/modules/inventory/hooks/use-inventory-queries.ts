@@ -6,6 +6,7 @@ import type { WorkspaceOutletContext } from "../../../app/router/route-contract.
 import { useOutletContext } from "react-router-dom";
 import { loadSessionContext } from "../../../core/api/auth-service.ts";
 import { inventoryApi } from "../services/inventory-api.ts";
+import { getLocalDateInputValue } from "../../../components/formatting/date-formatter.ts";
 import type {
   AdjustStockRequest,
   ChangeStockStatusRequest,
@@ -45,6 +46,7 @@ export interface InventoryScopeOptions {
 export function useInventoryScope(options?: InventoryScopeOptions) {
   let contextEntityId: string | undefined;
   let baseCurrencyCode: string | undefined;
+  let timeZone: string | undefined;
   try {
     const context = useLegalEntityContext();
     contextEntityId = context?.legalEntityId;
@@ -52,8 +54,15 @@ export function useInventoryScope(options?: InventoryScopeOptions) {
   } catch {
     // Rendered outside RuntimeProvider
   }
+  try {
+    const outletContext = useOutletContext<WorkspaceOutletContext | undefined>();
+    timeZone = outletContext?.legalEntityTimeZone
+      ?? outletContext?.legalEntities?.find(item => item.id === (options?.legalEntityId ?? outletContext.legalEntityId))?.timeZone;
+  } catch {
+    // Non-routed consumers fall back to the browser's local calendar date.
+  }
   const legalEntityId = options?.legalEntityId ?? contextEntityId ?? "";
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateInputValue(new Date(), timeZone);
   return {
     legalEntityId,
     baseCurrencyCode,
