@@ -7,8 +7,8 @@ statements; they are preserved as evidence history.
 ## Current execution checkpoint — 2026-12-14
 
 Continuation checkpoint: `f635d790534c26e9f41113a63d92d2e8da094e5a`;
-repository base: `60ea96c4b17ce07e84c1b8c7d285f172a66acfea`. Latest tested
-worktree remains NOT_COMPLETE with 104 PASS / 5 PARTIAL and 1
+verified implementation/test candidate: `ec0800483f0c95c85b8b75938c9dc6bf0f334cad`.
+Latest tested source remains NOT_COMPLETE with 104 PASS / 5 PARTIAL and 1
 OWNER-APPROVED DEFERRED engineering rows.
 IN29 is separately governed/deferred; approved extended-capacity certification
 remains deferred; IN35 is human operational acceptance.

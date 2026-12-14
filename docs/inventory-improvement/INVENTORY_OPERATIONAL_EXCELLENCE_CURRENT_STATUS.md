@@ -6,10 +6,11 @@ that were subsequently superseded.
 
 ## Current acceptance checkpoint — 2026-12-14
 
-The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and is based
-on published commit `60ea96c4b17ce07e84c1b8c7d285f172a66acfea`. The current
-tested worktree includes later source changes and has not yet been committed;
-therefore `c2ea003...` is the base SHA, not the final tested-source identity.
+The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and the
+verified implementation/test candidate was pushed as
+`ec0800483f0c95c85b8b75938c9dc6bf0f334cad`. The final manifest/checksum
+reconciliation is documentation-only; no implementation or test source changed
+after the listed verification.
 Product Owner small-fixture guidance was followed and existing
 large-volume/UI measurements were reused without rerunning.
 

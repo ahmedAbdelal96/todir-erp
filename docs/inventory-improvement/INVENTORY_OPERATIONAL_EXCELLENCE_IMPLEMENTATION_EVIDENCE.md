@@ -2,8 +2,9 @@
 
 ## Latest current evidence — 2026-12-14
 
-Published base: `60ea96c4b17ce07e84c1b8c7d285f172a66acfea`; current worktree
-contains the focused changes listed below and is not yet committed.
+Verified implementation/test candidate: `ec0800483f0c95c85b8b75938c9dc6bf0f334cad`.
+The only changes after its verification are this documentation, manifest and
+checksum reconciliation.
 
 - Final bounded acceptance reconciliation is **104 PASS / 5 PARTIAL / 1
   OWNER-APPROVED DEFERRED** among 110 engineering rows. New mappings close INV-18 from the factor-12 POS

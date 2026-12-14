@@ -2,13 +2,13 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "60ea96c4b17ce07e84c1b8c7d285f172a66acfea",
-  "candidateStatus": "NOT_COMPLETE. Published base commit 60ea96c4b17ce07e84c1b8c7d285f172a66acfea; tested worktree changes are pending commit. Current ledger: 104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED of 110 engineering rows. Remaining executable PARTIAL: INV-26, INV-28, T28, T44, IN09. IN33 extended capacity and IN29 are separately governed/deferred; IN35 is human operational acceptance. No MODULE COMPLETE or production certification.",
+  "sourceSha": "ec0800483f0c95c85b8b75938c9dc6bf0f334cad",
+  "candidateStatus": "NOT_COMPLETE. Verified implementation/test candidate ec0800483f0c95c85b8b75938c9dc6bf0f334cad is pushed to origin/dev. Current ledger: 104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED of 110 engineering rows. Remaining executable PARTIAL: INV-26, INV-28, T28, T44, IN09. IN33 extended capacity and IN29 are separately governed/deferred; IN35 is human operational acceptance. This record/checksum follow-up is documentation-only. No MODULE COMPLETE or production certification.",
   "execution": "Local only. Latest focused PostgreSQL/API acceptance: Inventory authorization/restart 2/2 in inventory-auth-restart-final-20261214; 20-line receipt/issue/transfer stable replay 3/3 in inventory-20-line-replay-final-20261214. The final real-stack count-selection Playwright test passed 1/1 in inventory-count-default-final2-20261214; the owned container and bind directory were cleaned. Frontend typecheck, frontend architecture/localization and Vite Release build passed after final UI/test edits. Previous tested platform, Inventory, POS, owner, financial, browser and bounded performance evidence is retained at its actual source/run identity; no unrelated full-suite rerun.",
   "currentClosureRuntime": "Current focused continuation: API authorization/restart and host recreation 2/2 (inventory-auth-restart-final-20261214); 20-line receipt, issue and transfer stable replay/changed-payload/partial receipt 3/3 (inventory-20-line-replay-final-20261214); real-stack count warehouse selection 1/1 (inventory-count-default-final2-20261214), inspected screenshot and cleanup verified. Current ledger 104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED among 110 engineering rows; five executable gaps remain. Prior final lifecycle PostgreSQL regression remains 5/5 across two disposable runtimes, and focused Inventory PostgreSQL financial/UOM evidence remains 3/3. No module completion.",
   "latestVerification": {
     "verifiedAt": "2026-12-14",
-    "basedOnSha": "60ea96c4b17ce07e84c1b8c7d285f172a66acfea",
+    "basedOnSha": "ec0800483f0c95c85b8b75938c9dc6bf0f334cad",
     "status": "NOT_COMPLETE",
     "ledger": "112 rows: 104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED among 110 engineering rows; remaining executable PARTIAL: INV-26, INV-28, T28, T44, IN09; IN33 extended capacity and IN29 separately governed/deferred; IN35 human operational acceptance",
     "postCorrectionBuild": "IntegrationTests Release build succeeded with 0 warnings/errors after correcting the module lifecycle command scope parser and analyzer findings",
@@ -32,7 +32,7 @@
     "frontendTypecheck": "PASS: pnpm run typecheck after the final Inventory E2E source edit.",
     "frontendArchitectureAndLocalization": "PASS: pnpm run architecture:frontend; module boundaries, fixture verification and localization parity/hardcoded-copy guard all passed after final frontend changes.",
     "frontendReleaseBuild": "PASS: pnpm --dir frontend build; Vite transformed 2,410 modules. Existing large-chunk warning remains; build completed successfully.",
-    "sourceBinding": "Published base commit 60ea96c4b17ce07e84c1b8c7d285f172a66acfea. Final worktree API authorization/restart tests passed 2/2 in inventory-auth-restart-final-20261214; 20-line receipt/issue/transfer replay passed 3/3 in inventory-20-line-replay-final-20261214; focused real-stack count warehouse selection passed 1/1 in inventory-count-default-final2-20261214 with inspected Arabic screenshot and runner cleanup. InventoryTests and IntegrationTests Release builds and existing platform/POS/frontend gates are recorded in Current Status. Final commit SHA is reported after publication."
+    "sourceBinding": "Verified implementation/test candidate ec0800483f0c95c85b8b75938c9dc6bf0f334cad is pushed to origin/dev. API authorization/restart tests passed 2/2 in inventory-auth-restart-final-20261214; 20-line receipt/issue/transfer replay passed 3/3 in inventory-20-line-replay-final-20261214; focused real-stack count warehouse selection passed 1/1 in inventory-count-default-final2-20261214 with inspected Arabic screenshot and runner cleanup. InventoryTests and IntegrationTests Release builds and existing platform/POS/frontend gates are recorded in Current Status. Only documentation/manifest/checksum files changed after the tested source candidate."
   },
   "previousEngineeringClosureSnapshot": {
     "superseded": true,
