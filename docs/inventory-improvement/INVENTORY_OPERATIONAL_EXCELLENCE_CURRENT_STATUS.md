@@ -6,9 +6,9 @@ that were subsequently superseded.
 
 ## Current acceptance checkpoint — 2026-12-14
 
-The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a`.
-This is a local tested worktree; its final commit identity is recorded after
-publication. Product Owner small-fixture guidance was followed and existing
+The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and the
+tested/published source commit is `dfbe5eb4821075880e0ffb4843e66c2131f9709a`.
+Product Owner small-fixture guidance was followed and existing
 large-volume/UI measurements were reused without rerunning.
 
 - Platform lifecycle: fresh-tenant PostgreSQL/API acceptance passed 1/1 in

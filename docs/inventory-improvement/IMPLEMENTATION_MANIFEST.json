@@ -2,13 +2,13 @@
   "capability": "inventory-operational-excellence",
   "status": "NOT_COMPLETE",
   "startingSha": "19b6db52769bb1a392632315ea55eac8fbe1ee1e",
-  "sourceSha": "f635d790534c26e9f41113a63d92d2e8da094e5a",
-  "candidateStatus": "NOT_COMPLETE. Tested worktree includes platform lifecycle source committed at 4cdee17a and reservation UI/E2E corrections validated locally; final source SHA is recorded after commit. Current ledger: 90 PASS / 20 PARTIAL of 110 engineering rows; IN29 is separately governed/deferred and IN35 is human operational acceptance. Existing capacity deferrals remain. No MODULE COMPLETE or production certification.",
+  "sourceSha": "dfbe5eb4821075880e0ffb4843e66c2131f9709a",
+  "candidateStatus": "NOT_COMPLETE. Tested source commit dfbe5eb4821075880e0ffb4843e66c2131f9709a. Current ledger: 90 PASS / 20 PARTIAL of 110 engineering rows; IN29 is separately governed/deferred and IN35 is human operational acceptance. Existing capacity deferrals remain. No MODULE COMPLETE or production certification.",
   "execution": "Local only. Disposable PostgreSQL runners applied 339 ordered scripts / 29 manifests plus Development Seed and cleaned exact container/bind data. Runtime IDs inv-closure-fast-20261213 and inv-closure-fast-retry-20261213. First focused run: four of five API cases passed; the count-export test expectation was corrected for exact six-decimal CSV formatting, then rerun alone and passed 1/1. Second run also passed real-stack Playwright 2/2. IntegrationTests, InventoryTests, Debug API and AnalysisWorker builds passed with 0 warnings/errors; frontend typecheck passed. Inventory closure unit tests passed 6/6 with 30-row serializer fixture.",
   "currentClosureRuntime": "Final lifecycle PostgreSQL regression: 5/5 across two disposable runtimes after 342 ordered scripts / 29 manifests + Development Seed. Runs 267d57b5-9f0b-42a8-b7f0-d118905479e7 (2/2) and e2223277-628b-4974-9ab8-ad57f4e0f440 (3/3). The new in-flight entitlement-revocation case reproduced a final-persistence race; ModuleLifecycleCommands now checks the durable expected entitlement version, signed snapshot, and module membership for every purchasable outcome. Focused Inventory PostgreSQL 3/3: a12c498d-44c1-4219-a242-c2c80c896b40, independent EGP 29 opening reconciliation, adjustment audit/cutoff/replay, transfer UOM snapshot. Frontend typecheck passed. Overall ledger remains 90 PASS / 20 PARTIAL; no module completion.",
   "latestVerification": {
     "verifiedAt": "2026-12-14",
-    "basedOnSha": "f635d790534c26e9f41113a63d92d2e8da094e5a",
+    "basedOnSha": "dfbe5eb4821075880e0ffb4843e66c2131f9709a",
     "status": "NOT_COMPLETE",
     "ledger": "112 rows: 90 PASS / 20 PARTIAL among 110 engineering rows; IN29 separately governed/deferred; IN35 human operational acceptance",
     "postCorrectionBuild": "IntegrationTests Release build succeeded with 0 warnings/errors after correcting the module lifecycle command scope parser and analyzer findings",
@@ -29,7 +29,7 @@
     "finalPlatformLifecycle": "PASS 5/5 on two seeded disposable PostgreSQL runtimes (342 ordered scripts / 29 manifests + Development Seed each). TRX runs 267d57b5-9f0b-42a8-b7f0-d118905479e7 (2/2) and e2223277-628b-4974-9ab8-ad57f4e0f440 (3/3): fresh tenant replay, entitlement revocation during final persistence and before completion, stale lease rejection, single concurrent winner. Exact TRX files under backend/Tests/Integration/TestResults/platform-lifecycle-{current,followup}-20261214.trx.",
     "finalInventoryFocused": "PASS 3/3 on disposable inventory-financial-followup-20261214; TRX run a12c498d-44c1-4219-a242-c2c80c896b40. Independent EGP 29 valued opening, adjustment actor audit/cutoff/replay, Catalog conversion snapshot retained through transfer.",
     "frontendTypecheck": "PASS: pnpm run typecheck after current frontend changes.",
-    "sourceBinding": "Candidate source changes are locally verified. Full source and tested commit identities will be set in the publication update; baseline f635d790534c26e9f41113a63d92d2e8da094e5a."
+    "sourceBinding": "Tested source commit dfbe5eb4821075880e0ffb4843e66c2131f9709a. Platform lifecycle final acceptance 5/5 across runs 267d57b5-9f0b-42a8-b7f0-d118905479e7 and e2223277-628b-4974-9ab8-ad57f4e0f440; focused Inventory PostgreSQL 3/3 run a12c498d-44c1-4219-a242-c2c80c896b40; IntegrationTests Release build 0 warnings/errors; frontend typecheck passed. Manifest/checksum metadata changes are documentation-only."
   },
   "previousEngineeringClosureSnapshot": {
     "superseded": true,

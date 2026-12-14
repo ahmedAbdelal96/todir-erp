@@ -1217,6 +1217,8 @@ The final published source SHA is recorded by the delivery checkpoint.
 
 # 2026-12-14 — Final entitlement race and focused Inventory verification
 
+Tested source commit: `dfbe5eb4821075880e0ffb4843e66c2131f9709a`.
+
 - The focused platform regression initially reproduced a real activation race:
   entitlement version 2 removed Quality while its durable activation was in
   Provisioning, but final persistence previously checked membership only for

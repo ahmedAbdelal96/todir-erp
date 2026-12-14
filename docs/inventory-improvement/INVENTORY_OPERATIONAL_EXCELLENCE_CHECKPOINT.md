@@ -6,9 +6,10 @@ statements; they are preserved as evidence history.
 
 ## Current execution checkpoint — 2026-12-14
 
-Baseline: `f635d790534c26e9f41113a63d92d2e8da094e5a`. Local changes are
-preserved; final commit identity is pending publication. The assignment has
-not been marked complete.
+Baseline: `f635d790534c26e9f41113a63d92d2e8da094e5a`. Tested source commit:
+`dfbe5eb4821075880e0ffb4843e66c2131f9709a`. The assignment remains
+NOT_COMPLETE; 20 engineering rows are still PARTIAL, IN29 is separately
+deferred, and IN35 is human operational acceptance.
 
 - Platform activation accepted for its bounded scope: disposable seeded run
   `inventory-platform-regression-20261214`, 29/29; test
