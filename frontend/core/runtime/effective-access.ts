@@ -244,30 +244,15 @@ export function isModuleOperational(
 
   // Lifecycle status check
   const rawStatus = access.moduleStatuses?.[moduleId] ?? access.moduleStatuses?.[normalized];
-  if (rawStatus) {
-    const status = rawStatus.toLowerCase();
+  // Missing or unknown lifecycle state is not an implicit grant. The API
+  // supplies an explicit state for every registered module; fail closed if a
+  // stale or incomplete projection reaches the browser.
+  if (!rawStatus) return false;
 
-    // Inactive / unready / disabled statuses
-    if (
-      status === "requested" ||
-      status === "validating" ||
-      status === "provisioning" ||
-      status === "awaitinggolive" ||
-      status === "disabled" ||
-      status === "failed" ||
-      status === "deactivated"
-    ) {
-      return false;
-    }
-
-    // Historical read-only / wind-down statuses
-    if (status === "readonly" || status === "winddown") {
-      return allowReadOnly;
-    }
-  }
-
-  // Default for entitled modules without a disabling instance status is Active
-  return true;
+  const status = rawStatus.toLowerCase();
+  if (status === "active") return true;
+  if (status === "readonly" || status === "winddown") return allowReadOnly;
+  return false;
 }
 
 export function isModuleReadOnly(

@@ -61,25 +61,47 @@ public sealed class NpgsqlModuleLifecycleEnforcer(
             await setTenant.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        if (legalEntityId.HasValue)
+        {
+            await using var scopeCommand = new NpgsqlCommand("select exists(select 1 from platform.legal_entity where tenant_id = $1 and id = $2)", connection, tx);
+            scopeCommand.Parameters.AddWithValue(tenantId.Value);
+            scopeCommand.Parameters.AddWithValue(legalEntityId.Value);
+            if (!(bool)(await scopeCommand.ExecuteScalarAsync(cancellationToken) ?? false))
+            {
+                await tx.CommitAsync(cancellationToken);
+                return new ModuleAccessDecision(false, false, "Disabled", "scope.invalid");
+            }
+        }
+
         // Scoped Module Instance Status Resolution (LegalEntity override, fallback to Tenant scope)
         const string instanceSql = """
-            select status from platform.module_instance
+            select scope_type, status from platform.module_instance
             where tenant_id = $1 and lower(module_id) = lower($2)
               and (
                 (scope_type = 'legal_entity' and scope_id = $3)
                 or (scope_type = 'tenant')
               )
-            order by case when scope_type = 'legal_entity' then 0 else 1 end
-            limit 1
+            order by case when scope_type = 'legal_entity' then 0 else 1 end, id
             """;
         await using var command = new NpgsqlCommand(instanceSql, connection, tx);
         command.Parameters.AddWithValue(tenantId.Value);
         command.Parameters.AddWithValue(normalizedModuleId);
-        command.Parameters.AddWithValue((object?)legalEntityId ?? DBNull.Value);
-        var rawStatusObj = await command.ExecuteScalarAsync(cancellationToken);
+        command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid, (object?)legalEntityId ?? DBNull.Value);
+        var scopedStatuses = new List<(string ScopeType, string Status)>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken)) scopedStatuses.Add((reader.GetString(0), reader.GetString(1)));
+        }
         await tx.CommitAsync(cancellationToken);
 
-        var rawStatus = rawStatusObj?.ToString();
+        var exact = legalEntityId.HasValue
+            ? scopedStatuses.Where(row => string.Equals(row.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase)).ToArray()
+            : [];
+        var tenant = scopedStatuses.Where(row => string.Equals(row.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact.Length > 1 || (!legalEntityId.HasValue && tenant.Length > 1) || (legalEntityId.HasValue && exact.Length == 0 && tenant.Length > 1))
+            return new ModuleAccessDecision(false, false, "Disabled", "module.instance_ambiguous");
+
+        var rawStatus = exact.Length == 1 ? exact[0].Status : tenant.Length == 1 ? tenant[0].Status : null;
         return EvaluateStatus(rawStatus, manifest.Purchasable, isMutation);
     }
 

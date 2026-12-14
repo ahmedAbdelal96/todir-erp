@@ -107,6 +107,7 @@ public interface IModuleLifecycleContributor
 }
 
 public sealed record ModuleLifecycleOperationContext(Guid OperationId, string IdempotencyKey);
+public sealed record ModuleLifecycleOperationProgress(string Step, long LeaseEpoch);
 
 /// <summary>Lifecycle side effects that can safely replay after a process interruption.</summary>
 public interface IRecoverableModuleLifecycleContributor : IModuleLifecycleContributor
@@ -149,8 +150,71 @@ public sealed class ModuleLifecycleService
     public Task<ModuleInstance> ActivateAsync(ModuleInstance instance, bool entitled, string operationKey, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, CancellationToken cancellationToken = default)
         => ActivateCoreAsync(instance, entitled, operationKey, dependencyInstances, null, null, cancellationToken);
 
-    public Task<ModuleInstance> ActivateDurableAsync(ModuleInstance instance, bool entitled, ModuleLifecycleOperationContext operation, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress = null, CancellationToken cancellationToken = default)
-        => ActivateCoreAsync(instance, entitled, operation.IdempotencyKey, dependencyInstances, operation, persistProgress, cancellationToken);
+    public Task<ModuleInstance> ActivateDurableAsync(ModuleInstance instance, bool entitled, ModuleLifecycleOperationContext operation, IReadOnlyCollection<ModuleInstance>? dependencyInstances = null, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress = null, ModuleLifecycleOperationProgress? progress = null, CancellationToken cancellationToken = default)
+        => progress is null
+            ? ActivateCoreAsync(instance, entitled, operation.IdempotencyKey, dependencyInstances, operation, persistProgress, cancellationToken)
+            : ActivateDurableCoreAsync(instance, entitled, operation, dependencyInstances, persistProgress, progress, cancellationToken);
+
+    private async Task<ModuleInstance> ActivateDurableCoreAsync(
+        ModuleInstance instance,
+        bool entitled,
+        ModuleLifecycleOperationContext operation,
+        IReadOnlyCollection<ModuleInstance>? dependencyInstances,
+        Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress,
+        ModuleLifecycleOperationProgress? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operation.IdempotencyKey);
+        if (!entitled) throw new InvalidOperationException("module.not_entitled");
+
+        var manifest = registry.Find(instance.ModuleId);
+        ValidateScopeIdentity(instance);
+        var missing = manifest.Dependencies.Hard.Where(dependency => !HasActiveDependency(instance, dependency, dependencyInstances)).ToArray();
+        if (missing.Length > 0) throw new InvalidOperationException($"module.dependency_not_active:{missing[0]}");
+        if (instance.Status == ModuleInstanceStatus.Active || instance.Status == ModuleInstanceStatus.AwaitingGoLive)
+            return instance;
+
+        var executionKey = ExecutionKey(instance, operation.IdempotencyKey);
+        var gate = locks.GetOrAdd(executionKey, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            var contributor = contributors.GetValueOrDefault(instance.ModuleId);
+            var step = progress?.Step.ToLowerInvariant() ?? "requested";
+            var needsValidation = step is "requested" or "validating" or "failed";
+
+            if (needsValidation)
+            {
+                instance = instance with { Status = ModuleInstanceStatus.Validating, Version = instance.Version + 1 };
+                if (persistProgress is not null) await persistProgress(instance.Status, cancellationToken);
+                if (contributor is not null)
+                {
+                    if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                    await recoverable.ValidateActivationAsync(instance, operation, cancellationToken);
+                }
+            }
+
+            instance = instance with { Status = ModuleInstanceStatus.Provisioning, Version = instance.Version + 1 };
+            if (persistProgress is not null) await persistProgress(instance.Status, cancellationToken);
+            if (contributor is not null)
+            {
+                if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                await recoverable.ProvisionAsync(instance, operation, cancellationToken);
+            }
+
+            if (manifest.Lifecycle.SupportsGoLive)
+            {
+                instance = instance with { Status = ModuleInstanceStatus.AwaitingGoLive, Version = instance.Version + 1 };
+                if (persistProgress is not null) await persistProgress(instance.Status, cancellationToken);
+                return instance;
+            }
+
+            instance = instance with { Status = ModuleInstanceStatus.Active, Version = instance.Version + 1 };
+            if (persistProgress is not null) await persistProgress(instance.Status, cancellationToken);
+            return instance;
+        }
+        finally { gate.Release(); }
+    }
 
     private async Task<ModuleInstance> ActivateCoreAsync(ModuleInstance instance, bool entitled, string operationKey, IReadOnlyCollection<ModuleInstance>? dependencyInstances, ModuleLifecycleOperationContext? operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress, CancellationToken cancellationToken)
     {
@@ -249,7 +313,31 @@ public sealed class ModuleLifecycleService
         => await CompleteGoLiveCoreAsync(instance, operationKey, null, null, cancellationToken);
 
     public Task<ModuleInstance> CompleteGoLiveDurableAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress = null, CancellationToken cancellationToken = default)
-        => CompleteGoLiveCoreAsync(instance, operation.IdempotencyKey, operation, persistProgress, cancellationToken);
+        => CompleteGoLiveDurableCoreAsync(instance, operation, persistProgress, cancellationToken);
+
+    private async Task<ModuleInstance> CompleteGoLiveDurableCoreAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operation.IdempotencyKey);
+        if (instance.Status == ModuleInstanceStatus.Active) return instance;
+        if (instance.Status != ModuleInstanceStatus.AwaitingGoLive) throw new InvalidOperationException("module.go_live_not_pending");
+
+        var executionKey = ExecutionKey(instance, operation.IdempotencyKey);
+        var gate = locks.GetOrAdd(executionKey, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (contributors.GetValueOrDefault(instance.ModuleId) is { } contributor)
+            {
+                if (contributor is not IRecoverableModuleLifecycleContributor recoverable) throw new InvalidOperationException("module.lifecycle.idempotency_required");
+                await recoverable.PrepareGoLiveAsync(instance, operation, cancellationToken);
+            }
+
+            var activated = instance with { Status = ModuleInstanceStatus.Active, Version = instance.Version + 1 };
+            if (persistProgress is not null) await persistProgress(activated.Status, cancellationToken);
+            return activated;
+        }
+        finally { gate.Release(); }
+    }
 
     private async Task<ModuleInstance> CompleteGoLiveCoreAsync(ModuleInstance instance, string operationKey, ModuleLifecycleOperationContext? operation, Func<ModuleInstanceStatus, CancellationToken, Task>? persistProgress, CancellationToken cancellationToken)
     {

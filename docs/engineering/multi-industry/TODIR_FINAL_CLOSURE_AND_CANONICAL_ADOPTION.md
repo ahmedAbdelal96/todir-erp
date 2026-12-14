@@ -1,10 +1,10 @@
 # TODIR — F0 Final Closure & Canonical Adoption Dossier
 
-**Revision:** 1.0 — local adoption candidate, 2026-12-13  
-**Baseline:** `ahmedAbdelal96/todir-erp` / `dev` / `4ae3acd3fce96a90e47d2b5ae7f19fc88b388d10` (17:59:52 UTC)  
+**Revision:** 1.1 — F0 engineering closeout reconciliation, 2026-12-14  
+**Baseline:** `ahmedAbdelal96/todir-erp` / `dev` / `f635d790534c26e9f41113a63d92d2e8da094e5a`  
 **Scope:** Final Design Freeze §8, X01–X10, Construction and Real Estate Development, minimum Industry Foundation.  
-**Authority:** Product Owner authorized the F0 documentation/closure task. No explicit commercial offer, launch-country legal determination, approved accounting vectors, unrestricted implementation or production deployment authorization was supplied.  
-**Disposition:** **F0 NOT COMPLETE — engineering decisions consolidated and canonical adoption package staged; external policy/field evidence and executable owner contract adoption remain open.**
+**Authority:** Product Owner authorized the bounded F0-A1–A4 engineering closeout. No explicit commercial offer, launch-country legal determination, approved accounting vectors, unrestricted implementation or production deployment authorization was supplied.  
+**Disposition:** **F0 NOT COMPLETE — F0 engineering implementation is substantial but blocked on targeted invariant/security evidence; external policy/field evidence and executable owner-contract adoption remain open.**
 
 ## 0. Executive disposition and use
 
@@ -28,15 +28,15 @@ Read in order: (1) current repository manuals/skills and adopted ADRs, (2) Maste
 | ID | Work completed in this dossier | Status | Single remaining acceptance artifact / owner |
 |---|---|---|---|
 | X01 | Preserve current graph; calculate package prerequisites; resolve scope/entitlement/activation distinction and policy for retained obligations (§2). | PARTIAL — graph direction selected | Product/commercial approval of explicit paid-module offer and actual scope; if alternative narrower offer wanted, owner-tested optional dependency amendment. No new entitlement granted. |
-| X02 | Reopen exact latest grant/store, lifecycle, admin projection and SQL identity evidence; select shared decision resolver, scope uniqueness, durable operation and guard contract (§3). | PARTIAL — proposed technical owner contract | Platform owner adopts exact production wiring, migration/DTO and integration test design; live existing schema, actual ingestion/authorization and restart path still need verification. No platform mutation made. |
+| X02 | Reopen exact latest grant/store, lifecycle, admin projection and SQL identity evidence; select shared decision resolver, scope uniqueness, durable operation and guard contract (§3). | PARTIAL — implementation and seeded runtime evidence recorded | Platform owner still must adopt production wiring and run the missing security, race/fencing, hash-conflict, mid-flight revocation and existing-data migration evidence. |
 | X03 | Legal evidence intake matrix and fail-closed rights/change design (§4, P01–P04). Official public sources reviewed; no assumed fee or transfer authority. | BLOCKED | Counsel's dated launch-country eligibility matrix with actual redacted seller/land/release, contract, amendment, cancellation and transfer evidence. |
 | X04 | Preserve ordinary settlement and identify three distinct money/recipient roles; conservation oracles and exact nonordinary settlement decision worksheet (P05–P07). | BLOCKED | Qualified finance/legal approved obligations, payer/custodian/assignee authority and treasury/GL/AR/AP/FX/reversal vectors; actual third-party and restricted account evidence. |
 | X05 | Single Payments instrument owner + Banking reconciliation, date/state and conservation contract, incoming/outgoing return/replacement vectors (P08). | BLOCKED | Actual cheque/statement pair and approved instrument policy and owner DDL/API/semantic events. No assumption that draft payment is a full instrument. |
 | X06 | Three billing sources and mandatory separation of contract, issued receivable, actual collection and revenue; refreshed official ETA/IFRS guidance and policy worksheet (P09–P12). | BLOCKED | Tax/legal/accounting approval for each contract type and effective date, exact invoice/receipt/recognition/retention/advance/correction vectors, local document evidence. |
 | X07 | Source-once cost, nonowned custody and commission allocation boundary, cost pool/EAC/cert examples and decision worksheet (P13–P15). | BLOCKED | Actual material ownership/hired/owned labor/equipment/broker documents; approved source/classification/rate and sold-cost correction policy. |
-| X08 | Owner amendment register, source/effect graph and nonregulated technical pre-code cards, staged candidate paths and evidence inventory (§5–8). | PARTIAL — candidate amendment plan | Each affected owner accepts actual DDL, migrations, OpenAPI, manifest, permission/semantic fact/event contracts, exact scope and regressions; material policy gates supply effects. Not all exact vertical contracts are frozen. |
+| X08 | Owner amendment register, source/effect graph and nonregulated technical pre-code cards, staged candidate paths and evidence inventory (§5–8). | PARTIAL — F0 platform amendment implemented; wider owner adoption open | Platform F0 changes are recorded and locally verified where possible; affected owner DDL/OpenAPI/manifest/semantic contracts and specialist vectors remain unaccepted. |
 | X09 | Concrete sample request and pilot/cutover/restore measurement matrix (§9). Previous actual contractor spreadsheets retained as limited evidence; no developer internal dataset available. | PARTIAL — validation design only | Customer/operations owner provides anonymized representative source packets and validates workflows. Execute human/runtime tests after implementation; commercial launch remains blocked. |
-| X10 | Canonical adoption manifest with file paths and hashes; distinguish documentation staging from approval, and define first independent engineering scope (§10). | BLOCKED | Approve exact F0 scope/adoption and remaining signed prerequisites; actual repository adoption/authorization by Product Owner. No Git write or push in this delivery. |
+| X10 | Canonical adoption manifest with file paths and hashes; distinguish documentation staging from approval, and define first independent engineering scope (§10). | PARTIAL — bounded F0 scope authorized and receipt updated | Engineering/security evidence is still blocked as recorded in the F0 checkpoint; sector approval, commercial offer and signed prerequisites remain external. |
 
 The original 28 gate rows remain authoritative: eight Construction rows, ten Real Estate rows and ten Foundation rows, reproduced verbatim in the preceding Freeze Appendix B. Row-count is not a claim of 28 unrelated causes. Crosswalk X01–X10 there remains intact. Do not mark X10 closed merely because an archive was produced. The actual authority to start unrestricted W1–W5 does not follow from this delivery.
 
@@ -295,4 +295,34 @@ F0 task authorization is acknowledged. It does not by itself close specialist de
 
 Once actual evidence arrives, update this single register and adopt accepted owner documents. Do not create a new research phase. W1–W5 integrated sequence unchanged. F0 exit requires every X item at design layer closed, approved policy/owner artifacts and explicit bounded repository authorization. Actual build/runtime/QA and human go-live proof are later stages and must not be falsely recorded now. No unrestricted agent implementation prompt is issued from this dossier.
 
-**Final documentary disposition:** current `dev` rechecked, exact relevant source passages reopened, original design documents and gate register preserved, selected dependency direction and platform semantic contract written, official public-source scope checked, targeted owner amendment and specialist evidence matrix completed, local adoption package staged. No Git changes, live database access, build, migration, runtime, real user test, formal specialist signature, commercial offer or launch approval. X01/02/08/09 PARTIAL; X03/04/05/06/07/10 BLOCKED. **F0 NOT COMPLETE.** Do not confuse the prepared dossier with a finished freeze. This is the remaining actionable work, not a recommendation for more general research.
+**Final documentary disposition:** current `dev` rechecked, exact relevant source passages reopened, original design documents and gate register preserved, selected dependency direction and platform semantic contract written, official public-source scope checked, targeted owner amendment and specialist evidence matrix completed, local adoption package staged, and the bounded F0-A1–A4 implementation has been built and exercised against seeded disposable PostgreSQL where the environment allowed. Direct PostgreSQL race/fencing/hash-conflict/mid-flight-revocation/existing-data-migration evidence and the seven-test database security gate remain blocked by unavailable authorized development credentials. X01/02/08/09 PARTIAL; X03/04/05/06/07 BLOCKED; X10 PARTIAL for the authorized F0 scope. **F0 NOT COMPLETE.** Do not confuse engineering progress or documentation adoption with specialist approval, unrestricted W1–W5 authority, or commercial launch.
+
+## 11. F0 final engineering closeout receipt — 2026-12-14
+
+### 11.1 Separated disposition
+
+| Track | Status | Evidence / boundary |
+|---|---|---|
+| F0 Engineering Completion | **BLOCKED** | Implementation, builds, Core/Architecture/frontend gates and seeded 29/29 navigation acceptance are complete for their executed scope. Direct PostgreSQL evidence for concurrent execution, lease fencing/stale-worker rejection, changed-payload request-hash conflict, revocation before completion, representative existing-data migration safety, and the SecurityTests gate is not complete. |
+| Canonical Documentation Adoption | **COMPLETE for the authorized F0 package** | The adopted candidate package remains 16/16 SHA-256 matches; the current checkpoint and this register now contain the F0 evidence receipt. This does not accept the sector packs as executable v1.0 contracts. |
+| Business and Specialist Policy Approval | **BLOCKED** | P01–P15 remain unresolved. No legal, tax, accounting, treasury, payments, inventory, project, payroll or commercial policy was inferred. |
+| Industry Implementation Readiness | **NOT READY** | Construction and Real Estate Development remain outside this closeout. |
+| Commercial Go-Live Readiness | **NOT READY** | Commercial offer, launch-country evidence, representative packets, restore/cutover and human pilot approval remain open. |
+
+### 11.2 Evidence reconciliation
+
+The existing valid evidence maps as follows: seeded PostgreSQL/API acceptance proved fresh-tenant activation, persisted `AwaitingGoLive`, host restart replay with the same operation identity and one attempt, go-live, audit, usable Inventory initialization, post-activation entitlement revocation and exact legal-entity-over-tenant scope precedence. Core passed 103/103, Architecture 23/23, frontend 328/328, frontend architecture/typecheck passed, migration policy validated 344 SQL files, and the focused finance acceptance paths passed 3/3.
+
+The following are explicitly **not proven** by that evidence: a competing activation race with one durable winner, a real stale lease holder rejected by a changed `lease_epoch`, changed-payload replay rejected by `request_hash`, entitlement revocation while activation is still in flight before completion, and forward-migration safety against a representative pre-existing data snapshot. The source contains the advisory-lock and fenced-update guards, but source inspection is not substituted for those PostgreSQL runtime proofs.
+
+The applicable `backend/Tests/Security/SecurityTests.csproj` was attempted once using the documented development connection shape. All 7 tests stopped at PostgreSQL SQLSTATE `28P01` for `postgres`; the canonical Compose endpoint `127.0.0.1:15432` was unavailable. No credential, privilege, RLS or shared database state was changed. The exact required external action is to expose the already-authorized development admin connection through the existing Compose/environment configuration, then run only that SecurityTests project.
+
+### 11.3 Ownership boundary
+
+The parallel `backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs` change remains excluded from F0. The Inventory adjustment date-rendering correction remains included in F0-A4 because it is a governed localization defect required by the frontend architecture gate and does not change Inventory domain ownership or business behavior. Navigation fixture changes remain F0-owned because they prove the A1 fail-closed effective-access contract.
+
+### 11.4 Exact next executable W1 scope
+
+After the missing F0 evidence and accepted X01/X02/X08/X10 prerequisites are available, W1 is limited to the Foundation/Freeze definition: validate and, where still missing, implement the registered Platform industry-profile selection/preview/confirm/recover flow using existing Platform operations; validate entitlement, module lifecycle and restore semantics; prove narrow-role and mixed-legal-entity scope behavior; and run ordinary ERP regression/security/runtime evidence. The profile remains additive configuration, not a permission engine, license purchaser, owner-module writer or financial source. No Construction/Real Estate business journeys, regulated financial effects, SF02–SF15 owner extensions, unrestricted module registration or commercial launch belongs in W1.
+
+W2 is the next common-owner stage and requires accepted owner/policy contracts. W3 Construction and W4 Real Estate Development remain deferred until those gates close; W5 is integration, cutover/restore and human pilot readiness.

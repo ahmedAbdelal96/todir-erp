@@ -37,6 +37,13 @@ import type { ModuleNavigationRegistration } from "../../app/router/route-contra
 import { buildCommandPaletteItems } from "../../app/shell/command-palette-registry.ts";
 
 describe("Permission-Driven Effective Access & Destination Architecture", () => {
+  const activeModuleStatuses: Readonly<Record<string, string>> = Object.fromEntries([
+    "accounting", "banking", "catalog", "crm", "expenses", "fixed-assets", "finbase", "hr",
+    "inventory", "invoicing", "ledger", "manufacturing", "payments", "payroll", "planning",
+    "pos", "pricing", "projects", "purchasing", "quality", "sales", "service", "support",
+    "tax", "subledger"
+  ].map(moduleId => [moduleId, "Active"]));
+
   const emptyAccess: EffectiveAccess = {
     tenantId: "tenant-1",
     membershipId: "member-1",
@@ -45,7 +52,7 @@ describe("Permission-Driven Effective Access & Destination Architecture", () => 
     isSuper: false,
     permissions: [],
     entitledModules: ["banking", "crm", "invoicing", "sales", "catalog"],
-    moduleStatuses: {},
+    moduleStatuses: activeModuleStatuses,
     version: "v1"
   };
 
@@ -181,6 +188,12 @@ describe("Permission-Driven Effective Access & Destination Architecture", () => 
       moduleStatuses: { banking: "Deactivated" }
     };
     assert.equal(isModuleOperational(deactivatedAccess, "banking"), false);
+
+    const incompleteProjection: EffectiveAccess = {
+      ...cashierAccess,
+      moduleStatuses: {}
+    };
+    assert.equal(isModuleOperational(incompleteProjection, "banking"), false);
   });
 
   it("permits Banking module when cashier has only banking.cash.count (child destination rule)", () => {

@@ -123,8 +123,11 @@ public sealed class NpgsqlPlatformAdminSurfaceStore(NpgsqlDataSource dataSource)
                 select id, module_id, scope_type, scope_id, status, manifest_version, version
                 from platform.module_instance
                 where tenant_id = $1 and (scope_type = 'tenant' or (scope_type = 'legal_entity' and scope_id = $2))
-                order by module_id, case when scope_type = 'legal_entity' then 0 else 1 end
-                limit 128
+                -- Return the complete tenant/entity decision set. The caller
+                -- resolves precedence and rejects duplicates; a fixed LIMIT
+                -- could hide a later module instance and silently grant the
+                -- wrong effective access.
+                order by lower(module_id), case when scope_type = 'legal_entity' then 0 else 1 end, id
                 """;
             await using var command = new NpgsqlCommand(sql, connection, transaction);
             command.Parameters.AddWithValue(tenantId.Value);

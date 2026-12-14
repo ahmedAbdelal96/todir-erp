@@ -66,3 +66,43 @@ Read: `AGENTS.md`, `PRODUCT_ENGINEERING_PRINCIPLES.md`, `backend/AGENTS.md`, `fr
 - The `module_instance` scope-identity migration includes a duplicate/invalid-row preflight and the DbMigrator runs it with tenant RLS temporarily relaxed in its transaction. Existing development rows still must be inspected directly before applying it; no migration has been run and no records were changed.
 - A separate `NavigationSecurityAcceptanceTests.cs` working-tree change appeared after the initial inventory. It has not been modified by F0.
 - Next executable work: repair the installed .NET 10.0.402 SDK workload locator files or expose a complete host SDK to this session; make the existing running development PostgreSQL service and its already-provisioned credentials reachable from the execution context; then compile, fix any source issues, add/run deterministic PostgreSQL coverage for A3 idempotency, concurrency, failure recovery, go-live and audit, run A1/A2/A4 focused tests, inspect current scope identities before migration, and execute applicable final gates. Do not start Construction or Real Estate module implementation.
+
+## Final engineering closeout reconciliation — 2026-12-14
+
+This supersedes the earlier pending-verification notes above for the bounded F0 closeout. It does not reopen completed source work and does not close the external X/P gates.
+
+### Status separation
+
+| Track | Status | Meaning |
+|---|---|---|
+| F0 Engineering Completion | **BLOCKED — substantial implementation, targeted runtime evidence incomplete** | Build, Core/Architecture/frontend gates, seeded navigation acceptance, restart/replay, go-live, revocation and scope precedence are proven. Direct PostgreSQL evidence for concurrent workers, lease fencing, request-hash conflict, revocation before completion, and migration safety against representative existing rows is still missing. The applicable security gate is blocked by unavailable authorized credentials. |
+| Canonical Documentation Adoption | **COMPLETE for the authorized F0 staging/adoption package** | The 16-document candidate package and 16 SHA-256 entries still match; the F0 scope and engineering receipt are recorded here and in the closure register. This is not sector-pack approval. |
+| Business and Specialist Policy Approval | **BLOCKED** | P01–P15 remain unresolved external legal, tax, accounting, treasury, payments, inventory, projects, payroll and commercial decisions. |
+| Industry Implementation Readiness | **NOT READY** | No unrestricted Construction or Real Estate Development implementation is authorized. |
+| Commercial Go-Live Readiness | **NOT READY** | Launch country/offer, specialist evidence, pilot, restore and human acceptance remain open. |
+
+### Evidence matrix for F0-A1–A4
+
+| Requirement | Existing evidence | Disposition |
+|---|---|---|
+| A1 latest signed entitlement and fail-closed projection | Core 103/103; frontend 328/328; seeded `NavigationSecurityAcceptanceTests` 29/29; revocation and unknown/missing-state denial | **PASS for executed evidence**; no new suite repeated |
+| A2 legal-entity override and tenant fallback | Seeded scope-precedence and scope-conflict tests; direct API/navigation parity; migration policy validated 344 SQL files | **PASS for executed behavior**; existing-data migration safety remains unproven |
+| A3 durable activation/go-live | Seeded PostgreSQL/API test proved activation, persisted `AwaitingGoLive`, host restart replay with same operation and one attempt, go-live, audit and usable warehouse | **PASS for restart/replay/go-live evidence** |
+| A3 concurrent worker protection and lease fencing | Advisory-lock and `lease_epoch` fenced SQL paths reviewed in source; no dedicated PostgreSQL race/stale-worker test was executed | **NOT PROVEN** |
+| A3 idempotency and request hash | Same-key replay retained one operation and one attempt; no changed-payload replay test was executed | **Replay PASS; hash-conflict NOT PROVEN** |
+| A3 revocation before completion | Post-activation revocation denied a new POS activation and created no operation; no mid-flight revocation-before-completion test was executed | **Post-revocation PASS; required timing variant NOT PROVEN** |
+| A4 ordinary ERP/security regression | Backend build 0 warnings/errors; Core 103/103; Architecture 23/23; frontend typecheck and architecture PASS; seeded navigation/finance acceptance PASS | **PASS for executed scope; security project blocked** |
+
+### Security verification
+
+The applicable gate is `backend/Tests/Security/SecurityTests.csproj`: F0 changes affect tenant/entity scope and effective-access enforcement, so this gate remains relevant. It was executed once with the documented development shape for `TODIR_P04_ADMIN_CONNECTION` and failed all 7 tests at PostgreSQL authentication with SQLSTATE `28P01` for `postgres`. The canonical Compose endpoint `127.0.0.1:15432` was also TCP-unavailable. No password reset, privilege change, RLS weakening or bypass was attempted.
+
+Exact external action required: expose the authorized development PostgreSQL admin connection by starting the existing Compose service on `127.0.0.1:15432` with its already-provisioned `TODIR_DEV_POSTGRES_ADMIN_PASSWORD`, or provide that approved connection through the existing environment mechanism; then rerun only `dotnet test backend/Tests/Security/SecurityTests.csproj`.
+
+### Ownership review
+
+`backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs` remains unrelated parallel work and is deliberately excluded from F0 staging/commit. The `adjustments-tab.tsx` date-rendering correction is retained as F0-A4 work: it fixes a governed localization defect discovered by the final frontend architecture gate, without changing Inventory business ownership or workflow semantics. The navigation fixture changes are F0-owned because they encode the A1 fail-closed lifecycle projection contract.
+
+### Next executable action
+
+After the authorized database connection is available, run only the missing targeted evidence: one PostgreSQL race/replay/hash-conflict/fencing test path, one mid-flight entitlement-revocation path, one forward migration against a representative existing snapshot with duplicate preflight inspection, and the SecurityTests project. Do not rerun the already passing suites unless one of these changes affects them. Do not start W2, Construction, or Real Estate implementation.

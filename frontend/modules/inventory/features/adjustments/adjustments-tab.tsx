@@ -4,6 +4,7 @@ import { InventoryDataTable } from "../../components/inventory-data-table.tsx";
 import { InventoryStatusBadge } from "../../components/inventory-status-badge.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { QuantityDisplay } from "../../../../components/fields/quantity-display.tsx";
+import { LocalDateDisplay } from "../../../../components/fields/local-date-display.tsx";
 import { EmptyState } from "../../../../components/primitives/empty-state.tsx";
 import { InventoryProductDisplay } from "../../components/inventory-product-display.tsx";
 import { CreateAdjustmentModal } from "./create-adjustment-modal.tsx";
@@ -209,7 +210,7 @@ export function AdjustmentsTab({
             {adjustmentsList.map((adj) => (
               <tr key={adj.id} style={{ borderBottom: "1px solid var(--color-border-subtle, #e2e8f0)", height: "4rem" }}>
                 <td style={{ padding: "0.5rem 0.625rem", whiteSpace: "nowrap" }}>
-                  {new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(`${adj.operationalDate}T00:00:00`))}
+                  <LocalDateDisplay value={adj.operationalDate} dateStyle="medium" />
                 </td>
                 <td style={{ padding: "0.5rem 0.625rem", overflow: "hidden", verticalAlign: "middle" }}>
                   <div style={{ minWidth: 0, overflow: "hidden" }}>

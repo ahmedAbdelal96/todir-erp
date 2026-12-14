@@ -792,6 +792,102 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
     }
 
     [Fact]
+    public async Task FreshTenantModuleActivationReplaysAfterHostRestartAndHonorsEntitlementRevocation()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var inventoryInstanceId = await fixture.PrepareActivationAsync("inventory", includeDependencies: true);
+        var posInstanceId = await fixture.PrepareActivationAsync("pos", includeDependencies: false);
+        await fixture.GrantTenantPermissionAsync("platform.module.activate");
+
+        using var firstClient = fixture.CreateClient();
+        await fixture.LoginAsync(firstClient);
+        var mfa = fixture.GetRequiredService<MfaCredentialManager>();
+        var enrollment = await mfa.EnrollAsync(fixture.IdentityId);
+        await fixture.StepUpAsync(firstClient, enrollment.SecretBase32);
+
+        const string activationKey = "fresh-inventory-activation-v1";
+        var activationPath = $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{inventoryInstanceId:D}/activate";
+        var activatedResponse = await fixture.PostAsync(firstClient, activationPath, new { }, activationKey);
+        Assert.Equal(HttpStatusCode.OK, activatedResponse.StatusCode);
+        var activated = await activatedResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("AwaitingGoLive", activated.GetProperty("operationStatus").GetString());
+        Assert.Equal("AwaitingGoLive", activated.GetProperty("moduleStatus").GetString());
+        Assert.Equal(1, activated.GetProperty("attemptCount").GetInt32());
+
+        var operationId = activated.GetProperty("operationId").GetGuid();
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and id=$2 and status='AwaitingGoLive' and result_json is not null", fixture.Tenant.Value, operationId));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and correlation_id=$2 and action='activate'", fixture.Tenant.Value, operationId));
+
+        fixture.RestartHost();
+        using var restartedClient = fixture.CreateClient();
+        await fixture.LoginWithMfaAsync(restartedClient, enrollment.SecretBase32);
+        var replayResponse = await fixture.PostAsync(restartedClient, activationPath, new { }, activationKey);
+        var replayBody = await replayResponse.Content.ReadAsStringAsync();
+        Assert.True(replayResponse.StatusCode == HttpStatusCode.OK, $"Replay failed with {replayResponse.StatusCode}: {replayBody}");
+        var replay = JsonSerializer.Deserialize<JsonElement>(replayBody);
+        Assert.Equal(operationId, replay.GetProperty("operationId").GetGuid());
+        Assert.Equal(1, replay.GetProperty("attemptCount").GetInt32());
+        Assert.Equal("AwaitingGoLive", replay.GetProperty("moduleStatus").GetString());
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2", fixture.Tenant.Value, activationKey));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and correlation_id=$2 and action='activate'", fixture.Tenant.Value, operationId));
+
+        var goLiveResponse = await fixture.PostAsync(restartedClient,
+            $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{inventoryInstanceId:D}/go-live", new { }, "fresh-inventory-go-live-v1");
+        Assert.Equal(HttpStatusCode.OK, goLiveResponse.StatusCode);
+        var goLive = await goLiveResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Completed", goLive.GetProperty("operationStatus").GetString());
+        Assert.Equal("Active", goLive.GetProperty("moduleStatus").GetString());
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and correlation_id=$2 and action='go_live'", fixture.Tenant.Value, goLive.GetProperty("operationId").GetGuid()));
+
+        var warehouseResponse = await fixture.PostAsync(restartedClient,
+            $"/api/v1/inventory/legal-entities/{fixture.EntityA}/warehouses",
+            new { code = "ACTIVATED_INV", name = "Activated Inventory Warehouse", locationMode = "WarehouseOnly", branchId = fixture.BranchA1 });
+        Assert.Equal(HttpStatusCode.Created, warehouseResponse.StatusCode);
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and code='ACTIVATED_INV'", fixture.Tenant.Value, fixture.EntityA));
+
+        var revokedModules = new[] { "banking", "crm", "accounting", "sales", "purchasing", "catalog", "pricing", "payments", "invoicing", "subledger", "tax", "quality" };
+        await fixture.ReplaceEntitlementAsync(2, revokedModules);
+        // Inventory is a non-purchasable foundation module, so entitlement revocation
+        // must not incorrectly remove its already-active read surface.
+        var inventoryReadAfterRevocation = await restartedClient.GetAsync($"/api/v1/inventory/legal-entities/{fixture.EntityA}/warehouses");
+        Assert.Equal(HttpStatusCode.OK, inventoryReadAfterRevocation.StatusCode);
+
+        var deniedPosActivation = await fixture.PostAsync(restartedClient,
+            $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{posInstanceId:D}/activate", new { }, "revoked-pos-activation-v1");
+        var deniedPosBody = await deniedPosActivation.Content.ReadAsStringAsync();
+        Assert.True(deniedPosActivation.StatusCode == HttpStatusCode.Forbidden, $"Revoked activation returned {deniedPosActivation.StatusCode}: {deniedPosBody}");
+        Assert.Equal("module.not_entitled", JsonSerializer.Deserialize<JsonElement>(deniedPosBody).GetProperty("code").GetString());
+        Assert.Equal("Requested", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, posInstanceId));
+        Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key='revoked-pos-activation-v1'", fixture.Tenant.Value));
+    }
+
+    private static string Totp(string secretBase32, DateTimeOffset now)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var secret = new List<byte>();
+        var buffer = 0;
+        var bits = 0;
+        foreach (var character in secretBase32)
+        {
+            var value = alphabet.IndexOf(character);
+            if (value < 0) throw new FormatException("Invalid test MFA secret.");
+            buffer = (buffer << 5) | value;
+            bits += 5;
+            if (bits >= 8) { secret.Add((byte)(buffer >> (bits - 8))); bits -= 8; }
+        }
+
+        Span<byte> counter = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(counter, (ulong)(now.ToUnixTimeSeconds() / 30));
+#pragma warning disable CA5350
+        using var hmac = new HMACSHA1(secret.ToArray());
+#pragma warning restore CA5350
+        var hash = hmac.ComputeHash(counter.ToArray());
+        var offset = hash[^1] & 0x0f;
+        var code = ((hash[offset] & 0x7f) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];
+        return (code % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
     public async Task Scope_ScopeConflict_FailsClosedWithScopeConflict()
     {
         await using var fixture = await NavSecurityFixture.CreateAsync();
@@ -827,8 +923,8 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         var overrideSql = $@"
             set role erp_owner;
             set app.tenant_id = '{fixture.Tenant.Value}';
-            insert into platform.module_instance (id, tenant_id, module_id, scope_type, scope_id, status, manifest_version, version)
-            values ('{Guid.CreateVersion7()}', '{fixture.Tenant.Value}', 'inventory', 'tenant', null, 'Active', '1.0.0', 1);
+            update platform.module_instance set status = 'Active'
+            where tenant_id = '{fixture.Tenant.Value}' and module_id = 'inventory' and scope_type = 'tenant' and scope_id is null;
             update platform.module_instance set status = 'ReadOnly' where tenant_id = '{fixture.Tenant.Value}' and module_id = 'inventory' and scope_type = 'legal_entity' and scope_id = '{fixture.EntityA}';
             reset app.tenant_id;
             reset role;
@@ -2418,12 +2514,14 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         public string Password { get; } = "NavSecurityPassword123!";
         public string AdminConnectionString => _adminConn;
         private readonly string _adminConn;
+        private readonly string _appConn;
         private readonly string? _dedicatedDbName;
-        private readonly WebApplicationFactory<Program> _factory;
+        private WebApplicationFactory<Program> _factory;
 
         private NavSecurityFixture(string adminConn, string appConn, string? dedicatedDbName, string email, TenantId tenant, IdentityId identityId, MembershipId membershipId, Guid entityA, Guid entityB, Guid branchA1, Guid branchA2)
         {
             _adminConn = adminConn;
+            _appConn = appConn;
             _dedicatedDbName = dedicatedDbName;
             Email = email;
             Tenant = tenant;
@@ -2433,12 +2531,14 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
             EntityB = entityB;
             BranchA1 = branchA1;
             BranchA2 = branchA2;
-            _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-                builder.UseEnvironment("Development")
-                    .UseSetting("TODIR_DATABASE_CONNECTION", appConn)
-                    .UseSetting("TODIR_ENTITLEMENT_HMAC_KEY", Encoding.UTF8.GetString(EntitlementTestKey))
-                    .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+            _factory = CreateFactory(appConn);
         }
+
+        private static WebApplicationFactory<Program> CreateFactory(string appConn) => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseEnvironment("Development")
+                .UseSetting("TODIR_DATABASE_CONNECTION", appConn)
+                .UseSetting("TODIR_ENTITLEMENT_HMAC_KEY", Encoding.UTF8.GetString(EntitlementTestKey))
+                .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
 
         public static async Task<NavSecurityFixture> CreateAsync(bool useDedicatedDb = false)
         {
@@ -2643,6 +2743,99 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         public T GetRequiredService<T>() where T : notnull =>
             _factory.Services.GetRequiredService<T>();
 
+        public void RestartHost()
+        {
+            _factory.Dispose();
+            _factory = CreateFactory(_appConn);
+        }
+
+        public async Task<Guid> PrepareActivationAsync(string moduleId, bool includeDependencies)
+        {
+            if (includeDependencies)
+            {
+                await ExecuteAdminSqlAsync($"""
+                    set role erp_owner;
+                    set app.tenant_id = '{Tenant.Value}';
+                    insert into platform.module_instance(id,tenant_id,module_id,scope_type,scope_id,status,manifest_version,version)
+                    values ('{Guid.CreateVersion7()}','{Tenant.Value}','platform-kernel','tenant',null,'Active','1.0.0',1),
+                           ('{Guid.CreateVersion7()}','{Tenant.Value}','finbase','tenant',null,'Active','1.0.0',1);
+                    reset app.tenant_id;
+                    reset role;
+                    """);
+            }
+
+            var instanceId = Guid.CreateVersion7();
+            await ExecuteAdminSqlAsync($"""
+                set role erp_owner;
+                set app.tenant_id = '{Tenant.Value}';
+                delete from platform.module_instance where tenant_id='{Tenant.Value}' and module_id='{moduleId}' and scope_type='legal_entity' and scope_id='{EntityA}';
+                update platform.module_instance set status='Requested',version=version+1
+                    where tenant_id='{Tenant.Value}' and module_id='{moduleId}' and scope_type='tenant';
+                insert into platform.module_instance(id,tenant_id,module_id,scope_type,scope_id,status,manifest_version,version)
+                select '{instanceId}','{Tenant.Value}','{moduleId}','tenant',null,'Requested','1.0.0',1
+                where not exists(select 1 from platform.module_instance where tenant_id='{Tenant.Value}' and module_id='{moduleId}' and scope_type='tenant');
+                reset app.tenant_id;
+                reset role;
+                """);
+            var actualId = await ScalarTextAsync("select id::text from platform.module_instance where tenant_id=$1 and module_id=$2 and scope_type='tenant'", Tenant.Value, moduleId);
+            return Guid.Parse(actualId ?? throw new InvalidOperationException($"Missing tenant module instance: {moduleId}"));
+        }
+
+        public Task GrantTenantPermissionAsync(string permission) => ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{Tenant.Value}';
+            insert into platform.role_permission(tenant_id,role_id,permission_code)
+            select '{Tenant.Value}',id,'{permission}' from platform.role where tenant_id='{Tenant.Value}' and code='operator-a'
+            on conflict do nothing;
+            insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+            select '{Tenant.Value}','{MembershipId.Value}',r.id,'Tenant',null from platform.role r
+            where r.tenant_id='{Tenant.Value}' and r.code='operator-a'
+              and not exists(select 1 from platform.membership_role_assignment a where a.tenant_id='{Tenant.Value}' and a.membership_id='{MembershipId.Value}' and a.role_id=r.id and a.scope_type='Tenant');
+            reset app.tenant_id;
+            reset role;
+            """);
+
+        public async Task StepUpAsync(HttpClient client, string secretBase32)
+        {
+            var response = await PostAsync(client, "/api/v1/auth/mfa/step-up", new { code = Totp(secretBase32, DateTimeOffset.UtcNow) });
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        public async Task ReplaceEntitlementAsync(long version, IReadOnlyCollection<string> modules)
+        {
+            var issued = DateTimeOffset.UtcNow;
+            issued = new DateTimeOffset(issued.Ticks - issued.Ticks % 10, TimeSpan.Zero);
+            var validUntil = issued.AddDays(30);
+            var signature = SignEntitlement(Tenant, version, issued, validUntil, modules, [], new Dictionary<string, long>());
+            var moduleJson = JsonSerializer.Serialize(modules);
+            await ExecuteAdminSqlAsync($"""
+                set role erp_owner;
+                set app.tenant_id = '{Tenant.Value}';
+                insert into platform.entitlement_snapshot(tenant_id,snapshot_version,issued_at,valid_until,key_id,modules,features,limits,scopes,signature)
+                values('{Tenant.Value}',{version},'{issued:O}','{validUntil:O}','current','{moduleJson}'::jsonb,'[]'::jsonb,jsonb_build_object(),'[]'::jsonb,'{signature}');
+                reset app.tenant_id;
+                reset role;
+                """);
+        }
+
+        public async Task<long> ScalarAsync(string sql, params object[] parameters)
+        {
+            await using var connection = new NpgsqlConnection(_adminConn);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            foreach (var parameter in parameters) command.Parameters.AddWithValue(parameter);
+            return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public async Task<string?> ScalarTextAsync(string sql, params object[] parameters)
+        {
+            await using var connection = new NpgsqlConnection(_adminConn);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            foreach (var parameter in parameters) command.Parameters.AddWithValue(parameter);
+            return await command.ExecuteScalarAsync() as string;
+        }
+
         public async Task LoginAsync(HttpClient client)
         {
             var response = await PostAsync(client, "/api/v1/auth/login", new { email = Email, password = Password });
@@ -2652,6 +2845,22 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 throw new InvalidOperationException($"Login failed with {response.StatusCode}: {body}");
             }
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        public async Task LoginWithMfaAsync(HttpClient client, string secretBase32)
+        {
+            var response = await PostAsync(client, "/api/v1/auth/login", new { email = Email, password = Password });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var challenge = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("VerifyMfa", challenge.GetProperty("state").GetString());
+            var verified = await PostAsync(client, "/api/v1/auth/mfa/verify", new
+            {
+                challengeToken = challenge.GetProperty("challengeToken").GetString(),
+                code = Totp(secretBase32, DateTimeOffset.UtcNow)
+            });
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+            var authenticated = await verified.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(authenticated.GetProperty("authenticated").GetBoolean());
         }
 
         public async Task<HttpResponseMessage> PostAsync(HttpClient client, string path, object? body, string? idempotencyKey = null)
@@ -2833,12 +3042,14 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 delete from foundation_directory.party where tenant_id = '{Tenant.Value}';
 
                 -- Platform kernel tables
+                delete from platform.module_operation where tenant_id = '{Tenant.Value}';
                 delete from platform.entitlement_snapshot where tenant_id = '{Tenant.Value}';
                 delete from platform.module_instance where tenant_id = '{Tenant.Value}';
                 delete from platform.membership_role_assignment where tenant_id = '{Tenant.Value}';
                 delete from platform.role_permission where tenant_id = '{Tenant.Value}';
                 delete from platform.role where tenant_id = '{Tenant.Value}';
                 delete from platform.membership where tenant_id = '{Tenant.Value}';
+                delete from platform.mfa_recovery_code where identity_id in (select id from platform.identity where tenant_id = '{Tenant.Value}');
                 delete from platform.identity where tenant_id = '{Tenant.Value}';
                 delete from platform.branch where tenant_id = '{Tenant.Value}';
                 delete from platform.legal_entity where tenant_id = '{Tenant.Value}';

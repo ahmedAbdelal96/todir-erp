@@ -555,12 +555,29 @@ public static class PlatformHostingExtensions
                     .Where(m => string.Equals(m.ModuleId, manifest.Id, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
-                var scopedInstance = legalEntityId.HasValue
-                    ? matchingInstances.FirstOrDefault(m => string.Equals(m.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase) && m.ScopeId == legalEntityId.Value)
-                      ?? matchingInstances.FirstOrDefault(m => string.Equals(m.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase))
-                    : matchingInstances.FirstOrDefault(m => string.Equals(m.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase));
+                var entityInstances = legalEntityId.HasValue
+                    ? matchingInstances.Where(m => string.Equals(m.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase) && m.ScopeId == legalEntityId.Value).ToList()
+                    : [];
+                var tenantInstances = matchingInstances
+                    .Where(m => string.Equals(m.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
 
-                if (scopedInstance is not null)
+                // A conflicting identity is an authorization failure, not a
+                // reason to select the first row returned by the database.
+                var ambiguous = entityInstances.Count > 1 ||
+                    (!legalEntityId.HasValue && tenantInstances.Count > 1) ||
+                    (legalEntityId.HasValue && entityInstances.Count == 0 && tenantInstances.Count > 1);
+                var scopedInstance = ambiguous
+                    ? null
+                    : legalEntityId.HasValue
+                        ? entityInstances.FirstOrDefault() ?? tenantInstances.FirstOrDefault()
+                        : tenantInstances.FirstOrDefault();
+
+                if (ambiguous)
+                {
+                    moduleStatuses[manifest.Id] = "Disabled";
+                }
+                else if (scopedInstance is not null)
                 {
                     moduleStatuses[manifest.Id] = scopedInstance.Status;
                 }
@@ -578,7 +595,7 @@ public static class PlatformHostingExtensions
                 }
             }
 
-            var version = $"{tenantId:N}:{membershipId:N}:{legalEntityClaim ?? "none"}:{branchClaim ?? "none"}:{subject.Version}";
+            var version = $"{tenantId:N}:{membershipId:N}:{legalEntityId?.ToString("N") ?? "none"}:{branchId?.ToString("N") ?? "none"}:{subject.Version}";
 
             return Results.Ok(new
             {

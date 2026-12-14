@@ -56,6 +56,12 @@ const destinationSets = [
   SERVICE_DESTINATIONS
 ];
 
+const activeModuleStatuses: Readonly<Record<string, string>> = Object.fromEntries(
+  destinationSets
+    .flatMap(set => set.length ? [set[0]!.moduleId] : [])
+    .map(moduleId => [moduleId, "Active"])
+);
+
 const emptyAccess: EffectiveAccess = {
   tenantId: "tenant-1",
   membershipId: "membership-1",
@@ -64,7 +70,7 @@ const emptyAccess: EffectiveAccess = {
   isSuper: false,
   permissions: [],
   entitledModules: destinationSets.flatMap(set => set.length ? [set[0]!.moduleId] : []),
-  moduleStatuses: {},
+  moduleStatuses: activeModuleStatuses,
   version: "test"
 };
 

@@ -159,7 +159,14 @@ internal static class RepositoryStructureValidator
                 violations.Add($"Frontend core source '{Path.GetRelativePath(root, sourcePath)}' uses the retired platform path.");
             }
 
-            if (source.Contains("/modules/", StringComparison.Ordinal) || source.Contains("@modules", StringComparison.Ordinal))
+            // API route literals such as /api/v1/tenants/{tenantId}/modules/... are
+            // platform contracts, not imports into a business module. Inspect only
+            // import declarations so generated OpenAPI clients remain valid core code.
+            var importsBusinessModule = source
+                .Split('\n')
+                .Any(line => (line.Contains("from", StringComparison.Ordinal) || line.Contains("import", StringComparison.Ordinal))
+                    && (line.Contains("/modules/", StringComparison.Ordinal) || line.Contains("@modules", StringComparison.Ordinal)));
+            if (importsBusinessModule)
             {
                 violations.Add($"Frontend core source '{Path.GetRelativePath(root, sourcePath)}' must not depend on business modules.");
             }
