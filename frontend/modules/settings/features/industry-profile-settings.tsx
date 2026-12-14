@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useOutletContext } from "react-router-dom";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { Alert } from "../../../components/primitives/alert.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
 import { Spinner } from "../../../components/primitives/spinner.tsx";
@@ -14,10 +16,12 @@ interface IndustryProfileSelection { profileId: string; profileVersion: string; 
 export function IndustryProfileSettings(): React.JSX.Element {
   const { t } = useTranslation("settings");
   const entity = useOptionalLegalEntityContext();
-  const permissions = useOptionalPermissions();
+  const outlet = useOutletContext<WorkspaceOutletContext | undefined>();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outlet?.permissions ?? runtimePermissions;
   const [selectedProfile, setSelectedProfile] = useState<string>();
   const canRead = Boolean(permissions?.hasPermission("platform.settings.read"));
-  const legalEntityId = entity?.legalEntityId ?? "";
+  const legalEntityId = entity?.legalEntityId ?? outlet?.legalEntityId ?? "";
   const definitions = useQuery({
     queryKey: ["industry-profiles", "definitions"],
     queryFn: () => httpClient<IndustryProfileDefinition[]>("/api/v1/platform/industry-profiles"),

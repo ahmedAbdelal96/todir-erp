@@ -116,3 +116,15 @@ Engineering closeout is complete. Preserve the separate specialist and commercia
 - **Last meaningful change:** Preview now resolves legal-entity overrides before tenant module state and includes module version/state plus every selected-profile version in its fingerprint.
 - **Next executable action:** Obtain/land the authorized sector owner manifests and owner setup contracts; then implement confirmation/recovery against those actual operations and add positive isolated representative PostgreSQL proof. Until then retain read/preview only.
 - **Preserved:** Existing Inventory reservations/localization work remains separate and excluded from W1/F0 ownership.
+
+### Final targeted verification receipt — 2026-12-14
+
+- F0 revocation-during-activation plus W1 entity-scope/preview integration: disposable PostgreSQL batch `w1-f0-security-final`, **2/2 passed**. The W1 case verified legal-entity override over tenant fallback, blocked unregistered sector capability, no confirmation route, denied cross-entity access, and no selection/apply/permission side effects.
+- Isolated `SecurityTests.csproj -c Release --no-restore`: **7/7 passed** on `w1-f0-security-final`; P04 used generated disposable credentials and its role-password operations never touched the development database.
+- Additive industry migration on controlled representative pre-migration PostgreSQL schema: `w1-migration-preserve-final` **PASS**. Existing legal-entity, identity and in-flight module-operation rows (including `operation_step='Provisioning'`) survived; all three new tables were created.
+- Frontend effective-access test: `node --test frontend/tests/navigation/navigation-access.test.ts`, **21/21 passed**. Frontend typecheck: `pnpm run typecheck -- --pretty false`, **PASS**. The focused test covers platform settings staying permission-gated without requiring a commercial platform entitlement.
+- Seeded real-stack Playwright: `w1-industry-browser-clean`, `industry-profile-real-stack.spec.ts`, **1/1 passed**. Arabic and English preview text, selected legal-entity scope and unchanged selection data were asserted. The Arabic and English screenshots under ignored `artifacts/tmp` were opened and visually inspected.
+- Backend Debug API build after W1 backend changes: **0 warnings, 0 errors**. Existing Release backend and F0 acceptance evidence remains valid; backend sources were not changed after the 2/2 disposable integration batch.
+- The disposable runner cleaned its owned database/container/storage after each completed run. No Development database or Inventory acceptance database was used or reset.
+- W1 remains **BLOCKED / NOT COMPLETE** at its authorized boundary: no Construction or Real Estate Development owner manifest/setup operation is registered. Do not expose persistent profile confirmation or claim sector readiness.
+- Inventory changes were not staged with this receipt. Final F0/W1-owned corrective commit and synchronization SHA are recorded in the delivery report; no force push or published-history rewrite was used.

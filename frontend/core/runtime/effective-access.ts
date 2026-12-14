@@ -224,6 +224,7 @@ export function isModuleOperational(
   const normalized = moduleId.toLowerCase();
   if (
     normalized === "home" ||
+    normalized === "platform" ||
     normalized === "settings" ||
     normalized === "preview" ||
     normalized === "domain-settings" ||

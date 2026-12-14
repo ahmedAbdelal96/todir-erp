@@ -14,7 +14,7 @@ test.describe("Industry profile preview real stack", () => {
   async function login(page: Page, language: "ar" | "en"): Promise<void> {
     await page.context().clearCookies();
     await page.addInitScript(({ selectedEntity, selectedLanguage }) => {
-      localStorage.setItem("todir_active_legal_entity_id", selectedEntity);
+      sessionStorage.setItem("erp.current.legalEntityId", selectedEntity);
       localStorage.setItem("todir.ui.language", selectedLanguage);
       localStorage.setItem("i18nextLng", selectedLanguage);
     }, { selectedEntity: entityId, selectedLanguage: language });
@@ -25,7 +25,8 @@ test.describe("Industry profile preview real stack", () => {
       data: { email: "admin@atlas.com", password },
       headers: { "X-CSRF-TOKEN": token }
     });
-    expect(response.status()).toBe(200);
+    const responseBody = await response.text();
+    expect(response.status(), responseBody).toBe(200);
   }
 
   test("previews sector blockers in Arabic and English without changing data", async ({ page }) => {

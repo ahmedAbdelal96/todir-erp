@@ -196,6 +196,19 @@ describe("Permission-Driven Effective Access & Destination Architecture", () => 
     assert.equal(isModuleOperational(incompleteProjection, "banking"), false);
   });
 
+  it("keeps platform settings operational while still requiring its permission", () => {
+    const platformAdministrator: EffectiveAccess = {
+      ...emptyAccess,
+      permissions: ["platform.settings.read"],
+      entitledModules: [],
+      moduleStatuses: {}
+    };
+
+    assert.equal(isModuleOperational(platformAdministrator, "platform"), true);
+    assert.equal(evaluateEffectivePermissionCondition("platform.settings.read", platformAdministrator), true);
+    assert.equal(evaluateEffectivePermissionCondition("platform.settings.read", { ...platformAdministrator, permissions: [] }), false);
+  });
+
   it("permits Banking module when cashier has only banking.cash.count (child destination rule)", () => {
     // Cashier has no banking.accounts.read, but has banking.cash.count
     assert.equal(isModulePermitted(sampleBankingRegistration, cashierAccess), true);
