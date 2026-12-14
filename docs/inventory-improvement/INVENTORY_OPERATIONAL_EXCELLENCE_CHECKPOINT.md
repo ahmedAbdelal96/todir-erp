@@ -4,36 +4,58 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
-## Accelerated continuation checkpoint — current, 2026-12-14
+## Current execution checkpoint — 2026-12-14
 
-Baseline remains `249877aed3ffbb9207d500007cb7105d01e15c5e`; no history was
-rewritten. The small-fixture directive is active and the broader mission has
+Baseline: `f635d790534c26e9f41113a63d92d2e8da094e5a`. Local changes are
+preserved; final commit identity is pending publication. The assignment has
 not been marked complete.
 
-- Latest real-stack result: `inv-adjustment-queue-release-20261214` passed
-  1/1, persisted a draft adjustment, and matched the UI business date/product
-  context against the API record. Arabic and English screenshots were
-  inspected. Disposable PostgreSQL applied 340 scripts / 29 manifests and
-  Development Seed; owned runtime cleanup succeeded.
-- Focused verification retained: Core 26/26 after the module-lifecycle fix;
-  Architecture 23/23; Inventory
-  closure 6/6; Integration acceptance 5/5; Integration Release build clean;
-  frontend typecheck/build passed. Traceability remains 1/1 at its recorded
-  run. Existing accepted performance datasets were not rerun.
-- Current ledger disposition: 78 PASS / 32 PARTIAL / 2 separately governed
-  rows (IN29 and IN35). INV-05 and IN17 received new persisted-queue UI
-  evidence but remain PARTIAL because browser approval/post and audit recovery
-  are not established.
-- Next executable action: continue the first still-open mandatory row in the
-  existing Closure Ledger, starting with fresh-tenant Inventory activation.
-  Remaining partial rows and their evidence gaps are enumerated there.
-- Interruption reason: none. Last Inventory UI change is the adjustment queue
-  context/layout correction, verified by the exact Playwright run above. A
-  subsequent Core change corrected legal-entity scope parsing and static
-  analyzer findings in the durable module-lifecycle command; IntegrationTests
-  Release build and Core 26/26 passed afterward. The new command's real
-  PostgreSQL acceptance remains open and must not be inferred from those
-  checks. This checkpoint is not an acceptance claim.
+- Platform activation accepted for its bounded scope: disposable seeded run
+  `inventory-platform-regression-20261214`, 29/29; test
+  `FreshTenantModuleActivationReplaysAfterHostRestartAndHonorsEntitlementRevocation`
+  passed; Core Release 103/103; IntegrationTests Release build clean. Exact
+  replay after host restart, fresh tenant go-live, usable Inventory warehouse
+  initialization, entitlement revocation and no ghost state are covered.
+- Final lifecycle regression after the entitlement-version correction passed
+  5/5 across two seeded disposable PostgreSQL runtimes (342 ordered scripts / 29
+  manifests each): fresh-tenant replay plus revocation during final persistence
+  2/2 (`267d57b5-9f0b-42a8-b7f0-d118905479e7`), then revocation-before-completion,
+  stale-lease rejection and concurrent activation winner 3/3
+  (`e2223277-628b-4974-9ab8-ad57f4e0f440`). Exact TRXs are recorded in Current
+  Status. The first new test exposed an entitlement race; final persistence now
+  verifies that the captured signed entitlement version still authorizes every
+  purchasable activation outcome.
+- Adjustment acceptance: PostgreSQL request/approval/post audit assertions
+  passed; real-stack `inventory-adjustment-browser-accepted2-20261214` passed
+  1/1, including distinct approver, persisted post after reload, and +1
+  available quantity. The approval queue Arabic/English screenshots were
+  inspected. Valued opening passed 1/1 with an independent EGP 29.00 oracle.
+- Focused Inventory PostgreSQL acceptance passed 3/3 on disposable
+  `inventory-financial-followup-20261214` (342 ordered scripts / 29 manifests
+  + Development Seed), run `a12c498d-44c1-4219-a242-c2c80c896b40`: independently
+  valued opening reconciliation, adjustment audit/cutoff/replay, and persisted
+  transfer UOM snapshot after Catalog conversion change. Frontend TypeScript
+  typecheck passed after the latest frontend changes.
+- Focused frontend navigation tests 27/27, TypeScript typecheck, Architecture
+  23/23, API contract/drift, and migration policy (344 SQL files) pass. Prior
+  valid Inventory, owner, export, performance and Sales/Collections evidence
+  remains bound to its recorded runs and source identities; no large workload
+  was repeated.
+- Ledger: 90 PASS / 20 PARTIAL engineering rows. INV-02, INV-09, INV-11,
+  INV-14, INV-24, T26, IN04, and IN32 are closed using current traceability/
+  reservation, replay, financial, profile-policy and scoped authorization
+  evidence. The reservation browser
+  passed 1/1 and the post-platform Inventory authorization regression passed
+  5/5. IN29 remains governed/deferred,
+  and IN35 is human operational acceptance. Current partial IDs are enumerated
+  in Current Status and the individual Ledger rows. No module completion or
+  production-capacity claim is made.
+- Next executable action: reconcile the 20 open rows against exact evidence,
+  execute only missing distinct small-fixture assertions, then run the final
+  affected release checks, bind the manifest/checksums to the committed source,
+  and push to `origin/dev`. Do not repeat traceability, export, warehouse-mode,
+  D13/D14, owner-financial or large-volume campaigns.
+- Interruption reason: none.
 
 ## Accelerated execution — current, 2026-12-13
 

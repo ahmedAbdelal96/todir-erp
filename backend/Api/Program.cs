@@ -42,6 +42,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Core.Identity;
 using Core.Communication;
+using Core.IndustryProfiles;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
@@ -330,6 +331,7 @@ if (builder.Configuration.GetValue<bool>("TODIR_METRICS_ENABLED"))
 }
 app.MapCore();
 app.MapCommunication();
+app.MapIndustryProfiles();
 app.MapSampleModule();
 app.MapDirectoryModule();
 app.MapCatalogModule();

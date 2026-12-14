@@ -59,7 +59,7 @@ $database = 'acceptance_' + $TestId.Replace('-', '_')
 $ownedBase = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'todir-erp-acceptance'))
 $storage = [IO.Path]::GetFullPath((Join-Path $ownedBase $TestId))
 $ownerMarker = Join-Path $storage '.acceptance-owner'
-$environmentKeys = @('TODIR_MIGRATOR_CONNECTION', 'TODIR_DATABASE_CONNECTION', 'TODIR_P04_ADMIN_CONNECTION', 'TODIR_P04_RUNTIME_CONNECTION', 'TODIR_INVENTORY_OWNER_TEST_CONNECTION', 'TODIR_INVENTORY_TEST_CONNECTION', 'TODIR_INVENTORY_REBUILD_ADMIN_CONNECTION', 'TODIR_INVENTORY_REBUILD_TEST_ID', 'TODIR_LEDGER_TEST_CONNECTION', 'TODIR_LEDGER_WORKER_CONNECTION', 'TODIR_RUNTIME_PASSWORD', 'DOTNET_ENVIRONMENT', 'SEED_DEFAULT_PASSWORD')
+$environmentKeys = @('TODIR_MIGRATOR_CONNECTION', 'TODIR_DATABASE_CONNECTION', 'TODIR_P04_ADMIN_CONNECTION', 'TODIR_P04_RUNTIME_CONNECTION', 'TODIR_ACCEPTANCE_DISPOSABLE', 'TODIR_INVENTORY_OWNER_TEST_CONNECTION', 'TODIR_INVENTORY_TEST_CONNECTION', 'TODIR_INVENTORY_REBUILD_ADMIN_CONNECTION', 'TODIR_INVENTORY_REBUILD_TEST_ID', 'TODIR_LEDGER_TEST_CONNECTION', 'TODIR_LEDGER_WORKER_CONNECTION', 'TODIR_RUNTIME_PASSWORD', 'DOTNET_ENVIRONMENT', 'SEED_DEFAULT_PASSWORD')
 $previousEnvironment = @{}
 foreach ($key in $environmentKeys) { $previousEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 $failure = $null
@@ -287,6 +287,7 @@ try {
     $runtimeConnection = "Host=127.0.0.1;Port=$port;Database=$database;Username=erp_app;Password=$runtimePassword"
     $env:TODIR_MIGRATOR_CONNECTION = $adminConnection
     $env:TODIR_P04_ADMIN_CONNECTION = $adminConnection
+    $env:TODIR_ACCEPTANCE_DISPOSABLE = 'true'
     $env:TODIR_DATABASE_CONNECTION = $runtimeConnection
     $env:TODIR_P04_RUNTIME_CONNECTION = $runtimeConnection
     $env:TODIR_INVENTORY_OWNER_TEST_CONNECTION = $runtimeConnection

@@ -326,3 +326,51 @@ All current parallel Inventory changes remain excluded from the F0 closeout comm
 After the missing F0 evidence and accepted X01/X02/X08/X10 prerequisites are available, W1 is limited to the Foundation/Freeze definition: validate and, where still missing, implement the registered Platform industry-profile selection/preview/confirm/recover flow using existing Platform operations; validate entitlement, module lifecycle and restore semantics; prove narrow-role and mixed-legal-entity scope behavior; and run ordinary ERP regression/security/runtime evidence. The profile remains additive configuration, not a permission engine, license purchaser, owner-module writer or financial source. No Construction/Real Estate business journeys, regulated financial effects, SF02–SF15 owner extensions, unrestricted module registration or commercial launch belongs in W1.
 
 W2 is the next common-owner stage and requires accepted owner/policy contracts. W3 Construction and W4 Real Estate Development remain deferred until those gates close; W5 is integration, cutover/restore and human pilot readiness.
+
+## 12. W1 implementation checkpoint — 2026-12-14
+
+### 12.1 Separate completion tracks
+
+| Track | Status | Current disposition |
+|---|---|---|
+| F0 Engineering Completion | **COMPLETE** | Includes the newly executed revocation-during-activation proof recorded below; this remains separate from specialist approvals. |
+| Canonical Documentation Adoption | **COMPLETE for the authorized F0 package** | No P01–P15 or sector-pack approval is implied. |
+| W1 Industry Foundation Engineering | **BLOCKED / NOT COMPLETE** | Static profiles, scoped selection reads and side-effect-free previews are implemented. Confirmation, apply/replay/recovery, upgrade/removal and owner-template operations remain unavailable because no authorized sector manifests or owner setup contracts are registered. |
+| Business and Specialist Policy Approval | **BLOCKED** | P01–P15 remain unresolved and unaccepted. |
+| Industry Implementation Readiness | **NOT READY** | No Construction or Real Estate Development business-module readiness or commercial entitlement is inferred. |
+| Commercial Go-Live Readiness | **NOT READY** | Pilot, specialist evidence, commercial offer, cutover/restore and human acceptance remain open. |
+
+### 12.2 W1 work and evidence
+
+The bounded W1 implementation adds Platform-owned, versioned profile definitions for General ERP baseline, Construction, Real Estate Development and mixed activity; it reads entity-scoped selections, computes a side-effect-free preview from the current registry, signed tenant entitlement and effective module lifecycle state, and fingerprints profile, selection, entitlement, registry and module-state versions. Legal-entity module overrides take precedence over tenant module state. The existing settings workspace shows the preview in Arabic and English. No business permission, entitlement, module, record or selected profile is created by preview.
+
+The additive three-table migration was discovered and applied by the repository migrator on isolated PostgreSQL. The current final focused integration result, disposable SecurityTests result and seeded real-browser result are listed in the final execution receipt below. F0 revocation at final activation persistence is covered independently of go-live revocation.
+
+Canonical Closure §3.5 prohibits exposing selection/apply before registered sector and actual owner prerequisites exist. No Construction or Real Estate Development manifest or owner setup operation is registered in the current runtime. Accordingly, profile confirmation and persistent selection are not exposed. Positive preview-blocker behavior is verified; it is not evidence of sector availability, apply/recovery, or readiness. The migration is additive and no existing business records are rewritten.
+
+### 12.3 Remaining P01–P15 decision boundary
+
+| Decision | Dependent operation held | Independent scope that remains safe |
+|---|---|---|
+| P01 | Sector release, marketing, reservation and sale eligibility | General ERP and non-sector administration continue; profile preview remains blocked. |
+| P02 | Exclusive property/building/unit/garage rights, co-buyer and successor allocation | Existing Directory identity work and ordinary non-property records. |
+| P03 | Signed amendment, buyer assignment, unit swap, cancellation, default fee and refund | Ordinary contract records and ordinary Payments correction paths. |
+| P04 | Property handover/possession and warranty completion | Independent Support and delivery records that do not grant property possession or recognize revenue. |
+| P05–P07 | Custody-to-AP, third-party payer/payee, restricted/assigned collection and nonordinary settlement | Existing ordinary receipt, expense, Payments, Subledger and Banking operations under their current guards. |
+| P08 | Cheque custody, presentation, clearing, bounce, replacement, fee and reversal | Ordinary bank reconciliation and cleared payment flows. |
+| P09–P10 | Contractor/subcontract certification, withholding/retention/advance recovery and principal-agent revenue/cost | Existing generic Purchasing, Expenses, Projects and ordinary Invoicing paths without sector billing or policy inference. |
+| P11 | Real-estate installment billing, deposits, receivable and revenue schedule | Existing ordinary sales/invoicing and payment operations. |
+| P12 | Country-specific tax/e-document issue/correction and closed-period treatment | Country-neutral tax/invoice infrastructure and already approved ordinary country-pack behavior. |
+| P13 | Nonowned material custody, owner-supplied stock, chargeback and return | Existing Inventory movement/valuation workflows for proven company-owned stock. |
+| P14 | Development cost pools, sold/unsold allocation, capitalization and EAC | Existing owner-source cost and planning capabilities without a sector allocation basis. |
+| P15 | Broker/employee commission earned, payable, paid, clawback and tax | Existing CRM/HR/Payroll for separately authorized ordinary workflows. |
+
+### 12.4 Next executable scope
+
+The next W1 step is to register only the authorized sector owner manifests and their real setup/dependency contracts after the owner/API/permission/migration contracts are adopted; then finish durable confirmation, replay, concurrent protection, recovery, upgrade/removal preservation and owner-result audit using those existing operations. Do not add fake manifests or setup outcomes to manufacture a positive production preview.
+
+After W1, W2 is limited to approved common-owner extensions SF01–SF14 implemented once in existing owners: Projects, Expenses, Payments, Subledger, Invoicing, Inventory/Purchasing, Accounting/Ledger, Banking and Payroll only where an accepted consuming workflow requires them. Instruments, nonordinary settlement, tax, revenue recognition, custody, cost allocation and commission effects remain blocked by their mapped P decisions. W2 requires accepted owner/policy contracts X04–X08; W3 Construction and W4 Real Estate Development do not begin through W2 authorization.
+
+### 12.5 Final execution receipt
+
+This subsection records the exact post-change results for the 2026-12-14 W1/F0 closeout. Replace only with the final results observed after the last code change: focused disposable PostgreSQL batch (F0 revocation + W1 preview/scope), isolated SecurityTests, backend Release build, frontend typecheck, targeted real-browser Development Seed journey/screenshots, migration-policy check, git diff review and synchronization state.

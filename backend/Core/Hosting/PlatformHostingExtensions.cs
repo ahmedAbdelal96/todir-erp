@@ -33,6 +33,7 @@ using System.Security.Cryptography;
 using MassTransit;
 using Core.Caching;
 using Core.Communication;
+using Core.IndustryProfiles;
 using Shared.Contracts.Communication;
 using Shared.Contracts.Ai;
 
@@ -264,6 +265,9 @@ public static class PlatformHostingExtensions
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<ITransactionCoordinator, NpgsqlTransactionCoordinator>();
         services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));
         services.AddSingleton<IModuleRegistry>(provider => new ModuleRegistry(provider.GetRequiredService<IEnumerable<IModuleManifestProvider>>().Select(source => source.Manifest)));
+        services.AddSingleton<NpgsqlIndustryProfileQueries>(provider => new NpgsqlIndustryProfileQueries(
+            provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IModuleRegistry>(),
+            provider.GetRequiredService<IEntitlementSnapshotStore>(), provider.GetRequiredService<IEntitlementVerifier>()));
         services.AddSingleton<ModuleLifecycleService>();
         if (platformDataSource is not null) services.AddSingleton<NpgsqlModuleLifecycleCommandService>();
         return services;

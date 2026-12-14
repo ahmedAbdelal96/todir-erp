@@ -4,45 +4,97 @@ The opening block is authoritative current status. All later dated sections
 are retained as historical evidence snapshots and may describe dispositions
 that were subsequently superseded.
 
-## Accelerated acceptance continuation — current, 2026-12-14
+## Current acceptance checkpoint — 2026-12-14
 
-The candidate continues from `249877aed3ffbb9207d500007cb7105d01e15c5e`.
-Small fixtures were used as instructed; existing high-volume and interaction
-measurements were retained without rerunning them.
+The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a`.
+This is a local tested worktree; its final commit identity is recorded after
+publication. Product Owner small-fixture guidance was followed and existing
+large-volume/UI measurements were reused without rerunning.
 
-- Disposable PostgreSQL runtime `inv-adjustment-queue-release-20261214`
-  applied 340 ordered scripts / 29 manifests and Development Seed. The runner
-  removed its owned container and temporary data directory.
-- Real-stack Playwright passed 1/1 for a persisted Inventory adjustment queue
-  row. API state and browser business date/product context matched; Arabic and
-  English views concealed internal UUIDs. Screenshots were inspected under
-  `artifacts/test-results/inv-adjustment-queue-release-20261214/screenshots/`.
-  This supplements, but does not replace, browser approval/post and audit
-  evidence, so INV-05 and IN17 remain PARTIAL.
-- After the latest module-lifecycle source correction, Core scope/entitlement
-  tests passed 26/26 and IntegrationTests Release build passed with 0
-  warnings/errors. Architecture 23/23, Inventory closure 6/6, and focused
-  Integration 5/5 are earlier bounded runs, not a full final-source regression.
-  Frontend typecheck/build and adjustment browser 1/1 followed the last
-  Inventory UI correction (the existing chunk advisory remains); prior
-  traceability browser acceptance 1/1 remains valid.
-- The durable module-lifecycle command's legal-entity scope parsing and
-  analyzer issues were corrected after the latest browser run. IntegrationTests
-  Release build and Core 26/26 passed after that correction. Its actual
-  PostgreSQL activation/recovery path remains unverified; it is an engineering
-  gap, not a waiver.
-- API contract validation passed with Platform at 66 and Inventory at 70
-  OpenAPI paths; generated API drift passed for 66 paths. The generated client
-  passed typecheck and frontend production build (2,409 modules; existing
-  large-chunk advisory). Migration policy validated 343 SQL files.
-- The ledger has 78 PASS / 32 PARTIAL among 110 engineering rows. IN29 is
-  separately deferred and IN35 remains human operational acceptance.
-  Million-scale and extended capacity certification remain deferred. Overall
-  status is **NOT_COMPLETE**.
+- Platform lifecycle: fresh-tenant PostgreSQL/API acceptance passed 1/1 in
+  `FreshTenantModuleActivationReplaysAfterHostRestartAndHonorsEntitlementRevocation`;
+  the seeded platform regression passed 29/29 in
+  `inventory-platform-regression-20261214.trx` after 341 ordered migrations /
+  29 manifests. It verifies activation/go-live, exact replay after host
+  restart with one durable operation/audit, usable WarehouseOnly creation,
+  and POS entitlement revocation denied without ghost state. Core passed
+  103/103; IntegrationTests Release build passed with 0 warnings/errors.
+  The final lifecycle source was then retested on two disposable PostgreSQL
+  runtimes: 5/5 focused lifecycle cases passed after 342 ordered scripts / 29
+  manifests plus Development Seed. Run IDs are `267d57b5-9f0b-42a8-b7f0-
+  d118905479e7` (2/2: fresh-tenant replay/revocation and revocation during
+  final persistence) and `e2223277-628b-4974-9ab8-ad57f4e0f440` (3/3:
+  pre-completion revocation, stale-lease rejection and one concurrent durable
+  winner). The in-flight revocation oracle reproduced a real defect: activation
+  could persist after entitlement changed during Provisioning. Final
+  persistence now checks the captured entitlement version and signed module
+  membership for every purchasable activation outcome, including
+  AwaitingGoLive. TRXs:
+  `backend/Tests/Integration/TestResults/platform-lifecycle-current-20261214.trx`
+  and `platform-lifecycle-followup-20261214.trx`.
+- Adjustment lifecycle: real API/Chromium passed 1/1 in disposable runtime
+  `inventory-adjustment-browser-accepted2-20261214`. A distinct approver
+  approved and posted the seeded lot adjustment; reload showed Posted, one
+  operation/movement, and the independently checked +1 Available quantity.
+  PostgreSQL adjustment acceptance asserts one request, approval and posting
+  audit event. Arabic/English queue screenshots were inspected at
+  `artifacts/inventory-implementation-20261208/screenshots/inventory-adjustment-queue-business-context-{ar,en}.png`.
+- Valued opening: the independent seeded fixture passed 1/1 in
+  `inventory-valued-opening-20261214.trx`: 4 × EGP 7.25 = EGP 29.00, one
+  valuation/fact/journal, exact debit/credit and zero fixture reconciliation
+  residual. An earlier combined run's wrong-product fixture failed; it is
+  superseded by this corrected independent test, not counted as a pass.
+- Final focused Inventory PostgreSQL verification passed 3/3 on fresh
+  disposable runtime `inventory-financial-followup-20261214` (342 ordered
+  scripts / 29 manifests + Development Seed). It asserted the independently
+  calculated EGP 29.00 opening value through Inventory and Ledger, adjustment
+  creation/approval/post audit actors plus cutoff/replay behavior, and the
+  transfer conversion snapshot after a Catalog conversion change. TRX run
+  `a12c498d-44c1-4219-a242-c2c80c896b40`:
+  `backend/Tests/Integration/TestResults/inventory-financial-followup-20261214.trx`.
+- Frontend navigation tests passed 27/27, frontend/root typecheck passed, API
+  contract validation passed (Platform 66 / Inventory 70 paths), generated
+  API drift passed (66 paths), migration policy validated 344 SQL files, and
+  ArchitectureTests passed 23/23. After the entitlement fix, both focused
+  platform lifecycle campaigns rebuilt IntegrationTests in Release and passed
+  5/5 on PostgreSQL. Frontend TypeScript passed after the latest UI changes.
+- Closure Ledger disposition is **90 PASS / 20 PARTIAL** among 110 engineering
+  rows. Remaining PARTIAL rows are INV-07, INV-10, INV-17, INV-18, INV-26,
+  INV-27, INV-28; T25, T28, T36, T38, T44, T48; and IN05, IN09, IN18, IN28,
+  IN31, IN33, IN34. They are individually tracked in the ledger; this candidate does not
+  claim engineering completion. IN29 is separately
+  deferred; approved million-scale/extended-capacity work remains deferred;
+  human IN35 remains separate. Sales and Collections baselines were not
+  rerun because their implementation was unchanged.
 
-Next action is to continue the existing Closure Ledger at its first uncovered
-mandatory PARTIAL row; do not repeat accepted export, traceability, or large
-population runs without a relevant change.
+The manual reservation source/history replay path and supported mixed-currency/
+date-aligned valuation reconciliation are now closed as INV-09 and INV-24.
+The reservation browser acceptance passed 1/1 on a fresh local disposable
+runtime `inventory-reservation-ui-20261214` (341 ordered scripts / 29 manifests
++ Development Seed). The server committed the first request while the browser
+lost its response; after dialog closure and page reload, exact replay retained
+one reservation and one availability effect, changed payload returned 409,
+and the UI showed a localized manual source label without source UUIDs. The
+owned API/Worker/Vite services and disposable container/bind data were cleaned.
+Frontend typecheck, Inventory slice 13/13, architecture/fixture checks and
+localization verification passed after this test correction.
+
+The affected Inventory authorization regression then passed **5/5** after the
+platform lifecycle changes in disposable runtime
+`inventory-auth-regression-20261214` (341 migrations / 29 manifests + seed).
+It covered branch-scoped read/export, cross-entity denial, valuation redaction,
+transfer source/destination authorization and revocation, and count post
+reauthorization. TRX:
+`backend/Tests/Integration/TestResults/inventory-auth-platform-regression-20261214.trx`.
+This evidence closes INV-02 truthful lineage, INV-11 supported command replay,
+INV-14 scoped transition authorization, T26 bounded cross-scope/revocation,
+IN04 profile policy, and IN32 required warehouse/cost/count/adjustment
+authorization and audit controls. Remaining partial rows are not
+waived or inferred from these grouped tests.
+
+Final status: **NOT_COMPLETE**. The remaining engineering rows are not waived;
+their exact gaps remain in the Closure Ledger. No production certification or
+MODULE COMPLETE claim is made.
 
 ## Accelerated acceptance update — current, 2026-12-13
 

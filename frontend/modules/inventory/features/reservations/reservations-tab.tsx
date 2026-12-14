@@ -32,6 +32,19 @@ export interface ReservationsTabProps {
 export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabProps): React.JSX.Element {
   const { t } = useTranslation("inventory");
 
+  const sourceLabel = (sourceModule: string): string => {
+    const labels: Readonly<Record<string, string>> = {
+      inventory: t("reservations.sources.manual"),
+      sales: t("reservations.sources.sales"),
+      pos: t("reservations.sources.pos"),
+      purchasing: t("reservations.sources.purchasing"),
+      manufacturing: t("reservations.sources.manufacturing"),
+      service: t("reservations.sources.service"),
+      projects: t("reservations.sources.projects")
+    };
+    return labels[sourceModule.toLocaleLowerCase()] ?? t("reservations.sources.unavailable");
+  };
+
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -42,7 +55,7 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
     warehouseName: item.warehouseName,
     requested: item.requestedQuantity,
     reserved: item.reservedQuantity,
-    source: `${item.sourceModule} · ${item.sourceDocumentId}`,
+    source: sourceLabel(item.sourceModule),
     status: item.status,
     expiresAt: item.expiresAt ?? null,
     productDisplayName: item.productDisplayName ?? null,
@@ -130,7 +143,7 @@ export function ReservationsTab({ legalEntityId, warehouses }: ReservationsTabPr
         <InventoryDataTable minWidth="850px" ariaLabel={t("reservations.title")}>
           <thead>
             <tr style={{ backgroundColor: "var(--color-surface-subtle, #f8fafc)", borderBottom: "1px solid var(--color-border-default)" }}>
-              <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("reservations.source")}</th>
+              <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("reservations.sourceType")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("reservations.product")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "start" }}>{t("reservations.warehouse")}</th>
               <th style={{ padding: "0.75rem 1rem", textAlign: "end" }}>{t("reservations.requested")}</th>

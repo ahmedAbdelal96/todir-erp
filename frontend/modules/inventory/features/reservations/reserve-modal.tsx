@@ -8,6 +8,44 @@ import { useInventoryMutations } from "../../hooks/use-inventory-queries.ts";
 import { mapInventoryError } from "../../services/inventory-error-map.ts";
 import type { Warehouse } from "../../types.ts";
 
+interface ReservationRecoverySnapshot {
+  readonly legalEntityId: string;
+  readonly sourceDocumentId: string;
+  readonly sourceLineId: string;
+  readonly idempotencyKey: string;
+  readonly productVariantId: string;
+  readonly warehouseId: string;
+  readonly quantity: string;
+  readonly submitted: true;
+}
+
+function reservationRecoveryKey(legalEntityId: string): string {
+  return `erp.draft.inventory.reservation:${legalEntityId}`;
+}
+
+function readReservationRecovery(legalEntityId: string): ReservationRecoverySnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(reservationRecoveryKey(legalEntityId));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<ReservationRecoverySnapshot>;
+    if (value.legalEntityId !== legalEntityId || typeof value.sourceDocumentId !== "string"
+      || typeof value.sourceLineId !== "string" || typeof value.idempotencyKey !== "string"
+      || typeof value.productVariantId !== "string" || typeof value.warehouseId !== "string"
+      || typeof value.quantity !== "string" || value.submitted !== true) return null;
+    return value as ReservationRecoverySnapshot;
+  } catch { return null; }
+}
+
+function saveReservationRecovery(snapshot: ReservationRecoverySnapshot): void {
+  try { sessionStorage.setItem(reservationRecoveryKey(snapshot.legalEntityId), JSON.stringify(snapshot)); }
+  catch { /* Keep the current form usable if browser storage is unavailable. */ }
+}
+
+function clearReservationRecovery(legalEntityId: string): void {
+  try { sessionStorage.removeItem(reservationRecoveryKey(legalEntityId)); }
+  catch { /* The persisted reservation remains authoritative. */ }
+}
+
 export interface ReserveModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
@@ -26,20 +64,21 @@ export function ReserveModal({
   onReservationCreated
 }: ReserveModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
-
-  const [productId, setProductId] = useState(initialProductVariantId ?? "");
-  const [warehouseId, setWarehouseId] = useState(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
-  const [quantity, setQuantity] = useState("");
+  const [recovery, setRecovery] = useState(() => readReservationRecovery(legalEntityId));
+  const [productId, setProductId] = useState(() => recovery?.productVariantId ?? initialProductVariantId ?? "");
+  const [warehouseId, setWarehouseId] = useState(() => recovery?.warehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
+  const [quantity, setQuantity] = useState(() => recovery?.quantity ?? "");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const idempotencyKey = useRef(`res-${crypto.randomUUID()}`);
-  const manualDocumentId = useRef(crypto.randomUUID());
+  const pendingRequest = useRef<ReservationRecoverySnapshot | null>(recovery);
   useEffect(() => {
     if (!isOpen) return;
-    idempotencyKey.current = `res-${crypto.randomUUID()}`;
-    manualDocumentId.current = crypto.randomUUID();
-    setWarehouseId(warehouses.length === 1 ? warehouses[0]?.id ?? "" : "");
-    setQuantity("");
-  }, [isOpen, warehouses]);
+    const saved = readReservationRecovery(legalEntityId);
+    setRecovery(saved);
+    pendingRequest.current = saved;
+    setProductId(saved?.productVariantId ?? initialProductVariantId ?? "");
+    setWarehouseId(saved?.warehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : ""));
+    setQuantity(saved?.quantity ?? "");
+  }, [isOpen, legalEntityId, initialProductVariantId, warehouses]);
 
   const { reserveStock } = useInventoryMutations(legalEntityId);
 
@@ -58,14 +97,32 @@ export function ReserveModal({
     }
 
     try {
-      const result = await reserveStock.mutateAsync({
+      const pending = pendingRequest.current ?? {
+        legalEntityId,
+        sourceDocumentId: crypto.randomUUID(),
+        sourceLineId: crypto.randomUUID(),
+        idempotencyKey: `res-${crypto.randomUUID()}`,
         productVariantId: productId,
         warehouseId,
-        quantity: numQty,
+        quantity,
+        submitted: true as const
+      };
+      pendingRequest.current = pending;
+      setRecovery(pending);
+      saveReservationRecovery(pending);
+      const result = await reserveStock.mutateAsync({
+        productVariantId: pending.productVariantId,
+        warehouseId: pending.warehouseId,
+        quantity: Number(pending.quantity),
         sourceModule: "inventory",
-        sourceDocumentId: manualDocumentId.current,
-        idempotencyKey: idempotencyKey.current
+        sourceDocumentId: pending.sourceDocumentId,
+        sourceLineId: pending.sourceLineId,
+        idempotencyKey: pending.idempotencyKey
       });
+
+      clearReservationRecovery(legalEntityId);
+      pendingRequest.current = null;
+      setRecovery(null);
 
       if (onReservationCreated) {
         onReservationCreated({
@@ -89,6 +146,11 @@ export function ReserveModal({
       size="medium"
     >
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        {recovery && (
+          <div role="status" style={{ padding: "0.75rem", backgroundColor: "#eff6ff", border: "1px solid #93c5fd", borderRadius: "var(--radius-sm)" }}>
+            {t("reservations.recoveryAvailable")}
+          </div>
+        )}
         {errorMessage && (
           <div role="alert" style={{ padding: "0.75rem", backgroundColor: "#fee2e2", border: "1px solid #ef4444", borderRadius: "var(--radius-sm)", color: "#b91c1c", fontSize: "0.875rem" }}>
             {errorMessage}
@@ -100,6 +162,7 @@ export function ReserveModal({
           value={productId}
           onChange={setProductId}
           isRequired
+          disabled={Boolean(recovery) || reserveStock.isPending}
         />
 
         <div>
@@ -109,6 +172,7 @@ export function ReserveModal({
           <select
             value={warehouseId}
             onChange={(e) => setWarehouseId(e.target.value)}
+            disabled={Boolean(recovery) || reserveStock.isPending}
             style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
           >
             {warehouses.map(w => (
@@ -122,6 +186,7 @@ export function ReserveModal({
           value={quantity}
           onChange={setQuantity}
           isRequired
+          isDisabled={Boolean(recovery) || reserveStock.isPending}
         />
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
@@ -129,7 +194,9 @@ export function ReserveModal({
             {t("common.cancel")}
           </Button>
           <Button variant="primary" type="submit" isLoading={reserveStock.isPending}>
-            {reserveStock.isPending ? t("common.saving") : t("reservations.newReservation")}
+            {reserveStock.isPending
+              ? t("common.saving")
+              : recovery ? t("reservations.recoverReservation") : t("reservations.newReservation")}
           </Button>
         </div>
       </form>

@@ -151,6 +151,37 @@ function grantDisposableAdminRoleToInventoryApprover(): void {
   if (provisioned !== "1|15") throw new Error(`Could not provision the isolated D13/D14 approval actor: ${provisioned}`);
 }
 
+function grantDisposableAdjustmentApprovalToInventoryApprover(): void {
+  const provisioned = executeDisposableAdminSql(`
+    with target as (
+      select m.tenant_id,m.id as membership_id
+        from platform.membership m
+        join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id
+       where lower(i.normalized_email)='inventory-approver@atlas.com'
+    ), test_role as (
+      insert into platform.role(tenant_id,id,code,name,is_active)
+      select tenant_id,gen_random_uuid(),'acceptance_inventory_adjustment_approver','Inventory adjustment acceptance approver',true from target limit 1
+      on conflict (tenant_id,code) do update set is_active=true
+      returning tenant_id,id
+    ), permissions as (
+      insert into platform.role_permission(tenant_id,role_id,permission_code)
+      select r.tenant_id,r.id,p.code from test_role r cross join unnest(array[
+        'platform.organization.read','catalog.product.read','inventory.stock.read',
+        'inventory.adjustment.approve','inventory.adjustment.post'
+      ]) as p(code)
+      on conflict (tenant_id,role_id,permission_code) do update set permission_code=excluded.permission_code
+      returning tenant_id,role_id
+    ), assignment as (
+      insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+      select t.tenant_id,t.membership_id,r.id,'Tenant',null from target t join test_role r using(tenant_id)
+      on conflict (tenant_id,membership_id,role_id,scope_type,scope_id) do update set scope_id=excluded.scope_id
+      returning membership_id
+    )
+    select (select count(*) from assignment)::text || '|' || (select count(*) from permissions)::text;
+  `).trim();
+  if (provisioned !== "1|5") throw new Error(`Could not provision the isolated adjustment approver: ${provisioned}`);
+}
+
 function readInventoryFinancialEffects(documentId: string): string {
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw new Error("Inventory effect snapshot requires a canonical document identity.");
   return executeDisposableAdminSql(`WITH document_movements AS (
@@ -453,7 +484,7 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByText("12.00", { exact: false }).first()).toBeVisible();
   });
 
-  test("adjustment queue shows business context without exposing technical identities", async ({ page }) => {
+  test("adjustment queue supports independent approval, posting, refresh, and stock reconciliation", async ({ page, browser }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -461,11 +492,21 @@ test.describe("Inventory operational excellence real stack", () => {
     const warehouses = await getInventory<readonly { id: string; code: string; status: string }[]>(page, entityId, "warehouses");
     const warehouse = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
     expect(warehouse, "Development Seed must provide an active main warehouse").toBeDefined();
+    const policy = await putInventory<{ adjustmentApprovalMode: string }>(page, entityId, "policy", {
+      adjustmentApprovalMode: "ApprovalRequired",
+      separationOfDuties: true,
+      operationalCutoffDate: null
+    });
+    expect(policy.adjustmentApprovalMode).toBe("ApprovalRequired");
     const catalogResponse = await page.request.get("/api/v1/catalog/resolve/EG-1-0002", {
       headers: { "X-Legal-Entity-Id": entityId }
     });
     expect(catalogResponse.status()).toBe(200);
     const product = await catalogResponse.json() as { variantId: string; displayName: string; sku: string; baseUomId: string };
+    const seededLots = await getInventory<readonly { id: string; productVariantId: string; lotNumber: string; status: string }[]>(page, entityId, "lots?limit=500");
+    const adjustmentLot = seededLots.find(item => item.productVariantId === product.variantId && item.lotNumber === "LOT-SEED-001" && item.status === "Active");
+    expect(adjustmentLot, "Development Seed must provide the active tracked lot used by this adjustment").toBeDefined();
+    const before = await getWarehouseOnHandByStatus(page, entityId, product.variantId, warehouse!.id);
     const operationalDate = new Date().toISOString().slice(0, 10);
     const adjustment = await postInventory<{ id: string; status: string; operationalDate: string }>(page, entityId,
       "adjustment-requests", {
@@ -476,10 +517,12 @@ test.describe("Inventory operational excellence real stack", () => {
         quantity: 1,
         direction: "Increase",
         reason: "FoundStock",
+        lotId: adjustmentLot!.id,
         operationalDate,
         postingDate: operationalDate,
         idempotencyKey: `inventory-adjustment-queue:${crypto.randomUUID()}`
       });
+    expect(adjustment.status).toBe("PendingApproval");
 
     await page.goto("/inventory/adjustments");
     await expect(page.getByTestId("inventory-adjustments-page")).toBeVisible();
@@ -501,6 +544,134 @@ test.describe("Inventory operational excellence real stack", () => {
     await expect(page.getByRole("heading", { name: "Inventory Adjustments", exact: true, level: 1 })).toBeVisible();
     await expect(page.getByText("Record stock increases or decreases and document the reason before posting the balance change.", { exact: true })).toBeVisible();
     await capture(page, "inventory-adjustment-queue-business-context-en.png", false);
+
+    const approverPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      grantDisposableAdjustmentApprovalToInventoryApprover();
+      await loginAs(approverPage, "inventory-approver@atlas.com");
+      await approverPage.goto("/inventory/adjustments");
+      const approverRow = approverPage.getByRole("row").filter({ hasText: product.sku }).last();
+      await expect(approverRow).toContainText("بانتظار الاعتماد", { timeout: 15_000 });
+      await expect(approverRow.getByRole("button", { name: "اعتماد التسوية", exact: true })).toBeVisible();
+
+      const approvalResponse = approverPage.waitForResponse(response =>
+        response.url().endsWith(`/adjustment-requests/${adjustment.id}/approve`) && response.request().method() === "POST");
+      await approverRow.getByRole("button", { name: "اعتماد التسوية", exact: true }).click();
+      expect((await approvalResponse).status()).toBe(200);
+      await expect(approverRow).toContainText("معتمد", { timeout: 15_000 });
+
+      const postingResponse = approverPage.waitForResponse(response =>
+        response.url().endsWith(`/adjustment-requests/${adjustment.id}/post`) && response.request().method() === "POST");
+      await approverRow.getByRole("button", { name: "ترحيل وتأثير المخزون", exact: true }).click();
+      const posting = await postingResponse;
+      const postingBody = await posting.text();
+      expect(posting.status(), postingBody).toBe(201);
+      const postedOperation = JSON.parse(postingBody) as { operationId: string; movementIds: readonly string[] };
+      expect(postedOperation.operationId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(postedOperation.movementIds).toHaveLength(1);
+
+      await approverPage.reload();
+      const postedRow = approverPage.getByRole("row").filter({ hasText: product.sku }).last();
+      await expect(postedRow).toContainText("مرحل");
+      const persistedRequests = await getInventory<readonly { id: string; status: string }[]>(approverPage, entityId,
+        "adjustment-requests?limit=200");
+      expect(persistedRequests.find(item => item.id === adjustment.id)?.status).toBe("Posted");
+      const after = await getWarehouseOnHandByStatus(approverPage, entityId, product.variantId, warehouse!.id);
+      expect(after.Available ?? 0).toBe((before.Available ?? 0) + 1);
+      await capture(approverPage, "inventory-adjustment-queue-posted-ar.png", false);
+    } finally {
+      await approverPage.close();
+    }
+  });
+
+  test("manual reservation recovers an uncertain commit without duplicating it or exposing source UUIDs", async ({ page }) => {
+    test.setTimeout(60_000);
+    await login(page);
+    const entityId = await page.locator("#entity-select").inputValue();
+    const warehouses = await getInventory<readonly { id: string; code: string; status: string }[]>(page, entityId, "warehouses");
+    const warehouse = warehouses.find(item => item.code === "MAIN" && item.status === "Active");
+    expect(warehouse).toBeDefined();
+    const productResponse = await page.request.get("/api/v1/catalog/resolve/EG-2-0001", { headers: { "X-Legal-Entity-Id": entityId } });
+    expect(productResponse.status()).toBe(200);
+    const product = await productResponse.json() as { variantId: string; sku: string; displayName: string };
+    const before = await getWarehouseOnHandByStatus(page, entityId, product.variantId, warehouse!.id);
+    const beforeAvailable = await getWarehouseAvailable(page, entityId, product.variantId, warehouse!.id);
+
+    let reservationPostCount = 0;
+    let firstRequest: Record<string, unknown> | undefined;
+    let replayRequest: Record<string, unknown> | undefined;
+    await page.route("**/api/v1/inventory/legal-entities/*/reservations", async route => {
+      if (route.request().method() === "POST") {
+        reservationPostCount += 1;
+        if (reservationPostCount === 1) {
+          firstRequest = route.request().postDataJSON() as Record<string, unknown>;
+          const committed = await route.fetch();
+          expect(committed.status()).toBeLessThan(300);
+          await route.abort();
+          return;
+        }
+        replayRequest = route.request().postDataJSON() as Record<string, unknown>;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/inventory?view=reservations");
+    await page.getByRole("button", { name: /إنشاء حجز يدوي/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "فتح نافذة البحث المتقدم في الكتالوج", exact: true }).click();
+    const catalogDialog = page.getByRole("dialog").last();
+    await catalogDialog.getByRole("textbox", { name: "المسح الضوئي للباركود", exact: true }).fill("EG-2-0001");
+    await catalogDialog.getByRole("button", { name: "مطابقة", exact: true }).click();
+    // The nested picker closes back to the still-open reservation dialog, so
+    // assert the selected product on the owning form instead of a dynamic
+    // `.last()` dialog locator that now resolves to the parent.
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(dialog.getByRole("combobox").first()).toHaveValue(product.displayName);
+    await dialog.locator("select").first().selectOption(warehouse!.id);
+    await dialog.getByRole("textbox", { name: "الكمية المطلوبة" }).fill("1");
+    await dialog.getByRole("button", { name: "إنشاء حجز يدوي", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    expect(firstRequest).toBeDefined();
+    const firstReservationKey = firstRequest!.idempotencyKey;
+    const firstSourceDocumentId = firstRequest!.sourceDocumentId;
+    const firstSourceLineId = firstRequest!.sourceLineId;
+    expect(firstReservationKey).toEqual(expect.any(String));
+
+    await dialog.getByRole("button", { name: "إلغاء", exact: true }).click();
+    await page.reload();
+    await page.getByRole("button", { name: /إنشاء حجز يدوي/ }).click();
+    const recoveryDialog = page.getByRole("dialog");
+    await expect(recoveryDialog.getByRole("status")).toContainText("يوجد حجز لم يتأكد اكتماله بعد");
+    await expect(recoveryDialog.getByRole("button", { name: "استرجاع الحجز", exact: true })).toBeVisible();
+    await recoveryDialog.getByRole("button", { name: "استرجاع الحجز", exact: true }).click();
+    await expect(recoveryDialog).toBeHidden();
+    expect(reservationPostCount).toBe(2);
+    expect(replayRequest).toEqual(firstRequest);
+
+    const csrf = await page.request.get("/api/v1/auth/csrf");
+    expect(csrf.status()).toBe(200);
+    const csrfToken = (await csrf.json() as { token: string }).token;
+    const changedPayload = await page.request.post(`/api/v1/inventory/legal-entities/${entityId}/reservations`, {
+      headers: { "X-CSRF-TOKEN": csrfToken },
+      data: { ...firstRequest, quantity: Number(firstRequest!.quantity) + 1 }
+    });
+    expect(changedPayload.status()).toBe(409);
+
+    const reservations = await getInventory<readonly { id: string; productVariantId: string; sourceModule: string; sourceDocumentId: string; sourceLineId?: string | null }[]>(
+      page, entityId, "reservations?limit=500");
+    const recovered = reservations.filter(item => item.sourceModule === "inventory"
+      && item.sourceDocumentId === firstSourceDocumentId && item.sourceLineId === firstSourceLineId);
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]!.productVariantId).toBe(product.variantId);
+    const after = await getWarehouseOnHandByStatus(page, entityId, product.variantId, warehouse!.id);
+    expect(after).toEqual(before);
+    expect(await getWarehouseAvailable(page, entityId, product.variantId, warehouse!.id)).toBe(beforeAvailable - 1);
+    const row = page.getByRole("row").filter({ hasText: "حجز يدوي" }).filter({ hasText: product.sku }).last();
+    await expect(row).toBeVisible();
+    const rowText = await row.innerText();
+    expect(rowText).not.toContain(String(firstSourceDocumentId));
+    expect(rowText).not.toContain(String(firstSourceLineId));
+    expect(rowText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i);
   });
 
   test("optional putaway can be enabled per warehouse and disabled without adding receipt steps", async ({ page }) => {

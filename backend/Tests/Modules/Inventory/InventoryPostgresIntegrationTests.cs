@@ -253,6 +253,78 @@ public sealed class InventoryPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task ValuedOpeningBatchReconcilesIndependentCostToInventoryAndLedger()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var variantId = Stable($"{tenantId:D}:variant:0004:default");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var inventory = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var service = new InventoryService(inventory, ledger, ledger, catalog, TimeProvider.System);
+        var batches = new InventoryOpeningBatchRepository(dataSource, inventory);
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var warehouse = await inventory.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"OPENV-{suffix[..8]}", "Valued opening acceptance", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = await FindBaseUomAsync(dataSource, tenantId, variantId);
+        var valuationBefore = await inventory.GetValuationAsync(tenant, new InventoryValuationQuery(entityId, variantId, today), default);
+        var reconciliationBefore = await service.ReconcileAsync(tenantId, entityId, today, default);
+        const decimal expectedQuantity = 4m;
+        const decimal independentlyCalculatedUnitCost = 7.25m;
+        const decimal expectedOpeningValue = expectedQuantity * independentlyCalculatedUnitCost;
+        var request = new CreateOpeningStockBatchRequest($"valued-opening-{suffix}",
+        [
+            new("opening-line-0001", new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId,
+                expectedQuantity, today, today, "ignored-client-key", "inventory", null,
+                UnitCost: independentlyCalculatedUnitCost, CurrencyCode: "EGP"), "opening ledger fixture")
+        ]);
+
+        var created = await batches.CreateAsync(tenant, actorId, entityId, request, default);
+        var validation = await batches.ValidateAsync(tenant, actorId, entityId, created.Id, Guid.CreateVersion7(), default);
+        Assert.True(validation.ValidLines == 1,
+            string.Join("; ", validation.Lines.Where(line => !line.IsValid).Select(line => $"{line.ExternalLineIdentity}:{line.ErrorCode}")));
+        Assert.Equal(0, validation.InvalidLines);
+        var posted = await batches.PostAsync(tenant, actorId, entityId, created.Id, Guid.CreateVersion7(), null, default);
+        Assert.Equal("Posted", posted.Status);
+        var line = Assert.Single(posted.Lines);
+        Assert.Equal("Posted", line.Status);
+        Assert.NotNull(line.OperationId);
+
+        var financial = await ReadOperationFinancialEffectsAsync(dataSource, tenantId, line.OperationId!.Value);
+        Assert.Equal(1L, financial.Valuations);
+        Assert.Equal(1L, financial.Facts);
+        Assert.Equal(1L, financial.Journals);
+        Assert.Equal(2L, financial.Lines);
+        Assert.Equal(expectedOpeningValue, financial.Value);
+        Assert.Equal(expectedOpeningValue, financial.Debits);
+        Assert.Equal(expectedOpeningValue, financial.Credits);
+        var movementPage = await inventory.GetMovementHistoryAsync(tenant, entityId, variantId,
+            warehouse.Id, null, null, null, null, null, null, null, 25, default);
+        var movement = Assert.Single(movementPage.Items);
+        Assert.Equal(expectedQuantity, movement.SignedBaseQuantity);
+        Assert.Equal("inventory", movement.SourceModule);
+        Assert.Equal(created.Id, movement.SourceDocumentId);
+
+        var valuationAfter = await inventory.GetValuationAsync(tenant, new InventoryValuationQuery(entityId, variantId, today), default);
+        Assert.NotNull(valuationAfter);
+        Assert.Equal((valuationBefore?.Quantity ?? 0m) + expectedQuantity, valuationAfter.Quantity);
+        Assert.Equal((valuationBefore?.CarryingValue ?? 0m) + expectedOpeningValue, valuationAfter.CarryingValue);
+        Assert.Equal("EGP", valuationAfter.CurrencyCode);
+        var reconciliationAfter = await service.ReconcileAsync(tenantId, entityId, today, default);
+        Assert.Equal(reconciliationBefore.InventoryValue + expectedOpeningValue, reconciliationAfter.InventoryValue);
+        Assert.Equal(reconciliationBefore.LedgerValue + expectedOpeningValue, reconciliationAfter.LedgerValue);
+        Assert.Equal(reconciliationBefore.Difference, reconciliationAfter.Difference);
+        Assert.Equal("EGP", reconciliationAfter.CurrencyCode);
+    }
+
+    [Fact]
     public async Task ReceiptIssueReserveAndReleaseMatchExactAvailabilityOracle()
     {
         var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
@@ -836,6 +908,8 @@ public sealed class InventoryPostgresIntegrationTests
                 new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 1m, AdjustmentDirection.Increase,
                     AdjustmentReason.FoundStock, today.AddDays(-1), today, $"inventory-approval-{suffix}", LotId: lot.Id), Guid.CreateVersion7(), default);
             Assert.Equal(AdjustmentRequestStatus.PendingApproval, request.Status);
+            Assert.Equal(1L, await CountInventoryAuditAsync(dataSource, tenantId, request.Id,
+                entityId, "adjustment.requested", creatorId));
             Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == request.Id && row.Status == AdjustmentRequestStatus.PendingApproval);
             var replayedRequest = await repository.CreateAdjustmentRequestAsync(tenant, creatorId, entityId,
                 new CreateAdjustmentRequest(productVariantId, warehouseId, binId, unitId, 1m, AdjustmentDirection.Increase,
@@ -855,6 +929,8 @@ public sealed class InventoryPostgresIntegrationTests
             Assert.Equal(before.Entries, afterRequest.Entries);
             await Assert.ThrowsAsync<InventoryException>(() => repository.ApproveAdjustmentRequestAsync(tenant, creatorId, entityId, request.Id, Guid.CreateVersion7(), default));
             await repository.ApproveAdjustmentRequestAsync(tenant, approverId, entityId, request.Id, Guid.CreateVersion7(), default);
+            Assert.Equal(1L, await CountInventoryAuditAsync(dataSource, tenantId, request.Id,
+                entityId, "adjustment.approved", approverId));
             var cutoffError = await Assert.ThrowsAsync<InventoryException>(() => repository.PostAdjustmentRequestAsync(tenant, approverId, entityId, request.Id, Guid.CreateVersion7(), null, default));
             Assert.Equal("inventory.before_operational_cutoff", cutoffError.Code);
             var afterCutoff = await ReadInventoryEffectCountsAsync(dataSource, tenantId);
@@ -879,6 +955,12 @@ public sealed class InventoryPostgresIntegrationTests
             Assert.Equal(beforePost.Movements + 1, afterPost.Movements);
             Assert.Equal(beforePost.Outbox + 1, afterPost.Outbox);
             Assert.Contains(await repository.ListAdjustmentRequestsAsync(tenant, entityId, 500, default), row => row.Id == postableRequest.Id && row.Status == AdjustmentRequestStatus.Posted && row.PostedOperationId == posted.OperationId);
+            Assert.Equal(1L, await CountInventoryAuditAsync(dataSource, tenantId, postableRequest.Id,
+                entityId, "adjustment.requested", creatorId));
+            Assert.Equal(1L, await CountInventoryAuditAsync(dataSource, tenantId, postableRequest.Id,
+                entityId, "adjustment.approved", approverId));
+            Assert.Equal(1L, await CountInventoryAuditAsync(dataSource, tenantId, posted.OperationId,
+                entityId, "stock.adjustment_confirmed", approverId));
             var postedReplay = await repository.PostAdjustmentRequestAsync(tenant, approverId, entityId, postableRequest.Id, Guid.CreateVersion7(), null, default);
             Assert.True(postedReplay.IdempotentReplay);
             Assert.Equal(afterPost, await ReadInventoryEffectCountsAsync(dataSource, tenantId));
@@ -2776,6 +2858,24 @@ public sealed class InventoryPostgresIntegrationTests
         await reader.ReadAsync();
         return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3),
             reader.GetDecimal(4), reader.GetDecimal(5), reader.GetDecimal(6));
+    }
+
+    private static async Task<long> CountInventoryAuditAsync(NpgsqlDataSource dataSource, Guid tenantId,
+        Guid auditEntityId, Guid legalEntityId, string action, Guid actorId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using (var tenantContext = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", connection))
+        {
+            tenantContext.Parameters.AddWithValue(tenantId.ToString("D"));
+            await tenantContext.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand("select count(*) from business_inventory.inventory_audit where tenant_id=$1 and entity_id=$2 and legal_entity_id=$3 and action=$4 and actor_id=$5", connection);
+        command.Parameters.AddWithValue(tenantId);
+        command.Parameters.AddWithValue(auditEntityId);
+        command.Parameters.AddWithValue(legalEntityId);
+        command.Parameters.AddWithValue(action);
+        command.Parameters.AddWithValue(actorId);
+        return (long)(await command.ExecuteScalarAsync() ?? 0L);
     }
 
     private static async Task<long> ReadCountApprovalPolicyVersionAsync(NpgsqlDataSource dataSource, Guid tenantId, Guid countId)

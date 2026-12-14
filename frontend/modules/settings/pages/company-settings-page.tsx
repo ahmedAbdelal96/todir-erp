@@ -6,6 +6,7 @@ import { Alert } from "../../../components/primitives/alert.tsx";
 import { useOptionalLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { InventoryPolicySettings } from "../features/inventory-policy-settings.tsx";
+import { IndustryProfileSettings } from "../features/industry-profile-settings.tsx";
 import { SettingsTabNav, type SettingsTabItem } from "../components/settings-tab-nav.tsx";
 import { SettingsWorkspaceNav, type SettingsWorkspaceItem } from "../components/settings-workspace-nav.tsx";
 
@@ -34,7 +35,10 @@ export function CompanySettingsPage(): React.JSX.Element {
   }));
 
   const tabsByWorkspace: Record<SettingsWorkspace, readonly SettingsTabItem[]> = {
-    company: [{ id: "companyProfile", label: t("tabs.companyProfile") }],
+    company: [
+      { id: "companyProfile", label: t("tabs.companyProfile") },
+      { id: "industryProfiles", label: t("tabs.industryProfiles") }
+    ],
     finance: [
       { id: "financialFoundation", label: t("tabs.financialFoundation") },
       { id: "tax", label: t("tabs.tax") }
@@ -64,6 +68,7 @@ export function CompanySettingsPage(): React.JSX.Element {
     ? requestedTab ?? currentTabs[0]?.id ?? ""
     : currentTabs[0]?.id ?? "";
   const hasInventorySettings = activeWorkspace === "operations" && activeTab === "inventoryPolicy";
+  const hasIndustryProfiles = activeWorkspace === "company" && activeTab === "industryProfiles";
 
   const handleWorkspaceChange = (workspace: string) => {
     const nextWorkspace = workspace as SettingsWorkspace;
@@ -102,7 +107,9 @@ export function CompanySettingsPage(): React.JSX.Element {
       <div id="settings-workspace-content" role="tabpanel" aria-labelledby={activeWorkspace} style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
         <SettingsTabNav tabs={currentTabs} activeTab={activeTab} panelId="settings-section-content" onSelectTab={handleTabChange} />
         <div id="settings-section-content" role="tabpanel" aria-labelledby={activeTab} style={{ minWidth: 0 }}>
-          {hasInventorySettings ? (
+          {hasIndustryProfiles ? (
+            <IndustryProfileSettings />
+          ) : hasInventorySettings ? (
             <InventoryPolicySettings />
           ) : (
             <Alert variant="info" title={t("sectionUnavailable.title")}>

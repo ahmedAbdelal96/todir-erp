@@ -4,7 +4,9 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Core.Entitlements;
 using Core.Identity;
+using Core.IndustryProfiles;
 using Core.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -918,6 +920,106 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         Assert.Equal("module.go_live_not_entitled", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         Assert.Equal("AwaitingGoLive", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, instanceId));
         Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2", fixture.Tenant.Value, "f0-revocation-go-live-v1"));
+    }
+
+    [Fact]
+    public async Task F0_RevocationDuringActivationRejectsFinalPersistence()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var instanceId = await fixture.PrepareActivationAsync("quality", includeDependencies: true);
+        var registry = fixture.GetRequiredService<IModuleRegistry>();
+        Assert.True(registry.Find("quality").Purchasable);
+        Assert.True(registry.Find("quality").Lifecycle.SupportsGoLive);
+        var contributor = new PausingActivationContributor();
+        var commands = new NpgsqlModuleLifecycleCommandService(
+            fixture.GetRequiredService<NpgsqlDataSource>(), new ModuleLifecycleService(registry, [contributor]), registry,
+            fixture.GetRequiredService<IEntitlementSnapshotStore>(), fixture.GetRequiredService<IEntitlementVerifier>());
+        const string key = "f0-during-activation-revocation-v1";
+        var activation = commands.ActivateAsync(fixture.Tenant, instanceId, fixture.IdentityId.Value, fixture.MembershipId.Value, key);
+        try
+        {
+            await contributor.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal("Provisioning", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, instanceId));
+            Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2 and status='Running' and expected_entitlement_version=1 and result_json is null", fixture.Tenant.Value, key));
+            await fixture.ReplaceEntitlementAsync(2, ["banking", "crm", "inventory", "accounting", "sales", "purchasing", "pos", "catalog", "pricing", "payments", "invoicing", "subledger", "tax"]);
+            Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.entitlement_snapshot where tenant_id=$1 and snapshot_version=2 and not (modules ? 'quality')", fixture.Tenant.Value));
+        }
+        finally { contributor.Release.TrySetResult(); }
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () => await activation);
+        Assert.Equal("module.entitlement_changed_during_activation", error.Message);
+        Assert.Equal("Failed", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, instanceId));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2 and status='Failed' and error_code='module.entitlement_changed_during_activation' and result_json is null", fixture.Tenant.Value, key));
+        Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and action='activate' and correlation_id=(select id from platform.module_operation where tenant_id=$1 and idempotency_key=$2)", fixture.Tenant.Value, key));
+    }
+
+    [Fact]
+    public async Task IndustryProfilePreviewIsEntityScopedAndHasNoSideEffects()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            update platform.module_instance set status='ReadOnly',version=version+1
+            where tenant_id='{fixture.Tenant.Value}' and module_id='inventory' and scope_type='legal_entity' and scope_id='{fixture.EntityA}';
+            insert into platform.role_permission(tenant_id,role_id,permission_code)
+            select '{fixture.Tenant.Value}',id,'platform.settings.read' from platform.role
+            where tenant_id='{fixture.Tenant.Value}' and code='operator-a' on conflict do nothing;
+            insert into platform.role_permission(tenant_id,role_id,permission_code)
+            select '{fixture.Tenant.Value}',id,'platform.settings.manage' from platform.role
+            where tenant_id='{fixture.Tenant.Value}' and code='operator-a' on conflict do nothing;
+            reset app.tenant_id;
+            reset role;
+            """);
+        using var client = fixture.CreateClient();
+        await fixture.LoginAsync(client);
+
+        var beforeSelection = await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1", fixture.Tenant.Value);
+        var beforeOperations = await fixture.ScalarAsync("select count(*) from platform.industry_profile_apply where tenant_id=$1", fixture.Tenant.Value);
+        var beforePermissions = await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1", fixture.Tenant.Value);
+        var previewResponse = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/construction");
+        Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(preview.GetProperty("canConfirm").GetBoolean());
+        Assert.Contains("industry.sector_module_unregistered", preview.GetProperty("blockers").EnumerateArray().Select(item => item.GetString()));
+        Assert.DoesNotContain("inventory", preview.GetProperty("activeModules").EnumerateArray().Select(item => item.GetString()));
+        var entityOverride = preview.GetProperty("moduleStates").EnumerateArray().Single(item => item.GetProperty("moduleId").GetString() == "inventory");
+        Assert.Equal("ReadOnly", entityOverride.GetProperty("status").GetString());
+        Assert.Equal("legal_entity", entityOverride.GetProperty("scopeType").GetString());
+        var fallbackPreview = await fixture.GetRequiredService<NpgsqlIndustryProfileQueries>().PreviewAsync(fixture.Tenant, fixture.EntityB, "construction", CancellationToken.None);
+        var tenantFallback = fallbackPreview.ModuleStates.Single(item => item.ModuleId == "inventory");
+        Assert.Equal("Active", tenantFallback.Status);
+        Assert.Equal("tenant", tenantFallback.ScopeType);
+        var confirmResponse = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", new
+        {
+            profileId = "construction",
+            previewFingerprint = preview.GetProperty("fingerprint").GetString(),
+            idempotencyKey = "industry-profile-blocked-preview-v1"
+        }, "industry-profile-blocked-preview-v1");
+        Assert.Equal(HttpStatusCode.NotFound, confirmResponse.StatusCode);
+
+        var otherEntityResponse = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityB}/preview/construction");
+        Assert.Equal(HttpStatusCode.Forbidden, otherEntityResponse.StatusCode);
+        Assert.Equal(beforeSelection, await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1", fixture.Tenant.Value));
+        Assert.Equal(beforeOperations, await fixture.ScalarAsync("select count(*) from platform.industry_profile_apply where tenant_id=$1", fixture.Tenant.Value));
+        Assert.Equal(beforePermissions, await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1", fixture.Tenant.Value));
+        Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1 and permission_code like 'industry.%'", fixture.Tenant.Value));
+    }
+
+    private sealed class PausingActivationContributor : IRecoverableModuleLifecycleContributor
+    {
+        public string ModuleId => "quality";
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task ValidateActivationAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ProvisionAsync(ModuleInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ValidateActivationAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public async Task ProvisionAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+        public Task PrepareGoLiveAsync(ModuleInstance instance, ModuleLifecycleOperationContext operation, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     [Fact]

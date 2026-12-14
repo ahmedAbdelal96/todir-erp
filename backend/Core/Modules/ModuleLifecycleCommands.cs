@@ -134,12 +134,12 @@ public sealed class NpgsqlModuleLifecycleCommandService(
             insert.Parameters.AddWithValue(id); insert.Parameters.AddWithValue(tenantId.Value); insert.Parameters.AddWithValue(Guid.Parse(instance.Id)); insert.Parameters.AddWithValue(operationType); insert.Parameters.AddWithValue(actorId); insert.Parameters.AddWithValue(idempotencyKey); insert.Parameters.AddWithValue(requestHash); insert.Parameters.AddWithValue((object?)entitlementVersion ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
-        const string select = "select id,module_instance_id,operation_type,status,requested_by,operation_step,attempt_count,error_code,request_hash,coalesce(lease_epoch,0),result_json from platform.module_operation where tenant_id=$1 and idempotency_key=$2 for update";
+        const string select = "select id,module_instance_id,operation_type,status,requested_by,operation_step,attempt_count,error_code,request_hash,coalesce(lease_epoch,0),result_json,expected_entitlement_version from platform.module_operation where tenant_id=$1 and idempotency_key=$2 for update";
         await using var command = new NpgsqlCommand(select, connection, transaction);
         command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(idempotencyKey);
         await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) throw new InvalidOperationException("module.operation_unavailable");
-        var operation = new DurableOperation(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetGuid(4), reader.GetString(5), reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8), reader.GetInt64(9));
+        var operation = new DurableOperation(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetGuid(4), reader.GetString(5), reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8), reader.GetInt64(9), reader.IsDBNull(11) ? null : reader.GetInt64(11));
         await reader.DisposeAsync();
         if (operation.ModuleInstanceId != Guid.Parse(instance.Id) || operation.RequestedBy != actorId || operation.OperationType != operationType || !string.Equals(operation.RequestHash, requestHash, StringComparison.Ordinal)) throw new InvalidOperationException("module.operation_idempotency_conflict");
         if (operation.Status is "Completed" or "AwaitingGoLive")
@@ -216,8 +216,8 @@ public sealed class NpgsqlModuleLifecycleCommandService(
         var result = new ModuleLifecycleCommandResult(operation.Id, Guid.Parse(current.Id), status, step, current.Status.ToString(), current.Version, operation.AttemptCount, null);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
-        if (current.Status == ModuleInstanceStatus.Active && manifest.Purchasable)
-            await EnsureCurrentEntitlementAsync(connection, transaction, tenantId, manifest.Id, cancellationToken);
+        if (manifest.Purchasable)
+            await EnsureCurrentEntitlementAsync(connection, transaction, tenantId, manifest.Id, operation.ExpectedEntitlementVersion, cancellationToken);
         await using (var updateInstance = new NpgsqlCommand("update platform.module_instance set status=$3, version=$4, activated_at=case when $3='Active' then coalesce(activated_at,now()) else activated_at end, go_live_at=case when $3='Active' and $5 then coalesce(go_live_at,now()) else go_live_at end where tenant_id=$1 and id=$2 and exists (select 1 from platform.module_operation where tenant_id=$1 and id=$6 and lease_epoch=$7 and status='Running')", connection, transaction))
         {
             updateInstance.Parameters.AddWithValue(tenantId.Value); updateInstance.Parameters.AddWithValue(Guid.Parse(current.Id)); updateInstance.Parameters.AddWithValue(current.Status.ToString()); updateInstance.Parameters.AddWithValue(current.Version); updateInstance.Parameters.AddWithValue(current.Status == ModuleInstanceStatus.Active && manifest.Lifecycle.SupportsGoLive); updateInstance.Parameters.AddWithValue(operation.Id); updateInstance.Parameters.AddWithValue(operation.LeaseEpoch);
@@ -234,7 +234,7 @@ public sealed class NpgsqlModuleLifecycleCommandService(
         return result;
     }
 
-    private async Task EnsureCurrentEntitlementAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, string moduleId, CancellationToken cancellationToken)
+    private async Task EnsureCurrentEntitlementAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, string moduleId, long? expectedVersion, CancellationToken cancellationToken)
     {
         const string sql = "select snapshot_version,issued_at,valid_until,key_id,modules::text,features::text,limits::text,signature from platform.entitlement_snapshot where tenant_id=$1 order by snapshot_version desc limit 1 for share";
         await using var command = new NpgsqlCommand(sql, connection, transaction);
@@ -246,7 +246,8 @@ public sealed class NpgsqlModuleLifecycleCommandService(
             (JsonSerializer.Deserialize<string[]>(reader.GetString(5)) ?? []).ToHashSet(StringComparer.Ordinal),
             JsonSerializer.Deserialize<Dictionary<string, long>>(reader.GetString(6)) ?? [], reader.GetString(7));
         await reader.DisposeAsync();
-        if (!entitlementVerifier.Verify(snapshot) || !snapshot.Modules.Contains(moduleId, StringComparer.OrdinalIgnoreCase))
+        if (expectedVersion is null || snapshot.SnapshotVersion != expectedVersion.Value
+            || !entitlementVerifier.Verify(snapshot) || !snapshot.Modules.Contains(moduleId, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("module.entitlement_changed_during_activation");
     }
 
@@ -322,5 +323,5 @@ public sealed class NpgsqlModuleLifecycleCommandService(
         return Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
     }
 
-    private sealed record DurableOperation(Guid Id, Guid ModuleInstanceId, string OperationType, string Status, Guid RequestedBy, string Step, int AttemptCount, string? ErrorCode, string RequestHash, long LeaseEpoch, ModuleLifecycleCommandResult? Result = null);
+    private sealed record DurableOperation(Guid Id, Guid ModuleInstanceId, string OperationType, string Status, Guid RequestedBy, string Step, int AttemptCount, string? ErrorCode, string RequestHash, long LeaseEpoch, long? ExpectedEntitlementVersion, ModuleLifecycleCommandResult? Result = null);
 }
