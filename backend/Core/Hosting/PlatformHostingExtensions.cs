@@ -213,8 +213,9 @@ public static class PlatformHostingExtensions
             ? new NpgsqlSupportAccessWorkflow(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>())
             : new InMemorySupportAccessWorkflow(provider.GetRequiredService<SupportAccessService>()));
         services.AddSingleton<IImportCheckpointStore, InMemoryImportCheckpointStore>();
-        var entitlementKey = configuration["TODIR_ENTITLEMENT_HMAC_KEY"];
-        services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(string.IsNullOrWhiteSpace(entitlementKey) ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { ["current"] = Encoding.UTF8.GetBytes(entitlementKey) }));
+        var entitlementEnvironment = configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["DOTNET_ENVIRONMENT"];
+        var entitlementKey = DevelopmentEntitlementSigningKey.Resolve(configuration["TODIR_ENTITLEMENT_HMAC_KEY"], entitlementEnvironment);
+        services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(string.IsNullOrWhiteSpace(entitlementKey) ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { [DevelopmentEntitlementSigningKey.KeyId] = Encoding.UTF8.GetBytes(entitlementKey) }));
         services.AddSingleton<IEntitlementGuard, EntitlementGuard>();
         services.AddSingleton<IEntitlementSnapshotStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlEntitlementSnapshotStore(dataSource)

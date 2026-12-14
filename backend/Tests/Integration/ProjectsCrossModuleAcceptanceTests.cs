@@ -154,7 +154,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             new CreateExpenseRequest(AtlasEntity, null, "Project delivery expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 125m,
                 "EGP", "CompanyPaid", categoryVersion, "Project delivery", ProjectId: project.Id, CostCategory: "Expense"), CancellationToken.None);
         await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://projects/{expense.Id:D}"), CancellationToken.None);
-        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate);
+        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate, expense.MerchantName);
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         await expenses.EvaluatePolicyAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
         var approval = await expenses.RequestApprovalAsync(AtlasTenant, actorMembership.ActorId, actorMembership.MembershipId, AtlasEntity, expense.Id, "PJ45 acceptance", CancellationToken.None);
@@ -251,7 +251,8 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             AtlasTenant.Value, AtlasEntity))!;
         var expense = await expenses.CreateAsync(AtlasTenant, new(AtlasEntity, null, "Routine project supply", DateOnly.FromDateTime(DateTime.UtcNow.Date), 25m,
             "EGP", "CompanyPaid", categoryVersion, "Routine office supply purchase"), CancellationToken.None);
-        await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://pj48/{expense.Id:D}"), CancellationToken.None);
+        await expenses.DeclareMissingReceiptAsync(AtlasTenant, actor.ActorId, AtlasEntity, expense.Id,
+            new("Routine acceptance receipt is unavailable"), CancellationToken.None);
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         Assert.Equal("NotRequired", submitted.ApprovalState);
         Assert.Null(submitted.ApprovalRequestId);
@@ -281,7 +282,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             new CreateExpenseRequest(AtlasEntity, null, "Local Worker project expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 137m,
                 "EGP", "CompanyPaid", categoryVersion, "Local Worker acceptance", ProjectId: project.Id, CostCategory: "Expense"), CancellationToken.None);
         await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://projects/{expense.Id:D}"), CancellationToken.None);
-        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate);
+        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate, expense.MerchantName);
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         await expenses.EvaluatePolicyAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
         var approval = await expenses.RequestApprovalAsync(AtlasTenant, actorMembership.ActorId, actorMembership.MembershipId, AtlasEntity, expense.Id, "PJ45 Worker acceptance", CancellationToken.None);
@@ -1404,7 +1405,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             new CreateExpenseRequest(AtlasEntity, null, "BC-T10 canonical actual", postingDate, 40000m, "EGP", "CompanyPaid", categoryVersion,
                 "BC-T10 recognized actual", "Canonical owner-source fixture", BudgetBucketId: bucketId), CancellationToken.None);
         await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://bc-t10/{expense.Id:D}"), CancellationToken.None);
-        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate);
+        await PublishApprovalRequiredPolicyAsync(expenses, AtlasTenant, AtlasEntity, expense.ExpenseDate, expense.MerchantName);
         var submittedExpense = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         await expenses.EvaluatePolicyAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
         var expenseApproval = await expenses.RequestApprovalAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, expense.Id, "BC-T10 actual approval", CancellationToken.None);
@@ -1501,11 +1502,11 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         .UseSetting("TODIR_DATABASE_CONNECTION", connectionString)
         .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
 
-    private static async Task PublishApprovalRequiredPolicyAsync(ExpenseRepository expenses, TenantId tenant, Guid entity, DateOnly effectiveFrom)
+    private static async Task PublishApprovalRequiredPolicyAsync(ExpenseRepository expenses, TenantId tenant, Guid entity, DateOnly effectiveFrom, string merchantName)
     {
         var suffix = Guid.CreateVersion7().ToString("N");
         var policy = await expenses.CreatePolicyAsync(tenant, new(entity, $"TEST-REQUIRES-APPROVAL-{suffix}", "Approval required acceptance policy"), CancellationToken.None);
-        using var rules = JsonDocument.Parse("{\"requiresApproval\":true}");
+        using var rules = JsonDocument.Parse(JsonSerializer.Serialize(new { requiresApproval = true, merchantNames = new[] { merchantName } }));
         var version = await expenses.CreatePolicyVersionAsync(tenant, entity, policy.Id, new(rules.RootElement, effectiveFrom), CancellationToken.None);
         await expenses.PublishPolicyVersionAsync(tenant, entity, version.Id, new(), CancellationToken.None);
     }

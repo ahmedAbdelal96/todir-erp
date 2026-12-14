@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
-import { Select, type SelectOption } from "../../../../components/primitives/select.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { AccountPicker, usePaymentAccounts } from "../../../payments/public.ts";
 import {
@@ -136,7 +135,6 @@ export function ReturnAdvanceModal({
 
   const [amount, setAmount] = useState("");
   const [paymentAccountId, setPaymentAccountId] = useState("");
-  const [method, setMethod] = useState("BankTransfer");
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
@@ -171,7 +169,7 @@ export function ReturnAdvanceModal({
         id: advance.id,
         request: {
           paymentAccountId,
-          method,
+          method: "BankTransfer",
           amount: parsedAmount,
           paymentDate,
           postingDate,
@@ -187,12 +185,6 @@ export function ReturnAdvanceModal({
     }
   };
 
-  const methodOptions: readonly SelectOption[] = [
-    { id: "BankTransfer", label: t("modals.issueAdvance.methods.bankTransfer") },
-    { id: "Cash", label: t("modals.issueAdvance.methods.cash") },
-    { id: "Cheque", label: t("modals.issueAdvance.methods.cheque") }
-  ];
-
   return (
     <Dialog
       isOpen={isOpen}
@@ -206,7 +198,7 @@ export function ReturnAdvanceModal({
           <Button variant="secondary" onPress={onClose} isDisabled={returnMutation.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" type="submit" form="return-advance-form" isDisabled={returnMutation.isPending}>
+          <Button variant="primary" type="submit" form="return-advance-form" isDisabled={returnMutation.isPending || !paymentAccountId}>
             {returnMutation.isPending ? t("common.loading") : t("modals.returnAdvance.submitButton")}
           </Button>
         </>
@@ -240,15 +232,10 @@ export function ReturnAdvanceModal({
           selectedId={paymentAccountId}
           onSelect={(account) => setPaymentAccountId(account?.id ?? "")}
           label={t("modals.returnAdvance.accountLabel")}
+          filterType="Bank"
           filterCurrency={advance?.currencyCode}
           isRequired
           disabled={accountsQuery.isLoading || returnMutation.isPending}
-        />
-        <Select
-          label={t("modals.returnAdvance.methodLabel")}
-          selectedKey={method}
-          onSelectionChange={(key) => setMethod(String(key))}
-          options={methodOptions}
         />
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
           <TextField label={t("modals.returnAdvance.paymentDateLabel")} type="date" value={paymentDate} onChange={setPaymentDate} isRequired />

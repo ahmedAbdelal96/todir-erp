@@ -1,9 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
-import { Select, type SelectOption } from "../../../../components/primitives/select.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
+import { AccountPicker, usePaymentAccounts } from "../../../payments/public.ts";
 import { useIssueAdvanceMutation } from "../../hooks/use-expenses-queries.ts";
 import type { BusinessAdvanceDto } from "../../types.ts";
 
@@ -23,12 +23,23 @@ export function IssueAdvanceModal({
   const { t } = useTranslation("expenses");
   const issueMutation = useIssueAdvanceMutation(legalEntityId);
 
-  const [accountId, setAccountId] = useState("00000000-0000-0000-0000-000000000001");
-  const [method, setMethod] = useState("BankTransfer");
+  const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState(() => (advance ? String(advance.amount) : ""));
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
+  const accountsQuery = usePaymentAccounts(legalEntityId, undefined, isOpen);
+  const accountType = "Bank" as const;
+
+  useEffect(() => {
+    if (!accountsQuery.data || !advance) return;
+    const available = accountsQuery.data.filter((account) => account.status === "Active"
+      && account.type === accountType
+      && (!account.currencyCode || account.currencyCode === advance.currencyCode));
+    setAccountId((current) => available.some((account) => account.id === current)
+      ? current
+      : available.length === 1 ? available[0]?.id ?? "" : "");
+  }, [accountsQuery.data, advance?.currencyCode, accountType]);
 
   React.useEffect(() => {
     if (advance) {
@@ -52,7 +63,7 @@ export function IssueAdvanceModal({
         id: advance.id,
         request: {
           paymentAccountId: accountId,
-          method,
+          method: "BankTransfer",
           amount: parsedAmount,
           paymentDate,
           postingDate,
@@ -67,12 +78,6 @@ export function IssueAdvanceModal({
     }
   };
 
-  const methodOptions: readonly SelectOption[] = [
-    { id: "BankTransfer", label: t("modals.issueAdvance.methods.bankTransfer") },
-    { id: "Cash", label: t("modals.issueAdvance.methods.cash") },
-    { id: "Cheque", label: t("modals.issueAdvance.methods.cheque") }
-  ];
-
   return (
     <Dialog
       isOpen={isOpen}
@@ -86,7 +91,7 @@ export function IssueAdvanceModal({
           <Button variant="secondary" onPress={onClose} isDisabled={issueMutation.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" type="submit" form="issue-advance-form" isDisabled={issueMutation.isPending}>
+          <Button variant="primary" type="submit" form="issue-advance-form" isDisabled={issueMutation.isPending || !accountId}>
             {issueMutation.isPending ? t("common.loading") : t("modals.issueAdvance.submitButton")}
           </Button>
         </>
@@ -108,18 +113,15 @@ export function IssueAdvanceModal({
           </div>
         )}
 
-        <TextField
+        <AccountPicker
+          accounts={accountsQuery.data ?? []}
+          selectedId={accountId}
+          onSelect={(account) => setAccountId(account?.id ?? "")}
           label={t("modals.issueAdvance.accountLabel")}
-          value={accountId}
-          onChange={setAccountId}
+          filterType={accountType}
+          filterCurrency={advance?.currencyCode}
           isRequired
-        />
-
-        <Select
-          label={t("modals.issueAdvance.methodLabel")}
-          selectedKey={method}
-          onSelectionChange={(key) => setMethod(String(key))}
-          options={methodOptions}
+          disabled={accountsQuery.isLoading || issueMutation.isPending}
         />
 
         <TextField

@@ -1987,6 +1987,8 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<ExpenseEmployeeRepaymentDto> SettleEmployeeRepaymentAsync(TenantId tenant, Guid entity, Guid repaymentId, Guid actorId, Guid membershipId, SettleEmployeeRepaymentRequest request, CancellationToken ct)
     {
         if (request.Amount <= 0m) throw new ExpenseRepositoryException("expenses.repayment_amount_invalid");
+        if (request.PaymentAccountId == Guid.Empty || request.PaymentAccountId == Guid.Parse("00000000-0000-0000-0000-000000000001"))
+            throw new ExpenseRepositoryException("expenses.payment_account_required");
         decimal outstanding; string currency; Guid employee; long currentVersion; decimal settled;
         await using (var scope = await OpenAsync(tenant, ct))
         {
@@ -1995,17 +1997,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
         EmployeeRepaymentPaymentResult payment;
         try
         {
-            var paymentAccountId = request.PaymentAccountId;
-            if (paymentAccountId == Guid.Empty || paymentAccountId == Guid.Parse("00000000-0000-0000-0000-000000000001"))
-            {
-                await using var accScope = await OpenAsync(tenant, ct);
-                await using var accCmd = new NpgsqlCommand("select id from finance_payments.payment_account where tenant_id=$1 and legal_entity_id=$2 and status='Active' and account_type='Bank' order by created_at limit 1", accScope.Connection, accScope.Transaction);
-                Add(accCmd, tenant.Value, entity);
-                var resolved = await accCmd.ExecuteScalarAsync(ct);
-                if (resolved is Guid g) paymentAccountId = g;
-                await accScope.Transaction.CommitAsync(ct);
-            }
-            payment = await (repaymentPayments ?? throw new ExpenseRepositoryException("expenses.payments_capability_unavailable")).ReceiveEmployeeRepaymentAsync(tenant, actorId, membershipId, Guid.CreateVersion7(), entity, repaymentId, paymentAccountId, request.Method, request.Amount, currency, request.PaymentDate, request.PostingDate, $"expenses-repayment:{repaymentId:D}:{request.Amount.ToString(CultureInfo.InvariantCulture)}", ct);
+            payment = await (repaymentPayments ?? throw new ExpenseRepositoryException("expenses.payments_capability_unavailable")).ReceiveEmployeeRepaymentAsync(tenant, actorId, membershipId, Guid.CreateVersion7(), entity, repaymentId, request.PaymentAccountId, request.Method, request.Amount, currency, request.PaymentDate, request.PostingDate, $"expenses-repayment:{repaymentId:D}:{request.Amount.ToString(CultureInfo.InvariantCulture)}", ct);
         }
         catch { await SetRepaymentFailedAsync(tenant, entity, repaymentId, ct); throw; }
         if (!string.Equals(payment.State, "Completed", StringComparison.OrdinalIgnoreCase) || payment.Amount != request.Amount || !string.Equals(payment.CurrencyCode.Trim(), currency, StringComparison.OrdinalIgnoreCase))
@@ -2333,6 +2325,8 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<ExpenseReimbursementBatchDto> PayReimbursementBatchAsync(TenantId tenant, Guid entity, Guid batchId,
         Guid actorId, Guid membershipId, Guid paymentAccountId, string method, DateOnly paymentDate, DateOnly postingDate, long version, CancellationToken ct)
     {
+        if (paymentAccountId == Guid.Empty || paymentAccountId == Guid.Parse("00000000-0000-0000-0000-000000000001"))
+            throw new ExpenseRepositoryException("expenses.payment_account_required");
         decimal amount; string currency;
         await using (var scope = await OpenAsync(tenant, ct))
         {
@@ -2359,15 +2353,6 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
         ExpensePaymentResult payment;
         try
         {
-            if (paymentAccountId == Guid.Empty || paymentAccountId == Guid.Parse("00000000-0000-0000-0000-000000000001"))
-            {
-                await using var accScope = await OpenAsync(tenant, ct);
-                await using var accCmd = new NpgsqlCommand("select id from finance_payments.payment_account where tenant_id=$1 and legal_entity_id=$2 and status='Active' and account_type='Bank' order by created_at limit 1", accScope.Connection, accScope.Transaction);
-                Add(accCmd, tenant.Value, entity);
-                var resolved = await accCmd.ExecuteScalarAsync(ct);
-                if (resolved is Guid g) paymentAccountId = g;
-                await accScope.Transaction.CommitAsync(ct);
-            }
             payment = await (expensePayments ?? throw new ExpenseRepositoryException("expenses.payments_capability_unavailable")).PayExpenseReimbursementAsync(tenant, actorId, membershipId, batchId, entity, paymentAccountId, method, amount, currency, paymentDate, postingDate, $"expenses-reimbursement:{batchId:D}", ct);
             if (!string.Equals(payment.State, "Completed", StringComparison.OrdinalIgnoreCase) || payment.Amount != amount || !string.Equals(payment.CurrencyCode, currency, StringComparison.OrdinalIgnoreCase))
                 throw new ExpenseRepositoryException("expenses.payment_result_mismatch");

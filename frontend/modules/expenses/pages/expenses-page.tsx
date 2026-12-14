@@ -161,6 +161,7 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
   ];
 
   const visibleTabs = tabs.filter((tab) => {
+    if (tab.requiresManager && (!canManage || !(tab.isPermitted?.() ?? true))) return false;
     const destination = EXPENSES_DESTINATIONS.find(item => item.path === `/expenses${tab.id === "self-service" ? "/self-service" : `/${tab.id}`}`);
     return Boolean(destination && outletCtx?.effectiveAccess && isDestinationPermitted(destination, outletCtx.effectiveAccess));
   });
@@ -313,7 +314,7 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
           }}
         >
           {visibleTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
+            const isActive = currentTab === tab.id;
             return (
               <button
                 key={tab.id}

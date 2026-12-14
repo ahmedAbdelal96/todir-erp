@@ -9,6 +9,20 @@ public sealed record EntitlementSnapshot(TenantId TenantId, long SnapshotVersion
 public sealed record CapabilityContext(TenantId TenantId, string? ModuleId = null, string? ScopeId = null);
 public interface IEntitlementGuard { bool IsEntitled(TenantId tenantId, string moduleId); void SetSnapshot(EntitlementSnapshot snapshot); }
 public interface IEntitlementVerifier { bool Verify(EntitlementSnapshot snapshot); }
+
+public static class DevelopmentEntitlementSigningKey
+{
+    public const string KeyId = "current";
+    // Development fixtures need a verifiable entitlement; production never resolves this fallback.
+    public const string Value = "todir-development-entitlement-signing-key-v1";
+
+    public static string Resolve(string? configuredKey, string? environment) =>
+        !string.IsNullOrWhiteSpace(configuredKey) ? configuredKey :
+        environment is not null && (environment.Equals("Development", StringComparison.OrdinalIgnoreCase)
+            || environment.Equals("Test", StringComparison.OrdinalIgnoreCase)
+            || environment.Equals("Testing", StringComparison.OrdinalIgnoreCase)) ? Value : string.Empty;
+}
+
 public sealed class HmacEntitlementVerifier(IReadOnlyDictionary<string, byte[]> keys) : IEntitlementVerifier
 {
     public bool Verify(EntitlementSnapshot snapshot)

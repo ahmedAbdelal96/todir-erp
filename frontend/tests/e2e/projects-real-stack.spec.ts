@@ -3,7 +3,6 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 const LOCAL_ARTIFACTS_DIR = path.resolve('artifacts/projects-acceptance/real-stack');
-const AGENT_BRAIN_DIR = 'C:/Users/IT/.gemini/antigravity/brain/2b36897c-7b21-48b3-b339-9bb22437719d/projects-acceptance/real-stack';
 const ARTIFACTS_DIR = process.env.TEST_ARTIFACTS_DIR || LOCAL_ARTIFACTS_DIR;
 
 const ATLAS_ENTITY_ID = 'aad8a34b-344c-9e5b-8d58-57f182fc6528';
@@ -17,8 +16,8 @@ function requireTestDevPassword(): string {
 }
 
 // Live seeded project IDs from PostgreSQL
-const SEEDED_CUSTOMER_PROJECT_ID = '01a1df8f-bcc4-725e-88d0-be0c51fff528'; // PRJ-0000122
-const SEEDED_CAPITAL_PROJECT_ID = '01a1df8f-b324-7fe8-9db7-761f649d7811'; // PRJ-0000115
+const SEEDED_CUSTOMER_PROJECT_ID = 'b6012926-2e3d-8751-a764-cf1a3f1bf021'; // Development Seed: PRJ-0000001
+const SEEDED_CAPITAL_PROJECT_ID = '92fd9438-e48d-925a-b9e2-a22295174af4'; // Development Seed: PRJ-0000003
 
 test.describe.configure({ mode: 'serial' });
 
@@ -26,15 +25,7 @@ test.describe('TODIR Projects & Operations (Module 23) — Real-Stack End-to-End
   test.setTimeout(180_000);
 
   test.beforeAll(() => {
-    [LOCAL_ARTIFACTS_DIR, AGENT_BRAIN_DIR].forEach((dir) => {
-      try {
-        if (!fs.existsSync(dir)) {
-          fs.mkdirSync(dir, { recursive: true });
-        }
-      } catch {
-        // ignore directory creation error if outside local permissions
-      }
-    });
+    fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
   });
 
   async function getCsrfToken(page: Page): Promise<string> {
@@ -57,15 +48,7 @@ test.describe('TODIR Projects & Operations (Module 23) — Real-Stack End-to-End
   }
 
   const saveArtifact = async (page: Page, filename: string) => {
-    const localPath = path.join(LOCAL_ARTIFACTS_DIR, filename);
-    await page.screenshot({ path: localPath, fullPage: false });
-
-    try {
-      const brainPath = path.join(AGENT_BRAIN_DIR, filename);
-      fs.copyFileSync(localPath, brainPath);
-    } catch {
-      // brain directory copy optional
-    }
+    await page.screenshot({ path: path.join(ARTIFACTS_DIR, filename), fullPage: false });
   };
 
   test('01 — Real Authentication, Live Database Seed, and Portfolio Workspace (RTL Arabic)', async ({ page }) => {
@@ -83,8 +66,8 @@ test.describe('TODIR Projects & Operations (Module 23) — Real-Stack End-to-End
     await expect(page.locator('[data-testid="kpi-portfolio-budget"]')).toBeVisible();
 
     // 3. Verify Live PostgreSQL Seeded Projects in the Register Table
-    await page.locator('[data-testid="input-search-projects"]').fill('PRJ-0000122');
-    await expect(page.getByText('PRJ-0000122')).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-testid="input-search-projects"]').fill('PRJ-0000001');
+    await expect(page.getByText('PRJ-0000001')).toBeVisible({ timeout: 15000 });
 
     // Capture Real Screenshot 01
     await saveArtifact(page, '01-real-projects-portfolio-workspace.png');
@@ -125,7 +108,7 @@ test.describe('TODIR Projects & Operations (Module 23) — Real-Stack End-to-End
     await page.waitForLoadState('domcontentloaded');
 
     // Verify Title & Number from Live Database
-    await expect(page.getByText('PRJ-0000122')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('PRJ-0000001')).toBeVisible({ timeout: 15000 });
 
     // Verify Redesigned Executive 360 Strip (Replaced redundant 5 top cards)
     await expect(page.locator('[data-testid="project-overview-strip"]')).toBeVisible();
@@ -312,6 +295,12 @@ test.describe('TODIR Projects & Operations (Module 23) — Real-Stack End-to-End
     await page.waitForLoadState('domcontentloaded');
 
     await expect(page.locator('[data-testid="project-overview-strip"]')).toBeVisible();
+    await expect(page.locator('h1').filter({ hasText: 'تنفيذ منصة العملاء' })).toBeVisible();
+    const layout = await page.evaluate(() => ({
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth
+    }));
+    expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
     await saveArtifact(page, '11-real-projects-mobile-390px.png');
   });
 });

@@ -413,7 +413,18 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
             var lines = resolvedLines.Select(line => new NormalizedLine(line.DebitItemId, line.CreditItemId,
                     ParseAmount(line.DebitAmount), ParseAmount(line.CreditAmount), line.DebitFxSnapshot, line.CreditFxSnapshot, ParseAmount(line.SettlementBaseAmount)))
                 .OrderBy(line => line.DebitItemId).ThenBy(line => line.CreditItemId).ThenBy(line => line.Amount).ToArray();
-            var hash = Hash(new { request.PartyId, request.Direction, request.ApplicationDate, request.SettlementDate, Lines = lines });
+            var requestLines = request.Lines.Select(line => new
+                {
+                    line.DebitItemId,
+                    line.CreditItemId,
+                    DebitAmount = ParseAmount(line.Amount),
+                    CreditAmount = string.IsNullOrWhiteSpace(line.CreditAmount) ? ParseAmount(line.Amount) : ParseAmount(line.CreditAmount),
+                    line.ExpectedDebitVersion,
+                    line.ExpectedCreditVersion
+                })
+                .OrderBy(line => line.DebitItemId).ThenBy(line => line.CreditItemId).ThenBy(line => line.DebitAmount).ToArray();
+            // Hash caller intent; resolved policy snapshots include capture-time data and change across safe retries.
+            var hash = Hash(new { request.PartyId, request.Direction, request.ApplicationDate, request.SettlementDate, Lines = requestLines });
             var batchId = Guid.CreateVersion7();
             await using var createBatch = new NpgsqlCommand("insert into finance_subledger.application_batch(tenant_id,legal_entity_id,id,party_id,direction,operation,idempotency_key,payload_hash,application_date,settlement_date,actor_id,correlation_id,created_at,confirmed_at) values($1,$2,$3,$4,$5,'Apply',$6,$7,$8,$9,$10,$11,$12,$12) on conflict do nothing returning id", context.Connection, context.Transaction);
             Add(createBatch, tenant.Value, request.LegalEntityId.Value, batchId, request.PartyId, request.Direction.ToString(), request.IdempotencyKey, hash, request.ApplicationDate, request.SettlementDate, request.ActorId, request.CorrelationId, clock.GetUtcNow());

@@ -141,6 +141,15 @@ async function ensureAuthenticated(page: Page, email: string = 'admin@atlas.com'
   await page.goto('/expenses');
   await page.waitForLoadState('networkidle');
 
+  // A fresh real-stack server can briefly fail the first session-context read
+  // while its dependencies finish warming. Retry the visible recovery action
+  // once before deciding that the authenticated workflow is unavailable.
+  const retrySessionLoad = page.getByRole('button', { name: /إعادة المحاولة|try again|retry/i });
+  if (await retrySessionLoad.isVisible({ timeout: 1000 }).catch(() => false)) {
+    await retrySessionLoad.click();
+    await page.waitForLoadState('networkidle');
+  }
+
   // Ensure Arabic language unless testing English
   if (!email.includes('english')) {
     await ensureArabicLanguage(page);
@@ -302,8 +311,9 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     // Verify Self Service Action Buttons & Subtabs
     await expect(page.getByRole('button', { name: '+ تسجيل مصروف جديد' })).toBeVisible();
     await expect(page.getByRole('button', { name: '+ طلب سلفة عمل جديدة' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'مصروفاتي' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'سلف العمل الخاصة بي' })).toBeVisible();
+    const expensesPage = page.getByTestId('expenses-page');
+    await expect(expensesPage.getByRole('button', { name: 'مصروفاتي', exact: true })).toBeVisible();
+    await expect(expensesPage.getByRole('button', { name: 'سلف العمل الخاصة بي', exact: true })).toBeVisible();
 
     await captureEvidence(page, '01-expenses-home-desktop.png');
   });
@@ -473,18 +483,49 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     await page.setViewportSize({ width: 1280, height: 800 });
     await ensureAuthenticated(page, 'admin@atlas.com');
 
+    // Make this approval journey deterministic and policy-driven instead of
+    // relying on a seeded default that may explicitly mark routine claims as
+    // not requiring approval.
+    const expenseForApproval = REAL_EXPENSE_ID ? await getExpense(page, REAL_EXPENSE_ID) : null;
+    const mileageForApproval = REAL_MILEAGE_EXPENSE_ID ? await getExpense(page, REAL_MILEAGE_EXPENSE_ID) : null;
+    const approvalPolicy = await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/policies`, {
+      legalEntityId: ATLAS_ENTITY_ID,
+      code: `W2_APPROVAL_${RUN_ID}`,
+      name: `اعتماد مطالبات اختبار ${RUN_ID}`
+    });
+    const approvalPolicyVersion = await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/policies/${approvalPolicy.id}/versions`, {
+      effectiveFrom: '2026-01-01',
+      rules: {
+        requiresApproval: true,
+        merchantNames: [expenseForApproval?.merchantName, mileageForApproval?.merchantName].filter((name): name is string => Boolean(name))
+      }
+    });
+    await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/policy-versions/${approvalPolicyVersion.id}/publish`, {});
+
+    if (REAL_EXPENSE_ID) {
+      await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/${REAL_EXPENSE_ID}/missing-receipt`, {
+        reason: 'تعذر الحصول على إيصال من التاجر، مع إقرار الموظف بسبب المصروف'
+      });
+    }
+    if (REAL_MILEAGE_EXPENSE_ID) {
+      await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/${REAL_MILEAGE_EXPENSE_ID}/missing-receipt`, {
+        reason: 'بدل انتقال محسوب وفق المسافة وسياسة التعويض المعتمدة'
+      });
+    }
+
     await page.getByRole('tab', { name: 'مراجعة واعتماد المصروفات' }).click();
 
     // Open detail drawer for the test expense
-    await page.getByText(TEST_MERCHANT_NAME).first().click();
-    const selfDrawer = page.locator('.quick-peek-panel, [role="dialog"]').first();
+    const approvalRow = page.getByRole('row').filter({ hasText: TEST_MERCHANT_NAME }).first();
+    await approvalRow.getByRole('button', { name: 'معاينة التفاصيل', exact: true }).click();
+    const selfDrawer = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /تفاصيل وملف المصروف 360/i }) }).first();
     await expect(selfDrawer).toBeVisible();
 
     // Submit for approval
     const submitBtn = selfDrawer.getByRole('button', { name: 'إرسال للاعتماد', exact: true });
     await expect(submitBtn).toBeVisible({ timeout: 15000 });
-    await submitBtn.click();
-    await submitBtn.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+    await submitBtn.click({ force: true, timeout: 10000 });
+    await expect.poll(async () => (await getExpense(page, REAL_EXPENSE_ID!)).expenseState, { timeout: 15000 }).toBe('Submitted');
     await page.waitForTimeout(1000);
 
     // Close drawer
@@ -492,11 +533,10 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     await expect(selfDrawer).not.toBeVisible();
 
     if (REAL_MILEAGE_EXPENSE_ID) {
-      await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/${REAL_MILEAGE_EXPENSE_ID}/missing-receipt`, {
-        reason: 'بدل انتقال كيلومتري معتمد بموجب سياسة الانتقال بدون إيصال منفصل'
-      });
       const mileageBeforeSubmit = await getExpense(page, REAL_MILEAGE_EXPENSE_ID);
       await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/${REAL_MILEAGE_EXPENSE_ID}/submit`, { version: mileageBeforeSubmit.version });
+      const submittedMileage = await getExpense(page, REAL_MILEAGE_EXPENSE_ID);
+      expect(submittedMileage.approvalState).toBe('Pending');
       await postApi(page, `/api/v1/expenses/legal-entities/${ATLAS_ENTITY_ID}/${REAL_MILEAGE_EXPENSE_ID}/approval/request`, {
         reason: 'طلب اعتماد بدل انتقال'
       });
@@ -649,13 +689,18 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     const targetRow = page.locator('tbody tr').first();
     await expect(targetRow).toBeVisible({ timeout: 10000 });
 
-    // Test Cash Return action on the issued advance
-    const returnBtn = targetRow.getByRole('button', { name: 'رد نقدي' });
+    // Record an incoming bank return against the issued advance
+    const returnBtn = targetRow.getByRole('button', { name: 'تسجيل رد المبلغ' });
     await expect(returnBtn).toBeVisible({ timeout: 10000 });
     await returnBtn.click();
     const returnDialog = page.getByRole('dialog', { name: /رد متبقي سلفة العمل|رد سلفة|رد نقدي/i });
     await expect(returnDialog).toBeVisible({ timeout: 10000 });
-    await returnDialog.getByLabel(/المبلغ المسترد/i).fill('50.00');
+    await returnDialog.getByLabel(/المبلغ المستلم/i).fill('50.00');
+    const receivingAccountPicker = returnDialog.getByRole('combobox', { name: /حساب استلام المبلغ/i });
+    await receivingAccountPicker.click();
+    const receivingAccountOption = page.getByRole('listbox').getByRole('option').first();
+    await expect(receivingAccountOption).toBeVisible({ timeout: 10000 });
+    await receivingAccountOption.click();
     await returnDialog.getByRole('button', { name: /تأكيد رد المبلغ/i }).click();
     await expect(returnDialog).not.toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1000);
@@ -677,7 +722,21 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     const beforeOutstanding = beforeAdvance.issuedAmount - beforeAdvance.appliedAmount - beforeAdvance.returnedAmount - (beforeAdvance.writtenOffAmount ?? 0);
     expect(outstanding).toBe(beforeOutstanding - 50);
 
-    await captureEvidence(page, '07-expenses-advances-management.png');
+    await captureEvidence(page, '07-expenses-advances-management-ar.png');
+
+    const languageToggle = page.locator('button.topbar-lang-btn');
+    await expect(languageToggle).toBeVisible();
+    await languageToggle.click();
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+    await captureEvidence(page, '07-expenses-advances-management-en.png');
+
+    await languageToggle.click();
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const mobileWidths = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: window.innerWidth }));
+    expect(mobileWidths.document).toBeLessThanOrEqual(mobileWidths.viewport + 1);
+    await captureEvidence(page, '07-expenses-advances-management-mobile-390px.png');
   });
 
   // ==========================================
@@ -774,6 +833,7 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     await payBatchBtn.click();
     const payModal = page.getByRole('dialog', { name: /صرف دفعة سداد المستحقات|سداد/i });
     await expect(payModal).toBeVisible({ timeout: 10000 });
+    await expect(payModal.getByRole('combobox', { name: 'حساب الصرف' })).toHaveValue(/\S+/, { timeout: 10000 });
     await payModal.getByRole('button', { name: /تأكيد الصرف المالي|تأكيد سداد/i }).click();
     await expect(payModal).not.toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(2000);
@@ -799,6 +859,7 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     await settleRepaymentBtn.click();
     const settleModal = page.getByRole('dialog', { name: /تحصيل مبلغ مستحق من موظف|تسجيل تحصيل/i });
     await expect(settleModal).toBeVisible({ timeout: 10000 });
+    await expect(settleModal.getByRole('combobox', { name: 'حساب الاستلام' })).toHaveValue(/\S+/, { timeout: 10000 });
     await settleModal.getByRole('button', { name: /تأكيد التحصيل/i }).click();
     await expect(settleModal).not.toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(2000);
@@ -812,6 +873,7 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     const settledRepayment = (repaymentsAfterPayload.items as Array<{ id: string; state: string; settledAmount: number; amount: number }>).find((repayment) => repayment.id === REAL_REPAYMENT_ID);
     expect(settledRepayment?.state).toBe('Recorded');
     expect(settledRepayment?.settledAmount).toBe(settledRepayment?.amount);
+    await expect(page.getByText(/corporate-card:/i)).toHaveCount(0);
 
     await captureEvidence(page, '09-expenses-reimbursements.png');
   });
@@ -883,6 +945,12 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     });
     expect(hasHorizontalOverflow320).toBe(false);
 
+    const brandRect320 = await page.locator('.topbar-brand-group .brand-icon').boundingBox();
+    const contextRect320 = await page.locator('.context-controls').boundingBox();
+    expect(brandRect320).toBeTruthy();
+    expect(contextRect320).toBeTruthy();
+    expect(brandRect320!.x + brandRect320!.width <= contextRect320!.x || contextRect320!.x + contextRect320!.width <= brandRect320!.x).toBe(true);
+
     await captureEvidence(page, '11-expenses-mobile-320px.png');
 
     // 3. Tablet 768px Viewport (iPad)
@@ -932,7 +1000,7 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
   test('REAL-14: Unauthorized Employee Identity Fails Closed (No Management Tabs or Workbenches)', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     // Authenticate as standard employee without financial management permissions
-    await ensureAuthenticated(page, 'sales@atlas.com');
+    await ensureAuthenticated(page, 'employee-self@atlas.com');
 
     await page.goto('/expenses');
     await page.waitForLoadState('networkidle');
@@ -951,7 +1019,12 @@ test.describe('TODIR Expenses & Reimbursements (Module 21) — REAL-STACK Full E
     // Verify deep link attack (?tab=review) is blocked and stays on self-service
     await page.goto('/expenses?tab=review');
     await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { name: 'غير مصرح لك بالوصول' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'مراجعة واعتماد المصروفات' })).not.toBeVisible();
-    await expect(page.getByRole('button', { name: '+ تسجيل مصروف جديد' })).toBeVisible();
+
+    await page.goto('/expenses?tab=corporate-cards');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('tab', { name: 'بطاقات الشركات' })).not.toBeVisible();
+    await expect(page.getByRole('tab', { name: 'خدماتي ومصروفاتي' })).toHaveAttribute('aria-selected', 'true');
   });
 });

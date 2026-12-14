@@ -1172,6 +1172,14 @@ a {
 }
 
 @media (max-width: 640px) {
+  .payments-apply-item {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .payments-apply-dates {
+    flex-direction: column !important;
+    gap: 0.125rem !important;
+  }
+
   .brand-divider,
   .brand-company {
     display: none !important;
@@ -1448,6 +1456,21 @@ a {
 }
 
 /* Responsive Financial Data Presentation (Mobile 390px / Desktop) */
+@media (max-width: 360px) {
+  .topbar-icon-btn,
+  .context-pinned {
+    display: none !important;
+  }
+
+  .topbar-brand-group {
+    gap: 0.375rem !important;
+  }
+
+  .context-controls {
+    gap: 0.25rem !important;
+  }
+}
+
 @media (max-width: 639px) {
   .ui-responsive-financial-desktop {
     display: none !important;

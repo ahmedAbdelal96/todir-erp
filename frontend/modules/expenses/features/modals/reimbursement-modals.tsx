@@ -1,9 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
-import { Select } from "../../../../components/primitives/select.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
+import { AccountPicker, usePaymentAccounts } from "../../../payments/public.ts";
 import {
   usePrepareBatchMutation,
   usePayBatchMutation,
@@ -89,6 +89,7 @@ export interface PayBatchModalProps {
   readonly legalEntityId: string;
   readonly batchId: string;
   readonly version: number;
+  readonly currencyCode: string;
 }
 
 export function PayBatchModal({
@@ -96,16 +97,28 @@ export function PayBatchModal({
   onClose,
   legalEntityId,
   batchId,
-  version
+  version,
+  currencyCode
 }: PayBatchModalProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
   const payMutation = usePayBatchMutation(legalEntityId);
 
-  const [accountId, setAccountId] = useState("00000000-0000-0000-0000-000000000001");
-  const [method, setMethod] = useState("BankTransfer");
+  const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
+  const accountsQuery = usePaymentAccounts(legalEntityId, undefined, isOpen);
+  const accountType = "Bank" as const;
+
+  useEffect(() => {
+    if (!accountsQuery.data) return;
+    const available = accountsQuery.data.filter((account) => account.status === "Active"
+      && account.type === accountType
+      && (!account.currencyCode || account.currencyCode === currencyCode));
+    setAccountId((current) => available.some((account) => account.id === current)
+      ? current
+      : available.length === 1 ? available[0]?.id ?? "" : "");
+  }, [accountsQuery.data, accountType, currencyCode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,7 +128,7 @@ export function PayBatchModal({
         batchId,
         request: {
           paymentAccountId: accountId,
-          method,
+          method: "BankTransfer",
           paymentDate,
           postingDate,
           version
@@ -151,24 +164,15 @@ export function PayBatchModal({
           </div>
         )}
 
-        <TextField
+        <AccountPicker
+          accounts={accountsQuery.data ?? []}
+          selectedId={accountId}
+          onSelect={(account) => setAccountId(account?.id ?? "")}
           label={t("modals.payBatch.accountLabel")}
-          value={accountId}
-          onChange={(val) => setAccountId(val)}
+          filterType={accountType}
+          filterCurrency={currencyCode}
           isRequired
-        />
-
-        <Select
-          label={t("modals.payBatch.methodLabel")}
-          selectedKey={method}
-          onSelectionChange={(key) => {
-            if (key) setMethod(String(key));
-          }}
-          options={[
-            { id: "BankTransfer", label: "تحويل بنكي (Bank Transfer)" },
-            { id: "Cash", label: "صرف نقدي (Cash)" },
-            { id: "Cheque", label: "شيك مصرفي (Cheque)" }
-          ]}
+          disabled={accountsQuery.isLoading || payMutation.isPending}
         />
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
@@ -192,7 +196,7 @@ export function PayBatchModal({
           <Button type="button" variant="secondary" onClick={onClose} isDisabled={payMutation.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" isDisabled={payMutation.isPending}>
+          <Button type="submit" variant="primary" isDisabled={payMutation.isPending || !accountId}>
             {payMutation.isPending ? t("common.loading") : t("modals.payBatch.submitButton")}
           </Button>
         </div>
@@ -217,12 +221,23 @@ export function SettleRepaymentModal({
   const { t } = useTranslation("expenses");
   const settleMutation = useSettleRepaymentMutation(legalEntityId);
 
-  const [accountId, setAccountId] = useState("00000000-0000-0000-0000-000000000001");
-  const [method, setMethod] = useState("BankTransfer");
+  const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState(() => (repayment ? String(repayment.amount - repayment.settledAmount) : ""));
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
+  const accountsQuery = usePaymentAccounts(legalEntityId, undefined, isOpen);
+  const accountType = "Bank" as const;
+
+  useEffect(() => {
+    if (!accountsQuery.data || !repayment) return;
+    const available = accountsQuery.data.filter((account) => account.status === "Active"
+      && account.type === accountType
+      && (!account.currencyCode || account.currencyCode === repayment.currencyCode));
+    setAccountId((current) => available.some((account) => account.id === current)
+      ? current
+      : available.length === 1 ? available[0]?.id ?? "" : "");
+  }, [accountsQuery.data, accountType, repayment?.currencyCode]);
 
   React.useEffect(() => {
     if (repayment) {
@@ -246,7 +261,7 @@ export function SettleRepaymentModal({
         repaymentId: repayment.id,
         request: {
           paymentAccountId: accountId,
-          method,
+          method: "BankTransfer",
           amount: parsedAmount,
           paymentDate,
           postingDate,
@@ -283,24 +298,15 @@ export function SettleRepaymentModal({
           </div>
         )}
 
-        <TextField
+        <AccountPicker
+          accounts={accountsQuery.data ?? []}
+          selectedId={accountId}
+          onSelect={(account) => setAccountId(account?.id ?? "")}
           label={t("modals.settleRepayment.accountLabel")}
-          value={accountId}
-          onChange={(val) => setAccountId(val)}
+          filterType={accountType}
+          filterCurrency={repayment?.currencyCode}
           isRequired
-        />
-
-        <Select
-          label={t("modals.settleRepayment.methodLabel")}
-          selectedKey={method}
-          onSelectionChange={(key) => {
-            if (key) setMethod(String(key));
-          }}
-          options={[
-            { id: "BankTransfer", label: "إيداع / تحويل بنكي" },
-            { id: "Cash", label: "توريد نقدي بالخزينة" },
-            { id: "Cheque", label: "شيك مصرفي" }
-          ]}
+          disabled={accountsQuery.isLoading || settleMutation.isPending}
         />
 
         <TextField
@@ -332,7 +338,7 @@ export function SettleRepaymentModal({
           <Button type="button" variant="secondary" onClick={onClose} isDisabled={settleMutation.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" isDisabled={settleMutation.isPending}>
+          <Button type="submit" variant="primary" isDisabled={settleMutation.isPending || !accountId}>
             {settleMutation.isPending ? t("common.loading") : t("modals.settleRepayment.submitButton")}
           </Button>
         </div>

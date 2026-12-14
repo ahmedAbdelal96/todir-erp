@@ -8,6 +8,9 @@ using System.Globalization;
 using Modules.Payments.DTOs;
 using Modules.Payments.Entities;
 using Modules.Payments.Services;
+using Modules.Invoicing.DTOs;
+using Modules.Invoicing.Entities;
+using Modules.Invoicing.Services;
 using Modules.Banking.DTOs;
 using Modules.Banking.Services;
 using Shared.Contracts.Payments;
@@ -389,6 +392,72 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         var ordered = durations.Order().ToArray();
         static double Percentile(double[] values, double percentile) => values[Math.Max(0, (int)Math.Ceiling(values.Length * percentile) - 1)];
         output.WriteLine($"receive_apply_samples={ordered.Length} p50_ms={Percentile(ordered, .50):F2} p95_ms={Percentile(ordered, .95):F2} p99_ms={Percentile(ordered, .99):F2} errors=0");
+    }
+
+    [Fact]
+    public async Task CompletedReceiptCanBeAppliedAcrossMultipleOpenItemsAndReplayedOnce()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for payment integration tests.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for payment integration tests.");
+        var fixture = await ReadFixtureAsync(adminConnectionString);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString);
+            builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+        });
+        var payments = factory.Services.GetRequiredService<PaymentsService>();
+        var invoicing = factory.Services.GetRequiredService<InvoicingService>();
+        var tenant = new TenantId(fixture.TenantId);
+        var invoiceLine = await ReadInvoiceLineFixtureAsync(adminConnectionString, fixture.TenantId, fixture.PartyId);
+        var installmentTermId = await ReadInstallmentPaymentTermIdAsync(adminConnectionString, fixture.TenantId);
+        var invoiceDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var invoiceId = await invoicing.CreateDraftAsync(tenant, fixture.ActorId, fixture.MembershipId,
+            new(fixture.LegalEntityId, null, fixture.PartyId, null, invoiceDate, invoiceDate, invoiceDate, null, "EGP", installmentTermId, null,
+                [new(invoiceLine.ProductVariantId, invoiceLine.UnitOfMeasureId, invoiceLine.UnitCode, "Multi-item payment acceptance invoice", "3", "100.00", "0", null, "Acceptance proof")]),
+            InvoiceDirection.Receivable, Guid.CreateVersion7(), CancellationToken.None);
+        var invoiceDraft = await invoicing.GetDraftAsync(tenant, fixture.LegalEntityId, invoiceId, CancellationToken.None);
+        var finalizedInvoice = await invoicing.FinalizeAsync(tenant, fixture.ActorId, fixture.MembershipId, invoiceId, fixture.LegalEntityId,
+            new(invoiceDraft.Version, $"multi-item-invoice-finalize-{Guid.CreateVersion7():N}"), Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(3, finalizedInvoice.OpenItemIds.Count);
+
+        var command = new CreatePaymentRequest(fixture.LegalEntityId, null, PaymentType.CustomerReceipt, fixture.PartyId,
+            "40.00", "EGP", PaymentMethod.BankTransfer, fixture.PaymentAccountId,
+            invoiceDate, invoiceDate, null, null, null, null, "MultiItemAcceptance", null);
+        var draft = await payments.CreateDraftAsync(tenant, fixture.ActorId, fixture.MembershipId, Guid.CreateVersion7(), command,
+            $"multi-item-create-{Guid.CreateVersion7():N}", CancellationToken.None);
+        var completed = await payments.CompleteManualAsync(tenant, fixture.ActorId, fixture.MembershipId, fixture.LegalEntityId,
+            draft.Id, $"multi-item-complete-{Guid.CreateVersion7():N}", Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(PaymentBusinessState.Completed, completed.State);
+
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        var targets = finalizedInvoice.OpenItemIds.Take(2).ToArray();
+
+        var request = new ApplyPaymentRequest(invoiceDate, invoiceDate,
+            [new(targets[0], "10.00"), new(targets[1], "15.00")]);
+        var idempotencyKey = $"multi-item-apply-{Guid.CreateVersion7():N}";
+        var applied = await payments.ApplyToPaymentAsync(tenant, fixture.ActorId, fixture.MembershipId, Guid.CreateVersion7(),
+            fixture.LegalEntityId, null, draft.Id, request, idempotencyKey, CancellationToken.None);
+        Assert.False(applied.AlreadyApplied);
+        Assert.Equal(2, applied.ApplicationIds.Count);
+
+        var replay = await payments.ApplyToPaymentAsync(tenant, fixture.ActorId, fixture.MembershipId, Guid.CreateVersion7(),
+            fixture.LegalEntityId, null, draft.Id, request, idempotencyKey, CancellationToken.None);
+        Assert.True(replay.AlreadyApplied);
+        Assert.Equal(applied.ApplicationIds.Order(), replay.ApplicationIds.Order());
+        var changedRequest = request with { Lines = [new(targets[0], "11.00"), new(targets[1], "15.00")] };
+        var conflict = await Assert.ThrowsAsync<PaymentException>(() => payments.ApplyToPaymentAsync(tenant, fixture.ActorId,
+            fixture.MembershipId, Guid.CreateVersion7(), fixture.LegalEntityId, null, draft.Id, changedRequest, idempotencyKey, CancellationToken.None));
+        Assert.Equal("payments.idempotency_conflict", conflict.Code);
+        Assert.Equal(2L, await CountAsync(admin,
+            "select count(*) from finance_subledger.open_item_application where tenant_id=$1 and legal_entity_id=$2 and id=any($3)",
+            fixture.TenantId, fixture.LegalEntityId, applied.ApplicationIds.ToArray()));
+        Assert.Equal(25m, Convert.ToDecimal(await ScalarAsync(admin,
+            "select sum(credit_applied_amount) from finance_subledger.open_item_application where tenant_id=$1 and legal_entity_id=$2 and credit_item_id=(select id from finance_subledger.party_open_item where tenant_id=$1 and legal_entity_id=$2 and source_type='Payment' and source_reference=$3 and polarity='Credit')",
+            fixture.TenantId, fixture.LegalEntityId, draft.Id.ToString("D")), CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -936,6 +1005,11 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         await admin.OpenAsync();
 
         var categoryVersionId = (Guid)(await ScalarAsync(admin, "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1", fixture.TenantId, fixture.LegalEntityId) ?? throw new InvalidOperationException("The canonical Expenses category fixture is unavailable."));
+        var approvalPolicyId = Guid.CreateVersion7();
+        await using (var policy = new NpgsqlCommand("insert into business_expenses.expense_policy(tenant_id,id,legal_entity_id,code,name) values($1,$2,$3,$4,'W2 reconciliation approval')", admin))
+        { policy.Parameters.AddWithValue(fixture.TenantId); policy.Parameters.AddWithValue(approvalPolicyId); policy.Parameters.AddWithValue(fixture.LegalEntityId); policy.Parameters.AddWithValue($"W2-APPROVAL-{approvalPolicyId:N}"); await policy.ExecuteNonQueryAsync(); }
+        await using (var policyVersion = new NpgsqlCommand("insert into business_expenses.expense_policy_version(tenant_id,id,legal_entity_id,policy_id,version,status,rules,effective_from) values($1,$2,$3,$4,1,'Published',$5::jsonb,'2026-01-01')", admin))
+        { policyVersion.Parameters.AddWithValue(fixture.TenantId); policyVersion.Parameters.AddWithValue(Guid.CreateVersion7()); policyVersion.Parameters.AddWithValue(fixture.LegalEntityId); policyVersion.Parameters.AddWithValue(approvalPolicyId); policyVersion.Parameters.AddWithValue(System.Text.Json.JsonSerializer.Serialize(new { requiresApproval = true, employeeIds = new[] { employeeId.ToString("D") } })); await policyVersion.ExecuteNonQueryAsync(); }
         var approver = await ReadApproverAsync(admin, fixture.TenantId);
         await using (var grant = new NpgsqlCommand("insert into platform.role_permission(tenant_id,role_id,permission_code) select $1,a.role_id,'expenses.approve' from platform.membership_role_assignment a where a.tenant_id=$1 and a.membership_id=$2 on conflict do nothing", admin))
         { grant.Parameters.AddWithValue(fixture.TenantId); grant.Parameters.AddWithValue(approver.MembershipId); await grant.ExecuteNonQueryAsync(); }
@@ -1009,6 +1083,36 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         if (!await reader.ReadAsync()) throw new InvalidOperationException("The canonical Atlas development payment fixture is unavailable.");
         if (reader.IsDBNull(7)) throw new InvalidOperationException("The canonical Atlas development USD payment account is unavailable.");
         return new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), reader.GetGuid(5), reader.GetGuid(6), reader.GetGuid(7), reader.GetGuid(8));
+    }
+
+    private static async Task<(Guid ProductVariantId, Guid UnitOfMeasureId, string UnitCode)> ReadInvoiceLineFixtureAsync(
+        string adminConnectionString, Guid tenantId, Guid partyId)
+    {
+        await using var connection = new NpgsqlConnection(adminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            select line.product_variant_id,line.unit_of_measure_id,line.unit_code_snapshot
+            from business_invoicing.invoice invoice
+            join business_invoicing.invoice_line line
+              on line.tenant_id=invoice.tenant_id and line.legal_entity_id=invoice.legal_entity_id and line.invoice_id=invoice.id
+            where invoice.tenant_id=$1 and invoice.party_id=$2 and invoice.direction='Receivable'
+              and invoice.lifecycle_state='Draft' and line.product_variant_id is not null and line.unit_of_measure_id is not null
+            order by invoice.document_date,invoice.id,line.sequence limit 1
+            """, connection);
+        command.Parameters.AddWithValue(tenantId);
+        command.Parameters.AddWithValue(partyId);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) throw new InvalidOperationException("The canonical Development Seed must contain a customer invoice line for the payment acceptance party.");
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2));
+    }
+
+    private static async Task<Guid> ReadInstallmentPaymentTermIdAsync(string adminConnectionString, Guid tenantId)
+    {
+        await using var connection = new NpgsqlConnection(adminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select id from foundation_finbase.payment_term where tenant_id=$1 and code='INSTALL3' and status='Active'", connection);
+        command.Parameters.AddWithValue(tenantId);
+        return (Guid)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("The canonical three-installment payment term is unavailable."));
     }
 
     private static async Task<(Guid IdentityId, Guid MembershipId)> ReadApproverAsync(NpgsqlConnection connection, Guid tenantId)

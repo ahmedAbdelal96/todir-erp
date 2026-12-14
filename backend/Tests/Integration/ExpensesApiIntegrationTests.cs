@@ -211,6 +211,12 @@ public sealed class ExpensesApiIntegrationTests : DatabaseIntegrationTestBase
             reset.Parameters.AddWithValue(IdentityConventions.HashPassword(password)); reset.Parameters.AddWithValue(tenantId); reset.Parameters.AddWithValue(employeeEmail); await reset.ExecuteNonQueryAsync();
             await using var grant = new NpgsqlCommand("insert into platform.role_permission(tenant_id,role_id,permission_code) select $1,a.role_id,p.permission_code from platform.identity i join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id join platform.membership_role_assignment a on a.tenant_id=m.tenant_id and a.membership_id=m.id cross join (values ('expenses.create'),('expenses.submit'),('expenses.read')) p(permission_code) where m.tenant_id=$1 and i.email=$2 on conflict do nothing", connection);
             grant.Parameters.AddWithValue(tenantId); grant.Parameters.AddWithValue(employeeEmail); await grant.ExecuteNonQueryAsync();
+            var approvalPolicyId = Guid.CreateVersion7();
+            await using var approvalPolicy = new NpgsqlCommand("insert into business_expenses.expense_policy(tenant_id,id,legal_entity_id,code,name) values($1,$2,$3,$4,'W2 approval acceptance')", connection);
+            approvalPolicy.Parameters.AddWithValue(tenantId); approvalPolicy.Parameters.AddWithValue(approvalPolicyId); approvalPolicy.Parameters.AddWithValue(legalEntityId); approvalPolicy.Parameters.AddWithValue($"W2-APPROVAL-{approvalPolicyId:N}"); await approvalPolicy.ExecuteNonQueryAsync();
+            await using var approvalVersion = new NpgsqlCommand("insert into business_expenses.expense_policy_version(tenant_id,id,legal_entity_id,policy_id,version,status,rules,effective_from) values($1,$2,$3,$4,1,'Published',$5::jsonb,'2026-01-01')", connection);
+            approvalVersion.Parameters.AddWithValue(tenantId); approvalVersion.Parameters.AddWithValue(Guid.CreateVersion7()); approvalVersion.Parameters.AddWithValue(legalEntityId); approvalVersion.Parameters.AddWithValue(approvalPolicyId);
+            approvalVersion.Parameters.AddWithValue(System.Text.Json.JsonSerializer.Serialize(new { requiresApproval = true, employeeIds = new[] { employeeId.ToString("D") } })); await approvalVersion.ExecuteNonQueryAsync();
         }
 
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder

@@ -1,4 +1,5 @@
 using Npgsql;
+using Core.Entitlements;
 
 namespace DbMigrator.SeedData;
 
@@ -31,7 +32,9 @@ public static class SeedRunner
             throw new InvalidOperationException("SEED_MFA_SECRET_PROTECTED and SEED_MFA_RECOVERY_CODE_DIGESTS must be supplied together; MFA material is never generated or guessed by the seed.");
         var recoveryDigests = string.IsNullOrWhiteSpace(recoveryText) ? null : recoveryText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        await PlatformSeed.EnsureTenantsAsync(connection, AsOf, cancellationToken);
+        var entitlementSigningKey = DevelopmentEntitlementSigningKey.Resolve(
+            Environment.GetEnvironmentVariable("TODIR_ENTITLEMENT_HMAC_KEY"), DevelopmentSeedEnvironment.Current);
+        await PlatformSeed.EnsureTenantsAsync(connection, AsOf, entitlementSigningKey, cancellationToken);
         var summaries = new List<SeedTenantSummary>();
         foreach (var tenant in PlatformSeed.Tenants)
         {

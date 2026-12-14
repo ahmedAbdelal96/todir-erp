@@ -25,7 +25,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
 
   const [subtab, setSubtab] = useState<"toEmployees" | "fromEmployees">("toEmployees");
   const [isPrepareOpen, setIsPrepareOpen] = useState(false);
-  const [payBatch, setPayBatch] = useState<{ id: string; version: number } | null>(null);
+  const [payBatch, setPayBatch] = useState<{ id: string; version: number; currencyCode: string } | null>(null);
   const [settleRepayment, setSettleRepayment] = useState<ExpenseEmployeeRepaymentDto | null>(null);
 
   const batchesQuery = useExpenseReimbursementBatchesQuery(legalEntityId);
@@ -114,7 +114,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                       <div>
                         <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>
-                          {batch.id.slice(0, 8)}...
+                          {t("reimbursements.batchLabel")}
                         </div>
                         <div style={{ fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
                           {batch.createdAt.slice(0, 10)}
@@ -142,7 +142,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
 
                     {batch.state === "Prepared" && (
                       <div style={{ marginTop: "0.25rem", paddingTop: "0.5rem", borderTop: "1px solid #f1f5f9" }}>
-                        <Button variant="primary" size="compact" onClick={() => setPayBatch({ id: batch.id, version: batch.version })}>
+                        <Button variant="primary" size="compact" onClick={() => setPayBatch({ id: batch.id, version: batch.version, currencyCode: batch.currencyCode })}>
                           {t("reimbursements.payBatchAction")}
                         </Button>
                       </div>
@@ -155,7 +155,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                 <Table style={{ minWidth: "650px" }}>
                   <thead>
                     <tr>
-                      <th>{t("reimbursements.batchId")}</th>
+                      <th>{t("reimbursements.batchLabel")}</th>
                       <th>{t("reimbursements.preparedDate")}</th>
                       <th>{t("reimbursements.batchTotal")}</th>
                       <th>{t("common.status")}</th>
@@ -165,7 +165,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                   <tbody>
                     {batchesQuery.data.map((batch) => (
                       <tr key={batch.id}>
-                        <td style={{ fontWeight: 600 }}>{batch.id}</td>
+                        <td style={{ fontWeight: 600 }}>{t("reimbursements.batchLabel")}</td>
                         <td>{batch.createdAt.slice(0, 10)}</td>
                         <td style={{ fontWeight: 600 }}>
                           <bdi>
@@ -188,7 +188,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                         </td>
                         <td>
                           {batch.state === "Prepared" && (
-                            <Button variant="primary" size="compact" onClick={() => setPayBatch({ id: batch.id, version: batch.version })}>
+                            <Button variant="primary" size="compact" onClick={() => setPayBatch({ id: batch.id, version: batch.version, currencyCode: batch.currencyCode })}>
                               {t("reimbursements.payBatchAction")}
                             </Button>
                           )}
@@ -230,7 +230,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>{rep.sourceReference}</div>
+                          <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>{t("reimbursements.employeeReceivableLabel")}</div>
                           <div style={{ fontSize: "0.75rem", color: "var(--color-content-muted, #64748b)" }}>
                             {rep.createdAt.slice(0, 10)}
                           </div>
@@ -297,7 +297,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
                       const remaining = rep.amount - rep.settledAmount;
                       return (
                         <tr key={rep.id}>
-                          <td style={{ fontWeight: 600 }}>{rep.sourceReference}</td>
+                          <td style={{ fontWeight: 600 }}>{t("reimbursements.employeeReceivableLabel")}</td>
                           <td>{rep.createdAt.slice(0, 10)}</td>
                           <td style={{ fontWeight: 600 }}>
                             <bdi>
@@ -358,6 +358,7 @@ export function ExpensesReimbursementsTab({ legalEntityId }: ExpensesReimburseme
         legalEntityId={legalEntityId}
         batchId={payBatch?.id ?? ""}
         version={payBatch?.version ?? 1}
+        currencyCode={payBatch?.currencyCode ?? "EGP"}
       />
 
       <SettleRepaymentModal

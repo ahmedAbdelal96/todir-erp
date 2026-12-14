@@ -659,7 +659,7 @@ export function ExpensesSelfServiceTab({
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
-                        <span style={{ fontWeight: 600, fontSize: "0.9375rem" }}>{rep.sourceReference}</span>
+                        <span style={{ fontWeight: 600, fontSize: "0.9375rem" }}>{t("reimbursements.employeeReceivableLabel")}</span>
                         <span style={{ fontWeight: 700, fontSize: "1rem" }}>
                           <bdi>{rep.amount.toFixed(2)} {rep.currencyCode}</bdi>
                         </span>
@@ -692,7 +692,7 @@ export function ExpensesSelfServiceTab({
                     <tbody>
                       {myRepaymentsQuery.data.items.map((rep) => (
                         <tr key={rep.id}>
-                          <td>{rep.sourceReference}</td>
+                          <td>{t("reimbursements.employeeReceivableLabel")}</td>
                           <td>{rep.createdAt.slice(0, 10)}</td>
                           <td style={{ fontWeight: 600 }}>
                             <bdi>

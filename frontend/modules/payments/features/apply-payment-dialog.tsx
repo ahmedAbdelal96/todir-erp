@@ -251,6 +251,7 @@ export function ApplyPaymentDialog({
                 return (
                   <div
                     key={item.id}
+                    className="payments-apply-item"
                     style={{
                       display: "grid",
                       gridTemplateColumns: "minmax(0,1fr) minmax(150px,220px)",
@@ -275,7 +276,7 @@ export function ApplyPaymentDialog({
                         <div style={{ fontWeight: 700, color: "#102a43", fontSize: "0.875rem" }}>
                           <bdi>{docNo}</bdi>
                         </div>
-                        <div style={{ display: "flex", gap: "1rem", fontSize: "0.75rem", color: "#64748b", marginTop: "0.125rem" }}>
+                        <div className="payments-apply-dates" style={{ display: "flex", gap: "1rem", fontSize: "0.75rem", color: "#64748b", marginTop: "0.125rem" }}>
                           <span>
                             {t("apply.documentDate")}: <LocalDateDisplay value={item.documentDate} />
                           </span>

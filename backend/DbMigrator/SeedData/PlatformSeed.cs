@@ -1,4 +1,8 @@
 using Npgsql;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Core.Entitlements;
 
 namespace DbMigrator.SeedData;
 
@@ -10,8 +14,10 @@ public static class PlatformSeed
         new(SeedIds.DeltaTenant, "delta-supplies", "شركة دلتا للتوريدات", "delta.com", "شركة دلتا للتوريدات", "Delta Supplies", "EGP")
     ];
 
-    public static async Task EnsureTenantsAsync(NpgsqlConnection connection, DateTimeOffset asOf, CancellationToken cancellationToken)
+    public static async Task EnsureTenantsAsync(NpgsqlConnection connection, DateTimeOffset asOf, string entitlementSigningKey, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(entitlementSigningKey))
+            throw new InvalidOperationException("A signing key is required to seed valid Development entitlements.");
         foreach (var tenant in Tenants)
         {
             await using var context = await SeedContext.OpenAsync(connection, tenant, asOf, cancellationToken);
@@ -26,7 +32,9 @@ public static class PlatformSeed
                 await context.ExecuteAsync("insert into platform.branch (id,tenant_id,legal_entity_id,code,name,timezone_override,status,created_at,version) values ($1,$2,$3,'SECONDARY',$4,'Africa/Cairo','Active',$5,1) on conflict (id) do update set legal_entity_id=excluded.legal_entity_id,name=excluded.name,status='Active',version=platform.branch.version+1", cancellationToken, secondaryBranchId, tenant.Id, secondaryEntityId, $"{tenant.TradeName ?? tenant.DisplayName} — Secondary Branch", asOf);
 
                 const string modulesJson = "[\"manufacturing\",\"accounting\",\"analysis\",\"banking\",\"catalog\",\"crm\",\"directory\",\"expenses\",\"finbase\",\"fixed-assets\",\"hr\",\"inventory\",\"invoicing\",\"ledger\",\"payments\",\"payroll\",\"planning\",\"pos\",\"pricing\",\"projects\",\"purchasing\",\"sales\",\"sample\",\"service\",\"subledger\",\"tax\",\"quality\",\"support\"]";
-                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $2 + interval '100 years', 'dev-key', $3::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, 'seed-signature') on conflict (tenant_id, snapshot_version) do update set valid_until = excluded.valid_until, modules = excluded.modules", cancellationToken, tenant.Id, asOf, modulesJson);
+                var modules = JsonSerializer.Deserialize<string[]>(modulesJson) ?? throw new InvalidOperationException("Development entitlement module list is invalid.");
+                var signature = SignEntitlement(tenant.Id, asOf, asOf.AddYears(100), modules, entitlementSigningKey);
+                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $3, $4, $5::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, $6) on conflict (tenant_id, snapshot_version) do update set issued_at=excluded.issued_at,valid_until=excluded.valid_until,key_id=excluded.key_id,modules=excluded.modules,features=excluded.features,limits=excluded.limits,scopes=excluded.scopes,signature=excluded.signature", cancellationToken, tenant.Id, asOf, asOf.AddYears(100), DevelopmentEntitlementSigningKey.KeyId, modulesJson, signature);
 
                 var purchasableModules = new[] { "manufacturing", "accounting", "analysis", "fixed-assets", "hr", "payroll", "planning", "pos", "projects", "service", "quality", "support" };
                 foreach (var mod in purchasableModules)
@@ -43,6 +51,21 @@ public static class PlatformSeed
                 throw;
             }
         }
+    }
+
+    private static string SignEntitlement(Guid tenantId, DateTimeOffset issuedAt, DateTimeOffset validUntil, IReadOnlyCollection<string> modules, string key)
+    {
+        var canonical = JsonSerializer.Serialize(new
+        {
+            tenant = tenantId,
+            snapshot = 1L,
+            issued = issuedAt,
+            valid = validUntil,
+            modules = modules.OrderBy(value => value, StringComparer.Ordinal),
+            features = Array.Empty<string>(),
+            limits = new Dictionary<string, long>(StringComparer.Ordinal)
+        });
+        return Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(canonical)));
     }
 
     public static Task EnsureSequenceAsync(SeedContext context, string key, Guid legalEntityId, string prefix, int padding, long nextValue, CancellationToken cancellationToken) =>
