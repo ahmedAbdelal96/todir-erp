@@ -6,8 +6,10 @@ that were subsequently superseded.
 
 ## Current acceptance checkpoint — 2026-12-14
 
-The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and the
-tested/published source commit is `dfbe5eb4821075880e0ffb4843e66c2131f9709a`.
+The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and is based
+on published commit `60ea96c4b17ce07e84c1b8c7d285f172a66acfea`. The current
+tested worktree includes later source changes and has not yet been committed;
+therefore `c2ea003...` is the base SHA, not the final tested-source identity.
 Product Owner small-fixture guidance was followed and existing
 large-volume/UI measurements were reused without rerunning.
 
@@ -58,14 +60,109 @@ large-volume/UI measurements were reused without rerunning.
   ArchitectureTests passed 23/23. After the entitlement fix, both focused
   platform lifecycle campaigns rebuilt IntegrationTests in Release and passed
   5/5 on PostgreSQL. Frontend TypeScript passed after the latest UI changes.
-- Closure Ledger disposition is **90 PASS / 20 PARTIAL** among 110 engineering
-  rows. Remaining PARTIAL rows are INV-07, INV-10, INV-17, INV-18, INV-26,
-  INV-27, INV-28; T25, T28, T36, T38, T44, T48; and IN05, IN09, IN18, IN28,
-  IN31, IN33, IN34. They are individually tracked in the ledger; this candidate does not
-  claim engineering completion. IN29 is separately
-  deferred; approved million-scale/extended-capacity work remains deferred;
-  human IN35 remains separate. Sales and Collections baselines were not
-  rerun because their implementation was unchanged.
+- A new real-stack, seeded disposable browser case passed 1/1 in
+  `inventory-t25-cost-export-20261214` (342 ordered scripts / 29 manifests).
+  The cost-restricted warehouse clerk completed a receipt with one persisted
+  movement and +1 available quantity, saw no cost/currency fields, and the
+  receipt response and balance/history CSV exports disclosed no valuation.
+  Valuation read/export returned 403. Existing API evidence verifies that
+  value-correction creation is unauthorized and creates no correction row.
+  The final posted Arabic screenshot was inspected; the exact test container
+  and bind directory were absent after runner cleanup.
+- Focused navigation verification passed 21/21, including the platform
+  settings operability/permission assertion; frontend `pnpm run typecheck`
+  passed after the final E2E source changes.
+- Final frontend Release build passed (`pnpm --dir frontend build`, Vite
+  transformed 2,410 modules); it emitted the existing large-chunk advisory but
+  exited successfully. `pnpm run architecture:frontend` and final typecheck
+  also passed after the Inventory selection/E2E edits.
+- After the last UI test edit, real-stack Playwright test `counting persists
+  inline batch entry across refresh` passed 1/1 in disposable runtime
+  `inventory-count-default-final2-20261214`. `.last-run.json` reports
+  `passed` and no failed tests. The inspected screenshot
+  `artifacts/inventory-implementation-20261208/screenshots/22-count-warehouse-choice-required-ar.png`
+  shows no arbitrary warehouse selection and no location field before the
+  warehouse choice. The runner's container and owned bind directory were
+  absent after completion.
+- Inventory authorization/restart tests passed 2/2 in
+  `inventory-auth-restart-final-20261214`: after destination permission
+  revocation, receipt was denied, a newly created host still reported Shipped
+  with zero received, and authorized recovery succeeded. Exact replay and
+  changed-payload recovery passed for 20-line receipt/issue/transfer in 3/3
+  tests on `inventory-20-line-replay-final-20261214`, including partial then
+  final destination receipts. Cross-entity scan resolution is included in the
+  authorization run and returned 403.
+- Evidence mapping closes INV-18 using the accepted POS factor-12 source/return
+  fixture plus the real Sales oracle's 1,000 EGP `UnknownLegacyOrigin` amount
+  retained in its 2,200 EGP total; T36, T38 and IN28 are closed using the
+  just-described restart, replay and scan-scope acceptance. Current ledger:
+  **104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED** of 110 engineering
+  rows. Remaining executable PARTIAL IDs are INV-26, INV-28, T28, T44 and
+  IN09; IN33 extended capacity is explicitly deferred, not passed.
+- Final local platform acceptance on the current worktree passed 2/2 in
+  disposable run `platform-activation-industry-final-20261214` after 344
+  ordered scripts / 31 manifests and Development Seed. The fresh-tenant API
+  case proved durable activation replay after host restart, changed-payload
+  conflict, entitlement revocation without a ghost operation, go-live, and
+  successful Inventory warehouse creation/read. The second case proved that
+  industry profile listing fails closed for missing entitlement and unauthorized
+  entity scope. `IntegrationTests.csproj` Release build passed with 0 warnings
+  and 0 errors after the current platform module source changes.
+- Opening traceability import now passes its exact canonical IN18 oracle:
+  `OpeningBatchImportsLotAndSerialTraceabilityExactlyOnceOnReplay`, 1/1 in
+  final run `inventory-opening-traceability-final-20261214` after 345 ordered
+  scripts / 31 manifests + Development Seed. Lot quantity 2 and serial
+  quantity 1 posted exactly two movements; changed trace identity conflicted;
+  create/post replay produced no additional effects. The same test proves the
+  runtime role cannot UPDATE or DELETE a posted movement (SQLSTATE P0001).
+  Together with the independent EGP 29.00 valued-opening result, IN18 and IN05
+  are PASS.
+- Fresh-tenant Inventory initialization and alternate-UOM movement are now
+  proven in real PostgreSQL/API acceptance. The existing fresh-tenant lifecycle
+  test was extended to create the tenant's EA and carton units and a new Catalog
+  product, initialize Ledger and its open fiscal periods, configure a
+  StockTracked Inventory profile, and post 3 cartons at factor 12. The persisted
+  movement snapshot is 3 entered / 12 factor / 36 base, and the independent
+  stock balance is 36. Release IntegrationTests build passed 0 warnings/errors;
+  test passed 1/1 in disposable run `inv-uom-final-20261214` after 345 scripts /
+  31 manifests + Development Seed. TRX:
+  `backend/Tests/Integration/TestResults/fresh-tenant-uom-accepted-final-20261214.trx`.
+  Disposable container and bind directory cleanup completed. INV-07 is PASS.
+- INV-10 is reconciled to PASS using the cost-restricted browser receipt/export
+  and denied valuation access, D14 unauthorized/authorized write evidence, T34
+  foreign-currency rejection, and T07 non-valuated behavior.
+- The current disposable integrated campaign `inventory-platform-closure-20261214`
+  passed the opening traceability/immutability test 1/1 and platform fresh
+  activation/profile-security tests 2/2 on one migrated/seeded database (345
+  ordered scripts / 31 manifests). TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-opening-traceability-final-20261214.trx`
+  and `backend/Tests/Integration/TestResults/platform-activation-industry-final-20261214.trx`.
+  IntegrationTests Release build passed 0 warnings/errors; runner removed its
+  owned container and bind directory.
+- The previously reported **95 PASS / 15 PARTIAL** and later **100 PASS / 10
+  PARTIAL** counts are historical snapshots superseded by the current
+  **104 PASS / 5 PARTIAL / 1 OWNER-APPROVED DEFERRED** disposition above.
+  IN29 remains a separately governed non-blocking
+  deferral; approved extended-capacity work remains deferred; IN35 remains
+  human operational acceptance.
+- Final focused Release builds passed for InventoryTests and IntegrationTests
+  with 0 warnings/errors. On one local disposable PostgreSQL runtime,
+  `inventory-close-batch-final-20261214` applied 345 ordered scripts / 31
+  manifests plus Development Seed, then passed the Inventory multi-variant
+  coverage and concurrent receipt/issue/read cases **2/2**, and the POS
+  concurrent checkout/read case **1/1**. Expected stock reconciled as
+  20 - 6 + 2 = 16; POS had exactly one economic winner. Exact TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-inv17-t48-final-20261214.trx`
+  and `backend/Tests/Integration/TestResults/inventory-t48-pos-read-final-20261214.trx`.
+  The runner removed its owned container and bind directory; the pre-existing
+  `accept-w1-final-config-both-owners-20261214` container was preserved.
+- INV-17, INV-27, T48, IN31 and IN34 are now reconciled to PASS using the exact
+  batched read, accumulated unmocked owner journeys, concurrent read/write,
+  paged export/index and supported recovery evidence recorded in the Ledger.
+  A Sales request is internally split into pages of at most 500 variant IDs;
+  this is a query batch size, not a production request limit.
+- Sales and Collections baselines were not rerun because their implementation
+  was unchanged.
 
 The manual reservation source/history replay path and supported mixed-currency/
 date-aligned valuation reconciliation are now closed as INV-09 and INV-24.

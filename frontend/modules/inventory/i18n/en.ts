@@ -391,6 +391,7 @@ export const en = {
     newCount: "Start Physical Count",
     countNumber: "Count Session Number",
     warehouse: "Target Warehouse",
+    selectWarehouse: "Choose a warehouse",
     warehouseRequired: "Choose a target warehouse before starting the count.",
     locationScope: "Location scope",
     entireWarehouse: "Entire warehouse",

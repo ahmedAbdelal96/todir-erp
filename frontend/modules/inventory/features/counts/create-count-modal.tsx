@@ -23,29 +23,29 @@ export function CreateCountModal({
 }: CreateCountModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
 
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  const defaultWarehouseId = warehouses.length === 1 ? warehouses[0]?.id ?? "" : "";
+  const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
   const [locationScopeId, setLocationScopeId] = useState("");
   const [mode, setMode] = useState<PhysicalCountMode>("Simple");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { createPhysicalCount } = useInventoryMutations(legalEntityId);
   const selectedWarehouse = warehouses.find(warehouse => warehouse.id === warehouseId);
-  const hasLocations = selectedWarehouse?.locationMode !== "WarehouseOnly";
+  const hasLocations = selectedWarehouse != null && selectedWarehouse.locationMode !== "WarehouseOnly";
   const { data: locations = [] } = useLocations(legalEntityId, hasLocations ? warehouseId : undefined);
 
   useEffect(() => {
-    const firstWarehouse = warehouses[0];
-    if (!isOpen || !firstWarehouse) {
+    if (!isOpen) {
       return;
     }
 
     if (!warehouseId || !warehouses.some(warehouse => warehouse.id === warehouseId)) {
-      setWarehouseId(firstWarehouse.id);
+      setWarehouseId(defaultWarehouseId);
     }
     if (!hasLocations || !locations.some(location => location.id === locationScopeId)) {
       setLocationScopeId("");
     }
-  }, [isOpen, warehouseId, warehouses, hasLocations, locations, locationScopeId]);
+  }, [isOpen, warehouseId, warehouses, defaultWarehouseId, hasLocations, locations, locationScopeId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,14 +97,16 @@ export function CreateCountModal({
         )}
 
         <div>
-          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+          <label htmlFor="inventory-count-warehouse" style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
             {t("counts.warehouse")}
           </label>
           <select
+            id="inventory-count-warehouse"
             value={warehouseId}
             onChange={(e) => setWarehouseId(e.target.value)}
             style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "var(--radius-md, 0.5rem)", border: "1px solid var(--color-border-default)", backgroundColor: "var(--color-surface-card)" }}
           >
+            {warehouses.length !== 1 && <option value="">{t("counts.selectWarehouse")}</option>}
             {warehouses.map(w => (
               <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
             ))}
@@ -113,10 +115,11 @@ export function CreateCountModal({
 
         {hasLocations && (
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            <label htmlFor="inventory-count-location-scope" style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               {t("counts.locationScope")}
             </label>
             <select
+              id="inventory-count-location-scope"
               value={locationScopeId}
               onChange={(e) => setLocationScopeId(e.target.value)}
               aria-label={t("counts.locationScope")}

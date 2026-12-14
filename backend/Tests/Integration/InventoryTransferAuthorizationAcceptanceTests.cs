@@ -140,6 +140,9 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
             using (var otherEntityRead = await SendAsync(branchActor, HttpMethod.Get,
                        $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/balances/page?warehouseId={fixture.SourceWarehouseId:D}&limit=20", null))
                 Assert.Equal(HttpStatusCode.Forbidden, otherEntityRead.StatusCode);
+            using (var crossEntityScan = await SendAsync(branchActor, HttpMethod.Post,
+                       $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/scan/resolve", new { Code = "EG-2-0001" }))
+                Assert.Equal(HttpStatusCode.Forbidden, crossEntityScan.StatusCode);
             using (var warehousesRead = await SendAsync(branchActor, HttpMethod.Get, $"{root}/warehouses", null))
             {
                 Assert.Equal(HttpStatusCode.OK, warehousesRead.StatusCode);
@@ -526,18 +529,37 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
                 Assert.Equal("Shipped", custody.GetProperty("status").GetString());
             }
 
+            factory.Dispose();
+            using var restartedFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+                .UseEnvironment("Development")
+                .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+                .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+                .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Error)));
+            using var restartedAdministrator = restartedFactory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+            using var restartedDestinationActor = restartedFactory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+            using var restartedSourceActor = restartedFactory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+            await LoginAsync(restartedAdministrator, "admin@atlas.com");
+            await LoginAsync(restartedDestinationActor, "staff-027@atlas.com");
+            await LoginAsync(restartedSourceActor, "office@atlas.com");
+            using (var restartedCustodyResponse = await SendAsync(restartedAdministrator, HttpMethod.Get,
+                       $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}", null))
+            {
+                Assert.Equal(HttpStatusCode.OK, restartedCustodyResponse.StatusCode);
+                var restartedCustody = await restartedCustodyResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(0m, restartedCustody.GetProperty("lines")[0].GetProperty("receivedQuantity").GetDecimal());
+                Assert.Equal("Shipped", restartedCustody.GetProperty("status").GetString());
+            }
+
             recoveryRoleId = Guid.CreateVersion7();
             await GrantRoleAsync(admin, fixture.TenantId, recoveryRoleId, destinationIdentity.MembershipId,
                 "LegalEntity", fixture.EntityId, "inventory.transfer.receive");
-            using var recoveredDestinationActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
-            await LoginAsync(recoveredDestinationActor, "staff-027@atlas.com");
-            using (var recoveredReceiveResponse = await SendAsync(recoveredDestinationActor, HttpMethod.Post,
+            using (var recoveredReceiveResponse = await SendAsync(restartedDestinationActor, HttpMethod.Post,
                        $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}/lines/{revokedLineId:D}/receipts",
                        new { Quantity = 1m, IdempotencyKey = $"authorized-recovery-{Guid.CreateVersion7():N}", OperationalDate = fixture.Today, PostingDate = fixture.Today }))
             {
                 Assert.Equal(HttpStatusCode.OK, recoveredReceiveResponse.StatusCode);
             }
-            using (var recoveredDocumentResponse = await SendAsync(administrator, HttpMethod.Get,
+            using (var recoveredDocumentResponse = await SendAsync(restartedAdministrator, HttpMethod.Get,
                        $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/transfer-documents/{revokedDocumentId:D}", null))
             {
                 Assert.Equal(HttpStatusCode.OK, recoveredDocumentResponse.StatusCode);
@@ -546,7 +568,7 @@ public sealed class InventoryTransferAuthorizationAcceptanceTests
                 Assert.Equal("PartiallyReceived", recoveredDocument.GetProperty("status").GetString());
             }
 
-            using var crossEntityResponse = await SendAsync(sourceActor, HttpMethod.Get,
+            using var crossEntityResponse = await SendAsync(restartedSourceActor, HttpMethod.Get,
                 $"/api/v1/inventory/legal-entities/{fixture.OtherEntityId:D}/transfer-documents/{documentId:D}", null);
             Assert.Equal(HttpStatusCode.Forbidden, crossEntityResponse.StatusCode);
         }

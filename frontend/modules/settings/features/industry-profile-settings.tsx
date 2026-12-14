@@ -11,8 +11,7 @@ import { Spinner } from "../../../components/primitives/spinner.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { httpClient, generateKey } from "../../../core/api/http-client.ts";
 import { useOptionalLegalEntityContext, useOptionalPermissions } from "../../../core/runtime/runtime-provider.tsx";
-import { projectsApi } from "../../projects/services/projects-api.ts";
-import type { ProjectListItem } from "../../projects/types.ts";
+import { projectsApi, type ProjectListItem } from "../../projects/public.ts";
 
 interface IndustryProfileDefinition { id: string; version: string; nameKey: string; descriptionKey: string; requiredModuleId: string; isComposite: boolean }
 interface IndustryProfilePreview { profileId: string; profileVersion: string; fingerprint: string; canConfirm: boolean; moduleStates: { moduleId: string; status: string; version: number; scopeType: string }[]; blockers: string[] }

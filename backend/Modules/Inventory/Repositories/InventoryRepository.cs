@@ -1174,6 +1174,88 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         return rows;
     }
 
+    public async Task<InventoryAvailabilityBatchPage> GetBatchAvailabilityPageAsync(TenantId tenant,
+        InventoryAvailabilityBatchRequest request, CancellationToken ct)
+    {
+        var variantIds = request.ProductVariantIds?.Distinct().Order().ToArray() ?? [];
+        var warehouseIds = request.WarehouseIds?.Distinct().Order().ToArray();
+        if (request.LegalEntityId == Guid.Empty || variantIds.Length is < 1 or > 500 ||
+            variantIds.Any(id => id == Guid.Empty) || warehouseIds?.Length > 500 ||
+            warehouseIds?.Any(id => id == Guid.Empty) == true || request.PageSize is < 1 or > 500)
+            throw new InventoryException("inventory.availability_request_invalid");
+
+        (Guid ProductVariantId, Guid WarehouseId)? cursor = null;
+        if (!string.IsNullOrWhiteSpace(request.Cursor))
+        {
+            try
+            {
+                var parts = Encoding.UTF8.GetString(Convert.FromBase64String(request.Cursor)).Split('|');
+                if (parts.Length != 2 || !Guid.TryParse(parts[0], out var cursorVariant) ||
+                    !Guid.TryParse(parts[1], out var cursorWarehouse))
+                    throw new FormatException();
+                cursor = (cursorVariant, cursorWarehouse);
+            }
+            catch (FormatException)
+            {
+                throw new InventoryException("inventory.availability_cursor_invalid");
+            }
+        }
+
+        var allowedUoms = await catalog.GetAllowedUomsBatchAsync(tenant, variantIds, clock.GetUtcNow(), request.LegalEntityId, ct);
+        if (variantIds.Any(id => !allowedUoms.ContainsKey(id)))
+            throw new InventoryException("inventory.catalog_variant_not_found");
+        var baseUnitCodes = new Dictionary<Guid, string>(variantIds.Length);
+        foreach (var variantId in variantIds)
+            baseUnitCodes[variantId] = allowedUoms[variantId].SingleOrDefault(unit => unit.IsBase)?.UnitCode
+                ?? throw new InventoryException("inventory.base_uom_missing");
+
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        const string sql = """
+            select b.product_variant_id,b.warehouse_id,
+                   sum(case when b.stock_status='Available' then b.on_hand_base_quantity else 0 end),
+                   sum(case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then greatest(0,b.on_hand_base_quantity-b.reserved_base_quantity) else 0 end),
+                   sum(case when b.stock_status='Available' then b.reserved_base_quantity else 0 end),
+                   sum(case when b.stock_status='InTransit' then b.on_hand_base_quantity else 0 end),
+                   sum(case when b.stock_status='Available' and (b.lot_id is null or lot.expires_on is null or lot.expires_on >= current_date) then b.on_hand_base_quantity else 0 end)
+            from business_inventory.stock_balance b
+            left join business_inventory.lot lot on lot.tenant_id=b.tenant_id and lot.legal_entity_id=b.legal_entity_id and lot.id=b.lot_id
+            where b.tenant_id=$1 and b.legal_entity_id=$2 and b.product_variant_id=any($3::uuid[])
+              and b.stock_status in ('Available','InTransit')
+              and ($4::uuid is null or b.warehouse_id=$4)
+              and ($5::uuid[] is null or b.warehouse_id=any($5))
+              and ($6::uuid is null or (b.product_variant_id,b.warehouse_id)>($6::uuid,$7::uuid))
+            group by b.product_variant_id,b.warehouse_id
+            order by b.product_variant_id,b.warehouse_id
+            limit $8
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, tenant.Value, request.LegalEntityId, variantIds,
+            request.WarehouseId ?? (object)DBNull.Value,
+            warehouseIds is { Length: > 0 } ? warehouseIds : (object)DBNull.Value,
+            cursor?.ProductVariantId ?? (object)DBNull.Value,
+            cursor?.WarehouseId ?? (object)DBNull.Value,
+            request.PageSize + 1);
+        var rows = new List<InventoryAvailabilityLine>(request.PageSize + 1);
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                var productVariantId = reader.GetGuid(0);
+                rows.Add(new InventoryAvailabilityLine(productVariantId, reader.GetGuid(1), reader.GetDecimal(2),
+                    request.IncludeReservations ? reader.GetDecimal(4) : 0m,
+                    request.IncludeReservations ? reader.GetDecimal(3) : reader.GetDecimal(6),
+                    reader.GetDecimal(5), baseUnitCodes[productVariantId]));
+            }
+        }
+
+        var hasMore = rows.Count > request.PageSize;
+        if (hasMore) rows.RemoveAt(rows.Count - 1);
+        var nextCursor = hasMore && rows.Count > 0
+            ? Convert.ToBase64String(Encoding.UTF8.GetBytes($"{rows[^1].ProductVariantId:D}|{rows[^1].WarehouseId:D}"))
+            : null;
+        return new InventoryAvailabilityBatchPage(rows, variantIds, hasMore, nextCursor);
+    }
+
     public async Task<InventoryValuationSnapshot?> GetValuationAsync(TenantId tenant, InventoryValuationQuery query, CancellationToken ct)
     {
         if (query.LegalEntityId == Guid.Empty || query.ProductVariantId == Guid.Empty) throw new InventoryException("inventory.valuation_request_invalid");

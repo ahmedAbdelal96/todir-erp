@@ -1,6 +1,53 @@
 # Inventory Operational Excellence — Implementation Evidence
 
-## Current accelerated acceptance evidence — 2026-12-14
+## Latest current evidence — 2026-12-14
+
+Published base: `60ea96c4b17ce07e84c1b8c7d285f172a66acfea`; current worktree
+contains the focused changes listed below and is not yet committed.
+
+- Final bounded acceptance reconciliation is **104 PASS / 5 PARTIAL / 1
+  OWNER-APPROVED DEFERRED** among 110 engineering rows. New mappings close INV-18 from the factor-12 POS
+  lifecycle plus the independently accepted Sales `UnknownLegacyOrigin` oracle;
+  T36 from host-restart/revocation/authorized recovery; T38 from 20-line
+  stable replay and changed-payload rejection for receipt, issue and transfer;
+  and IN28 from product/location/lot/serial scan, ambiguity, replay and
+  cross-entity 403 evidence. Exact latest runs and TRXs are in the current
+  Checkpoint and individual Ledger rows. Remaining executable PARTIAL: INV-26,
+  INV-28, T28, T44 and IN09. IN33 extended capacity is OWNER-APPROVED
+  DEFERRED, not passed; IN29 and human IN35 are separately governed.
+- Final count-selection real-stack browser test passed 1/1 in
+  `inventory-count-default-final2-20261214`; Playwright `.last-run.json` says
+  `passed` with no failures. The inspected Arabic screenshot shows an explicit
+  warehouse choice for multi-warehouse users and no premature location field.
+  The disposable runner left no owned test container or bind directory.
+- The focused frontend edit was preceded by activation of root/frontend
+  manuals, Product Engineering Principles, `erp-frontend-architect`, and
+  canonical Module 13. Its Discovery/Pre-Code/Domain Safety review selected
+  only trusted single-warehouse defaulting and explicit multi-warehouse choice.
+
+- T25 passed using accumulated value-correction authorization evidence and a
+  new real-stack browser case, `inventory-t25-cost-export-20261214`, 1/1 on a
+  disposable runtime with 342 ordered scripts / 29 manifests + Development
+  Seed. A cost-restricted clerk completed a one-unit receipt; persisted stock
+  increased by one and exactly one movement was recorded. The form and receipt
+  response disclosed no cost fields, history/balance CSVs included no valuation
+  fields, and valuation read/export returned 403. The Arabic posted-result
+  screenshot was inspected. Runner cleanup left no owned container or bind
+  directory.
+- The existing PostgreSQL test
+  `ValueCorrectionApiRequiresScopedCreateAndIndependentApprovalWithoutChangingQuantity`
+  passed in `inventory-final-d14-read-auth-retry-20261213.trx`; unauthorized
+  value-correction creation returned 403 and wrote no correction row.
+- Focused frontend navigation tests passed 21/21, including the system-surface
+  platform-operability and explicit permission assertion. Frontend typecheck
+  passed after the final E2E edit.
+- The ledger is now **91 PASS / 19 PARTIAL** among 110 engineering rows.
+  Remaining partial rows are INV-07, INV-10, INV-17, INV-18, INV-26, INV-27,
+  INV-28; T28, T36, T38, T44, T48; IN05, IN09, IN18, IN28, IN31, IN33, IN34.
+  IN29, capacity deferrals, and human IN35 remain separate. Status is
+  `NOT_COMPLETE`.
+
+## Earlier acceptance evidence — 2026-12-14 (before T25 closure)
 
 - Reservation identity/recovery: the real-stack test
   `manual reservation recovers an uncertain commit without duplicating it or

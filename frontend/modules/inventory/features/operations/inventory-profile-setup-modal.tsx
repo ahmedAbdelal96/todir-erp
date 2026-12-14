@@ -41,7 +41,7 @@ export function InventoryProfileSetupModal({
   const [negativeStock, setNegativeStock] = useState<NegativeStockPolicy>("Disallow");
   const [reservationMode, setReservationMode] = useState<ReservationMode>("Disabled");
   const [defaultWarehouseId, setDefaultWarehouseId] = useState(
-    initialWarehouseId ?? warehouses[0]?.id ?? ""
+    initialWarehouseId ?? (warehouses.length === 1 ? warehouses[0]?.id ?? "" : "")
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { saveProfile } = useInventoryMutations(legalEntityId);

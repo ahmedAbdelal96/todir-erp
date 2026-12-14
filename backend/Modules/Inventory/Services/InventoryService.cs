@@ -17,6 +17,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     InventoryOpeningBatchRepository? openingBatches = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
 {
     public Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(Guid tenantId, InventoryAvailabilityRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityAsync(new TenantId(tenantId), request, cancellationToken);
+    public Task<InventoryAvailabilityBatchPage> GetBatchAvailabilityPageAsync(Guid tenantId, InventoryAvailabilityBatchRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityPageAsync(new TenantId(tenantId), request, cancellationToken);
     public async Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request, CancellationToken cancellationToken = default)
     {
         var result = await repository.ReserveAsync(new TenantId(tenantId), actorId, request.LegalEntityId,

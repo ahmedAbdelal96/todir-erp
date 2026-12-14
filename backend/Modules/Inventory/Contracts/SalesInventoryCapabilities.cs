@@ -7,16 +7,27 @@ public sealed class SalesInventoryCapabilities(IInventoryCapabilities inventory)
     public async Task<IReadOnlyList<SalesInventoryAvailabilityLine>> GetAvailabilityAsync(Guid tenantId,
         SalesInventoryAvailabilityRequest request, CancellationToken cancellationToken = default)
     {
-        var result = new List<SalesInventoryAvailabilityLine>();
-        foreach (var productVariantId in request.ProductVariantIds.Distinct())
+        var variants = request.ProductVariantIds.Distinct().ToArray();
+        if (variants.Length == 0) return [];
+        var inventoryRows = new List<InventoryAvailabilityLine>();
+        foreach (var batchVariants in variants.Chunk(500))
         {
-            var lines = await inventory.GetBatchAvailabilityAsync(tenantId,
-                new InventoryAvailabilityRequest(productVariantId, request.LegalEntityId, request.WarehouseId,
-                    request.WarehouseId is null ? null : [request.WarehouseId.Value], request.IncludeReservations), cancellationToken);
-            result.AddRange(lines.Select(line => new SalesInventoryAvailabilityLine(line.ProductVariantId, line.WarehouseId,
-                line.OnHand, line.Reserved, line.Available, line.InTransit, line.BaseUnitCode)));
+            string? cursor = null;
+            do
+            {
+                var page = await inventory.GetBatchAvailabilityPageAsync(tenantId,
+                    new InventoryAvailabilityBatchRequest(batchVariants, request.LegalEntityId, request.WarehouseId,
+                        request.WarehouseId is null ? null : [request.WarehouseId.Value], request.IncludeReservations,
+                        cursor, PageSize: 500), cancellationToken);
+                if (!page.CoveredProductVariantIds.Order().SequenceEqual(batchVariants.Order()))
+                    throw new InvalidOperationException("inventory.availability_coverage_incomplete");
+                inventoryRows.AddRange(page.Items);
+                cursor = page.HasMore ? page.NextCursor
+                    ?? throw new InvalidOperationException("inventory.availability_cursor_missing") : null;
+            } while (cursor is not null);
         }
-        return result;
+        return inventoryRows.Select(line => new SalesInventoryAvailabilityLine(line.ProductVariantId, line.WarehouseId,
+            line.OnHand, line.Reserved, line.Available, line.InTransit, line.BaseUnitCode)).ToArray();
     }
 
     public Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, SalesInventoryReservationRequest request,

@@ -800,6 +800,12 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         var inventoryInstanceId = await fixture.PrepareActivationAsync("inventory", includeDependencies: true);
         var posInstanceId = await fixture.PrepareActivationAsync("pos", includeDependencies: false);
         await fixture.GrantTenantPermissionAsync("platform.module.activate");
+        await fixture.GrantTenantPermissionAsync("catalog.product.read");
+        await fixture.GrantTenantPermissionAsync("catalog.product.create");
+        await fixture.GrantTenantPermissionAsync("catalog.uom.manage");
+        await fixture.GrantTenantPermissionAsync("catalog.product_uom.manage");
+        await fixture.GrantTenantPermissionAsync("inventory.profile.manage");
+        await fixture.GrantTenantPermissionAsync("ledger.configuration.manage");
 
         using var firstClient = fixture.CreateClient();
         await fixture.LoginAsync(firstClient);
@@ -849,6 +855,96 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
             new { code = "ACTIVATED_INV", name = "Activated Inventory Warehouse", locationMode = "WarehouseOnly", branchId = fixture.BranchA1 });
         Assert.Equal(HttpStatusCode.Created, warehouseResponse.StatusCode);
         Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and code='ACTIVATED_INV'", fixture.Tenant.Value, fixture.EntityA));
+        var warehouseId = Guid.Parse(await fixture.ScalarTextAsync("select id::text from business_inventory.warehouse where tenant_id=$1 and legal_entity_id=$2 and code='ACTIVATED_INV'", fixture.Tenant.Value, fixture.EntityA)
+            ?? throw new InvalidOperationException("The created warehouse must have a persistent identifier."));
+        var ledgerSetupResponse = await fixture.PostAsync(restartedClient,
+            $"/api/v1/ledger/legal-entities/{fixture.EntityA:D}/managed-setup",
+            new { templateCode = "development-core", mode = "Managed", fiscalYearStart = new DateOnly(DateTime.UtcNow.Year, 1, 1), fiscalYearEnd = new DateOnly(DateTime.UtcNow.Year, 12, 31) });
+        Assert.Equal(HttpStatusCode.Created, ledgerSetupResponse.StatusCode);
+
+        // Prove that a tenant without Development Seed data can create its own
+        // Catalog identity and post an Inventory movement using a valid UOM snapshot.
+        var baseUomResponse = await fixture.PostAsync(restartedClient, "/api/v1/catalog/uoms", new
+        {
+            code = "EA",
+            nameAr = "وحدة",
+            nameEn = "Each",
+            dimension = "Count",
+            allowFraction = false,
+            precision = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, baseUomResponse.StatusCode);
+        var baseUom = await baseUomResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var baseUomId = baseUom.GetProperty("id").GetGuid();
+
+        var productResponse = await fixture.PostAsync(restartedClient, "/api/v1/catalog/products", new
+        {
+            displayName = $"Fresh tenant inventory item {Guid.CreateVersion7():N}",
+            nature = "Goods",
+            sku = $"FT-{Guid.CreateVersion7():N}"[..18],
+            nameAr = "صنف اختبار",
+            nameEn = "Fresh tenant inventory item",
+            categoryId = (Guid?)null,
+            brandId = (Guid?)null,
+            baseUomId
+        });
+        Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+        var product = await productResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var productId = product.GetProperty("id").GetGuid();
+        var variantId = product.GetProperty("defaultVariantId").GetGuid();
+
+        var cartonUomResponse = await fixture.PostAsync(restartedClient, "/api/v1/catalog/uoms", new
+        {
+            code = $"CASE{Guid.CreateVersion7():N}"[..12],
+            nameAr = "عبوة اختبار",
+            nameEn = "Test case",
+            dimension = "Count",
+            allowFraction = false,
+            precision = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, cartonUomResponse.StatusCode);
+        var cartonUom = await cartonUomResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var cartonUomId = cartonUom.GetProperty("id").GetGuid();
+        var conversionResponse = await fixture.PostAsync(restartedClient,
+            $"/api/v1/catalog/products/{productId:D}/variants/{variantId:D}/uoms",
+            new { uomId = cartonUomId, factorToBase = 12m, effectiveFrom = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-1), TimeSpan.Zero), effectiveTo = (DateTimeOffset?)null });
+        Assert.Equal(HttpStatusCode.Created, conversionResponse.StatusCode);
+
+        var profileResponse = await fixture.PutAsync(restartedClient,
+            $"/api/v1/inventory/legal-entities/{fixture.EntityA:D}/profiles/{variantId:D}",
+            new
+            {
+                productVariantId = variantId,
+                state = "StockTracked",
+                tracking = "Quantity",
+                valuation = "NonValuated",
+                costing = (string?)null,
+                negativeStock = "Disallow",
+                defaultWarehouseId = warehouseId,
+                reservationMode = "Disabled"
+            });
+        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
+
+        var receiptKey = $"fresh-tenant-uom-receipt-{Guid.CreateVersion7():N}";
+        var receiptResponse = await fixture.PostAsync(restartedClient,
+            $"/api/v1/inventory/legal-entities/{fixture.EntityA:D}/receipts/confirm",
+            new
+            {
+                productVariantId = variantId,
+                warehouseId,
+                locationId = (Guid?)null,
+                enteredUomId = cartonUomId,
+                enteredQuantity = 3m,
+                operationalDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                postingDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                idempotencyKey = receiptKey,
+                sourceModule = "inventory",
+                sourceDocumentId = (Guid?)null
+            });
+        var receiptBody = await receiptResponse.Content.ReadAsStringAsync();
+        Assert.True(receiptResponse.StatusCode == HttpStatusCode.Created, $"Fresh tenant UOM receipt failed with {receiptResponse.StatusCode}: {receiptBody}");
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_inventory.stock_movement_entry movement join business_inventory.inventory_operation operation on operation.tenant_id=movement.tenant_id and operation.id=movement.operation_id where movement.tenant_id=$1 and movement.legal_entity_id=$2 and movement.product_variant_id=$3 and operation.idempotency_key=$4 and movement.entered_quantity=3 and movement.conversion_factor_snapshot=12 and movement.base_quantity=36", fixture.Tenant.Value, fixture.EntityA, variantId, receiptKey));
+        Assert.Equal(36m, await fixture.ScalarAsync("select sum(on_hand_base_quantity) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3", fixture.Tenant.Value, fixture.EntityA, variantId));
 
         var revokedModules = new[] { "banking", "crm", "accounting", "sales", "purchasing", "catalog", "pricing", "payments", "invoicing", "subledger", "tax", "quality" };
         await fixture.ReplaceEntitlementAsync(2, revokedModules);
@@ -3470,6 +3566,7 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 delete from foundation_pricing.price_list where tenant_id = '{Tenant.Value}';
                 delete from foundation_catalog.product_visibility where tenant_id = '{Tenant.Value}';
                 delete from foundation_catalog.product_uom where tenant_id = '{Tenant.Value}';
+                delete from foundation_catalog.catalog_search_projection where tenant_id = '{Tenant.Value}';
                 delete from foundation_catalog.product_variant where tenant_id = '{Tenant.Value}';
                 delete from foundation_catalog.product_template where tenant_id = '{Tenant.Value}';
                 delete from foundation_catalog.uom where tenant_id = '{Tenant.Value}';

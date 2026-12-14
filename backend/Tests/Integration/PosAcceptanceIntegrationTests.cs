@@ -1161,9 +1161,12 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         var adminConnectionString = Required("TODIR_P04_ADMIN_CONNECTION");
         await using var admin = new NpgsqlConnection(adminConnectionString);
         await admin.OpenAsync();
+        const string entitlementKey = "pos-concurrency-acceptance-entitlement-key";
+        await ProvisionTestEntitlementAsync(admin, AtlasTenant, entitlementKey);
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
             .UseSetting("TODIR_DATABASE_CONNECTION", connectionString)
+            .UseSetting("TODIR_ENTITLEMENT_HMAC_KEY", entitlementKey)
             .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
         using var clientA = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
         using var clientB = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
@@ -1209,9 +1212,29 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         var cartB = await CreateAndScanAsync(clientB, sessionId, customerPartyId, priceListId, "EG-2-0003", null, serialId);
         var keyA = $"pos-serial-race-a-{Guid.CreateVersion7():N}";
         var keyB = $"pos-serial-race-b-{Guid.CreateVersion7():N}";
-        var responses = await Task.WhenAll(
-            PostJsonAsync(clientA, $"/api/v1/pos/carts/{cartA.CartId:D}/checkout", new { idempotencyKey = keyA, tenders = new[] { new { method = "Cash", amount = cartA.Total, paymentAccountId = cashAccountId } } }),
-            PostJsonAsync(clientB, $"/api/v1/pos/carts/{cartB.CartId:D}/checkout", new { idempotencyKey = keyB, tenders = new[] { new { method = "Cash", amount = cartB.Total, paymentAccountId = cashAccountId } } }));
+        using var releaseConcurrentCheckout = new ManualResetEventSlim(false);
+        var reads = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            releaseConcurrentCheckout.Wait();
+            var balances = await GetJsonAsync(clientA,
+                $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/balances?productVariantId={serialVariantId:D}&warehouseId={warehouseId:D}&limit=10");
+            var balance = Assert.Single(balances.EnumerateArray(), row => row.GetProperty("serialId").GetGuid() == serialId);
+            var onHand = balance.GetProperty("onHandBaseQuantity").GetDecimal();
+            Assert.InRange(onHand, 0m, 1m);
+            Assert.Equal(onHand, balance.GetProperty("availableBaseQuantity").GetDecimal());
+            await GetJsonAsync(clientA,
+                $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/history?productVariantId={serialVariantId:D}&warehouseId={warehouseId:D}&limit=10");
+            await GetJsonAsync(clientA,
+                $"/api/v1/inventory/legal-entities/{AtlasEntity:D}/balances/summary?warehouseId={warehouseId:D}");
+        })).ToArray();
+        var checkoutTasks = new[]
+        {
+            Task.Run(async () => { releaseConcurrentCheckout.Wait(); return await PostJsonAsync(clientA, $"/api/v1/pos/carts/{cartA.CartId:D}/checkout", new { idempotencyKey = keyA, tenders = new[] { new { method = "Cash", amount = cartA.Total, paymentAccountId = cashAccountId } } }); }),
+            Task.Run(async () => { releaseConcurrentCheckout.Wait(); return await PostJsonAsync(clientB, $"/api/v1/pos/carts/{cartB.CartId:D}/checkout", new { idempotencyKey = keyB, tenders = new[] { new { method = "Cash", amount = cartB.Total, paymentAccountId = cashAccountId } } }); })
+        };
+        releaseConcurrentCheckout.Set();
+        var responses = await Task.WhenAll(checkoutTasks);
+        await Task.WhenAll(reads);
         var bodies = new List<JsonElement>();
         foreach (var response in responses)
         {
@@ -1494,6 +1517,54 @@ public sealed class PosAcceptanceIntegrationTests : DatabaseIntegrationTestBase
         command.Parameters.AddWithValue(value);
         return (Guid)(await command.ExecuteScalarAsync())!;
     }
+
+    private static async Task ProvisionTestEntitlementAsync(NpgsqlConnection admin, Guid tenantId, string key)
+    {
+        var issued = TruncateToPostgresPrecision(DateTimeOffset.UtcNow);
+        var validUntil = issued.AddYears(1);
+        var modules = new[] { "inventory", "pos" };
+        await using var transaction = await admin.BeginTransactionAsync();
+        await using (var setOwner = new NpgsqlCommand("set local role erp_owner", admin, transaction))
+            await setOwner.ExecuteNonQueryAsync();
+        await using (var setTenant = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", admin, transaction))
+        {
+            setTenant.Parameters.AddWithValue(tenantId.ToString("D"));
+            await setTenant.ExecuteNonQueryAsync();
+        }
+
+        long version;
+        await using (var readVersion = new NpgsqlCommand("select coalesce(max(snapshot_version),0)+1 from platform.entitlement_snapshot where tenant_id=$1", admin, transaction))
+        {
+            readVersion.Parameters.AddWithValue(tenantId);
+            version = Convert.ToInt64(await readVersion.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var canonical = JsonSerializer.Serialize(new
+        {
+            tenant = tenantId,
+            snapshot = version,
+            issued,
+            valid = validUntil,
+            modules = modules.OrderBy(module => module, StringComparer.Ordinal),
+            features = Array.Empty<string>(),
+            limits = new Dictionary<string, long>()
+        });
+        var signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(canonical)));
+        await using (var insert = new NpgsqlCommand("insert into platform.entitlement_snapshot(tenant_id,snapshot_version,issued_at,valid_until,key_id,modules,features,limits,scopes,signature) values($1,$2,$3,$4,'current',$5::jsonb,'[]'::jsonb,'{}'::jsonb,'{}'::jsonb,$6)", admin, transaction))
+        {
+            insert.Parameters.AddWithValue(tenantId);
+            insert.Parameters.AddWithValue(version);
+            insert.Parameters.AddWithValue(issued);
+            insert.Parameters.AddWithValue(validUntil);
+            insert.Parameters.AddWithValue(JsonSerializer.Serialize(modules));
+            insert.Parameters.AddWithValue(signature);
+            await insert.ExecuteNonQueryAsync();
+        }
+        await transaction.CommitAsync();
+    }
+
+    private static DateTimeOffset TruncateToPostgresPrecision(DateTimeOffset value)
+        => new(value.Ticks - value.Ticks % TimeSpan.TicksPerMicrosecond, value.Offset);
 
     private static async Task<string> StringScalarAsync(NpgsqlConnection connection, string sql, Guid tenantId, object value)
     {
