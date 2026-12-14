@@ -391,6 +391,7 @@ export const ar = {
     newCount: "بدء جلسة جرد جديدة",
     countNumber: "رقم جلسة الجرد",
     warehouse: "المستودع المستهدف",
+    selectWarehouse: "اختر المستودع",
     warehouseRequired: "اختر المستودع المستهدف قبل بدء الجرد.",
     locationScope: "نطاق الموقع",
     entireWarehouse: "المستودع بالكامل",

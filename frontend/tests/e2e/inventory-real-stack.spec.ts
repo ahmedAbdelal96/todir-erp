@@ -2171,7 +2171,11 @@ test.describe("Inventory operational excellence real stack", () => {
     await page.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
     const createDialog = page.getByRole("dialog");
     await expect(createDialog).toBeVisible();
-    await createDialog.getByRole("combobox").first().selectOption({ label: "MAIN - المخزن الرئيسي" });
+    const warehouseSelect = createDialog.getByLabel("المستودع المستهدف");
+    await expect(warehouseSelect).toHaveValue("");
+    await expect(createDialog.getByLabel("نطاق الموقع")).toBeHidden();
+    await capture(page, "22-count-warehouse-choice-required-ar.png", false);
+    await warehouseSelect.selectOption({ label: "MAIN - المخزن الرئيسي" });
     const createCountResponse = page.waitForResponse(response => /\/api\/v1\/inventory\/legal-entities\/[^/]+\/counts$/.test(response.url()) && response.request().method() === "POST");
     await createDialog.getByRole("button", { name: /بدء جلسة جرد جديدة/ }).click();
     const createdCount = await (await createCountResponse).json() as { id: string; number: string; lines: number };

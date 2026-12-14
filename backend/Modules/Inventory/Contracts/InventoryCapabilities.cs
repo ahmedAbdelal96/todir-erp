@@ -2,6 +2,11 @@ namespace Todir.Inventory.Contracts;
 
 public sealed record InventoryAvailabilityRequest(Guid ProductVariantId, Guid LegalEntityId, Guid? WarehouseId = null,
     IReadOnlyList<Guid>? WarehouseIds = null, bool IncludeReservations = true);
+public sealed record InventoryAvailabilityBatchRequest(IReadOnlyList<Guid> ProductVariantIds, Guid LegalEntityId,
+    Guid? WarehouseId = null, IReadOnlyList<Guid>? WarehouseIds = null, bool IncludeReservations = true,
+    string? Cursor = null, int PageSize = 100);
+public sealed record InventoryAvailabilityBatchPage(IReadOnlyList<InventoryAvailabilityLine> Items,
+    IReadOnlyList<Guid> CoveredProductVariantIds, bool HasMore, string? NextCursor);
 public sealed record InventoryAvailabilityLine(Guid ProductVariantId, Guid WarehouseId, decimal OnHand,
     decimal Reserved, decimal Available, decimal InTransit, string BaseUnitCode);
 public sealed record InventoryReservationRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId,
@@ -47,6 +52,8 @@ public interface IInventoryCapabilities
 {
     Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(Guid tenantId,
         InventoryAvailabilityRequest request, CancellationToken cancellationToken = default);
+    Task<InventoryAvailabilityBatchPage> GetBatchAvailabilityPageAsync(Guid tenantId,
+        InventoryAvailabilityBatchRequest request, CancellationToken cancellationToken = default);
     Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request,
         CancellationToken cancellationToken = default);
     Task ReleaseReservationAsync(Guid tenantId, Guid actorId, Guid legalEntityId, Guid reservationId,

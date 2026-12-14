@@ -6,10 +6,12 @@ statements; they are preserved as evidence history.
 
 ## Current execution checkpoint — 2026-12-14
 
-Baseline: `f635d790534c26e9f41113a63d92d2e8da094e5a`. Tested source commit:
-`dfbe5eb4821075880e0ffb4843e66c2131f9709a`. The assignment remains
-NOT_COMPLETE; 20 engineering rows are still PARTIAL, IN29 is separately
-deferred, and IN35 is human operational acceptance.
+Continuation checkpoint: `f635d790534c26e9f41113a63d92d2e8da094e5a`;
+verified implementation/test candidate: `ec0800483f0c95c85b8b75938c9dc6bf0f334cad`.
+Latest tested source remains NOT_COMPLETE with 104 PASS / 5 PARTIAL and 1
+OWNER-APPROVED DEFERRED engineering rows.
+IN29 is separately governed/deferred; approved extended-capacity certification
+remains deferred; IN35 is human operational acceptance.
 
 - Platform activation accepted for its bounded scope: disposable seeded run
   `inventory-platform-regression-20261214`, 29/29; test
@@ -17,6 +19,23 @@ deferred, and IN35 is human operational acceptance.
   passed; Core Release 103/103; IntegrationTests Release build clean. Exact
   replay after host restart, fresh tenant go-live, usable Inventory warehouse
   initialization, entitlement revocation and no ghost state are covered.
+- After the current module changes stabilized, the consolidated disposable
+  campaign `inventory-platform-closure-20261214` passed 3/3: opening
+  lot/serial traceability with changed-payload rejection, runtime UPDATE/DELETE
+  denial on immutable stock movements (1/1), plus fresh-tenant activation and
+  industry-profile entitlement/scope API cases (2/2). It applied 345 scripts /
+  31 manifests + Development Seed; cleanup removed the owned container and
+  bind directory. IntegrationTests Release build passed 0 warnings/errors.
+- IN18, IN05 and INV-10 are now PASS using that campaign and the accumulated
+  exact T25/T34/T07/D14 evidence. A further real fresh-tenant test now proves
+  Catalog unit/product creation, managed Ledger period setup, Inventory profile
+  initialization, and a persisted factor-12 receipt: 3 cartons = 36 base units.
+  `FreshTenantModuleActivationReplaysAfterHostRestartAndHonorsEntitlementRevocation`
+  passed 1/1 in disposable `inv-uom-final-20261214` after 345 scripts / 31
+  manifests + Development Seed. TRX:
+  `backend/Tests/Integration/TestResults/fresh-tenant-uom-accepted-final-20261214.trx`.
+  The 95 PASS / 15 PARTIAL count in this earlier checkpoint snapshot is
+  superseded by the final current count at the top of this section.
 - Final lifecycle regression after the entitlement-version correction passed
   5/5 across two seeded disposable PostgreSQL runtimes (342 ordered scripts / 29
   manifests each): fresh-tenant replay plus revocation during final persistence
@@ -37,12 +56,45 @@ deferred, and IN35 is human operational acceptance.
   valued opening reconciliation, adjustment audit/cutoff/replay, and persisted
   transfer UOM snapshot after Catalog conversion change. Frontend TypeScript
   typecheck passed after the latest frontend changes.
-- Focused frontend navigation tests 27/27, TypeScript typecheck, Architecture
+- Final scoped Release builds passed for InventoryTests and IntegrationTests
+  with 0 warnings/errors. The disposable run
+  `inventory-close-batch-final-20261214` applied 345 ordered scripts / 31
+  manifests + Development Seed and passed Inventory batch coverage/concurrent
+  receipt-issue-read 2/2 and POS concurrent checkout/read 1/1. Independent
+  stock oracle: 20 - 6 + 2 = 16; exactly one POS sale/issue won. Runner cleanup
+  removed its owned container and bind directory and preserved the pre-existing
+  unrelated acceptance container. TRXs:
+  `backend/Tests/Modules/Inventory/TestResults/inventory-inv17-t48-final-20261214.trx`
+  and `backend/Tests/Integration/TestResults/inventory-t48-pos-read-final-20261214.trx`.
+- Focused recovery tests passed after the above batch campaign: Inventory API
+  authorization/restart 2/2 in `inventory-auth-restart-final-20261214`, and
+  20-line receipt/issue/transfer replay 3/3 in
+  `inventory-20-line-replay-final-20261214`. The former verifies revocation,
+  fresh host restart, persisted Shipped/zero-received state and authorized
+  recovery. The latter verifies stable line/document identities, exact replay,
+  changed-payload conflict and partial/final receipts. The final count browser
+  test passed 1/1 in `inventory-count-default-final2-20261214`; its inspected
+  Arabic screenshot shows an explicit warehouse choice when multiple are
+  authorized and hides location until a warehouse is selected. Playwright's
+  `.last-run.json` reports passed/no failures; the owned test container and
+  bind directory were cleaned.
+- Ledger rows INV-17, INV-27, T48, IN31 and IN34 are reconciled to PASS.
+  Evidence mapping additionally closes INV-18, T36, T38 and IN28. Remaining
+  executable PARTIAL IDs: INV-26, INV-28, T28, T44 and IN09. IN33 extended
+  capacity is explicitly OWNER-APPROVED DEFERRED and is not counted as PASS.
+  This is not an engineering-complete disposition.
+- T25 is now closed from accumulated authorization evidence plus real-stack
+  browser acceptance 1/1 on `inventory-t25-cost-export-20261214` (342 scripts /
+  29 manifests + seed). A restricted clerk completed a one-unit receipt
+  without cost fields or response disclosure; persisted quantity/movement and
+  history/balance CSV were verified; valuation read/export were denied. The
+  Arabic posted-result screenshot was inspected and disposable cleanup verified.
+- Focused frontend navigation tests 21/21, TypeScript typecheck, Architecture
   23/23, API contract/drift, and migration policy (344 SQL files) pass. Prior
   valid Inventory, owner, export, performance and Sales/Collections evidence
   remains bound to its recorded runs and source identities; no large workload
   was repeated.
-- Ledger: 90 PASS / 20 PARTIAL engineering rows. INV-02, INV-09, INV-11,
+- The earlier 94 PASS / 16 PARTIAL snapshot is superseded. INV-02, INV-09, INV-10, INV-11,
   INV-14, INV-24, T26, IN04, and IN32 are closed using current traceability/
   reservation, replay, financial, profile-policy and scoped authorization
   evidence. The reservation browser
@@ -51,11 +103,15 @@ deferred, and IN35 is human operational acceptance.
   and IN35 is human operational acceptance. Current partial IDs are enumerated
   in Current Status and the individual Ledger rows. No module completion or
   production-capacity claim is made.
-- Next executable action: reconcile the 20 open rows against exact evidence,
-  execute only missing distinct small-fixture assertions, then run the final
-  affected release checks, bind the manifest/checksums to the committed source,
-  and push to `origin/dev`. Do not repeat traceability, export, warehouse-mode,
-  D13/D14, owner-financial or large-volume campaigns.
+- Skill/manual receipt: root/backend/frontend `AGENTS.md`, Product Engineering
+  Principles, backend/frontend architect skills, and canonical Module 13 were
+  consulted. Frontend Discovery/Pre-Code/Domain Safety gates informed the
+  explicit warehouse-selection correction; typecheck, frontend architecture,
+  localization, API drift and real-stack Playwright were applied.
+- Next executable action: continue only the six remaining PARTIAL rows if this
+  same assignment continues. Reuse valid evidence and do not rerun unchanged
+  browser, financial, large-volume, Sales or Collections acceptance. Rebind
+  manifest/checksums after the accepted scope is resolved.
 - Interruption reason: none.
 
 ## Accelerated execution — current, 2026-12-13
