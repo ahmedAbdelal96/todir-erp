@@ -115,6 +115,8 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
     }, ct);
 
     public Task<ProjectDetail?> GetAsync(TenantId tenant, Guid projectId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, (context, token) => GetDetailAsync(context, tenant, projectId, token), ct);
+    public Task<bool> ContainsTaskAsync(TenantId tenant, Guid projectId, Guid taskId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+        await ScalarAsync<Guid?>(context, "select id from business_projects.project_task where tenant_id=$1 and project_id=$2 and id=$3", token, tenant.Value, projectId, taskId) is not null, ct);
 
     public Task<ProjectDetail> UpdateAsync(TenantId tenant, Guid actor, Guid projectId, UpdateProjectRequest request, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
     {
@@ -296,24 +298,84 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
 
     public Task<CostFactView> RecordCostFactAsync(TenantId tenant, Guid actor, RecordCostFactRequest request, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync<CostFactView>(tenant, async (context, token) =>
     {
-        var existing = await ReadCostByKeyAsync(context, tenant.Value, request.IdempotencyKey, token); if (existing is not null) return existing;
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Trim().Length > 200)
+            throw new ProjectException("projects.idempotency_key_invalid");
+        var idempotencyKey = request.IdempotencyKey.Trim();
+        var requestHash = ProjectRequestHash(new
+        {
+            request.ProjectId,
+            request.TaskId,
+            sourceModule = request.SourceModule.Trim().ToLowerInvariant(),
+            sourceType = request.SourceType.Trim(),
+            sourceId = request.SourceId.Trim(),
+            sourceLineRef = request.SourceLineRef?.Trim(),
+            costCategory = request.CostCategory.Trim(),
+            originalCurrency = request.OriginalCurrency.Trim().ToUpperInvariant(),
+            request.OriginalAmount,
+            baseCurrency = request.BaseCurrency.Trim().ToUpperInvariant(),
+            request.BaseAmount,
+            request.ExchangeRate,
+            request.FactDate,
+            request.CorrectionOfId,
+            request.LegalEntityId
+        });
+        await LockProjectIdempotencyAsync(context, tenant.Value, "RecordCostFact", idempotencyKey, token);
+        var prior = await ReadProjectResultIdempotencyAsync(context, tenant.Value, "RecordCostFact", idempotencyKey, "costFactId", token);
+        if (prior is not null)
+        {
+            if (!string.Equals(prior.Value.RequestHash, requestHash, StringComparison.Ordinal)) throw new ProjectException("projects.idempotency_conflict");
+            return await ReadCostAsync(context, tenant.Value, prior.Value.ResultId, token) ?? throw new ProjectException("projects.cost_fact_not_found");
+        }
         await EnsureProjectLegalEntityAsync(context, tenant.Value, request.ProjectId, request.LegalEntityId, token);
+        if (request.TaskId is { } taskId && await ScalarAsync<Guid?>(context,
+                "select project_id from business_projects.project_task where tenant_id=$1 and id=$2", token, tenant.Value, taskId) != request.ProjectId)
+            throw new ProjectException("projects.task_not_found");
         if (request.OriginalAmount < 0 || request.BaseAmount < 0) throw new ProjectException("projects.cost_amount_invalid");
         if (request.CorrectionOfId is { } correctionId)
         {
             var corrected = await ExecuteAsync(context, "update business_projects.project_cost_fact set state='Corrected' where tenant_id=$1 and id=$2 and project_id=$3 and state='Finalized'", token, tenant.Value, correctionId, request.ProjectId);
             if (corrected == 0) throw new ProjectException("projects.correction_source_invalid");
         }
-        var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_projects.project_cost_fact(tenant_id,id,project_id,task_id,source_module,source_type,source_id,source_line_ref,cost_category,original_currency,original_amount,base_currency,base_amount,exchange_rate,fact_date,correction_of_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)", token, tenant.Value, id, request.ProjectId, Db(request.TaskId), request.SourceModule, request.SourceType, request.SourceId, Db(request.SourceLineRef), request.CostCategory, request.OriginalCurrency.ToUpperInvariant(), request.OriginalAmount, request.BaseCurrency.ToUpperInvariant(), request.BaseAmount, Db(request.ExchangeRate), request.FactDate, Db(request.CorrectionOfId), request.IdempotencyKey); await AuditAsync(context, tenant, request.ProjectId, actor, "cost_fact_recorded", null, request, token); context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectCostFactRecordedV1", JsonSerializer.Serialize(new { projectId = request.ProjectId, costFactId = id, request.SourceModule, request.SourceType, request.SourceId }), tenant, DateTimeOffset.UtcNow, correlationId, request.ProjectId, "projects")); return await ReadCostAsync(context, tenant.Value, id, token) ?? throw new ProjectException("projects.cost_fact_not_found");
+        var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_projects.project_cost_fact(tenant_id,id,project_id,task_id,source_module,source_type,source_id,source_line_ref,cost_category,original_currency,original_amount,base_currency,base_amount,exchange_rate,fact_date,correction_of_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)", token, tenant.Value, id, request.ProjectId, Db(request.TaskId), request.SourceModule.Trim().ToLowerInvariant(), request.SourceType.Trim(), request.SourceId.Trim(), Db(request.SourceLineRef?.Trim()), request.CostCategory.Trim(), request.OriginalCurrency.Trim().ToUpperInvariant(), request.OriginalAmount, request.BaseCurrency.Trim().ToUpperInvariant(), request.BaseAmount, Db(request.ExchangeRate), request.FactDate, Db(request.CorrectionOfId), request.IdempotencyKey.Trim());
+        await ExecuteAsync(context, "insert into business_projects.project_idempotency(tenant_id,id,operation,idempotency_key,request_hash,response_json) values($1,$2,'RecordCostFact',$3,$4,$5::jsonb)", token, tenant.Value, Guid.CreateVersion7(), request.IdempotencyKey.Trim(), requestHash, JsonSerializer.Serialize(new { costFactId = id }));
+        await AuditAsync(context, tenant, request.ProjectId, actor, "cost_fact_recorded", null, request, token);
+        context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectCostFactRecordedV1", JsonSerializer.Serialize(new { projectId = request.ProjectId, costFactId = id, request.SourceModule, request.SourceType, request.SourceId }), tenant, DateTimeOffset.UtcNow, correlationId, request.ProjectId, "projects"));
+        return await ReadCostAsync(context, tenant.Value, id, token) ?? throw new ProjectException("projects.cost_fact_not_found");
     }, ct);
 
     public Task<CommitmentView> UpsertCommitmentAsync(TenantId tenant, RecordCommitmentRequest request, CancellationToken ct) => coordinator.ExecuteAsync<CommitmentView>(tenant, async (context, token) =>
     {
-        var current = await ReadCommitmentByKeyAsync(context, tenant.Value, request.IdempotencyKey, token); if (current is not null) return current;
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Trim().Length > 200) throw new ProjectException("projects.idempotency_key_invalid");
+        var idempotencyKey = request.IdempotencyKey.Trim();
+        var sourceModule = request.SourceModule.Trim().ToLowerInvariant();
+        var sourceId = request.SourceId.Trim();
+        var currencyCode = request.CurrencyCode.Trim().ToUpperInvariant();
+        if (sourceModule.Length == 0 || sourceModule.Length > 80 || sourceId.Length == 0 || sourceId.Length > 240 || currencyCode.Length != 3 ||
+            request.CommittedAmount < 0m || request.ActualizedAmount < 0m || request.ActualizedAmount > request.CommittedAmount)
+            throw new ProjectException("projects.commitment_invalid");
+        var requestHash = ProjectRequestHash(new
+        {
+            request.ProjectId,
+            sourceModule,
+            sourceId,
+            request.CommitmentDate,
+            currencyCode,
+            request.CommittedAmount,
+            request.ActualizedAmount,
+            request.LegalEntityId
+        });
+        await LockProjectIdempotencyAsync(context, tenant.Value, "UpsertCommitment", idempotencyKey, token);
+        var prior = await ReadProjectResultIdempotencyAsync(context, tenant.Value, "UpsertCommitment", idempotencyKey, "commitmentId", token);
+        if (prior is not null)
+        {
+            if (!string.Equals(prior.Value.RequestHash, requestHash, StringComparison.Ordinal)) throw new ProjectException("projects.idempotency_conflict");
+            return await ReadCommitmentAsync(context, tenant.Value, prior.Value.ResultId, token) ?? throw new ProjectException("projects.commitment_not_found");
+        }
         await EnsureProjectLegalEntityAsync(context, tenant.Value, request.ProjectId, request.LegalEntityId, token);
-        var existingId = await ScalarAsync(context, "select id from business_projects.project_commitment where tenant_id=$1 and source_module=$2 and source_id=$3", token, tenant.Value, request.SourceModule, request.SourceId); var id = existingId is Guid sourceId ? sourceId : Guid.CreateVersion7();
+        var existingId = await ScalarAsync<Guid?>(context, "select id from business_projects.project_commitment where tenant_id=$1 and source_module=$2 and source_id=$3", token, tenant.Value, sourceModule, sourceId); var id = existingId ?? Guid.CreateVersion7();
         var open = Math.Max(0, request.CommittedAmount - request.ActualizedAmount); var state = open == 0 ? "Actualized" : request.ActualizedAmount > 0 ? "PartiallyActualized" : "Open";
-        await ExecuteAsync(context, "insert into business_projects.project_commitment(tenant_id,id,project_id,source_module,source_id,commitment_date,currency_code,committed_amount,actualized_amount,open_amount,state,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (tenant_id,source_module,source_id) do update set project_id=excluded.project_id,commitment_date=excluded.commitment_date,currency_code=excluded.currency_code,committed_amount=excluded.committed_amount,actualized_amount=excluded.actualized_amount,open_amount=excluded.open_amount,state=excluded.state,idempotency_key=excluded.idempotency_key,updated_at=now()", token, tenant.Value, id, request.ProjectId, request.SourceModule, request.SourceId, request.CommitmentDate, request.CurrencyCode.ToUpperInvariant(), request.CommittedAmount, request.ActualizedAmount, open, state, request.IdempotencyKey);
+        await ExecuteAsync(context, "insert into business_projects.project_commitment(tenant_id,id,project_id,source_module,source_id,commitment_date,currency_code,committed_amount,actualized_amount,open_amount,state,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (tenant_id,source_module,source_id) do update set project_id=excluded.project_id,commitment_date=excluded.commitment_date,currency_code=excluded.currency_code,committed_amount=excluded.committed_amount,actualized_amount=excluded.actualized_amount,open_amount=excluded.open_amount,state=excluded.state,idempotency_key=excluded.idempotency_key,updated_at=now()", token, tenant.Value, id, request.ProjectId, sourceModule, sourceId, request.CommitmentDate, currencyCode, request.CommittedAmount, request.ActualizedAmount, open, state, idempotencyKey);
+        await ExecuteAsync(context, "insert into business_projects.project_idempotency(tenant_id,id,operation,idempotency_key,request_hash,response_json) values($1,$2,'UpsertCommitment',$3,$4,$5::jsonb)", token, tenant.Value, Guid.CreateVersion7(), idempotencyKey, requestHash, JsonSerializer.Serialize(new { commitmentId = id }));
         return await ReadCommitmentAsync(context, tenant.Value, id, token) ?? throw new ProjectException("projects.commitment_not_found");
     }, ct);
 
@@ -897,6 +959,20 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1) || !Guid.TryParse(reader.GetString(1), out var projectId)) return null;
         return (reader.GetString(0), projectId);
+    }
+    private static string ProjectRequestHash<T>(T request) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request))).ToLowerInvariant();
+    private static async Task LockProjectIdempotencyAsync(ITransactionContext context, Guid tenant, string operation, string key, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Trim().Length > 200) throw new ProjectException("projects.idempotency_key_invalid");
+        await using var command = Command(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", $"projects:{tenant:D}:{operation}:{key.Trim()}");
+        await command.ExecuteScalarAsync(ct);
+    }
+    private static async Task<(string RequestHash, Guid ResultId)?> ReadProjectResultIdempotencyAsync(ITransactionContext context, Guid tenant, string operation, string key, string resultProperty, CancellationToken ct)
+    {
+        await using var command = Command(context, "select request_hash,jsonb_extract_path_text(response_json,$4) from business_projects.project_idempotency where tenant_id=$1 and operation=$2 and idempotency_key=$3 for update", tenant, operation, key.Trim(), resultProperty);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1) || !Guid.TryParse(reader.GetString(1), out var resultId)) return null;
+        return (reader.GetString(0), resultId);
     }
     private static void ValidateJsonObject(string value, string code) { try { using var document = JsonDocument.Parse(value); if (document.RootElement.ValueKind != JsonValueKind.Object) throw new ProjectException(code); } catch (JsonException) { throw new ProjectException(code); } }
     private static ProjectResourceRequirementView ReadResourceRequirement(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetDecimal(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.GetString(6));

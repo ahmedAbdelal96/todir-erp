@@ -14,6 +14,7 @@ using Shared.Contracts.Payments;
 using Shared.Contracts.Banking;
 using Shared.Contracts.Ledger;
 using Modules.Expenses.Repositories;
+using Modules.Expenses.DTOs;
 using Modules.Expenses.Services;
 using Modules.Hr.DTOs;
 using Modules.Hr.Entities;
@@ -870,11 +871,12 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         var tenant = new TenantId(fixture.TenantId);
         var employeeActor = await ReadEmployeeActorAsync(adminConnectionString, fixture.TenantId, fixture.LegalEntityId);
         var employeeId = employeeActor.EmployeeId;
-        var advance = await expenses.CreateAdvanceAsync(tenant, new(fixture.LegalEntityId, employeeId, "Project travel advance", 250m), CancellationToken.None);
+        var advance = await expenses.CreateAdvanceAsync(tenant, new(fixture.LegalEntityId, employeeId, "Project travel advance", 500m), CancellationToken.None);
         advance = await expenses.TransitionAdvanceAsync(tenant, fixture.LegalEntityId, advance.Id, advance.Version, "approve", CancellationToken.None);
+        var firstIssueKey = $"advance-issue:{advance.Id:D}:first:{Guid.CreateVersion7():N}";
         var issued = await expenses.IssueAdvanceAsync(tenant, fixture.LegalEntityId, advance.Id, fixture.ActorId, fixture.MembershipId,
-            new(fixture.PaymentAccountId, "BankTransfer", 250m, new(2026, 10, 15), new(2026, 10, 15), advance.Version), CancellationToken.None);
-        Assert.Equal("Issued", issued.State);
+            new(fixture.PaymentAccountId, "BankTransfer", 250m, new(2026, 10, 15), new(2026, 10, 15), advance.Version, firstIssueKey), CancellationToken.None);
+        Assert.Equal("PartiallyIssued", issued.State);
         Assert.Equal(250m, issued.IssuedAmount);
         Assert.NotNull(issued.IssuancePaymentId);
 
@@ -889,9 +891,27 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         Assert.Equal(250m, journal.Credit);
         Assert.Equal(1L, await CountAsync(admin, "select count(*) from finance_ledger.journal_entry_line l join finance_ledger.journal_entry e on e.tenant_id=l.tenant_id and e.legal_entity_id=l.legal_entity_id and e.id=l.journal_entry_id join finance_ledger.account_mapping_version mv on mv.tenant_id=l.tenant_id and mv.legal_entity_id=l.legal_entity_id and mv.target_account_id=l.account_id join finance_ledger.account_mapping m on m.tenant_id=mv.tenant_id and m.legal_entity_id=mv.legal_entity_id and m.id=mv.mapping_id join finance_ledger.account_role r on r.tenant_id=m.tenant_id and r.legal_entity_id=m.legal_entity_id and r.id=m.role_id where e.tenant_id=$1 and e.legal_entity_id=$2 and e.fact_id=$3 and r.code='EmployeeReceivable'", fixture.TenantId, fixture.LegalEntityId, issued.IssuancePaymentId.Value));
         var retry = await expenses.IssueAdvanceAsync(tenant, fixture.LegalEntityId, advance.Id, fixture.ActorId, fixture.MembershipId,
-            new(fixture.PaymentAccountId, "BankTransfer", 250m, new(2026, 10, 15), new(2026, 10, 15), issued.Version), CancellationToken.None);
+            new(fixture.PaymentAccountId, "BankTransfer", 250m, new(2026, 10, 15), new(2026, 10, 15), advance.Version, firstIssueKey), CancellationToken.None);
         Assert.Equal(issued.IssuancePaymentId, retry.IssuancePaymentId);
-        Assert.Equal(1L, await CountAsync(admin, "select count(*) from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and source_type='ExpensesAdvance' and source_reference=$3", fixture.TenantId, fixture.LegalEntityId, sourceReference));
+        var secondIssueKey = $"advance-issue:{advance.Id:D}:second:{Guid.CreateVersion7():N}";
+        var issuedAgain = await expenses.IssueAdvanceAsync(tenant, fixture.LegalEntityId, advance.Id, fixture.ActorId, fixture.MembershipId,
+            new(fixture.PaymentAccountId, "BankTransfer", 250m, new(2026, 10, 16), new(2026, 10, 16), issued.Version, secondIssueKey), CancellationToken.None);
+        Assert.Equal("Issued", issuedAgain.State);
+        Assert.Equal(500m, issuedAgain.IssuedAmount);
+        Assert.NotEqual(issued.IssuancePaymentId, issuedAgain.IssuancePaymentId);
+        Assert.Equal(2L, await CountAsync(admin, "select count(*) from business_expenses.business_advance_issuance where tenant_id=$1 and legal_entity_id=$2 and advance_id=$3 and state='Completed'", fixture.TenantId, fixture.LegalEntityId, advance.Id));
+        Assert.Equal(2L, await CountAsync(admin, "select count(*) from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and source_type='ExpensesAdvance' and source_reference=$3", fixture.TenantId, fixture.LegalEntityId, sourceReference));
+
+        var returnKey = $"advance-return:{advance.Id:D}:{Guid.CreateVersion7():N}";
+        var returnRequest = new ReturnBusinessAdvanceRequest(100m, issuedAgain.Version, fixture.PaymentAccountId, "BankTransfer", new(2026, 10, 17), new(2026, 10, 17), returnKey);
+        var returned = await expenses.ReturnAdvanceAsync(tenant, fixture.ActorId, fixture.MembershipId, fixture.LegalEntityId, advance.Id, returnRequest, CancellationToken.None);
+        Assert.Equal(100m, returned.ReturnedAmount);
+        var returnRetry = await expenses.ReturnAdvanceAsync(tenant, fixture.ActorId, fixture.MembershipId, fixture.LegalEntityId, advance.Id,
+            returnRequest with { Version = returned.Version }, CancellationToken.None);
+        Assert.Equal(100m, returnRetry.ReturnedAmount);
+        var returnReference = $"expenses-advance-return:{advance.Id:D}";
+        Assert.Equal(1L, await CountAsync(admin, "select count(*) from business_expenses.business_advance_return_payment where tenant_id=$1 and legal_entity_id=$2 and advance_id=$3 and state='Completed' and payment_id is not null", fixture.TenantId, fixture.LegalEntityId, advance.Id));
+        Assert.Equal(1L, await CountAsync(admin, "select count(*) from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and payment_type='EmployeeRepayment' and direction='Incoming' and source_type='ExpensesAdvanceReturn' and source_reference=$3 and business_state='Completed'", fixture.TenantId, fixture.LegalEntityId, returnReference));
     }
 
     [Fact]
@@ -951,7 +971,8 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         var outstandingAfterTermination = await expenses.ListAdvancesAsync(tenant, fixture.LegalEntityId, "Issued", advanceEmployeeId, false, 1, 20, CancellationToken.None);
         var retainedAdvance = Assert.Single(outstandingAfterTermination.Items, item => item.Id == advance.Id);
         Assert.Equal(250m, retainedAdvance.IssuedAmount - retainedAdvance.AppliedAmount - retainedAdvance.ReturnedAmount - retainedAdvance.WrittenOffAmount);
-        var settledAdvance = await expenses.ReturnAdvanceAsync(tenant, fixture.LegalEntityId, advance.Id, new(250m, issuedAdvance.Version), CancellationToken.None);
+        var settledAdvance = await expenses.ReturnAdvanceAsync(tenant, fixture.ActorId, fixture.MembershipId, fixture.LegalEntityId, advance.Id,
+            new(250m, issuedAdvance.Version, fixture.PaymentAccountId, "BankTransfer", new(2026, 11, 9), new(2026, 11, 9), $"advance-return:{advance.Id:D}:final"), CancellationToken.None);
         Assert.Equal("Settled", settledAdvance.State);
         Assert.Equal(0m, settledAdvance.IssuedAmount - settledAdvance.AppliedAmount - settledAdvance.ReturnedAmount - settledAdvance.WrittenOffAmount);
 

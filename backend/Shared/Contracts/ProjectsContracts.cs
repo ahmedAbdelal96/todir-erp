@@ -16,6 +16,7 @@ public sealed record ProjectReference(TenantId TenantId, Guid ProjectId, Guid Le
 public interface IProjectReferenceReader
 {
     Task<ProjectReference?> FindAsync(TenantId tenantId, Guid projectId, CancellationToken cancellationToken = default);
+    Task<bool> ContainsTaskAsync(TenantId tenantId, Guid projectId, Guid taskId, CancellationToken cancellationToken = default);
 }
 
 public sealed record ProjectCostFactContract(Guid ProjectId, string SourceModule, string SourceType, string SourceId, string CostCategory, decimal BaseAmount, string BaseCurrency, DateOnly FactDate, Guid FactId);

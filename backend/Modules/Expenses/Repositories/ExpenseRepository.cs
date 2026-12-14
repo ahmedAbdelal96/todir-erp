@@ -16,8 +16,20 @@ using System.Text.Json;
 
 namespace Modules.Expenses.Repositories;
 
-public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionCoordinator transactions, ITransactionalLedgerPostingCapability ledgerPosting, IExpensePaymentCapability? expensePayments = null, IPlatformFileReferenceCapability? files = null, IEmployeeRepaymentPaymentCapability? repaymentPayments = null, IBusinessAdvancePaymentCapability? advancePayments = null, IPlatformFileUploadCapability? fileUploads = null, IPlatformApprovalCapability? approvals = null, IExpenseOcrProvider? ocrProvider = null, IFinanceBaseCapabilities? financeBase = null, ITaxCapabilities? tax = null, IHumanResourcesPayrollCapability? hr = null, ITransactionalPlanningBudgetControlCapability? budgetControl = null)
+public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionCoordinator transactions, ITransactionalLedgerPostingCapability ledgerPosting, IExpensePaymentCapability? expensePayments = null, IPlatformFileReferenceCapability? files = null, IEmployeeRepaymentPaymentCapability? repaymentPayments = null, IBusinessAdvancePaymentCapability? advancePayments = null, IPlatformFileUploadCapability? fileUploads = null, IPlatformApprovalCapability? approvals = null, IExpenseOcrProvider? ocrProvider = null, IFinanceBaseCapabilities? financeBase = null, ITaxCapabilities? tax = null, IHumanResourcesPayrollCapability? hr = null, ITransactionalPlanningBudgetControlCapability? budgetControl = null, Shared.Contracts.Projects.IProjectReferenceReader? projects = null)
 {
+    private async Task EnsureProjectScopeAsync(TenantId tenant, Guid entity, Guid? projectId, Guid? taskId, CancellationToken ct)
+    {
+        if (!projectId.HasValue)
+        {
+            if (taskId.HasValue) throw new ExpenseRepositoryException("expenses.project_scope_invalid");
+            return;
+        }
+        var reference = await (projects ?? throw new ExpenseRepositoryException("expenses.projects_capability_unavailable"))
+            .FindAsync(tenant, projectId.Value, ct);
+        if (reference is null || reference.LegalEntityId != entity || (taskId.HasValue && !await projects.ContainsTaskAsync(tenant, projectId.Value, taskId.Value, ct)))
+            throw new ExpenseRepositoryException("expenses.project_scope_invalid");
+    }
     private async Task<Guid> ResolveSelfEmployeeAsync(TenantId tenant, Guid membershipId, Guid entity, CancellationToken ct) =>
         hr is null
             ? throw new ExpenseRepositoryException("expenses.hr_capability_unavailable")
@@ -144,6 +156,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     {
         if (request.Amount <= 0 || string.IsNullOrWhiteSpace(request.MerchantName) || string.IsNullOrWhiteSpace(request.CurrencyCode)) throw new ExpenseRepositoryException("expenses.invalid_amount");
         await EnsureEmployeeScopeAsync(tenant, request.EmployeeId, request.LegalEntityId, ct);
+        await EnsureProjectScopeAsync(tenant, request.LegalEntityId, request.ProjectId, request.TaskId, ct);
         await using var scope = await OpenAsync(tenant, ct);
         await EnsureUsableCategoryVersionAsync(scope.Connection, scope.Transaction, tenant, request.LegalEntityId, request.CategoryVersionId, ct);
         var id = Guid.CreateVersion7();
@@ -169,6 +182,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<ExpenseDto> UpdateAsync(TenantId tenant, Guid entity, Guid id, UpdateExpenseRequest request, CancellationToken ct)
     {
         if (request.Amount <= 0) throw new ExpenseRepositoryException("expenses.invalid_amount");
+        await EnsureProjectScopeAsync(tenant, entity, request.ProjectId, request.TaskId, ct);
         await using var scope = await OpenAsync(tenant, ct);
         await EnsureUsableCategoryVersionAsync(scope.Connection, scope.Transaction, tenant, entity, request.CategoryVersionId, ct);
         if (budgetControl is not null)
@@ -400,20 +414,43 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             Add(policy, tenant.Value, entity, id);
             if (Convert.ToBoolean(await policy.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture)) throw new ExpenseRepositoryException("expenses.expense_receipt_required");
         }
+        var submissionApprovalState = action == "submit" ? await ResolveSubmissionApprovalStateAsync(scope.Connection, scope.Transaction, tenant, entity, id, ct) : null;
         var sql = action switch
         {
-            "submit" => "update business_expenses.expense set expense_state='Submitted',approval_state='Pending',version=version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$4 and expense_state='Draft'",
+            "submit" => "update business_expenses.expense set expense_state='Submitted',approval_state=$5,version=version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$4 and expense_state='Draft'",
             "approve" => throw new ExpenseRepositoryException("expenses.platform_approval_required"),
             "reject" => throw new ExpenseRepositoryException("expenses.platform_approval_required"),
             _ => throw new ExpenseRepositoryException("expenses.action_invalid")
         };
         await using var cmd = new NpgsqlCommand(sql, scope.Connection, scope.Transaction);
-        Add(cmd, tenant.Value, entity, id, request.Version);
+        Add(cmd, tenant.Value, entity, id, request.Version, Db(submissionApprovalState));
         if (await cmd.ExecuteNonQueryAsync(ct) == 0) throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency");
         await using (var history = new NpgsqlCommand("insert into business_expenses.expense_history(tenant_id,id,legal_entity_id,expense_id,action,to_state) select tenant_id,$4,legal_entity_id,id,$5,jsonb_build_object('expenseState',expense_state,'approvalState',approval_state,'accountingState',accounting_state,'settlementState',settlement_state) from business_expenses.expense where tenant_id=$1 and legal_entity_id=$2 and id=$3", scope.Connection, scope.Transaction))
         { Add(history, tenant.Value, entity, id, Guid.CreateVersion7(), action); await history.ExecuteNonQueryAsync(ct); }
         await scope.Transaction.CommitAsync(ct);
         return (await GetAsync(tenant, entity, id, ct))!;
+    }
+
+    private static async Task<string> ResolveSubmissionApprovalStateAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenant, Guid entity, Guid expenseId, CancellationToken ct)
+    {
+        const string sql = """
+            select case when coalesce((
+                select coalesce((pv.rules->>'requiresApproval')::boolean,false)
+                from business_expenses.expense e
+                join business_expenses.expense_policy_version pv on pv.tenant_id=e.tenant_id and pv.legal_entity_id=e.legal_entity_id
+                    and pv.status='Published' and pv.effective_from <= e.expense_date and (pv.effective_to is null or pv.effective_to >= e.expense_date)
+                    and (not (pv.rules ? 'paymentSources') or pv.rules->'paymentSources' ? e.payment_source)
+                    and (not (pv.rules ? 'employeeIds') or (e.employee_id is not null and pv.rules->'employeeIds' ? e.employee_id::text))
+                    and (not (pv.rules ? 'categoryVersionIds') or pv.rules->'categoryVersionIds' ? e.category_version_id::text)
+                    and (not (pv.rules ? 'currencyCodes') or pv.rules->'currencyCodes' ? e.currency_code)
+                    and (not (pv.rules ? 'merchantNames') or exists (select 1 from jsonb_array_elements_text(pv.rules->'merchantNames') n where lower(e.merchant_name)=lower(n)))
+                where e.tenant_id=$1 and e.legal_entity_id=$2 and e.id=$3
+                order by pv.effective_from desc,pv.version desc,pv.id desc limit 1
+            ),false) then 'Pending' else 'NotRequired' end
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        Add(command, tenant.Value, entity, expenseId);
+        return (string?)await command.ExecuteScalarAsync(ct) ?? throw new ExpenseRepositoryException("expenses.approval_state_unavailable");
     }
 
     private async Task<ExpenseDto> FinalizeAsync(TenantId tenant, Guid entity, Guid id, ExpenseActionRequest request, CancellationToken ct)
@@ -427,7 +464,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             var amount = reader.GetDecimal(0); var currency = reader.GetString(1); var date = reader.GetFieldValue<DateOnly>(2); var source = reader.GetString(3); var employee = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4); var state = reader.GetString(5); var approval = reader.GetString(6); var version = reader.GetInt64(7); var categoryVersionId = reader.GetGuid(8); var evidenceState = reader.GetString(9); var category = reader.GetString(10); var merchant = reader.GetString(11); var projectId = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12); var taskId = reader.IsDBNull(13) ? (Guid?)null : reader.GetGuid(13); var costCategory = reader.IsDBNull(14) ? null : reader.GetString(14); var billable = reader.GetBoolean(15);
             await reader.CloseAsync();
             if (approvals is null) throw new ExpenseRepositoryException("expenses.approvals_capability_unavailable");
-            if (version != request.Version || state != "Submitted") throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency");
+            if (version != request.Version || state != "Submitted" || approval is not ("Approved" or "NotRequired")) throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency");
             if (source == "CorporateCard")
             {
                 await using var card = new NpgsqlCommand("select amount,currency_code,state from business_expenses.expense_card_transaction where tenant_id=$1 and legal_entity_id=$2 and matched_expense_id=$3 for update", context.Connection, context.Transaction);
@@ -516,7 +553,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             var payload = new ExpenseRecognizedPayload(amount, currency, category, source == "EmployeePaid" ? "EmployeeReimbursementPayable" : "Cash", baseAmount, baseCurrency, exchangeRate, financialContext?.ExchangeRate?.ApprovedRateId?.ToString("D"), financialContextJson, taxAmount, taxSnapshotJson);
             var fact = new AccountingFactEnvelope<IAccountingFactPayload>(factId, tenant, new LegalEntityId(entity), AccountingFactTypes.ExpenseRecognized, 1, "expenses", id.ToString("D"), $"expense-finalize:{id:D}", date, date, payload, Guid.CreateVersion7(), Guid.Empty);
             var posted = await ledgerPosting.PostExpenseAsync(context, fact, payload, token);
-            await using (var update = new NpgsqlCommand("update business_expenses.expense set expense_state='Finalized',accounting_state='Posted',accounting_fact_id=$4,ledger_entry_id=$5,settlement_state=case when payment_source='EmployeePaid' then 'ReimbursementPending' else 'NotApplicable' end,policy_state=$6,base_currency_code=$8,base_amount=$9,financial_context_snapshot=$10::jsonb,tax_amount=$11,tax_snapshot=$12::jsonb,version=version+1,finalized_at=now(),updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$7 and expense_state='Submitted' and approval_state='Approved'", context.Connection, context.Transaction))
+            await using (var update = new NpgsqlCommand("update business_expenses.expense set expense_state='Finalized',accounting_state='Posted',accounting_fact_id=$4,ledger_entry_id=$5,settlement_state=case when payment_source='EmployeePaid' then 'ReimbursementPending' else 'NotApplicable' end,policy_state=$6,base_currency_code=$8,base_amount=$9,financial_context_snapshot=$10::jsonb,tax_amount=$11,tax_snapshot=$12::jsonb,version=version+1,finalized_at=now(),updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$7 and expense_state='Submitted' and approval_state in ('Approved','NotRequired')", context.Connection, context.Transaction))
             { Add(update, tenant.Value, entity, id, posted.FactId, posted.JournalEntryId, policyState, request.Version, baseCurrency, baseAmount, (object?)financialContextJson ?? DBNull.Value, taxAmount, (object?)taxSnapshotJson ?? DBNull.Value); if (await update.ExecuteNonQueryAsync(token) == 0) throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency"); }
             await using (var history = new NpgsqlCommand("insert into business_expenses.expense_history(tenant_id,id,legal_entity_id,expense_id,action,to_state) values($1,$2,$3,$4,'finalize',jsonb_build_object('expenseState','Finalized','approvalState','Approved','accountingState','Posted','ledgerEntryId',$5::text))", context.Connection, context.Transaction))
             { Add(history, tenant.Value, Guid.CreateVersion7(), entity, id, posted.JournalEntryId); await history.ExecuteNonQueryAsync(token); }
@@ -877,6 +914,11 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
                 continue;
             }
             if (property.NameEquals("allowMissingReceiptException") || property.NameEquals("requiresParticipants"))
+            {
+                if (property.Value.ValueKind != System.Text.Json.JsonValueKind.True && property.Value.ValueKind != System.Text.Json.JsonValueKind.False) throw new ExpenseRepositoryException("expenses.policy_boolean_rule_invalid");
+                continue;
+            }
+            if (property.NameEquals("requiresApproval"))
             {
                 if (property.Value.ValueKind != System.Text.Json.JsonValueKind.True && property.Value.ValueKind != System.Text.Json.JsonValueKind.False) throw new ExpenseRepositoryException("expenses.policy_boolean_rule_invalid");
                 continue;
@@ -1375,7 +1417,10 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<BusinessAdvanceDto> IssueAdvanceAsync(TenantId tenant, Guid entity, Guid advanceId, Guid actorId, Guid membershipId, IssueBusinessAdvanceRequest request, CancellationToken ct)
     {
         if (request.Amount <= 0m) throw new ExpenseRepositoryException("expenses.advance_amount_invalid");
-        var idempotencyKey = $"expenses-advance:{advanceId:D}:{request.Amount.ToString(CultureInfo.InvariantCulture)}";
+        var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? $"expenses-advance:{advanceId:D}:{request.Amount.ToString(CultureInfo.InvariantCulture)}"
+            : request.IdempotencyKey.Trim();
+        if (idempotencyKey.Length > 200) throw new ExpenseRepositoryException("expenses.advance_idempotency_key_invalid");
         string currency;
         var alreadyCompleted = false;
         await using (var scope = await OpenAsync(tenant, ct))
@@ -1602,8 +1647,102 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     private static BusinessAdvanceWriteOffDto ReadWriteOff(NpgsqlDataReader reader)
     { JsonElement? snapshot = reader.IsDBNull(19) ? null : JsonElement.Parse(reader.GetString(19)); return new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetDecimal(3), reader.GetString(4).Trim(), reader.GetDecimal(5), reader.GetString(6).Trim(), reader.GetString(7), reader.GetFieldValue<DateOnly>(8), reader.GetString(9), reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetGuid(11), reader.IsDBNull(12) ? null : reader.GetGuid(12), reader.IsDBNull(13) ? null : reader.GetGuid(13), reader.IsDBNull(14) ? null : reader.GetGuid(14), reader.IsDBNull(15) ? null : reader.GetGuid(15), reader.GetInt64(16), reader.GetFieldValue<DateTimeOffset>(17), reader.IsDBNull(18) ? null : reader.GetFieldValue<DateTimeOffset>(18), snapshot); }
 
-    public async Task<BusinessAdvanceDto> ReturnAdvanceAsync(TenantId tenant, Guid entity, Guid advanceId, ReturnBusinessAdvanceRequest request, CancellationToken ct)
-    { if (request.Amount <= 0) throw new ExpenseRepositoryException("expenses.advance_return_invalid"); await using var scope = await OpenAsync(tenant, ct); await using var update = new NpgsqlCommand("update business_expenses.business_advance set returned_amount=returned_amount+$4,state=case when applied_amount+returned_amount+$4+written_off_amount >= issued_amount then 'Settled' else 'PartiallySettled' end,version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$5 and state in ('Issued','PartiallyIssued','PartiallySettled') and applied_amount+returned_amount+$4+written_off_amount <= issued_amount returning id,legal_entity_id,employee_id,purpose,amount,issued_amount,applied_amount,returned_amount,currency_code,state,version,created_at,issuance_payment_id,settlement_due_date,written_off_amount", scope.Connection, scope.Transaction); Add(update, tenant.Value, entity, advanceId, request.Amount, request.Version); await using var r = await update.ExecuteReaderAsync(ct); if (!await r.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_return_invalid"); var result = ReadAdvance(r); await r.CloseAsync(); await scope.Transaction.CommitAsync(ct); return result; }
+    public async Task<BusinessAdvanceDto> ReturnAdvanceAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid entity, Guid advanceId, ReturnBusinessAdvanceRequest request, CancellationToken ct)
+    {
+        if (request.Amount <= 0m || request.PaymentAccountId == Guid.Empty || string.IsNullOrWhiteSpace(request.Method) || !request.PaymentDate.HasValue || !request.PostingDate.HasValue)
+            throw new ExpenseRepositoryException("expenses.advance_return_invalid");
+        var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? $"expenses-advance-return:{advanceId:D}:v{request.Version}"
+            : request.IdempotencyKey.Trim();
+        if (idempotencyKey.Length > 200) throw new ExpenseRepositoryException("expenses.advance_return_idempotency_key_invalid");
+        string currency;
+        var requestHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            request.Amount,
+            request.PaymentAccountId,
+            method = request.Method.Trim(),
+            request.PaymentDate,
+            request.PostingDate
+        }))).ToLowerInvariant();
+        var alreadyCompleted = false;
+        await using (var scope = await OpenAsync(tenant, ct))
+        {
+            await using var advance = new NpgsqlCommand("select issued_amount,applied_amount,returned_amount,written_off_amount,currency_code,state,version from business_expenses.business_advance where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", scope.Connection, scope.Transaction);
+            Add(advance, tenant.Value, entity, advanceId);
+            await using var advanceReader = await advance.ExecuteReaderAsync(ct);
+            if (!await advanceReader.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_not_found");
+            var issued = advanceReader.GetDecimal(0); var applied = advanceReader.GetDecimal(1); var returned = advanceReader.GetDecimal(2); var writtenOff = advanceReader.GetDecimal(3);
+            currency = advanceReader.GetString(4).Trim(); var state = advanceReader.GetString(5); var version = advanceReader.GetInt64(6);
+            await advanceReader.CloseAsync();
+
+            await using var reserve = new NpgsqlCommand("insert into business_expenses.business_advance_return_payment(tenant_id,id,legal_entity_id,advance_id,idempotency_key,request_hash,amount,payment_account_id,method,payment_date,posting_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(tenant_id,advance_id,idempotency_key) do nothing", scope.Connection, scope.Transaction);
+            Add(reserve, tenant.Value, Guid.CreateVersion7(), entity, advanceId, idempotencyKey, requestHash, request.Amount, request.PaymentAccountId, request.Method.Trim(), request.PaymentDate.Value, request.PostingDate.Value);
+            await reserve.ExecuteNonQueryAsync(ct);
+            await using var existing = new NpgsqlCommand("select id,request_hash,amount,state from business_expenses.business_advance_return_payment where tenant_id=$1 and legal_entity_id=$2 and advance_id=$3 and idempotency_key=$4 for update", scope.Connection, scope.Transaction);
+            Add(existing, tenant.Value, entity, advanceId, idempotencyKey);
+            await using var existingReader = await existing.ExecuteReaderAsync(ct);
+            if (!await existingReader.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_return_unavailable");
+            var reservationId = existingReader.GetGuid(0); var existingHash = existingReader.GetString(1).Trim(); var existingAmount = existingReader.GetDecimal(2); var reservationState = existingReader.GetString(3);
+            await existingReader.CloseAsync();
+            if (!string.Equals(existingHash, requestHash, StringComparison.Ordinal) || existingAmount != request.Amount)
+                throw new ExpenseRepositoryException("expenses.advance_return_idempotency_conflict");
+            if (reservationState == "Completed")
+            {
+                alreadyCompleted = true;
+                await scope.Transaction.CommitAsync(ct);
+            }
+            else
+            {
+                if (request.Version != version || state is not ("Issued" or "PartiallyIssued" or "PartiallySettled"))
+                    throw new ExpenseRepositoryException("expenses.advance_return_invalid");
+                await using var pending = new NpgsqlCommand("select coalesce(sum(amount),0) from business_expenses.business_advance_return_payment where tenant_id=$1 and advance_id=$2 and state='Pending' and id<>$3", scope.Connection, scope.Transaction);
+                Add(pending, tenant.Value, advanceId, reservationId);
+                var pendingAmount = Convert.ToDecimal(await pending.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+                if (request.Amount + pendingAmount > issued - applied - returned - writtenOff)
+                    throw new ExpenseRepositoryException("expenses.advance_return_invalid");
+                await scope.Transaction.CommitAsync(ct);
+            }
+        }
+        if (alreadyCompleted) return (await GetAdvanceAsync(tenant, entity, advanceId, ct))!;
+
+        var payment = await (advancePayments ?? throw new ExpenseRepositoryException("expenses.payments_capability_unavailable"))
+            .ReturnBusinessAdvanceAsync(tenant, actorId, membershipId, Guid.CreateVersion7(), entity, advanceId, request.PaymentAccountId,
+                request.Method.Trim(), request.Amount, currency, request.PaymentDate!.Value, request.PostingDate!.Value, idempotencyKey, ct);
+        if (payment.State != "Completed" || payment.Amount != request.Amount || !string.Equals(payment.CurrencyCode.Trim(), currency, StringComparison.OrdinalIgnoreCase))
+            throw new ExpenseRepositoryException("expenses.advance_return_payment_result_mismatch");
+
+        await using var completion = await OpenAsync(tenant, ct);
+        await using var locked = new NpgsqlCommand("select issued_amount,applied_amount,returned_amount,written_off_amount,state from business_expenses.business_advance where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", completion.Connection, completion.Transaction);
+        Add(locked, tenant.Value, entity, advanceId);
+        await using var lockedReader = await locked.ExecuteReaderAsync(ct);
+        if (!await lockedReader.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_not_found");
+        var issuedNow = lockedReader.GetDecimal(0); var appliedNow = lockedReader.GetDecimal(1); var returnedNow = lockedReader.GetDecimal(2); var writtenOffNow = lockedReader.GetDecimal(3); var stateNow = lockedReader.GetString(4);
+        await lockedReader.CloseAsync();
+        await using var reservation = new NpgsqlCommand("select state,payment_id from business_expenses.business_advance_return_payment where tenant_id=$1 and legal_entity_id=$2 and advance_id=$3 and idempotency_key=$4 for update", completion.Connection, completion.Transaction);
+        Add(reservation, tenant.Value, entity, advanceId, idempotencyKey);
+        await using var reservationReader = await reservation.ExecuteReaderAsync(ct);
+        if (!await reservationReader.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_return_unavailable");
+        var currentState = reservationReader.GetString(0); var priorPayment = reservationReader.IsDBNull(1) ? (Guid?)null : reservationReader.GetGuid(1);
+        await reservationReader.CloseAsync();
+        if (currentState == "Completed")
+        {
+            if (priorPayment != payment.PaymentId) throw new ExpenseRepositoryException("expenses.advance_return_idempotency_conflict");
+            await completion.Transaction.CommitAsync(ct);
+            return (await GetAdvanceAsync(tenant, entity, advanceId, ct))!;
+        }
+        if (stateNow is not ("Issued" or "PartiallyIssued" or "PartiallySettled") || request.Amount > issuedNow - appliedNow - returnedNow - writtenOffNow)
+            throw new ExpenseRepositoryException("expenses.advance_return_completion_conflict");
+        var nextReturned = returnedNow + request.Amount;
+        var nextState = appliedNow + nextReturned + writtenOffNow >= issuedNow ? "Settled" : "PartiallySettled";
+        await using var update = new NpgsqlCommand("update business_expenses.business_advance set returned_amount=$4,state=$5,settled_at=case when $5='Settled' then now() else settled_at end,version=version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", completion.Connection, completion.Transaction);
+        Add(update, tenant.Value, entity, advanceId, nextReturned, nextState);
+        if (await update.ExecuteNonQueryAsync(ct) != 1) throw new ExpenseRepositoryException("expenses.advance_return_completion_conflict");
+        await using var finish = new NpgsqlCommand("update business_expenses.business_advance_return_payment set state='Completed',payment_id=$5,completed_at=now() where tenant_id=$1 and legal_entity_id=$2 and advance_id=$3 and idempotency_key=$4 and state='Pending'", completion.Connection, completion.Transaction);
+        Add(finish, tenant.Value, entity, advanceId, idempotencyKey, payment.PaymentId);
+        if (await finish.ExecuteNonQueryAsync(ct) != 1) throw new ExpenseRepositoryException("expenses.advance_return_completion_conflict");
+        await completion.Transaction.CommitAsync(ct);
+        return (await GetAdvanceAsync(tenant, entity, advanceId, ct))!;
+    }
     public async Task<ExpenseCardTransactionDto> ImportCardTransactionAsync(TenantId tenant, Guid entity, ImportExpenseCardTransactionRequest request, CancellationToken ct)
     {
         var state = string.IsNullOrWhiteSpace(request.InitialState) ? "Unmatched" : request.InitialState.Trim();

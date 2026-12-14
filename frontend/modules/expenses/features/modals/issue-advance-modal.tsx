@@ -31,8 +31,10 @@ export function IssueAdvanceModal({
   const [error, setError] = useState<string | null>(null);
 
   React.useEffect(() => {
-    if (advance) setAmount(String(advance.amount));
-  }, [advance]);
+    if (advance) {
+      setAmount(String(advance.amount));
+    }
+  }, [advance?.id, advance?.version]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +56,8 @@ export function IssueAdvanceModal({
           amount: parsedAmount,
           paymentDate,
           postingDate,
-          version: advance.version
+          version: advance.version,
+          idempotencyKey: `expenses-advance:${advance.id}:v${advance.version}`
         }
       });
       onClose();

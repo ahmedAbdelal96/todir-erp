@@ -65,8 +65,8 @@ describe("Expenses Slice Contracts & Domain Invariants", () => {
     const expenseStates: ExpenseState[] = ["Draft", "Submitted", "Approved", "Finalized", "Reversed"];
     assert.equal(expenseStates.length, 5);
 
-    const approvalStates: ApprovalState[] = ["Pending", "Approved", "Rejected"];
-    assert.equal(approvalStates.length, 3);
+    const approvalStates: ApprovalState[] = ["Pending", "Approved", "Rejected", "NotRequired"];
+    assert.equal(approvalStates.length, 4);
 
     const accountingStates: AccountingState[] = ["NotFinalized", "Pending", "Posted", "Reversed"];
     assert.equal(accountingStates.length, 4);

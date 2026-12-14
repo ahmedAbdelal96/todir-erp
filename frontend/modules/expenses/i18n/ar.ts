@@ -14,6 +14,9 @@ export const expensesAr = {
     reports: "التقارير وتحليل النفقات",
     settings: "إعدادات وسياسات المصروفات"
   },
+  approval: {
+    submissionReason: "تم الإرسال وفق سياسة المصروفات المعمول بها."
+  },
 
   selfService: {
     title: "بوابة الموظف للنفقات والسلف",
@@ -208,7 +211,8 @@ export const expensesAr = {
     approval: {
       Pending: "قيد المراجعة",
       Approved: "معتمد",
-      Rejected: "مرفوض"
+      Rejected: "مرفوض",
+      NotRequired: "لا يتطلب اعتماداً"
     },
     accounting: {
       NotFinalized: "غير مرحل",
@@ -351,8 +355,12 @@ export const expensesAr = {
     },
     returnAdvance: {
       title: "رد متبقي سلفة العمل للشركة",
-      description: "تسجيل استلام المبلغ المتبقي غير المنفق من سلفة العمل",
-      amountLabel: "المبلغ المسترد للشركة",
+      description: "تسجيل المبلغ المعاد فعلياً إلى الشركة وقيده عبر الحساب المختار.",
+      amountLabel: "المبلغ المستلم",
+      accountLabel: "حساب استلام المبلغ",
+      methodLabel: "طريقة الاستلام",
+      paymentDateLabel: "تاريخ استلام المبلغ",
+      postingDateLabel: "تاريخ القيد بدفتر الأستاذ",
       submitButton: "تأكيد رد المبلغ"
     },
     writeOffAdvance: {

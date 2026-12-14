@@ -10,6 +10,17 @@ import { useApplyPayment } from "../hooks/payment-queries.ts";
 import { useOpenItemsQuery, type PartyOpenItem } from "../../subledger/public.ts";
 import type { PaymentRecord, ApplyPaymentRequest } from "../types.ts";
 
+function minorUnits(value: string): bigint | null {
+  const match = /^(\d+)(?:\.(\d{1,8}))?$/.exec(value.trim());
+  if (!match) return null;
+  return BigInt(match[1]!) * 100000000n + BigInt((match[2] ?? "").padEnd(8, "0"));
+}
+
+function moneyFromMinorUnits(value: bigint): string {
+  const fraction = (value % 100000000n).toString().padStart(8, "0").replace(/0+$/, "").padEnd(2, "0");
+  return `${value / 100000000n}.${fraction}`;
+}
+
 export interface ApplyPaymentDialogProps {
   readonly payment: PaymentRecord | null;
   readonly isOpen: boolean;
@@ -29,12 +40,19 @@ export function ApplyPaymentDialog({
 }: ApplyPaymentDialogProps): React.JSX.Element {
   const { t } = useTranslation("payments");
 
-  const [targetOpenItemId, setTargetOpenItemId] = useState<string>("");
-  const [amount, setAmount] = useState<string>("");
+  const [allocationAmounts, setAllocationAmounts] = useState<Record<string, string>>({});
   const [applicationDate, setApplicationDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const applyMutation = useApplyPayment();
+
+  React.useEffect(() => {
+    if (isOpen && payment) {
+      setAllocationAmounts({});
+      setIdempotencyKey(`payment-application:${payment.id}:${crypto.randomUUID()}`);
+    }
+  }, [isOpen, payment?.id]);
 
   const openItemsQuery = useOpenItemsQuery(
     {
@@ -44,27 +62,33 @@ export function ApplyPaymentDialog({
     },
     Boolean(isOpen && legalEntityId && payment)
   );
-  const openItems = openItemsQuery.data?.items || [];
-  const selectedItem = openItems.find((i) => i.id === targetOpenItemId);
-
-  const paymentTotal = payment ? Number(payment.amount) || 0 : 0;
-  const numAmount = Number(amount) || 0;
-  const residualCredit = Math.max(0, paymentTotal - numAmount);
+  const openItems = (openItemsQuery.data?.items || []).filter((item) => !payment || item.transactionCurrency.toUpperCase() === payment.currencyCode.toUpperCase());
+  const selectedLines = Object.entries(allocationAmounts).filter(([, value]) => value.trim() !== "");
+  const allocatedMinor = selectedLines.reduce((total, [, value]) => total + (minorUnits(value) ?? 0n), 0n);
+  const paymentTotalMinor = payment ? (minorUnits(payment.amount) ?? 0n) : 0n;
+  const residualMinor = paymentTotalMinor > allocatedMinor ? paymentTotalMinor - allocatedMinor : 0n;
 
   if (!payment) return <></>;
 
   const handleClose = () => {
     setErrorMsg("");
-    setTargetOpenItemId("");
-    setAmount("");
+    setAllocationAmounts({});
+    setIdempotencyKey(crypto.randomUUID());
     onOpenChange(false);
   };
 
   const handleSelectItem = (item: PartyOpenItem) => {
-    setTargetOpenItemId(item.id);
-    const itemRemaining = Number(item.openTransactionAmount) || 0;
-    const safeDefault = Math.min(paymentTotal, itemRemaining);
-    setAmount(safeDefault > 0 ? safeDefault.toFixed(2) : "0.00");
+    setAllocationAmounts((current) => {
+      if (item.id in current) {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      }
+      const available = paymentTotalMinor > allocatedMinor ? paymentTotalMinor - allocatedMinor : 0n;
+      const openAmount = minorUnits(item.openTransactionAmount) ?? 0n;
+      const safeDefault = available < openAmount ? available : openAmount;
+      return { ...current, [item.id]: safeDefault > 0n ? moneyFromMinorUnits(safeDefault) : "" };
+    });
     setErrorMsg("");
   };
 
@@ -72,25 +96,33 @@ export function ApplyPaymentDialog({
     e.preventDefault();
     setErrorMsg("");
 
-    if (!targetOpenItemId.trim()) {
+    if (selectedLines.length === 0) {
       setErrorMsg(t("apply.targetItemRequired"));
       return;
     }
-
-    if (!amount || isNaN(numAmount) || numAmount <= 0) {
-      setErrorMsg(t("errors.amount_invalid"));
+    if (selectedLines.length > 50) {
+      setErrorMsg(t("apply.tooManyItems"));
       return;
     }
 
-    if (selectedItem) {
-      const itemRemaining = Number(selectedItem.openTransactionAmount) || 0;
-      if (numAmount > itemRemaining) {
+    const lines = [];
+    let totalMinor = 0n;
+    for (const [targetOpenItemId, lineAmount] of selectedLines) {
+      const lineMinor = minorUnits(lineAmount);
+      const item = openItems.find((candidate) => candidate.id === targetOpenItemId);
+      const openMinor = item ? minorUnits(item.openTransactionAmount) : null;
+      if (lineMinor === null || lineMinor <= 0n) {
+        setErrorMsg(t("errors.amount_invalid"));
+        return;
+      }
+      if (openMinor === null || lineMinor > openMinor) {
         setErrorMsg(t("apply.amountExceedsOpenItem"));
         return;
       }
+      totalMinor += lineMinor;
+      lines.push({ targetOpenItemId, amount: moneyFromMinorUnits(lineMinor) });
     }
-
-    if (numAmount > paymentTotal) {
+    if (totalMinor > paymentTotalMinor) {
       setErrorMsg(t("apply.amountExceedsAvailableCredit"));
       return;
     }
@@ -99,19 +131,15 @@ export function ApplyPaymentDialog({
       const request: ApplyPaymentRequest = {
         applicationDate,
         settlementDate: applicationDate,
-        lines: [
-          {
-            targetOpenItemId: targetOpenItemId.trim(),
-            amount: numAmount.toFixed(2)
-          }
-        ]
+        lines
       };
 
       await applyMutation.mutateAsync({
         legalEntityId,
         paymentId: payment.id,
         request,
-        branchId
+        branchId,
+        idempotencyKey
       });
 
       handleClose();
@@ -214,38 +242,34 @@ export function ApplyPaymentDialog({
                 borderRadius: "6px",
                 padding: "0.5rem"
               }}
-              role="radiogroup"
+              role="group"
               aria-label={t("apply.selectOpenItemLabel")}
             >
               {openItems.map((item) => {
-                const isSelected = targetOpenItemId === item.id;
+                const isSelected = item.id in allocationAmounts;
                 const docNo = item.sourceDisplayNumber || item.sourceReference || item.id;
                 return (
                   <div
                     key={item.id}
-                    onClick={() => handleSelectItem(item)}
                     style={{
-                      display: "flex",
+                      display: "grid",
+                      gridTemplateColumns: "minmax(0,1fr) minmax(150px,220px)",
                       alignItems: "center",
-                      justifyContent: "space-between",
+                      gap: "0.75rem",
                       padding: "0.75rem",
                       borderRadius: "6px",
-                      cursor: "pointer",
                       border: isSelected ? "2px solid #2563eb" : "1px solid #e2e8f0",
                       backgroundColor: isSelected ? "#eff6ff" : "#ffffff",
                       transition: "all 0.15s ease"
                     }}
-                    role="radio"
-                    aria-checked={isSelected}
-                    tabIndex={0}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                       <input
-                        type="radio"
-                        name="openItemSelection"
+                        type="checkbox"
+                        name={`openItem-${item.id}`}
                         checked={isSelected}
                         onChange={() => handleSelectItem(item)}
-                        aria-label={docNo}
+                        aria-label={t("apply.selectItem", { number: docNo })}
                       />
                       <div>
                         <div style={{ fontWeight: 700, color: "#102a43", fontSize: "0.875rem" }}>
@@ -267,6 +291,16 @@ export function ApplyPaymentDialog({
                       <div style={{ fontWeight: 700, color: "#047857", fontSize: "0.875rem" }}>
                         <MoneyDisplay value={{ amount: item.openTransactionAmount, currency: (item.transactionCurrency || payment.currencyCode) as any }} />
                       </div>
+                      {isSelected && (
+                        <TextField
+                          label={t("apply.amountLabel")}
+                          value={allocationAmounts[item.id] ?? ""}
+                          onChange={(value) => setAllocationAmounts((current) => ({ ...current, [item.id]: value }))}
+                          placeholder="0.00"
+                          isRequired
+                          type="number"
+                        />
+                      )}
                     </div>
                   </div>
                 );
@@ -276,7 +310,7 @@ export function ApplyPaymentDialog({
         </div>
 
         {/* Safe Allocation Calculation & Residual Credit Box */}
-        {selectedItem && (
+        {selectedLines.length > 0 && (
           <div
             style={{
               backgroundColor: "#f0fdf4",
@@ -294,7 +328,7 @@ export function ApplyPaymentDialog({
                 {t("apply.allocatedAmountLabel")}:
               </span>
               <span style={{ fontWeight: 800, fontSize: "1.125rem", color: "#166534" }}>
-                <MoneyDisplay value={{ amount: String(numAmount.toFixed(2)), currency: payment.currencyCode }} />
+                <MoneyDisplay value={{ amount: moneyFromMinorUnits(allocatedMinor), currency: payment.currencyCode }} />
               </span>
             </div>
 
@@ -303,25 +337,15 @@ export function ApplyPaymentDialog({
                 {t("apply.residualCreditLabel")}:
               </span>
               <span style={{ fontWeight: 800, fontSize: "1.125rem", color: "#065f46" }}>
-                <MoneyDisplay value={{ amount: String(residualCredit.toFixed(2)), currency: payment.currencyCode }} />
+                <MoneyDisplay value={{ amount: moneyFromMinorUnits(residualMinor), currency: payment.currencyCode }} />
               </span>
             </div>
           </div>
         )}
 
         <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-          {t("apply.singleItemNotice")}
+          {t("apply.multiItemNotice")}
         </div>
-
-        {/* Amount to Apply */}
-        <TextField
-          label={t("apply.amountLabel")}
-          value={amount}
-          onChange={setAmount}
-          placeholder="0.00"
-          isRequired
-          type="number"
-        />
 
         {/* Application Date */}
         <LocalDateField
@@ -345,7 +369,7 @@ export function ApplyPaymentDialog({
           <Button variant="secondary" onPress={handleClose} isDisabled={applyMutation.isPending}>
             {t("actions.cancel")}
           </Button>
-          <Button variant="primary" type="submit" isDisabled={applyMutation.isPending || !targetOpenItemId}>
+          <Button variant="primary" type="submit" isDisabled={applyMutation.isPending || selectedLines.length === 0}>
             {applyMutation.isPending ? t("apply.submitting") : t("apply.submitAction")}
           </Button>
         </div>

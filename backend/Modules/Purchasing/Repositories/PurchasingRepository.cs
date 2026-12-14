@@ -12,8 +12,20 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Purchasing.Repositories;
 
-public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvider clock, ITransactionalPlanningBudgetControlCapability? budgetControl = null, IPlatformApprovalCapability? approvals = null)
+public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvider clock, ITransactionalPlanningBudgetControlCapability? budgetControl = null, IPlatformApprovalCapability? approvals = null, Shared.Contracts.Projects.IProjectReferenceReader? projects = null)
 {
+    private async Task EnsureProjectScopeAsync(TenantId tenant, Guid entity, Guid? projectId, Guid? taskId, CancellationToken ct)
+    {
+        if (!projectId.HasValue)
+        {
+            if (taskId.HasValue) throw new PurchasingException("purchasing.project_scope_invalid");
+            return;
+        }
+        var reference = await (projects ?? throw new PurchasingException("purchasing.projects_capability_unavailable"))
+            .FindAsync(tenant, projectId.Value, ct);
+        if (reference is null || reference.LegalEntityId != entity || (taskId.HasValue && !await projects.ContainsTaskAsync(tenant, projectId.Value, taskId.Value, ct)))
+            throw new PurchasingException("purchasing.project_scope_invalid");
+    }
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string ReceiptPayloadHash(ReceivePurchaseOrderRequest request) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json)))).ToLowerInvariant();
@@ -250,6 +262,7 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
 
     public async Task<Guid> CreateAsync(TenantId tenant, Guid actor, CreatePurchaseOrderRequest request, bool approvalRequired, IReadOnlyList<ResolvedLine> lines, Guid correlation, CancellationToken ct)
     {
+        await EnsureProjectScopeAsync(tenant, request.LegalEntityId, request.ProjectId, request.TaskId, ct);
         var id = Uuid7.NewGuid();
         var now = clock.GetUtcNow();
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -282,6 +295,7 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
 
     public async Task<long> UpdateAsync(TenantId tenant, Guid actor, Guid legalEntityId, Guid id, UpdatePurchaseOrderRequest request, IReadOnlyList<ResolvedLine> lines, Guid correlation, CancellationToken ct, bool amendment = false, string? reason = null)
     {
+        await EnsureProjectScopeAsync(tenant, legalEntityId, request.ProjectId, request.TaskId, ct);
         var now = clock.GetUtcNow();
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);

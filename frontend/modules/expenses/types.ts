@@ -1,5 +1,5 @@
 export type ExpenseState = "Draft" | "Submitted" | "Approved" | "Finalized" | "Reversed";
-export type ApprovalState = "Pending" | "Approved" | "Rejected";
+export type ApprovalState = "Pending" | "Approved" | "Rejected" | "NotRequired";
 export type AccountingState = "NotFinalized" | "Pending" | "Posted" | "Reversed";
 export type SettlementState = "NotSettled" | "ReimbursementPending" | "ReimbursementPaid" | "RepaymentPending" | "RepaymentSettled" | "AdvanceApplied" | "SettledDirect";
 export type EvidenceState = "Missing" | "PendingVerification" | "Verified" | "Rejected";
@@ -482,8 +482,13 @@ export interface ApplyBusinessAdvanceRequest {
 }
 
 export interface ReturnBusinessAdvanceRequest {
+  readonly paymentAccountId: string;
+  readonly method: string;
   readonly amount: number;
+  readonly paymentDate: string;
+  readonly postingDate: string;
   readonly version: number;
+  readonly idempotencyKey: string;
 }
 
 export interface RequestBusinessAdvanceWriteOffRequest {
@@ -530,6 +535,7 @@ export interface IssueBusinessAdvanceRequest {
   readonly paymentDate: string;
   readonly postingDate: string;
   readonly version: number;
+  readonly idempotencyKey?: string;
 }
 
 export interface ExpenseCardTransactionDto {

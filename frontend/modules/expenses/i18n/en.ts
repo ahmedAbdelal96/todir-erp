@@ -14,6 +14,9 @@ export const expensesEn = {
     reports: "Reports & Spend Analysis",
     settings: "Setup & Policies"
   },
+  approval: {
+    submissionReason: "Submitted under the current expense policy."
+  },
 
   selfService: {
     title: "Employee Expense & Advance Portal",
@@ -208,7 +211,8 @@ export const expensesEn = {
     approval: {
       Pending: "Pending Review",
       Approved: "Approved",
-      Rejected: "Rejected"
+      Rejected: "Rejected",
+      NotRequired: "No Approval Needed"
     },
     accounting: {
       NotFinalized: "Not Finalized",
@@ -351,8 +355,12 @@ export const expensesEn = {
     },
     returnAdvance: {
       title: "Return Unspent Advance Funds",
-      description: "Record the return of remaining unspent funds to the company",
-      amountLabel: "Amount Returned",
+      description: "Record the money received back by the company and post it through the selected account.",
+      amountLabel: "Amount Received",
+      accountLabel: "Receiving Account",
+      methodLabel: "Receipt Method",
+      paymentDateLabel: "Date Received",
+      postingDateLabel: "Ledger Posting Date",
       submitButton: "Confirm Return"
     },
     writeOffAdvance: {

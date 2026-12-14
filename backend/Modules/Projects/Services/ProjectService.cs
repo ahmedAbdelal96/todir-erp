@@ -29,6 +29,8 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
         var project = await repository.GetAsync(tenantId, projectId, cancellationToken);
         return project is null ? null : new ProjectReference(tenantId, project.Id, project.LegalEntityId, project.LifecycleState);
     }
+    public Task<bool> ContainsTaskAsync(TenantId tenantId, Guid projectId, Guid taskId, CancellationToken cancellationToken = default) =>
+        repository.ContainsTaskAsync(tenantId, projectId, taskId, cancellationToken);
     public Task<ProjectDetail> UpdateAsync(TenantId tenant, Guid actor, Guid projectId, UpdateProjectRequest request, CancellationToken ct) => repository.UpdateAsync(tenant, actor, projectId, request, ct);
     public Task<ProjectDetail> TransitionAsync(TenantId tenant, Guid actor, Guid projectId, string state, long version, CancellationToken ct) => repository.TransitionAsync(tenant, actor, projectId, state, version, ct);
     public Task<ProjectTaskView> AddTaskAsync(TenantId tenant, Guid actor, Guid projectId, CreateProjectTaskRequest request, CancellationToken ct) => repository.AddTaskAsync(tenant, actor, projectId, request, ct);

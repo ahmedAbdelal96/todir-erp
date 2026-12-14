@@ -94,13 +94,11 @@ export function ExpenseDetailDrawer({
   const handleSubmit = async () => {
     if (!expense) return;
     try {
-      await submitMutation.mutateAsync({ version: expense.version });
-      try {
+      const submitted = await submitMutation.mutateAsync({ version: expense.version });
+      if (submitted.approvalState === "Pending") {
         await expensesApi.requestApproval(legalEntityId, expense.id, {
-          reason: "طلب اعتماد المصروف"
+          reason: t("approval.submissionReason")
         });
-      } catch (appErr) {
-        console.warn("Approval request notification:", appErr);
       }
       await detailQuery.refetch();
     } catch (err) {
@@ -731,7 +729,7 @@ export function ExpenseDetailDrawer({
                 </Button>
               )}
 
-              {expense.expenseState === "Submitted" && expense.approvalState !== "Approved" && canApprove && (
+              {expense.expenseState === "Submitted" && expense.approvalState === "Pending" && canApprove && (
                 <>
                   <Button type="button" variant="secondary" onClick={handleReject} isDisabled={decideApprovalMutation.isPending}>
                     {t("review.rejectAction")}
@@ -742,7 +740,7 @@ export function ExpenseDetailDrawer({
                 </>
               )}
 
-              {(expense.expenseState === "Approved" || (expense.expenseState === "Submitted" && expense.approvalState === "Approved")) && canFinalize && (
+              {(expense.expenseState === "Approved" || (expense.expenseState === "Submitted" && (expense.approvalState === "Approved" || expense.approvalState === "NotRequired"))) && canFinalize && (
                 <Button type="button" variant="primary" onClick={handleFinalize} isDisabled={finalizeMutation.isPending}>
                   {t("review.finalizeAction")}
                 </Button>

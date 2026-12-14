@@ -2,7 +2,9 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
+import { Select, type SelectOption } from "../../../../components/primitives/select.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
+import { AccountPicker, usePaymentAccounts } from "../../../payments/public.ts";
 import {
   useApplyAdvanceMutation,
   useReturnAdvanceMutation,
@@ -133,7 +135,21 @@ export function ReturnAdvanceModal({
   const returnMutation = useReturnAdvanceMutation(legalEntityId);
 
   const [amount, setAmount] = useState("");
+  const [paymentAccountId, setPaymentAccountId] = useState("");
+  const [method, setMethod] = useState("BankTransfer");
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
+  const accountsQuery = usePaymentAccounts(legalEntityId, undefined, isOpen);
+
+  React.useEffect(() => {
+    if (advance) {
+      setAmount(String(advance.issuedAmount - advance.appliedAmount - advance.returnedAmount - advance.writtenOffAmount));
+      setPaymentAccountId("");
+      setPaymentDate(new Date().toISOString().slice(0, 10));
+      setPostingDate(new Date().toISOString().slice(0, 10));
+    }
+  }, [advance?.id, advance?.version]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,13 +161,22 @@ export function ReturnAdvanceModal({
       setError(t("modals.returnAdvance.amountLabel"));
       return;
     }
+    if (!paymentAccountId) {
+      setError(t("modals.returnAdvance.accountLabel"));
+      return;
+    }
 
     try {
       await returnMutation.mutateAsync({
         id: advance.id,
         request: {
+          paymentAccountId,
+          method,
           amount: parsedAmount,
-          version: advance.version
+          paymentDate,
+          postingDate,
+          version: advance.version,
+          idempotencyKey: `expenses-advance-return:${advance.id}:v${advance.version}`
         }
       });
       onClose();
@@ -161,6 +186,12 @@ export function ReturnAdvanceModal({
       setError(message);
     }
   };
+
+  const methodOptions: readonly SelectOption[] = [
+    { id: "BankTransfer", label: t("modals.issueAdvance.methods.bankTransfer") },
+    { id: "Cash", label: t("modals.issueAdvance.methods.cash") },
+    { id: "Cheque", label: t("modals.issueAdvance.methods.cheque") }
+  ];
 
   return (
     <Dialog
@@ -204,6 +235,25 @@ export function ReturnAdvanceModal({
           onChange={setAmount}
           isRequired
         />
+        <AccountPicker
+          accounts={accountsQuery.data ?? []}
+          selectedId={paymentAccountId}
+          onSelect={(account) => setPaymentAccountId(account?.id ?? "")}
+          label={t("modals.returnAdvance.accountLabel")}
+          filterCurrency={advance?.currencyCode}
+          isRequired
+          disabled={accountsQuery.isLoading || returnMutation.isPending}
+        />
+        <Select
+          label={t("modals.returnAdvance.methodLabel")}
+          selectedKey={method}
+          onSelectionChange={(key) => setMethod(String(key))}
+          options={methodOptions}
+        />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <TextField label={t("modals.returnAdvance.paymentDateLabel")} type="date" value={paymentDate} onChange={setPaymentDate} isRequired />
+          <TextField label={t("modals.returnAdvance.postingDateLabel")} type="date" value={postingDate} onChange={setPostingDate} isRequired />
+        </div>
       </form>
     </Dialog>
   );

@@ -1446,7 +1446,8 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
                 && payment.Direction == PaymentDirection.Outgoing && payment.Type == PaymentType.ExpensePayment;
             var isAdvanceSettlement = string.Equals(payment.SourceType, "ExpensesAdvance", StringComparison.OrdinalIgnoreCase)
                 && payment.Direction == PaymentDirection.Outgoing && payment.Type == PaymentType.ExpensePayment;
-            var isEmployeeRepayment = string.Equals(payment.SourceType, "ExpensesEmployeeRepayment", StringComparison.OrdinalIgnoreCase)
+            var isEmployeeRepayment = (string.Equals(payment.SourceType, "ExpensesEmployeeRepayment", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(payment.SourceType, "ExpensesAdvanceReturn", StringComparison.OrdinalIgnoreCase))
                 && payment.Direction == PaymentDirection.Incoming && payment.Type == PaymentType.EmployeeRepayment;
             var isAnonymousPosCash = string.Equals(payment.SourceType, "pos", StringComparison.OrdinalIgnoreCase)
                 && payment.Type == PaymentType.CustomerReceipt && payment.Direction == PaymentDirection.Incoming && payment.PartyId is null;

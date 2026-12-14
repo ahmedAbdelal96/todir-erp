@@ -80,7 +80,9 @@ public static class PaymentRules
             && command.Type == PaymentType.CustomerReceipt && command.Direction == PaymentDirection.Incoming && command.PartyId is null;
         var employeeRepayment = command.Type == PaymentType.EmployeeRepayment
             && command.Direction == PaymentDirection.Incoming
-            && string.Equals(command.SourceType, "ExpensesEmployeeRepayment", StringComparison.OrdinalIgnoreCase)
+            && command.SourceType is not null
+            && (string.Equals(command.SourceType, "ExpensesEmployeeRepayment", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(command.SourceType, "ExpensesAdvanceReturn", StringComparison.OrdinalIgnoreCase))
             && command.PartyId is null;
         var partyRequired = command.Type is PaymentType.CustomerReceipt or PaymentType.CustomerAdvance or PaymentType.SupplierPayment
             or PaymentType.SupplierAdvance or PaymentType.CustomerRefund or PaymentType.SupplierRefund;
@@ -92,7 +94,7 @@ public static class PaymentRules
             || (outgoingType && command.Direction != PaymentDirection.Outgoing))
             throw new PaymentException("payments.payment_type_direction_invalid", "The payment type does not match its money direction.");
         if (command.Type == PaymentType.EmployeeRepayment && !employeeRepayment)
-            throw new PaymentException("payments.employee_repayment_source_invalid", "Employee repayment payments must originate from an Expenses repayment obligation.");
+            throw new PaymentException("payments.employee_repayment_source_invalid", "Employee repayment payments must originate from an Expenses-owned employee recovery workflow.");
         _ = ParseAmount(command.Amount);
         _ = NormalizeCurrency(command.CurrencyCode);
         EnsureLength(command.BankReference, 240, "payments.reference_invalid");
