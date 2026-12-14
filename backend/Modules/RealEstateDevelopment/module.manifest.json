@@ -1,0 +1,18 @@
+{
+  "id": "real-estate-development",
+  "version": "1.0.0",
+  "contractsVersion": 1,
+  "layer": "L4",
+  "type": "business-module",
+  "purchasable": true,
+  "scope": "tenant",
+  "dependencies": {
+    "hard": ["platform-kernel", "directory"],
+    "optionalCapabilities": []
+  },
+  "owns": { "schema": "business_real_estate", "entities": ["development_identity", "development_identity_operation"] },
+  "permissions": ["realestate.development.read", "realestate.development.create"],
+  "capabilities": { "provides": ["real-estate-development.identity-setup"], "consumes": [] },
+  "messaging": { "publishes": [], "consumes": [] },
+  "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
+}

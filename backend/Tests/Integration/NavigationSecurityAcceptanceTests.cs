@@ -954,7 +954,7 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
     }
 
     [Fact]
-    public async Task IndustryProfilePreviewIsEntityScopedAndHasNoSideEffects()
+    public async Task IndustryProfileAvailabilityFailsClosedWithoutSectorEntitlement()
     {
         await using var fixture = await NavSecurityFixture.CreateAsync();
         await fixture.ExecuteAdminSqlAsync($"""
@@ -977,33 +977,197 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         var beforeSelection = await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1", fixture.Tenant.Value);
         var beforeOperations = await fixture.ScalarAsync("select count(*) from platform.industry_profile_apply where tenant_id=$1", fixture.Tenant.Value);
         var beforePermissions = await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1", fixture.Tenant.Value);
+        var availableResponse = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/available");
+        Assert.Equal(HttpStatusCode.OK, availableResponse.StatusCode);
+        var available = await availableResponse.Content.ReadFromJsonAsync<JsonElement[]>();
+        Assert.Empty(available!);
+        await fixture.ReplaceEntitlementAsync(2, ["construction"]);
+        var constructionOnly = await client.GetFromJsonAsync<JsonElement[]>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/available");
+        Assert.Equal(["construction"], constructionOnly!.Select(item => item.GetProperty("id").GetString() ?? throw new InvalidOperationException("An available profile must include its stable ID.")).ToArray());
+        await fixture.ReplaceEntitlementAsync(3, ["real-estate-development"]);
+        var realEstateOnly = await client.GetFromJsonAsync<JsonElement[]>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/available");
+        Assert.Equal(["real-estate-development"], realEstateOnly!.Select(item => item.GetProperty("id").GetString() ?? throw new InvalidOperationException("An available profile must include its stable ID.")).ToArray());
+        await fixture.ReplaceEntitlementAsync(4, ["construction", "real-estate-development"]);
+        var dualEntitlement = await client.GetFromJsonAsync<JsonElement[]>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/available");
+        Assert.Equal(2, dualEntitlement!.Length);
+        Assert.Equal(["construction", "real-estate-development"], dualEntitlement.Select(item => item.GetProperty("id").GetString() ?? throw new InvalidOperationException("An available profile must include its stable ID.")).Order(StringComparer.Ordinal).ToArray());
+        Assert.DoesNotContain("mixed", dualEntitlement.Select(item => item.GetProperty("id").GetString()));
+        await fixture.ReplaceEntitlementAsync(5, ["inventory", "accounting", "sales", "purchasing", "pos", "catalog", "pricing", "payments", "invoicing", "subledger", "tax", "banking", "crm"]);
+        var unscopedDefinitions = await client.GetAsync("/api/v1/platform/industry-profiles");
+        Assert.Equal(HttpStatusCode.NotFound, unscopedDefinitions.StatusCode);
         var previewResponse = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/construction");
-        Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
-        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.False(preview.GetProperty("canConfirm").GetBoolean());
-        Assert.Contains("industry.sector_module_unregistered", preview.GetProperty("blockers").EnumerateArray().Select(item => item.GetString()));
-        Assert.DoesNotContain("inventory", preview.GetProperty("activeModules").EnumerateArray().Select(item => item.GetString()));
-        var entityOverride = preview.GetProperty("moduleStates").EnumerateArray().Single(item => item.GetProperty("moduleId").GetString() == "inventory");
-        Assert.Equal("ReadOnly", entityOverride.GetProperty("status").GetString());
-        Assert.Equal("legal_entity", entityOverride.GetProperty("scopeType").GetString());
-        var fallbackPreview = await fixture.GetRequiredService<NpgsqlIndustryProfileQueries>().PreviewAsync(fixture.Tenant, fixture.EntityB, "construction", CancellationToken.None);
-        var tenantFallback = fallbackPreview.ModuleStates.Single(item => item.ModuleId == "inventory");
-        Assert.Equal("Active", tenantFallback.Status);
-        Assert.Equal("tenant", tenantFallback.ScopeType);
+        Assert.Equal(HttpStatusCode.NotFound, previewResponse.StatusCode);
         var confirmResponse = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", new
         {
             profileId = "construction",
-            previewFingerprint = preview.GetProperty("fingerprint").GetString(),
+            previewFingerprint = "unavailable-without-entitlement",
             idempotencyKey = "industry-profile-blocked-preview-v1"
         }, "industry-profile-blocked-preview-v1");
         Assert.Equal(HttpStatusCode.NotFound, confirmResponse.StatusCode);
 
         var otherEntityResponse = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityB}/preview/construction");
         Assert.Equal(HttpStatusCode.Forbidden, otherEntityResponse.StatusCode);
+        var otherEntityAvailability = await client.GetAsync($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityB}/available");
+        Assert.Equal(HttpStatusCode.Forbidden, otherEntityAvailability.StatusCode);
         Assert.Equal(beforeSelection, await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1", fixture.Tenant.Value));
         Assert.Equal(beforeOperations, await fixture.ScalarAsync("select count(*) from platform.industry_profile_apply where tenant_id=$1", fixture.Tenant.Value));
         Assert.Equal(beforePermissions, await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1", fixture.Tenant.Value));
         Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.role_permission where tenant_id=$1 and permission_code like 'industry.%'", fixture.Tenant.Value));
+    }
+
+    [Fact]
+    public async Task EntitledIndustryProfilesApplyIdempotentlyAndPersistOwnerRecords()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var registry = fixture.GetRequiredService<IModuleRegistry>();
+        var moduleIds = new HashSet<string>(StringComparer.Ordinal);
+        void AddClosure(string moduleId)
+        {
+            if (!moduleIds.Add(moduleId)) return;
+            foreach (var dependency in registry.GetHardDependencies(moduleId)) AddClosure(dependency);
+        }
+        AddClosure("construction");
+        AddClosure("real-estate-development");
+        var entitled = moduleIds.Where(id => registry.Find(id).Purchasable).Order(StringComparer.Ordinal).ToArray();
+        await fixture.ReplaceEntitlementAsync(2, entitled);
+
+        var values = string.Join(",\n", moduleIds.Order(StringComparer.Ordinal).Select(id => $"('{fixture.Tenant.Value}'::uuid,'{id}')"));
+        var permissions = new[] { "platform.settings.read", "platform.settings.manage", "construction.site.read", "construction.site.create", "realestate.development.read", "realestate.development.create", "projects.read" };
+        var permissionValues = string.Join(",\n", permissions.Select(permission => $"('{fixture.Tenant.Value}'::uuid,'{permission}')"));
+        var projectId = Guid.CreateVersion7();
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            set app.legal_entity_id = '{fixture.EntityA}';
+            update platform.module_instance set status='Active',version=version+1
+              where tenant_id='{fixture.Tenant.Value}' and module_id = any(array[{string.Join(',', moduleIds.Order(StringComparer.Ordinal).Select(id => $"'{id}'"))}])
+                and (scope_type='tenant' or (scope_type='legal_entity' and scope_id='{fixture.EntityA}'));
+            insert into platform.module_instance(id,tenant_id,module_id,scope_type,scope_id,status,manifest_version,version)
+              select gen_random_uuid(),v.tenant_id,v.module_id,'tenant',null,'Active','1.0.0',1
+              from (values {values}) as v(tenant_id,module_id)
+              where not exists(select 1 from platform.module_instance i where i.tenant_id=v.tenant_id and i.module_id=v.module_id and i.scope_type='tenant');
+            insert into platform.role_permission(tenant_id,role_id,permission_code)
+              select p.tenant_id,r.id,p.permission_code from (values {permissionValues}) as p(tenant_id,permission_code)
+              join platform.role r on r.tenant_id=p.tenant_id and r.code='operator-a'
+              on conflict do nothing;
+            reset app.legal_entity_id;
+            reset app.tenant_id;
+            reset role;
+            """);
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            set app.legal_entity_id = '{fixture.EntityA}';
+            insert into business_projects.project(tenant_id,id,legal_entity_id,project_number,name,project_type,start_date,lifecycle_state,execution_health,billing_model,created_by)
+              values('{fixture.Tenant.Value}','{projectId}','{fixture.EntityA}','W1-{projectId.ToString("N")[..8]}','W1 Construction Reference','InternalProject',current_date,'Active','NotAssessed','NonBillable','{fixture.IdentityId.Value}');
+            reset app.legal_entity_id;
+            reset app.tenant_id;
+            reset role;
+            """);
+        using var client = fixture.CreateClient();
+        await fixture.LoginAsync(client);
+        var constructionPreview = await client.GetFromJsonAsync<JsonElement>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/construction");
+        Assert.True(constructionPreview.GetProperty("canConfirm").GetBoolean());
+        const string constructionKey = "w1-owner-construction-setup-v1";
+        var constructionBody = new
+        {
+            profileId = "construction",
+            previewFingerprint = constructionPreview.GetProperty("fingerprint").GetString(),
+            idempotencyKey = constructionKey,
+            configuration = new { projectId, siteCode = "W1-SITE", displayName = "W1 Construction Site" }
+        };
+        var constructionApply = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", constructionBody, constructionKey);
+        Assert.Contains(constructionApply.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Accepted });
+        JsonElement result;
+        if (constructionApply.StatusCode == HttpStatusCode.Accepted)
+        {
+            var pendingOperationId = Guid.Parse(await fixture.ScalarTextAsync("select operation_id::text from platform.industry_profile_apply where tenant_id=$1 and legal_entity_id=$2 and request_key=$3", fixture.Tenant.Value, fixture.EntityA, constructionKey)
+                ?? throw new InvalidOperationException("The pending construction apply operation was not persisted."));
+            var recoveredApply = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/operations/{pendingOperationId}/resume", new { }, "w1-owner-construction-recovery-v1");
+            Assert.Equal(HttpStatusCode.OK, recoveredApply.StatusCode);
+            result = (await recoveredApply.Content.ReadFromJsonAsync<JsonElement>()).Clone();
+        }
+        else result = (await constructionApply.Content.ReadFromJsonAsync<JsonElement>()).Clone();
+        Assert.Equal("Succeeded", result.GetProperty("state").GetString());
+        Assert.Equal("Draft", result.GetProperty("ownerState").GetString());
+        var constructionOperationId = result.GetProperty("operationId").GetGuid();
+        var replay = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", constructionBody, constructionKey);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and site_code='W1-SITE'", fixture.Tenant.Value, fixture.EntityA));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site_operation where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", fixture.Tenant.Value, fixture.EntityA, constructionKey));
+
+        var conflictBody = new { profileId = "construction", previewFingerprint = constructionPreview.GetProperty("fingerprint").GetString(), idempotencyKey = constructionKey, configuration = new { projectId, siteCode = "W1-SITE", displayName = "Different Payload" } };
+        var conflict = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", conflictBody, constructionKey);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            delete from platform.industry_profile_selection where tenant_id='{fixture.Tenant.Value}' and legal_entity_id='{fixture.EntityA}' and profile_id='construction';
+            update platform.industry_profile_apply set state='Unknown',lease_until=null,expected_preview_fingerprint='{constructionPreview.GetProperty("fingerprint").GetString()}'
+              where tenant_id='{fixture.Tenant.Value}' and legal_entity_id='{fixture.EntityA}' and operation_id='{constructionOperationId}';
+            update platform.industry_profile_apply_step set status='Unknown',lease_until=null
+              where tenant_id='{fixture.Tenant.Value}' and legal_entity_id='{fixture.EntityA}' and operation_id='{constructionOperationId}' and step_code='owner-setup';
+            reset app.tenant_id;
+            reset role;
+            """);
+        var resumed = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/operations/{constructionOperationId}/resume", new { }, "w1-owner-recovery-v1");
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.Equal("Succeeded", (await resumed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and site_code='W1-SITE'", fixture.Tenant.Value, fixture.EntityA));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site_operation where tenant_id=$1 and legal_entity_id=$2 and operation_id=$3", fixture.Tenant.Value, fixture.EntityA, constructionOperationId));
+
+        var upgradePreview = await client.GetFromJsonAsync<JsonElement>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/construction");
+        const string constructionUpgradeKey = "w1-owner-construction-upgrade-v1";
+        var constructionUpgrade = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", new
+        {
+            profileId = "construction",
+            previewFingerprint = upgradePreview.GetProperty("fingerprint").GetString(),
+            idempotencyKey = constructionUpgradeKey,
+            mode = "Upgrade",
+            configuration = new { projectId, siteCode = "W1-SITE", displayName = "W1 Construction Site" }
+        }, constructionUpgradeKey);
+        Assert.Equal(HttpStatusCode.OK, constructionUpgrade.StatusCode);
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and site_code='W1-SITE'", fixture.Tenant.Value, fixture.EntityA));
+
+        var realEstatePreview = await client.GetFromJsonAsync<JsonElement>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/real-estate-development");
+        Assert.True(realEstatePreview.GetProperty("canConfirm").GetBoolean());
+        const string realEstateKey = "w1-owner-real-estate-setup-v1";
+        var realEstateBody = new
+        {
+            profileId = "real-estate-development",
+            previewFingerprint = realEstatePreview.GetProperty("fingerprint").GetString(),
+            idempotencyKey = realEstateKey,
+            configuration = new { developmentCode = "W1-DEV", displayName = "W1 Development Identity" }
+        };
+        var realEstateResponses = await Task.WhenAll(
+            fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", realEstateBody, realEstateKey),
+            fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", realEstateBody, realEstateKey));
+        Assert.All(realEstateResponses, response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Accepted }));
+        var realEstateOperation = Guid.Parse(await fixture.ScalarTextAsync("select operation_id::text from platform.industry_profile_apply where tenant_id=$1 and legal_entity_id=$2 and request_key=$3", fixture.Tenant.Value, fixture.EntityA, realEstateKey)
+            ?? throw new InvalidOperationException("The concurrent industry apply operation was not persisted."));
+        var realEstateOperationState = await fixture.ScalarTextAsync("select state from platform.industry_profile_apply where tenant_id=$1 and legal_entity_id=$2 and operation_id=$3", fixture.Tenant.Value, fixture.EntityA, realEstateOperation);
+        if (realEstateOperationState != "Succeeded")
+        {
+            var recovered = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/operations/{realEstateOperation}/resume", new { }, "w1-owner-real-estate-recovery-v1");
+            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Equal("Succeeded", (await recovered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+        }
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_real_estate.development_identity where tenant_id=$1 and legal_entity_id=$2 and development_code='W1-DEV' and state='Draft'", fixture.Tenant.Value, fixture.EntityA));
+        Assert.Equal(2L, await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1 and legal_entity_id=$2 and selection_state='Selected'", fixture.Tenant.Value, fixture.EntityA));
+        var removePreview = await client.GetFromJsonAsync<JsonElement>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/real-estate-development");
+        const string removeKey = "w1-owner-real-estate-remove-v1";
+        var remove = await fixture.PostAsync(client, $"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/confirm", new
+        {
+            profileId = "real-estate-development",
+            previewFingerprint = removePreview.GetProperty("fingerprint").GetString(),
+            idempotencyKey = removeKey,
+            mode = "RemoveSelection",
+            configuration = new { }
+        }, removeKey);
+        Assert.Equal(HttpStatusCode.OK, remove.StatusCode);
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.industry_profile_selection where tenant_id=$1 and legal_entity_id=$2 and profile_id='real-estate-development' and selection_state='Removed' and removed_at is not null", fixture.Tenant.Value, fixture.EntityA));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_real_estate.development_identity where tenant_id=$1 and legal_entity_id=$2 and development_code='W1-DEV'", fixture.Tenant.Value, fixture.EntityA));
     }
 
     private sealed class PausingActivationContributor : IRecoverableModuleLifecycleContributor
@@ -3175,6 +3339,12 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 return;
             }
 
+            // The disposable acceptance runner destroys this entire database after
+            // the callback, so tenant-level DELETE cleanup would only duplicate work
+            // and can conflict with intentionally immutable Ledger history.
+            if (string.Equals(Environment.GetEnvironmentVariable("TODIR_ACCEPTANCE_DISPOSABLE"), "true", StringComparison.OrdinalIgnoreCase))
+                return;
+
             var cleanupSql = $@"
                 set app.tenant_id = '{Tenant.Value}';
 
@@ -3306,6 +3476,16 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
                 delete from foundation_directory.party_visibility where tenant_id = '{Tenant.Value}';
                 delete from foundation_directory.party_role where tenant_id = '{Tenant.Value}';
                 delete from foundation_directory.party where tenant_id = '{Tenant.Value}';
+
+                -- W1 profile operations and owner-owned draft records
+                delete from platform.industry_profile_apply_step where tenant_id = '{Tenant.Value}';
+                delete from platform.industry_profile_selection where tenant_id = '{Tenant.Value}';
+                delete from platform.industry_profile_apply where tenant_id = '{Tenant.Value}';
+                delete from business_construction.construction_site_operation where tenant_id = '{Tenant.Value}';
+                delete from business_construction.construction_site where tenant_id = '{Tenant.Value}';
+                delete from business_real_estate.development_identity_operation where tenant_id = '{Tenant.Value}';
+                delete from business_real_estate.development_identity where tenant_id = '{Tenant.Value}';
+                delete from business_projects.project where tenant_id = '{Tenant.Value}';
 
                 -- Platform kernel tables
                 delete from platform.module_operation where tenant_id = '{Tenant.Value}';

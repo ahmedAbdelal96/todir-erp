@@ -19,7 +19,7 @@
     "projects.read", "projects.create", "projects.edit", "projects.manage_team", "projects.manage_tasks", "projects.time.read", "projects.time.create", "projects.time.approve", "projects.budget.read", "projects.budget.manage", "projects.forecast.read", "projects.forecast.manage", "projects.cost.read", "projects.cost.manage", "projects.billing.read", "projects.billing.manage", "projects.billing.writeoff", "projects.change.manage", "projects.close.manage", "projects.capital.manage", "projects.audit.read", "projects.export"
   ],
   "capabilities": {
-    "provides": ["projects.execution", "projects.time", "projects.costing", "projects.forecasting", "projects.billing", "projects.capital-handoff", "projects.source-integration"],
+    "provides": ["projects.execution", "projects.identity-reference", "projects.time", "projects.costing", "projects.forecasting", "projects.billing", "projects.capital-handoff", "projects.source-integration"],
     "consumes": ["directory.party", "sales.quotations", "hr.core", "expenses.claims", "purchasing.commitments", "invoicing.source-draft", "inventory.history", "fixed-assets.capitalization", "platform.numbering", "platform.outbox"]
   },
   "messaging": {

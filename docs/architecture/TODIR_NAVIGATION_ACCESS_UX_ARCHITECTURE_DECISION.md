@@ -131,6 +131,10 @@ Recommended integration: a **single authenticated, scoped, batched effective-acc
 
 **Security invariant:** Navigation is discoverability, not security. API handlers and PostgreSQL RLS still enforce all scope and record constraints independently. Tests must cover both *lack of access* and *authorized discoverability*.
 
+### Industry configuration visibility and ownership
+
+Industry configuration is an entity-scoped capability. The server must derive its visible industry set from the current verified, latest signed entitlement snapshot and current entity-scoped authorization; the client must never choose or broaden that set. Hide unentitled industries entirely: do not expose disabled, promotional, selectable, or general catalog entries. Direct API and URL access must independently fail closed. An industry profile is configuration only and never grants entitlement, permissions, or module activation. Platform administration, customer commerce, and entitlement purchasing remain separate deferred scopes. Each capability's data and behavior must be written and registered by its real owning module through its public contract; Platform may coordinate setup but must not write owner state. Follow the canonical [Industry Foundation Requirements and Technical Design Pack](multi-industry/TODIR_INDUSTRY_FOUNDATION_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md) for profile, entitlement, lifecycle, and owner boundaries.
+
 ## 5. Competitor-derived product principles
 
 - **Daftra:** role/employee rights and pages can be selectively inaccessible; practical lesson: actionable permissions and explicit scope matter, including user-specific records and branch restrictions. See https://docs.daftra.com/user_manual/صلاحيات-الموظف-والأدوار-الوظيفية/ .

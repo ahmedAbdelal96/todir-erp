@@ -10,6 +10,7 @@ public static class IdentitySeed
     [
         "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage", "platform.organization.read",
         "platform.role.manage", "platform.module.view", "platform.settings.read", "platform.settings.manage", "platform.audit.view",
+        "construction.site.read", "construction.site.create", "realestate.development.read", "realestate.development.create",
         "directory.party.read", "directory.party.create", "directory.party.edit", "directory.party.archive", "directory.party.role.manage",
         "directory.party.identifier.view", "directory.party.identifier.manage", "directory.contact.manage", "directory.address.manage",
         "directory.party.merge", "directory.party.visibility.manage", "directory.duplicate.override", "directory.import", "directory.export",

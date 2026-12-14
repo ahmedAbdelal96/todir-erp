@@ -150,6 +150,10 @@ For every registered module, use the destination registry as the only authority 
 
 Query tabs are permitted only for filters or tabs inside the same record/workbench. Module task tabs and quick actions must be filtered from the same effective-access projection used by the sidebar and command palette. Never use `!isPermissionsLoaded` as an authorization grant, fabricate legal-entity IDs, or expose a task that lacks its registered route and guard. Every navigation change requires structural regression coverage plus narrow-role real-stack proof for the affected module; the final evidence must be captured after the last relevant change.
 
+### Industry configuration visibility
+
+Render industry configuration choices only from the server-filtered response for the current entity, which must reflect the latest verified signed entitlement and entity-scoped authorization. Completely omit unentitled industries; never show disabled, promotional, or catalog cards. Protect direct URLs and API actions independently with fail-closed server authorization. Profiles are configuration only and cannot grant entitlements, permissions, or activation. Platform administration and customer commerce/entitlement purchasing are deferred and must not appear as customer setup flows. Show capabilities only when backed by their real owning module contract. Follow `docs/architecture/multi-industry/TODIR_INDUSTRY_FOUNDATION_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md` for canonical boundaries and UX behavior.
+
 ---
 
 ## Step 4 - Quality Gates & Verification Ladder

@@ -268,6 +268,7 @@ public static class PlatformHostingExtensions
         services.AddSingleton<NpgsqlIndustryProfileQueries>(provider => new NpgsqlIndustryProfileQueries(
             provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IModuleRegistry>(),
             provider.GetRequiredService<IEntitlementSnapshotStore>(), provider.GetRequiredService<IEntitlementVerifier>()));
+        if (platformDataSource is not null) services.AddSingleton<NpgsqlIndustryProfileApplication>();
         services.AddSingleton<ModuleLifecycleService>();
         if (platformDataSource is not null) services.AddSingleton<NpgsqlModuleLifecycleCommandService>();
         return services;

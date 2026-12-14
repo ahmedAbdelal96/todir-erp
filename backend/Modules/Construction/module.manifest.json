@@ -1,0 +1,18 @@
+{
+  "id": "construction",
+  "version": "1.0.0",
+  "contractsVersion": 1,
+  "layer": "L4",
+  "type": "business-module",
+  "purchasable": true,
+  "scope": "tenant",
+  "dependencies": {
+    "hard": ["platform-kernel", "projects", "directory", "catalog", "finbase", "purchasing", "inventory", "expenses", "payments", "invoicing", "subledger", "ledger", "tax"],
+    "optionalCapabilities": []
+  },
+  "owns": { "schema": "business_construction", "entities": ["construction_site", "construction_site_operation"] },
+  "permissions": ["construction.site.read", "construction.site.create"],
+  "capabilities": { "provides": ["construction.site-context"], "consumes": ["projects.identity-reference"] },
+  "messaging": { "publishes": [], "consumes": [] },
+  "lifecycle": { "supportsGoLive": true, "deactivationPolicy": "blocked_if_dependents" }
+}

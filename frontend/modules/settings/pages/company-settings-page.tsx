@@ -1,4 +1,5 @@
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { SettingsPage } from "../../../components/pages/settings-page.tsx";
@@ -9,6 +10,8 @@ import { InventoryPolicySettings } from "../features/inventory-policy-settings.t
 import { IndustryProfileSettings } from "../features/industry-profile-settings.tsx";
 import { SettingsTabNav, type SettingsTabItem } from "../components/settings-tab-nav.tsx";
 import { SettingsWorkspaceNav, type SettingsWorkspaceItem } from "../components/settings-workspace-nav.tsx";
+import { httpClient } from "../../../core/api/http-client.ts";
+import { useOptionalPermissions } from "../../../core/runtime/runtime-provider.tsx";
 
 type SettingsWorkspace = "company" | "finance" | "commercial" | "operations";
 
@@ -18,6 +21,14 @@ export function CompanySettingsPage(): React.JSX.Element {
   const { t } = useTranslation("settings");
   const outletContext = useOutletContext<WorkspaceOutletContext | undefined>();
   const legalEntity = useOptionalLegalEntityContext();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletContext?.permissions ?? runtimePermissions;
+  const legalEntityId = legalEntity?.legalEntityId ?? outletContext?.legalEntityId ?? "";
+  const industryAvailability = useQuery({
+    queryKey: ["industry-profiles", legalEntityId, "available"],
+    queryFn: () => httpClient<{ id: string }[]>(`/api/v1/platform/industry-profiles/legal-entities/${legalEntityId}/available`, { legalEntityId }),
+    enabled: Boolean(legalEntityId && permissions?.hasPermission("platform.settings.read"))
+  });
   const [searchParams, setSearchParams] = useSearchParams();
 
   const entityLabel = outletContext?.legalEntityName
@@ -37,7 +48,7 @@ export function CompanySettingsPage(): React.JSX.Element {
   const tabsByWorkspace: Record<SettingsWorkspace, readonly SettingsTabItem[]> = {
     company: [
       { id: "companyProfile", label: t("tabs.companyProfile") },
-      { id: "industryProfiles", label: t("tabs.industryProfiles") }
+      ...(industryAvailability.data?.length ? [{ id: "industryProfiles", label: t("tabs.industryProfiles") }] : [])
     ],
     finance: [
       { id: "financialFoundation", label: t("tabs.financialFoundation") },

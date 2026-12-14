@@ -54,11 +54,32 @@ export const en = {
     loadError: "Business activity information could not be loaded. Try again.",
     previewError: "The activity preview could not be loaded. Try again.",
     existingSelection: "Selected activities",
-    generalBaseline: "General ERP operation is the existing baseline; no profile is selected.",
+    noneSelected: "No business activity has been configured for this legal entity.",
+    setupState: {
+      notConfigured: "not set up",
+      selected: "selected",
+      inProgress: "being set up",
+      needsAttention: "needs attention",
+      ready: "ready"
+    },
     preview: "Review requirements",
     previewAllowed: "Requirements are currently available",
     previewBlocked: "This activity is not available for confirmation",
     previewNoChanges: "This review does not change settings, activate modules, or grant permissions.",
+    configure: "Set up this activity",
+    removeSelection: "Remove this activity",
+    removeTitle: "Remove activity setup",
+    removeDescription: "This removes the activity from this legal entity's settings. Draft business records and subscription access remain unchanged.",
+    removeConfirm: "Remove setup",
+    confirmDescription: "Review the details. Saving creates a draft record for this legal entity.",
+    project: "Related project",
+    code: "Activity code",
+    name: "Name",
+    projectsLoadError: "Projects could not be loaded. Check your project access and try again.",
+    noProjects: "Create an active project before setting up a construction site.",
+    saveError: "The activity could not be set up. Check the details and try again.",
+    cancel: "Cancel",
+    confirm: "Save setup",
     activeCapabilities: "Available capabilities",
     restrictedCapabilities: "Capabilities needing attention",
     missingEntitlements: "Commercial access required",
@@ -66,12 +87,10 @@ export const en = {
     otherCapability: "Other available capability",
     activities: {
       construction: "Construction",
-      "real-estate-development": "Real estate development",
-      mixed: "Construction and real estate development"
+      "real-estate-development": "Real estate development"
     },
     blockers: {
-      "industry.general_is_baseline": "General ERP is already the standard operating mode.",
-      "industry.sector_module_unregistered": "The required business capability has not been registered in the platform.",
+      "industry.sector_module_unregistered": "Setup for this activity is not available yet. Contact your account administrator.",
       "industry.entitlement_unavailable": "A valid commercial access record is unavailable.",
       "industry.entitlement_missing": "Commercial access is missing for one or more required capabilities.",
       "industry.module_not_active": "One or more required capabilities are not operationally active.",
@@ -120,10 +139,8 @@ export const en = {
       support: "Customer support",
       tax: "Tax"
     },
-    general: { name: "General ERP", description: "The existing standard ERP operating mode." },
-    construction: { name: "Construction", description: "Construction activity profile. Operational capabilities remain unavailable until their owner modules are registered." },
-    realEstate: { name: "Real estate development", description: "Development activity profile. Operational capabilities remain unavailable until their owner modules are registered." },
-    mixed: { name: "Mixed activities", description: "A combined activity preview for the same legal entity." }
+    construction: { name: "Construction", description: "Set up construction activity for this legal entity." },
+    realEstate: { name: "Real estate development", description: "Set up real estate development activity for this legal entity." }
   },
   inventory: {
     title: "Inventory policies",

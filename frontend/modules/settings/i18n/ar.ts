@@ -54,11 +54,32 @@ export const ar = {
     loadError: "تعذر تحميل بيانات الأنشطة التجارية. حاول مرة أخرى.",
     previewError: "تعذر تحميل معاينة النشاط. حاول مرة أخرى.",
     existingSelection: "الأنشطة المحددة",
-    generalBaseline: "تشغيل تخطيط موارد المؤسسة هو الوضع الأساسي الحالي، ولا يوجد نشاط محدد.",
+    noneSelected: "لم يُضبط نشاط تجاري لهذه المنشأة القانونية.",
+    setupState: {
+      notConfigured: "لم يُضبط بعد",
+      selected: "محدد",
+      inProgress: "جارٍ الإعداد",
+      needsAttention: "يحتاج إلى متابعة",
+      ready: "جاهز"
+    },
     preview: "مراجعة المتطلبات",
     previewAllowed: "المتطلبات متاحة حاليًا",
     previewBlocked: "لا يمكن تأكيد هذا النشاط حاليًا",
     previewNoChanges: "هذه المراجعة لا تغيّر الإعدادات، ولا تفعّل وحدات، ولا تمنح صلاحيات.",
+    configure: "إعداد هذا النشاط",
+    removeSelection: "إزالة هذا النشاط",
+    removeTitle: "إزالة إعداد النشاط",
+    removeDescription: "سيؤدي ذلك إلى إزالة النشاط من إعدادات هذه المنشأة القانونية فقط. ستبقى سجلات الأعمال والصلاحية التجارية كما هي.",
+    removeConfirm: "إزالة الإعداد",
+    confirmDescription: "راجع البيانات. سيؤدي الحفظ إلى إنشاء سجل مسودة لهذه المنشأة القانونية.",
+    project: "المشروع المرتبط",
+    code: "رمز النشاط",
+    name: "الاسم",
+    projectsLoadError: "تعذر تحميل المشروعات. تحقق من صلاحية عرضها ثم حاول مرة أخرى.",
+    noProjects: "أنشئ مشروعًا نشطًا قبل إعداد موقع المقاولات.",
+    saveError: "تعذر إعداد النشاط. راجع البيانات ثم حاول مرة أخرى.",
+    cancel: "إلغاء",
+    confirm: "حفظ الإعداد",
     activeCapabilities: "القدرات المتاحة",
     restrictedCapabilities: "قدرات تحتاج إلى معالجة",
     missingEntitlements: "يلزم توفر صلاحية تجارية",
@@ -66,12 +87,10 @@ export const ar = {
     otherCapability: "قدرة أخرى متاحة",
     activities: {
       construction: "المقاولات",
-      "real-estate-development": "التطوير العقاري",
-      mixed: "المقاولات والتطوير العقاري"
+      "real-estate-development": "التطوير العقاري"
     },
     blockers: {
-      "industry.general_is_baseline": "تشغيل تخطيط موارد المؤسسة هو الوضع القياسي بالفعل.",
-      "industry.sector_module_unregistered": "لم تُسجّل القدرة التجارية المطلوبة في المنصة بعد.",
+      "industry.sector_module_unregistered": "إعداد هذا النشاط غير متاح حاليًا. تواصل مع مسؤول حسابك.",
       "industry.entitlement_unavailable": "لا يتوفر سجل صلاحية تجارية ساري.",
       "industry.entitlement_missing": "تنقص صلاحية تجارية لواحدة أو أكثر من القدرات المطلوبة.",
       "industry.module_not_active": "لم تصل قدرة مطلوبة إلى حالة التشغيل بعد.",
@@ -120,10 +139,8 @@ export const ar = {
       support: "دعم العملاء",
       tax: "الضرائب"
     },
-    general: { name: "تخطيط موارد المؤسسة العام", description: "وضع تشغيل تخطيط موارد المؤسسة القياسي الحالي." },
-    construction: { name: "المقاولات", description: "ملف نشاط المقاولات. تظل القدرات التشغيلية غير متاحة حتى تسجيل وحداتها المالكة." },
-    realEstate: { name: "التطوير العقاري", description: "ملف نشاط التطوير العقاري. تظل القدرات التشغيلية غير متاحة حتى تسجيل وحداتها المالكة." },
-    mixed: { name: "أنشطة متعددة", description: "معاينة تجمع الأنشطة داخل المنشأة القانونية نفسها." }
+    construction: { name: "المقاولات", description: "إعداد نشاط المقاولات لهذه المنشأة القانونية." },
+    realEstate: { name: "التطوير العقاري", description: "إعداد نشاط التطوير العقاري لهذه المنشأة القانونية." }
   },
   inventory: {
     title: "سياسات المخزون",

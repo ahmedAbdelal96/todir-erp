@@ -10,7 +10,7 @@ using Todir.Sales.Contracts;
 
 namespace Modules.Projects.Services;
 
-public sealed class ProjectService(ProjectsRepository repository, IInvoicingSourceCapabilities invoicing, ISalesQuotationCapabilities sales, ISubledgerCapabilities? subledger = null) : IProjectCapitalizationCapability, IProjectCostFactReader, IProjectCostFactWriter, IProjectSourceIntegrationCapabilities
+public sealed class ProjectService(ProjectsRepository repository, IInvoicingSourceCapabilities invoicing, ISalesQuotationCapabilities sales, ISubledgerCapabilities? subledger = null) : IProjectCapitalizationCapability, IProjectReferenceReader, IProjectCostFactReader, IProjectCostFactWriter, IProjectSourceIntegrationCapabilities
 {
     public Task<string> GetDatabaseNameAsync(TenantId tenant, CancellationToken ct) => repository.GetDatabaseNameAsync(tenant, ct);
 
@@ -24,6 +24,11 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
     }
     public Task<PagedResult<ProjectListItem>> ListAsync(TenantId tenant, Guid legalEntityId, string? search, string? state, string? projectType, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, legalEntityId, search, state, projectType, page, pageSize, ct);
     public Task<ProjectDetail?> GetAsync(TenantId tenant, Guid projectId, CancellationToken ct) => repository.GetAsync(tenant, projectId, ct);
+    public async Task<ProjectReference?> FindAsync(TenantId tenantId, Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var project = await repository.GetAsync(tenantId, projectId, cancellationToken);
+        return project is null ? null : new ProjectReference(tenantId, project.Id, project.LegalEntityId, project.LifecycleState);
+    }
     public Task<ProjectDetail> UpdateAsync(TenantId tenant, Guid actor, Guid projectId, UpdateProjectRequest request, CancellationToken ct) => repository.UpdateAsync(tenant, actor, projectId, request, ct);
     public Task<ProjectDetail> TransitionAsync(TenantId tenant, Guid actor, Guid projectId, string state, long version, CancellationToken ct) => repository.TransitionAsync(tenant, actor, projectId, state, version, ct);
     public Task<ProjectTaskView> AddTaskAsync(TenantId tenant, Guid actor, Guid projectId, CreateProjectTaskRequest request, CancellationToken ct) => repository.AddTaskAsync(tenant, actor, projectId, request, ct);

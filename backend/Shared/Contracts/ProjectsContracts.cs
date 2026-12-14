@@ -10,6 +10,14 @@ public interface IProjectCapitalizationCapability
     Task<ProjectCapitalizationResult> RequestAsync(ProjectCapitalizationRequest request, CancellationToken cancellationToken = default);
 }
 
+public sealed record ProjectReference(TenantId TenantId, Guid ProjectId, Guid LegalEntityId, string State);
+
+/// <summary>Allows an authorized consuming module to validate a project reference without reading Projects-owned storage.</summary>
+public interface IProjectReferenceReader
+{
+    Task<ProjectReference?> FindAsync(TenantId tenantId, Guid projectId, CancellationToken cancellationToken = default);
+}
+
 public sealed record ProjectCostFactContract(Guid ProjectId, string SourceModule, string SourceType, string SourceId, string CostCategory, decimal BaseAmount, string BaseCurrency, DateOnly FactDate, Guid FactId);
 public sealed record ProjectCostFactIngress(TenantId TenantId, Guid ActorId, Guid ProjectId, Guid? TaskId, string SourceModule, string SourceType, string SourceId, string? SourceLineRef, string CostCategory, string OriginalCurrency, decimal OriginalAmount, string BaseCurrency, decimal BaseAmount, decimal? ExchangeRate, DateOnly FactDate, string IdempotencyKey, Guid? CorrectionOfId = null, Guid? LegalEntityId = null);
 public interface IProjectCostFactReader
