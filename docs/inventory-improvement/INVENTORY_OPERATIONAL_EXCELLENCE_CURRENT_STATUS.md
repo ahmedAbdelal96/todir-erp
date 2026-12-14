@@ -1,10 +1,43 @@
 # Inventory Operational Excellence — Current Status
 
-The opening block is authoritative current status. All later dated sections
-are retained as historical evidence snapshots and may describe dispositions
-that were subsequently superseded.
+The final bounded acceptance continuation below is authoritative current
+status. Later dated sections are retained as historical evidence snapshots
+and may describe dispositions that were subsequently superseded.
 
-## Current acceptance checkpoint — 2026-12-14
+## Final bounded acceptance continuation — 2026-12-14
+
+Tested source commit: `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`.
+The remaining five executable rows are reconciled to PASS; current ledger
+status is **109 PASS / 0 PARTIAL / 1 OWNER-APPROVED DEFERRED** among 110
+engineering rows. This closes the defined bounded engineering acceptance
+queue, not the Inventory module or human acceptance gates.
+
+- One disposable PostgreSQL runtime `inv-final-five-row-closure-20261214`
+  applied 345 ordered scripts / 31 manifests plus Development Seed. Real-stack
+  Playwright passed 2/2: one/multi-line receipt and issue recovery, then
+  lost-response Enter-key barcode scan replay. Stock, carrying value, facts,
+  journals, source purpose and replay non-duplication were checked; test traces
+  were inspected and the owned container/bind directory were cleaned.
+- Inventory issue batches now accept optional `purposeCode`; the server
+  validates the four supported manual purposes, defaults legacy callers to
+  `AuthorizedManual`, persists the purpose on each operation, and binds it into
+  the stable request fingerprint. OpenAPI, frontend request types, Arabic and
+  English copy, recovery storage, PostgreSQL replay checks and real-browser
+  persistence checks agree.
+- All Inventory date defaults now derive the selected legal entity's business
+  timezone from session context. The formatter unit test passed 11/11,
+  including fixed UTC vectors for `Africa/Cairo` and `America/New_York`; the
+  real-stack receipt checked both default dates against the active entity zone.
+- Frontend/root TypeScript, frontend architecture fixtures/localization,
+  production Vite build, API contract and drift checks passed. Debug API build
+  passed with zero warnings/errors. The focused POS repeated-read performance
+  test passed 1/1 after its test fixture provisioned a valid signed POS
+  entitlement; existing POS functional/source evidence was reused.
+- Deferred boundaries remain: IN29 is separately governed, extended capacity
+  certification is Product Owner-deferred, and IN35 requires human operational
+  acceptance. No production certification or `MODULE COMPLETE` claim.
+
+## Superseded checkpoint — before final five-row closure
 
 The candidate starts at `f635d790534c26e9f41113a63d92d2e8da094e5a` and the
 verified implementation/test candidate was pushed as

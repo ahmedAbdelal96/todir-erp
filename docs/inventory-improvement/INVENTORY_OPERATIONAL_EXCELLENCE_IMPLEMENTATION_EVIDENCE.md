@@ -1,6 +1,37 @@
 # Inventory Operational Excellence — Implementation Evidence
 
-## Latest current evidence — 2026-12-14
+## Latest verified bounded closure — 2026-12-14
+
+Tested implementation/test source: `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`.
+Ledger status is **109 PASS / 0 PARTIAL / 1 OWNER-APPROVED DEFERRED** among 110
+engineering rows; no module-completion or production-certification claim.
+
+- Disposable seeded PostgreSQL/real API/Vite/Chromium run
+  `inv-final-five-row-closure-20261214` applied 345 ordered scripts / 31
+  manifests and passed Playwright 2/2. It verified receipt/issue replay and
+  recovery plus an Enter-key barcode scan after a lost response. Independent
+  database checks show receipt effects `2 movements / 1 valuation / 1 fact /
+  1 journal / 2 journal lines` unchanged on replay, issue effects likewise
+  unchanged, and a scan replay increments count once. Owned container and bind
+  directory were removed.
+- The same issue journey confirms `InternalConsumption` is submitted and
+  persisted. Focused PostgreSQL acceptance verifies every line's purpose,
+  exact replay, changed-purpose conflict and zero duplicate stock/financial
+  effects. Purpose is now documented as optional in the Inventory OpenAPI
+  request schema, validated by the API contract gate.
+- Legal-entity timezone now drives date-input defaults throughout Inventory.
+  Formatter unit suite passed 11/11 with deterministic Cairo/New York boundary
+  vectors; real-stack receipt compared both displayed date defaults with the
+  entity timezone returned by `/api/v1/session/context`.
+- Root/frontend typecheck, architecture fixtures, localization, Vite build,
+  OpenAPI validation/drift and API Debug build passed after final source edits.
+  The focused POS repeated-read test passed 1/1 with the valid signed test
+  entitlement provisioned; prior unchanged POS functional evidence was reused.
+- The five reconciled rows and evidence mapping are recorded individually in
+  the Closure Ledger. IN29 and extended-capacity deferrals and human IN35 remain
+  separate.
+
+## Superseded acceptance snapshot — before final five-row closure
 
 Verified implementation/test candidate: `ec0800483f0c95c85b8b75938c9dc6bf0f334cad`.
 The only changes after its verification are this documentation, manifest and
