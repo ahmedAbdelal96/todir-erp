@@ -75,7 +75,7 @@ This supersedes the earlier pending-verification notes above for the bounded F0 
 
 | Track | Status | Meaning |
 |---|---|---|
-| F0 Engineering Completion | **BLOCKED — substantial implementation, targeted runtime evidence incomplete** | Build, Core/Architecture/frontend gates, seeded navigation acceptance, restart/replay, go-live, revocation and scope precedence are proven. Direct PostgreSQL evidence for concurrent workers, lease fencing, request-hash conflict, revocation before completion, and migration safety against representative existing rows is still missing. The applicable security gate is blocked by unavailable authorized credentials. |
+| F0 Engineering Completion | **COMPLETE** | The applicable engineering gates are satisfied. The final disposable PostgreSQL batch passed 5/5 targeted F0 cases, and the isolated disposable SecurityTests batch passed 7/7. No unrelated suite was rerun. |
 | Canonical Documentation Adoption | **COMPLETE for the authorized F0 staging/adoption package** | The 16-document candidate package and 16 SHA-256 entries still match; the F0 scope and engineering receipt are recorded here and in the closure register. This is not sector-pack approval. |
 | Business and Specialist Policy Approval | **BLOCKED** | P01–P15 remain unresolved external legal, tax, accounting, treasury, payments, inventory, projects, payroll and commercial decisions. |
 | Industry Implementation Readiness | **NOT READY** | No unrestricted Construction or Real Estate Development implementation is authorized. |
@@ -86,23 +86,21 @@ This supersedes the earlier pending-verification notes above for the bounded F0 
 | Requirement | Existing evidence | Disposition |
 |---|---|---|
 | A1 latest signed entitlement and fail-closed projection | Core 103/103; frontend 328/328; seeded `NavigationSecurityAcceptanceTests` 29/29; revocation and unknown/missing-state denial | **PASS for executed evidence**; no new suite repeated |
-| A2 legal-entity override and tenant fallback | Seeded scope-precedence and scope-conflict tests; direct API/navigation parity; migration policy validated 344 SQL files | **PASS for executed behavior**; existing-data migration safety remains unproven |
-| A3 durable activation/go-live | Seeded PostgreSQL/API test proved activation, persisted `AwaitingGoLive`, host restart replay with same operation and one attempt, go-live, audit and usable warehouse | **PASS for restart/replay/go-live evidence** |
-| A3 concurrent worker protection and lease fencing | Advisory-lock and `lease_epoch` fenced SQL paths reviewed in source; no dedicated PostgreSQL race/stale-worker test was executed | **NOT PROVEN** |
-| A3 idempotency and request hash | Same-key replay retained one operation and one attempt; no changed-payload replay test was executed | **Replay PASS; hash-conflict NOT PROVEN** |
-| A3 revocation before completion | Post-activation revocation denied a new POS activation and created no operation; no mid-flight revocation-before-completion test was executed | **Post-revocation PASS; required timing variant NOT PROVEN** |
-| A4 ordinary ERP/security regression | Backend build 0 warnings/errors; Core 103/103; Architecture 23/23; frontend typecheck and architecture PASS; seeded navigation/finance acceptance PASS | **PASS for executed scope; security project blocked** |
+| A2 legal-entity override and tenant fallback | Seeded scope-precedence and scope-conflict tests; direct API/navigation parity; migration policy validated 344 SQL files; representative existing-data forward-migration test | **PASS** |
+| A3 durable activation/go-live | Seeded PostgreSQL/API test proved activation, persisted `AwaitingGoLive`, host restart replay with same operation and one attempt, go-live, audit and usable warehouse | **PASS** |
+| A3 concurrent worker protection and lease fencing | Disposable PostgreSQL `F0_ConcurrentActivationWorkersHaveOneDurableWinner` and `F0_StaleLeaseCannotFinalizeAfterLeaseEpochChanges` | **PASS** — 1 durable operation/attempt and stale epoch updates affected 0 rows |
+| A3 idempotency and request hash | Changed-payload replay in the restart/replay acceptance and the final 5-test disposable batch | **PASS** — same key with different payload returned `409 module.operation_idempotency_conflict` |
+| A3 revocation before completion | Disposable PostgreSQL `F0_EntitlementRevocationBeforeActivationCompletionRejectsCompletion` | **PASS** — entitlement was revoked after `AwaitingGoLive`; completion returned `403 module.go_live_not_entitled` and created no go-live operation |
+| A4 ordinary ERP/security regression | Backend build 0 warnings/errors; Core 103/103; Architecture 23/23; frontend typecheck and architecture PASS; seeded navigation/finance acceptance PASS; isolated SecurityTests 7/7 | **PASS** |
 
 ### Security verification
 
-The applicable gate is `backend/Tests/Security/SecurityTests.csproj`: F0 changes affect tenant/entity scope and effective-access enforcement, so this gate remains relevant. It was executed once with the documented development shape for `TODIR_P04_ADMIN_CONNECTION` and failed all 7 tests at PostgreSQL authentication with SQLSTATE `28P01` for `postgres`. The canonical Compose endpoint `127.0.0.1:15432` was also TCP-unavailable. No password reset, privilege change, RLS weakening or bypass was attempted.
-
-Exact external action required: expose the authorized development PostgreSQL admin connection by starting the existing Compose service on `127.0.0.1:15432` with its already-provisioned `TODIR_DEV_POSTGRES_ADMIN_PASSWORD`, or provide that approved connection through the existing environment mechanism; then rerun only `dotnet test backend/Tests/Security/SecurityTests.csproj`.
+The gate applies because F0 changes affect tenant/entity scope and effective-access enforcement. It passed on the repository-supported isolated disposable path, which generated temporary admin/runtime credentials and supplied `TODIR_P04_ADMIN_CONNECTION` without touching the user's development database: `f0-final-security-20261214`, `dotnet test backend/Tests/Security/SecurityTests.csproj -c Release --no-build` — **7/7**. The tests that alter `erp_app` password were therefore isolated and cleaned up by the runner. No shared role, privilege or database was changed.
 
 ### Ownership review
 
-`backend/Tests/Modules/Inventory/InventoryPostgresIntegrationTests.cs` remains unrelated parallel work and is deliberately excluded from F0 staging/commit. The `adjustments-tab.tsx` date-rendering correction is retained as F0-A4 work: it fixes a governed localization defect discovered by the final frontend architecture gate, without changing Inventory business ownership or workflow semantics. The navigation fixture changes are F0-owned because they encode the A1 fail-closed lifecycle projection contract.
+All current Inventory worktree changes remain unrelated parallel work and are deliberately excluded from this closeout commit. The earlier `frontend/modules/inventory/features/adjustments/adjustments-tab.tsx` date-rendering correction is already part of the accepted F0 baseline because it was the narrow governed localization fix required by the F0 frontend architecture gate; it does not authorize or absorb the current Inventory reservations/localization work, which remains separately owned. The navigation fixture changes are F0-owned because they encode the A1 fail-closed lifecycle projection contract.
 
 ### Next executable action
 
-After the authorized database connection is available, run only the missing targeted evidence: one PostgreSQL race/replay/hash-conflict/fencing test path, one mid-flight entitlement-revocation path, one forward migration against a representative existing snapshot with duplicate preflight inspection, and the SecurityTests project. Do not rerun the already passing suites unless one of these changes affects them. Do not start W2, Construction, or Real Estate implementation.
+Engineering closeout is complete. Preserve the separate specialist and commercial gates, and begin only the exact W1 Foundation scope recorded in the closure register after its listed adoption prerequisites are accepted. Do not start W2, Construction, or Real Estate implementation.

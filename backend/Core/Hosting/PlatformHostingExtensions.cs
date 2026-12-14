@@ -17,6 +17,7 @@ using Core.Services;
 using Core.Transactions;
 using Core.Messaging;
 using System.Text;
+using System.Text.Json;
 using Core.Security;
 using Core.Authorization;
 using Core.Ai;
@@ -689,10 +690,10 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await surfaceStore.ListModuleInstancesAsync(new(tenantId), offset ?? 0, limit ?? 100, cancellationToken)); }
             catch (ArgumentOutOfRangeException exception) { return Problem(StatusCodes.Status400BadRequest, "platform.pagination_invalid", exception.Message); }
         }).RequireAuthorization();
-        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/activate", async (Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
-            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, context, commands, subjectStore, authorizer, mfa, policy, goLive: false, cancellationToken)).RequireAuthorization();
-        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/go-live", async (Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
-            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, context, commands, subjectStore, authorizer, mfa, policy, goLive: true, cancellationToken)).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/activate", async (Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, requestPayload, context, commands, subjectStore, authorizer, mfa, policy, goLive: false, cancellationToken)).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/go-live", async (Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+            await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, requestPayload, context, commands, subjectStore, authorizer, mfa, policy, goLive: true, cancellationToken)).RequireAuthorization();
         group.MapGet("/tenants/{tenantId:guid}/settings", async (Guid tenantId, int? offset, int? limit, HttpContext context, IPlatformAdminSurfaceStore surfaceStore, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             if (!await HasTenantPermissionAsync(context, new(tenantId), "platform.settings.read", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
@@ -869,7 +870,7 @@ public static class PlatformHostingExtensions
         return subject is not null && authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
     }
 
-    private static async Task<IResult> RunModuleLifecycleCommandAsync(Guid tenantId, Guid moduleInstanceId, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, bool goLive, CancellationToken cancellationToken)
+    private static async Task<IResult> RunModuleLifecycleCommandAsync(Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, bool goLive, CancellationToken cancellationToken)
     {
         var tenant = new TenantId(tenantId);
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ||
@@ -882,8 +883,8 @@ public static class PlatformHostingExtensions
         try
         {
             var result = goLive
-                ? await commands.GoLiveAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, cancellationToken)
-                : await commands.ActivateAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, cancellationToken);
+                ? await commands.GoLiveAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, requestPayload, cancellationToken)
+                : await commands.ActivateAsync(tenant, moduleInstanceId, actorId, membershipId, idempotencyKey, requestPayload, cancellationToken);
             return Results.Ok(result);
         }
         catch (KeyNotFoundException) { return Results.NotFound(); }

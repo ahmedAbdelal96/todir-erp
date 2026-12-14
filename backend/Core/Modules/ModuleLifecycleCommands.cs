@@ -18,13 +18,13 @@ public sealed class NpgsqlModuleLifecycleCommandService(
     IEntitlementSnapshotStore entitlements,
     IEntitlementVerifier entitlementVerifier)
 {
-    public Task<ModuleLifecycleCommandResult> ActivateAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, CancellationToken cancellationToken = default)
-        => ExecuteAsync(tenantId, moduleInstanceId, actorId, membershipId, idempotencyKey, completeGoLive: false, cancellationToken);
+    public Task<ModuleLifecycleCommandResult> ActivateAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, JsonElement? requestPayload = null, CancellationToken cancellationToken = default)
+        => ExecuteAsync(tenantId, moduleInstanceId, actorId, membershipId, idempotencyKey, requestPayload, completeGoLive: false, cancellationToken);
 
-    public Task<ModuleLifecycleCommandResult> GoLiveAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, CancellationToken cancellationToken = default)
-        => ExecuteAsync(tenantId, moduleInstanceId, actorId, membershipId, idempotencyKey, completeGoLive: true, cancellationToken);
+    public Task<ModuleLifecycleCommandResult> GoLiveAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, JsonElement? requestPayload = null, CancellationToken cancellationToken = default)
+        => ExecuteAsync(tenantId, moduleInstanceId, actorId, membershipId, idempotencyKey, requestPayload, completeGoLive: true, cancellationToken);
 
-    private async Task<ModuleLifecycleCommandResult> ExecuteAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, bool completeGoLive, CancellationToken cancellationToken)
+    private async Task<ModuleLifecycleCommandResult> ExecuteAsync(TenantId tenantId, Guid moduleInstanceId, Guid actorId, Guid membershipId, string idempotencyKey, JsonElement? requestPayload, bool completeGoLive, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 128) throw new ArgumentException("module.operation_idempotency_key_invalid");
         var (instance, dependencies) = await LoadScopedStateAsync(tenantId, moduleInstanceId, cancellationToken);
@@ -32,7 +32,7 @@ public sealed class NpgsqlModuleLifecycleCommandService(
         var snapshot = await entitlements.LoadLatestAsync(tenantId, cancellationToken);
         EnsureEntitled(manifest, snapshot, entitlementVerifier, completeGoLive ? "module.go_live_not_entitled" : "module.not_entitled");
         var operationType = completeGoLive ? "go_live" : "activate";
-        var requestHash = ComputeRequestHash(tenantId, instance, manifest, actorId, membershipId, completeGoLive);
+        var requestHash = ComputeRequestHash(tenantId, instance, manifest, actorId, membershipId, requestPayload, completeGoLive);
         var operation = await LoadOrCreateOperationAsync(tenantId, instance, actorId, membershipId, operationType, idempotencyKey, requestHash, snapshot?.SnapshotVersion, cancellationToken);
         if (operation.Result is not null) return operation.Result;
         if (completeGoLive && (!manifest.Lifecycle.SupportsGoLive || instance.Status != ModuleInstanceStatus.AwaitingGoLive))
@@ -303,8 +303,9 @@ public sealed class NpgsqlModuleLifecycleCommandService(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private static string ComputeRequestHash(TenantId tenantId, ModuleInstance instance, ModuleManifest manifest, Guid actorId, Guid membershipId, bool completeGoLive)
+    private static string ComputeRequestHash(TenantId tenantId, ModuleInstance instance, ModuleManifest manifest, Guid actorId, Guid membershipId, JsonElement? requestPayload, bool completeGoLive)
     {
+        var payloadJson = requestPayload?.GetRawText() ?? "null";
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             tenant = tenantId.Value,
@@ -315,6 +316,7 @@ public sealed class NpgsqlModuleLifecycleCommandService(
             manifest = manifest.Version,
             actorId,
             membershipId,
+            requestPayload = payloadJson,
             mode = completeGoLive ? "go_live" : "activate"
         });
         return Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();

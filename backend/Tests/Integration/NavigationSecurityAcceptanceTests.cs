@@ -815,6 +815,9 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         Assert.Equal(1, activated.GetProperty("attemptCount").GetInt32());
 
         var operationId = activated.GetProperty("operationId").GetGuid();
+        var changedPayloadReplay = await fixture.PostAsync(firstClient, activationPath, new { changed = true }, activationKey);
+        Assert.Equal(HttpStatusCode.Conflict, changedPayloadReplay.StatusCode);
+        Assert.Equal("module.operation_idempotency_conflict", (await changedPayloadReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and id=$2 and status='AwaitingGoLive' and result_json is not null", fixture.Tenant.Value, operationId));
         Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and correlation_id=$2 and action='activate'", fixture.Tenant.Value, operationId));
 
@@ -859,6 +862,162 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         Assert.Equal("module.not_entitled", JsonSerializer.Deserialize<JsonElement>(deniedPosBody).GetProperty("code").GetString());
         Assert.Equal("Requested", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, posInstanceId));
         Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key='revoked-pos-activation-v1'", fixture.Tenant.Value));
+    }
+
+    [Fact]
+    public async Task F0_ConcurrentActivationWorkersHaveOneDurableWinner()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var instanceId = await fixture.PrepareActivationAsync("quality", includeDependencies: true);
+        await fixture.GrantTenantPermissionAsync("platform.module.activate");
+
+        using var firstClient = fixture.CreateClient();
+        using var secondClient = fixture.CreateClient();
+        await fixture.LoginAsync(firstClient);
+        var mfa = fixture.GetRequiredService<MfaCredentialManager>();
+        var enrollment = await mfa.EnrollAsync(fixture.IdentityId);
+        await fixture.LoginWithMfaAsync(secondClient, enrollment.SecretBase32);
+        await fixture.StepUpAsync(firstClient, enrollment.SecretBase32);
+
+        var path = $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{instanceId:D}/activate";
+        var responses = await Task.WhenAll(
+            fixture.PostAsync(firstClient, path, new { mode = "concurrent" }, "f0-concurrent-quality-v1"),
+            fixture.PostAsync(secondClient, path, new { mode = "concurrent" }, "f0-concurrent-quality-v1"));
+
+        Assert.All(responses, response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2", fixture.Tenant.Value, "f0-concurrent-quality-v1"));
+        Assert.Equal(1L, await fixture.ScalarAsync("select attempt_count from platform.module_operation where tenant_id=$1 and idempotency_key=$2", fixture.Tenant.Value, "f0-concurrent-quality-v1"));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.audit_entry where tenant_id=$1 and action='activate' and metadata_json->>'operationId' is not null and correlation_id = (select id from platform.module_operation where tenant_id=$1 and idempotency_key=$2)", fixture.Tenant.Value, "f0-concurrent-quality-v1"));
+    }
+
+    [Fact]
+    public async Task F0_EntitlementRevocationBeforeActivationCompletionRejectsCompletion()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var instanceId = await fixture.PrepareActivationAsync("quality", includeDependencies: true);
+        await fixture.GrantTenantPermissionAsync("platform.module.activate");
+
+        using var client = fixture.CreateClient();
+        await fixture.LoginAsync(client);
+        var mfa = fixture.GetRequiredService<MfaCredentialManager>();
+        var enrollment = await mfa.EnrollAsync(fixture.IdentityId);
+        await fixture.StepUpAsync(client, enrollment.SecretBase32);
+
+        var activation = await fixture.PostAsync(client,
+            $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{instanceId:D}/activate",
+            new { mode = "revocation-race" }, "f0-revocation-race-v1");
+        Assert.Equal(HttpStatusCode.OK, activation.StatusCode);
+        Assert.Equal("AwaitingGoLive", (await activation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("moduleStatus").GetString());
+
+        await fixture.ReplaceEntitlementAsync(2, ["banking", "crm", "inventory", "accounting", "sales", "purchasing", "pos", "catalog", "pricing", "payments", "invoicing", "subledger", "tax"]);
+
+        var response = await fixture.PostAsync(client,
+            $"/api/v1/tenants/{fixture.Tenant.Value:D}/modules/{instanceId:D}/go-live",
+            new { mode = "revocation-race" }, "f0-revocation-go-live-v1");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("module.go_live_not_entitled", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal("AwaitingGoLive", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, instanceId));
+        Assert.Equal(0L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and idempotency_key=$2", fixture.Tenant.Value, "f0-revocation-go-live-v1"));
+    }
+
+    [Fact]
+    public async Task F0_StaleLeaseCannotFinalizeAfterLeaseEpochChanges()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var instanceId = await fixture.PrepareActivationAsync("quality", includeDependencies: true);
+        var operationId = Guid.CreateVersion7();
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            insert into platform.module_operation(id,tenant_id,module_instance_id,operation_type,status,requested_by,idempotency_key,started_at,operation_step,attempt_count,updated_at,request_hash,expected_entitlement_version,lease_epoch,lease_until)
+            values('{operationId}','{fixture.Tenant.Value}','{instanceId}','activate','Running','{fixture.IdentityId.Value}','f0-stale-lease-v1',now(),'provisioning',1,now(),'stale-proof',1,1,now()+interval '5 minutes');
+            update platform.module_operation set lease_epoch=2 where tenant_id='{fixture.Tenant.Value}' and id='{operationId}';
+            reset app.tenant_id;
+            reset role;
+            """);
+
+        var staleProgress = await fixture.ScalarAsync("""
+            update platform.module_instance set status='Provisioning'
+            where tenant_id=$1 and id=$2 and exists (
+                select 1 from platform.module_operation where tenant_id=$1 and id=$3 and lease_epoch=$4 and status='Running'
+            )
+            returning 1
+            """, fixture.Tenant.Value, instanceId, operationId, 1L);
+        Assert.Equal(0L, staleProgress);
+
+        var staleOutcome = await fixture.ScalarAsync("""
+            update platform.module_operation set status='Completed', lease_until=null
+            where tenant_id=$1 and id=$2 and lease_epoch=$3 and status='Running'
+            returning 1
+            """, fixture.Tenant.Value, operationId, 1L);
+        Assert.Equal(0L, staleOutcome);
+        Assert.Equal("Running", await fixture.ScalarTextAsync("select status from platform.module_operation where tenant_id=$1 and id=$2", fixture.Tenant.Value, operationId));
+        Assert.Equal("Requested", await fixture.ScalarTextAsync("select status from platform.module_instance where tenant_id=$1 and id=$2", fixture.Tenant.Value, instanceId));
+    }
+
+    [Fact]
+    public async Task F0_ForwardMigrationsRejectInvalidExistingScopeRowsAndPreserveValidOperations()
+    {
+        await using var fixture = await NavSecurityFixture.CreateAsync();
+        var targetInstanceId = await fixture.PrepareActivationAsync("quality", includeDependencies: true);
+        var duplicateA = Guid.CreateVersion7();
+        var duplicateB = Guid.CreateVersion7();
+        var invalidTenant = Guid.CreateVersion7();
+        var invalidEntity = Guid.CreateVersion7();
+        var oldOperationId = Guid.CreateVersion7();
+        var scopeMigration = Path.Combine(FindRepositoryRoot(), "backend", "DbMigrator", "Database", "bootstrap", "platform-kernel-forward-fix-module-instance-scope-identity.sql");
+        var recoveryMigration = Path.Combine(FindRepositoryRoot(), "backend", "DbMigrator", "Database", "bootstrap", "platform-kernel-forward-fix-module-operation-recovery.sql");
+
+        await fixture.ExecuteAdminSqlAsync("""
+            drop index if exists platform.ux_module_instance_tenant_identity;
+            drop index if exists platform.ux_module_instance_legal_entity_identity;
+            alter table platform.module_instance drop constraint if exists module_instance_scope_identity_check;
+            alter table platform.module_operation drop constraint if exists module_operation_lease_epoch_check;
+            alter table platform.module_operation drop constraint if exists module_operation_attempt_count_check;
+            alter table platform.module_operation drop column if exists lease_epoch;
+            alter table platform.module_operation drop column if exists request_hash;
+            alter table platform.module_operation drop column if exists expected_entitlement_version;
+            """);
+
+        await fixture.ExecuteAdminSqlAsync($"""
+            set role erp_owner;
+            set app.tenant_id = '{fixture.Tenant.Value}';
+            insert into platform.module_instance(id,tenant_id,module_id,scope_type,scope_id,status,manifest_version,version)
+            values
+                ('{duplicateA}','{fixture.Tenant.Value}','f0-migration-duplicate','tenant',null,'Requested','1.0.0',1),
+                ('{duplicateB}','{fixture.Tenant.Value}','f0-migration-duplicate','tenant',null,'Requested','1.0.0',1),
+                ('{invalidTenant}','{fixture.Tenant.Value}','f0-migration-invalid','tenant','{fixture.EntityA}','Requested','1.0.0',1),
+                ('{invalidEntity}','{fixture.Tenant.Value}','f0-migration-invalid-entity','legal_entity',null,'Requested','1.0.0',1);
+            insert into platform.module_operation(id,tenant_id,module_instance_id,operation_type,status,requested_by,idempotency_key,started_at)
+            values('{oldOperationId}','{fixture.Tenant.Value}','{targetInstanceId}','activate','Requested','{fixture.IdentityId.Value}','f0-old-operation-v1',now());
+            reset app.tenant_id;
+            reset role;
+            """);
+
+        var duplicateFailure = await Assert.ThrowsAsync<PostgresException>(() => fixture.ExecuteAdminSqlFileAsync(scopeMigration));
+        Assert.Contains("platform.module_instance_scope_identity_conflict", duplicateFailure.MessageText, StringComparison.Ordinal);
+        await fixture.ExecuteAdminSqlAsync($"delete from platform.module_instance where tenant_id='{fixture.Tenant.Value}' and id in ('{duplicateA}','{duplicateB}');");
+
+        var invalidFailure = await Assert.ThrowsAsync<PostgresException>(() => fixture.ExecuteAdminSqlFileAsync(scopeMigration));
+        Assert.Contains("platform.module_instance_scope_identity_invalid", invalidFailure.MessageText, StringComparison.Ordinal);
+        await fixture.ExecuteAdminSqlAsync($"delete from platform.module_instance where tenant_id='{fixture.Tenant.Value}' and id in ('{invalidTenant}','{invalidEntity}');");
+
+        await fixture.ExecuteAdminSqlFileAsync(scopeMigration);
+        await fixture.ExecuteAdminSqlFileAsync(recoveryMigration);
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from platform.module_operation where tenant_id=$1 and id=$2 and idempotency_key=$3 and attempt_count=0 and lease_epoch=0 and request_hash=''", fixture.Tenant.Value, oldOperationId, "f0-old-operation-v1"));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from pg_constraint where conrelid='platform.module_instance'::regclass and conname='module_instance_scope_identity_check'"));
+        Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from pg_constraint where conrelid='platform.module_operation'::regclass and conname='module_operation_lease_epoch_check'"));
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "backend", "DbMigrator", "DbMigrator.csproj"))) return current.FullName;
+            current = current.Parent;
+        }
+        throw new DirectoryNotFoundException("Repository root was not found from the integration test output directory.");
     }
 
     private static string Totp(string secretBase32, DateTimeOffset now)
@@ -2893,6 +3052,11 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
             await admin.OpenAsync();
             await using var command = new NpgsqlCommand(sql, admin);
             await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task ExecuteAdminSqlFileAsync(string path)
+        {
+            await ExecuteAdminSqlAsync(await File.ReadAllTextAsync(path));
         }
 
         public async ValueTask DisposeAsync()
