@@ -1,52 +1,77 @@
-# Inventory Intelligence — local acceptance
+# Inventory Intelligence — final local correction acceptance
 
-Date: 2026-12-15 (Africa/Cairo). Baseline: `5d10204b22d2c49ab9f7ddaef6fba3d9fec79360`. Tested source tree: `d1fe323595f6d253950b42827347bec5e9d9622f` (Git tree with the final production, test and skill changes staged; documentation updates follow). The delivery commit contains the same source.
+Date: 2026-12-15 (Africa/Cairo). Assignment baseline: `d7987602c62b53b1feea932b88aa80c480ed2231`. Tested source and evidence tree: `a4334d080bccbb7de13917529d5a26701a7bb310`.
 
-**Disposition: NOT COMPLETE.** The supported analysis workflows and the evidence below passed locally. A valued Sales return exposed a pre-existing owner integration limitation described below. Human Product/Operational approval and production certification remain separate.
+**Disposition: READY FOR EXPLICIT PRODUCT OWNER REVIEW** for the bounded Inventory Intelligence correction scope. The corrections and listed local gates passed. This is not human approval, production certification, or `MODULE COMPLETE`.
 
 ## Scope and governance
 
-The Inventory Intelligence specification is [here](../../INVENTORY_INTELLIGENCE_SPECIFICATION.md). The root and scoped manuals, Product Engineering Principles, backend, analysis and frontend architect skills, and canonical Inventory and affected owner packs governed the combined work. The implementation follows the existing Analysis worker and publication lifecycle, typed owner reads, scoped permissions and saved-result-first UI.
+The canonical [Inventory Intelligence specification](../../INVENTORY_INTELLIGENCE_SPECIFICATION.md), root/backend/frontend manuals, Product Engineering Principles, and the ERP backend, frontend, and analysis architect skills governed this combined correction. The applicable Inventory, Analysis, Sales, Manufacturing, Ledger, Catalog, and Purchasing owner contracts remained in scope. The product remains saved-result-first and review-only. It does not purchase, transfer, issue, or adjust stock automatically.
 
-The workspace exposes physical/free/reserved/restricted stock, expiry, negative stock, observed movement, value where authorized, coverage, supported demand and supply, and review candidates for shortages, purchase needs/duplicates, redistribution, expiry, restricted stock, transfers, reservations, adjustments and nonmoving capital. Recommendations do not execute transactions. Source completeness is explicit; a transient optional-owner failure discards that owner's partial population and suppresses dependent purchasing decisions. Mandatory Inventory, authorization, invalid snapshot and population-limit failures still fail closed.
+The original baseline is preserved. Corrected movement and demand semantics increment the Analysis definition/policy version to 2. Historical results are not rewritten. Financial and business facts remain owner-sourced, scoped, and explicit when unavailable.
+
+## Independent review disposition
+
+| Finding | Correction and independent proof | Disposition |
+|---|---|---|
+| Historical movement disappeared with zero current balance | Activity aggregation is read independently from current stock positions. `DepletedLotActivityRemainsVisibleAndReturnsAndReversalsReduceNetConsumption` asserts 100 units of historical issues remain visible while current stock is 50, returns reduce net consumption, and no false nonmoving recommendation is emitted. The real-stack Sales issue also depleted its product to zero and remained visible as an issue without a coverage-days claim. | PASS for product-level historical activity and zero-balance depletion. Lot-specific source allocation is not represented as an independent metric. |
+| Demand horizons and reservation lineage | `FutureConfirmedDemandOutsideActivityPeriodStillUsesCurrentFreeStock` verifies free stock 20 against confirmed demand 100 produces exactly 80 uncovered. Reservation tests prove linked demand is deducted once, conflicting reservations suppress the decision, and Manufacturing demand is retained. Undated demand stays undated. | PASS |
+| Redistribution and purchase decisions | Source stock is protected for Sales and Manufacturing requirements. `RedistributionIsBoundedByDestinationNeedAndSourceSurplusAfterProtectingSourceDemand` and `RedistributionProtectsUnassignedManufacturingRequirementsAndSuppressesUnprovenSourceSurplus` verify bounded movement candidates and suppression when surplus is not proven. Purchase review does not invent an arrival date. | PASS |
+| Financial and source authorization | Owner Inventory cost/valuation authorization is required in addition to Analysis value access. Current access is checked through run, extraction, result, evidence, recommendation, review, and history boundaries. Real browser revocation removed cached unauthorized data and denied result/evidence/recommendation/review reads; foreign-entity access was denied. Financially restricted screenshots contain no inventory carrying values. | PASS for the exercised real-stack scopes and revocations |
+| Valued Sales returns | Real valued stock began at quantity 1 and 4 EGP carrying value, was issued, then returned as 0.4 and 0.6. Independent SQL expected 1.6 and 2.4 EGP return value, 4 EGP total, two posted accounting facts, two posted journals, and equal debit/credit totals of 4 EGP. Persisted stock and cost state returned to quantity 1/value 4 EGP. Exact replay created no extra operation; changed replay returned 409. | PASS |
+| Saved-result-first behavior | The real UI shows the latest authorized compatible saved result with its original stock snapshot and activity period. Filter edits, route visits, and reload do not submit a run. A prior result stays visible during a refresh and after cancellation or failed source-lifecycle publication. | PASS |
+| Prioritization and usability | Candidate sorting occurs before the 100-item output bound. `HighPriorityShortageSurvivesTheRecommendationOutputLimit` proves a high-priority shortage survives 101 lower-priority candidates and the result reports omitted recommendations. Owner navigation and evidence actions are visible in the real populated workspace. | PASS |
+| Bounded reads and extraction | Inventory movement, negative-stock, reservation, demand, and supply populations are separately paged and bounded by the configured total fact limit. Owner reads use repeatable-read snapshots; missing cursors, incomplete populations, and invalid boundaries fail closed. A focused migrated-PostgreSQL measurement captured 7 source-read commands, one balance page, one activity page, one activity aggregate command, and one activity-population count command. `EXPLAIN ANALYZE BUFFERS` over the two seeded movement rows used `stock_movement_history_idx`, returned one aggregate row, and reported 0.340 ms execution, 6.875 ms planning, 8 shared-hit execution buffers, and 487 shared-hit planning buffers. This is a small Development Seed measurement, not a multi-page or capacity benchmark. | PASS for bounded correctness and the measured seeded read path. No million-scale capacity claim is made. |
+| Live product evidence | Ten final screenshots were captured from the real migrated PostgreSQL, API, AnalysisWorker, Vite, and Chromium run, then visually inspected for direction, layout, disclosure, persisted result state, and the active/failed refresh states. | PASS |
 
 ## Local verification
 
-| Gate | Result |
+| Gate | Final result |
 |---|---|
-| Full Analysis suite on migrated PostgreSQL | **68/68 PASS**, 0 skipped, including 16 PostgreSQL cases |
-| Inventory Intelligence analyzer | **21/21 PASS**, including three injected mid-page owner timeouts; these are unit fault injections, not a live database outage drill |
-| Real API, worker, PostgreSQL, Vite and Chromium | **2/2 PASS**; 346 ordered migration scripts and canonical Development Seed, isolated admin/runtime roles |
-| Frontend | **334/334 PASS** and typecheck, architecture/localization PASS in the earlier unchanged frontend production snapshot |
-| API drift / module manifests / migration policy / release controls | **66 paths / 33 manifests / 349 SQL files / 73 controls PASS**, previously verified; API shape and migrations unchanged in the final correction |
-| API and AnalysisWorker Release builds | **PASS**, 0 warnings / 0 errors after final backend changes |
+| Analysis suite, migrated PostgreSQL | **73/73 PASS**, zero skipped. The suite includes the PostgreSQL integration cases. |
+| Inventory suite, migrated PostgreSQL | **47/47 PASS**, zero skipped |
+| Focused Inventory read measurement | **1/1 PASS** on a separate migrated Development Seed database; [captured command counts and query plan](logs/inventory-read-measurement.log) |
+| Sales suite, migrated PostgreSQL | **2/2 PASS**, zero skipped |
+| Ledger suite | **59/60 PASS** in the grouped campaign; the single worker-recovery test initially lacked a broker because that campaign had RabbitMQ disabled. The exact worker-recovery test then passed **1/1** on a separate seeded disposable database with local RabbitMQ. No Ledger source change was made to address this harness configuration. |
+| Real browser/API/Worker/PostgreSQL | **2/2 Playwright PASS** on the final source tree |
+| API Release build | **PASS**, 0 warnings, 0 errors |
+| AnalysisWorker Release build | **PASS**, 0 warnings, 0 errors |
+| Frontend typecheck, architecture/localization, broader unit suite | Previously passed on the unchanged frontend production sources: typecheck PASS, architecture/localization PASS, frontend 334/334. The current real browser exercised the final frontend source. |
 
-Commands: `dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj -c Release --no-restore -m:1 --filter FullyQualifiedName~InventoryIntelligenceAnalyzerTests`; `dotnet build backend/Api/Api.csproj -c Release --no-restore -m:1`; same for `backend/AnalysisWorker/AnalysisWorker.csproj`. The existing disposable PostgreSQL runner applied migrations and seed, ran `pnpm exec playwright test tests/e2e/inventory-intelligence-real-stack.spec.ts --workers=1`, stopped the owned services, then ran `dotnet test backend/Tests/Modules/Analysis/AnalysisTests.csproj -c Release --no-build -m:1` with the separate analysis runtime/admin connections. The runner removed its owned container and bind storage.
+The grouped real-stack campaign used the existing disposable PostgreSQL runner, 346 ordered migration scripts, canonical Development Seed, distinct runtime/admin connections, API on `127.0.0.1:5080`, Vite on `127.0.0.1:5173`, and AnalysisWorker on `127.0.0.1:5092`. Test IDs were `invintel-review-20261215` and the focused Ledger retest `invintel-ledger-broker-retest-20261215b`. The read measurement used `invintel-read-measurement-20261215`. All disposable PostgreSQL runs completed and cleaned their runner-owned resources. The temporary RabbitMQ broker was also removed. An unrelated pre-existing container was preserved.
 
-## Actual runtime evidence
+The first browser attempt failed at session startup and its second page navigation saw Vite unavailable. API logs showed successful session-context responses. A subsequent instrumented run completed both browser cases, with session payload structure validated and no product failure. The initial Ledger failure was the deliberate empty broker setting in the grouped runner; it was not hidden, and the exact failing test was rerun successfully with a live local broker.
 
-- Concurrent equivalent intent: `01a2771f-b8df-72e9-aebc-2fe0703d6d6a`. Explicit saved UI result and persisted review: `01a2771f-c8b8-793b-9f29-eeb4fb4d7b3e`. Visit, reload and presentation filters submitted no jobs; concurrent requests shared one run. Every emitted recommendation resolved to persisted evidence; the evidence page stayed within 500 rows.
-- Cancelled refresh `01a2771f-f3c8-7895-8a0a-8435bac68ccd` and authorization-failed refresh `01a27720-4ac3-7762-b900-f133537b65f0` preserved the prior result in the browser. Revocation denied result, evidence, recommendation reads and review with 403; foreign-entity access was denied.
-- In-session warehouse switch `01a2771f-f764-721e-aafa-7723a1e8d054` did not start a run until explicitly requested; the saved scoped result carried the selected warehouse and omitted entity-level value.
-- Real issue, reversal, Sales return and instant transfer: issue run `01a27720-0edd-798d-a1ee-3e1a1b24cbc7`, return `01a27720-2c62-767a-8a27-8b7f02329ece`, transfer run `01a27720-317f-7e5b-9195-e593083c68e8`. Independent stock checks proved 0.75 / 0.25 after transfer. The issue was counted, its reversal and transfer were excluded, and a separate non-valuated Sales return increased the matching-unit return metric by one.
-- Real valued receipt: 20 EGP plus a separately approved 1.25 EGP correction = **21.25 EGP**; independent SQL verified quantity and on-hand remained 1, and the persisted entity metric matched.
-- Inspected [Arabic desktop](screenshots/ar-desktop.png), [Arabic recommendations](screenshots/ar-recommendations.png), [English desktop](screenshots/en-desktop.png), [Arabic mobile](screenshots/ar-mobile.png). Matching [API](logs/api.log), [worker](logs/worker.log), [Vite](logs/vite.log) and [Analysis test](logs/analysis-tests.log) logs are retained. API logs include local broker-unavailable retries; the Analysis worker and publication path completed independently.
+Logs are retained under [logs](logs/). The real browser run IDs are recorded in `playwright.log` and include:
 
-## Independent numerical and safety oracles
+- Concurrent equivalent intent `01a27932-3deb-73a8-a27a-1a47fa47bdcf`.
+- Published saved result and review `01a27932-8438-72f0-891b-708bbd8a7754`.
+- Cancelled refresh `01a27932-c65b-7152-8f2d-3bb399c7571b`.
+- Warehouse-scope refresh `01a27932-cbf4-775f-afb8-2fb9520d1d74`.
+- Issue, reversal, valued returns, and transfer runs `01a27932-fba9-75d9-93d4-3362792478e6`, `01a27933-4052-7ad8-b076-b35363340eeb`, `01a27933-422f-7372-b8f5-92b6373a0806`, and `01a27933-4ab0-7878-8325-a7739e5697c5`.
+- Source-revocation run `01a27933-75a0-78d6-8cd1-8a0a433b4f24` and failed lifecycle refresh `01a27933-9fba-7251-854c-59de996208eb`.
 
-| Oracle | Result |
+The separate real inventory-value oracle was independently reconciled from a 20 EGP receipt plus a posted 1.25 EGP value-only correction. Expected and persisted carrying value were **21.25 EGP**, with quantity and on-hand both remaining **1**.
+
+## Final screenshots
+
+All images below were captured after the final UI corrections and inspected. They show real persisted seed and acceptance data.
+
+| Journey | Screenshot |
 |---|---|
-| Physical 100 = free 60 + reserved 20 + QualityHold 15 + Damaged 5 | PASS, analyzer fixture |
-| Demand 80 − linked reservation 50 − free 10 = uncovered 20 | PASS, Sales and Manufacturing fixtures |
-| Redistribution bounded by destination need and source surplus | PASS, independent fixture |
-| Open PO without promised date stays undated | PASS |
-| Transfer, return, reversal and issue classification | PASS, real owner operations as described above |
-| Positive expired lot vs zero balance | PASS, analyzer fixture |
-| Missing source/value and unsupported dates | PASS for tested suppression; optional owner timeout tests discard partial pages and do not generate purchase-need recommendations |
-| Historical stock/FX, warehouse value allocation, turnover, arrival prediction and unapproved slow-moving threshold | Suppressed or deferred; no invented values or policy |
+| Arabic desktop workspace and saved result | [ar-desktop.png](screenshots/ar-desktop.png) |
+| Prioritized recommendations | [ar-recommendations.png](screenshots/ar-recommendations.png) |
+| Shortage recommendation and evidence | [ar-shortage-evidence.png](screenshots/ar-shortage-evidence.png) |
+| Financially authorized value view | [ar-financial-values.png](screenshots/ar-financial-values.png) |
+| Cost-restricted user view | [ar-financial-restricted.png](screenshots/ar-financial-restricted.png) |
+| Previous result while refresh is active | [ar-refresh-active.png](screenshots/ar-refresh-active.png) |
+| Newly published result | [ar-refresh-published.png](screenshots/ar-refresh-published.png) |
+| Previous result retained after failed refresh | [ar-refresh-failed-preserved.png](screenshots/ar-refresh-failed-preserved.png) |
+| English desktop | [en-desktop.png](screenshots/en-desktop.png) |
+| Arabic mobile, 390 px | [ar-mobile-390.png](screenshots/ar-mobile-390.png) |
 
-## Remaining owner limitation
+## Boundaries and approval
 
-A real Sales return for a perpetual-valued product returned HTTP 400 `sales.return_cross_module_failed`. Sales currently passes no unit cost to `ReceiveReturnAsync`, while Inventory requires it for valued returns. The successful classification fixture therefore uses a separate non-valuated product. Inventory Module 13 §171 and test §430 require the appropriate original/carrying context; a governed return-cost policy and the original issue allocation must be supplied by the owning workflow before claiming valued-return acceptance. This analysis does not invent a return cost or alter Sales accounting. This is an upstream owner workflow issue, not evidence that a missing return was posted.
+No known material defect remains in the bounded correction assignment. Historical stock reconstruction and historical FX, warehouse-level carrying-value allocation, financial turnover without compatible cost history, supplier-arrival prediction, and slow-movement thresholds without approved policy remain suppressed or deferred. Optional-source timeout handling has injected-failure evidence; a live outage drill is not claimed. Million-scale capacity and production certification were not run.
 
-Sales/Collections financial baseline evidence remains historical and was not rerun: their formulas were unchanged. POS completed checkout is fulfilled, not outstanding demand; physical consumption is represented by Inventory issues. No production exposure or `MODULE COMPLETE` claim is made.
+Explicit Product Owner review and any operational approval remain outstanding. Production exposure remains disabled. This delivery does not declare `MODULE COMPLETE`.

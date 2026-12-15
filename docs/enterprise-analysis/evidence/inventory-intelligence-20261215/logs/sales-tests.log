@@ -1,0 +1,10 @@
+  Primitives -> D:\Web\full-projects\todir-erp\backend\Shared\Primitives\bin\Release\net10.0\Shared.Primitives.dll
+  BuildingBlocks -> D:\Web\full-projects\todir-erp\backend\Shared\BuildingBlocks\bin\Release\net10.0\Shared.BuildingBlocks.dll
+  Contracts -> D:\Web\full-projects\todir-erp\backend\Shared\Contracts\bin\Release\net10.0\Shared.Contracts.dll
+  Core -> D:\Web\full-projects\todir-erp\backend\Core\bin\Release\net10.0\Core.dll
+  Sales -> D:\Web\full-projects\todir-erp\backend\Modules\Sales\bin\Release\net10.0\Modules.Sales.dll
+  SalesTests -> D:\Web\full-projects\todir-erp\backend\Tests\Modules\Sales\bin\Release\net10.0\SalesTests.dll
+Test run for D:\Web\full-projects\todir-erp\backend\Tests\Modules\Sales\bin\Release\net10.0\SalesTests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 234 ms - SalesTests.dll (net10.0)

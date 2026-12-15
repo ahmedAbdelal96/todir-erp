@@ -204,6 +204,27 @@ export const inventoryIntelligenceApi = {
     const query = buildInventoryAnalysisHistoryQuery(legalEntityId, branchId, cursor);
     return httpClient<InventoryAnalysisRunPage>(`/api/v1/analysis/runs?${query}`, entityOptions(legalEntityId, {}, signal));
   },
+  latestRun(request: {
+    readonly legalEntityId: string;
+    readonly branchId: string | null;
+    readonly warehouseId: string | null;
+    readonly includeFinancialValues: boolean;
+    readonly expiryHorizonDays?: number;
+    readonly fromDate?: string;
+    readonly toDate?: string;
+  }, signal?: AbortSignal) {
+    const query = new URLSearchParams({
+      legalEntityId: request.legalEntityId,
+      includeFinancialValues: String(request.includeFinancialValues)
+    });
+    if (request.branchId) query.set("branchId", request.branchId);
+    if (request.warehouseId) query.set("warehouseId", request.warehouseId);
+    if (request.expiryHorizonDays !== undefined) query.set("expiryHorizonDays", String(request.expiryHorizonDays));
+    if (request.fromDate) query.set("fromDate", request.fromDate);
+    if (request.toDate) query.set("toDate", request.toDate);
+    return httpClient<InventoryAnalysisRun | null>(`/api/v1/analysis/inventory-intelligence/latest?${query}`,
+      entityOptions(request.legalEntityId, {}, signal));
+  },
   status(runId: string, legalEntityId: string, signal?: AbortSignal) {
     return httpClient<InventoryAnalysisRun>(`/api/v1/analysis/runs/${encodeURIComponent(runId)}`, entityOptions(legalEntityId, {}, signal));
   },
@@ -242,6 +263,7 @@ export const INVENTORY_METRIC_LABEL_KEYS: Readonly<Record<string, string>> = {
   "stock-status.scrappending": "metrics.scrapPending",
   "stock-status.intransit": "metrics.inTransit",
   "expired-positive-stock": "metrics.expiredStock",
+  "negative-stock-incidents": "metrics.negativeStockIncidents",
   "observed-issues": "metrics.observedIssues",
   "observed-issues-by-product": "metrics.observedIssues",
   "issue-movement-frequency": "metrics.issueMovementFrequency",
@@ -254,6 +276,7 @@ export const INVENTORY_METRIC_LABEL_KEYS: Readonly<Record<string, string>> = {
   "category.confirmed-demand": "metrics.confirmedDemand",
   "category.reserved-demand": "metrics.reservedDemand",
   "category.uncovered-demand": "metrics.uncoveredDemand",
+  "category.unallocated-confirmed-demand": "metrics.unallocatedConfirmedDemand",
   "category.carrying-value": "metrics.carryingValue",
   "carrying-value": "metrics.carryingValue",
   "carrying-value-by-product": "metrics.carryingValueByProduct",
@@ -261,6 +284,7 @@ export const INVENTORY_METRIC_LABEL_KEYS: Readonly<Record<string, string>> = {
   "confirmed-demand": "metrics.confirmedDemand",
   "reserved-confirmed-demand": "metrics.reservedDemand",
   "uncovered-demand": "metrics.uncoveredDemand",
+  "unallocated-confirmed-demand": "metrics.unallocatedConfirmedDemand",
   "open-purchase-order-supply": "metrics.openPurchaseOrderSupply"
 };
 
@@ -274,7 +298,9 @@ export const INVENTORY_RULE_ROUTE: Readonly<Record<string, string>> = {
     "nonmoving.capital.review": "/inventory/movements",
     "purchase.open-order.review": "/purchasing/orders",
     "purchase.need.review": "/purchasing/orders",
-    "purchase.duplicate.review": "/purchasing/orders"
+    "purchase.duplicate.review": "/purchasing/orders",
+    "redistribution.review": "/inventory/transfers",
+    "adjustment.pattern.review": "/inventory/adjustments"
 };
 
 export function canOpenInventoryRuleRoute(ruleCode: string, can: (permission: string) => boolean): boolean {
@@ -290,10 +316,14 @@ export function canOpenInventoryRuleRoute(ruleCode: string, can: (permission: st
     case "restricted.stock.review":
     case "reservation.review":
       return can("inventory.stock.read");
+    case "adjustment.pattern.review":
+      return ["inventory.adjustment.create", "inventory.adjustment.approve", "inventory.adjustment.post"].some(can);
     case "purchase.open-order.review":
     case "purchase.need.review":
     case "purchase.duplicate.review":
       return can("purchasing.po.read") || can("purchasing.po.create") || can("purchasing.po.edit");
+    case "redistribution.review":
+      return ["inventory.transfer.create", "inventory.transfer.ship", "inventory.transfer.receive"].some(can);
     default:
       return false;
   }

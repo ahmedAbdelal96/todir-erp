@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Core.Authorization;
 using Core.Modules;
+using Core.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -44,10 +45,38 @@ public static class AnalysisModuleExtensions
             }
             return Results.Ok(visible);
         });
-        group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, IEnumerable<Shared.Contracts.Analysis.IInventoryIntelligenceReadCapability> inventorySources, IConfiguration configuration, CancellationToken ct) =>
+        group.MapGet("/inventory-intelligence/latest", async (Guid legalEntityId, Guid? branchId, Guid? warehouseId,
+            bool? includeFinancialValues, int? expiryHorizonDays, DateOnly? fromDate, DateOnly? toDate,
+            HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer,
+            IModuleLifecycleEnforcer lifecycle, AnalysisDefinitionRegistry definitions,
+            IEnumerable<Shared.Contracts.Analysis.IInventoryIntelligenceReadCapability> inventorySources, CancellationToken ct) =>
+        {
+            if (legalEntityId == Guid.Empty || fromDate is { } from && toDate is { } to && from > to ||
+                expiryHorizonDays is < 0 or > 365) return Problem(400, "analysis.inventory_filter_invalid");
+            var includeValues = includeFinancialValues == true;
+            if (!await Read(h, subjects, authorizer, AnalysisPermissionNames.ForDefinition(InventoryIntelligenceAnalyzer.Code, "analysis.history.read"), legalEntityId, ct, branchId) ||
+                !await Read(h, subjects, authorizer, "inventory.stock.read", legalEntityId, ct, branchId)) return Results.Forbid();
+            if (includeValues && !await CanReadInventoryValue(h, subjects, authorizer, legalEntityId, ct, branchId)) return Results.Forbid();
+            var inventoryAccess = await lifecycle.EvaluateAccessAsync(Tenant(h), "inventory", legalEntityId, false, ct);
+            var analysisAccess = await lifecycle.EvaluateAccessAsync(Tenant(h), "analysis", legalEntityId, false, ct);
+            if (!inventoryAccess.Allowed || !analysisAccess.Allowed) return Results.Forbid();
+            var source = inventorySources.SingleOrDefault();
+            if (source is null || !await source.IsScopeValidAsync(Tenant(h), legalEntityId, branchId, warehouseId, ct)) return Results.Forbid();
+            var definition = definitions.Definitions.Single(x => x.Code == InventoryIntelligenceAnalyzer.Code);
+            var run = await repository.FindLatestInventoryRunAsync(Tenant(h), legalEntityId, branchId, warehouseId,
+                includeValues, expiryHorizonDays, fromDate, toDate, definition.Version, ct);
+            if (run is null) return Results.NoContent();
+            var result = await repository.GetResultAsync(Tenant(h), run.Id, ct);
+            if (result is null || !await CanAccessInventoryResultSources(h, repository, subjects, authorizer, lifecycle, run.Id, result, ct)) return Results.Forbid();
+            return Results.Ok(run);
+        });
+        group.MapPost("/runs", async (CreateAnalysisRunRequest request, HttpContext h, AnalysisRepository repository, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, IEnumerable<Shared.Contracts.Analysis.IInventoryIntelligenceReadCapability> inventorySources, ILegalEntityFinancialReadStore legalEntityReadStore, IConfiguration configuration, CancellationToken ct) =>
         {
             var idempotencyKey = ReadIdempotencyKey(h);
-            var validation = ValidateRequest(request, idempotencyKey);
+            var businessToday = request.Code == InventoryIntelligenceAnalyzer.Code && request.LegalEntityId != Guid.Empty
+                ? await AnalysisBusinessCalendar.TodayAsync(legalEntityReadStore, Tenant(h), request.LegalEntityId, ct)
+                : (DateOnly?)null;
+            var validation = ValidateRequest(request, idempotencyKey, businessToday);
             if (validation is not null) return Problem(400, validation);
             var key = idempotencyKey; if (string.IsNullOrWhiteSpace(key)) return Problem(400, "analysis.idempotency_key_required");
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
@@ -55,7 +84,7 @@ public static class AnalysisModuleExtensions
             if (request.Code == InventoryIntelligenceAnalyzer.Code)
             {
                 if (!await Read(h, s, a, "inventory.stock.read", request.LegalEntityId, ct, request.BranchId)) return Results.Forbid();
-                if (request.IncludeFinancialValues && !await Read(h, s, a, "analysis.inventory-intelligence.value.read", request.LegalEntityId, ct, request.BranchId)) return Results.Forbid();
+                if (request.IncludeFinancialValues && !await CanReadInventoryValue(h, s, a, request.LegalEntityId, ct, request.BranchId)) return Results.Forbid();
                 if (!await lifecycle.CanMutateAsync(Tenant(h), "inventory", request.LegalEntityId, ct)) return Results.Forbid();
                 var inventorySource = inventorySources.SingleOrDefault();
                 if (inventorySource is null || !await inventorySource.IsScopeValidAsync(Tenant(h), request.LegalEntityId, request.BranchId, request.WarehouseId, ct)) return Results.Forbid();
@@ -76,17 +105,45 @@ public static class AnalysisModuleExtensions
             }
             catch (AnalysisException ex) { return Problem(ex.Code switch { "analysis.idempotency_conflict" => 409, "analysis.admission_capacity" => 503, _ => 400 }, ex.Code); }
         });
-        group.MapGet("/runs", async (Guid legalEntityId, Guid? branchId, string? code, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, AnalysisDefinitionRegistry definitions, CancellationToken ct) =>
+        group.MapGet("/runs", async (Guid legalEntityId, Guid? branchId, string? code, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, AnalysisDefinitionRegistry definitions, CancellationToken ct) =>
         {
             code = string.IsNullOrWhiteSpace(code) ? null : code;
             if (!string.IsNullOrWhiteSpace(code) && !definitions.Definitions.Any(x => string.Equals(x.Code, code, StringComparison.Ordinal))) return Problem(400, "analysis.definition_not_found");
             var historyPermission = string.IsNullOrWhiteSpace(code) ? "analysis.history.read" : AnalysisPermissionNames.ForDefinition(code, "analysis.history.read");
             if (!await Read(h, s, a, historyPermission, legalEntityId, ct, branchId)) return Results.Forbid();
             if (code == InventoryIntelligenceAnalyzer.Code && !await Read(h, s, a, "inventory.stock.read", legalEntityId, ct, branchId)) return Results.Forbid();
-            try { return Results.Ok(await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, code, branchId, ct)); }
+            try
+            {
+                var page = await r.ListRunsAsync(Tenant(h), legalEntityId, pageSize ?? 25, cursor, code, branchId, ct);
+                if (code == InventoryIntelligenceAnalyzer.Code)
+                {
+                    var visible = new List<AnalysisRunDto>(page.Items.Count);
+                    foreach (var item in page.Items)
+                    {
+                        var result = item.Status == "Completed" ? await r.GetResultAsync(Tenant(h), item.Id, ct) : null;
+                        if (result is null || await CanAccessInventoryResultSources(h, r, s, a, lifecycle, item.Id, result, ct)) visible.Add(item);
+                    }
+                    page = page with { Items = visible };
+                }
+                return Results.Ok(page);
+            }
             catch (AnalysisException ex) when (ex.Code == "analysis.cursor_invalid") { return Problem(400, ex.Code); }
         });
-        group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, CancellationToken ct) => await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", true, ct) ? (await r.GetRunAsync(Tenant(h), runId, ct) is { } run ? Results.Ok(run) : Results.NotFound()) : Results.Forbid());
+        group.MapGet("/runs/{runId:guid}", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s,
+            IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        {
+            if (!await CanAccessRun(h, r, s, a, runId, "analysis.run.read_own", true, ct)) return Results.Forbid();
+            var run = await r.GetRunAsync(Tenant(h), runId, ct);
+            if (run is null) return Results.NotFound();
+            if (run.Code == InventoryIntelligenceAnalyzer.Code && run.Status == "Completed")
+            {
+                var result = await r.GetResultAsync(Tenant(h), runId, ct);
+                if (result is null || !await CanAccessInventoryResultSources(h, r, s, a, lifecycle, runId, result, ct)) return Results.Forbid();
+                if (run.IncludeFinancialValues && !await CanReadInventoryValue(h, s, a, run.LegalEntityId, ct, run.BranchId))
+                    run = run with { IncludeFinancialValues = false };
+            }
+            return Results.Ok(run);
+        });
         group.MapGet("/runs/{runId:guid}/result", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             if (!await CanAccessRun(h, r, s, a, runId, "analysis.result.read", false, ct)) return Results.Forbid();
@@ -94,11 +151,8 @@ public static class AnalysisModuleExtensions
             if (result is null) return Results.NotFound();
             var run = await r.GetRunAsync(Tenant(h), runId, ct);
             if (!await CanAccessInventoryResultSources(h, r, s, a, lifecycle, runId, result, ct)) return Results.Forbid();
-            if (result.Code == InventoryIntelligenceAnalyzer.Code && !await Read(h, s, a, "analysis.inventory-intelligence.value.read", run?.LegalEntityId, ct, run?.BranchId))
-            {
-                result = result with { Metrics = result.Metrics.Where(x => !x.Code.Contains("value", StringComparison.OrdinalIgnoreCase)).ToArray(),
-                    Inventory = result.Inventory is null ? null : result.Inventory with { Metrics = result.Inventory.Metrics.Where(x => !x.Code.Contains("value", StringComparison.OrdinalIgnoreCase)).ToArray() } };
-            }
+            if (result.Code == InventoryIntelligenceAnalyzer.Code && run is { } scopedRun && !await CanReadInventoryValue(h, s, a, scopedRun.LegalEntityId, ct, scopedRun.BranchId))
+                result = RedactInventoryValue(result);
             return Results.Ok(result);
         });
         group.MapGet("/runs/{runId:guid}/evidence", async (Guid runId, int? pageSize, string? cursor, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
@@ -107,7 +161,16 @@ public static class AnalysisModuleExtensions
             var result = await r.GetResultAsync(Tenant(h), runId, ct);
             if (result is null) return Results.NotFound();
             if (!await CanAccessInventoryResultSources(h, r, s, a, lifecycle, runId, result, ct)) return Results.Forbid();
-            try { var evidence = await r.ListEvidenceAsync(Tenant(h), runId, pageSize ?? 100, cursor, ct); return evidence is null ? Results.NotFound() : Results.Ok(evidence); }
+            try
+            {
+                var evidence = await r.ListEvidenceAsync(Tenant(h), runId, pageSize ?? 100, cursor, ct);
+                if (evidence is null) return Results.NotFound();
+                var security = await r.GetRunSecurityAsync(Tenant(h), runId, ct);
+                if (security is { } scoped && scoped.Code == InventoryIntelligenceAnalyzer.Code
+                    && !await CanReadInventoryValue(h, s, a, scoped.LegalEntityId, ct, scoped.BranchId))
+                    evidence = evidence with { Items = evidence.Items.Select(RedactInventoryEvidence).ToArray() };
+                return Results.Ok(evidence);
+            }
             catch (AnalysisException ex) when (ex.Code == "analysis.cursor_invalid") { return Problem(400, ex.Code); }
         });
         group.MapGet("/runs/{runId:guid}/recommendations", async (Guid runId, HttpContext h, AnalysisRepository r, IAuthorizationSubjectStore s, IPermissionAuthorizer a, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
@@ -119,7 +182,7 @@ public static class AnalysisModuleExtensions
             var security = await r.GetRunSecurityAsync(Tenant(h), runId, ct);
             var recommendations = await r.ListRecommendationsAsync(Tenant(h), runId, ct);
             if (recommendations is null) return Results.NotFound();
-            if (security is { } scoped && scoped.Code == InventoryIntelligenceAnalyzer.Code && !await Read(h, s, a, "analysis.inventory-intelligence.value.read", scoped.LegalEntityId, ct, scoped.BranchId))
+            if (security is { } scoped && scoped.Code == InventoryIntelligenceAnalyzer.Code && !await CanReadInventoryValue(h, s, a, scoped.LegalEntityId, ct, scoped.BranchId))
                 recommendations = recommendations.Select(x => x with { Amount = null, Currency = null }).ToArray();
             return Results.Ok(recommendations);
         });
@@ -135,6 +198,8 @@ public static class AnalysisModuleExtensions
         {
             var security = await r.GetRecommendationSecurityAsync(Tenant(h), recommendationId, ct);
             if (security is null || !MatchesLegalEntityHeader(h, security.Value.LegalEntityId) || security.Value.RunStatus != "Completed" || !await Read(h, s, a, AnalysisPermissionNames.ForDefinition(security.Value.Code, "analysis.recommendation.review"), security.Value.LegalEntityId, ct, security.Value.BranchId)) return Results.Forbid();
+            var result = await r.GetResultAsync(Tenant(h), security.Value.RunId, ct);
+            if (result is null || !await CanAccessInventoryResultSources(h, r, s, a, lifecycle, security.Value.RunId, result, ct)) return Results.Forbid();
             if (!await lifecycle.CanMutateAsync(Tenant(h), "analysis", security.Value.LegalEntityId, ct)) return Results.Forbid();
             if (!Guid.TryParse(h.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return Results.Unauthorized();
             try { await r.ReviewAsync(Tenant(h), security.Value.LegalEntityId, actor, membership, recommendationId, request, ct); return Results.NoContent(); } catch (AnalysisException ex) { return Problem(409, ex.Code); }
@@ -144,7 +209,7 @@ public static class AnalysisModuleExtensions
 
     private static TenantId Tenant(HttpContext h) => Guid.TryParse(h.User.FindFirstValue("tenant_id"), out var id) ? new(id) : throw new InvalidOperationException("analysis.tenant_required");
     private static string ReadIdempotencyKey(HttpContext h) => h.Request.Headers["Idempotency-Key"].FirstOrDefault() ?? h.Request.Headers["X-Idempotency-Key"].FirstOrDefault() ?? string.Empty;
-    private static string? ValidateRequest(CreateAnalysisRunRequest request, string idempotencyKey)
+    private static string? ValidateRequest(CreateAnalysisRunRequest request, string idempotencyKey, DateOnly? inventoryBusinessToday = null)
     {
         if (request.LegalEntityId == Guid.Empty) return "analysis.legal_entity_required";
         if (request.Code is not ("collections-hygiene" or "sales-intelligence" or "inventory-intelligence")) return "analysis.definition_not_found";
@@ -152,7 +217,7 @@ public static class AnalysisModuleExtensions
         if (request.WarehouseId is not null && request.Code != "inventory-intelligence") return "analysis.warehouse_filter_unsupported";
         if (request.Code == "inventory-intelligence")
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = inventoryBusinessToday ?? DateOnly.FromDateTime(DateTime.UtcNow);
             if (request.AsOfDate is { } inventoryAsOf && inventoryAsOf != today) return "analysis.inventory_historical_snapshot_unsupported";
             if (request.FromDate is { } inventoryFrom && request.ToDate is { } inventoryTo && (inventoryFrom > inventoryTo || inventoryTo > today || inventoryTo.DayNumber - inventoryFrom.DayNumber > 365)) return "analysis.inventory_period_invalid";
             if (request.ExpiryHorizonDays is < 0 or > 365) return "analysis.expiry_horizon_invalid";
@@ -209,6 +274,31 @@ public static class AnalysisModuleExtensions
         var header = h.Request.Headers["X-Legal-Entity-Id"].FirstOrDefault();
         return string.IsNullOrWhiteSpace(header) || Guid.TryParse(header, out var requested) && requested == legalEntityId;
     }
+    private static async Task<bool> CanReadInventoryValue(HttpContext h, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer,
+        Guid entityId, CancellationToken ct, Guid? branchId = null)
+        => await Read(h, store, authorizer, "analysis.inventory-intelligence.value.read", entityId, ct, branchId)
+           && await Read(h, store, authorizer, "inventory.cost.read", entityId, ct, branchId)
+           && await Read(h, store, authorizer, "inventory.valuation.read", entityId, ct, branchId);
+
+    private static AnalysisResultDto RedactInventoryValue(AnalysisResultDto result)
+    {
+        string[] financialMetrics = ["carrying-value", "carrying-value-by-product", "observed-value-share", "category.carrying-value"];
+        return result with
+        {
+            Metrics = result.Metrics.Where(x => !financialMetrics.Contains(x.Code, StringComparer.Ordinal)).ToArray(),
+            Inventory = result.Inventory is null ? null : result.Inventory with
+            {
+                Metrics = result.Inventory.Metrics.Where(x => !financialMetrics.Contains(x.Code, StringComparer.Ordinal)).ToArray(),
+                IncludeFinancialValues = false,
+                SuppressedMetrics = result.Inventory.SuppressedMetrics.Contains("carrying_value", StringComparer.Ordinal)
+                    ? result.Inventory.SuppressedMetrics
+                    : result.Inventory.SuppressedMetrics.Append("carrying_value").ToArray()
+            }
+        };
+    }
+
+    private static AnalysisEvidenceDto RedactInventoryEvidence(AnalysisEvidenceDto evidence)
+        => evidence with { Currency = string.Empty, OpenAmount = 0m, TransactionAmount = null, TransactionCurrency = null };
     private static async Task<bool> Read(HttpContext h, IAuthorizationSubjectStore store, IPermissionAuthorizer authorizer, string permission, Guid? entity, CancellationToken ct, Guid? branchId = null)
     {
         if (!Guid.TryParse(h.User.FindFirstValue("tenant_id"), out var tenant) || !Guid.TryParse(h.User.FindFirstValue("membership_id"), out var membership)) return false;

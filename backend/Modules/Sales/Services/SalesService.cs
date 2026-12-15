@@ -241,11 +241,21 @@ public sealed partial class SalesService(
                 var productVariantId = line.ProductVariantId ?? throw new SalesException("sales.return_inventory_context_required");
                 var warehouseId = line.WarehouseId.Value;
                 var unitOfMeasureId = line.UnitOfMeasureId.Value;
+                if (work.SourceDocumentId is not { } originalSourceDocumentId)
+                    throw new SalesException("sales.return_source_required");
+                var originalValuation = await inventory.ResolveReturnValuationAsync(tenant.Value, entity,
+                    originalSourceDocumentId, sourceLineId, productVariantId, unitOfMeasureId,
+                    line.LotId, line.SerialId, ct);
+                if (originalValuation.EnteredUnitOfMeasureId != unitOfMeasureId ||
+                    originalValuation.ConversionFactorSnapshot <= 0m ||
+                    string.IsNullOrWhiteSpace(originalValuation.CurrencyCode))
+                    throw new SalesException("sales.return_cost_context_unavailable");
                 var operationId = await inventory.ReceiveReturnAsync(tenant.Value, actor,
                     new SalesInventoryReturnRequest(entity, productVariantId, warehouseId, line.LocationId,
                         unitOfMeasureId, line.Quantity, id, sourceLineId,
-                        $"return:{id:D}:{line.Id:D}", DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow),
-                        line.StockStatus, line.LotId, line.SerialId), ct);
+                        $"return:{id:D}:{line.Id:D}:{sourceLineId:D}", DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow),
+                        line.StockStatus, line.LotId, line.SerialId, originalValuation.UnitCostPerBaseUnit,
+                        originalValuation.CurrencyCode, originalSourceDocumentId, originalValuation.ConversionFactorSnapshot), ct);
                 await repository.RecordReturnInventoryOperationAsync(tenant, entity, id, line.Id, operationId, ct);
                 inventoryReceiptId ??= operationId;
             }

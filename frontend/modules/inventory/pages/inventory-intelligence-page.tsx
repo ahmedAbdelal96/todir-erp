@@ -13,9 +13,11 @@ import { DateTimeDisplay } from "../../../components/fields/date-time-display.ts
 import { LocalDateDisplay } from "../../../components/fields/local-date-display.tsx";
 import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { QuantityDisplay } from "../../../components/fields/quantity-display.tsx";
+import { getLocalDateInputValue } from "../../../components/formatting/date-formatter.ts";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { useOptionalCapabilities, useOptionalLegalEntityContext, useOptionalPermissions, useOptionalTenantContext, useOptionalUserContext } from "../../../core/runtime/runtime-provider.tsx";
 import { inventoryApi } from "../services/inventory-api.ts";
+import { ar } from "../i18n/ar.ts";
 import {
   INVENTORY_METRIC_LABEL_KEYS,
   INVENTORY_RULE_ROUTE,
@@ -33,13 +35,14 @@ import {
   inventoryIntelligenceKeys,
   useInventoryAnalysisEvidence,
   useInventoryAnalysisHistory,
+  useLatestInventoryAnalysisRun,
   useInventoryAnalysisRecommendations,
   useInventoryAnalysisResult,
   useInventoryAnalysisStatus,
   useStartInventoryAnalysis
 } from "../hooks/use-inventory-intelligence.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { generateKey } from "../../../core/api/http-client.ts";
+import { ApiError, generateKey } from "../../../core/api/http-client.ts";
 
 const ANALYSIS_PERMISSIONS = [
   "analysis.inventory-intelligence.history.read",
@@ -51,24 +54,25 @@ const ANALYSIS_PERMISSIONS = [
   "analysis.inventory-intelligence.value.read"
 ] as const;
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
+function today(timeZone?: string): string {
+  return getLocalDateInputValue(new Date(), timeZone);
 }
 
-function defaultFromDate(): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - 29);
+function defaultFromDate(timeZone?: string): string {
+  const [year, month, day] = today(timeZone).split("-").map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day! - 29));
   return date.toISOString().slice(0, 10);
 }
 
-function currentFilters(params: URLSearchParams, entityId: string, branchId: string | null, includeFinancialValues: boolean): InventoryAnalysisFilters {
+function currentFilters(params: URLSearchParams, entityId: string, branchId: string | null, includeFinancialValues: boolean, timeZone?: string): InventoryAnalysisFilters {
+  const businessToday = today(timeZone);
   return {
     legalEntityId: entityId,
     branchId,
     warehouseId: params.get("warehouseId") || null,
-    asOfDate: today(),
-    fromDate: params.get("from") || defaultFromDate(),
-    toDate: params.get("to") || today(),
+    asOfDate: businessToday,
+    fromDate: params.get("from") || defaultFromDate(timeZone),
+    toDate: params.get("to") || businessToday,
     expiryHorizonDays: Number(params.get("expiryDays") || 30),
     includeFinancialValues
   };
@@ -140,6 +144,30 @@ function sourceTranslationKey(source: string): string {
   return labels[source] ?? "intelligence.sources.other";
 }
 
+type InventoryWarningKey = `intelligence.warnings.${keyof typeof ar.intelligence.warnings & string}`;
+type InventoryWarningMessage = { readonly key: InventoryWarningKey; readonly count?: number };
+
+function inventoryWarningKey(warning: string): InventoryWarningMessage | null {
+  const [code, rawCount] = warning.split(":", 2);
+  const keys: Readonly<Record<string, InventoryWarningKey>> = {
+    "analysis.inventory_current_stock_is_not_historical": "intelligence.warnings.currentSnapshot",
+    "analysis.inventory_demand_warehouse_allocation_unproven": "intelligence.warnings.demandAllocationUnproven",
+    "analysis.inventory_recommendations_bounded": "intelligence.warnings.recommendationsBounded",
+    "analysis.sales_demand_undated_present": "intelligence.warnings.undatedDemand",
+    "analysis.sales_demand_uom_snapshot_unavailable": "intelligence.warnings.salesUomUnproven",
+    "analysis.manufacturing_demand_uom_snapshot_unavailable": "intelligence.warnings.manufacturingUomUnproven",
+    "analysis.sales_demand_source_unavailable": "intelligence.warnings.salesUnavailable",
+    "analysis.sales_demand_source_incomplete": "intelligence.warnings.salesIncomplete",
+    "analysis.manufacturing_material_demand_source_unavailable": "intelligence.warnings.manufacturingUnavailable",
+    "analysis.manufacturing_material_demand_source_incomplete": "intelligence.warnings.manufacturingIncomplete",
+    "analysis.inventory_adjustment_history_unavailable": "intelligence.warnings.adjustmentHistoryUnavailable"
+  };
+  const key = keys[code ?? ""];
+  if (!key) return null;
+  const count = rawCount && /^\d+$/.test(rawCount) ? Number(rawCount) : undefined;
+  return { key, ...(count === undefined ? {} : { count }) };
+}
+
 export function InventoryIntelligencePage(): React.JSX.Element {
   const { t, i18n } = useTranslation("inventory");
   const [params, setParams] = useSearchParams();
@@ -162,17 +190,24 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       : outlet.branchId;
   const can = (permission: string) => permissions?.hasPermission(permission) ?? false;
   const allowed = Object.fromEntries(ANALYSIS_PERMISSIONS.map((permission) => [permission, can(permission)])) as Record<(typeof ANALYSIS_PERMISSIONS)[number], boolean>;
-  const canReadValue = allowed["analysis.inventory-intelligence.value.read"];
-  const permissionFingerprint = [...ANALYSIS_PERMISSIONS, "inventory.stock.read"].filter((permission) => can(permission)).join("|") || "none";
+  const canReadValue = allowed["analysis.inventory-intelligence.value.read"]
+    && can("inventory.cost.read") && can("inventory.valuation.read");
+  const permissionFingerprint = [...ANALYSIS_PERMISSIONS, "inventory.stock.read", "inventory.cost.read", "inventory.valuation.read",
+    "sales.order.read", "manufacturing.production.read", "manufacturing.material.read", "purchasing.po.read"]
+    .filter((permission) => can(permission)).join("|") || "none";
   const scope = useMemo(() => ({ tenantId, legalEntityId, actorId, branchId: branchId ?? "all", permissionFingerprint }), [tenantId, legalEntityId, actorId, branchId, permissionFingerprint]);
-  const filters = useMemo(() => currentFilters(params, legalEntityId, branchId, canReadValue), [params, legalEntityId, branchId, canReadValue]);
+  const legalEntityTimeZone = outlet?.legalEntityTimeZone ?? outlet?.legalEntities?.find(entity => entity.id === legalEntityId)?.timeZone;
+  const filters = useMemo(() => currentFilters(params, legalEntityId, branchId, canReadValue, legalEntityTimeZone),
+    [params, legalEntityId, branchId, canReadValue, legalEntityTimeZone]);
   const runIdFromUrl = params.get("runId");
   const mutation = useStartInventoryAnalysis(scope);
   const isReadOnly = capabilities?.getState("analysis") === "ReadOnly" || capabilities?.getState("inventory") === "ReadOnly";
   const canRun = allowed["analysis.inventory-intelligence.run.create"] && !isReadOnly;
   const history = useInventoryAnalysisHistory(scope, allowed["analysis.inventory-intelligence.history.read"]);
   const historyRuns = useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
-  const candidateRun = historyRuns.find((run) => isPotentialMatch(run, filters));
+  const latestRun = useLatestInventoryAnalysisRun(scope, filters, params.has("from") || params.has("to"), params.has("expiryDays"),
+    allowed["analysis.inventory-intelligence.history.read"] && allowed["analysis.inventory-intelligence.result.read"]);
+  const candidateRun = latestRun.data ?? historyRuns.find((run) => isPotentialMatch(run, filters));
   const selectedHistoryRun = historyRuns.find((run) => run.id === runIdFromUrl);
   const canReadRunResources = allowed["analysis.inventory-intelligence.result.read"] || allowed["analysis.inventory-intelligence.recommendation.read"] || allowed["analysis.inventory-intelligence.evidence.read"];
   const selectedStatus = useInventoryAnalysisStatus(runIdFromUrl, scope, Boolean(runIdFromUrl && canReadRunResources));
@@ -182,7 +217,10 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     candidateRun?.status === "Completed",
     allowed["analysis.inventory-intelligence.result.read"]
   );
-  const candidateIsExact = Boolean(candidateRun && candidateResult.data && isExactInventoryAnalysisMatch(candidateRun, candidateResult.data, filters));
+  const candidateIsExact = Boolean(candidateRun && candidateResult.data && (latestRun.data?.id === candidateRun.id
+    ? candidateResult.data.runId === candidateRun.id && candidateResult.data.inventory?.branchId === filters.branchId &&
+      candidateResult.data.inventory?.warehouseId === filters.warehouseId
+    : isExactInventoryAnalysisMatch(candidateRun, candidateResult.data, filters)));
   const [preservedBeforeRefresh, setPreservedBeforeRefresh] = useState<string | null>(null);
   const [preservedSignature, setPreservedSignature] = useState<string | null>(null);
   const selectedStatusValue = selectedStatus.data?.status ?? selectedHistoryRun?.status ?? mutation.data?.status;
@@ -212,7 +250,13 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       inventoryIntelligenceApi.reviewRecommendation(recommendationId, legalEntityId, decision, expectedVersion, generateKey()),
     onSuccess: () => queryClient.invalidateQueries({
       queryKey: inventoryIntelligenceKeys.recommendations(displayRunId ?? "", tenantId, legalEntityId, actorId, branchId ?? "all", permissionFingerprint)
-    })
+    }),
+    onError: (error) => {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        void queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === "inventory" && query.queryKey[1] === "intelligence" });
+        setSelectedRecommendation(null);
+      }
+    }
   });
   const runError = mutation.error;
   const pendingSubmissionKey = useRef<{ readonly signature: string; readonly key: string } | null>(null);
@@ -286,6 +330,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   const failedRun = selectedStatusValue === "Failed" || selectedStatusValue === "Cancelled";
   const shownResult = resultQuery.data;
   const details = shownResult?.inventory;
+  const displayedBranchId = details ? details.branchId : branchId;
   const recommendationsList = recommendations.data ?? [];
   const metrics = (details?.metrics ?? []).filter((metric) => metric.code !== "carrying-value" || canReadValue);
   const isArabic = i18n.language.startsWith("ar");
@@ -325,7 +370,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       <header style={{ display: "grid", gap: "0.25rem" }}>
         <h1 style={{ margin: 0, color: "var(--color-content-primary)", fontSize: "1.5rem" }}>{t("intelligence.title")}</h1>
         <p style={{ margin: 0, color: "var(--color-content-muted)" }}>{t("intelligence.subtitle")}</p>
-        <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.875rem" }}>{t("intelligence.entityScope")}: <bdi>{outlet?.legalEntityName ?? t("intelligence.currentCompany")}</bdi>{branchId && outlet?.branches?.find((item) => item.id === branchId) ? ` · ${t("intelligence.branchScope")}: ${outlet.branches.find((item) => item.id === branchId)?.name}` : ` · ${t("intelligence.allAuthorizedBranches")}`}</p>
+        <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.875rem" }}>{t("intelligence.entityScope")}: <bdi>{outlet?.legalEntityName ?? t("intelligence.currentCompany")}</bdi>{displayedBranchId && outlet?.branches?.find((item) => item.id === displayedBranchId) ? ` · ${t("intelligence.branchScope")}: ${outlet.branches.find((item) => item.id === displayedBranchId)?.name}` : ` · ${t("intelligence.allAuthorizedBranches")}`}</p>
       </header>
 
       <Surface title={t("intelligence.filtersTitle")} description={t("intelligence.filtersDescription")}>
@@ -344,13 +389,19 @@ export function InventoryIntelligencePage(): React.JSX.Element {
             options={[{ id: "all", label: t("intelligence.allWarehouses") }, ...warehouses.map((warehouse) => ({ id: warehouse.id, label: warehouse.name } satisfies SelectOption))]}
             isDisabled={warehousesQuery.isError}
           />}
-          <Button onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">
-            {displayRunId ? t("intelligence.refresh") : t("intelligence.run")}
-          </Button>
+          {displayRunId
+            ? <span title={t("intelligence.refreshTooltip")} style={{ display: "inline-flex" }}>
+                <Button variant="secondary" size="compact" aria-label={t("intelligence.refresh")}
+                  onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">↻</Button>
+              </span>
+            : <Button onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">
+                {t("intelligence.run")}
+              </Button>}
         </div>
         {filters.fromDate > filters.toDate && <Alert variant="danger">{t("intelligence.invalidPeriod")}</Alert>}
         <p style={{ marginBlock: "0.75rem 0", color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>
           {t("intelligence.periodMeaning")}: <LocalDateDisplay value={filters.fromDate} /> — <LocalDateDisplay value={filters.toDate} />
+          <br />{t("intelligence.savedResultSeparation")}
         </p>
       </Surface>
 
@@ -366,6 +417,15 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       {resultQuery.isError && displayRunId && !shownResult && <ErrorState title={t("intelligence.resultUnavailableTitle")} message={t("intelligence.resultUnavailableDescription")} onRetry={() => void resultQuery.refetch()} />}
 
       {shownResult && details && allowed["analysis.inventory-intelligence.result.read"] ? <>
+        {shownResult.warnings.map(inventoryWarningKey).filter((warning): warning is InventoryWarningMessage => warning !== null).length > 0 &&
+          <Alert variant="info" title={t("intelligence.warnings.title")}>
+            <ul style={{ marginBlock: 0, paddingInlineStart: "1.25rem" }}>
+              {shownResult.warnings.map(inventoryWarningKey).filter((warning): warning is InventoryWarningMessage => warning !== null)
+                .map((warning, index) => <li key={`${warning.key}|${index}`}>{warning.count === undefined
+                  ? t(warning.key)
+                  : t(warning.key, { count: warning.count })}</li>)}
+            </ul>
+          </Alert>}
         {details.completeness !== "Complete" && <Alert variant="warning" title={t("intelligence.partialTitle")}>
           {t("intelligence.partialDescription", { count: details.unavailableSources.length })}
           {details.unavailableSources.length > 0 && <ul>{details.unavailableSources.map((source) => <li key={source}>{t(sourceTranslationKey(source), { defaultValue: t("intelligence.sources.other") })}</li>)}</ul>}

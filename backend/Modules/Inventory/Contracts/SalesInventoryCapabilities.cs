@@ -59,5 +59,15 @@ public sealed class SalesInventoryCapabilities(IInventoryCapabilities inventory)
         new InventoryReturnRequest(request.ProductVariantId, request.LegalEntityId, request.WarehouseId, request.LocationId,
             request.UnitOfMeasureId, request.Quantity, "sales", request.SourceDocumentId, request.SourceLineId,
             request.IdempotencyKey, request.OperationalDate, request.PostingDate, request.StockStatus,
-            request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode), cancellationToken);
+            request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode, request.ConversionFactorSnapshot), cancellationToken);
+
+    public async Task<SalesInventoryReturnValuation> ResolveReturnValuationAsync(Guid tenantId, Guid legalEntityId,
+        Guid sourceDocumentId, Guid sourceLineId, Guid productVariantId, Guid unitOfMeasureId,
+        Guid? lotId, Guid? serialId, CancellationToken cancellationToken = default)
+    {
+        var valuation = await inventory.ResolveSalesReturnValuationAsync(tenantId, legalEntityId, sourceDocumentId,
+            sourceLineId, productVariantId, unitOfMeasureId, lotId, serialId, cancellationToken);
+        return new(valuation.UnitCostPerBaseUnit, valuation.CurrencyCode, valuation.EnteredUnitOfMeasureId,
+            valuation.ConversionFactorSnapshot);
+    }
 }

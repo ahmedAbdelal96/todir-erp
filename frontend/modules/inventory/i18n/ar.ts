@@ -785,8 +785,10 @@ export const ar = {
     allWarehouses: "كل المستودعات المصرح بها",
     run: "تشغيل التحليل",
     refresh: "تحديث التحليل",
+    refreshTooltip: "تحديث النتيجة باستخدام الإعدادات المحددة",
     invalidPeriod: "تاريخ البداية يجب ألا يتجاوز تاريخ النهاية.",
     periodMeaning: "الفترة معروضة كتاريخي عمل شاملين",
+    savedResultSeparation: "تغيير الفترة لا يشغّل تحليلًا تلقائيًا؛ النتيجة المحفوظة تحتفظ بفترة لقطة بياناتها حتى تختار التحديث.",
     loadingRun: "جارٍ التحقق من حالة التحليل…",
     loadErrorTitle: "تعذر قراءة حالة التحليل",
     loadErrorDescription: "تحقق من صلاحيتك أو أعد المحاولة.",
@@ -803,6 +805,20 @@ export const ar = {
     resultUnavailableDescription: "قد تكون الصلاحية تغيرت أو لم يعد هذا السجل متاحاً.",
     partialTitle: "تغطية المصادر غير مكتملة",
     partialDescription: "توجد {{count}} مصادر غير متاحة؛ لا تُعرض نتائجها كأنها صفر.",
+    warnings: {
+      title: "تنبيهات نطاق النتيجة",
+      currentSnapshot: "الأرصدة الحالية لقطة بتاريخ النتيجة؛ الحركات المعروضة تخص الفترة المختارة.",
+      demandAllocationUnproven: "تعذر توزيع بعض الطلبات المؤكدة على الفروع، لذلك لم تُحسب تغطيتها أو توصية تحويلها.",
+      recommendationsBounded: "عُرضت أعلى التوصيات أولوية ضمن الحد المتاح، مع استبعاد {{count}} توصيات أقل أولوية.",
+      undatedDemand: "يوجد {{count}} طلب بيع مؤكد بلا تاريخ تسليم؛ أُدرج دون افتراض موعد.",
+      salesUomUnproven: "تعذر إثبات تحويل وحدة القياس التاريخي لـ{{count}} من بنود الطلبات؛ استُبعدت من قرارات التغطية.",
+      manufacturingUomUnproven: "تعذر إثبات تحويل وحدة القياس التاريخي لـ{{count}} من متطلبات الإنتاج؛ استُبعدت من قرارات التغطية.",
+      salesUnavailable: "مصدر الطلبات المؤكدة من المبيعات غير متاح بالكامل.",
+      salesIncomplete: "تعذر إثبات كميات بعض وحدات الطلب؛ أُوقفت قرارات التغطية والتوريد المعتمدة على الطلب.",
+      manufacturingUnavailable: "مصدر متطلبات مواد الإنتاج غير متاح بالكامل.",
+      manufacturingIncomplete: "تعذر إثبات كميات بعض وحدات الإنتاج؛ أُوقفت القرارات المعتمدة على متطلبات الإنتاج.",
+      adjustmentHistoryUnavailable: "سجل التسويات المخزنية غير متاح بالكامل."
+    },
     suppressedTitle: "بعض المؤشرات غير معروضة",
     suppressedDescription: "حُجبت {{count}} مؤشرات لأن بياناتها أو صلاحيتها لا تسمح بعرضها.",
     unknownSuppressedMetric: "مؤشر لا تتوفر بياناته اللازمة",
@@ -877,8 +893,8 @@ export const ar = {
       issueMovementFrequency: "عدد حركات الصرف المسجلة",
       carryingValueByProduct: "القيمة الدفترية المرصودة حسب الصنف", observedValueShare: "النسبة من قيمة المخزون المقيّمة المرصودة",
       daysCoverage: "تغطية تقديرية بالأيام",
-      confirmedDemand: "الطلب المؤكد", reservedDemand: "المحجوز للطلب المؤكد", uncoveredDemand: "الطلب المؤكد غير المغطى",
-      openPurchaseOrderSupply: "كمية متبقية في أوامر الشراء المفتوحة"
+      confirmedDemand: "الطلب المؤكد", reservedDemand: "المحجوز للطلب المؤكد", uncoveredDemand: "الطلب المؤكد غير المغطى", unallocatedConfirmedDemand: "طلب مؤكد لم يمكن توزيع مخزونه حسب الفرع",
+      openPurchaseOrderSupply: "كمية متبقية في أوامر الشراء المفتوحة", negativeStockIncidents: "حالات الرصيد السالب النشطة المسجلة"
     },
     rules: {
       shortage_review: "مراجعة طلب مؤكد غير مغطى", purchase_need_review: "مراجعة احتياج شراء",

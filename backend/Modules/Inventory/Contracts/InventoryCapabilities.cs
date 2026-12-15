@@ -24,7 +24,11 @@ public sealed record InventoryMovementRequest(Guid ProductVariantId, Guid LegalE
 public sealed record InventoryReturnRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal Quantity, string SourceModule, Guid SourceDocumentId, Guid SourceLineId,
     string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate, string StockStatus = "Available",
-    Guid? LotId = null, Guid? SerialId = null, decimal? UnitCost = null, string? CurrencyCode = null);
+    Guid? LotId = null, Guid? SerialId = null, decimal? UnitCost = null, string? CurrencyCode = null,
+    decimal? ExpectedConversionFactorSnapshot = null);
+
+public sealed record InventoryReturnValuation(decimal UnitCostPerBaseUnit, string CurrencyCode,
+    Guid EnteredUnitOfMeasureId, decimal ConversionFactorSnapshot);
 public sealed record InventoryTransferRequest(Guid ProductVariantId, Guid LegalEntityId, Guid SourceWarehouseId,
     Guid? SourceLocationId, Guid DestinationWarehouseId, Guid? DestinationLocationId, decimal Quantity,
     string Mode, string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate);
@@ -66,6 +70,9 @@ public interface IInventoryCapabilities
         InventoryMovementRequest issue, CancellationToken cancellationToken = default);
     Task<Guid> ReceiveReturnAsync(Guid tenantId, Guid actorId, InventoryReturnRequest request,
         CancellationToken cancellationToken = default);
+    Task<InventoryReturnValuation> ResolveSalesReturnValuationAsync(Guid tenantId, Guid legalEntityId,
+        Guid sourceDocumentId, Guid sourceLineId, Guid productVariantId, Guid unitOfMeasureId,
+        Guid? lotId, Guid? serialId, CancellationToken cancellationToken = default);
     Task<Guid> AdjustAsync(Guid tenantId, Guid actorId, InventoryAdjustmentRequest request,
         CancellationToken cancellationToken = default);
     Task<Guid> ReverseOperationAsync(Guid tenantId, Guid actorId, Guid legalEntityId, Guid operationId,

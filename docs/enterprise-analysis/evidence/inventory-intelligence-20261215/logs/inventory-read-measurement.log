@@ -1,0 +1,64 @@
+  Primitives -> D:\Web\full-projects\todir-erp\backend\Shared\Primitives\bin\Release\net10.0\Shared.Primitives.dll
+  BuildingBlocks -> D:\Web\full-projects\todir-erp\backend\Shared\BuildingBlocks\bin\Release\net10.0\Shared.BuildingBlocks.dll
+  Contracts -> D:\Web\full-projects\todir-erp\backend\Shared\Contracts\bin\Release\net10.0\Shared.Contracts.dll
+  Core -> D:\Web\full-projects\todir-erp\backend\Core\bin\Release\net10.0\Core.dll
+  Inventory -> D:\Web\full-projects\todir-erp\backend\Modules\Inventory\bin\Release\net10.0\Modules.Inventory.dll
+  Catalog -> D:\Web\full-projects\todir-erp\backend\Modules\Catalog\bin\Release\net10.0\Modules.Catalog.dll
+  Ledger -> D:\Web\full-projects\todir-erp\backend\Modules\Ledger\bin\Release\net10.0\Modules.Ledger.dll
+  InventoryTests -> D:\Web\full-projects\todir-erp\backend\Tests\Modules\Inventory\bin\Release\net10.0\InventoryTests.dll
+Test run for D:\Web\full-projects\todir-erp\backend\Tests\Modules\Inventory\bin\Release\net10.0\InventoryTests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+D:\Web\full-projects\todir-erp\backend\Tests\Modules\Inventory\bin\Release\net10.0\InventoryTests.dll
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 10.0.13)
+[xUnit.net 00:00:00.11]   Discovering: InventoryTests
+[xUnit.net 00:00:00.16]   Discovered:  InventoryTests
+[xUnit.net 00:00:00.17]   Starting:    InventoryTests
+[xUnit.net 00:00:00.73]   Finished:    InventoryTests
+  Passed Inventory.Tests.InventoryIntelligenceReadPerformanceTests.MovementAggregationIsExecutedOnceForBalanceAndActivityReads [510 ms]
+  Standard Output Messages:
+ Inventory Intelligence read measurement: sourceReadCommands=7, balancePages=1, activityPages=1, aggregateCommands=1, populationCommands=1.
+ Limit  (cost=0.44..24.62 rows=1 width=188) (actual time=0.059..0.060 rows=1.00 loops=1)
+   Buffers: shared hit=8
+   ->  GroupAggregate  (cost=0.44..24.62 rows=1 width=188) (actual time=0.057..0.058 rows=1.00 loops=1)
+         Group Key: m.product_variant_id
+         Buffers: shared hit=8
+         ->  Result  (cost=0.44..24.54 rows=1 width=312) (actual time=0.045..0.048 rows=1.00 loops=1)
+               One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = 'c9fea3c8-249d-f150-a53a-84f5a891c82b'::uuid)
+               Buffers: shared hit=8
+               ->  Nested Loop Left Join  (cost=0.44..24.54 rows=1 width=312) (actual time=0.036..0.040 rows=1.00 loops=1)
+                     Join Filter: (original.id = o.reversal_of_id)
+                     Rows Removed by Join Filter: 2
+                     Buffers: shared hit=8
+                     ->  Nested Loop  (cost=0.29..16.35 rows=1 width=302) (actual time=0.024..0.027 rows=1.00 loops=1)
+                           Join Filter: (o.id = m.operation_id)
+                           Rows Removed by Join Filter: 1
+                           Buffers: shared hit=6
+                           ->  Index Scan using stock_movement_history_idx on stock_movement_entry m  (cost=0.14..8.17 rows=1 width=146) (actual time=0.013..0.014 rows=2.00 loops=1)
+                                 Index Cond: ((tenant_id = 'c9fea3c8-249d-f150-a53a-84f5a891c82b'::uuid) AND (legal_entity_id = 'aad8a34b-344c-9e5b-8d58-57f182fc6528'::uuid))
+                                 Filter: ((operational_date >= '2016-12-15'::date) AND (operational_date <= '2026-12-15'::date))
+                                 Index Searches: 1
+                                 Buffers: shared hit=2
+                           ->  Index Scan using inventory_operation_tenant_id_legal_entity_id_id_key on inventory_operation o  (cost=0.14..8.17 rows=1 width=220) (actual time=0.005..0.005 rows=1.00 loops=2)
+                                 Index Cond: ((tenant_id = 'c9fea3c8-249d-f150-a53a-84f5a891c82b'::uuid) AND (legal_entity_id = 'aad8a34b-344c-9e5b-8d58-57f182fc6528'::uuid))
+                                 Filter: (((status)::text = 'Confirmed'::text) AND ((operation_type)::text = ANY ('{Issue,Return,Adjustment,Reversal}'::text[])))
+                                 Rows Removed by Filter: 1
+                                 Index Searches: 2
+                                 Buffers: shared hit=4
+                     ->  Result  (cost=0.14..8.16 rows=1 width=106) (actual time=0.010..0.011 rows=2.00 loops=1)
+                           One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = 'c9fea3c8-249d-f150-a53a-84f5a891c82b'::uuid)
+                           Buffers: shared hit=2
+                           ->  Index Scan using inventory_operation_tenant_id_legal_entity_id_id_key on inventory_operation original  (cost=0.14..8.16 rows=1 width=106) (actual time=0.007..0.008 rows=2.00 loops=1)
+                                 Index Cond: ((tenant_id = 'c9fea3c8-249d-f150-a53a-84f5a891c82b'::uuid) AND (legal_entity_id = 'aad8a34b-344c-9e5b-8d58-57f182fc6528'::uuid))
+                                 Index Searches: 1
+                                 Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=487
+ Planning Time: 6.875 ms
+ Execution Time: 0.340 ms
+
+
+
+Test Run Successful.
+Total tests: 1
+     Passed: 1
+ Total time: 1.2630 Seconds

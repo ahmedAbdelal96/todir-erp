@@ -209,7 +209,10 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Anal
             || !permissionAuthorizer.Authorize(subject, "inventory.stock.read", scope))
             throw new AnalysisException("analysis.authorization_revoked", "Analysis access changed before processing.");
         var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, ct);
-        if (request?.IncludeFinancialValues == true && !permissionAuthorizer.Authorize(subject, "analysis.inventory-intelligence.value.read", scope))
+        if (request?.IncludeFinancialValues == true &&
+            (!permissionAuthorizer.Authorize(subject, "analysis.inventory-intelligence.value.read", scope)
+             || !permissionAuthorizer.Authorize(subject, "inventory.cost.read", scope)
+             || !permissionAuthorizer.Authorize(subject, "inventory.valuation.read", scope)))
             throw new AnalysisException("analysis.authorization_revoked", "Financial access changed before processing.");
 
         var tenantId = new TenantId(claim.TenantId);

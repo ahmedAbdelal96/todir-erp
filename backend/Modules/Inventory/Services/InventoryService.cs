@@ -511,10 +511,17 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ConfirmStockMovementRequest(request.ProductVariantId, request.WarehouseId, request.LocationId,
                 request.EnteredUomId, request.Quantity, request.OperationalDate, request.PostingDate,
                 request.IdempotencyKey, request.SourceModule, request.SourceDocumentId, status,
-                request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode),
-            Guid.CreateVersion7(), null, cancellationToken);
+                request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode,
+                ExpectedConversionFactorSnapshot: request.ExpectedConversionFactorSnapshot),
+            Guid.CreateVersion7(), null, cancellationToken, request.ExpectedConversionFactorSnapshot);
         return result.OperationId;
     }
+
+    public Task<InventoryReturnValuation> ResolveSalesReturnValuationAsync(Guid tenantId, Guid legalEntityId,
+        Guid sourceDocumentId, Guid sourceLineId, Guid productVariantId, Guid unitOfMeasureId,
+        Guid? lotId, Guid? serialId, CancellationToken cancellationToken = default) =>
+        repository.ResolveSalesReturnValuationAsync(new TenantId(tenantId), legalEntityId, sourceDocumentId,
+            sourceLineId, productVariantId, unitOfMeasureId, lotId, serialId, cancellationToken);
     public async Task<Guid> ReverseOperationAsync(Guid tenantId, Guid actorId, Guid legalEntityId, Guid operationId,
         DateOnly operationalDate, DateOnly postingDate, string idempotencyKey, CancellationToken cancellationToken = default)
     {

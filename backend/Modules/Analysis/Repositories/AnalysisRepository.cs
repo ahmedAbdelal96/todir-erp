@@ -233,6 +233,37 @@ public sealed class AnalysisRepository(NpgsqlDataSource dataSource)
         await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
+    public async Task<AnalysisRunDto?> FindLatestInventoryRunAsync(TenantId tenantId, Guid legalEntityId,
+        Guid? branchId, Guid? warehouseId, bool includeFinancialValues, int? expiryHorizonDays,
+        DateOnly? fromDate, DateOnly? toDate, int definitionVersion, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            select r.id
+            from business_analysis.analysis_run r
+            join business_analysis.analysis_definition d on d.tenant_id=r.tenant_id and d.id=r.definition_id and d.status='Active'
+            join business_analysis.analysis_result x on x.tenant_id=r.tenant_id and x.run_id=r.id
+            where r.tenant_id=$1 and r.legal_entity_id=$2 and d.code='inventory-intelligence'
+              and x.definition_version=$3 and r.status='Completed'
+              and coalesce(nullif(r.filter_snapshot->>'BranchId',''),nullif(r.filter_snapshot->>'branchId',''))::uuid is not distinct from $4::uuid
+              and coalesce(nullif(r.filter_snapshot->>'WarehouseId',''),nullif(r.filter_snapshot->>'warehouseId',''))::uuid is not distinct from $5::uuid
+              and coalesce(nullif(r.filter_snapshot->>'IncludeFinancialValues',''),nullif(r.filter_snapshot->>'includeFinancialValues',''))::boolean=$6
+              and ($7::integer is null or coalesce(nullif(r.filter_snapshot->>'ExpiryHorizonDays',''),nullif(r.filter_snapshot->>'expiryHorizonDays',''))::integer=$7)
+              and ($8::date is null or coalesce(nullif(r.filter_snapshot->>'FromDate',''),nullif(r.filter_snapshot->>'fromDate',''))::date=$8)
+              and ($9::date is null or coalesce(nullif(r.filter_snapshot->>'ToDate',''),nullif(r.filter_snapshot->>'toDate',''))::date=$9)
+            order by r.requested_at desc,r.id desc limit 1
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        Add(command, tenantId.Value, legalEntityId, definitionVersion, branchId ?? (object)DBNull.Value,
+            warehouseId ?? (object)DBNull.Value, includeFinancialValues,
+            expiryHorizonDays ?? (object)DBNull.Value, fromDate ?? (object)DBNull.Value, toDate ?? (object)DBNull.Value);
+        var id = await command.ExecuteScalarAsync(ct);
+        await transaction.CommitAsync(ct);
+        return id is Guid runId ? await GetRunAsync(tenantId, runId, ct) : null;
+    }
+
     public async Task<(Guid LegalEntityId, Guid RequestedBy, Guid? BranchId, string Code, Guid RequestedByMembership, Guid? WarehouseId)?> GetRunSecurityAsync(TenantId tenantId, Guid runId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);

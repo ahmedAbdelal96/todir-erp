@@ -187,6 +187,17 @@ public sealed class InventoryIntelligenceAnalyzerTests
     }
 
     [Fact]
+    public async Task FutureConfirmedDemandOutsideActivityPeriodStillUsesCurrentFreeStock()
+    {
+        var demand = new InventoryIntelligenceDemandFact(Guid.NewGuid(), Guid.NewGuid(), ProductId, null,
+            Today.AddDays(5), 100m, "EA", "SalesOrder:SO-FUTURE", "SalesOrder");
+        var work = await Run([Fact("Available", 20m, free: 20m)], demand: [demand]);
+
+        Assert.Equal(80m, Sum(work.Result.Inventory!.Metrics, "uncovered-demand"));
+        Assert.Equal(80m, Assert.Single(work.Recommendations, item => item.RuleCode == "shortage.review").Quantity);
+    }
+
+    [Fact]
     public async Task RedistributionIsBoundedByDestinationNeedAndSourceSurplusAfterProtectingSourceDemand()
     {
         var sourceBranch = Guid.NewGuid();
@@ -206,7 +217,7 @@ public sealed class InventoryIntelligenceAnalyzerTests
             Fact("Available", 30m, free: 30m) with { BranchId = sourceBranch, WarehouseId = sourceWarehouse, WarehouseName = "Source" },
             Fact("Available", 60m, reserved: 50m, free: 10m) with { BranchId = destinationBranch, WarehouseId = destinationWarehouse, WarehouseName = "Destination" }
         };
-        var work = await Run(stock, [destinationReservation], [sourceDemand, destinationDemand]);
+        var work = await Run(stock, [destinationReservation], [sourceDemand, destinationDemand], productionDemand: []);
 
         var recommendation = Assert.Single(work.Recommendations, x => x.RuleCode == "redistribution.review");
         Assert.Equal(20m, recommendation.Quantity);
@@ -214,6 +225,91 @@ public sealed class InventoryIntelligenceAnalyzerTests
         Assert.Equal(2, recommendation.EvidenceReferences!.Count);
         var identities = work.Evidence.Select(x => $"{x.SourceType}|{x.SourceItemId:D}|{x.AnalysisPeriod?.ToLowerInvariant()}").ToHashSet(StringComparer.Ordinal);
         Assert.All(recommendation.EvidenceReferences, reference => Assert.Contains(reference, identities));
+    }
+
+    [Fact]
+    public async Task RedistributionProtectsUnassignedManufacturingRequirementsAndSuppressesUnprovenSourceSurplus()
+    {
+        var sourceBranch = Guid.NewGuid();
+        var destinationBranch = Guid.NewGuid();
+        var sourceWarehouse = Guid.NewGuid();
+        var destinationWarehouse = Guid.NewGuid();
+        var sourceOrder = Guid.NewGuid();
+        var destinationOrder = Guid.NewGuid();
+        var destinationLine = Guid.NewGuid();
+        var salesSource = new InventoryIntelligenceDemandFact(sourceOrder, Guid.NewGuid(), ProductId, sourceBranch, Today,
+            5m, "EA", "SalesOrder:SO-SOURCE", "SalesOrder");
+        var manufacturingSource = new InventoryIntelligenceDemandFact(Guid.NewGuid(), Guid.NewGuid(), ProductId, sourceBranch,
+            Today.AddDays(2), 25m, "EA", "ProductionOrder:PO-SOURCE", "ManufacturingMaterialRequirement");
+        var destinationDemand = new InventoryIntelligenceDemandFact(destinationOrder, destinationLine, ProductId, destinationBranch,
+            Today.AddDays(5), 80m, "EA", "SalesOrder:SO-DEST", "SalesOrder");
+        var stock = new[]
+        {
+            Fact("Available", 30m, free: 30m) with { BranchId = sourceBranch, WarehouseId = sourceWarehouse },
+            Fact("Available", 60m, reserved: 50m, free: 10m) with { BranchId = destinationBranch, WarehouseId = destinationWarehouse }
+        };
+        var reserved = new InventoryIntelligenceReservationFact(Guid.NewGuid(), ProductId, destinationWarehouse, "sales",
+            destinationOrder, destinationLine, 50m, "Active", null);
+        var work = await Run(stock, [reserved], [salesSource, destinationDemand], productionDemand: [manufacturingSource]);
+
+        Assert.DoesNotContain(work.Recommendations, item => item.RuleCode == "redistribution.review");
+        Assert.Contains(work.Recommendations, item => item.RuleCode == "shortage.review" && item.Quantity == 20m);
+    }
+
+    [Fact]
+    public async Task DepletedLotActivityRemainsVisibleAndReturnsAndReversalsReduceNetConsumption()
+    {
+        var remainingLot = Fact("Available", 50m, free: 50m) with { LotId = Guid.NewGuid() };
+        var activity = new InventoryIntelligenceActivityFact(ProductId, 100m, 0m, 0m, 100m, 0m, 1, Today.AddDays(-1));
+        var work = await Run([remainingLot], catalog: new StubCatalog(), activity: [activity]);
+
+        Assert.Equal(100m, Sum(work.Result.Inventory!.Metrics, "observed-issues"));
+        Assert.Equal(100m, Sum(work.Result.Inventory.Metrics, "observed-issues-by-product"));
+        Assert.DoesNotContain(work.Recommendations, item => item.RuleCode == "nonmoving.capital.review");
+
+        var returned = activity with { ReturnQuantity = 100m, NetConsumptionQuantity = 0m };
+        var returnedWork = await Run([remainingLot], catalog: new StubCatalog(), activity: [returned]);
+        Assert.Equal(100m, Sum(returnedWork.Result.Inventory!.Metrics, "observed-issues"));
+        Assert.Equal(100m, Sum(returnedWork.Result.Inventory.Metrics, "observed-returns"));
+        Assert.DoesNotContain(returnedWork.Result.Inventory.Metrics, item => item.Code == "days-coverage");
+    }
+
+    [Fact]
+    public async Task NegativeStockReviewRequiresAnActiveInventoryConditionAndCarriesBaseUnit()
+    {
+        var negativeBalance = Fact("Available", -3m, free: -3m);
+        var inferredOnly = await Run([negativeBalance], catalog: new StubCatalog());
+        Assert.DoesNotContain(inferredOnly.Recommendations, item => item.RuleCode == "negative-stock.review");
+
+        var condition = new InventoryIntelligenceNegativeStockFact(Guid.NewGuid(), ProductId, WarehouseId,
+            "Main", null, "Available", null, null, 3m, Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(-1));
+        var recorded = await Run([negativeBalance], catalog: new StubCatalog(), negativeConditions: [condition]);
+        var recommendation = Assert.Single(recorded.Recommendations, item => item.RuleCode == "negative-stock.review");
+        var evidence = Assert.Single(recorded.Evidence, item => item.SourceType == "inventory.negative-stock-condition");
+        Assert.Equal(3m, recommendation.Quantity);
+        Assert.Equal("EA", recommendation.UnitCode);
+        Assert.Equal(condition.ConditionId, evidence.SourceItemId);
+        Assert.Equal("EA", evidence.UnitCode);
+    }
+
+    [Fact]
+    public async Task HighPriorityShortageSurvivesTheRecommendationOutputLimit()
+    {
+        var positions = Enumerable.Range(0, 101).Select(index => Fact("Available", 1m, lotId: Guid.NewGuid(), expiry: Today.AddDays(2)) with
+        {
+            ProductVariantId = Guid.NewGuid(),
+            BalanceId = Guid.NewGuid(),
+            WarehouseId = Guid.NewGuid()
+        }).ToList();
+        var shortageProduct = Guid.NewGuid();
+        positions.Add(Fact("Available", 0m) with { ProductVariantId = shortageProduct, BalanceId = Guid.NewGuid() });
+        var demand = new InventoryIntelligenceDemandFact(Guid.NewGuid(), Guid.NewGuid(), shortageProduct, null, Today.AddDays(5), 1m,
+            "EA", "SalesOrder:SO-PRIORITY", "SalesOrder");
+        var work = await Run(positions, demand: [demand], catalog: new StubCatalog());
+
+        Assert.Equal(100, work.Recommendations.Count);
+        Assert.Contains(work.Recommendations, item => item.RuleCode == "shortage.review" && item.Priority == "High");
+        Assert.Contains(work.Result.Warnings, warning => warning.StartsWith("analysis.inventory_recommendations_bounded:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -365,9 +461,11 @@ public sealed class InventoryIntelligenceAnalyzerTests
         bool includeFinancialValues = false, Guid? branchId = null, IReadOnlyList<InventoryIntelligenceDemandFact>? productionDemand = null,
         IReadOnlyList<Shared.Contracts.Purchasing.InventoryIntelligenceOpenPurchaseOrderLine>? purchasing = null,
         ICatalogCapabilities? catalog = null, IReadOnlySet<string>? authorizedSources = null, int? expiryHorizonDays = null,
-        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments = null, string? failingSource = null)
+        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments = null, string? failingSource = null,
+        IReadOnlyList<InventoryIntelligenceActivityFact>? activity = null,
+        IReadOnlyList<InventoryIntelligenceNegativeStockFact>? negativeConditions = null)
     {
-        var capability = new StubInventoryCapability(facts, reservations ?? [], adjustments);
+        var capability = new StubInventoryCapability(facts, reservations ?? [], adjustments, activity ?? [], negativeConditions ?? []);
         var salesDemandCapability = new StubDemandCapability(demand ?? [], failingSource == "sales");
         var manufacturingDemandCapability = new StubDemandCapability(productionDemand ?? [], failingSource == "manufacturing");
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
@@ -428,21 +526,27 @@ public sealed class InventoryIntelligenceAnalyzerTests
     }
 
     private sealed class StubInventoryCapability(IReadOnlyList<InventoryIntelligencePositionFact> facts, IReadOnlyList<InventoryIntelligenceReservationFact> reservations,
-        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments) : IInventoryIntelligenceReadCapability
+        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments, IReadOnlyList<InventoryIntelligenceActivityFact> activity,
+        IReadOnlyList<InventoryIntelligenceNegativeStockFact> negativeConditions) : IInventoryIntelligenceReadCapability
     {
         public Task<bool> IsScopeValidAsync(TenantId tenantId, Guid legalEntityId, Guid? branchId, Guid? warehouseId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<IInventoryIntelligenceReadSession> BeginReadSessionAsync(TenantId tenantId, InventoryIntelligenceQuery query, CancellationToken cancellationToken = default)
-            => Task.FromResult<IInventoryIntelligenceReadSession>(new StubSession(facts, reservations, adjustments));
+            => Task.FromResult<IInventoryIntelligenceReadSession>(new StubSession(facts, reservations, adjustments, activity, negativeConditions));
     }
 
     private sealed class StubSession(IReadOnlyList<InventoryIntelligencePositionFact> facts, IReadOnlyList<InventoryIntelligenceReservationFact> reservations,
-        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments) : IInventoryIntelligenceReadSession
+        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact>? adjustments, IReadOnlyList<InventoryIntelligenceActivityFact> activity,
+        IReadOnlyList<InventoryIntelligenceNegativeStockFact> negativeConditions) : IInventoryIntelligenceReadSession
     {
         public string SnapshotId => "snapshot-fixture";
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public Task<InventoryIntelligencePage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default)
             => Task.FromResult(new InventoryIntelligencePage(cursor is null ? facts : [], null, true, facts.Count, [], SnapshotId,
                 DateTimeOffset.UtcNow, "RepeatableRead", true, true, false, null));
+        public Task<InventoryIntelligenceActivityPage> ReadActivityPageAsync(string? cursor, CancellationToken cancellationToken = default)
+            => Task.FromResult(new InventoryIntelligenceActivityPage(cursor is null ? activity : [], null, true, activity.Count));
+        public Task<InventoryIntelligenceNegativeStockPage> ReadNegativeStockPageAsync(string? cursor, CancellationToken cancellationToken = default)
+            => Task.FromResult(new InventoryIntelligenceNegativeStockPage(cursor is null ? negativeConditions : [], null, true, negativeConditions.Count));
         public Task<InventoryIntelligenceReservationPage> ReadReservationsPageAsync(string? cursor, CancellationToken cancellationToken = default)
             => Task.FromResult(new InventoryIntelligenceReservationPage(cursor is null ? reservations : [], null, true));
         public Task<InventoryIntelligenceAdjustmentPatternPage> ReadAdjustmentPatternsPageAsync(string? cursor, CancellationToken cancellationToken = default)

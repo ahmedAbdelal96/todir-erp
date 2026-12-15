@@ -3,13 +3,16 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
   inventoryIntelligenceApi,
-  type InventoryAnalysisRunRequest
+  type InventoryAnalysisRunRequest,
+  type InventoryAnalysisFilters
 } from "../services/inventory-intelligence-api.ts";
 
 export const inventoryIntelligenceKeys = {
   all: ["inventory", "intelligence"] as const,
   runs: (tenant: string, entity: string, actor: string, branch: string, permissions: string) =>
     ["inventory", "intelligence", "runs", tenant, entity, actor, branch, permissions] as const,
+  latest: (tenant: string, actor: string, permissions: string, filters: readonly (string | number | boolean | null)[]) =>
+    ["inventory", "intelligence", "latest", tenant, actor, permissions, ...filters] as const,
   status: (run: string, tenant: string, entity: string, actor: string, branch: string, permissions: string) =>
     ["inventory", "intelligence", "status", tenant, entity, actor, branch, permissions, run] as const,
   result: (run: string, tenant: string, entity: string, actor: string, branch: string, permissions: string) =>
@@ -19,6 +22,31 @@ export const inventoryIntelligenceKeys = {
   evidence: (run: string, tenant: string, entity: string, actor: string, branch: string, permissions: string) =>
     ["inventory", "intelligence", "evidence", tenant, entity, actor, branch, permissions, run] as const
 };
+
+export function useLatestInventoryAnalysisRun(scope: AnalysisScope, filters: InventoryAnalysisFilters,
+  explicitPeriod: boolean, explicitExpiry: boolean, enabled: boolean) {
+  const filterIdentity = [filters.legalEntityId, filters.branchId, filters.warehouseId,
+    filters.includeFinancialValues, explicitExpiry ? filters.expiryHorizonDays : null,
+    explicitPeriod ? filters.fromDate : null, explicitPeriod ? filters.toDate : null] as const;
+  const query = useQuery({
+    queryKey: inventoryIntelligenceKeys.latest(scope.tenantId, scope.actorId, scope.permissionFingerprint, filterIdentity),
+    queryFn: ({ signal }) => inventoryIntelligenceApi.latestRun({
+      legalEntityId: filters.legalEntityId,
+      branchId: filters.branchId,
+      warehouseId: filters.warehouseId,
+      includeFinancialValues: filters.includeFinancialValues,
+      ...(explicitExpiry ? { expiryHorizonDays: filters.expiryHorizonDays } : {}),
+      ...(explicitPeriod ? { fromDate: filters.fromDate, toDate: filters.toDate } : {})
+    }, signal),
+    enabled: Boolean(enabled && scope.tenantId && scope.legalEntityId),
+    staleTime: 10_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: retryRead
+  });
+  useClearUnauthorizedInventoryData(query.error);
+  return query;
+}
 
 function retryRead(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError && [400, 401, 403, 404].includes(error.status)) return false;
@@ -33,8 +61,20 @@ type AnalysisScope = Readonly<{
   permissionFingerprint: string;
 }>;
 
+function useClearUnauthorizedInventoryData(error: unknown): void {
+  const client = useQueryClient();
+  const handled = useRef<unknown>(null);
+  useEffect(() => {
+    if (!(error instanceof ApiError) || ![401, 403].includes(error.status) || handled.current === error) return;
+    handled.current = error;
+    void client.removeQueries({
+      predicate: (query) => query.queryKey[0] === "inventory" && query.queryKey[1] === "intelligence"
+    });
+  }, [client, error]);
+}
+
 export function useInventoryAnalysisHistory(scope: AnalysisScope, enabled: boolean) {
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: inventoryIntelligenceKeys.runs(scope.tenantId, scope.legalEntityId, scope.actorId, scope.branchId, scope.permissionFingerprint),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => inventoryIntelligenceApi.runs(scope.legalEntityId, scope.branchId === "all" ? null : scope.branchId, pageParam, signal),
@@ -53,6 +93,8 @@ export function useInventoryAnalysisHistory(scope: AnalysisScope, enabled: boole
     refetchInterval: (query) => query.state.data?.pages.some((page) => page.items.some((run) => run.status === "Queued" || run.status === "Running")) ? 2_500 : false,
     retry: retryRead
   });
+  useClearUnauthorizedInventoryData(query.error);
+  return query;
 }
 
 export function useInventoryAnalysisStatus(runId: string | null, scope: AnalysisScope, enabled: boolean) {
@@ -65,6 +107,7 @@ export function useInventoryAnalysisStatus(runId: string | null, scope: Analysis
     retry: retryRead,
     refetchInterval: (current) => ["Completed", "Failed", "Cancelled"].includes(current.state.data?.status ?? "") ? false : 2_500
   });
+  useClearUnauthorizedInventoryData(query.error);
 
   const status = query.data?.status;
   useEffect(() => {
@@ -80,7 +123,7 @@ export function useInventoryAnalysisStatus(runId: string | null, scope: Analysis
 }
 
 export function useInventoryAnalysisResult(runId: string | null, scope: AnalysisScope, completed: boolean, permitted: boolean) {
-  return useQuery({
+  const query = useQuery({
     queryKey: inventoryIntelligenceKeys.result(runId ?? "", scope.tenantId, scope.legalEntityId, scope.actorId, scope.branchId, scope.permissionFingerprint),
     queryFn: ({ signal }) => inventoryIntelligenceApi.result(runId!, scope.legalEntityId, signal),
     enabled: Boolean(runId && completed && permitted && scope.tenantId && scope.legalEntityId),
@@ -89,10 +132,12 @@ export function useInventoryAnalysisResult(runId: string | null, scope: Analysis
     refetchOnReconnect: false,
     retry: retryRead
   });
+  useClearUnauthorizedInventoryData(query.error);
+  return query;
 }
 
 export function useInventoryAnalysisRecommendations(runId: string | null, scope: AnalysisScope, completed: boolean, permitted: boolean) {
-  return useQuery({
+  const query = useQuery({
     queryKey: inventoryIntelligenceKeys.recommendations(runId ?? "", scope.tenantId, scope.legalEntityId, scope.actorId, scope.branchId, scope.permissionFingerprint),
     queryFn: ({ signal }) => inventoryIntelligenceApi.recommendations(runId!, scope.legalEntityId, signal),
     enabled: Boolean(runId && completed && permitted && scope.tenantId && scope.legalEntityId),
@@ -101,10 +146,12 @@ export function useInventoryAnalysisRecommendations(runId: string | null, scope:
     refetchOnReconnect: false,
     retry: retryRead
   });
+  useClearUnauthorizedInventoryData(query.error);
+  return query;
 }
 
 export function useInventoryAnalysisEvidence(runId: string | null, scope: AnalysisScope, enabled: boolean) {
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: inventoryIntelligenceKeys.evidence(runId ?? "", scope.tenantId, scope.legalEntityId, scope.actorId, scope.branchId, scope.permissionFingerprint),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => inventoryIntelligenceApi.evidence(runId!, scope.legalEntityId, pageParam, signal),
@@ -115,6 +162,8 @@ export function useInventoryAnalysisEvidence(runId: string | null, scope: Analys
     refetchOnReconnect: false,
     retry: retryRead
   });
+  useClearUnauthorizedInventoryData(query.error);
+  return query;
 }
 
 export function useStartInventoryAnalysis(scope: AnalysisScope) {

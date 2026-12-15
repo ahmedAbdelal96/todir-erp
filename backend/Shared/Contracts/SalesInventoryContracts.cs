@@ -61,7 +61,12 @@ public sealed record SalesInventoryReturnRequest(
     Guid? LotId = null,
     Guid? SerialId = null,
     decimal? UnitCost = null,
-    string? CurrencyCode = null);
+    string? CurrencyCode = null,
+    Guid? OriginalSourceDocumentId = null,
+    decimal? ConversionFactorSnapshot = null);
+
+public sealed record SalesInventoryReturnValuation(decimal UnitCostPerBaseUnit, string CurrencyCode,
+    Guid EnteredUnitOfMeasureId, decimal ConversionFactorSnapshot);
 
 /// <summary>
 /// Sales-facing capability boundary. Sales stores only references returned by Inventory;
@@ -83,6 +88,10 @@ public interface ISalesInventoryCapabilities
 
     Task<Guid> ReceiveReturnAsync(Guid tenantId, Guid actorId, SalesInventoryReturnRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<SalesInventoryReturnValuation> ResolveReturnValuationAsync(Guid tenantId, Guid legalEntityId,
+        Guid sourceDocumentId, Guid sourceLineId, Guid productVariantId, Guid unitOfMeasureId,
+        Guid? lotId, Guid? serialId, CancellationToken cancellationToken = default);
 
     Task ReverseAsync(Guid tenantId, Guid actorId, Guid legalEntityId, Guid operationId, DateOnly operationalDate,
         DateOnly postingDate, string idempotencyKey, CancellationToken cancellationToken = default);

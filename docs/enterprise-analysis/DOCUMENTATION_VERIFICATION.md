@@ -1,8 +1,12 @@
 # Documentation verification
 
+## Inventory Intelligence final correction record — 2026-12-15
+
+The [final local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md) supersedes the earlier same-day candidate note. Tested source/evidence tree `a4334d080bccbb7de13917529d5a26701a7bb310`; Analysis 73/73, Inventory 47/47 plus focused read measurement 1/1, Sales 2/2, real browser 2/2, API and AnalysisWorker Release builds clean, and the exact Ledger broker-recovery case passed 1/1 after being rerun with a real local broker. The seeded read measurement captured its actual command counts and query plan. Valued Sales returns, authorization revocation, saved-result retention, bounded-population behavior, run IDs, and ten inspected screenshots are recorded there. Engineering is ready for explicit Product Owner review. Human approval and production certification remain outstanding; `MODULE COMPLETE` is not claimed.
+
 ## Inventory Intelligence local evidence — 2026-12-15
 
-The [Inventory Intelligence evidence](evidence/inventory-intelligence-20261215/acceptance.md) records the tested source tree, Analysis 68/68, browser 2/2, movement classification, 21.25 EGP value, failed/cancelled refresh, revocation and warehouse scope. Optional source timeouts use injected faults. Valued Sales return remains an owner contract limitation. Status is `NOT COMPLETE`; the separate Sales/Collections acceptance package is unchanged.
+Historical candidate note, superseded by the final correction record above. Its Analysis 68/68 and valued-return limitation do not describe the final source tree.
 
 ## Final local verification — 2026-12-08
 

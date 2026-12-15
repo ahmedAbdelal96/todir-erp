@@ -29,12 +29,11 @@ public sealed class ManufacturingInventoryIntelligenceOwnerSource(NpgsqlDataSour
             await using var snapshotCommand = new NpgsqlCommand("select txid_current_snapshot()::text", connection, transaction);
             var snapshot = Convert.ToString(await snapshotCommand.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture)
                 ?? throw new InvalidOperationException("analysis.manufacturing_demand_snapshot_missing");
-            const string predicate = "o.tenant_id=$1 and o.legal_entity_id=$2 and o.state in ('Released','InProgress') and r.need_by between $3 and $4 and r.required_qty-r.issued_qty>0";
+            const string predicate = "o.tenant_id=$1 and o.legal_entity_id=$2 and o.state in ('Released','InProgress') and r.required_qty-r.issued_qty>0";
             long population;
             await using (var count = new NpgsqlCommand($"select count(*) from business_manufacturing.production_order o join business_manufacturing.production_material_requirement r on r.tenant_id=o.tenant_id and r.production_order_id=o.id where {predicate}", connection, transaction))
             {
                 count.Parameters.AddWithValue(tenantId.Value); count.Parameters.AddWithValue(query.LegalEntityId);
-                count.Parameters.AddWithValue(query.FromDate); count.Parameters.AddWithValue(query.ToDate);
                 population = Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
             }
             return new Session(connection, transaction, tenantId, query, snapshot, population, catalog);
@@ -57,33 +56,39 @@ public sealed class ManufacturingInventoryIntelligenceOwnerSource(NpgsqlDataSour
                 if (!Guid.TryParse(cursor, out var parsed) || parsed == Guid.Empty) throw new ArgumentException("analysis.manufacturing_demand_cursor_invalid", nameof(cursor));
                 after = parsed;
             }
-            const string sql = "select o.id,r.id,r.product_variant_id,r.need_by,r.required_qty-r.issued_qty,r.uom_code,o.number from business_manufacturing.production_order o join business_manufacturing.production_material_requirement r on r.tenant_id=o.tenant_id and r.production_order_id=o.id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.state in ('Released','InProgress') and r.need_by between $3 and $4 and r.required_qty-r.issued_qty>0 and ($5::uuid is null or r.id>$5) order by r.id limit $6";
-            var raw = new List<(Guid OrderId, Guid RequirementId, Guid ProductId, DateOnly NeedDate, decimal Quantity, string Uom, string Number)>();
+            const string sql = "select o.id,r.id,r.product_variant_id,r.need_by,r.required_qty-r.issued_qty,r.uom_code,o.number from business_manufacturing.production_order o join business_manufacturing.production_material_requirement r on r.tenant_id=o.tenant_id and r.production_order_id=o.id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.state in ('Released','InProgress') and r.required_qty-r.issued_qty>0 and ($3::uuid is null or r.id>$3) order by r.id limit $4";
+            var raw = new List<(Guid OrderId, Guid RequirementId, Guid ProductId, DateOnly? NeedDate, decimal Quantity, string Uom, string Number)>();
             await using (var command = new NpgsqlCommand(sql, connection, transaction))
             {
                 command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(query.LegalEntityId);
-                command.Parameters.AddWithValue(query.FromDate); command.Parameters.AddWithValue(query.ToDate);
                 command.Parameters.AddWithValue(after is { } id ? id : DBNull.Value); command.Parameters.AddWithValue(query.PageSize + 1);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken)) raw.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetFieldValue<DateOnly>(3), reader.GetDecimal(4), reader.GetString(5), reader.GetString(6)));
+                while (await reader.ReadAsync(cancellationToken)) raw.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetFieldValue<DateOnly>(3), reader.GetDecimal(4), reader.GetString(5), reader.GetString(6)));
             }
             var hasMore = raw.Count > query.PageSize;
             if (hasMore) raw.RemoveAt(raw.Count - 1);
             var productIds = raw.Select(x => x.ProductId).Distinct().ToArray();
             var uoms = productIds.Length == 0 ? new Dictionary<Guid, IReadOnlyList<CatalogAllowedUom>>() : await catalog.GetAllowedUomsBatchAsync(tenant, productIds, DateTimeOffset.UtcNow, query.LegalEntityId, cancellationToken);
             var facts = new List<InventoryIntelligenceDemandFact>(raw.Count);
+            var unprovenUnitLines = 0;
             foreach (var line in raw)
             {
                 if (!uoms.TryGetValue(line.ProductId, out var allowed)) throw new InvalidOperationException("analysis.manufacturing_demand_uom_unavailable");
                 var entered = allowed.FirstOrDefault(x => string.Equals(x.UnitCode, line.Uom, StringComparison.OrdinalIgnoreCase));
                 var baseUnit = allowed.SingleOrDefault(x => x.IsBase);
                 if (entered is null || baseUnit is null) throw new InvalidOperationException("analysis.manufacturing_demand_uom_unavailable");
+                if (!string.Equals(entered.UnitCode, baseUnit.UnitCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    unprovenUnitLines++;
+                    continue;
+                }
                 facts.Add(new(line.OrderId, line.RequirementId, line.ProductId, null, line.NeedDate,
                     decimal.Round(line.Quantity * entered.FactorToBase, 6, MidpointRounding.ToEven), baseUnit.UnitCode,
                     $"ProductionOrder:{line.Number}", "ManufacturingMaterialRequirement"));
             }
             return new(facts, hasMore ? raw[^1].RequirementId.ToString("D") : null, !hasMore, population, snapshot,
-                DateTimeOffset.UtcNow, "RepeatableRead", true, true, false, []);
+                DateTimeOffset.UtcNow, "RepeatableRead", true, true, false,
+                unprovenUnitLines == 0 ? [] : [$"analysis.manufacturing_demand_uom_snapshot_unavailable:{unprovenUnitLines}"]);
         }
 
         public async ValueTask DisposeAsync()

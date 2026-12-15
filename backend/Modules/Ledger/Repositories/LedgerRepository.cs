@@ -892,6 +892,7 @@ public sealed class LedgerRepository(
             {
                 "Opening" => "RetainedEarnings",
                 "ManufacturingReturn" => "COGS",
+                "CustomerReturn" => "COGS",
                 _ => "InventoryOffset"
             },
             AccountingFactTypes.InventoryIssueValued => "COGS",

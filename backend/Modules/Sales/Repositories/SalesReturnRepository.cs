@@ -53,7 +53,12 @@ public sealed partial class SalesRepository
         Guid? sourceId = reader.IsDBNull(3) ? null : reader.GetGuid(3); var reason = reader.GetString(4); var version = reader.GetInt64(5);
         var existingKey = reader.IsDBNull(6) ? null : reader.GetString(6); Guid? inventoryReceipt = reader.IsDBNull(7) ? null : reader.GetGuid(7); Guid? creditNote = reader.IsDBNull(8) ? null : reader.GetGuid(8);
         await reader.CloseAsync();
-        if (state == "Executed") return new(returnId, legalEntityId, partyId, sourceType, sourceId, reason, version, state, inventoryReceipt, creditNote, await ReadReturnLinesAsync(context.Connection, context.Transaction, tenant.Value, legalEntityId, returnId, token));
+        if (state == "Executed")
+        {
+            if (!string.Equals(existingKey, executionKey, StringComparison.Ordinal)) throw new SalesException("sales.return_execution_conflict");
+            return new(returnId, legalEntityId, partyId, sourceType, sourceId, reason, version, state, inventoryReceipt, creditNote,
+                await ReadReturnLinesAsync(context.Connection, context.Transaction, tenant.Value, legalEntityId, returnId, token));
+        }
         if (state == "Processing")
         {
             if (!string.Equals(existingKey, executionKey, StringComparison.Ordinal)) throw new SalesException("sales.return_execution_conflict");

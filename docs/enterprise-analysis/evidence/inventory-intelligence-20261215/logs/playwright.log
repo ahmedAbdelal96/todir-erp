@@ -1,0 +1,38 @@
+
+Running 2 tests using 1 worker
+
+(node:21852) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] [chromium] › tests\e2e\inventory-intelligence-real-stack.spec.ts:64:3 › Inventory Intelligence saved-result-first real-stack journey › route visit, filter edits and reload never start a run
+[chromium] › tests\e2e\inventory-intelligence-real-stack.spec.ts:64:3 › Inventory Intelligence saved-result-first real-stack journey › route visit, filter edits and reload never start a run
+SESSION_CONTEXT_RESPONSE status=200 contextKeys=tenantId,slug,displayName,status,legalEntities,branches legalEntities=true branches=true
+
+SESSION_CONTEXT_RESPONSE status=200 contextKeys=tenantId,slug,displayName,status,legalEntities,branches legalEntities=true branches=true
+
+SESSION_CONTEXT_RESPONSE status=200 contextKeys=tenantId,slug,displayName,status,legalEntities,branches legalEntities=true branches=true
+
+SESSION_CONTEXT_RESPONSE status=200 contextKeys=tenantId,slug,displayName,status,legalEntities,branches legalEntities=true branches=true
+
+[2/2] [chromium] › tests\e2e\inventory-intelligence-real-stack.spec.ts:93:3 › Inventory Intelligence saved-result-first real-stack journey › explicit refresh publishes persisted owner-sourced results and evidence-backed recommendations
+[chromium] › tests\e2e\inventory-intelligence-real-stack.spec.ts:93:3 › Inventory Intelligence saved-result-first real-stack journey › explicit refresh publishes persisted owner-sourced results and evidence-backed recommendations
+Inventory Intelligence concurrent intent run 01a27932-3deb-73a8-a27a-1a47fa47bdcf
+
+Inventory Intelligence persisted run 01a27932-8438-72f0-891b-708bbd8a7754
+
+Inventory Intelligence persisted review for run 01a27932-8438-72f0-891b-708bbd8a7754
+
+Inventory Intelligence cancelled refresh preserved prior run 01a27932-8438-72f0-891b-708bbd8a7754 cancelled 01a27932-c65b-7152-8f2d-3bb399c7571b
+
+Inventory Intelligence warehouse scope switched without implicit execution 01a27932-cbf4-775f-afb8-2fb9520d1d74
+
+Inventory Intelligence issue, reversal, valued partial/final Sales returns and transfer classification 01a27932-fba9-75d9-93d4-3362792478e6 01a27933-4052-7ad8-b076-b35363340eeb 01a27933-422f-7372-b8f5-92b6373a0806 01a27933-4ab0-7878-8325-a7739e5697c5
+
+Inventory Intelligence source revocation denied saved Sales-supported review and removed unauthorized cached result 01a27932-8438-72f0-891b-708bbd8a7754 01a27933-75a0-78d6-8cd1-8a0a433b4f24 Completed
+
+Inventory Intelligence failed source-lifecycle refresh preserved prior published result 01a27932-8438-72f0-891b-708bbd8a7754 failed 01a27933-9fba-7251-854c-59de996208eb
+
+Inventory Intelligence result/evidence/recommendation access revoked and cross-entity scope denied for run 01a27932-8438-72f0-891b-708bbd8a7754
+
+  2 passed (1.9m)

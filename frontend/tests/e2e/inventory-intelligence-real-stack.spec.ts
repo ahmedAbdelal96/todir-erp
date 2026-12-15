@@ -1,11 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const entityId = process.env["INVENTORY_INTELLIGENCE_ACCEPTANCE_ENTITY_ID"];
 const password = process.env["TODIR_ACCEPTANCE_PASSWORD"] ?? "TodirDev2026!";
 const seededEntityId = entityId ?? "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const apiOrigin = process.env["INVENTORY_INTELLIGENCE_API_URL"] ?? "http://127.0.0.1:5080";
 const apiUrl = (path: string) => `${apiOrigin}${path}`;
+
+async function captureAcceptanceScreenshot(page: Page, testInfo: { outputPath: (name: string) => string }, name: string, fullPage = false): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  const outputPath = testInfo.outputPath(name);
+  await page.screenshot({ path: outputPath, fullPage });
+  const evidenceDirectory = process.env["INVENTORY_INTELLIGENCE_EVIDENCE_DIR"];
+  if (evidenceDirectory) {
+    mkdirSync(evidenceDirectory, { recursive: true });
+    const destination = join(evidenceDirectory, name);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(outputPath, destination);
+  }
+}
 
 function executeDisposableAdminSql(sql: string): string {
   const connection = process.env["TODIR_P04_ADMIN_CONNECTION"];
@@ -47,6 +63,16 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
 
   test("route visit, filter edits and reload never start a run", async ({ page }) => {
     await loginAs(page, "ar");
+    page.on("pageerror", (error) => console.log(`BROWSER_PAGE_ERROR ${error.name}: ${error.message}`));
+    page.on("console", (message) => { if (message.type() === "error") console.log(`BROWSER_CONSOLE_ERROR ${message.text()}`); });
+    page.on("response", async (response) => {
+      if (!response.url().includes("/api/v1/session/context")) return;
+      try {
+        const session = await response.json() as Record<string, unknown>;
+        const context = session["context"] as Record<string, unknown> | undefined;
+        console.log(`SESSION_CONTEXT_RESPONSE status=${response.status()} contextKeys=${Object.keys(context ?? {}).join(",")} legalEntities=${Array.isArray(context?.["legalEntities"])} branches=${Array.isArray(context?.["branches"])}`);
+      } catch (error) { console.log(`SESSION_CONTEXT_DIAGNOSTIC ${String(error)}`); }
+    });
     let runPosts = 0;
     page.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith("/api/v1/analysis/runs")) runPosts++;
@@ -74,19 +100,29 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     const csrfToken = ((await csrf.json()) as { token: string }).token;
     const effectiveAccess = await page.request.get(apiUrl(`/api/v1/authorization/effective-access?legalEntityId=${seededEntityId}`));
     const access = await effectiveAccess.json() as { permissions: readonly string[] };
-    const asOfDate = new Date().toISOString().slice(0, 10);
-    const fromDate = new Date(`${asOfDate}T00:00:00.000Z`);
+    const activeBranchId = executeDisposableAdminSql(`
+      select m.default_branch_id::text from platform.membership m
+      join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id
+      where lower(i.email)='admin@atlas.com' and m.default_legal_entity_id='${seededEntityId}' and m.status='Active'
+      order by m.created_at limit 1;
+    `).trim();
+    expect(activeBranchId).not.toBe("");
+    const entityTimeZone = executeDisposableAdminSql(`select timezone from platform.legal_entity where id='${seededEntityId}'`).trim();
+    const asOfDate = new Intl.DateTimeFormat("en-CA", { timeZone: entityTimeZone }).format(new Date());
+    const toDate = new Date(`${asOfDate}T00:00:00.000Z`);
+    toDate.setUTCDate(toDate.getUTCDate() - 30);
+    const fromDate = new Date(toDate);
     fromDate.setUTCDate(fromDate.getUTCDate() - 29);
     const requestBody = {
       legalEntityId: seededEntityId,
-      branchId: null,
+      branchId: activeBranchId,
       partyIds: null,
       asOfDate,
       dueBefore: null,
       pageSize: 100,
       code: "inventory-intelligence",
       fromDate: fromDate.toISOString().slice(0, 10),
-      toDate: asOfDate,
+      toDate: toDate.toISOString().slice(0, 10),
       dateBasis: "DocumentDate",
       warehouseId: null,
       expiryHorizonDays: 30,
@@ -95,18 +131,19 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(requestBody.includeFinancialValues).toBe(true);
 
     const valueFixture = executeDisposableAdminSql(`
-      select v.id::text || '|' || pu.uom_id::text || '|' || w.id::text || '|' || w.default_location_id::text || '|' || p.display_name
+      select v.id::text || '|' || pu.uom_id::text || '|' || w.id::text || '|' || w.default_location_id::text || '|' || p.display_name || '|' || w.branch_id::text || '|' || u.code
         from foundation_catalog.product_variant v
         join foundation_catalog.product_template p on p.tenant_id=v.tenant_id and p.id=v.product_template_id
         join foundation_catalog.product_uom pu on pu.tenant_id=v.tenant_id and pu.variant_id=v.id and pu.is_base and pu.status='Active'
+        join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id
         join foundation_catalog.product_visibility visibility on visibility.tenant_id=p.tenant_id and visibility.template_id=p.id
-        join business_inventory.warehouse w on w.legal_entity_id='${seededEntityId}' and w.status='Active' and w.default_location_id is not null
-       where (visibility.scope_type='TenantWide' or (visibility.scope_type='LegalEntity' and visibility.legal_entity_id='${seededEntityId}'))
+        join business_inventory.warehouse w on w.legal_entity_id='${seededEntityId}' and w.status='Active' and w.branch_id is not null and w.default_location_id is not null
+       where w.branch_id='${activeBranchId}' and (visibility.scope_type='TenantWide' or (visibility.scope_type='LegalEntity' and visibility.legal_entity_id='${seededEntityId}'))
          and not exists(select 1 from business_inventory.product_inventory_profile ip where ip.tenant_id=v.tenant_id and ip.legal_entity_id='${seededEntityId}' and ip.product_variant_id=v.id)
        order by v.id limit 1;
     `).trim().split("|");
-    expect(valueFixture.length).toBe(5);
-    const [valueProductId, valueUomId, valueWarehouseId, valueLocationId, valueProductName] = valueFixture as [string, string, string, string, string];
+    expect(valueFixture.length).toBe(7);
+    const [valueProductId, valueUomId, valueWarehouseId, valueLocationId, valueProductName, valueBranchId, valueUomCode] = valueFixture as [string, string, string, string, string, string, string];
     const profile = await page.request.put(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/profiles/${valueProductId}`), {
       headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
       data: { productVariantId: valueProductId, state: "StockTracked", tracking: "Quantity", valuation: "Perpetual",
@@ -122,6 +159,45 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
         sourceDocumentId: receiptDocumentId, status: "Available", unitCost: 20, currencyCode: "EGP" }
     });
     expect(valueReceipt.status()).toBe(201);
+    const demandFixture = executeDisposableAdminSql(`
+      select v.id::text || '|' || pu.uom_id::text || '|' || u.code
+        from foundation_catalog.product_variant v
+        join foundation_catalog.product_template p on p.tenant_id=v.tenant_id and p.id=v.product_template_id
+        join foundation_catalog.product_uom pu on pu.tenant_id=v.tenant_id and pu.variant_id=v.id and pu.is_base and pu.status='Active'
+        join foundation_catalog.uom u on u.tenant_id=pu.tenant_id and u.id=pu.uom_id
+        join foundation_catalog.product_visibility visibility on visibility.tenant_id=p.tenant_id and visibility.template_id=p.id
+       where (visibility.scope_type='TenantWide' or (visibility.scope_type='LegalEntity' and visibility.legal_entity_id='${seededEntityId}'))
+         and not exists(select 1 from business_inventory.product_inventory_profile ip where ip.tenant_id=v.tenant_id and ip.legal_entity_id='${seededEntityId}' and ip.product_variant_id=v.id)
+         and v.id<>'${valueProductId}'
+       order by v.id limit 1;
+    `).trim().split("|");
+    expect(demandFixture.length).toBe(3);
+    const [demandProductId, demandUomId, demandUomCode] = demandFixture as [string, string, string];
+    const demandProfile = await page.request.put(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/profiles/${demandProductId}`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { productVariantId: demandProductId, state: "StockTracked", tracking: "Quantity", valuation: "Perpetual",
+        costing: "MovingAverage", negativeStock: "Disallow", defaultWarehouseId: valueWarehouseId, reservationMode: "Advisory" }
+    });
+    expect(demandProfile.status(), await demandProfile.text()).toBe(200);
+    const demandOrderResponse = await page.request.post(apiUrl(`/api/v1/sales/legal-entities/${seededEntityId}/orders`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { legalEntityId: seededEntityId, branchId: valueBranchId, partyId: (executeDisposableAdminSql(`select id::text from foundation_directory.party where tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}') order by id limit 1`).trim()),
+        currencyCode: "EGP", orderDate: asOfDate, warehouseId: valueWarehouseId,
+        lines: [{ productVariantId: demandProductId, unitOfMeasureId: demandUomId, description: "Confirmed shortage evidence",
+          quantity: 5, unitPrice: 1, discountAmount: 0, uomCode: demandUomCode }] }, timeout: 10_000
+    });
+    expect(demandOrderResponse.status(), await demandOrderResponse.text()).toBe(201);
+    const demandOrderId = await demandOrderResponse.json() as string;
+    const demandOrderView = await page.request.get(apiUrl(`/api/v1/sales/legal-entities/${seededEntityId}/orders/${demandOrderId}`), {
+      headers: { "X-Legal-Entity-Id": seededEntityId }, timeout: 10_000
+    });
+    expect(demandOrderView.ok()).toBeTruthy();
+    const demandOrder = await demandOrderView.json() as { version: number };
+    const confirmedDemand = await page.request.post(apiUrl(`/api/v1/sales/legal-entities/${seededEntityId}/orders/${demandOrderId}/confirm`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { version: demandOrder.version, idempotencyKey: `inventory-intelligence-shortage-${crypto.randomUUID()}` }, timeout: 10_000
+    });
+    expect(confirmedDemand.status()).toBe(200);
     const valueStateBeforeCorrection = executeDisposableAdminSql(`
       select (cs.carrying_value=20 and cs.quantity=1 and coalesce(sum(b.on_hand_base_quantity),0)=1)::text
         from business_inventory.cost_state cs join business_inventory.stock_balance b
@@ -202,8 +278,24 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(entityResultResponse.ok()).toBeTruthy();
     const entityResult = await entityResultResponse.json() as { inventory?: { includeFinancialValues: boolean; metrics: readonly { code: string; subjectLabel?: string | null; amount: string | number; currencyCode?: string | null }[] } };
     expect(entityResult.inventory?.includeFinancialValues).toBe(true);
-    const independentlyPostedValue = entityResult.inventory?.metrics.find((metric) => metric.code === "carrying-value-by-product" && metric.subjectLabel === valueProductName);
-    expect(independentlyPostedValue, `Entity-scope metrics for ${valueProductName}: ${JSON.stringify(entityResult.inventory?.metrics.filter((metric) => metric.code.includes("value")))}`).toBeDefined();
+    expect(entityResult.inventory?.branchId).toBe(activeBranchId);
+    expect(entityResult.inventory?.suppressedMetrics).toContain("warehouse_carrying_value");
+    expect(entityResult.inventory?.metrics.some((metric) => metric.code === "carrying-value-by-product")).toBe(false);
+    const entityScopeValueRun = await page.request.post(apiUrl("/api/v1/analysis/runs"), {
+      data: { ...requestBody, branchId: null },
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId, "Idempotency-Key": `inventory-intelligence-entity-value-${crypto.randomUUID()}` }
+    });
+    expect(entityScopeValueRun.status()).toBe(202);
+    const { runId: entityScopeValueRunId } = await entityScopeValueRun.json() as { runId: string };
+    await expect.poll(async () => {
+      const response = await page.request.get(apiUrl(`/api/v1/analysis/runs/${entityScopeValueRunId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      return response.ok() ? ((await response.json()) as { status: string }).status : `http-${response.status()}`;
+    }, { timeout: 90_000, intervals: [500, 1_000, 2_000] }).toBe("Completed");
+    const entityScopeValueResultResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${entityScopeValueRunId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+    expect(entityScopeValueResultResponse.ok()).toBeTruthy();
+    const entityScopeValueResult = await entityScopeValueResultResponse.json() as { inventory?: { metrics: readonly { code: string; subjectLabel?: string | null; amount: string | number; currencyCode?: string | null }[] } };
+    const independentlyPostedValue = entityScopeValueResult.inventory?.metrics.find((metric) => metric.code === "carrying-value-by-product" && metric.subjectLabel === valueProductName);
+    expect(independentlyPostedValue, `Entity-scope metrics for ${valueProductName}: ${JSON.stringify(entityScopeValueResult.inventory?.metrics.filter((metric) => metric.code.includes("value")))}`).toBeDefined();
     expect(Number(independentlyPostedValue!.amount)).toBe(21.25);
     expect(independentlyPostedValue!.currencyCode).toBe("EGP");
     const replay = await page.request.post(apiUrl("/api/v1/analysis/runs"), {
@@ -217,6 +309,15 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     page.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith("/api/v1/analysis/runs")) runPosts++;
     });
+    await page.reload();
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(runPosts).toBe(0);
+    const savedPeriodRun = await page.request.get(apiUrl(`/api/v1/analysis/runs/${concurrentRunId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+    expect(savedPeriodRun.ok()).toBeTruthy();
+    const savedPeriod = await savedPeriodRun.json() as { fromDate: string; toDate: string; asOfDate: string };
+    expect(savedPeriod.fromDate).toBe(requestBody.fromDate);
+    expect(savedPeriod.toDate).toBe(requestBody.toDate);
+    expect(savedPeriod.asOfDate).toBe(asOfDate);
     const responsePromise = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
     await page.getByTestId("inventory-analysis-run").click();
     const submitted = await responsePromise;
@@ -233,6 +334,8 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       const run = await response.json() as { status: string; failureCode?: string | null };
       return `${run.status}|${run.failureCode ?? ""}`;
     }, { timeout: 90_000, intervals: [500, 1_000, 2_000] }).toBe("Completed|");
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-published.png", true);
 
     const resultResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(resultResponse.ok()).toBeTruthy();
@@ -250,7 +353,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
 
     const recommendationResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/recommendations`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(recommendationResponse.ok()).toBeTruthy();
-    const recommendations = await recommendationResponse.json() as readonly { id: string; version: number; evidenceReferences?: readonly string[] }[];
+    const recommendations = await recommendationResponse.json() as readonly { id: string; version: number; ruleCode: string; evidenceReferences?: readonly string[] }[];
     const evidenceResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/evidence?pageSize=500`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(evidenceResponse.ok()).toBeTruthy();
     const evidencePage = await evidenceResponse.json() as { items: readonly { sourceType: string; sourceItemId: string }[]; nextCursor?: string | null };
@@ -262,9 +365,10 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       for (const reference of recommendation.evidenceReferences ?? []) expect(persistedEvidence.has(reference)).toBe(true);
     }
 
-    await page.goto(`/inventory/analysis?runId=${runId}`);
+    await page.goto("/inventory/analysis");
     await expect(page.getByTestId("inventory-intelligence-page")).toBeVisible();
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(runPosts).toBe(1);
     const productFilter = page.getByLabel("ابحث عن صنف في هذه النتيجة");
     await productFilter.fill("A4 Copy Paper");
     await expect(page.getByText(/A4 Copy Paper 80 gsm/).first()).toBeVisible();
@@ -286,16 +390,35 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await productFilter.clear();
     expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByText("أحدث نتيجة محفوظة", { exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("inventory-intelligence-ar-desktop.png"), fullPage: false });
+    await page.getByRole("heading", { name: "تحليل المخزون", exact: true }).scrollIntoViewIfNeeded();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-desktop.png", true);
+    expect(result.inventory?.branchId).toBe(activeBranchId);
+    expect(result.inventory?.suppressedMetrics).toContain("warehouse_carrying_value");
+    expect(result.inventory?.metrics.some((metric) => metric.code === "carrying-value-by-product")).toBe(false);
+    await page.goto(`/inventory/analysis?runId=${entityScopeValueRunId}`);
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/نطاق الشركة المصرح به/)).toBeVisible();
+    await expect(page.getByText(valueProductName, { exact: true }).first()).toBeVisible();
+    expect(runPosts).toBe(1);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-financial-values.png", true);
+    await page.goto(`/inventory/analysis?runId=${runId}`);
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByText("ما يستحق المراجعة", { exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("inventory-intelligence-ar-recommendations.png"), fullPage: false });
+    await captureAcceptanceScreenshot(page, testInfo, "ar-recommendations.png", true);
+    expect(recommendations.some((item) => item.ruleCode === "shortage.review" || item.ruleCode === "redistribution.review"),
+      `Expected a persisted shortage or redistribution candidate. Rules: ${recommendations.map(item => item.ruleCode).join(",")}`).toBe(true);
+    const shortageCard = page.locator("article").filter({ hasText: "مراجعة عجز طلب مؤكد" }).first();
+    await expect(shortageCard).toBeVisible();
+    await shortageCard.getByRole("button", { name: "عرض الدليل", exact: true }).click();
+    await expect(page.getByText("الدليل المرتبط", { exact: true })).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-shortage-evidence.png", true);
+    await page.getByRole("button", { name: "إغلاق الدليل", exact: true }).click();
 
     await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
     await expect(page.getByRole("heading", { name: "Inventory Intelligence", exact: true })).toBeVisible();
     expect(await page.locator("html").getAttribute("dir")).toBe("ltr");
     await page.getByText("Latest saved result", { exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("inventory-intelligence-en-desktop.png"), fullPage: false });
+    await captureAcceptanceScreenshot(page, testInfo, "en-desktop.png", true);
 
     await page.getByRole("button", { name: "Switch to Arabic" }).click();
     await expect(page.getByRole("heading", { name: "تحليل المخزون", exact: true })).toBeVisible();
@@ -303,7 +426,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await expect(page.getByTestId("inventory-intelligence-page")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByText("أحدث نتيجة محفوظة", { exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("inventory-intelligence-ar-mobile.png"), fullPage: false });
+    await captureAcceptanceScreenshot(page, testInfo, "ar-mobile-390.png", false);
 
     expect(recommendations.length).toBeGreaterThan(0);
     const review = page.waitForResponse((response) => response.request().method() === "POST" && /\/api\/v1\/analysis\/recommendations\/[^/]+\/review$/.test(response.url()));
@@ -320,6 +443,8 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(refreshResponse.status()).toBe(202);
     const cancelledRun = await refreshResponse.json() as { runId: string };
     expect(cancelledRun.runId).not.toBe(runId);
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-active.png", true);
     const cancellation = await page.request.post(apiUrl(`/api/v1/analysis/runs/${cancelledRun.runId}/cancel`), {
       headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId }
     });
@@ -377,9 +502,11 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
         idempotencyKey: `inventory-intelligence-issue-${issueOperationId}`, sourceModule: "inventory",
         sourceDocumentId: issueOperationId, status: "Available" }
     });
-    expect(issue.status()).toBe(201);
+    expect(issue.status(), await issue.text()).toBe(201);
     const issueResult = await issue.json() as { operationId: string };
-    const movementRequestBody = requestBody;
+    const currentPeriodFrom = new Date(`${asOfDate}T00:00:00.000Z`);
+    currentPeriodFrom.setUTCDate(currentPeriodFrom.getUTCDate() - 29);
+    const movementRequestBody = { ...requestBody, fromDate: currentPeriodFrom.toISOString().slice(0, 10), toDate: asOfDate };
     const issueRunResponse = await movementPage.request.post(apiUrl("/api/v1/analysis/runs"), {
       data: movementRequestBody,
       headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId,
@@ -402,9 +529,9 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
         idempotencyKey: `inventory-intelligence-reverse-${crypto.randomUUID()}` }
     });
     expect(reversal.status(), await reversal.text()).toBe(201);
-    // A separate non-valuated product isolates movement classification from Sales' unsupported return-cost allocation.
+    // The Sales return uses the original posted Inventory issue allocation, never selling price or current replacement cost.
     const returnProductFixture = executeDisposableAdminSql(`
-      select v.id::text || '|' || pu.uom_id::text
+      select v.id::text || '|' || pu.uom_id::text || '|' || p.display_name
         from foundation_catalog.product_variant v
         join foundation_catalog.product_template p on p.tenant_id=v.tenant_id and p.id=v.product_template_id
         join foundation_catalog.product_uom pu on pu.tenant_id=v.tenant_id and pu.variant_id=v.id and pu.is_base and pu.status='Active'
@@ -413,19 +540,19 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
          and not exists(select 1 from business_inventory.product_inventory_profile ip where ip.tenant_id=v.tenant_id and ip.legal_entity_id='${seededEntityId}' and ip.product_variant_id=v.id)
        order by v.id limit 1;
     `).trim().split("|");
-    expect(returnProductFixture.length).toBe(2);
-    const [returnProductId, returnUomId] = returnProductFixture as [string, string];
+    expect(returnProductFixture.length).toBe(3);
+    const [returnProductId, returnUomId, returnProductName] = returnProductFixture as [string, string, string];
     const returnProfile = await movementPage.request.put(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/profiles/${returnProductId}`), {
       headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId },
-      data: { productVariantId: returnProductId, state: "StockTracked", tracking: "Quantity", valuation: "NonValuated",
-        costing: null, negativeStock: "Disallow", defaultWarehouseId: valueWarehouseId, reservationMode: "Advisory" }
+      data: { productVariantId: returnProductId, state: "StockTracked", tracking: "Quantity", valuation: "Perpetual",
+        costing: "MovingAverage", negativeStock: "Disallow", defaultWarehouseId: valueWarehouseId, reservationMode: "Advisory" }
     });
     expect(returnProfile.status(), await returnProfile.text()).toBe(200);
     const returnOpening = await movementPage.request.post(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/receipts/confirm`), {
       headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId },
       data: { productVariantId: returnProductId, warehouseId: valueWarehouseId, locationId: valueLocationId,
         enteredUomId: returnUomId, enteredQuantity: 1, operationalDate: asOfDate, postingDate: asOfDate,
-        idempotencyKey: `inventory-intelligence-return-stock-${crypto.randomUUID()}`, sourceModule: "inventory", sourceDocumentId: crypto.randomUUID(), status: "Available" }
+        idempotencyKey: `inventory-intelligence-return-stock-${crypto.randomUUID()}`, sourceModule: "inventory", sourceDocumentId: crypto.randomUUID(), status: "Available", unitCost: 4, currencyCode: "EGP" }
     });
     expect(returnOpening.status(), await returnOpening.text()).toBe(201);
     const salesFixture = executeDisposableAdminSql(`
@@ -461,17 +588,84 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     order = await salesGet(`${salesRoot}/orders/${orderId}`);
     await salesPost(`${salesRoot}/orders/${orderId}/fulfill`, { version: order.version, idempotencyKey: crypto.randomUUID(),
       lines: [{ orderLineId, quantity: 1, warehouseId: valueWarehouseId }] }, 200);
-    const returnResponse = await salesPost(`${salesRoot}/returns`, { legalEntityId: seededEntityId, partyId,
+    const depletedStockOracle = executeDisposableAdminSql(`
+      select (coalesce((select sum(on_hand_base_quantity) from business_inventory.stock_balance where legal_entity_id='${seededEntityId}' and product_variant_id='${returnProductId}'),0)=0 and cs.quantity=0 and cs.carrying_value=0)::text
+        from business_inventory.cost_state cs where cs.legal_entity_id='${seededEntityId}' and cs.product_variant_id='${returnProductId}';
+    `).trim();
+    expect(depletedStockOracle).toBe("true");
+    const depletedRunResponse = await movementPage.request.post(apiUrl("/api/v1/analysis/runs"), {
+      data: movementRequestBody,
+      headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId,
+        "Idempotency-Key": `inventory-intelligence-depleted-issue-${crypto.randomUUID()}` }
+    });
+    expect(depletedRunResponse.status()).toBe(202);
+    const depletedRunId = ((await depletedRunResponse.json()) as { runId: string }).runId;
+    await expect.poll(async () => {
+      const response = await movementPage.request.get(apiUrl(`/api/v1/analysis/runs/${depletedRunId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      return response.ok() ? ((await response.json()) as { status: string }).status : `http-${response.status()}`;
+    }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toBe("Completed");
+    const depletedResultResponse = await movementPage.request.get(apiUrl(`/api/v1/analysis/runs/${depletedRunId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+    expect(depletedResultResponse.ok()).toBeTruthy();
+    const depletedResult = await depletedResultResponse.json() as { inventory: { metrics: readonly { code: string; subjectLabel?: string; amount: string | number }[] } };
+    expect(Number(depletedResult.inventory.metrics.find(metric => metric.code === "observed-issues-by-product" && metric.subjectLabel === returnProductName)?.amount)).toBe(1);
+    expect(depletedResult.inventory.metrics.some(metric => metric.code === "days-coverage" && metric.subjectLabel === returnProductName)).toBe(false);
+    const createReturn = async (quantity: number) => {
+      const response = await salesPost(`${salesRoot}/returns`, { legalEntityId: seededEntityId, partyId,
       sourceDocumentId: orderId, sourceDocumentType: "SalesOrder", reason: "Inventory source classification",
-      lines: [{ sourceLineId: orderLineId, productVariantId: returnProductId, quantity: 1, description: "Returned quantity",
+      lines: [{ sourceLineId: orderLineId, productVariantId: returnProductId, quantity, description: "Returned quantity",
         unitOfMeasureId: returnUomId, warehouseId: valueWarehouseId, locationId: valueLocationId, stockStatus: "Available" }]
-    }, 201);
-    const returnId = await returnResponse.json() as string;
-    let returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
-    await salesPost(`${salesRoot}/returns/${returnId}/approve`, { version: returnView.version, idempotencyKey: crypto.randomUUID() }, 200);
-    returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
-    await salesPost(`${salesRoot}/returns/${returnId}/execute`, { version: returnView.version, idempotencyKey: crypto.randomUUID() }, 200);
-    expect(executeDisposableAdminSql(`select count(*) from business_inventory.inventory_operation where legal_entity_id='${seededEntityId}' and source_module='sales' and source_document_id='${returnId}' and operation_type='Return' and status='Confirmed'`).trim()).toBe("1");
+      }, 201);
+      const returnId = await response.json() as string;
+      let returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
+      await salesPost(`${salesRoot}/returns/${returnId}/approve`, { version: returnView.version, idempotencyKey: crypto.randomUUID() }, 200);
+      returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
+      const executeCommand = { version: returnView.version, idempotencyKey: `inventory-intelligence-return-execution-${crypto.randomUUID()}` };
+      await salesPost(`${salesRoot}/returns/${returnId}/execute`, executeCommand, 200);
+      await salesPost(`${salesRoot}/returns/${returnId}/execute`, executeCommand, 200);
+      return returnId;
+    };
+    const partialReturnId = await createReturn(0.4);
+    const finalReturnId = await createReturn(0.6);
+    const valuedReturnOracle = executeDisposableAdminSql(`
+      with return_movements as (
+        select distinct o.id,m.base_quantity,v.value_delta,f.id as fact_id
+          from business_sales.sales_return_request_line rl
+          join business_inventory.inventory_operation o on o.tenant_id=rl.tenant_id and o.legal_entity_id=rl.legal_entity_id and o.id=rl.inventory_operation_id
+          join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
+          join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
+          join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.id=v.accounting_fact_id and f.status='Posted'
+         where rl.tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}')
+           and rl.legal_entity_id='${seededEntityId}' and rl.return_id in ('${partialReturnId}','${finalReturnId}')
+           and o.source_module='sales' and o.source_document_id in ('${partialReturnId}','${finalReturnId}')
+           and o.operation_type='Return' and o.status='Confirmed'
+      ), return_journals as (
+        select f.id as fact_id,count(distinct je.id) as journal_count,sum(jl.debit) as debits,sum(jl.credit) as credits
+          from finance_ledger.accounting_fact f
+          join finance_ledger.journal_entry je on je.tenant_id=f.tenant_id and je.fact_id=f.id and je.status='Posted'
+          join finance_ledger.journal_entry_line jl on jl.tenant_id=je.tenant_id and jl.legal_entity_id=je.legal_entity_id and jl.journal_entry_id=je.id
+         where f.tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}')
+         group by f.id
+      )
+      select json_build_object(
+          'operations', count(distinct m.id), 'baseQuantity', sum(m.base_quantity), 'valueDelta', sum(m.value_delta),
+          'partialLines', count(*) filter(where m.base_quantity=0.4 and m.value_delta=1.6),
+          'finalLines', count(*) filter(where m.base_quantity=0.6 and m.value_delta=2.4),
+          'accountingFacts', count(distinct m.fact_id), 'journals', sum(j.journal_count),
+          'debits', sum(j.debits), 'credits', sum(j.credits))::text
+        from return_movements m join return_journals j on j.fact_id=m.fact_id;
+    `).trim();
+    const returnAmounts = JSON.parse(valuedReturnOracle) as { operations: number; baseQuantity: number; valueDelta: number;
+      partialLines: number; finalLines: number; accountingFacts: number; journals: number; debits: number; credits: number };
+    expect(returnAmounts).toEqual({ operations: 2, baseQuantity: 1, valueDelta: 4,
+      partialLines: 1, finalLines: 1, accountingFacts: 2, journals: 2, debits: 4, credits: 4 });
+    expect(executeDisposableAdminSql(`select (sum(on_hand_base_quantity)=1)::text from business_inventory.stock_balance where legal_entity_id='${seededEntityId}' and product_variant_id='${returnProductId}'`).trim()).toBe("true");
+    expect(executeDisposableAdminSql(`select (quantity=1 and carrying_value=4 and currency_code='EGP')::text from business_inventory.cost_state where legal_entity_id='${seededEntityId}' and product_variant_id='${returnProductId}'`).trim()).toBe("true");
+    const changedReplay = await movementPage.request.post(apiUrl(`${salesRoot}/returns/${partialReturnId}/execute`), {
+      headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId },
+      data: { version: 1, idempotencyKey: `inventory-intelligence-return-execution-changed-${crypto.randomUUID()}` }
+    });
+    expect(changedReplay.status()).toBe(409);
+    expect(executeDisposableAdminSql(`select count(*) from business_inventory.inventory_operation where legal_entity_id='${seededEntityId}' and source_module='sales' and source_document_id in ('${partialReturnId}','${finalReturnId}') and operation_type='Return' and status='Confirmed'`).trim()).toBe("2");
     const destinationFixture = executeDisposableAdminSql(`
       select id::text || '|' || default_location_id::text from business_inventory.warehouse
        where legal_entity_id='${seededEntityId}' and status='Active' and default_location_id is not null
@@ -517,7 +711,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     const returnsInUnit = (metrics: readonly { code: string; unitCode?: string; amount: string | number }[]) =>
       metrics.filter(metric => metric.code === "observed-returns" && metric.unitCode === uomCode).reduce((sum, metric) => sum + Number(metric.amount), 0);
     expect(returnsInUnit(transferredMetrics as typeof issuedMetrics)).toBe(returnsInUnit(issuedMetrics) + 1);
-    console.log("Inventory Intelligence issue, reversal, sales return and transfer classification", issueRunId, returnId, transferRunId);
+    console.log("Inventory Intelligence issue, reversal, valued partial/final Sales returns and transfer classification", issueRunId, partialReturnId, finalReturnId, transferRunId);
     } finally {
       await movementPage.close();
     }
@@ -549,6 +743,12 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       const scopedResultUrl = `/api/v1/analysis/runs/${runId}/result`;
       const visibleResult = await scopedPage!.request.get(apiUrl(scopedResultUrl), { headers: { "X-Legal-Entity-Id": seededEntityId } });
       expect(visibleResult.status()).toBe(200);
+      const restrictedResult = await visibleResult.json() as { inventory?: { includeFinancialValues: boolean; metrics: readonly { code: string }[] } };
+      expect(restrictedResult.inventory?.includeFinancialValues).toBe(false);
+      expect(restrictedResult.inventory?.metrics.some(metric => metric.code.includes("carrying-value") || metric.code === "observed-value-share")).toBe(false);
+      const restrictedRun = await scopedPage!.request.get(apiUrl(`/api/v1/analysis/runs/${runId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      expect(restrictedRun.status()).toBe(200);
+      expect(((await restrictedRun.json()) as { includeFinancialValues: boolean }).includeFinancialValues).toBe(false);
       const visibleEvidence = await scopedPage!.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/evidence?pageSize=10`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
       expect(visibleEvidence.status()).toBe(200);
       const visibleRecommendations = await scopedPage!.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/recommendations`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
@@ -558,24 +758,87 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       const scopedCsrfToken = ((await scopedCsrf.json()) as { token: string }).token;
       await scopedPage!.goto(`/inventory/analysis?runId=${runId}`);
       await expect(scopedPage!.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
+      await captureAcceptanceScreenshot(scopedPage!, testInfo, "ar-financial-restricted.png", true);
       const failedSubmission = scopedPage!.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
       await scopedPage!.getByTestId("inventory-analysis-run").click();
       const failedRefreshResponse = await failedSubmission;
       expect(failedRefreshResponse.status()).toBe(202);
       const failedRefresh = await failedRefreshResponse.json() as { runId: string };
       await expect(scopedPage!.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
-      executeDisposableAdminSql(`DELETE FROM platform.role_permission WHERE role_id='${roleId}' AND permission_code='inventory.stock.read';`);
+      executeDisposableAdminSql(`DELETE FROM platform.role_permission WHERE role_id='${roleId}' AND permission_code='sales.order.read';`);
       await expect.poll(async () => {
         const response = await page.request.get(apiUrl(`/api/v1/analysis/runs/${failedRefresh.runId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
         if (!response.ok()) return `http-${response.status()}`;
         const state = await response.json() as { status: string; failureCode?: string | null };
         return `${state.status}|${state.failureCode ?? ""}`;
-      }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toBe("Failed|analysis.authorization_revoked");
+      }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toMatch(/^(Completed\||Failed\|analysis\.authorization_revoked)$/);
+      const revokedRefreshStatus = await page.request.get(apiUrl(`/api/v1/analysis/runs/${failedRefresh.runId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      const revokedRefreshRun = await revokedRefreshStatus.json() as { status: string; failureCode?: string | null };
+      if (revokedRefreshRun.status === "Completed") {
+        const partialRefreshResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${failedRefresh.runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+        expect(partialRefreshResponse.status()).toBe(200);
+        const partialRefresh = await partialRefreshResponse.json() as { sourceMetadata?: readonly { sourceId: string }[]; inventory?: { unavailableSources: readonly string[] } };
+        expect(partialRefresh.sourceMetadata?.some(source => source.sourceId === "sales.confirmed-demand")).toBe(false);
+        expect(partialRefresh.inventory?.unavailableSources).toContain("sales.confirmed-demand");
+      } else {
+        expect(revokedRefreshRun.failureCode).toBe("analysis.authorization_revoked");
+      }
+      const revokedOwnerResult = await scopedPage!.request.get(apiUrl(scopedResultUrl), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      expect(revokedOwnerResult.status()).toBe(403);
+      const sourceDependentRecommendation = recommendations.find(recommendation => recommendation.ruleCode === "shortage.review");
+      expect(sourceDependentRecommendation, "A saved Sales-supported shortage recommendation is required for source-review revocation proof").toBeDefined();
+      const revokedSourceReview = await scopedPage!.request.post(apiUrl(`/api/v1/analysis/recommendations/${sourceDependentRecommendation!.id}/review`), {
+        headers: { "X-CSRF-TOKEN": scopedCsrfToken, "X-Legal-Entity-Id": seededEntityId },
+        data: { decision: "Accept", note: "Sales source permission revocation", expectedVersion: sourceDependentRecommendation!.version }
+      });
+      expect(revokedSourceReview.status()).toBe(403);
+      await scopedPage!.reload();
+      await expect(scopedPage!.getByText("أحدث نتيجة محفوظة", { exact: true })).toHaveCount(0, { timeout: 20_000 });
+      executeDisposableAdminSql(`INSERT INTO platform.role_permission(tenant_id,role_id,permission_code) SELECT tenant_id,'${roleId}','sales.order.read' FROM platform.role WHERE id='${roleId}' ON CONFLICT DO NOTHING;`);
+      await scopedPage!.reload();
       await expect(scopedPage!.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 20_000 });
       const preservedPriorResult = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
       expect(preservedPriorResult.status()).toBe(200);
       expect(((await preservedPriorResult.json()) as { runId: string }).runId).toBe(runId);
-      console.log("Inventory Intelligence authorization-failed refresh preserved prior completed result", runId, "failed", failedRefresh.runId);
+      console.log("Inventory Intelligence source revocation denied saved Sales-supported review and removed unauthorized cached result", runId, failedRefresh.runId, revokedRefreshRun.status);
+
+      await page.goto(`/inventory/analysis?runId=${runId}`);
+      await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 20_000 });
+      const existingInventoryLifecycle = executeDisposableAdminSql(`
+        select count(*) from platform.module_instance
+         where tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}')
+           and module_id='inventory' and ((scope_type='legal_entity' and scope_id='${seededEntityId}') or scope_type='tenant');
+      `).trim();
+      expect(existingInventoryLifecycle, "Development seed relies on the core Inventory default and must not have an existing override for this isolated lifecycle scenario").toBe("0");
+      const inventoryLifecycleTenantId = executeDisposableAdminSql(`select tenant_id::text from platform.legal_entity where id='${seededEntityId}'`).trim();
+      const inventoryLifecycleId = executeDisposableAdminSql(`
+        insert into platform.module_instance(id,tenant_id,module_id,scope_type,scope_id,status,manifest_version,read_only_at)
+        values(gen_random_uuid(),'${inventoryLifecycleTenantId}','inventory','tenant',null,'Active','acceptance',null)
+        returning id::text;
+      `).trim();
+      const workerFailedSubmission = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
+      await page.getByTestId("inventory-analysis-run").click();
+      const workerFailedResponse = await workerFailedSubmission;
+      expect(workerFailedResponse.status()).toBe(202);
+      executeDisposableAdminSql(`update platform.module_instance set status='ReadOnly',read_only_at=now(),version=version+1 where id='${inventoryLifecycleId}' and tenant_id='${inventoryLifecycleTenantId}';`);
+      const workerFailedRun = await workerFailedResponse.json() as { runId: string };
+      try {
+        await expect.poll(async () => {
+          const response = await page.request.get(apiUrl(`/api/v1/analysis/runs/${workerFailedRun.runId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+          if (!response.ok()) return `http-${response.status()}`;
+          const state = await response.json() as { status: string; failureCode?: string | null };
+          return `${state.status}|${state.failureCode ?? ""}`;
+        }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toBe("Failed|analysis.inventory_source_unavailable");
+      } finally {
+        executeDisposableAdminSql(`delete from platform.module_instance where id='${inventoryLifecycleId}' and tenant_id='${inventoryLifecycleTenantId}';`);
+      }
+      await page.reload();
+      await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 20_000 });
+      const retainedAfterFailure = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
+      expect(retainedAfterFailure.status()).toBe(200);
+      expect(((await retainedAfterFailure.json()) as { runId: string }).runId).toBe(runId);
+      await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-failed-preserved.png", true);
+      console.log("Inventory Intelligence failed source-lifecycle refresh preserved prior published result", runId, "failed", workerFailedRun.runId);
 
       executeDisposableAdminSql(`DELETE FROM platform.membership_role_assignment WHERE role_id='${roleId}';`);
       for (const resource of [scopedResultUrl, `/api/v1/analysis/runs/${runId}/evidence?pageSize=10`, `/api/v1/analysis/runs/${runId}/recommendations`]) {

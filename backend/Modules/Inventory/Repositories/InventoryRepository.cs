@@ -485,8 +485,9 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
         ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Receipt, correlationId, traceParent, ct);
 
     public Task<InventoryOperationResult> ReturnAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
-        Guid correlationId, string? traceParent, CancellationToken ct) =>
-        ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Return, correlationId, traceParent, ct);
+        Guid correlationId, string? traceParent, CancellationToken ct, decimal? trustedConversionFactorSnapshot = null) =>
+        ConfirmMovementAsync(tenant, actor, entity, request, MovementKind.Return, correlationId, traceParent, ct,
+            trustedConversionFactorSnapshot: trustedConversionFactorSnapshot);
 
     /// <summary>
     /// Confirms a bounded source document as one inventory transaction. Every line keeps its
@@ -1293,6 +1294,87 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> GetOperationSnapshotAsync(TenantId tenant, Guid entity, Guid operationId, CancellationToken ct) => ReadOperationSnapshotAsync(tenant, entity, operationId, null, null, null, ct);
 
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> FindOperationBySourceAsync(TenantId tenant, Guid entity, string sourceModule, Guid sourceDocumentId, string idempotencyKey, CancellationToken ct) => ReadOperationSnapshotAsync(tenant, entity, null, sourceModule, sourceDocumentId, idempotencyKey, ct);
+
+    public async Task<InventoryReturnValuation> ResolveSalesReturnValuationAsync(TenantId tenant, Guid entity,
+        Guid sourceDocumentId, Guid sourceLineId, Guid productVariantId, Guid unitOfMeasureId,
+        Guid? lotId, Guid? serialId, CancellationToken ct)
+    {
+        if (entity == Guid.Empty || sourceDocumentId == Guid.Empty || sourceLineId == Guid.Empty ||
+            productVariantId == Guid.Empty || unitOfMeasureId == Guid.Empty)
+            throw new InventoryException("inventory.sales_return_source_invalid");
+
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        const string sql = """
+            with source_issues as (
+                select o.id as operation_id,m.id as movement_id,m.entered_uom_id,m.conversion_factor_snapshot,
+                       m.base_quantity,m.lot_id,m.serial_id,v.unit_cost,v.currency_code,v.costing_method,
+                       abs(v.value_delta) as issue_value,
+                       (select sum(c.value_amount) from business_inventory.cost_layer_consumption c
+                        where c.tenant_id=m.tenant_id and c.legal_entity_id=m.legal_entity_id and c.movement_id=m.id) as fifo_value,
+                       (select count(distinct c.unit_cost) from business_inventory.cost_layer_consumption c
+                        where c.tenant_id=m.tenant_id and c.legal_entity_id=m.legal_entity_id and c.movement_id=m.id) as fifo_cost_count,
+                       (select min(c.unit_cost) from business_inventory.cost_layer_consumption c
+                        where c.tenant_id=m.tenant_id and c.legal_entity_id=m.legal_entity_id and c.movement_id=m.id) as fifo_unit_cost
+                from business_inventory.inventory_operation o
+                join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
+                join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
+                where o.tenant_id=$1 and o.legal_entity_id=$2 and o.operation_type='Issue' and o.status='Confirmed'
+                  and o.source_module='sales' and o.source_document_id=$3 and right(o.idempotency_key,36)=$4::text
+                  and m.product_variant_id=$5 and m.entered_uom_id=$6
+                  and ($7::uuid is null or m.lot_id=$7) and ($8::uuid is null or m.serial_id=$8)
+                  and not exists(select 1 from business_inventory.inventory_operation reversal
+                      where reversal.tenant_id=o.tenant_id and reversal.legal_entity_id=o.legal_entity_id
+                        and reversal.reversal_of_id=o.id and reversal.operation_type='Reversal' and reversal.status='Confirmed')
+            )
+            select coalesce(sum(base_quantity),0),coalesce(sum(case when costing_method='FIFO' then fifo_value else issue_value end),0),
+                   count(distinct currency_code),min(currency_code),count(distinct entered_uom_id),
+                   count(distinct conversion_factor_snapshot),min(conversion_factor_snapshot),
+                   bool_or(lot_id is not null),bool_or(serial_id is not null),
+                   count(*) filter(where costing_method='FIFO' and (fifo_value is null or fifo_cost_count<>1)),
+                   min(case when costing_method='FIFO' then fifo_unit_cost else unit_cost end),
+                   count(distinct fifo_unit_cost) filter(where costing_method='FIFO'),
+                   bool_or(costing_method='FIFO')
+            from source_issues
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, tenant.Value, entity, sourceDocumentId, sourceLineId.ToString("D"), productVariantId, unitOfMeasureId,
+            lotId ?? (object)DBNull.Value, serialId ?? (object)DBNull.Value);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct) || reader.GetDecimal(0) <= 0m || reader.GetDecimal(1) <= 0m)
+            throw new InventoryException("inventory.sales_return_original_issue_unavailable");
+        var currencyCount = reader.GetInt64(2);
+        var currency = reader.IsDBNull(3) ? string.Empty : reader.GetString(3).Trim();
+        var unitCount = reader.GetInt64(4);
+        var factorCount = reader.GetInt64(5);
+        var factor = reader.IsDBNull(6) ? 0m : reader.GetDecimal(6);
+        if (currencyCount != 1 || currency.Length != 3 || unitCount != 1 || factorCount != 1 || factor <= 0m)
+            throw new InventoryException("inventory.sales_return_original_allocation_inconsistent");
+        if (reader.GetBoolean(7) && lotId is null || reader.GetBoolean(8) && serialId is null)
+            throw new InventoryException("inventory.sales_return_traceability_required");
+        var isFifo = reader.GetBoolean(12);
+        if (reader.GetInt64(9) > 0 || reader.IsDBNull(10) || isFifo && reader.GetInt64(11) != 1)
+            throw new InventoryException("inventory.sales_return_fifo_allocation_unsupported");
+        var unitCost = reader.GetDecimal(10);
+        await reader.CloseAsync();
+        // FIFO uses the original layer allocation price. Moving Average uses the exact weighted original issue valuation.
+        if (!isFifo)
+        {
+            await using var total = new NpgsqlCommand("""
+                select sum(abs(v.value_delta))/nullif(sum(m.base_quantity),0)
+                from business_inventory.inventory_operation o
+                join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
+                join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
+                where o.tenant_id=$1 and o.legal_entity_id=$2 and o.operation_type='Issue' and o.status='Confirmed'
+                  and o.source_module='sales' and o.source_document_id=$3 and right(o.idempotency_key,36)=$4::text
+                  and m.product_variant_id=$5 and m.entered_uom_id=$6 and ($7::uuid is null or m.lot_id=$7) and ($8::uuid is null or m.serial_id=$8)
+                  and not exists(select 1 from business_inventory.inventory_operation reversal where reversal.tenant_id=o.tenant_id and reversal.legal_entity_id=o.legal_entity_id and reversal.reversal_of_id=o.id and reversal.status='Confirmed')
+                """, connection);
+            Add(total, tenant.Value, entity, sourceDocumentId, sourceLineId.ToString("D"), productVariantId, unitOfMeasureId,
+                lotId ?? (object)DBNull.Value, serialId ?? (object)DBNull.Value);
+            unitCost = Convert.ToDecimal(await total.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return new InventoryReturnValuation(unitCost, currency, unitOfMeasureId, factor);
+    }
 
     public async Task<Shared.Contracts.Inventory.InventoryLotSnapshot?> GetLotSnapshotAsync(TenantId tenant, Guid entity, Guid lotId, CancellationToken ct)
     {
@@ -2537,18 +2619,20 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
     private Task<InventoryOperationResult> ConfirmMovementAsync(TenantId tenant, Guid actor, Guid entity, ConfirmStockMovementRequest request,
         MovementKind kind, Guid correlationId, string? traceParent, CancellationToken ct, bool canOverrideNegativeStock = false,
         Guid? reservationId = null, int? adjustmentSign = null, string? reasonCode = null, Guid? adjustmentRequestId = null,
-        bool allowRestrictedStatus = false, bool allowExpiredLotDisposition = false)
+        bool allowRestrictedStatus = false, bool allowExpiredLotDisposition = false, decimal? trustedConversionFactorSnapshot = null)
     {
         return transactions.ExecuteAsync(tenant, (context, token) => ConfirmMovementInTransactionAsync(context, tenant, actor, entity, request,
             kind, correlationId, traceParent, token, canOverrideNegativeStock, reservationId, adjustmentSign, reasonCode,
-            adjustmentRequestId, allowRestrictedStatus, allowExpiredLotDisposition: allowExpiredLotDisposition), ct);
+            adjustmentRequestId, allowRestrictedStatus, allowExpiredLotDisposition: allowExpiredLotDisposition,
+            trustedConversionFactorSnapshot: trustedConversionFactorSnapshot), ct);
     }
 
     private async Task<InventoryOperationResult> ConfirmMovementInTransactionAsync(ITransactionContext context, TenantId tenant,
         Guid actor, Guid entity, ConfirmStockMovementRequest request, MovementKind kind, Guid correlationId, string? traceParent,
         CancellationToken token, bool canOverrideNegativeStock = false, Guid? reservationId = null, int? adjustmentSign = null,
         string? reasonCode = null, Guid? adjustmentRequestId = null, bool allowRestrictedStatus = false,
-        BatchMovementLookupCache? batchLookupCache = null, bool allowExpiredLotDisposition = false)
+        BatchMovementLookupCache? batchLookupCache = null, bool allowExpiredLotDisposition = false,
+        decimal? trustedConversionFactorSnapshot = null)
     {
         var sourceModule = string.IsNullOrWhiteSpace(request.SourceModule) ? "inventory" : request.SourceModule.Trim().ToLowerInvariant();
         if (request.IdempotencyKey.Length is < 1 or > 200) throw new InventoryException("inventory.idempotency_key_invalid");
@@ -2640,7 +2724,18 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             }
             if (conversion.BaseQuantity <= 0m || conversion.FactorToBase <= 0m)
                 throw new InventoryException("inventory.quantity_invalid");
-            if (request.ExpectedConversionFactorSnapshot is { } expectedFactor
+            if (trustedConversionFactorSnapshot is { } trustedFactor)
+            {
+                if (kind != MovementKind.Return || trustedFactor <= 0m ||
+                    request.ExpectedConversionFactorSnapshot is { } expectedFactor && expectedFactor != trustedFactor)
+                    throw new InventoryException("inventory.uom_conversion_snapshot_mismatch");
+                conversion = conversion with
+                {
+                    FactorToBase = trustedFactor,
+                    BaseQuantity = decimal.Round(request.EnteredQuantity * trustedFactor, 6, MidpointRounding.ToEven)
+                };
+            }
+            else if (request.ExpectedConversionFactorSnapshot is { } expectedFactor
                 && (expectedFactor <= 0m || expectedFactor != conversion.FactorToBase))
                 throw new InventoryException("inventory.uom_conversion_snapshot_mismatch");
             var location = request.LocationId;
@@ -3481,6 +3576,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                 : kind == MovementKind.Issue ? "Issue"
                 : kind == MovementKind.Opening ? "Opening"
                 : kind == MovementKind.Return && string.Equals(movement.SourceModule, "manufacturing", StringComparison.OrdinalIgnoreCase) ? "ManufacturingReturn"
+                : kind == MovementKind.Return && string.Equals(movement.SourceModule, "sales", StringComparison.OrdinalIgnoreCase) ? "CustomerReturn"
                 : "Receipt";
             var payload = new InventoryValuationFactPayload(value, currency, "PRODUCT", role, movement.BaseQuantity, unitCost, profile.ProductVariantId, movementId, currency, value);
             var fact = new AccountingFactEnvelope<IAccountingFactPayload>(factId, tenant, new LegalEntityId(entity), factType, 1, "inventory",

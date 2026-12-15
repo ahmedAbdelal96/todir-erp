@@ -10,7 +10,7 @@ public sealed record InventoryMovementRequest(Guid ProductVariantId, Guid LegalE
 public sealed record InventoryReturnRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal Quantity, string SourceModule, Guid SourceDocumentId, Guid SourceLineId, string IdempotencyKey,
     DateOnly OperationalDate, DateOnly PostingDate, string StockStatus = "Available", Guid? LotId = null, Guid? SerialId = null,
-    decimal? UnitCost = null, string? CurrencyCode = null);
+    decimal? UnitCost = null, string? CurrencyCode = null, decimal? ExpectedConversionFactorSnapshot = null);
 public sealed record InventoryMovementHistoryRequest(Guid ProductVariantId, Guid LegalEntityId, Guid? WarehouseId = null,
     Guid? LocationId = null, Guid? SourceDocumentId = null, int PageSize = 100);
 public sealed record InventoryMovementHistoryItem(Guid Id, Guid OperationId, Guid ProductVariantId, Guid WarehouseId,

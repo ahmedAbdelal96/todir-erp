@@ -1696,18 +1696,22 @@ public sealed class InventoryPostgresIntegrationTests
             Guid.CreateVersion7(), null, default);
         Assert.Empty(await repository.GetBalancesAsync(tenant, entityId, countVariantId, reversalWarehouse.Id, 100, default));
 
-        var expiryVariantId = Stable($"{tenantId:D}:variant:0008:default");
-        if (!await HasInventoryProfileAsync(dataSource, tenantId, entityId, expiryVariantId))
-            await repository.SaveProfileAsync(tenant, actorId, entityId,
-                new CreateInventoryProfileRequest(expiryVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
-                    ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Advisory),
-                Guid.CreateVersion7(), default);
+        var expiryProduct = await new ProductService(new ProductRepository(coordinator, dataSource)).CreateAsync(tenant, actorId,
+            Guid.CreateVersion7(), new CreateProductRequest($"Reservation expiry {suffix[..8]}", ProductNature.Goods,
+                $"EXP-{suffix[..12]}", $"انتهاء الحجز {suffix[..8]}", $"Reservation expiry {suffix[..8]}", null, null, countUnitId),
+            Guid.CreateVersion7(), null, default);
+        var expiryVariantId = expiryProduct.DefaultVariantId;
+        await repository.SaveProfileAsync(tenant, actorId, entityId,
+            new CreateInventoryProfileRequest(expiryVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Advisory),
+            Guid.CreateVersion7(), default);
         var expiryWarehouse = await repository.CreateWarehouseAsync(tenant, actorId, entityId,
             new CreateWarehouseRequest($"EXP-{suffix[..8]}", "مخزن انتهاء الحجز", LocationTrackingMode.WarehouseOnly, null),
             Guid.CreateVersion7(), default);
+        var expiryOperationalDate = today.AddDays(1);
         var expiryUnitId = await FindBaseUomAsync(dataSource, tenantId, expiryVariantId);
         await repository.OpenAsync(tenant, actorId, entityId,
-            new ConfirmStockMovementRequest(expiryVariantId, expiryWarehouse.Id, null, expiryUnitId, 3m, today, today,
+            new ConfirmStockMovementRequest(expiryVariantId, expiryWarehouse.Id, null, expiryUnitId, 3m, expiryOperationalDate, expiryOperationalDate,
                 $"inventory-pg-expiry-opening-{suffix}", "inventory", null), Guid.CreateVersion7(), null, default);
         var cancelledReservation = await repository.ReserveAsync(tenant, actorId, entityId,
             new ReserveStockRequest(expiryVariantId, expiryWarehouse.Id, null, 1m, "inventory", Guid.CreateVersion7(),

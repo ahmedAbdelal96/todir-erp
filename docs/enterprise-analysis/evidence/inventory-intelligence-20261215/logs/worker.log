@@ -1,0 +1,40 @@
+[2026-12-15 12:14:09.840 +02:00] INF AnalysisWorker platform User profile is available. Using '"C:\Users\IT\AppData\Local\ASP.NET\DataProtection-Keys"' as key repository and Windows DPAPI to encrypt keys at rest.
+[2026-12-15 12:14:10.143 +02:00] INF AnalysisWorker platform Now listening on: "http://127.0.0.1:5092"
+[2026-12-15 12:14:10.146 +02:00] INF AnalysisWorker platform Application started. Press Ctrl+C to shut down.
+[2026-12-15 12:14:10.147 +02:00] INF AnalysisWorker platform Hosting environment: "Development"
+[2026-12-15 12:14:10.147 +02:00] INF AnalysisWorker platform Content root path: "D:\Web\full-projects\todir-erp"
+[2026-12-15 12:14:10.711 +02:00] INF AnalysisWorker platform Setting HTTP status code 200.
+[2026-12-15 12:14:10.729 +02:00] INF AnalysisWorker platform Writing value of type '"<>f__AnonymousType0`1"' as Json.
+[2026-12-15 12:14:30.310 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27932-3deb-73a8-a27a-1a47fa47bdcf atUtc=2026-12-15T10:14:30.3048478+00:00
+[2026-12-15 12:14:30.907 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27932-3deb-73a8-a27a-1a47fa47bdcf atUtc=2026-12-15T10:14:30.9073790+00:00
+[2026-12-15 12:14:31.003 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27932-3deb-73a8-a27a-1a47fa47bdcf atUtc=2026-12-15T10:14:31.0024934+00:00
+[2026-12-15 12:14:31.129 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27932-3deb-73a8-a27a-1a47fa47bdcf atUtc=2026-12-15T10:14:31.1291249+00:00
+[2026-12-15 12:14:40.343 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27932-5519-78f1-a849-2b1e52f1184f atUtc=2026-12-15T10:14:40.3432682+00:00
+[2026-12-15 12:14:40.614 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27932-5519-78f1-a849-2b1e52f1184f atUtc=2026-12-15T10:14:40.6141541+00:00
+[2026-12-15 12:14:40.678 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27932-5519-78f1-a849-2b1e52f1184f atUtc=2026-12-15T10:14:40.6785667+00:00
+[2026-12-15 12:14:40.720 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27932-5519-78f1-a849-2b1e52f1184f atUtc=2026-12-15T10:14:40.7208882+00:00
+[2026-12-15 12:14:50.353 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27932-8438-72f0-891b-708bbd8a7754 atUtc=2026-12-15T10:14:50.3537601+00:00
+[2026-12-15 12:14:50.455 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27932-8438-72f0-891b-708bbd8a7754 atUtc=2026-12-15T10:14:50.4559176+00:00
+[2026-12-15 12:14:50.510 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27932-8438-72f0-891b-708bbd8a7754 atUtc=2026-12-15T10:14:50.5102830+00:00
+[2026-12-15 12:14:50.576 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27932-8438-72f0-891b-708bbd8a7754 atUtc=2026-12-15T10:14:50.5761857+00:00
+[2026-12-15 12:15:10.398 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27932-cbf4-775f-afb8-2fb9520d1d74 atUtc=2026-12-15T10:15:10.3983461+00:00
+[2026-12-15 12:15:10.518 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27932-cbf4-775f-afb8-2fb9520d1d74 atUtc=2026-12-15T10:15:10.5182097+00:00
+[2026-12-15 12:15:10.576 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27932-cbf4-775f-afb8-2fb9520d1d74 atUtc=2026-12-15T10:15:10.5762347+00:00
+[2026-12-15 12:15:10.594 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27932-cbf4-775f-afb8-2fb9520d1d74 atUtc=2026-12-15T10:15:10.5942794+00:00
+[2026-12-15 12:15:20.418 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27932-fba9-75d9-93d4-3362792478e6 atUtc=2026-12-15T10:15:20.4180181+00:00
+[2026-12-15 12:15:20.527 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27932-fba9-75d9-93d4-3362792478e6 atUtc=2026-12-15T10:15:20.5275345+00:00
+[2026-12-15 12:15:20.581 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27932-fba9-75d9-93d4-3362792478e6 atUtc=2026-12-15T10:15:20.5814497+00:00
+[2026-12-15 12:15:20.621 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27932-fba9-75d9-93d4-3362792478e6 atUtc=2026-12-15T10:15:20.6210678+00:00
+[2026-12-15 12:15:30.430 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27933-2192-7dbd-a03a-8f30c964d99d atUtc=2026-12-15T10:15:30.4303845+00:00
+[2026-12-15 12:15:30.536 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27933-2192-7dbd-a03a-8f30c964d99d atUtc=2026-12-15T10:15:30.5368577+00:00
+[2026-12-15 12:15:30.589 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27933-2192-7dbd-a03a-8f30c964d99d atUtc=2026-12-15T10:15:30.5890296+00:00
+[2026-12-15 12:15:30.612 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27933-2192-7dbd-a03a-8f30c964d99d atUtc=2026-12-15T10:15:30.6121125+00:00
+[2026-12-15 12:15:40.443 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27933-4ab0-7878-8325-a7739e5697c5 atUtc=2026-12-15T10:15:40.4431060+00:00
+[2026-12-15 12:15:40.549 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27933-4ab0-7878-8325-a7739e5697c5 atUtc=2026-12-15T10:15:40.5495342+00:00
+[2026-12-15 12:15:40.603 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27933-4ab0-7878-8325-a7739e5697c5 atUtc=2026-12-15T10:15:40.6038143+00:00
+[2026-12-15 12:15:40.631 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27933-4ab0-7878-8325-a7739e5697c5 atUtc=2026-12-15T10:15:40.6309988+00:00
+[2026-12-15 12:15:50.467 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27933-75a0-78d6-8cd1-8a0a433b4f24 atUtc=2026-12-15T10:15:50.4675081+00:00
+[2026-12-15 12:15:50.548 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="inventory-aggregation-completed" runId=01a27933-75a0-78d6-8cd1-8a0a433b4f24 atUtc=2026-12-15T10:15:50.5484719+00:00
+[2026-12-15 12:15:50.598 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-started" runId=01a27933-75a0-78d6-8cd1-8a0a433b4f24 atUtc=2026-12-15T10:15:50.5982446+00:00
+[2026-12-15 12:15:50.622 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="publication-completed" runId=01a27933-75a0-78d6-8cd1-8a0a433b4f24 atUtc=2026-12-15T10:15:50.6221162+00:00
+[2026-12-15 12:16:00.491 +02:00] INF AnalysisWorker platform ANALYSIS_PERF phase="job-claimed" runId=01a27933-9fba-7251-854c-59de996208eb atUtc=2026-12-15T10:16:00.4909729+00:00

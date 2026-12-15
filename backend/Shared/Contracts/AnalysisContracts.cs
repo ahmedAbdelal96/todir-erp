@@ -168,10 +168,21 @@ public sealed record InventoryIntelligencePositionFact(
     string BaseUnitCode, Guid? LotId, string? LotNumber, DateOnly? ExpiresOn,
     bool IsValuated, decimal? CarryingValue, string? CurrencyCode, string CostingMethod,
     decimal PeriodIssueQuantity, decimal PeriodReturnQuantity, decimal PeriodAdjustmentQuantity,
-    DateOnly? LastEligibleConsumptionDate, long SourceVersion, long PeriodIssueMovementCount = 0);
+    DateOnly? LastEligibleConsumptionDate, long SourceVersion, long PeriodIssueMovementCount = 0,
+    decimal PeriodNetConsumptionQuantity = 0, bool PeriodActivityLoaded = false, bool MovementOnly = false);
 public sealed record InventoryIntelligencePage(IReadOnlyList<InventoryIntelligencePositionFact> Items, string? NextCursor,
     bool Complete, long? PopulationCount, IReadOnlyList<string> Warnings, string SnapshotId, DateTimeOffset ReadAtUtc,
     string IsolationLevel, bool ReadOnly, bool PopulationBoundaryProven, bool WatermarkAvailable, string? DurableChangeMarker);
+public sealed record InventoryIntelligenceActivityFact(Guid ProductVariantId, decimal GrossIssueQuantity, decimal ReturnQuantity,
+    decimal ReversedIssueQuantity, decimal NetConsumptionQuantity, decimal AdjustmentQuantity, long IssueMovementCount,
+    DateOnly? LastIssueDate);
+public sealed record InventoryIntelligenceActivityPage(IReadOnlyList<InventoryIntelligenceActivityFact> Items,
+    string? NextCursor, bool Complete, long PopulationCount);
+public sealed record InventoryIntelligenceNegativeStockFact(Guid ConditionId, Guid ProductVariantId,
+    Guid WarehouseId, string WarehouseName, Guid? BranchId, string StockStatus, Guid? LotId, Guid? SerialId,
+    decimal ShortfallBaseQuantity, Guid OpenedByMovementId, DateTimeOffset OpenedAt);
+public sealed record InventoryIntelligenceNegativeStockPage(IReadOnlyList<InventoryIntelligenceNegativeStockFact> Items,
+    string? NextCursor, bool Complete, long PopulationCount);
 public sealed record InventoryIntelligenceReservationFact(Guid ReservationId, Guid ProductVariantId, Guid WarehouseId,
     string SourceModule, Guid SourceDocumentId, Guid? SourceLineId, decimal ReservedQuantity, string Status, DateTimeOffset? ExpiresAt);
 public sealed record InventoryIntelligenceReservationPage(IReadOnlyList<InventoryIntelligenceReservationFact> Items, string? NextCursor, bool Complete);
@@ -184,6 +195,10 @@ public interface IInventoryIntelligenceReadSession : IAsyncDisposable
 {
     string SnapshotId { get; }
     Task<InventoryIntelligencePage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
+    Task<InventoryIntelligenceActivityPage> ReadActivityPageAsync(string? cursor, CancellationToken cancellationToken = default)
+        => Task.FromResult(new InventoryIntelligenceActivityPage([], null, true, 0));
+    Task<InventoryIntelligenceNegativeStockPage> ReadNegativeStockPageAsync(string? cursor, CancellationToken cancellationToken = default)
+        => Task.FromResult(new InventoryIntelligenceNegativeStockPage([], null, true, 0));
     Task<InventoryIntelligenceReservationPage> ReadReservationsPageAsync(string? cursor, CancellationToken cancellationToken = default);
     Task<InventoryIntelligenceAdjustmentPatternPage> ReadAdjustmentPatternsPageAsync(string? cursor, CancellationToken cancellationToken = default)
         => Task.FromResult(new InventoryIntelligenceAdjustmentPatternPage([], null, true, false));

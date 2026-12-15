@@ -785,8 +785,10 @@ export const en = {
     allWarehouses: "All authorized warehouses",
     run: "Run analysis",
     refresh: "Refresh analysis",
+    refreshTooltip: "Refresh the result using the selected settings",
     invalidPeriod: "The start date must not be after the end date.",
     periodMeaning: "The period is shown with inclusive business dates",
+    savedResultSeparation: "Changing the period does not run analysis automatically. A saved result keeps its original snapshot period until you refresh.",
     loadingRun: "Checking analysis status…",
     loadErrorTitle: "Analysis status could not be read",
     loadErrorDescription: "Check your access or retry.",
@@ -803,6 +805,20 @@ export const en = {
     resultUnavailableDescription: "Your access may have changed or this record may no longer be available.",
     partialTitle: "Source coverage is incomplete",
     partialDescription: "{{count}} sources are unavailable; their results are not presented as zero.",
+    warnings: {
+      title: "Result scope notices",
+      currentSnapshot: "Current balances are a snapshot as of the result date. Movement metrics cover the selected activity period.",
+      demandAllocationUnproven: "Some confirmed demand could not be assigned to a branch, so its coverage and redistribution were not calculated.",
+      recommendationsBounded: "The highest-priority review items are shown within the available result limit. {{count}} lower-priority items were omitted.",
+      undatedDemand: "{{count}} confirmed sales orders have no delivery date. They are included without an assumed due date.",
+      salesUomUnproven: "A historical unit conversion could not be proven for {{count}} sales order lines. Coverage decisions using this demand were suppressed.",
+      manufacturingUomUnproven: "A historical unit conversion could not be proven for {{count}} production requirements. Decisions using this demand were suppressed.",
+      salesUnavailable: "The confirmed Sales demand source is not fully available.",
+      salesIncomplete: "The quantity for some Sales units could not be proven. Demand coverage and purchasing decisions were suppressed.",
+      manufacturingUnavailable: "The production material demand source is not fully available.",
+      manufacturingIncomplete: "The quantity for some production units could not be proven. Decisions using production requirements were suppressed.",
+      adjustmentHistoryUnavailable: "Inventory adjustment history is not fully available."
+    },
     suppressedTitle: "Some metrics are not shown",
     suppressedDescription: "{{count}} metrics are suppressed because their data or access does not allow disclosure.",
     unknownSuppressedMetric: "A metric is unavailable because its required source evidence is missing.",
@@ -877,8 +893,8 @@ export const en = {
       issueMovementFrequency: "Recorded issue movements",
       carryingValueByProduct: "Observed carrying value by product", observedValueShare: "Share of observed valued stock",
       daysCoverage: "estimated coverage days",
-      confirmedDemand: "Confirmed demand", reservedDemand: "Reserved against confirmed demand", uncoveredDemand: "Uncovered confirmed demand",
-      openPurchaseOrderSupply: "Remaining quantity on open purchase orders"
+      confirmedDemand: "Confirmed demand", reservedDemand: "Reserved against confirmed demand", uncoveredDemand: "Uncovered confirmed demand", unallocatedConfirmedDemand: "Confirmed demand without proven branch allocation",
+      openPurchaseOrderSupply: "Remaining quantity on open purchase orders", negativeStockIncidents: "Recorded active negative-stock conditions"
     },
     rules: {
       shortage_review: "Review uncovered confirmed demand", purchase_need_review: "Review purchasing need",

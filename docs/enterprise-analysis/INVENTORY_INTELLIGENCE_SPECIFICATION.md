@@ -2,8 +2,8 @@
 
 ```yaml
 spec_id: AN-INVENTORY-01
-status: ImplementedLocallyPendingAcceptanceClosure
-version: 1
+status: EngineeringCorrectionsUnderLocalAcceptance
+version: 2
 owner_module: analysis
 analysis_code: inventory-intelligence
 label_ar: تحليل المخزون
@@ -15,7 +15,7 @@ supported_legal_entities: trusted current legal-entity access
 supported_branch_scope: selected authorized branch only when the owner contract can prove warehouse mapping; otherwise entity scope only
 source_owner_contract_versions: [inventory-intelligence-read-v1]
 output_schema_version: 1
-engine_version: 1
+engine_version: 2
 ```
 
 ## A. Business scope and definitions
@@ -55,15 +55,15 @@ POS completed checkouts are immediate fulfilled sales: their stock consumption i
 
 ## E. Recommendation rules
 
-Versioned deterministic review rules: `shortage.review`, `purchase.need.review`, `purchase.duplicate.review`, `redistribution.review`, `nonmoving.capital.review`, `expiry.review`, `restricted.stock.review`, `transfer.custody.review`, `reservation.review`, `adjustment.pattern.review`. Each requires a complete source population relevant to that rule, uses explicit configured/selected horizons (not hidden universal policy), attaches canonical owner evidence, names responsible function and existing route, and has positive, negative and no-action cases. Values are observed exposure, never guaranteed savings. No rule executes an ERP command. Unsupported source coverage suppresses only dependent rules.
+Versioned deterministic review rules: `shortage.review`, `purchase.need.review`, `purchase.duplicate.review`, `redistribution.review`, `nonmoving.capital.review`, `expiry.review`, `restricted.stock.review`, `negative-stock.review`, `transfer.custody.review`, `reservation.review`, `adjustment.pattern.review`. Recommendations are globally ranked before output bounding. A proven internal redistribution reduces only the corresponding uncovered purchase/shortage candidate by the proposed quantity; remaining shortages stay visible. A zero-stock confirmed shortage ranks Critical, while a partially covered shortage ranks High. Each rule requires a complete source population relevant to that rule, uses explicit configured/selected horizons (not hidden universal policy), attaches canonical owner evidence, names responsible function and existing route, and has positive, negative and no-action cases. Values are observed exposure, never guaranteed savings. No rule executes an ERP command. Unsupported source coverage suppresses only dependent rules.
 
 ## F. UX states
 
-Arabic-first workspace, English parity, RTL/LTR. Show saved successful result first, current scope, last successful execution, highest priority exceptions, then details and saved history. Explicit Refresh is the only computation action. Visit, navigation, reload, and presentation filtering make no run request. Preserve old result during refresh and after failed/cancelled runs. Distinguish no saved result, no data, partial source, unavailable source, queued/running, failed/cancelled, stale and completed. Product direction and business scope are delegated by the Product Owner; visual evidence remains local and does not fabricate human approval.
+Arabic-first workspace, English parity, RTL/LTR. Show the latest authorized completed result compatible with legal entity, branch, warehouse, value policy, definition version, and any explicitly selected period or expiry horizon. A changed calendar date alone does not trigger recomputation. Show saved result snapshot and activity-period dates separately from the current filter controls. Explicit Refresh is the only computation action. Visit, navigation, reload, and presentation filtering make no run request. Preserve the prior result during refresh and after failed/cancelled runs while its source permissions remain valid. Any 401/403 or permission-scope change removes the affected cached data. Distinguish no saved result, no data, partial source, unavailable source, queued/running, failed/cancelled, stale and completed. Product direction and business scope are delegated by the Product Owner; visual evidence remains local and does not fabricate human approval.
 
 ## G. Security and privacy
 
-Definition-specific read/run/history/result/evidence/recommendation/review permissions. Independently gate valuation facts. Revalidate current tenant, entity, branch/warehouse and owner access on run, worker extraction, result, evidence, recommendation and review. No generic Analysis fallback grants this definition. Clear frontend sensitive cache on scope/permission change. Persist only opaque source references and privacy-minimal labels.
+Definition-specific read/run/history/result/evidence/recommendation/review permissions. Independently gate valuation facts with all three permissions: Analysis value access plus Inventory cost and valuation access. Revalidate current tenant, entity, branch/warehouse, owner lifecycle and owner permission on submission, worker extraction, publication, run status, saved result, evidence, recommendation, review and history. Financial redaction covers result metrics, recommendation amounts/currencies, evidence financial fields and run metadata. No generic Analysis fallback grants this definition. Clear frontend sensitive cache on 401/403 or scope/permission change. Persist only opaque source references and privacy-minimal labels.
 
 ## H. Operations
 
@@ -79,10 +79,14 @@ Bounded set-based owner reads, stable cursors, max page size 500, cancellation, 
 6. Carrying value 20 EGP + posted correction 1.25 EGP = 21.25 EGP, quantity unchanged.
 7. Positive expired-lot quantity is flagged; zero-stock expired lot is not.
 8. Unknown value, source outage, unsupported date or absent optional source never becomes zero or a recommendation.
-9. Real API/browser: visit/reload/navigation/presentation filtering produce no jobs; explicit refresh produces one durable run; concurrent duplicate intent is deduplicated; old result survives active/failed refresh; publication is atomic and history immutable; scope/permission revocation prevents disclosure.
+9. Real API/browser: visit/reload/navigation/presentation filtering produce no jobs; explicit refresh produces one durable run; concurrent duplicate intent is deduplicated; a completed prior activity-period result is shown without automatic rerun; old result survives active/failed/cancelled refresh only while currently authorized; publication is atomic and history immutable; scope/permission revocation prevents disclosure and clears sensitive cache.
+10. A depleted issue population remains present in movement metrics after its current balance reaches zero. Reversals and owner-supported returns reduce net consumption without erasing gross issue history. Status and transfer movements are excluded from economic consumption.
+11. A confirmed future demand of 100 against 20 free units yields 80 uncovered. Overdue and undated outstanding demand remain represented, linked reservations are counted once, and unsupported conversion facts suppress dependent decisions.
+12. A high-priority shortage survives recommendation output bounding; a confirmed source-stock surplus protects Sales and Manufacturing requirements; an explicit active Inventory negative-stock condition is the only source of the negative-stock review candidate.
+13. A valued Sales return uses original issue valuation, currency, unit conversion and supported tracking identity. Partial/final returns, exact replay, changed-payload rejection, Inventory quantity/value, Ledger facts and posted balanced journals are reconciled independently.
 
 ## J. Release
 
 No historical FX, historical stock reconstruction, automatic business action, or production capacity certification. Reuse shared Analysis schema and lifecycle. Any future formula change increments definition/engine version. Human Product/Operational acceptance remains a separate gate.
 
-Implementation and verification are recorded in [Inventory Intelligence local acceptance](evidence/inventory-intelligence-20261215/acceptance.md). Real owner operations prove the 21.25 EGP value oracle and issue/transfer/return/reversal classification for supported operations. Failed and cancelled refreshes preserve the prior result; revocation and warehouse switching were verified. Optional owner timeouts were tested with injected faults. Valued Sales returns still require an owner cost-allocation contract; the return fixture used a non-valuated product. POS completed sales are represented through Inventory issues, not duplicated as outstanding demand.
+Implementation and verification are recorded in [Inventory Intelligence local acceptance](evidence/inventory-intelligence-20261215/acceptance.md). Acceptance evidence distinguishes earlier version-1 results from version-2 results and is updated after final local verification. POS completed sales are represented through Inventory issues, not duplicated as outstanding demand.

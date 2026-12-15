@@ -1,0 +1,12 @@
+  Primitives -> D:\Web\full-projects\todir-erp\backend\Shared\Primitives\bin\Release\net10.0\Shared.Primitives.dll
+  BuildingBlocks -> D:\Web\full-projects\todir-erp\backend\Shared\BuildingBlocks\bin\Release\net10.0\Shared.BuildingBlocks.dll
+  Contracts -> D:\Web\full-projects\todir-erp\backend\Shared\Contracts\bin\Release\net10.0\Shared.Contracts.dll
+  Core -> D:\Web\full-projects\todir-erp\backend\Core\bin\Release\net10.0\Core.dll
+  Inventory -> D:\Web\full-projects\todir-erp\backend\Modules\Inventory\bin\Release\net10.0\Modules.Inventory.dll
+  Catalog -> D:\Web\full-projects\todir-erp\backend\Modules\Catalog\bin\Release\net10.0\Modules.Catalog.dll
+  Ledger -> D:\Web\full-projects\todir-erp\backend\Modules\Ledger\bin\Release\net10.0\Modules.Ledger.dll
+  InventoryTests -> D:\Web\full-projects\todir-erp\backend\Tests\Modules\Inventory\bin\Release\net10.0\InventoryTests.dll
+Test run for D:\Web\full-projects\todir-erp\backend\Tests\Modules\Inventory\bin\Release\net10.0\InventoryTests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    47, Skipped:     0, Total:    47, Duration: 1 m 25 s - InventoryTests.dll (net10.0)
