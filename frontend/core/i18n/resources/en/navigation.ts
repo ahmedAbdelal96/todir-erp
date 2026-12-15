@@ -1,4 +1,6 @@
 export const en = {
+  construction: "Construction",
+  constructionTasks: { portfolio: "Construction portfolio", sites: "Projects and sites", estimates: "Estimates", contracts: "Contracts and variations", packages: "Work packages", activities: "Daily execution", certificates: "Claims and certificates", funding: "Site funding and advances", statements: "Statements and follow-up", openings: "Opening balances" },
   categories: {
     workspace: "Workspace",
     sales: "Sales & Customers",

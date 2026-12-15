@@ -206,6 +206,10 @@ public interface ISubledgerCapabilities
     Task<IReadOnlyList<ReconciliationSourceContext>> GetReconciliationControlAccountsAsync(TenantId tenantId, Guid membershipId, ReconciliationQuery query, CancellationToken cancellationToken = default);
     Task<ReconciliationResult?> GetReconciliationRunAsync(TenantId tenantId, Guid membershipId, LegalEntityId legalEntityId, Guid runId, CancellationToken cancellationToken = default);
     Task<OpeningSubledgerBatchContext?> GetOpeningSubledgerBatchAsync(TenantId tenantId, LegalEntityId legalEntityId, Guid batchId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OpeningSubledgerBatchContext>> SearchFinalizedOpeningBatchesAsync(TenantId tenantId, Guid membershipId,
+        LegalEntityId legalEntityId, string? search, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OpeningSubledgerStoredLine>> GetOpeningSubledgerLinesAsync(TenantId tenantId, Guid membershipId,
+        LegalEntityId legalEntityId, Guid batchId, CancellationToken cancellationToken = default);
     Task<OpeningSubledgerValidationResult> ValidateOpeningSubledgerBatchAsync(TenantId tenantId, Guid membershipId, LegalEntityId legalEntityId, Guid batchId, CancellationToken cancellationToken = default);
     Task<PartyStatementResult> GetStatementAsync(TenantId tenantId, Guid membershipId, PartyStatementQuery query, CancellationToken cancellationToken = default);
     Task<WriteOffPolicyResult> UpdateWriteOffPolicyAsync(TenantId tenantId, Guid membershipId, WriteOffPolicyCommand command, CancellationToken cancellationToken = default);

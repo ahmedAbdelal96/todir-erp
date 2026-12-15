@@ -587,3 +587,22 @@ These registers are reproduced from the reopened source studies so that implemen
 | Repository changes / coding authorization | None |
 
 End of design baseline. Do not treat this v0.9 as a complete implementation authorization.
+
+
+## W3 implementation adoption
+
+The Product Owner authorized independent C01–C09 engineering on the feature branch. The historical design and original acceptance identifiers above remain binding. The capability-specific rule in W3 permits independent work while each specialist-dependent positive effect remains gated.
+
+| Scope | Adopted implementation and boundary |
+|---|---|
+| C01 | Versioned estimates, priced BOQ lines, mapped text import, optional Sales quotation and Projects award links. No commitments from estimates. |
+| C02 | Customer and subcontract agreements, immutable revisions, stable source lines, effective dates and linked corrections. Purchasing source lines remain authoritative. |
+| C03 | Project-linked sites, scoped self/subcontract packages, daily observations and corrections. Automated owner costing remains dependent on G-F6. |
+| C04 | Commercial current/cumulative certificates, source snapshots and adjustments. Projects owns source-aware billing and Invoicing owns legal documents. |
+| C05 | Independent subcontract certificates and source-aware Purchasing/Invoicing handoff without a second commitment or stock receipt. |
+| C06 | Funding attribution, actual payment references, managed spend and commercial adjustments. Exceptional settlements and financial posting retain G-F1–G-F4 controls. |
+| C07 | Linked corrections, disputes, physical completion, termination and close checks. Posted owner corrections remain subject to owner policy. |
+| C08 | Permission-aware cached statements and portfolio, Projects cost/commitment projections and Subledger linked balances. Missing source coverage is shown explicitly. |
+| C09 | Validated mapped text preview and opening rows linked to finalized Subledger owner balances. No manufactured historical cash or invoices. Nonowned stock remains under G-F5. |
+
+G-F7 technical contract adoption covers the implemented owner seams, scoped persistence, permission catalogue, routes and migration manifests. It does not resolve G-F1–G-F6 or G-F8. The detailed scenario disposition and runtime limitations are recorded in the existing [closure checkpoint](../engineering/multi-industry/TODIR_FINAL_CLOSURE_AND_CANONICAL_ADOPTION.md).

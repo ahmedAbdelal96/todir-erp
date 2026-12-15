@@ -1,0 +1,303 @@
+using System.Security.Claims;
+using Core.Authorization;
+using Core.Modules;
+using Core.Transactions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Shared.Contracts.Projects;
+using Shared.Contracts.Subledger;
+using Shared.Primitives.Identifiers;
+
+namespace Modules.Construction;
+
+public sealed record ConstructionStatementValue(string Kind, string Category, string? CurrencyCode, decimal Amount,
+    int SourceCount, DateTimeOffset? SourceUpdatedAt, string SourceModule);
+public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, DateTimeOffset ReadAt, string Coverage,
+    IReadOnlyList<ConstructionStatementValue> Values, IReadOnlyList<string> Issues, bool IsStale = false,
+    IReadOnlyList<ConstructionContractStatement>? Contracts = null);
+public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
+    string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
+public sealed record ConstructionPortfolioItem(Guid ProjectId, string Number, string Name, string State, int Sites,
+    int ActivePackages, int RecordedActivities, int CertifiedDocuments);
+
+public static class ConstructionStatementsExtensions
+{
+    public static IServiceCollection AddConstructionStatements(this IServiceCollection services)
+    {
+        services.AddMemoryCache();
+        return services.AddSingleton<ConstructionStatements>();
+    }
+
+    public static WebApplication MapConstructionStatements(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/v1/construction/legal-entities/{legalEntityId:guid}")
+            .WithTags("Construction").RequireAuthorization().RequireRateLimiting("api").AddModuleLifecycleEnforcement();
+        group.MapGet("/statements", async (
+            Guid legalEntityId, Guid projectId, bool? refresh, HttpContext http, ConstructionStatements statements,
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantValue)
+                || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membership)
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.Unauthorized();
+            if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var selectedEntity) && selectedEntity != legalEntityId)
+                return Results.Forbid();
+            var tenant = new TenantId(tenantValue);
+            var subject = await subjects.LoadAsync(tenant, membership, ct);
+            if (subject is null) return Results.Unauthorized();
+            bool Allowed(string permission) => authorizer.Authorize(subject, permission,
+                PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId)))
+                || authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
+            if (!Allowed("construction.statement.read") || !Allowed("projects.read")) return Results.Forbid();
+            var permissions = new ConstructionStatementPermissions(Allowed("construction.finance.read"),
+                Allowed("projects.cost.read"), Allowed("projects.forecast.read"), Allowed("projects.billing.read"),
+                Allowed("subledger.statement.read"));
+            var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).RequireModuleRead("construction", "construction.statement.read");
+        group.MapGet("/portfolio", async (Guid legalEntityId, string? search, HttpContext http,
+            ConstructionStatements statements, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantValue)
+                || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membership)
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.Unauthorized();
+            if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var selectedEntity) && selectedEntity != legalEntityId)
+                return Results.Forbid();
+            var tenant = new TenantId(tenantValue);
+            var subject = await subjects.LoadAsync(tenant, membership, ct);
+            if (subject is null) return Results.Unauthorized();
+            bool Allowed(string permission) => authorizer.Authorize(subject, permission, PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId)))
+                || authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
+            if (!Allowed("construction.statement.read") || !Allowed("projects.read")) return Results.Forbid();
+            return Results.Ok(await statements.PortfolioAsync(tenant, legalEntityId, actor, membership, search, ct));
+        }).RequireModuleRead("construction", "construction.statement.read");
+        return app;
+    }
+}
+
+public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger);
+
+public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
+    ISubledgerInvoiceStatementReader subledger, IMemoryCache cache)
+{
+    public async Task<ConstructionStatement?> ReadAsync(TenantId tenant, Guid entity, Guid project, Guid actor,
+        Guid membership, ConstructionStatementPermissions permissions, bool refresh, CancellationToken ct)
+    {
+        // Recheck project access even for a cached result so revoked access takes effect immediately.
+        if (await projects.FindAsync(tenant, entity, project, actor, membership, ct) is null) return null;
+        var key = (nameof(ConstructionStatements), tenant.Value, entity, project, actor, membership, permissions);
+        if (!refresh && cache.TryGetValue<ConstructionStatement>(key, out var cached) && cached is not null)
+            return cached with { IsStale = DateTimeOffset.UtcNow - cached.ReadAt > TimeSpan.FromMinutes(2) };
+        var result = await RefreshAsync(tenant, entity, project, actor, membership, permissions, ct);
+        if (result is not null) cache.Set(key, result, TimeSpan.FromMinutes(15));
+        return result;
+    }
+
+    public async Task<IReadOnlyList<ConstructionPortfolioItem>> PortfolioAsync(TenantId tenant, Guid entity, Guid actor,
+        Guid membership, string? search, CancellationToken ct)
+    {
+        var projectsInScope = await projects.SearchAsync(tenant, entity, actor, membership, search, 100, ct);
+        if (projectsInScope.Count == 0) return [];
+        var counts = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await using (var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction))
+            {
+                scope.Parameters.AddWithValue(entity.ToString("D"));
+                await scope.ExecuteNonQueryAsync(token);
+            }
+            await using var command = new NpgsqlCommand("""
+                with docs as (
+                  select project_id, count(*) filter(where kind='work-packages' and state='Active')::int packages,
+                    count(*) filter(where kind='activities' and state in ('Recorded','Completed'))::int activities,
+                    count(*) filter(where kind='certificates' and state='Certified')::int certificates, count(*)::int total
+                  from business_construction.construction_document
+                  where tenant_id=$1 and legal_entity_id=$2 and project_id=any($3) group by project_id
+                ), sites as (
+                  select project_id,count(*)::int total from business_construction.construction_site
+                  where tenant_id=$1 and legal_entity_id=$2 and project_id=any($3) and state<>'Cancelled' group by project_id
+                )
+                select p.id,coalesce(s.total,0),coalesce(d.packages,0),coalesce(d.activities,0),coalesce(d.certificates,0),coalesce(d.total,0)
+                from unnest($3::uuid[]) p(id) left join sites s on s.project_id=p.id left join docs d on d.project_id=p.id
+                """, context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(entity);
+            command.Parameters.AddWithValue(projectsInScope.Select(p => p.Id).ToArray());
+            var result = new Dictionary<Guid, (int Sites, int Packages, int Activities, int Certificates, int Documents)>();
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token)) result[reader.GetGuid(0)] = (reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5));
+            return result;
+        }, ct);
+        return projectsInScope.Where(p => counts.TryGetValue(p.Id, out var n) && (n.Sites > 0 || n.Documents > 0)).Select(p =>
+        {
+            var n = counts.GetValueOrDefault(p.Id);
+            return new ConstructionPortfolioItem(p.Id, p.Number, p.Name, p.State, n.Sites, n.Packages, n.Activities, n.Certificates);
+        }).ToArray();
+    }
+
+    private async Task<ConstructionStatement?> RefreshAsync(TenantId tenant, Guid entity, Guid project, Guid actor,
+        Guid membership, ConstructionStatementPermissions permissions, CancellationToken ct)
+    {
+        var snapshot = await projects.ReadAsync(tenant, entity, project, actor, membership,
+            permissions.Finance && permissions.Costs, permissions.Finance && permissions.Forecast,
+            permissions.Finance && permissions.Billing, ct);
+        if (snapshot is null) return null;
+
+        var values = snapshot.Values.Select(value => new ConstructionStatementValue(value.Kind, value.Category,
+            value.CurrencyCode, value.Amount, value.SourceCount, value.SourceUpdatedAt, "projects")).ToList();
+        var issues = new List<string>();
+        if (!permissions.Finance) issues.Add("FinancialFiguresRestricted");
+        if (permissions.Finance && !permissions.Costs) issues.Add("ProjectCostsRestricted");
+        if (permissions.Finance && (!permissions.Forecast || !snapshot.HasApprovedForecast)) issues.Add("ForecastUnavailable");
+        if (permissions.Finance && !permissions.Billing) issues.Add("BillingRestricted");
+        if (permissions.Finance && permissions.Billing)
+        {
+            if (!permissions.Subledger) issues.Add("SettlementRestricted");
+            else if (snapshot.HasInvoiceCorrections) issues.Add("InvoiceCorrectionsNotIncluded");
+            else if (!snapshot.HasCompleteInvoiceLinks) issues.Add("InvoiceLinkLimit");
+            else if (snapshot.InvoiceLinks.Count > 0)
+            {
+                var receivables = await subledger.ReadAsync(tenant, entity, snapshot.InvoiceLinks, ct);
+                if (receivables.MatchedInvoiceCount != snapshot.InvoiceLinks.Count) issues.Add("ReceivableSourceIncomplete");
+                values.AddRange(receivables.Values.Select(value => new ConstructionStatementValue(value.Kind, "Receivable",
+                    value.CurrencyCode, value.Amount, value.SourceCount, value.SourceUpdatedAt, "subledger")));
+            }
+        }
+
+        var local = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await using (var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction))
+            {
+                scope.Parameters.AddWithValue(entity.ToString("D"));
+                await scope.ExecuteNonQueryAsync(token);
+            }
+            await using var command = new NpgsqlCommand("""
+                with docs as (
+                  select * from business_construction.construction_document
+                  where tenant_id=$1 and legal_entity_id=$2 and project_id=$3
+                ), values_by_source as (
+                  select 'ActivityCount'::text kind,a.kind category,null::text currency,count(*)::numeric amount,
+                    count(*)::int source_count,max(d.updated_at) updated_at
+                  from docs d join business_construction.activity a on a.tenant_id=d.tenant_id and a.legal_entity_id=d.legal_entity_id
+                    and a.document_id=d.id and a.revision=d.revision
+                  where d.state in ('Recorded','Completed') group by a.kind
+                  union all
+                  select 'ContractValue',r.direction,trim(r.currency_code),sum(l.amount),count(distinct d.id)::int,max(d.updated_at)
+                  from docs d join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.id and r.revision=d.revision
+                  join business_construction.contract_line l on l.tenant_id=r.tenant_id and l.legal_entity_id=r.legal_entity_id
+                    and l.document_id=r.document_id and l.revision=r.revision
+                  where $4 and d.state in ('Active','Completed','Terminated','Closed') and l.amount is not null
+                  group by r.direction,r.currency_code
+                  union all
+                  select 'ClaimedGross',r.direction,trim(r.currency_code),sum(c.gross_amount),count(*)::int,max(d.updated_at)
+                  from docs d join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                    and c.document_id=d.id and c.revision=d.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=c.contract_revision
+                  where $4 and d.state in ('Draft','Issued','Disputed','Certified') group by r.direction,r.currency_code
+                  union all
+                  select 'RemainingQuantity',l.unit_code,null::text,sum(l.quantity-coalesce(used.quantity,0)-coalesce(opening.quantity,0)),
+                    count(*)::int,max(d.updated_at)
+                  from docs d join business_construction.contract_line l on l.tenant_id=d.tenant_id and l.legal_entity_id=d.legal_entity_id
+                    and l.document_id=d.id and l.revision=d.revision
+                  left join lateral (
+                    select sum(cl.current_quantity) quantity from docs cd
+                    join business_construction.certificate_line cl on cl.tenant_id=cd.tenant_id and cl.legal_entity_id=cd.legal_entity_id
+                      and cl.document_id=cd.id and cl.revision=cd.revision
+                    where cd.contract_id=d.id and cd.state='Certified' and cl.contract_line_id=l.line_id
+                  ) used on true
+                  left join lateral (
+                    select sum(o.quantity) quantity from docs od
+                    join business_construction.opening_row o on o.tenant_id=od.tenant_id and o.legal_entity_id=od.legal_entity_id
+                      and o.document_id=od.id and o.revision=od.revision
+                    where od.contract_id=d.id and od.state='Applied' and o.kind='CertifiedQuantity' and o.contract_line_id=l.line_id
+                  ) opening on true
+                  where $4 and d.state in ('Active','Completed','Terminated','Closed') and l.basis in ('UnitRate','TimeRate')
+                    and l.quantity is not null and l.unit_code is not null group by l.unit_code
+                  union all
+                  select 'CertifiedGross',r.direction,trim(r.currency_code),sum(c.gross_amount),count(*)::int,max(d.updated_at)
+                  from docs d join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                    and c.document_id=d.id and c.revision=d.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=c.contract_revision
+                  where $4 and d.state='Certified' group by r.direction,r.currency_code
+                  union all
+                  select 'CertifiedNet',r.direction,trim(r.currency_code),sum(c.net_amount),count(*)::int,max(d.updated_at)
+                  from docs d join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                    and c.document_id=d.id and c.revision=d.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=c.contract_revision
+                  where $4 and d.state='Certified' group by r.direction,r.currency_code
+                  union all
+                  select x.kind,r.direction,trim(r.currency_code),sum(x.amount),count(*)::int,max(d.updated_at)
+                  from docs d join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                    and c.document_id=d.id and c.revision=d.revision
+                  join business_construction.certificate_adjustment x on x.tenant_id=c.tenant_id and x.legal_entity_id=c.legal_entity_id
+                    and x.document_id=c.document_id and x.revision=c.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=c.contract_revision
+                  where $4 and d.state='Certified' group by x.kind,r.direction,r.currency_code
+                  union all
+                  select case when f.kind='ManagedSpend' then 'ManagedSpend' else 'AllocatedFunding' end,f.kind,trim(f.currency_code),
+                    sum(a.amount),count(*)::int,max(d.updated_at)
+                  from business_construction.funding_allocation a join business_construction.funding f
+                    on f.tenant_id=a.tenant_id and f.legal_entity_id=a.legal_entity_id and f.document_id=a.document_id and f.revision=a.revision
+                  join business_construction.construction_document d on d.tenant_id=f.tenant_id and d.legal_entity_id=f.legal_entity_id
+                    and d.id=f.document_id and d.revision=f.revision
+                  where a.tenant_id=$1 and a.legal_entity_id=$2 and a.project_id=$3 and $4 and d.state in ('Recorded','Completed')
+                    and f.kind in ('Receipt','Advance','ManagedSpend')
+                  group by f.kind,f.currency_code
+                ) select kind,category,currency,amount,source_count,updated_at from values_by_source order by kind,category,currency
+                """, context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(entity);
+            command.Parameters.AddWithValue(project);
+            command.Parameters.AddWithValue(permissions.Finance);
+            var rows = new List<ConstructionStatementValue>();
+            await using (var reader = await command.ExecuteReaderAsync(token))
+                while (await reader.ReadAsync(token))
+                    rows.Add(new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                        reader.GetDecimal(3), reader.GetInt32(4), reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5), "construction"));
+            var contracts = new List<ConstructionContractStatement>();
+            if (permissions.Finance)
+            {
+                await using var breakdown = new NpgsqlCommand("""
+                    select d.id,d.number,d.name,r.direction,r.party_id,trim(r.currency_code),
+                      case when l.total_lines=l.priced_lines then l.amount else null end,
+                      coalesce(c.gross,0),coalesce(c.net,0)
+                    from business_construction.construction_document d
+                    join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                      and r.document_id=d.id and r.revision=d.revision
+                    left join lateral (
+                      select count(*) total_lines,count(amount) priced_lines,sum(amount) amount
+                      from business_construction.contract_line x where x.tenant_id=d.tenant_id and x.legal_entity_id=d.legal_entity_id
+                        and x.document_id=d.id and x.revision=d.revision
+                    ) l on true
+                    left join lateral (
+                      select sum(x.gross_amount) gross,sum(x.net_amount) net
+                      from business_construction.construction_document cd join business_construction.certificate x
+                        on x.tenant_id=cd.tenant_id and x.legal_entity_id=cd.legal_entity_id and x.document_id=cd.id and x.revision=cd.revision
+                      where cd.tenant_id=d.tenant_id and cd.legal_entity_id=d.legal_entity_id and cd.contract_id=d.id and cd.state='Certified'
+                    ) c on true
+                    where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$3 and d.kind='contracts'
+                      and d.state in ('Active','Completed','Terminated','Closed') order by d.number
+                    """, context.Connection, context.Transaction);
+                breakdown.Parameters.AddWithValue(tenant.Value);
+                breakdown.Parameters.AddWithValue(entity);
+                breakdown.Parameters.AddWithValue(project);
+                await using var reader = await breakdown.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token))
+                    contracts.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetGuid(4),
+                        reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetDecimal(6), reader.GetDecimal(7), reader.GetDecimal(8)));
+            }
+            return (Rows: rows, Contracts: contracts);
+        }, ct);
+        values.AddRange(local.Rows);
+        // Owner reads are taken separately. Missing links or unapproved policy effects remain visible.
+        if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
+        if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
+        return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues, Contracts: local.Contracts);
+    }
+}

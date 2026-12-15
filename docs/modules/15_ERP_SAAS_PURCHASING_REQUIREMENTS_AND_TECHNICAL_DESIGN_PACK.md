@@ -5894,3 +5894,8 @@ while reusing existing Ledger/Subledger architecture.
 ---
 
 **END OF FILE — 15_ERP_SAAS_PURCHASING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction subcontract certificates consume approved service-order lines through the existing Purchasing source-aware invoice path. The commitment is created once by Purchasing. Service lines do not require a stock receipt.

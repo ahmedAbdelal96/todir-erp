@@ -19,6 +19,7 @@ import { paymentsRoutes } from "../../modules/payments/public.ts";
 import { expensesRoutes } from "../../modules/expenses/public.ts";
 import { fixedAssetsRoutes } from "../../modules/fixed-assets/public.ts";
 import { projectsRoutes } from "../../modules/projects/public.ts";
+import { constructionRoutes } from "../../modules/construction/public.ts";
 import { serviceRoutes } from "../../modules/service/public.ts";
 import { bankingRoutes } from "../../modules/banking/public.ts";
 import { settingsRoutes } from "../../modules/settings/public.ts";
@@ -44,6 +45,7 @@ const MODULE_CATEGORIES: Record<string, NavigationCategory> = {
   quality: "inventory",
   pos: "sales",
   projects: "inventory",
+  construction: "inventory",
   service: "inventory",
   accounting: "finance",
   finbase: "finance",
@@ -105,6 +107,7 @@ const rawRegistry: readonly ModuleNavigationRegistration[] = [
   expensesRoutes.navigation,
   fixedAssetsRoutes.navigation,
   projectsRoutes.navigation,
+  constructionRoutes.navigation,
   serviceRoutes.navigation,
   bankingRoutes.navigation,
   previewNavigation,

@@ -9339,3 +9339,8 @@ Select `24` by product/MVP priority after evaluating the remaining business doma
 ---
 
 **END OF FILE — 23_ERP_SAAS_PROJECTS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Projects owns award-created project identity and billing rules through CreateFromConstructionAwardAsync. The source key binds the Construction estimate and revision. Construction certificate billing uses source-aware reservation and partial allocations. IProjectStatementReader exposes scoped project facts and bounded invoice links.

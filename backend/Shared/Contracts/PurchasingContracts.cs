@@ -8,6 +8,9 @@ public sealed record PurchaseOrderInvoiceSource(Guid PurchaseOrderId, string Pur
 
 public interface IPurchasingSourceCapabilities
 {
+    Task<Guid> RequestConstructionSupplierInvoiceAsync(TenantId tenant, Guid actor, Guid membership, Guid legalEntityId,
+        Guid certificateId, string supplierInvoiceNumber, DateOnly documentDate, string idempotencyKey,
+        Guid correlationId, CancellationToken cancellationToken = default);
     Task<PurchaseOrderInvoiceSource?> GetInvoiceSourceAsync(TenantId tenantId, Guid legalEntityId, Guid purchaseOrderId, CancellationToken cancellationToken = default);
 }
 
@@ -30,7 +33,18 @@ public interface IPurchasingFixedAssetCapabilities
 public interface IPurchasingReadCapabilities
 {
     Task<bool> IsPurchaseOrderApprovedAsync(TenantId tenantId, Guid legalEntityId, Guid purchaseOrderId, CancellationToken cancellationToken = default);
+    Task<ApprovedPurchaseOrderSource?> FindApprovedOrderAsync(TenantId tenantId, Guid legalEntityId, Guid purchaseOrderId,
+        CancellationToken cancellationToken = default);
+    Task<ApprovedPurchaseOrderPage> SearchApprovedProjectOrdersAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
+        string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 }
+
+public sealed record ApprovedPurchaseOrderSource(Guid PurchaseOrderId, Guid LegalEntityId, Guid? ProjectId, Guid SupplierPartyId,
+    string CurrencyCode, IReadOnlyList<ApprovedPurchaseOrderSourceLine> Lines);
+public sealed record ApprovedPurchaseOrderSourceLine(Guid LineId, string Description, string? UnitCode, bool IsService,
+    decimal OrderedQuantity, decimal AvailableQuantity, decimal UnitPrice);
+public sealed record ApprovedPurchaseOrderReference(Guid PurchaseOrderId, Guid SupplierPartyId, DateOnly OrderDate, string Description, string CurrencyCode);
+public sealed record ApprovedPurchaseOrderPage(IReadOnlyList<ApprovedPurchaseOrderReference> Items, int Page, int PageSize, bool HasMore);
 
 public sealed record ManufacturingSubcontractSourceSnapshot(Guid PurchaseOrderId, Guid LegalEntityId,
     Guid SupplierPartyId, string CurrencyCode, decimal AuthorizedAmount, string State);

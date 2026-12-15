@@ -24,6 +24,7 @@ import { paymentsRoutes } from "@modules/payments/public.ts";
 import { expensesRoutes } from "@modules/expenses/public.ts";
 import { fixedAssetsRoutes } from "@modules/fixed-assets/public.ts";
 import { projectsRoutes } from "@modules/projects/public.ts";
+import { constructionRoutes } from "@modules/construction/public.ts";
 import { serviceRoutes } from "@modules/service/public.ts";
 import { bankingRoutes } from "@modules/banking/public.ts";
 import { settingsRoutes } from "@modules/settings/public.ts";
@@ -131,6 +132,7 @@ const workspaceRoutes: RouteObject = {
     ...protectModuleRoutes(expensesRoutes),
     ...protectModuleRoutes(fixedAssetsRoutes),
     ...protectModuleRoutes(projectsRoutes),
+    ...protectModuleRoutes(constructionRoutes),
     ...protectModuleRoutes(serviceRoutes),
     ...protectModuleRoutes(bankingRoutes),
     ...protectModuleRoutes(settingsRoutes),

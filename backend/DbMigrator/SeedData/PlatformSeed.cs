@@ -8,6 +8,8 @@ namespace DbMigrator.SeedData;
 
 public static class PlatformSeed
 {
+    private static readonly string[] PurchasableModules = ["manufacturing", "accounting", "analysis", "fixed-assets", "hr", "payroll", "planning", "pos", "projects", "service", "quality", "support"];
+    private static readonly string[] ConstructionModule = ["construction"];
     public static IReadOnlyList<SeedTenant> Tenants { get; } =
     [
         new(SeedIds.AtlasTenant, "atlas-trading", "شركة أطلس للتجارة", "atlas.com", "شركة أطلس للتجارة", "Atlas Trading", "EGP"),
@@ -32,11 +34,12 @@ public static class PlatformSeed
                 await context.ExecuteAsync("insert into platform.branch (id,tenant_id,legal_entity_id,code,name,timezone_override,status,created_at,version) values ($1,$2,$3,'SECONDARY',$4,'Africa/Cairo','Active',$5,1) on conflict (id) do update set legal_entity_id=excluded.legal_entity_id,name=excluded.name,status='Active',version=platform.branch.version+1", cancellationToken, secondaryBranchId, tenant.Id, secondaryEntityId, $"{tenant.TradeName ?? tenant.DisplayName} — Secondary Branch", asOf);
 
                 const string modulesJson = "[\"manufacturing\",\"accounting\",\"analysis\",\"banking\",\"catalog\",\"crm\",\"directory\",\"expenses\",\"finbase\",\"fixed-assets\",\"hr\",\"inventory\",\"invoicing\",\"ledger\",\"payments\",\"payroll\",\"planning\",\"pos\",\"pricing\",\"projects\",\"purchasing\",\"sales\",\"sample\",\"service\",\"subledger\",\"tax\",\"quality\",\"support\"]";
-                var modules = JsonSerializer.Deserialize<string[]>(modulesJson) ?? throw new InvalidOperationException("Development entitlement module list is invalid.");
+                var modules = (JsonSerializer.Deserialize<string[]>(modulesJson) ?? throw new InvalidOperationException("Development entitlement module list is invalid."))
+                    .Concat(tenant.Id == SeedIds.AtlasTenant ? ConstructionModule : Array.Empty<string>()).ToArray();
                 var signature = SignEntitlement(tenant.Id, asOf, asOf.AddYears(100), modules, entitlementSigningKey);
-                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $3, $4, $5::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, $6) on conflict (tenant_id, snapshot_version) do update set issued_at=excluded.issued_at,valid_until=excluded.valid_until,key_id=excluded.key_id,modules=excluded.modules,features=excluded.features,limits=excluded.limits,scopes=excluded.scopes,signature=excluded.signature", cancellationToken, tenant.Id, asOf, asOf.AddYears(100), DevelopmentEntitlementSigningKey.KeyId, modulesJson, signature);
+                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $3, $4, $5::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, $6) on conflict (tenant_id, snapshot_version) do update set issued_at=excluded.issued_at,valid_until=excluded.valid_until,key_id=excluded.key_id,modules=excluded.modules,features=excluded.features,limits=excluded.limits,scopes=excluded.scopes,signature=excluded.signature", cancellationToken, tenant.Id, asOf, asOf.AddYears(100), DevelopmentEntitlementSigningKey.KeyId, JsonSerializer.Serialize(modules), signature);
 
-                var purchasableModules = new[] { "manufacturing", "accounting", "analysis", "fixed-assets", "hr", "payroll", "planning", "pos", "projects", "service", "quality", "support" };
+                var purchasableModules = PurchasableModules.Concat(tenant.Id == SeedIds.AtlasTenant ? ConstructionModule : Array.Empty<string>());
                 foreach (var mod in purchasableModules)
                 {
                     var instanceId = SeedIds.Stable($"{tenant.Id:D}:platform:module-instance:{mod}");

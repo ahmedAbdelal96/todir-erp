@@ -8,6 +8,7 @@ using Npgsql;
 using Modules.Projects.DTOs;
 using Modules.Projects.Entities;
 using Shared.Contracts.Projects;
+using Shared.Contracts.Construction;
 using Shared.Primitives.Identifiers;
 using Todir.Sales.Contracts;
 
@@ -15,6 +16,54 @@ namespace Modules.Projects.Repositories;
 
 public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITransactionalSequenceAllocator sequences)
 {
+    public Task<(InvoiceRequestView Request, decimal PreviouslyInvoiced, DateOnly RequestDate)> PrepareConstructionInvoiceAsync(
+        TenantId tenant, Guid actor, ConstructionCertificateSource source, decimal total, decimal amount, string key,
+        Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        // Serialize all requests against this certificate, including different retry keys.
+        await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token,
+            $"{tenant.Value:D}:construction-billing:{source.CertificateId:D}");
+        var entity = await ScalarAsync<Guid?>(context, "select legal_entity_id from business_projects.project where tenant_id=$1 and id=$2", token, tenant.Value, source.ProjectId);
+        if (entity != source.LegalEntityId) throw new ProjectException("projects.construction_source_not_eligible");
+        var currency = NormalizeCurrency(source.CurrencyCode) ?? throw new ProjectException("projects.currency_required");
+        var sourceKey = $"construction:{source.CertificateId:D}:{source.Fingerprint}";
+        var chargeId = await ScalarAsync<Guid?>(context, "select id from business_projects.project_billable_charge where tenant_id=$1 and source_type='ConstructionCertificate' and source_id=$2", token, tenant.Value, source.CertificateId.ToString("D"));
+        if (chargeId is null)
+        {
+            chargeId = Guid.CreateVersion7();
+            await ExecuteAsync(context, "insert into business_projects.project_billable_charge(tenant_id,id,project_id,source_type,source_id,charge_date,description,currency_code,cost_amount,billable_amount,idempotency_key) values($1,$2,$3,'ConstructionCertificate',$4,$5,$6,$7,0,$8,$9)", token,
+                tenant.Value, chargeId.Value, source.ProjectId, source.CertificateId.ToString("D"), source.CertifiedOn, "Construction certificate", currency, total, sourceKey);
+        }
+        await using var charge = Command(context, "select project_id,currency_code,billable_amount,invoiced_amount,state,idempotency_key from business_projects.project_billable_charge where tenant_id=$1 and id=$2 for update", tenant.Value, chargeId.Value);
+        Guid projectId; string storedCurrency, state, storedKey; decimal billable, invoiced;
+        await using (var reader = await charge.ExecuteReaderAsync(token))
+        {
+            if (!await reader.ReadAsync(token)) throw new ProjectException("projects.charge_not_found");
+            projectId = reader.GetGuid(0); storedCurrency = reader.GetString(1).Trim(); billable = reader.GetDecimal(2);
+            invoiced = reader.GetDecimal(3); state = reader.GetString(4); storedKey = reader.GetString(5);
+        }
+        if (projectId != source.ProjectId || storedCurrency != currency || billable != total || storedKey != sourceKey)
+            throw new ProjectException("projects.construction_source_conflict");
+        var existing = await ReadInvoiceRequestByKeyAsync(context, tenant.Value, key, token);
+        if (existing is not null)
+        {
+            if (existing.ProjectId != projectId || existing.RequestedAmount != amount || existing.CurrencyCode != currency ||
+                !Convert.ToBoolean(await ScalarAsync(context, "select exists(select 1 from business_projects.project_invoice_allocation where tenant_id=$1 and invoice_request_id=$2 and charge_id=$3)", token, tenant.Value, existing.Id, chargeId.Value), CultureInfo.InvariantCulture) ||
+                existing.State is "Rejected" or "Cancelled") throw new ProjectException("projects.invoice_request_conflict");
+            var date = await ScalarAsync<DateTime>(context, "select requested_at at time zone 'UTC' from business_projects.project_invoice_request where tenant_id=$1 and id=$2", token, tenant.Value, existing.Id);
+            return (existing, invoiced, DateOnly.FromDateTime(date));
+        }
+        if (state is not ("Eligible" or "PartiallyInvoiced") || amount > billable - invoiced)
+            throw new ProjectException("projects.charge_not_eligible");
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(context, "insert into business_projects.project_invoice_request(tenant_id,id,project_id,idempotency_key,requested_amount,currency_code) values($1,$2,$3,$4,$5,$6)", token, tenant.Value, id, projectId, key, amount, currency);
+        await ExecuteAsync(context, "insert into business_projects.project_invoice_allocation(tenant_id,id,invoice_request_id,charge_id,allocated_amount) values($1,$2,$3,$4,$5)", token, tenant.Value, Guid.CreateVersion7(), id, chargeId.Value, amount);
+        await ExecuteAsync(context, "update business_projects.project_billable_charge set state='Requested',invoice_request_id=$3 where tenant_id=$1 and id=$2", token, tenant.Value, chargeId.Value, id);
+        context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectInvoiceRequestedV1", JsonSerializer.Serialize(new { projectId, invoiceRequestId = id, requestedAmount = amount }), tenant, DateTimeOffset.UtcNow, correlationId, projectId, "projects"));
+        var result = await ReadInvoiceRequestAsync(context, tenant.Value, id, token) ?? throw new ProjectException("projects.invoice_request_not_found");
+        var requested = await ScalarAsync<DateTime>(context, "select requested_at at time zone 'UTC' from business_projects.project_invoice_request where tenant_id=$1 and id=$2", token, tenant.Value, id);
+        return (result, invoiced, DateOnly.FromDateTime(requested));
+    }, ct);
     public Task<string> GetDatabaseNameAsync(TenantId tenant, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) => (string)(await ScalarAsync(context, "select current_database()", token) ?? string.Empty), ct);
 
     public Task<bool> CanAccessProjectAsync(TenantId tenant, Guid projectId, Guid actor, Guid membership, string permission, CancellationToken ct) => coordinator.ExecuteAsync<bool>(tenant, async (context, token) =>
@@ -47,6 +96,47 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
         await AuditAsync(context, tenant, id, actor, "project_created", null, new { number, request.Name, request.ProjectType }, token);
         context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectCreatedV1", JsonSerializer.Serialize(new { projectId = id, legalEntityId = request.LegalEntityId, projectNumber = number, projectType = request.ProjectType }), tenant, DateTimeOffset.UtcNow, correlationId, id, "projects"));
         return await GetDetailAsync(context, tenant, id, token) ?? throw new ProjectException("projects.project_not_found");
+    }, ct);
+
+    public Task<Guid> CreateFromConstructionAwardAsync(TenantId tenant, Guid actor,
+        CreateProjectFromConstructionAwardRequest request, Shared.Contracts.Construction.ConstructionAwardSource source,
+        string name, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>
+    {
+        var currency = NormalizeCurrency(source.CurrencyCode) ?? throw new ProjectException("projects.currency_required");
+        ProjectRules.ValidateCreate(ProjectTypes.Customer, source.CustomerPartyId, "FixedPrice", null, source.AwardedOn, null);
+        var sourceId = source.EstimateId.ToString("D");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { request.LegalEntityId, source.EstimateId, source.Revision, name }))).ToLowerInvariant();
+        await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token,
+            $"{tenant.Value:D}:ConstructionAwardKey:{request.IdempotencyKey}");
+        await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token,
+            $"{tenant.Value:D}:ConstructionAward:{sourceId}");
+        var prior = await ReadProjectIdempotencyAsync(context, tenant.Value, "CreateFromConstructionAward", request.IdempotencyKey, token);
+        if (prior is not null)
+        {
+            if (prior.Value.RequestHash != hash) throw new ProjectException("projects.idempotency_conflict");
+            return prior.Value.ProjectId;
+        }
+        var existing = await ScalarAsync<Guid?>(context, "select project_id from business_projects.project_external_reference where tenant_id=$1 and source_type='ConstructionEstimate' and source_id=$2 and purpose='Award'", token, tenant.Value, sourceId);
+        if (existing is { } existingId)
+        {
+            var existingName = await ScalarAsync<string>(context, "select name from business_projects.project where tenant_id=$1 and id=$2 and legal_entity_id=$3", token, tenant.Value, existingId, request.LegalEntityId);
+            if (existingName != name) throw new ProjectException("projects.idempotency_conflict");
+            await ExecuteAsync(context, "insert into business_projects.project_idempotency(tenant_id,id,operation,idempotency_key,request_hash,response_json) values($1,$2,$3,$4,$5,$6::jsonb)", token, tenant.Value, Guid.CreateVersion7(), "CreateFromConstructionAward", request.IdempotencyKey, hash, JsonSerializer.Serialize(new { projectId = existingId }));
+            return existingId;
+        }
+        await ExecuteAsync(context, "insert into platform.sequence_definition(id,tenant_id,sequence_key,legal_entity_id,branch_id,scope_key,period_key,prefix_template,padding,mode,next_value,version) values($1,$2,'projects.project-number',$3,null,null,null,'PRJ-',7,'Standard',1,1) on conflict do nothing", token, Guid.CreateVersion7(), tenant.Value, request.LegalEntityId);
+        await ExecuteAsync(context, "update platform.sequence_definition set next_value=greatest(next_value,coalesce((select max((substring(project_number from 5))::bigint)+1 from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number ~ '^PRJ-[0-9]+$'),1)) where tenant_id=$1 and sequence_key='projects.project-number' and legal_entity_id=$2 and branch_id is null and scope_key is null and period_key is null", token, tenant.Value, request.LegalEntityId);
+        var number = await sequences.AllocateAsync(context, new SequenceDefinition("projects.project-number", tenant, request.LegalEntityId, null, null, null, "PRJ-", 7, 1), token);
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(context, "insert into business_projects.project(tenant_id,id,legal_entity_id,project_number,name,project_type,customer_party_id,start_date,billing_model,currency_code,source_type,source_ref,created_by) values($1,$2,$3,$4,$5,'CustomerProject',$6,$7,'FixedPrice',$8,'ConstructionEstimate',$9,$10)", token,
+            tenant.Value, id, request.LegalEntityId, number, name, source.CustomerPartyId, source.AwardedOn, currency, $"{sourceId}:Revision:{source.Revision}", actor);
+        await ExecuteAsync(context, "insert into business_projects.project_billing_rule(tenant_id,id,project_id,version_no,model,status,contract_value,currency_code,effective_from) values($1,$2,$3,1,'FixedPrice','Active',$4,$5,$6)", token, tenant.Value, Guid.CreateVersion7(), id, source.AwardedValue, currency, source.AwardedOn);
+        await ExecuteAsync(context, "insert into business_projects.project_external_reference(tenant_id,id,project_id,source_type,source_id,purpose,snapshot) values($1,$2,$3,'ConstructionEstimate',$4,'Award',$5::jsonb)", token, tenant.Value, Guid.CreateVersion7(), id, sourceId, JsonSerializer.Serialize(source));
+        await ExecuteAsync(context, "insert into business_projects.project_idempotency(tenant_id,id,operation,idempotency_key,request_hash,response_json) values($1,$2,$3,$4,$5,$6::jsonb)", token, tenant.Value, Guid.CreateVersion7(), "CreateFromConstructionAward", request.IdempotencyKey, hash, JsonSerializer.Serialize(new { projectId = id }));
+        await AuditAsync(context, tenant, id, actor, "project_created_from_construction_award", null, new { source.EstimateId, source.Revision, source.AwardedValue }, token);
+        context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectCreatedFromConstructionAwardV1", JsonSerializer.Serialize(new { projectId = id, legalEntityId = request.LegalEntityId, projectNumber = number, source.EstimateId, source.Revision }), tenant, DateTimeOffset.UtcNow, correlationId, id, "projects"));
+        return id;
     }, ct);
 
     public Task<ProjectDetail> CreateFromSalesSourceAsync(TenantId tenant, Guid actor, Guid membership, CreateProjectFromSalesSourceRequest request, SalesAcceptedQuotationContract source, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync(tenant, async (context, token) =>

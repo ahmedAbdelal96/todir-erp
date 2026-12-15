@@ -3,8 +3,11 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Directory.Services;
 
-public sealed class DirectoryCapabilities(DirectoryService directory) : IDirectoryCapabilities, IDirectoryImportCapabilities, IDirectoryPartyRoleCapabilities, IDirectoryPartyWriteCapabilities
+public sealed class DirectoryCapabilities(DirectoryService directory) : IDirectoryCapabilities, IDirectoryImportCapabilities, IDirectoryPartyRoleCapabilities, IDirectoryPartyWriteCapabilities, IDirectoryPartySearchReader
 {
+    public Task<DirectoryPartyReferencePage> SearchActivePartiesAsync(TenantId tenant, Guid legalEntityId, string? role,
+        string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+        => directory.SearchActivePartiesAsync(tenant, legalEntityId, role, search, page, pageSize, cancellationToken);
     public Task<bool> HasActiveRoleAsync(TenantId tenantId, Guid partyId, Guid legalEntityId, string roleCode, CancellationToken cancellationToken = default)
         => directory.HasActiveRoleAsync(tenantId, partyId, legalEntityId, roleCode, cancellationToken);
 

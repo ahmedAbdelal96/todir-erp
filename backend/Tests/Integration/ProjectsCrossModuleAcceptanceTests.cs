@@ -1,6 +1,7 @@
 extern alias WorkerAssembly;
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -35,11 +36,13 @@ using Modules.Projects.DTOs;
 using Modules.Projects.Entities;
 using Modules.Projects.Repositories;
 using Modules.Projects.Services;
+using Modules.Construction;
 using Modules.Sales.DTOs;
 using Modules.Sales.Services;
 using Npgsql;
 using RabbitMQ.Client;
 using Shared.Contracts.Projects;
+using Shared.Contracts.Construction;
 using Shared.Contracts.Invoicing;
 using Shared.Contracts.FinanceBase;
 using Shared.Contracts.Platform;
@@ -51,10 +54,191 @@ using Xunit;
 
 namespace KernelIntegrationTests;
 
-public sealed class ProjectsCrossModuleAcceptanceTests
+public sealed partial class ProjectsCrossModuleAcceptanceTests
 {
     private static readonly TenantId AtlasTenant = new(Guid.Parse("c9fea3c8-249d-f150-a53a-84f5a891c82b"));
     private static readonly Guid AtlasEntity = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
+
+    [Fact(DisplayName = "Construction statements retain source values, scope and permission-aware refresh")]
+    public async Task ConstructionStatementsUseSeededOwnerFactsAndRespectScope()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var project = (Guid)(await ScalarAsync(connectionString,
+            "select id from business_projects.project where tenant_id=$1 and project_number='PRJ-C01'", AtlasTenant.Value))!;
+        var statements = factory.Services.GetRequiredService<ConstructionStatements>();
+        var permissions = new ConstructionStatementPermissions(true, true, true, true, true);
+        var first = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId, permissions, true, CancellationToken.None);
+        Assert.NotNull(first);
+        await using var sourceConnection = new NpgsqlConnection(connectionString);
+        await sourceConnection.OpenAsync();
+        await SetTenantAsync(sourceConnection, AtlasTenant);
+        await using (var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,false)", sourceConnection))
+        {
+            scope.Parameters.AddWithValue(AtlasEntity.ToString("D"));
+            await scope.ExecuteNonQueryAsync();
+        }
+        foreach (var direction in new[] { "Customer", "Subcontract" })
+        {
+            var sourceAmount = await ScalarAsync(sourceConnection, """
+                select coalesce(sum(c.net_amount),0) from business_construction.construction_document d
+                join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                  and c.document_id=d.id and c.revision=d.revision
+                join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                  and r.document_id=d.contract_id and r.revision=c.contract_revision
+                where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$3 and d.state='Certified' and r.direction=$4
+                """, AtlasTenant.Value, AtlasEntity, project, direction);
+            Assert.Equal(Convert.ToDecimal(sourceAmount, CultureInfo.InvariantCulture),
+                Assert.Single(first.Values, v => v.Kind == "CertifiedNet" && v.Category == direction).Amount);
+        }
+        Assert.Contains(first.Values, v => v.Kind == "OpenCommitment" && v.Amount == 42000m);
+        var cached = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId, permissions, false, CancellationToken.None);
+        Assert.Equal(first.ReadAt, cached!.ReadAt);
+        var restricted = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId,
+            new(false, false, false, false, false), false, CancellationToken.None);
+        Assert.NotNull(restricted);
+        Assert.Contains("FinancialFiguresRestricted", restricted.Issues);
+        Assert.All(restricted.Values, v => Assert.Equal("ActivityCount", v.Kind));
+        Assert.Null(await statements.ReadAsync(AtlasTenant, Guid.NewGuid(), project, actor.ActorId, actor.MembershipId, permissions, true, CancellationToken.None));
+        var portfolio = await statements.PortfolioAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "PRJ-C01", CancellationToken.None);
+        var portfolioCount = await ScalarAsync(sourceConnection, """
+            select count(*) from business_construction.construction_document
+            where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and kind='certificates' and state='Certified'
+            """, AtlasTenant.Value, AtlasEntity, project);
+        Assert.Contains(portfolio, p => p.ProjectId == project && p.Sites >= 1
+            && p.CertifiedDocuments == Convert.ToInt32(portfolioCount, CultureInfo.InvariantCulture));
+    }
+
+    [Fact(DisplayName = "Construction customer certificate billing binds source, partial amount and replay")]
+    public async Task ConstructionCertificateBillingReservesOnceAndRejectsConflictingIntent()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var customer = await FindPartyAsync(connectionString, AtlasTenant);
+        var project = await factory.Services.GetRequiredService<ProjectService>().CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"Construction source {Guid.NewGuid():N}", "CustomerProject", customer, null, DateOnly.FromDateTime(DateTime.UtcNow), null, "FixedPrice", "EGP"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var certificate = Guid.CreateVersion7();
+        var source = new ConstructionCertificateSource(certificate, AtlasEntity, project.Id, Guid.CreateVersion7(), 1, "Customer", customer,
+            "EGP", DateOnly.FromDateTime(DateTime.UtcNow), "Signed certificate", "test-fingerprint",
+            [new(Guid.CreateVersion7(), 60m, 60m, 1m, "Earthworks"), new(Guid.CreateVersion7(), 40m, 40m, 1m, "Finishing")]);
+        var projects = ActivatorUtilities.CreateInstance<ProjectService>(factory.Services, new CertificateReader(source));
+        var key = $"construction-test:{certificate:D}";
+        var results = await Task.WhenAll(
+            projects.RequestConstructionInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, certificate, 40m, key, Guid.CreateVersion7()),
+            projects.RequestConstructionInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, certificate, 40m, key, Guid.CreateVersion7()));
+        Assert.Equal(results[0], results[1]);
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(*) from business_projects.project_invoice_request where tenant_id=$1 and project_id=$2", AtlasTenant.Value, project.Id), CultureInfo.InvariantCulture));
+        Assert.Equal(40m, Convert.ToDecimal(await ScalarAsync(connectionString,
+            "select allocated_amount from business_projects.project_invoice_allocation where tenant_id=$1 and invoice_id is null and charge_id in (select id from business_projects.project_billable_charge where tenant_id=$1 and project_id=$2)", AtlasTenant.Value, project.Id), CultureInfo.InvariantCulture));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RequestConstructionInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            AtlasEntity, certificate, 41m, key, Guid.CreateVersion7()));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RequestConstructionInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            AtlasEntity, certificate, 70m, $"{key}:other", Guid.CreateVersion7()));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RequestConstructionInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            Guid.CreateVersion7(), certificate, 40m, key, Guid.CreateVersion7()));
+    }
+
+    [Fact(DisplayName = "Source quotation retries return the same draft and reject changed content")]
+    public async Task ConstructionSourceQuotationIsIdempotent()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var customer = await FindPartyAsync(connectionString, AtlasTenant);
+        var sales = factory.Services.GetRequiredService<Todir.Sales.Contracts.ISalesQuotationCapabilities>();
+        var request = new Todir.Sales.Contracts.SalesQuotationSourceContract(AtlasEntity, customer, "EGP",
+            DateOnly.FromDateTime(DateTime.UtcNow), null,
+            [new(null, null, "Construction estimate", 1m, 2500m, 0m, "EA")], "Construction", $"construction-quote:{Guid.CreateVersion7():D}");
+        var results = await Task.WhenAll(
+            sales.CreateDraftQuotationAsync(AtlasTenant, actor.ActorId, request),
+            sales.CreateDraftQuotationAsync(AtlasTenant, actor.ActorId, request));
+        Assert.Equal(results[0], results[1]);
+        await Assert.ThrowsAsync<Modules.Sales.Entities.SalesException>(() => sales.CreateDraftQuotationAsync(AtlasTenant, actor.ActorId,
+            request with { Lines = [new(null, null, "Construction estimate", 1m, 2600m, 0m, "EA")] }));
+    }
+
+    [Fact(DisplayName = "Awarded construction estimate creates one scoped project and rejects conflicting retries")]
+    public async Task ConstructionAwardCreatesOneProject()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var customer = await FindPartyAsync(connectionString, AtlasTenant);
+        var source = new ConstructionAwardSource(Guid.CreateVersion7(), AtlasEntity, 2, customer,
+            "Awarded construction project", "EGP", 125000m, DateOnly.FromDateTime(DateTime.UtcNow));
+        var projects = ActivatorUtilities.CreateInstance<ProjectService>(factory.Services, new AwardReader(source));
+        var request = new CreateProjectFromConstructionAwardRequest(AtlasEntity, source.EstimateId, 2, $"award:{source.EstimateId:D}");
+        var results = await Task.WhenAll(
+            projects.CreateFromConstructionAwardAsync(AtlasTenant, actor.ActorId, actor.MembershipId, request, Guid.CreateVersion7()),
+            projects.CreateFromConstructionAwardAsync(AtlasTenant, actor.ActorId, actor.MembershipId, request, Guid.CreateVersion7()));
+        Assert.Equal(results[0], results[1]);
+        var project = await projects.GetAsync(AtlasTenant, results[0], CancellationToken.None);
+        Assert.NotNull(project);
+        Assert.Equal(AtlasEntity, project.LegalEntityId);
+        Assert.Equal(customer, project.CustomerPartyId);
+        Assert.Equal("ConstructionEstimate", project.SourceType);
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+            "select count(*) from business_projects.project_billing_rule where tenant_id=$1 and project_id=$2 and contract_value=125000", AtlasTenant.Value, results[0]), CultureInfo.InvariantCulture));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.CreateFromConstructionAwardAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            request with { Name = "Conflicting name" }, Guid.CreateVersion7()));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.CreateFromConstructionAwardAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            request with { LegalEntityId = Guid.CreateVersion7() }, Guid.CreateVersion7()));
+    }
+
+    private sealed class AwardReader(ConstructionAwardSource source) : IConstructionAwardSourceReader
+    {
+        public Task<ConstructionAwardSource?> GetAwardSourceAsync(TenantId tenant, Guid legalEntityId, Guid estimateId,
+            CancellationToken cancellationToken = default) => Task.FromResult<ConstructionAwardSource?>(source);
+    }
+
+    private sealed class CertificateReader(ConstructionCertificateSource source) : IConstructionCertificateSourceReader
+    {
+        public Task<ConstructionCertificateSource?> GetCertificateSourceAsync(TenantId tenant, Guid legalEntityId, Guid certificateId,
+            CancellationToken cancellationToken = default) => Task.FromResult<ConstructionCertificateSource?>(source);
+    }
+
+    [Fact(DisplayName = "Construction subcontract certificate links a real supplier invoice without a stock receipt")]
+    public async Task ConstructionSubcontractInvoiceUsesApprovedServiceOrderOnce()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var supplier = await FindPartyAsync(connectionString, AtlasTenant, "Supplier");
+        var project = await factory.Services.GetRequiredService<ProjectService>().CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"Subcontract source {Guid.NewGuid():N}", "InternalProject", null, null, DateOnly.FromDateTime(DateTime.UtcNow), null),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var orderId = await purchasing.CreateAsync(AtlasTenant, actor.ActorId,
+            new(AtlasEntity, null, supplier, "EGP", DateOnly.FromDateTime(DateTime.UtcNow), null, true,
+                [new(null, null, "M3", "Earthworks service", 10m, 10m, "Agreed subcontract rate")], project.Id), true,
+            Guid.CreateVersion7(), CancellationToken.None);
+        var order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.NotNull(order);
+        await purchasing.ApproveAsync(AtlasTenant, actor.ActorId, AtlasEntity, orderId,
+            new(order!.Version, $"construction-order-approve:{orderId:D}"), Guid.CreateVersion7(), CancellationToken.None);
+        var certificate = Guid.CreateVersion7();
+        var source = new ConstructionCertificateSource(certificate, AtlasEntity, project.Id, Guid.CreateVersion7(), 1, "Subcontract", supplier,
+            "EGP", DateOnly.FromDateTime(DateTime.UtcNow), "Signed certificate", "test-subcontract-fingerprint",
+            [new(Guid.CreateVersion7(), 30m, 30m, 3m, "Earthworks service", "M3", 10m, order.Lines[0].Id)], orderId);
+        var service = ActivatorUtilities.CreateInstance<PurchasingService>(factory.Services, new CertificateReader(source));
+        var invoiceNumber = $"SUP-{Guid.NewGuid():N}";
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        var results = await Task.WhenAll(
+            service.RequestConstructionSupplierInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, certificate, invoiceNumber, date, "first", Guid.CreateVersion7()),
+            service.RequestConstructionSupplierInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, certificate, invoiceNumber, date, "first", Guid.CreateVersion7()));
+        Assert.Equal(results[0], results[1]);
+        var after = await purchasing.GetAsync(AtlasTenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.Equal(3m, after!.Lines[0].InvoicedQuantity);
+        Assert.Equal(0m, after.Lines[0].ReceivedQuantity);
+        await Assert.ThrowsAsync<Modules.Purchasing.Entities.PurchasingException>(() => service.RequestConstructionSupplierInvoiceAsync(
+            AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, certificate, "DIFFERENT", date, "first", Guid.CreateVersion7()));
+        await Assert.ThrowsAsync<Modules.Purchasing.Entities.PurchasingException>(() => service.RequestConstructionSupplierInvoiceAsync(
+            AtlasTenant, actor.ActorId, actor.MembershipId, Guid.CreateVersion7(), certificate, invoiceNumber, date, "first", Guid.CreateVersion7()));
+    }
 
     [Fact(DisplayName = "PJ46 real accepted Sales quotation creates one linked Customer Project and preserves commercial baseline")]
     public async Task RealAcceptedSalesQuotationCreatesOneLinkedProject()

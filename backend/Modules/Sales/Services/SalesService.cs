@@ -45,13 +45,15 @@ public sealed partial class SalesService(
 
     public Task<SupportHandoffOwnerStatus?> GetStatusFromSupportAsync(TenantId tenantId, Guid ownerObjectId, CancellationToken cancellationToken = default)
         => repository.GetReturnSupportStatusAsync(tenantId, ownerObjectId, cancellationToken);
-    public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, CancellationToken ct)
+    public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, CancellationToken ct, SalesQuotationSourceContract? source = null)
     {
+        if (source is not null && (string.IsNullOrWhiteSpace(source.IdempotencyKey) || source.IdempotencyKey.Length > 200))
+            throw new SalesException("sales.idempotency_key_invalid");
         ValidateHeader(request.LegalEntityId, request.CurrencyCode);
         if (!await directory.IsActivePartyAsync(tenant, request.PartyId, request.LegalEntityId, ct)) throw new SalesException("sales.customer_not_found");
         var lines = await ResolvePricesAsync(tenant, request.LegalEntityId, request.PartyId, request.PriceListId, request.CurrencyCode, request.QuoteDate, request.Lines, ct);
         return await repository.CreateQuotationAsync(tenant, actor, request with { CurrencyCode = request.CurrencyCode.Trim().ToUpperInvariant() }, lines,
-            await TaxEvidenceAsync(tenant, request.LegalEntityId, request.PartyId, request.CurrencyCode, request.QuoteDate, lines, ct), ct);
+            await TaxEvidenceAsync(tenant, request.LegalEntityId, request.PartyId, request.CurrencyCode, request.QuoteDate, lines, ct), ct, source);
     }
 
     public async Task<long> UpdateQuotationAsync(TenantId tenant, Guid actor, Guid id, Guid legalEntityId, UpdateQuotationRequest request, CancellationToken ct)

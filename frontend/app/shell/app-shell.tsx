@@ -109,6 +109,8 @@ function getModuleIcon(id: string): React.JSX.Element {
       return <BuildingIcon size={18} />;
     case "projects":
       return <FolderIcon size={18} />;
+    case "construction":
+      return <BuildingIcon size={18} />;
     case "service":
       return <WrenchIcon size={18} />;
     case "banking":

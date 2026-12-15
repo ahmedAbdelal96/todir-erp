@@ -8,6 +8,29 @@ namespace Modules.Catalog.Repositories;
 /// <summary>Implements Catalog's repository-independent contract with tenant/entity scoped reads.</summary>
 public sealed class CatalogCapabilityRepository(NpgsqlDataSource dataSource)
 {
+    public async Task<CatalogUnitReference?> FindActiveUnitAsync(TenantId tenant, Guid unitId, CancellationToken ct)
+    {
+        await using var connection = await OpenTenantConnectionAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id,code,name_ar,name_en,allow_fraction,precision from foundation_catalog.uom where tenant_id=$1 and id=$2 and status='Active'", connection);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(unitId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetInt32(5)) : null;
+    }
+
+    public async Task<CatalogUnitPage> SearchActiveUnitsAsync(TenantId tenant, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        page = Math.Clamp(page, 1, 10000); pageSize = Math.Clamp(pageSize, 1, 100);
+        var term = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()[..Math.Min(search.Trim().Length, 100)]}%";
+        await using var connection = await OpenTenantConnectionAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id,code,name_ar,name_en,allow_fraction,precision from foundation_catalog.uom where tenant_id=$1 and status='Active' and ($2::text is null or code ilike $2 or name_ar ilike $2 or name_en ilike $2) order by code,id limit $3 offset $4", connection);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue((object?)term ?? DBNull.Value);
+        command.Parameters.AddWithValue(pageSize + 1); command.Parameters.AddWithValue((page - 1) * pageSize);
+        var items = new List<CatalogUnitReference>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetInt32(5)));
+        var hasMore = items.Count > pageSize; if (hasMore) items.RemoveAt(pageSize);
+        return new(items, page, pageSize, hasMore);
+    }
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> ResolveProductTemplatesByCodeAsync(TenantId tenantId, IReadOnlyCollection<string> codes, Guid? legalEntityId, CancellationToken cancellationToken = default)
     {
         if (codes.Count is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(codes));

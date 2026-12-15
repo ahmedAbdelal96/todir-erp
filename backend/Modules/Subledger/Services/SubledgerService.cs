@@ -406,6 +406,22 @@ public sealed class SubledgerService(
         return await EvaluateOpeningBatchAsync(tenantId, legalEntityId, batch, lines, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<OpeningSubledgerBatchContext>> SearchFinalizedOpeningBatchesAsync(TenantId tenantId,
+        Guid membershipId, LegalEntityId legalEntityId, string? search, CancellationToken cancellationToken = default)
+    {
+        ValidateIdentity(tenantId, legalEntityId, membershipId);
+        await RequirePermissionAsync(tenantId, membershipId, "subledger.opening.manage", legalEntityId, cancellationToken);
+        return await repository.SearchFinalizedOpeningBatchesAsync(tenantId, legalEntityId, search, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OpeningSubledgerStoredLine>> GetOpeningSubledgerLinesAsync(TenantId tenantId, Guid membershipId,
+        LegalEntityId legalEntityId, Guid batchId, CancellationToken cancellationToken = default)
+    {
+        ValidateIdentity(tenantId, legalEntityId, batchId);
+        await RequirePermissionAsync(tenantId, membershipId, "subledger.opening.manage", legalEntityId, cancellationToken);
+        return await repository.GetOpeningSubledgerLinesAsync(tenantId, legalEntityId, batchId, cancellationToken);
+    }
+
     public async Task<OpeningSubledgerBatchContext?> GetOpeningSubledgerBatchAsync(TenantId tenantId, LegalEntityId legalEntityId, Guid batchId, CancellationToken cancellationToken = default)
     {
         ValidateIdentity(tenantId, legalEntityId, batchId);

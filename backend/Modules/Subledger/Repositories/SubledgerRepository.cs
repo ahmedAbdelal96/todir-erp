@@ -247,6 +247,25 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
             return true;
         }, ct);
 
+    public async Task<IReadOnlyList<OpeningSubledgerBatchContext>> SearchFinalizedOpeningBatchesAsync(TenantId tenant, LegalEntityId entity, string? search, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+        await using var command = new NpgsqlCommand("""
+            select id,batch_identity,go_live_date,base_currency,control_configuration_reference,status
+            from finance_subledger.opening_batch where tenant_id=$1 and legal_entity_id=$2 and status='Finalized'
+              and position(lower($3) in lower(batch_identity))>0
+            order by finalized_at desc,id limit 30
+            """, connection, transaction);
+        Add(command, tenant.Value, entity.Value, (search ?? "").Trim()[..Math.Min((search ?? "").Trim().Length, 100)]);
+        var result = new List<OpeningSubledgerBatchContext>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateOnly>(2), reader.GetString(3).Trim(), reader.GetString(4), reader.GetString(5)));
+        return result;
+    }
+
     public async Task<OpeningSubledgerBatchContext?> GetOpeningSubledgerBatchAsync(TenantId tenant, LegalEntityId entity, Guid batchId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);

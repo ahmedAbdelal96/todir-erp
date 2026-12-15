@@ -461,3 +461,114 @@ W2 Industry Foundation implementation is authorized against the prepared Foundat
 - **Last meaningful change:** added scope/verification stop rules to the existing architect skills and reconciled this checkpoint to current code, test and screenshot evidence; these documentation-only edits do not invalidate runtime evidence. The exact latest relevant implementation source tree was verified above; final commit records it.
 - **Next executable action:** begin a separately authorized W3 mission only after the Construction design/owner freeze gates are reconciled; start at C01–C09 using the exact owner/evidence mapping above and preserve specialist dependencies. Do not reopen F0 or W1.
 
+## W3 — Construction execution checkpoint
+
+The Product Owner authorized independent C01–C09 implementation and first-consuming owner extensions on `feature/multi-industry-erp` from `74cdc66fcc8303355ffa4bb37b5b9b6c297d7785`. F0, W1 and accepted W2 remain closed. No merge to dev or W4 implementation is authorized.
+
+Construction owns commercial and operational records. Projects, Purchasing, Invoicing, Payments, Catalog, Directory and Subledger retain their respective source ownership. The three architect skills and root, backend and frontend manuals were consulted for the integrated mission. The Construction pack and W2 §13.5 govern scope.
+
+Implementation and verification are in progress. The next executable action is the grouped disposable PostgreSQL acceptance run, followed by focused browser evidence and applicable final gates after the last relevant change. Specialist-dependent effects remain gated pending their documented owners and evidence. The final disposition and original scenario ledger will be recorded here after verification.
+
+
+### W3 verification and delivery boundary
+
+Starting baseline `74cdc66fcc8303355ffa4bb37b5b9b6c297d7785` on `feature/multi-industry-erp`. Root/backend/frontend manuals, Product Engineering Principles and all three architect Skills were applied. C01–C09 implementation is described in the [Construction pack](../../modules/33_ERP_SAAS_CONSTRUCTION_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md). The owner packs for Directory, Catalog, Sales, Projects, Purchasing, Invoicing, Payments and Subledger record their adopted seams.
+
+The isolated PostgreSQL runner applied or verified 353 ordered scripts across 31 manifests. Development Seed completed, including corrected active Directory roles for W3 counterparties. Eight of nine checks passed in the grouped run. The isolated assignment fixture was corrected for repeatability and passed its focused rerun. Focused PostgreSQL checks cover award and quotation replay, source-aware customer billing, subcontract invoice handoff, independent rates, allocation caps, retention and close constraints, concurrent certification, and permission-aware cached statements. No shared database was reset.
+
+The real-stack Construction browser spec passed 4/4 against isolated PostgreSQL and API. It verifies anonymous denial, Arabic portfolio and statement refresh, mobile overflow, English site creation/completion, and registered routes. Five screens were visually inspected. Local evidence is under `artifacts/test-results/construction-w3/` with files `01-portfolio-ar.png`, `02-statement-ar.png`, `03-statement-mobile-ar.png`, `04-site-editor-en.png`, and `05-site-completed-en.png`. Visual self-review passed for these screens only. Human Product/UX acceptance remains outstanding.
+
+The full Playwright gate was attempted with 443 collected tests. It was interrupted after at least 23 unrelated failures had been reported, including accessibility timeouts and legacy accounting tests. The isolated API also lacked RabbitMQ and the AnalysisWorker. The suite did not complete and has no passing total. No unrelated module was reopened. Frontend architecture, typecheck, build and unit tests passed, as did localization, module architecture, API drift and database policy checks. The final frontend run followed the reference-picker fix. The database migration policy covered 356 SQL files.
+
+**Independent W3 engineering status — NOT COMPLETE.** The implemented paths and focused proofs do not establish the full independent acceptance chain. Contextual site expense/advance operations currently link to their owner areas without a complete prefilled site workflow, statement source drilldown and Planning/Banking coverage remain incomplete, and complete handover evidence and six-state/role UX journeys need positive verification. The full browser gate is unresolved. Do not mark the complete module ready for release.
+
+**Specialist-dependent positive requirements.** G-F1 requires approved noncash third-party and custody/AP settlement and reversals. G-F2 requires signed customer/vendor retention, advance recovery, deductions, due schedules and correction vectors. G-F3 requires jurisdiction-specific tax and legal invoice policy. G-F4 requires recognition, principal/agent and WIP accounting decisions. G-F5 requires authoritative nonowned material custody, issues, returns, chargebacks and valuation. G-F6 requires approved labor/equipment cost allocation without double counting. G-F7 engineering adoption is recorded for implemented seams only. G-F8 requires human pilot and policy validation. Preserve X04–X08 and P01–P15 exactly as recorded in the pack and design freeze.
+
+**Full module readiness — NOT COMPLETE.** No human acceptance, specialist sign-off or commercial go-live is claimed. No F0 or W1 work was reopened.
+
+### W3 original acceptance ledger
+
+P means implemented or evidenced in part, with the stated proof outstanding. G means a specific positive effect remains gated. Neither disposition is a full scenario PASS. PostgreSQL evidence is in the Construction workspace and Projects cross-module acceptance tests. Browser evidence is in construction-real-stack.spec.ts and the five W3 screenshots.
+
+| ID | Disposition and evidence boundary |
+|---|---|
+| BM01 | P · source-line assignment cap tested; exact 400/350/250 oracle remains unproven |
+| BM02 | P · PostgreSQL verifies 70,000 upstream and 40,500 downstream at independent rates; the complete measured-work scenario remains open |
+| BM03 | G · nonowned custody and valuation await G-F5 |
+| BM04 | P · counterparty identity and direction stored per contract |
+| BM05 | P · fee basis and managed spend recorded; exact eligible-basis oracle unproven |
+| BM06 | G · external observation supported; noncash settlement awaits G-F1 |
+| BM07 | P · measurement and certification separate; extra-work entitlement remains contractual |
+| BM08 | P · direct agreement supported without tender |
+| BM09 | P · opening rows and owner reconciliation supported; full stock opening awaits G-F5 |
+| BM10 | P · revision snapshots and certificate concurrency tested; retroactive financial correction awaits G-F2 |
+| FIN01 | P · allocation cap and replay supported; exact 250,000 vector unproven |
+| FIN02 | G · ordinary expense owner operations available; custody-to-AP requires G-F1 |
+| FIN03 | G · lawful noncash offset awaits G-F1 |
+| FIN04 | G · owner-managed spend observation supported; accounting classification awaits G-F1/G-F4 |
+| FIN05 | P · commercial fee basis supported; exact negative delta and invoicing need proof |
+| FIN06 | G · commercial adjustments supported; financial classification and schedule await G-F2 |
+| FIN07 | G · partial owner billing supported; settlement and retention financial vector await G-F2 |
+| FIN08 | G · retention cap and release tested; accounting release and recovery await G-F2 |
+| FIN09 | G · stored material treatment and stock valuation await G-F2/G-F5 |
+| FIN10 | G · independent observations supported; stock return valuation requires G-F5 |
+| FIN11 | P · Projects cost/commitment projection available; exact EAC and forecast source coverage unproven |
+| FIN12 | P · owner guards preserved; closed-period and missing-evidence end-to-end proof incomplete |
+| FIN13 | G · financial opening mapping supported; stock/custody opening awaits G-F5 |
+| FIN14 | G · linked commercial correction supported; posted financial correction awaits G-F2 |
+| FIN15 | P · scoped statement and anonymous denial tested; full role/tenant matrix unproven |
+| FIN16 | P · direct agreement supported; configured approval end-to-end unproven |
+| UX01 | P · direct contract and existing opening paths; full project setup journey unproven |
+| UX02 | P · estimate and Sales source-aware quotation paths; lost-bid oracle unproven |
+| UX03 | P · direct contract agreement and evidence fields implemented |
+| UX04 | P · source-line allocation cap tested; overlap UX not separately accepted |
+| UX05 | G · Inventory owner receipt remains subject to valid owner prerequisites and G-F5 for nonowned stock |
+| UX06 | G · stock owner issues and returns retain owner controls; nonowned custody awaits G-F5 |
+| UX07 | P · contextual Expenses link available; complete site expense journey unproven |
+| UX08 | P · funding attribution and owner Payments links; exact allocation oracle unproven |
+| UX09 | G · ordinary Expenses operations linked; custody-to-AP awaits G-F1 |
+| UX10 | P · owner routes available; multi-owner cash purchase orchestration unproven |
+| UX11 | G · activity capture available; automated labor/equipment costing awaits G-F6 |
+| UX12 | P · activities and linked corrections supported |
+| UX13 | G · source-aware Projects billing supported; regulated effects await G-F2/G-F3 |
+| UX14 | G · Purchasing source-aware handoff tested; financial finalization awaits G-F2/G-F3 |
+| UX15 | G · Payments/Subledger owner effects retain controls; exceptional settlement awaits G-F1 |
+| UX16 | G · commercial correction history supported; posted reversal awaits G-F2 |
+| UX17 | P · scoped cached project statement tested; complete source and drilldown coverage unproven |
+| UX18 | P · site completion and contract termination tested; full handover evidence journey unproven |
+| UX19 | G · safe mapped text preview and owner opening supported; stock/custody migration awaits G-F5 |
+| U01 | P · ordinary Expenses owner path available; exact custody balance not verified |
+| U02 | P · ordinary expense owner path available; personal reimbursement vector unverified |
+| U03 | G · separate activity and receipt facts; nonowned stock valuation awaits G-F5 |
+| U04 | G · custody-to-existing-AP settlement awaits G-F1 |
+| U05 | P · funding allocation limits implemented; exact receipt vector unverified |
+| U06 | G · external observation supported; lawful settlement awaits G-F1 |
+| U07 | G · daily activity capture available; automated owner costing awaits G-F6 |
+| U08 | P · subcontract direct agreement and certificate path tested |
+| U09 | P · selected source-line cap tested; full self-plus-two allocation oracle unverified |
+| U10 | P · current/cumulative and mixed bases implemented; exact delta oracle unverified |
+| U11 | G · commercial cap and partial billing tested; financial retention/recovery awaits G-F2 |
+| U12 | G · linked commercial corrections supported; posted owner corrections await G-F2 |
+| U13 | P · owner date controls retained; complete exception journey unverified |
+| U14 | P · source-aware replay and conflicting intent tested; lost-response browser recovery unverified |
+| U15 | P · scoped reads and denied access tested; live permission revocation journey unverified |
+| U16 | P · permission-aware cached statement tested; complete owner coverage and drilldown unverified |
+| U17 | G · mapping preview and financial opening supported; full workbook/stock reconciliation awaits G-F5 |
+| U18 | P · completion and outstanding contract obligations distinguished; retention UI oracle unverified |
+| U19 | P · permission-driven routes and anonymous denial verified; narrow-role positive browser proof outstanding |
+| U20 | P · Arabic desktop/mobile and English site journey passed; keyboard-only full journey unverified |
+| U21 | P · partial source warnings visible in browser; six-state matrix unverified |
+| U22 | P · direct flow supported; configured genuine approval journey unverified |
+
+### W4 Real Estate Development handoff
+
+W4 requires separate Product Owner authorization. No W4 implementation or merge to dev was performed. Begin with [Real Estate Development pack](../../modules/34_ERP_SAAS_REAL_ESTATE_DEVELOPMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md), §§4–14, Appendix A RE-UX01–RE-UX18 and Appendix B/C acceptance and gap registers. Preserve the W3 owner contracts and all unresolved specialist decisions.
+
+- R01 owns property hierarchy, release versions and exclusive rights with concurrent reservation protection. Projects and Directory remain authoritative for projects and parties. Trace RE-UX01–02 and T01–02.
+- R02–R04 cover versioned offers, inquiries, temporary holds, paid reservations and signed contracts. Reuse CRM and authorized billing owners, with source-aware idempotency and no inferred payment. Trace RE-UX03–05 and T03–06.
+- R05–R06 and §7 cover actual collections, allocations, instrument lifecycle, rescheduling, settlement, cancellation/refund, assignment and swaps. Payments, Banking, Subledger, Invoicing and Ledger retain their own effects. Trace RE-UX06–11 and T07–12. Preserve jurisdiction and legal policy gates.
+- R07 covers attributed commissions and staged entitlement through approved AP/payroll owners. Trace RE-UX12 and T13.
+- R08 and §8 cover development cost, allocation, forecast and closure using Projects and approved financial owners. Trace RE-UX13a–13c.
+- R09 covers readiness, actual handover and after-sales using Projects, Service and Support. Trace RE-UX14–15 and T14.
+- R10 covers reconciled openings and source-aware statements/portfolio, using approved owner opening mechanisms and Projects/Planning/Banking reads. Trace RE-UX16–18 and T15–16. Preserve all historical rights and avoid fabricated cash, invoices or stock.
+- Apply the existing architect Skills and evidence-reuse rules. Run focused checks during development and applicable final gates after the last relevant change. Keep F0/W1/W2 closed unless a confirmed relevant regression requires work.

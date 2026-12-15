@@ -33,9 +33,16 @@ public interface IProjectCostFactWriter
 public sealed record ProjectCommitmentIngress(TenantId TenantId, Guid ProjectId, string SourceModule, string SourceId,
     DateOnly CommitmentDate, string CurrencyCode, decimal CommittedAmount, decimal ActualizedAmount, string IdempotencyKey, Guid? LegalEntityId = null);
 
+public sealed record CreateProjectFromConstructionAwardRequest(Guid LegalEntityId, Guid EstimateId, int AwardedRevision,
+    string IdempotencyKey, string? Name = null);
+
 /// <summary>Typed source integration seam. Source modules remain owners of their facts; Projects owns only its projections.</summary>
 public interface IProjectSourceIntegrationCapabilities
 {
+    Task<Guid> CreateFromConstructionAwardAsync(TenantId tenant, Guid actor, Guid membership,
+        CreateProjectFromConstructionAwardRequest request, Guid correlationId, CancellationToken cancellationToken = default);
+    Task<Guid> RequestConstructionInvoiceAsync(TenantId tenant, Guid actor, Guid membership, Guid legalEntityId,
+        Guid certificateId, decimal amount, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken = default);
     Task<ProjectCostFactContract> RecordCostAsync(ProjectCostFactIngress request, Guid correlationId, CancellationToken cancellationToken = default);
     Task ApplySupplierInvoiceActualAsync(TenantId tenant, Guid actorId, Guid projectId, string purchaseOrderId, string invoiceId, decimal amount,
         string currencyCode, DateOnly factDate, Guid? legalEntityId, Guid correlationId, CancellationToken cancellationToken = default);

@@ -19,8 +19,23 @@ namespace Modules.Payments.Services;
 
 public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCapabilities directory,
     IFinanceBaseCapabilities financeBase, IPlatformOrganizationCapabilities organization, ISubledgerCapabilities subledger,
-    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability, IPaymentsSupportHandoffCapability
+    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability, IPaymentsSupportHandoffCapability, ICompletedPaymentSourceReader
 {
+    public Task<CompletedPaymentPage> SearchCompletedReceiptsAsync(TenantId tenant, Guid legalEntityId, Guid? partyId,
+        string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+        => repository.SearchCompletedReceiptsAsync(tenant, legalEntityId, partyId, search, page, pageSize, cancellationToken);
+
+    public async Task<CompletedPaymentSource?> FindCompletedPaymentAsync(TenantId tenant, Guid legalEntityId, Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var payment = await repository.GetAsync(tenant, legalEntityId, null, paymentId, cancellationToken);
+        if (payment is null || payment.State != PaymentBusinessState.Completed || payment.PartyId is null ||
+            payment.Type is not (PaymentType.CustomerReceipt or PaymentType.CustomerAdvance or PaymentType.SupplierPayment or PaymentType.SupplierAdvance) ||
+            payment.Direction == PaymentDirection.InternalTransfer)
+            return null;
+        return new(payment.Id, payment.LegalEntityId, payment.PartyId, payment.Direction.ToString(), payment.Amount,
+            payment.CurrencyCode, payment.PaymentDate, payment.Number);
+    }
     public Task<SupportHandoffOwnerResult> CreateRefundReviewFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportRefundReviewRequest refundRequest, CancellationToken cancellationToken = default)
         => repository.CreateRefundReviewFromSupportAsync(tenantId, actorId, request, refundRequest, cancellationToken);

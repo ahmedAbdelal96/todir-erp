@@ -1,0 +1,77 @@
+import { httpClient } from "../../../core/api/http-client.ts";
+import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionStatement, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
+
+function base(entityId: string): string {
+  return "/api/v1/construction/legal-entities/" + encodeURIComponent(entityId);
+}
+
+function queryString(values: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? "?" + text : "";
+}
+
+function commandOptions(key: string) {
+  return { method: "POST", idempotencyKey: key, headers: { "Idempotency-Key": key } };
+}
+
+export const constructionApi = {
+  openingOwnerBatches(entityId: string, search: string, signal?: AbortSignal): Promise<OpeningOwnerBatch[]> {
+    return httpClient(base(entityId) + "/opening-owner-batches" + queryString({ search }), { ...(signal ? { signal } : {}) });
+  },
+  openingOwnerBatch(entityId: string, id: string, signal?: AbortSignal): Promise<{ batch: OpeningOwnerBatch; rows: OpeningOwnerRow[] }> {
+    return httpClient(base(entityId) + "/opening-owner-batches/" + encodeURIComponent(id), { ...(signal ? { signal } : {}) });
+  },
+  reconcileOwner(entityId: string, id: string, body: { version: number; subledgerBatchId: string; rows: Array<{ rowKey: string; ownerRowKey: string }> }, key: string): Promise<{ linkedRows: number }> {
+    return httpClient(base(entityId) + "/opening-batches/" + encodeURIComponent(id) + "/reconcile-owner", { ...commandOptions(key), body: JSON.stringify(body) });
+  },
+  portfolio(entityId: string, search: string, signal?: AbortSignal): Promise<ConstructionPortfolioItem[]> {
+    return httpClient(base(entityId) + "/portfolio" + queryString({ search }), { ...(signal ? { signal } : {}) });
+  },
+  previewImport(entityId: string, body: { kind: "boq" | "opening"; text: string; columns: Record<string, string>; projectId?: string; contractId?: string }): Promise<{ headers: string[]; rows: Array<{ rowNumber: number; values: Record<string, string | null>; errors: string[] }> }> {
+    return httpClient(base(entityId) + "/imports/preview", { method: "POST", body: JSON.stringify(body) });
+  },
+  async list(entityId: string, collection: ConstructionCollection, filters: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<ConstructionPage> {
+    if (collection === "sites") {
+      const sites = await httpClient<ConstructionSite[]>(base(entityId) + "/sites", { ...(signal ? { signal } : {}) });
+      const search = String(filters.search ?? "").toLocaleLowerCase();
+      const items = sites.filter(site => (site.siteCode + " " + site.displayName).toLocaleLowerCase().includes(search)).map(site => ({
+        ...site, number: site.siteCode, name: site.displayName, details: {}
+      }));
+      const page = Number(filters.page ?? 1);
+      const pageSize = Number(filters.pageSize ?? 20);
+      return { items: items.slice((page - 1) * pageSize, page * pageSize), totalCount: items.length, page, pageSize };
+    }
+    return httpClient<ConstructionPage>(base(entityId) + "/" + collection + queryString(filters), { ...(signal ? { signal } : {}) });
+  },
+  async detail(entityId: string, collection: ConstructionCollection, id: string, signal?: AbortSignal): Promise<ConstructionDocument> {
+    if (collection === "sites") {
+      const site = await httpClient<ConstructionSite>(base(entityId) + "/sites/" + encodeURIComponent(id), { ...(signal ? { signal } : {}) });
+      return { ...site, number: site.siteCode, name: site.displayName, details: {} };
+    }
+    return httpClient<ConstructionDocument>(base(entityId) + "/" + collection + "/" + encodeURIComponent(id), { ...(signal ? { signal } : {}) });
+  },
+  create(entityId: string, collection: ConstructionCollection, body: ConstructionCommand | { projectId: string; siteCode: string; displayName: string }, key: string): Promise<ConstructionDocument | ConstructionSite> {
+    return httpClient(base(entityId) + "/" + collection, { ...commandOptions(key), body: JSON.stringify(body) });
+  },
+  action(entityId: string, collection: ConstructionCollection, id: string, action: string, body: unknown, key: string): Promise<ConstructionDocument> {
+    return httpClient(base(entityId) + "/" + collection + "/" + encodeURIComponent(id) + "/actions/" + encodeURIComponent(action), {
+      ...commandOptions(key), body: JSON.stringify(body)
+    });
+  },
+  async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
+    if (kind === "sites") {
+      const sites = await httpClient<ConstructionSite[]>(base(entityId) + "/sites", { ...(signal ? { signal } : {}) });
+      return sites.filter(site => (!filters.projectId || site.projectId === filters.projectId) &&
+        (site.displayName + " " + site.siteCode).toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+        .map(site => ({ id: site.id, code: site.siteCode, name: site.displayName }));
+    }
+    return httpClient(base(entityId) + "/references/" + kind + queryString({ search, ...filters }), { ...(signal ? { signal } : {}) });
+  },
+  statements(entityId: string, filters: Record<string, string | undefined>, signal?: AbortSignal): Promise<ConstructionStatement> {
+    return httpClient(base(entityId) + "/statements" + queryString(filters), { ...(signal ? { signal } : {}) });
+  }
+};

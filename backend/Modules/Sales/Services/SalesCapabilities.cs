@@ -15,7 +15,7 @@ public sealed class SalesCapabilities(SalesService sales) : ISalesQuotationCapab
             request.QuoteDate,
             request.ValidUntil,
             request.Lines.Select(line => new QuotationLineRequest(line.ProductVariantId, line.UnitOfMeasureId, line.Description, line.Quantity, line.UnitPrice, line.DiscountAmount, line.UomCode)).ToArray(),
-            request.CustomerReference), cancellationToken);
+            request.CustomerReference), cancellationToken, request);
 
     public Task<SalesAcceptedQuotationContract?> GetAcceptedQuotationAsync(TenantId tenantId, Guid legalEntityId, Guid quotationId, int acceptedRevision, CancellationToken cancellationToken = default)
         => sales.GetAcceptedQuotationAsync(tenantId, legalEntityId, quotationId, acceptedRevision, cancellationToken);

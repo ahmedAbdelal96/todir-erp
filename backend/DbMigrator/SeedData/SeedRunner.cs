@@ -64,6 +64,11 @@ public static class SeedRunner
             var pos = await RunStageAsync(connection, tenant, context => PosSeed.SeedAsync(context, cancellationToken), cancellationToken);
             var fixedAssets = await RunStageAsync(connection, tenant, context => FixedAssetsSeed.SeedAsync(context, cancellationToken), cancellationToken);
             var projects = await RunStageAsync(connection, tenant, context => ProjectsSeed.SeedAsync(context, cancellationToken), cancellationToken);
+            _ = await RunStageAsync(connection, tenant, async context =>
+            {
+                await ConstructionSeed.SeedAsync(context, cancellationToken);
+                return true;
+            }, cancellationToken);
             var service = await RunStageAsync(connection, tenant, context => ServiceSeed.SeedAsync(context, cancellationToken), cancellationToken);
             var banking = await RunStageAsync(connection, tenant, context => BankingSeed.SeedAsync(context, cancellationToken), cancellationToken);
             var quality = await RunStageAsync(connection, tenant, context => QualitySeed.SeedAsync(context, cancellationToken), cancellationToken);

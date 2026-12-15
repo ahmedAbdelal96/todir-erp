@@ -11,6 +11,9 @@ public static class IdentitySeed
         "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage", "platform.organization.read",
         "platform.role.manage", "platform.module.view", "platform.settings.read", "platform.settings.manage", "platform.audit.view",
         "construction.site.read", "construction.site.create", "realestate.development.read", "realestate.development.create",
+        "construction.commercial.read", "construction.commercial.manage", "construction.execution.read", "construction.execution.manage",
+        "construction.certificate.read", "construction.certificate.manage", "construction.funding.read", "construction.funding.manage",
+        "construction.opening.read", "construction.opening.manage", "construction.statement.read", "construction.finance.read", "construction.finance.manage",
         "directory.party.read", "directory.party.create", "directory.party.edit", "directory.party.archive", "directory.party.role.manage",
         "directory.party.identifier.view", "directory.party.identifier.manage", "directory.contact.manage", "directory.address.manage",
         "directory.party.merge", "directory.party.visibility.manage", "directory.duplicate.override", "directory.import", "directory.export",
@@ -90,6 +93,7 @@ public static class IdentitySeed
         var roleDefinitions = new (string Code, string Name, string[] Permissions)[]
         {
             ("administrator", "مدير النظام", Permissions),
+            ("construction_site_operator", "مسؤول تنفيذ الموقع", ["platform.organization.read", "projects.read", "construction.site.read", "construction.execution.read", "construction.execution.manage", "construction.statement.read"]),
             ("pos_cashier", "أمين صندوق", ["platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "pricing.read", "pos.register.read", "pos.session.open", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.offline.sync"]),
             ("pos_supervisor", "مشرف نقطة البيع", ["platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "pricing.read", "pos.register.read", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"]),
             ("pos_manager", "مدير نقطة البيع", ["platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "pricing.read", "pos.register.read", "pos.register.manage", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"]),
@@ -97,6 +101,7 @@ public static class IdentitySeed
             ("expense_manager", "مدير المصروفات", ["platform.organization.read", "expenses.read", "expenses.approve", "expenses.audit.read", "planning.budget_control.read", "planning.budget_control.override"]),
             ("planning_planner", "مخطط الموازنة", ["platform.organization.read", "planning.cycles.read", "planning.models.read", "planning.versions.read", "planning.versions.edit", "planning.versions.submit", "planning.budget.read", "planning.scenarios.create", "planning.export"]),
             ("accountant", "محاسب", ["platform.identity.read", "platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "finbase.rate.read", "finbase.rounding_policy.read", "finbase.payment_term.read", "pricing.read",
+                "projects.read", "projects.cost.read", "projects.forecast.read", "projects.billing.read", "subledger.statement.read", "construction.site.read", "construction.commercial.read", "construction.certificate.read", "construction.funding.read", "construction.statement.read", "construction.finance.read",
                 "accounting.home.read", "accounting.owner.read", "accounting.health.read", "accounting.reconciliation.read", "accounting.reconciliation.run", "accounting.opening.approve", "accounting.close.preview", "accounting.statement.read", "accounting.fx-revaluation.read", "accounting.fx-revaluation.preview", "accounting.fx-revaluation.post", "accounting.fx-revaluation.reverse",
                 "invoicing.customer_invoice.read", "invoicing.customer_invoice.create", "invoicing.customer_invoice.edit", "invoicing.customer_invoice.finalize", "invoicing.customer_invoice.cancel_draft",
                 "invoicing.supplier_invoice.read", "invoicing.supplier_invoice.create", "invoicing.supplier_invoice.edit", "invoicing.supplier_invoice.finalize",
@@ -193,6 +198,7 @@ public static class IdentitySeed
         {
             new("admin", tenant.Id == SeedIds.AtlasTenant ? "مدير شركة أطلس" : "مدير شركة دلتا", "administrator", "Active", false, true),
             new("employee-self", "موظف خدمة ذاتية", "hr_employee_self", "Active", false, true),
+            new("construction-site", "مسؤول تنفيذ الموقع", "construction_site_operator", "Active", false, true),
             new("pos-cashier", "أمين صندوق نقطة البيع", "pos_cashier", "Active", false, true),
             new("pos-supervisor", "مشرف نقطة البيع", "pos_supervisor", "Active", false, true),
             new("pos-manager", "مدير نقطة البيع", "pos_manager", "Active", false, true),

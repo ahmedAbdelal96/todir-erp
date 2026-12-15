@@ -12,6 +12,31 @@ namespace Modules.Directory.Repositories;
 
 public sealed class DirectoryRepository(ITransactionCoordinator coordinator, NpgsqlDataSource dataSource)
 {
+    public async Task<Shared.Contracts.Directory.DirectoryPartyReferencePage> SearchActivePartiesAsync(TenantId tenant, Guid legalEntityId,
+        string? role, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (legalEntityId == Guid.Empty) throw new ArgumentException("Legal entity is required.", nameof(legalEntityId));
+        if (!string.IsNullOrWhiteSpace(role) && !Enum.TryParse<PartyRoleCode>(role, true, out _))
+            throw new ArgumentException("Unknown party role.", nameof(role));
+        var roleCode = string.IsNullOrWhiteSpace(role) ? null : Enum.Parse<PartyRoleCode>(role, true).ToString();
+        page = Math.Clamp(page, 1, 10000); pageSize = Math.Clamp(pageSize, 1, 100);
+        var term = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()[..Math.Min(search.Trim().Length, 100)]}%";
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
+        { scope.Parameters.AddWithValue(tenant.Value.ToString("D")); await scope.ExecuteNonQueryAsync(ct); }
+        const string sql = "select p.id,p.display_name,coalesce((select array_agg(r.role_code order by r.role_code) from foundation_directory.party_role r where r.tenant_id=p.tenant_id and r.party_id=p.id and r.status='Active' and r.active_from<=current_date and (r.active_to is null or r.active_to>=current_date)),'{}') from foundation_directory.party p where p.tenant_id=$1 and p.status='Active' and exists(select 1 from foundation_directory.party_visibility v where v.tenant_id=p.tenant_id and v.party_id=p.id and (v.scope_type='TenantWide' or (v.scope_type in ('SelectedLegalEntities','SingleLegalEntity','LegalEntity') and v.legal_entity_id=$2))) and ($3::text is null or exists(select 1 from foundation_directory.party_role r where r.tenant_id=p.tenant_id and r.party_id=p.id and r.role_code=$3 and r.status='Active' and r.active_from<=current_date and (r.active_to is null or r.active_to>=current_date))) and ($4::text is null or p.display_name ilike $4 or p.legal_name ilike $4 or p.trade_name ilike $4 or p.name_ar ilike $4 or p.name_en ilike $4) order by p.display_name,p.id limit $5 offset $6";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(legalEntityId);
+        command.Parameters.AddWithValue((object?)roleCode ?? DBNull.Value); command.Parameters.AddWithValue((object?)term ?? DBNull.Value);
+        command.Parameters.AddWithValue(pageSize + 1); command.Parameters.AddWithValue((page - 1) * pageSize);
+        var items = new List<Shared.Contracts.Directory.DirectoryPartyReference>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<string[]>(2)));
+        await reader.CloseAsync(); await transaction.CommitAsync(ct);
+        var hasMore = items.Count > pageSize; if (hasMore) items.RemoveAt(pageSize);
+        return new(items, page, pageSize, hasMore);
+    }
     public async Task<IReadOnlyDictionary<Guid, string>> FindStablePartyReferencesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid? legalEntityId, CancellationToken cancellationToken)
     {
         if (partyIds.Count > 500) throw new ArgumentOutOfRangeException(nameof(partyIds));

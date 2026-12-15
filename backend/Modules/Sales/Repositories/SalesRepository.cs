@@ -41,17 +41,48 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
         }
         return result;
     }
-    public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, IReadOnlyList<QuotationLineRequest> lines, string taxEvidence, CancellationToken ct)
+    public async Task<Guid> CreateQuotationAsync(TenantId tenant, Guid actor, CreateQuotationRequest request, IReadOnlyList<QuotationLineRequest> lines, string taxEvidence, CancellationToken ct, SalesQuotationSourceContract? source = null)
     {
         var id = Guid.CreateVersion7(); var revision = Guid.CreateVersion7(); var now = clock.GetUtcNow();
         return await transactions.ExecuteAsync(tenant, async (context, token) =>
         {
+            Guid? sourceId = null;
+            string? payloadHash = null;
+            if (source is not null)
+            {
+                // The source key is scoped to the entity. Lock before numbering so
+                // simultaneous retries cannot create two quotations.
+                var key = source.IdempotencyKey.Trim();
+                var identity = $"sales-quotation:{tenant.Value:D}:{request.LegalEntityId:D}:{key}";
+                var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity));
+                sourceId = new Guid(digest.AsSpan(0, 16));
+                payloadHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    source.LegalEntityId, source.PartyId, Currency = source.CurrencyCode.Trim().ToUpperInvariant(), source.QuoteDate,
+                    source.ValidUntil, source.CustomerReference,
+                    Lines = source.Lines.Select(line => new { line.ProductVariantId, line.UnitOfMeasureId, line.Description,
+                        Quantity = line.Quantity.ToString("G29", CultureInfo.InvariantCulture), UnitPrice = line.UnitPrice.ToString("G29", CultureInfo.InvariantCulture),
+                        Discount = line.DiscountAmount.ToString("G29", CultureInfo.InvariantCulture), line.UomCode })
+                }))).ToLowerInvariant();
+                await ExecuteAsync(context, "select pg_advisory_xact_lock(hashtextextended($1,0))", token, identity);
+                await using var prior = new NpgsqlCommand("select target_id,payload_hash from business_sales.sales_conversion_link where tenant_id=$1 and source_type='ExternalRequest' and source_id=$2 and purpose='DraftQuotation'", context.Connection, context.Transaction);
+                Add(prior, tenant.Value, sourceId.Value);
+                await using var reader = await prior.ExecuteReaderAsync(token);
+                if (await reader.ReadAsync(token))
+                {
+                    if (reader.GetString(1).Trim() != payloadHash) throw new SalesException("sales.idempotency_conflict");
+                    return reader.GetGuid(0);
+                }
+            }
             var number = await NextNumberAsync(context, tenant.Value, request.LegalEntityId, "quote", request.QuoteDate.Year, token);
             var totals = Totals(lines);
             await ExecuteAsync(context, "insert into business_sales.quotation(tenant_id,id,legal_entity_id,branch_id,number,party_id,quote_date,valid_until,currency_code,state,current_revision_number,version,customer_reference,requested_delivery_date,salesperson_id,sales_team_id,sales_channel_id,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'Draft',1,1,$10,$11,$12,$13,$14,$15,$16,$16)", token,
                 tenant.Value, id, request.LegalEntityId, request.BranchId ?? (object)DBNull.Value, number, request.PartyId, request.QuoteDate, request.ValidUntil ?? (object)DBNull.Value, request.CurrencyCode,
                 request.CustomerReference ?? (object)DBNull.Value, request.RequestedDeliveryDate ?? (object)DBNull.Value, request.SalespersonId ?? (object)DBNull.Value, request.SalesTeamId ?? (object)DBNull.Value, request.SalesChannelId ?? (object)DBNull.Value, actor, now);
             await InsertRevisionAsync(context, tenant.Value, revision, request.LegalEntityId, id, 1, "Draft", lines, totals, actor, now, taxEvidence, token);
+            if (sourceId is { } externalId)
+                await ExecuteAsync(context, "insert into business_sales.sales_conversion_link(tenant_id,id,legal_entity_id,source_type,source_id,source_revision,target_module,target_type,target_id,purpose,idempotency_key,payload_hash,created_by,created_at) values($1,$2,$3,'ExternalRequest',$4,1,'sales','Quotation',$5,'DraftQuotation',$6,$7,$8,$9)", token,
+                    tenant.Value, Guid.CreateVersion7(), request.LegalEntityId, externalId, id, source!.IdempotencyKey.Trim(), payloadHash!, actor, now);
             await AddHistoryAsync(context, tenant.Value, request.LegalEntityId, "Quotation", id, null, null, "Draft", actor, "created", now, token);
             AddOutbox(context, tenant, "QuotationDraftCreatedV1", new { quotationId = id, revisionNumber = 1 }, now, id);
             return id;

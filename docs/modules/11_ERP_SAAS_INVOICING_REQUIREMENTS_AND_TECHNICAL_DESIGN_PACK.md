@@ -5461,3 +5461,8 @@ The next pack should lock:
 ---
 
 **END OF FILE — 11_ERP_SAAS_INVOICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction customer and subcontract certificates hand off through Projects or Purchasing respectively. Invoicing retains draft, source provenance and finalization ownership. No certificate creates a posted invoice directly.

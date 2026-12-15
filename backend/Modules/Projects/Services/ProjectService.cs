@@ -5,13 +5,67 @@ using Shared.Primitives.Identifiers;
 using Shared.Contracts.Projects;
 using Shared.Contracts.Invoicing;
 using Shared.Contracts.Subledger;
+using Shared.Contracts.Construction;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Todir.Sales.Contracts;
 
 namespace Modules.Projects.Services;
 
-public sealed class ProjectService(ProjectsRepository repository, IInvoicingSourceCapabilities invoicing, ISalesQuotationCapabilities sales, ISubledgerCapabilities? subledger = null) : IProjectCapitalizationCapability, IProjectReferenceReader, IProjectCostFactReader, IProjectCostFactWriter, IProjectSourceIntegrationCapabilities
+public sealed class ProjectService(ProjectsRepository repository, IInvoicingSourceCapabilities invoicing, ISalesQuotationCapabilities sales, ISubledgerCapabilities? subledger = null, IConstructionCertificateSourceReader? construction = null, IConstructionAwardSourceReader? constructionAwards = null) : IProjectCapitalizationCapability, IProjectReferenceReader, IProjectCostFactReader, IProjectCostFactWriter, IProjectSourceIntegrationCapabilities
 {
+    public async Task<Guid> CreateFromConstructionAwardAsync(TenantId tenant, Guid actor, Guid membership,
+        CreateProjectFromConstructionAwardRequest request, Guid correlationId, CancellationToken cancellationToken = default)
+    {
+        if (constructionAwards is null || request.EstimateId == Guid.Empty || request.LegalEntityId == Guid.Empty ||
+            request.AwardedRevision < 1 || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
+            throw new ProjectException("projects.construction_source_invalid");
+        var source = await constructionAwards.GetAwardSourceAsync(tenant, request.LegalEntityId, request.EstimateId, cancellationToken);
+        if (source is null || source.EstimateId != request.EstimateId || source.LegalEntityId != request.LegalEntityId ||
+            source.Revision != request.AwardedRevision || source.CustomerPartyId == Guid.Empty || source.AwardedValue <= 0 ||
+            decimal.Round(source.AwardedValue, 4) != source.AwardedValue)
+            throw new ProjectException("projects.construction_source_not_eligible");
+        var name = (request.Name ?? source.Name).Trim();
+        if (name.Length is < 1 or > 200) throw new ProjectException("projects.name_invalid");
+        return await repository.CreateFromConstructionAwardAsync(tenant, actor, request, source, name, correlationId, cancellationToken);
+    }
+    public async Task<Guid> RequestConstructionInvoiceAsync(TenantId tenant, Guid actor, Guid membership, Guid legalEntityId,
+        Guid certificateId, decimal amount, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken = default)
+    {
+        if (construction is null || certificateId == Guid.Empty || amount <= 0 || decimal.Round(amount, 4) != amount ||
+            string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 200)
+            throw new ProjectException("projects.construction_source_invalid");
+        var source = await construction.GetCertificateSourceAsync(tenant, legalEntityId, certificateId, cancellationToken);
+        if (source is null || source.LegalEntityId != legalEntityId || source.CertificateId != certificateId || source.Direction != "Customer" ||
+            source.PartyId == Guid.Empty || string.IsNullOrWhiteSpace(source.Fingerprint) || source.Lines.Count is < 1 or > 1000 ||
+            source.Lines.Any(line => line.NetAmount <= 0 || line.NetAmount != line.GrossAmount || decimal.Round(line.NetAmount, 4) != line.NetAmount) ||
+            source.Lines.Select(line => line.ContractLineId).Distinct().Count() != source.Lines.Count)
+            throw new ProjectException("projects.construction_source_not_eligible");
+        var total = source.Lines.Sum(line => line.NetAmount);
+        if (amount > total) throw new ProjectException("projects.invoice_amount_invalid");
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"construction:{certificateId:D}:{idempotencyKey.Trim()}"))).ToLowerInvariant();
+        var prepared = await repository.PrepareConstructionInvoiceAsync(tenant, actor, source, total, amount, key, correlationId, cancellationToken);
+        if (prepared.Request.InvoiceId is { } existingInvoice) return existingInvoice;
+        var remaining = amount;
+        var skip = prepared.PreviouslyInvoiced;
+        var lines = new List<InvoiceSourceLineContract>();
+        foreach (var line in source.Lines.OrderBy(line => line.ContractLineId))
+        {
+            var consumed = Math.Min(skip, line.NetAmount); skip -= consumed;
+            var portion = Math.Min(remaining, line.NetAmount - consumed); remaining -= portion;
+            if (portion > 0) lines.Add(new(null, null, "EA", line.Description, "1", portion.ToString(CultureInfo.InvariantCulture), null,
+                "ProjectBilling", $"{certificateId:D}:{line.ContractLineId:D}"));
+        }
+        if (remaining != 0) throw new ProjectException("projects.invoice_allocation_mismatch");
+        var date = prepared.RequestDate;
+        var draft = new InvoiceSourceDocumentContract("projects", source.ProjectId, $"ProjectBilling:{prepared.Request.Id:D}",
+            $"construction:{prepared.Request.Id:D}", "Receivable", legalEntityId, null, source.PartyId, null, date, date, date,
+            source.CertifiedOn, source.CurrencyCode, "Exclusive", null, null, null, lines);
+        var invoice = await invoicing.CreateDraftFromSourceAsync(tenant, actor, membership, draft, correlationId, cancellationToken);
+        await repository.ApplyInvoiceResultAsync(tenant, actor, prepared.Request.Id, new("Accepted", invoice), cancellationToken);
+        return invoice;
+    }
     public Task<string> GetDatabaseNameAsync(TenantId tenant, CancellationToken ct) => repository.GetDatabaseNameAsync(tenant, ct);
 
     public Task<ProjectDetail> CreateAsync(TenantId tenant, Guid actor, Guid membership, CreateProjectRequest request, Guid correlationId, CancellationToken ct) => repository.CreateAsync(tenant, actor, membership, request, correlationId, ct);

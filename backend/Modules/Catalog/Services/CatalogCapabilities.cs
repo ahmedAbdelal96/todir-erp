@@ -5,8 +5,13 @@ using Shared.Primitives.Identifiers;
 namespace Modules.Catalog.Services;
 
 /// <summary>Applies Catalog capability rules over tenant-scoped repository reads.</summary>
-public sealed class CatalogCapabilities(CatalogCapabilityRepository repository) : ICatalogCapabilities, IQuantityConversion
+public sealed class CatalogCapabilities(CatalogCapabilityRepository repository) : ICatalogCapabilities, IQuantityConversion, ICatalogUnitReader
 {
+    public Task<CatalogUnitReference?> FindActiveUnitAsync(TenantId tenant, Guid unitId, CancellationToken cancellationToken = default)
+        => repository.FindActiveUnitAsync(tenant, unitId, cancellationToken);
+
+    public Task<CatalogUnitPage> SearchActiveUnitsAsync(TenantId tenant, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+        => repository.SearchActiveUnitsAsync(tenant, search, page, pageSize, cancellationToken);
     public Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> ResolveProductTemplatesByCodeAsync(TenantId tenantId, IReadOnlyCollection<string> codes, Guid? legalEntityId, CancellationToken cancellationToken = default)
         => repository.ResolveProductTemplatesByCodeAsync(tenantId, codes, legalEntityId, cancellationToken);
 

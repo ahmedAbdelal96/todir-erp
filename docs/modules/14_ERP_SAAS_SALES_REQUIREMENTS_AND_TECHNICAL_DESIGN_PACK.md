@@ -7496,3 +7496,8 @@ without forcing the advanced path on every company.
 ---
 
 **END OF FILE — 14_ERP_SAAS_SALES_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction estimates may create a quotation draft through the Sales owner capability. The source key binds the request fingerprint and rejects conflicting retries. The quotation remains a Sales-owned draft.

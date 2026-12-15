@@ -10,6 +10,7 @@ using Shared.Contracts.Invoicing;
 using Shared.Contracts.Pricing;
 using Shared.Contracts.Tax;
 using Shared.Contracts.Inventory;
+using Shared.Contracts.Construction;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Purchasing.Services;
@@ -24,8 +25,78 @@ public sealed class PurchasingService(
     TimeProvider clock,
     IInventoryPurchasingCapabilities? inventory = null,
   Shared.Contracts.Quality.IQualityReceivingCapabilities? quality = null,
-    IInvoicingCorrectionCapabilities? corrections = null) : Shared.Contracts.Purchasing.IPurchasingSourceCapabilities, Shared.Contracts.Purchasing.IPurchasingFixedAssetCapabilities, Shared.Contracts.Purchasing.IPurchasingReadCapabilities, Shared.Contracts.Purchasing.IPurchasingLandedCostCapabilities, Shared.Contracts.Purchasing.IManufacturingSubcontractSourceCapabilities, Shared.Contracts.ManufacturingPlanning.IManufacturingSupplyCapabilities
+    IInvoicingCorrectionCapabilities? corrections = null,
+    IConstructionCertificateSourceReader? construction = null) : Shared.Contracts.Purchasing.IPurchasingSourceCapabilities, Shared.Contracts.Purchasing.IPurchasingFixedAssetCapabilities, Shared.Contracts.Purchasing.IPurchasingReadCapabilities, Shared.Contracts.Purchasing.IPurchasingLandedCostCapabilities, Shared.Contracts.Purchasing.IManufacturingSubcontractSourceCapabilities, Shared.Contracts.ManufacturingPlanning.IManufacturingSupplyCapabilities
 {
+    public Task<Shared.Contracts.Purchasing.ApprovedPurchaseOrderPage> SearchApprovedProjectOrdersAsync(TenantId tenantId,
+        Guid legalEntityId, Guid projectId, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+        => repository.SearchApprovedProjectOrdersAsync(tenantId, legalEntityId, projectId, search, page, pageSize, cancellationToken);
+
+    public async Task<Shared.Contracts.Purchasing.ApprovedPurchaseOrderSource?> FindApprovedOrderAsync(TenantId tenantId,
+        Guid legalEntityId, Guid purchaseOrderId, CancellationToken cancellationToken = default)
+    {
+        var order = await repository.GetAsync(tenantId, legalEntityId, purchaseOrderId, true, cancellationToken);
+        if (order is null || order.State is not (PurchaseOrderStates.Approved or PurchaseOrderStates.Sent or PurchaseOrderStates.Open or PurchaseOrderStates.PartiallyCompleted))
+            return null;
+        return new(order.Id, order.LegalEntityId, order.ProjectId, order.SupplierPartyId, order.CurrencyCode,
+            order.Lines.Select(line => new Shared.Contracts.Purchasing.ApprovedPurchaseOrderSourceLine(line.Id, line.Description,
+                line.UnitCode, line.ProductVariantId is null, line.OrderedQuantity,
+                line.OrderedQuantity - line.CancelledQuantity - line.ClosedShortQuantity - line.InvoicedQuantity, line.UnitPrice)).ToArray());
+    }
+    public async Task<Guid> RequestConstructionSupplierInvoiceAsync(TenantId tenant, Guid actor, Guid membership, Guid legalEntityId,
+        Guid certificateId, string supplierInvoiceNumber, DateOnly documentDate, string idempotencyKey,
+        Guid correlationId, CancellationToken cancellationToken = default)
+    {
+        if (construction is null || certificateId == Guid.Empty || string.IsNullOrWhiteSpace(supplierInvoiceNumber) ||
+            supplierInvoiceNumber.Trim().Length > 100 || documentDate == default || string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 200)
+            throw new PurchasingException("purchasing.construction_source_invalid");
+        var source = await construction.GetCertificateSourceAsync(tenant, legalEntityId, certificateId, cancellationToken);
+        if (source is null || source.CertificateId != certificateId || source.LegalEntityId != legalEntityId || source.Direction != "Subcontract" ||
+            source.PurchaseOrderId is not { } orderId || source.PartyId == Guid.Empty || string.IsNullOrWhiteSpace(source.Fingerprint) ||
+            source.Lines.Count is < 1 or > 1000 || source.Lines.Any(l => l.PurchaseOrderLineId is null || l.Quantity <= 0 || l.NetAmount <= 0 || l.NetAmount != l.GrossAmount) ||
+            source.Lines.Select(l => l.PurchaseOrderLineId).Distinct().Count() != source.Lines.Count)
+            throw new PurchasingException("purchasing.construction_source_not_eligible");
+        var order = await repository.GetAsync(tenant, legalEntityId, orderId, true, cancellationToken)
+            ?? throw new PurchasingException("purchasing.po_not_found");
+        if (order.ProjectId != source.ProjectId || order.SupplierPartyId != source.PartyId ||
+            !string.Equals(order.CurrencyCode, source.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+            throw new PurchasingException("purchasing.construction_source_scope_mismatch");
+        var quantities = source.Lines.ToDictionary(l => l.PurchaseOrderLineId!.Value, l => l.Quantity);
+        foreach (var line in source.Lines)
+        {
+            var poLine = order.Lines.SingleOrDefault(l => l.Id == line.PurchaseOrderLineId);
+            // This seam certifies services. Stock must follow the actual receipt path.
+            if (poLine is null || poLine.ProductVariantId is not null || poLine.UnitPrice * line.Quantity != line.NetAmount ||
+                (line.UnitRate is { } rate && rate != poLine.UnitPrice) ||
+                (!string.IsNullOrWhiteSpace(line.UnitCode) && !string.Equals(line.UnitCode, poLine.UnitCode, StringComparison.OrdinalIgnoreCase)))
+                throw new PurchasingException("purchasing.construction_source_line_mismatch");
+        }
+        var key = $"construction-certificate:{certificateId:D}";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        { source.Fingerprint, SupplierInvoiceNumber = supplierInvoiceNumber.Trim(), DocumentDate = documentDate }, Json)))).ToLowerInvariant();
+        var existing = await repository.GetLinkedInvoiceAsync(tenant, legalEntityId, orderId, key, cancellationToken);
+        if (existing is { } link)
+        {
+            if (link.PayloadHash != hash) throw new PurchasingException("purchasing.idempotency_conflict");
+            return link.InvoiceId;
+        }
+        if (order.State is not (PurchaseOrderStates.Approved or PurchaseOrderStates.Sent or PurchaseOrderStates.Open or PurchaseOrderStates.PartiallyCompleted))
+            throw new PurchasingException("purchasing.po_not_approved");
+        var purposeSuffix = Convert.ToHexString(SHA256.HashData(certificateId.ToByteArray())).ToLowerInvariant()[..16];
+        var purpose = $"SupplierInvoice:Project:{source.ProjectId:D}:{purposeSuffix}";
+        var invoiceSource = new InvoiceSourceDocumentContract("purchasing", orderId, purpose, key, "Payable", legalEntityId,
+            order.BranchId, order.SupplierPartyId, null, documentDate, documentDate, documentDate, source.CertifiedOn,
+            order.CurrencyCode, "Exclusive", null, supplierInvoiceNumber.Trim(), null, source.Lines.Select(line =>
+            {
+                var poLine = order.Lines.Single(l => l.Id == line.PurchaseOrderLineId);
+                return new InvoiceSourceLineContract(null, null, poLine.UnitCode ?? "EA", line.Description,
+                    line.Quantity.ToString(CultureInfo.InvariantCulture), poLine.UnitPrice.ToString(CultureInfo.InvariantCulture),
+                    null, "CertifiedService", poLine.Id.ToString("D"));
+            }).ToArray());
+        var invoiceId = await invoicing.CreateDraftFromSourceAsync(tenant, actor, membership, invoiceSource, correlationId, cancellationToken);
+        return await repository.LinkInvoiceAsync(tenant, actor, legalEntityId, orderId, invoiceId, "SupplierInvoice", key, hash,
+            quantities, cancellationToken, quantities.Keys.ToHashSet());
+    }
     public Task<IReadOnlyList<Shared.Contracts.ManufacturingPlanning.ManufacturingSupplySnapshot>> ListEligibleSupplyAsync(TenantId tenant, Guid legalEntityId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
         => repository.ListEligibleManufacturingSupplyAsync(tenant, legalEntityId, from, to, cancellationToken);
     public async Task<Guid> CreateAsync(TenantId tenant, Guid actor, CreatePurchaseOrderRequest request, bool canOverridePrice, Guid correlation, CancellationToken ct)

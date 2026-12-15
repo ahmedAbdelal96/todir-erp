@@ -35,7 +35,51 @@ public static class ProjectsSeed
         var rule = SeedIds.Child(context.Tenant.Id, "project-billing-rule", 1);
         await context.ExecuteAsync("insert into business_projects.project_billing_rule(tenant_id,id,project_id,version_no,model,status,contract_value,currency_code,effective_from) values($1,$2,$3,1,'TimeAndMaterials','Active',250000,'EGP','2026-09-01') on conflict(tenant_id,project_id,version_no) do nothing", ct, context.Tenant.Id, rule, customer);
         await context.ExecuteAsync("insert into business_projects.project_billable_charge(tenant_id,id,project_id,source_type,source_id,charge_date,description,currency_code,cost_amount,billable_amount,state,idempotency_key,created_at) values($1,$2,$3,'TimeEntry',$4,'2026-09-03','وقت معتمد قابل للفوترة','EGP',1000,2800,'Eligible','seed-project-charge-1',$5) on conflict(tenant_id,idempotency_key) do nothing", ct, context.Tenant.Id, SeedIds.Child(context.Tenant.Id, "project-charge", 1), customer, timeId, context.AsOf);
-        return new(4, 1, 1, 1, 1);
+        var constructionProjects = await SeedConstructionProjectsAsync(context, ct);
+        return new(4 + constructionProjects, 1, 1, 1, 1);
+    }
+
+    private static async Task<int> SeedConstructionProjectsAsync(SeedContext context, CancellationToken ct)
+    {
+        if (context.Tenant.Id != SeedIds.AtlasTenant) return 0;
+        var projects = new[]
+        {
+            ("PRJ-C01", "أعمال حفر الحي الأول", context.EntityId, 2),
+            ("PRJ-C02", "إنشاء مبنى الخدمات", context.EntityId, 4),
+            ("PRJ-C03", "الإشراف على أعمال التشطيب", context.EntityId, 6),
+            ("PRJ-C04", "توسعة قائمة قيد التنفيذ", context.EntityId, 8),
+            ("PRJ-C05", "مشروع الشركة الثانية", SeedIds.TenantSecondaryEntity(context.Tenant.Id), 10)
+        };
+        for (var index = 0; index < projects.Length; index++)
+        {
+            var (number, name, entity, customer) = projects[index];
+            await context.ExecuteAsync("""
+                insert into business_projects.project(tenant_id,id,legal_entity_id,project_number,name,project_type,
+                  customer_party_id,start_date,lifecycle_state,execution_health,billing_model,currency_code,created_by,created_at,updated_at)
+                values($1,$2,$3,$4,$5,'CustomerProject',$6,'2026-09-01','Active','OnTrack','FixedPrice','EGP',$7,$8,$8)
+                on conflict(tenant_id,id) do nothing
+                """, ct, context.Tenant.Id, SeedIds.Child(context.Tenant.Id, "construction-project", index + 1), entity,
+                number, name, SeedIds.Party(context.Tenant.Id, customer), context.AdministratorId, context.AsOf);
+        }
+        if (context.Tenant.Id == SeedIds.AtlasTenant)
+        {
+            // Projects owns its commitment projections of the approved Purchasing
+            // sources. Seed the same facts normally delivered by the approval event.
+            for (var index = 1; index <= 3; index++)
+            {
+                var project = SeedIds.Child(context.Tenant.Id, "construction-project", index == 1 ? 1 : 2);
+                var order = SeedIds.Child(context.Tenant.Id, "purchase-order-construction", index);
+                await context.ExecuteAsync("""
+                    insert into business_projects.project_commitment(tenant_id,id,project_id,source_module,source_id,
+                      commitment_date,currency_code,committed_amount,actualized_amount,open_amount,state,idempotency_key,created_at,updated_at)
+                    values($1,$2,$3,'purchasing',$4,$5,$6,42000,0,42000,'Open',$7,$8,$8)
+                    on conflict(tenant_id,source_module,source_id) do nothing
+                    """, ct, context.Tenant.Id, SeedIds.Child(context.Tenant.Id, "project-commitment-construction", index),
+                    project, order.ToString("D"), DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(-7), context.Tenant.BaseCurrency,
+                    $"seed-construction-commitment-{index}", context.AsOf);
+            }
+        }
+        return projects.Length;
     }
 }
 

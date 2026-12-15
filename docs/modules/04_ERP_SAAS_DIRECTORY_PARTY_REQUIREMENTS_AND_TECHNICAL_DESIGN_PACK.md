@@ -5587,3 +5587,8 @@ Its business question will be:
 ---
 
 **END OF FILE**
+
+
+## W3 Construction owner adoption
+
+Construction counterparty selection uses scoped Directory party search and role validation. A contract retains its party identity and its contract-specific direction.

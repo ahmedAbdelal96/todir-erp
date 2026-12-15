@@ -1094,6 +1094,19 @@ export const PAYROLL_DESTINATIONS: readonly NavDestination[] = [
   }
 ];
 
+export const CONSTRUCTION_DESTINATIONS: readonly NavDestination[] = [
+  { id: "construction-portfolio", category: "inventory", moduleId: "construction", path: "/construction/portfolio", labelKey: "constructionTasks.portfolio", fallbackLabel: "محفظة المقاولات", icon: "projects", permission: { allOf: ["construction.statement.read", "projects.read"] }, order: 5, mode: "read" },
+  { id: "construction-sites", category: "inventory", moduleId: "construction", path: "/construction", labelKey: "constructionTasks.sites", fallbackLabel: "المشروعات والمواقع", icon: "projects", permission: { anyOf: ["construction.site.read", "construction.site.create"] }, order: 10, isPrimary: true, mode: "mixed" },
+  { id: "construction-estimates", category: "inventory", moduleId: "construction", path: "/construction/estimates", labelKey: "constructionTasks.estimates", fallbackLabel: "المقايسات", icon: "description", permission: { anyOf: ["construction.commercial.read", "construction.commercial.manage"] }, order: 20, mode: "mixed" },
+  { id: "construction-contracts", category: "inventory", moduleId: "construction", path: "/construction/contracts", labelKey: "constructionTasks.contracts", fallbackLabel: "العقود والتغييرات", icon: "assignment", permission: { anyOf: ["construction.commercial.read", "construction.commercial.manage"] }, order: 30, mode: "mixed" },
+  { id: "construction-packages", category: "inventory", moduleId: "construction", path: "/construction/work-packages", labelKey: "constructionTasks.packages", fallbackLabel: "حزم العمل", icon: "layers", permission: { anyOf: ["construction.execution.read", "construction.execution.manage"] }, order: 40, mode: "mixed" },
+  { id: "construction-activities", category: "inventory", moduleId: "construction", path: "/construction/activities", labelKey: "constructionTasks.activities", fallbackLabel: "تنفيذ الأعمال", icon: "checklist", permission: { anyOf: ["construction.execution.read", "construction.execution.manage"] }, order: 50, mode: "mixed" },
+  { id: "construction-certificates", category: "inventory", moduleId: "construction", path: "/construction/certificates", labelKey: "constructionTasks.certificates", fallbackLabel: "المستخلصات", icon: "receipt", permission: { anyOf: ["construction.certificate.read", "construction.certificate.manage"] }, order: 60, mode: "mixed" },
+  { id: "construction-funding", category: "finance", moduleId: "construction", path: "/construction/funding", labelKey: "constructionTasks.funding", fallbackLabel: "تمويل المواقع والعهد", icon: "account-balance-wallet", permission: { anyOf: ["construction.funding.read", "construction.funding.manage"] }, order: 70, mode: "mixed" },
+  { id: "construction-statements", category: "inventory", moduleId: "construction", path: "/construction/statements", labelKey: "constructionTasks.statements", fallbackLabel: "كشوف الحساب والمتابعة", icon: "analytics", permission: { allOf: ["construction.statement.read", "projects.read"] }, order: 80, mode: "read" },
+  { id: "construction-openings", category: "inventory", moduleId: "construction", path: "/construction/opening-batches", labelKey: "constructionTasks.openings", fallbackLabel: "الأرصدة الافتتاحية", icon: "upload", permission: { anyOf: ["construction.opening.read", "construction.opening.manage"] }, order: 90, mode: "mixed" }
+];
+
 export const PROJECTS_DESTINATIONS: readonly NavDestination[] = [
   {
     id: "projects-overview", category: "inventory", moduleId: "projects", path: "/projects",

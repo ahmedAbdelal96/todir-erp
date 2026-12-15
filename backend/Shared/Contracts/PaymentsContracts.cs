@@ -2,6 +2,18 @@ using Shared.Primitives.Identifiers;
 
 namespace Shared.Contracts.Payments;
 
+public sealed record CompletedPaymentSource(Guid PaymentId, Guid LegalEntityId, Guid? PartyId, string Direction,
+    decimal Amount, string CurrencyCode, DateOnly PaymentDate, string PaymentNumber);
+public sealed record CompletedPaymentPage(IReadOnlyList<CompletedPaymentSource> Items, int Page, int PageSize, bool HasMore);
+
+public interface ICompletedPaymentSourceReader
+{
+    Task<CompletedPaymentSource?> FindCompletedPaymentAsync(TenantId tenant, Guid legalEntityId, Guid paymentId,
+        CancellationToken cancellationToken = default);
+    Task<CompletedPaymentPage> SearchCompletedReceiptsAsync(TenantId tenant, Guid legalEntityId, Guid? partyId, string? search,
+        int page, int pageSize, CancellationToken cancellationToken = default);
+}
+
 public sealed record ChequeInTransitReference(Guid PaymentId, Guid LegalEntityId, string PaymentNumber,
     string Direction, decimal Amount, string CurrencyCode, Guid PaymentAccountId, DateOnly PaymentDate,
     string State, string? BankReference, string? SourceReference);

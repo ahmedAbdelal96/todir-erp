@@ -6,6 +6,9 @@ namespace Modules.Directory.Services;
 
 public sealed class DirectoryService(Repositories.DirectoryRepository repository, Repositories.DirectoryAdvancedRepository? advanced = null)
 {
+    public Task<Shared.Contracts.Directory.DirectoryPartyReferencePage> SearchActivePartiesAsync(TenantId tenant, Guid legalEntityId,
+        string? role, string? search, int page, int pageSize, CancellationToken ct)
+        => repository.SearchActivePartiesAsync(tenant, legalEntityId, role, search, page, pageSize, ct);
     public Task<bool> HasActiveRoleAsync(TenantId tenantId, Guid partyId, Guid legalEntityId, string roleCode, CancellationToken cancellationToken) => Advanced.HasActiveRoleAsync(tenantId, partyId, legalEntityId, roleCode, cancellationToken);
     public Task<IReadOnlySet<Guid>> FindActivePartiesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid? legalEntityId, CancellationToken cancellationToken) => repository.FindActivePartiesAsync(tenantId, partyIds, legalEntityId, cancellationToken);
     public Task<IReadOnlyDictionary<Guid, string>> ReadVisiblePartyDisplayNamesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid legalEntityId, CancellationToken cancellationToken) => repository.ReadVisiblePartyDisplayNamesAsync(tenantId, partyIds, legalEntityId, cancellationToken);

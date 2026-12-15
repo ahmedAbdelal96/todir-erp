@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shared.Contracts.Projects;
+using Shared.Contracts.Construction;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Construction;
@@ -20,6 +21,11 @@ public static class ConstructionModuleExtensions
     {
         services.AddSingleton<IModuleManifestProvider, ConstructionModuleManifestProvider>();
         services.AddSingleton<ConstructionSiteService>();
+        services.AddSingleton<ConstructionStore>();
+        services.AddSingleton<ConstructionWorkspaceService>();
+        services.AddSingleton<ConstructionSiteTransitions>();
+        services.AddSingleton<IConstructionCertificateSourceReader, ConstructionCertificateSourceReader>();
+        services.AddSingleton<IConstructionAwardSourceReader, ConstructionAwardSourceReader>();
         services.AddSingleton<IIndustryProfileOwnerSetup>(provider => provider.GetRequiredService<ConstructionSiteService>());
         return services;
     }
@@ -32,19 +38,24 @@ public static class ConstructionModuleExtensions
             .RequireRateLimiting("api")
             .AddModuleLifecycleEnforcement();
 
-        group.MapGet("", async (Guid legalEntityId, HttpContext http, ConstructionSiteService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        group.MapGet("", async (Guid legalEntityId, HttpContext http, ConstructionSiteService service, IProjectStatementReader projects, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
             var access = await AuthorizeAsync(http, subjects, authorizer, "construction.site.read", legalEntityId, ct);
             if (access is null) return Results.Unauthorized();
             if (!access.Allowed) return Results.Forbid();
-            return Results.Ok(await service.ListAsync(access.Tenant, legalEntityId, ct));
+            var sites=await service.ListAsync(access.Tenant, legalEntityId, ct);
+            var visible=new List<ConstructionSiteDto>();
+            foreach(var site in sites)
+                if(await projects.FindAsync(access.Tenant,legalEntityId,site.ProjectId,access.ActorId,access.MembershipId,ct) is not null) visible.Add(site);
+            return Results.Ok(visible);
         }).RequireModuleRead("construction", "construction.site.read");
 
-        group.MapPost("", async (Guid legalEntityId, CreateConstructionSiteRequest request, HttpContext http, ConstructionSiteService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        group.MapPost("", async (Guid legalEntityId, CreateConstructionSiteRequest request, HttpContext http, ConstructionSiteService service, IProjectStatementReader projects, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
             var access = await AuthorizeAsync(http, subjects, authorizer, "construction.site.create", legalEntityId, ct);
             if (access is null) return Results.Unauthorized();
             if (!access.Allowed) return Results.Forbid();
+            if(await projects.FindAsync(access.Tenant,legalEntityId,request.ProjectId,access.ActorId,access.MembershipId,ct) is null) return Results.Forbid();
             var key = http.Request.Headers["Idempotency-Key"].FirstOrDefault();
             if (string.IsNullOrWhiteSpace(key)) return Results.Problem(statusCode: 400, title: "construction.idempotency_key_required", extensions: new Dictionary<string, object?> { ["code"] = "construction.idempotency_key_required" });
             try
@@ -58,6 +69,9 @@ public static class ConstructionModuleExtensions
                 return Results.Problem(statusCode: status, title: exception.Code, extensions: new Dictionary<string, object?> { ["code"] = exception.Code });
             }
         }).RequireModuleMutation("construction", "construction.site.create");
+        app.MapConstructionWorkspaces();
+        app.MapConstructionSiteTransitions();
+        app.MapConstructionImports();
         return app;
     }
 
@@ -82,9 +96,9 @@ public sealed class ConstructionModuleManifestProvider : IModuleManifestProvider
     public ModuleManifest Manifest { get; } = new(
         "construction", "1.0.0", 1, "L4", "business-module", true, "tenant",
         new(["platform-kernel", "projects", "directory", "catalog", "finbase", "purchasing", "inventory", "expenses", "payments", "invoicing", "subledger", "ledger", "tax"], []),
-        new("business_construction", ["construction_site", "construction_site_operation"]),
-        ["construction.site.read", "construction.site.create"],
-        new(["construction.site-context"], ["projects.identity-reference"]), new([], []), new(true, "blocked_if_dependents"));
+        new("business_construction", ["construction_site", "construction_site_operation", "construction_document", "construction_document_revision", "estimate_revision", "estimate_line", "contract_revision", "contract_line", "work_package", "activity", "certificate", "certificate_line", "certificate_adjustment", "certificate_basis", "funding", "funding_allocation", "opening_batch", "opening_row", "command_receipt", "document_event", "document_number", "owner_handoff", "owner_opening_link"]),
+        ["construction.site.read", "construction.site.create", "construction.commercial.read", "construction.commercial.manage", "construction.execution.read", "construction.execution.manage", "construction.certificate.read", "construction.certificate.manage", "construction.funding.read", "construction.funding.manage", "construction.opening.read", "construction.opening.manage", "construction.statement.read", "construction.finance.read", "construction.finance.manage"],
+        new(["construction.site-context", "construction.commercial", "construction.execution", "construction.certificate-source", "construction.funding"], ["projects.identity-reference", "projects.source-integration", "directory.party", "purchasing.commitments", "invoicing.source-draft"]), new([], []), new(true, "blocked_if_dependents"));
 }
 
 public sealed record CreateConstructionSiteRequest(Guid ProjectId, string SiteCode, string DisplayName);

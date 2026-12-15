@@ -28,6 +28,7 @@ public static class CatalogModuleExtensions
         services.AddSingleton<Repositories.CatalogCapabilityRepository>();
         services.AddSingleton<Services.CatalogCapabilities>();
         services.AddSingleton<ICatalogCapabilities>(provider => provider.GetRequiredService<Services.CatalogCapabilities>());
+        services.AddSingleton<ICatalogUnitReader>(provider => provider.GetRequiredService<Services.CatalogCapabilities>());
         services.AddSingleton<IQuantityConversion>(provider => provider.GetRequiredService<Services.CatalogCapabilities>());
         return services;
     }

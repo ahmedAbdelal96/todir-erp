@@ -5580,3 +5580,8 @@ The pack should lock:
 ---
 
 **END OF FILE — 10_ERP_SAAS_SUBLEDGER_OPEN_ITEMS_SETTLEMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction opening reconciliation reads finalized, balanced owner batches with subledger.opening.manage authorization. Each linked row must match the party, direction, polarity, currency, amount and source reference. The immutable link does not create an open item. Construction statements use verified invoice allocations and payment applications.

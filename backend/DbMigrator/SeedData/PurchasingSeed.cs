@@ -39,7 +39,32 @@ public static class PurchasingSeed
         await context.ExecuteAsync("insert into business_purchasing.purchase_order_line(tenant_id,legal_entity_id,purchase_order_id,id,sequence,product_variant_id,unit_of_measure_id,unit_code,description,ordered_quantity,unit_price,price_evidence,created_at) values($1,$2,$3,$4,1,$5,$6,'EA','مكوّن تخطيط تصنيع تجريبي',$7,$8,$9::jsonb,$10) on conflict(tenant_id,purchase_order_id,id) do update set ordered_quantity=excluded.ordered_quantity,unit_price=excluded.unit_price,price_evidence=excluded.price_evidence", ct, context.Tenant.Id, context.EntityId, manufacturingOrderId, manufacturingLineId, SeedIds.Variant(context.Tenant.Id, 2, "default"), SeedIds.Uom(context.Tenant.Id, "EA"), manufacturingQuantity, manufacturingPrice, "{\"source\":\"development-seed\",\"purpose\":\"manufacturing-mrp\"}", context.AsOf);
         await context.ExecuteAsync("insert into business_purchasing.purchase_order_state_history(tenant_id,legal_entity_id,purchase_order_id,id,from_state,to_state,reason,actor_id,correlation_id,created_at) values($1,$2,$3,$4,null,'Approved','development_seed',$5,$6,$7) on conflict(tenant_id,purchase_order_id,id) do nothing", ct, context.Tenant.Id, context.EntityId, manufacturingOrderId, SeedIds.Child(context.Tenant.Id, "purchase-history-manufacturing", 1), context.AdministratorId, SeedIds.Child(context.Tenant.Id, "purchase-correlation-manufacturing", 1), context.AsOf);
         await context.ExecuteAsync("insert into business_purchasing.purchase_order_approval(tenant_id,legal_entity_id,purchase_order_id,id,decision,actor_id,reason,idempotency_key,created_at) values($1,$2,$3,$4,'Approved',$5,'development_seed',$6,$7) on conflict(tenant_id,purchase_order_id,idempotency_key) do nothing", ct, context.Tenant.Id, context.EntityId, manufacturingOrderId, SeedIds.Child(context.Tenant.Id, "purchase-approval-manufacturing", 1), context.AdministratorId, "seed-purchase-approve-manufacturing", context.AsOf);
-        return new(count + 1, count / 3, count / 5 + 1);
+        if (context.Tenant.Id == SeedIds.AtlasTenant)
+        {
+            // Certified subcontract services reference real Purchasing commitments.
+            // No goods receipt or supplier invoice is manufactured by this fixture.
+            for (var index = 1; index <= 3; index++)
+            {
+                var order = SeedIds.Child(context.Tenant.Id, "purchase-order-construction", index);
+                var line = SeedIds.Child(context.Tenant.Id, "purchase-order-line-construction", index);
+                var supplier = SeedIds.Party(context.Tenant.Id, index == 2 ? 5 : 3);
+                var project = SeedIds.Child(context.Tenant.Id, "construction-project", index == 1 ? 1 : 2);
+                const decimal quantity = 350m, rate = 120m;
+                var date = DateOnly.FromDateTime(context.AsOf.UtcDateTime).AddDays(-7);
+                await context.ExecuteAsync("insert into business_purchasing.supplier_purchase_profile(tenant_id,legal_entity_id,supplier_party_id,supplier_code,default_currency_code,status,created_by,created_at,updated_at) values($1,$2,$3,$4,$5,'Active',$6,$7,$7) on conflict(tenant_id,legal_entity_id,supplier_party_id) do nothing", ct,
+                    context.Tenant.Id, context.EntityId, supplier, $"SUP-CON-{index}", context.Tenant.BaseCurrency, context.AdministratorId, context.AsOf);
+                await context.ExecuteAsync("insert into business_purchasing.purchase_order(tenant_id,legal_entity_id,id,branch_id,supplier_party_id,currency_code,order_date,state,approval_state,receipt_state,invoicing_state,matching_state,project_id,cost_category,net_total,gross_total,created_by,approved_by,approved_at,row_version,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,'Approved','Approved','NotReceived','NotInvoiced','NotRequired',$8,'Subcontract', $9,$9,$10,$10,$11,1,$11,$11) on conflict(tenant_id,id) do nothing", ct,
+                    context.Tenant.Id, context.EntityId, order, context.BranchId, supplier, context.Tenant.BaseCurrency, date, project, quantity * rate, context.AdministratorId, context.AsOf);
+                await context.ExecuteAsync("insert into business_purchasing.purchase_order_line(tenant_id,legal_entity_id,purchase_order_id,id,sequence,unit_code,description,ordered_quantity,unit_price,price_evidence,created_at) values($1,$2,$3,$4,1,'M3',$5,$6,$7,$8::jsonb,$9) on conflict(tenant_id,purchase_order_id,id) do nothing", ct,
+                    context.Tenant.Id, context.EntityId, order, line, index == 1 ? "أعمال الحفر بالموقع" : index == 2 ? "أعمال الخرسانة بالموقع" : "أعمال الردم بالموقع", quantity, rate, "{\"source\":\"development-seed\",\"purpose\":\"construction-subcontract\"}", context.AsOf);
+                await context.ExecuteAsync("insert into business_purchasing.purchase_order_state_history(tenant_id,legal_entity_id,purchase_order_id,id,from_state,to_state,reason,actor_id,correlation_id,created_at) values($1,$2,$3,$4,null,'Approved','development_seed',$5,$6,$7) on conflict(tenant_id,purchase_order_id,id) do nothing", ct,
+                    context.Tenant.Id, context.EntityId, order, SeedIds.Child(context.Tenant.Id, "purchase-history-construction", index), context.AdministratorId, SeedIds.Child(context.Tenant.Id, "purchase-correlation-construction", index), context.AsOf);
+                await context.ExecuteAsync("insert into business_purchasing.purchase_order_approval(tenant_id,legal_entity_id,purchase_order_id,id,decision,actor_id,reason,idempotency_key,created_at) values($1,$2,$3,$4,'Approved',$5,'development_seed',$6,$7) on conflict(tenant_id,purchase_order_id,idempotency_key) do nothing", ct,
+                    context.Tenant.Id, context.EntityId, order, SeedIds.Child(context.Tenant.Id, "purchase-approval-construction", index), context.AdministratorId, $"seed-purchase-approve-construction-{index}", context.AsOf);
+            }
+        }
+        var constructionCount = context.Tenant.Id == SeedIds.AtlasTenant ? 3 : 0;
+        return new(count + 1 + constructionCount, count / 3, count / 5 + 1 + constructionCount);
     }
 
     private static string UnitCode(int productIndex) => productIndex == 1 ? "PACK" : productIndex % 17 == 0 ? "HOUR" : productIndex % 2 == 0 ? "EA" : "KG";

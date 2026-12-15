@@ -652,7 +652,7 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         await using var reader = await command.ExecuteReaderAsync(ct); return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetString(1)) : null;
     }
 
-    public async Task<Guid> LinkInvoiceAsync(TenantId tenant, Guid actor, Guid legalEntityId, Guid id, Guid invoiceId, string purpose, string idempotencyKey, string payloadHash, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken ct)
+    public async Task<Guid> LinkInvoiceAsync(TenantId tenant, Guid actor, Guid legalEntityId, Guid id, Guid invoiceId, string purpose, string idempotencyKey, string payloadHash, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken ct, IReadOnlySet<Guid>? certifiedServiceLines = null)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenant, ct);
         await using (var existing = new NpgsqlCommand("select invoice_id,payload_hash from business_purchasing.purchase_order_invoice_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and purpose=$4 and idempotency_key=$5 for update", connection, transaction))
@@ -675,7 +675,10 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
             line.Parameters.AddWithValue(tenant.Value); line.Parameters.AddWithValue(legalEntityId); line.Parameters.AddWithValue(id); line.Parameters.AddWithValue(item.Key);
             await using var reader = await line.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new PurchasingException("purchasing.po_line_not_found");
             var ordered = reader.GetDecimal(0); var received = reader.GetDecimal(1); var invoiced = reader.GetDecimal(2); var cancelled = reader.GetDecimal(3); var shorted = reader.GetDecimal(4); await reader.CloseAsync();
-            var available = settings == "Receipt" ? received - invoiced : ordered - cancelled - shorted - invoiced;
+            // Only the scoped Construction source reader can establish certified service
+            // acceptance. Stock lines still require the configured receipt evidence.
+            var available = settings == "Receipt" && certifiedServiceLines?.Contains(item.Key) != true
+                ? received - invoiced : ordered - cancelled - shorted - invoiced;
             if (item.Value > available) throw new PurchasingException("purchasing.invoice_quantity_exceeded");
             if (item.Value <= 0m) throw new PurchasingException("purchasing.invoice_quantity_invalid");
             await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order_line set invoiced_quantity=invoiced_quantity+$5 where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and id=$4", ct, tenant.Value, legalEntityId, id, item.Key, item.Value);
@@ -683,6 +686,24 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_order set invoicing_state=case when not exists(select 1 from business_purchasing.purchase_order_line where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3 and invoiced_quantity < ordered_quantity-cancelled_quantity-closed_short_quantity) then 'Invoiced' else 'PartiallyInvoiced' end,updated_at=$4,row_version=row_version+1 where tenant_id=$1 and legal_entity_id=$2 and id=$3", ct, tenant.Value, legalEntityId, id, clock.GetUtcNow());
         await AddOutboxAsync(connection, transaction, tenant, "PurchaseInvoiceLinkedV1", new { purchaseOrderId = id, invoiceId, idempotencyKey, quantities }, Guid.CreateVersion7(), ct);
         await transaction.CommitAsync(ct); return invoiceId;
+    }
+
+    public async Task<Shared.Contracts.Purchasing.ApprovedPurchaseOrderPage> SearchApprovedProjectOrdersAsync(TenantId tenant, Guid legalEntityId,
+        Guid projectId, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (legalEntityId == Guid.Empty || projectId == Guid.Empty) throw new ArgumentException("Legal entity and project are required.");
+        page = Math.Clamp(page, 1, 10000); pageSize = Math.Clamp(pageSize, 1, 100);
+        var term = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()[..Math.Min(search.Trim().Length, 100)]}%";
+        await using var connection = await dataSource.OpenConnectionAsync(ct); await SetTenantAsync(connection, null, tenant, ct);
+        const string sql = "select o.id,o.supplier_party_id,o.order_date,o.currency_code,(select l.description from business_purchasing.purchase_order_line l where l.tenant_id=o.tenant_id and l.legal_entity_id=o.legal_entity_id and l.purchase_order_id=o.id and l.product_variant_id is null order by l.sequence,l.id limit 1) from business_purchasing.purchase_order o where o.tenant_id=$1 and o.legal_entity_id=$2 and o.project_id=$3 and o.state in ('Approved','Sent','Open','PartiallyCompleted') and exists(select 1 from business_purchasing.purchase_order_line l where l.tenant_id=o.tenant_id and l.legal_entity_id=o.legal_entity_id and l.purchase_order_id=o.id and l.product_variant_id is null and l.ordered_quantity-l.cancelled_quantity-l.closed_short_quantity-l.invoiced_quantity>0 and ($4::text is null or l.description ilike $4)) order by o.order_date desc,o.id desc limit $5 offset $6";
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(legalEntityId); command.Parameters.AddWithValue(projectId);
+        command.Parameters.AddWithValue((object?)term ?? DBNull.Value); command.Parameters.AddWithValue(pageSize + 1); command.Parameters.AddWithValue((page - 1) * pageSize);
+        var items = new List<Shared.Contracts.Purchasing.ApprovedPurchaseOrderReference>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetGuid(1), DateOnly.FromDateTime(reader.GetDateTime(2)), reader.GetString(4), reader.GetString(3).Trim()));
+        var hasMore = items.Count > pageSize; if (hasMore) items.RemoveAt(pageSize);
+        return new(items, page, pageSize, hasMore);
     }
 
     public async Task<Shared.Contracts.Purchasing.PurchaseOrderInvoiceSource?> GetInvoiceSourceAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)

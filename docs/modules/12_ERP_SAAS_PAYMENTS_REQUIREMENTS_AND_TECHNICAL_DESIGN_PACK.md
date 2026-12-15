@@ -5685,3 +5685,8 @@ The Inventory pack should lock:
 ---
 
 **END OF FILE — 12_ERP_SAAS_PAYMENTS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction funding references completed owner payments through a scoped read. Attribution remains a Construction record and creates no additional cash. Ordinary payment and advance operations remain with Payments and their existing owners.

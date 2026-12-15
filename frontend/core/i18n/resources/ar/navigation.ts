@@ -1,4 +1,6 @@
 export const ar = {
+  construction: "المقاولات والتشييد",
+  constructionTasks: { portfolio: "محفظة المقاولات", sites: "المشروعات والمواقع", estimates: "المقايسات", contracts: "العقود والتغييرات", packages: "حزم العمل", activities: "تنفيذ الأعمال", certificates: "المستخلصات", funding: "تمويل المواقع والعهد", statements: "كشوف الحساب والمتابعة", openings: "الأرصدة الافتتاحية" },
   categories: {
     workspace: "الرئيسية",
     sales: "المبيعات والعملاء",

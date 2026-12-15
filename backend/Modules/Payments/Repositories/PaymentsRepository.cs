@@ -1386,6 +1386,22 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
         return new(items, page, pageSize, (page - 1) * pageSize + items.Count < total, total);
     }
 
+    public async Task<Shared.Contracts.Payments.CompletedPaymentPage> SearchCompletedReceiptsAsync(TenantId tenant, Guid legalEntityId,
+        Guid? partyId, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (legalEntityId == Guid.Empty) throw new ArgumentException("Legal entity is required.", nameof(legalEntityId));
+        page = Math.Clamp(page, 1, 10000); pageSize = Math.Clamp(pageSize, 1, 100);
+        var term = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()[..Math.Min(search.Trim().Length, 100)]}%";
+        await using var connection = await OpenAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id,legal_entity_id,party_id,direction,amount,currency_code,payment_date,payment_number from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and business_state='Completed' and direction='Incoming' and payment_type in ('CustomerReceipt','CustomerAdvance') and party_id is not null and ($3::uuid is null or party_id=$3) and ($4::text is null or payment_number ilike $4) order by payment_date desc,id desc limit $5 offset $6", connection);
+        Add(command, tenant.Value, legalEntityId, partyId ?? (object)DBNull.Value, term ?? (object)DBNull.Value, pageSize + 1, (page - 1) * pageSize);
+        var items = new List<Shared.Contracts.Payments.CompletedPaymentSource>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3), reader.GetDecimal(4), reader.GetString(5).Trim(), DateOnly.FromDateTime(reader.GetDateTime(6)), reader.GetString(7)));
+        var hasMore = items.Count > pageSize; if (hasMore) items.RemoveAt(pageSize);
+        return new(items, page, pageSize, hasMore);
+    }
+
     public async Task<PaymentRecord?> GetAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, Guid id, CancellationToken ct)
     {
         await using var connection = await OpenAsync(tenant, ct);

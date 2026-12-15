@@ -2,6 +2,15 @@ using Shared.Primitives.Identifiers;
 
 namespace Shared.Contracts.Catalog;
 
+public sealed record CatalogUnitReference(Guid UnitId, string Code, string NameAr, string NameEn, bool AllowFraction, int Precision);
+public sealed record CatalogUnitPage(IReadOnlyList<CatalogUnitReference> Items, int Page, int PageSize, bool HasMore);
+
+public interface ICatalogUnitReader
+{
+    Task<CatalogUnitReference?> FindActiveUnitAsync(TenantId tenant, Guid unitId, CancellationToken cancellationToken = default);
+    Task<CatalogUnitPage> SearchActiveUnitsAsync(TenantId tenant, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Stable read capabilities offered by Catalog to other modules.</summary>
 public interface ICatalogCapabilities
 {

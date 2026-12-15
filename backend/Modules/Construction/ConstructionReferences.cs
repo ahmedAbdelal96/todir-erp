@@ -1,0 +1,106 @@
+using Core.Authorization;
+using Core.Modules;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Shared.Contracts.Catalog;
+using Shared.Contracts.Directory;
+using Shared.Contracts.Payments;
+using Shared.Contracts.Projects;
+using Shared.Contracts.Purchasing;
+using static Modules.Construction.ConstructionStore;
+
+namespace Modules.Construction;
+
+public static partial class ConstructionWorkspaceEndpoints
+{
+    private static async Task<ConstructionAccessResult?> ReferenceAccessAsync(HttpContext http,IAuthorizationSubjectStore subjects,
+        IPermissionAuthorizer auth,Guid entity,CancellationToken ct)
+    {
+        foreach(var permission in new[]{"construction.site.read","construction.site.create","construction.commercial.read",
+                    "construction.commercial.manage","construction.execution.read","construction.execution.manage",
+                    "construction.certificate.read","construction.certificate.manage","construction.opening.read","construction.funding.read"})
+        {
+            var result=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,permission,entity,ct);
+            if(result?.Allowed==true) return result;
+        }
+        return null;
+    }
+    static partial void MapOtherReferences(RouteGroupBuilder root)
+    {
+        root.MapGet("/references/parties",async(Guid legalEntityId,string? role,string? search,HttpContext http,IDirectoryPartySearchReader directory,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || !(await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"directory.party.read",legalEntityId,ct))!.Allowed) return Results.Forbid();
+            if(role is not (null or "Customer" or "Supplier")) return Results.BadRequest();
+            var result=await directory.SearchActivePartiesAsync(a.Tenant,legalEntityId,role,search,1,100,ct);
+            return Results.Ok(result.Items.Select(p=>new ConstructionReference(p.PartyId,"",p.DisplayName)));
+        });
+        foreach(var kind in new[]{"contracts","contract-lines","work-packages"})
+        {
+            root.MapGet("/references/"+kind,async(Guid legalEntityId,Guid? projectId,Guid? siteId,Guid? contractId,string? search,
+                HttpContext http,ConstructionStore store,IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+            {
+                var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+                if(a is null) return Results.Forbid();
+                if(projectId is {} p)
+                {
+                    if(await projects.FindAsync(a.Tenant,legalEntityId,p,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+                }
+                else if(!(await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"projects.read",legalEntityId,ct))!.Allowed) return Results.Forbid();
+                if(kind=="contract-lines" && contractId is null) return Results.BadRequest();
+                return await store.InScopeAsync(a.Tenant,legalEntityId,false,async(c,t)=>
+                {
+                    var sql=kind=="contract-lines" ? """
+                       select l.line_id,l.position::text,l.description from business_construction.contract_line l
+                       join business_construction.construction_document d on d.tenant_id=l.tenant_id and d.legal_entity_id=l.legal_entity_id and d.id=l.document_id and d.revision=l.revision
+                       where l.tenant_id=$1 and l.legal_entity_id=$2 and d.id=$3 and d.state='Active'
+                         and ($5::uuid is null or d.project_id=$5)
+                         and ($4::text is null or position(lower($4) in lower(l.description))>0) order by l.position limit 500
+                       """ : """
+                       select id,number,name from business_construction.construction_document
+                       where tenant_id=$1 and legal_entity_id=$2 and kind=$3 and state='Active'
+                         and ($4::uuid is null or project_id=$4) and ($5::uuid is null or site_id=$5)
+                         and ($6::text is null or position(lower($6) in lower(name || ' ' || number))>0)
+                       order by number limit 100
+                       """;
+                    await using var cmd=kind=="contract-lines" ? Command(c,t,sql,a.Tenant.Value,legalEntityId,contractId,search,projectId) :
+                        Command(c,t,sql,a.Tenant.Value,legalEntityId,kind,projectId,siteId,search);
+                    var result=new List<ConstructionReference>();
+                    await using var r=await cmd.ExecuteReaderAsync(ct);
+                    while(await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2)));
+                    return Results.Ok(result);
+                },ct);
+            });
+        }
+        root.MapGet("/references/purchase-orders",async(Guid legalEntityId,Guid projectId,string? search,HttpContext http,
+            IPurchasingReadCapabilities purchasing,IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"purchasing.po.read",legalEntityId,ct))?.Allowed!=true ||
+               await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var page=await purchasing.SearchApprovedProjectOrdersAsync(a.Tenant,legalEntityId,projectId,search,1,100,ct);
+            return Results.Ok(page.Items.Select(x=>new ConstructionReference(x.PurchaseOrderId,x.OrderDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),x.Description)));
+        });
+        root.MapGet("/references/purchase-order-lines",async(Guid legalEntityId,Guid purchaseOrderId,HttpContext http,IPurchasingReadCapabilities purchasing,
+            IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"purchasing.po.read",legalEntityId,ct))?.Allowed!=true) return Results.Forbid();
+            var order=await purchasing.FindApprovedOrderAsync(a.Tenant,legalEntityId,purchaseOrderId,ct);
+            if(order is null) return Results.NotFound();
+            if(order.ProjectId is not {} projectId || await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            return Results.Ok(order.Lines.Where(x=>x.IsService).Select(x=>new ConstructionReference(x.LineId,x.UnitCode??"",x.Description)));
+        });
+        root.MapGet("/references/payments",async(Guid legalEntityId,Guid? partyId,string? search,HttpContext http,ICompletedPaymentSourceReader payments,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"payments.read",legalEntityId,ct))?.Allowed!=true ||
+               (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.finance.read",legalEntityId,ct))?.Allowed!=true) return Results.Forbid();
+            var page=await payments.SearchCompletedReceiptsAsync(a.Tenant,legalEntityId,partyId,search,1,100,ct);
+            return Results.Ok(page.Items.Select(x=>new ConstructionReference(x.PaymentId,x.PaymentNumber,x.CurrencyCode)));
+        });
+    }
+}

@@ -5015,3 +5015,8 @@ The numbering remains subject only to an explicit approved architecture ADR, not
 ---
 
 **END OF FILE — 05_ERP_SAAS_CATALOG_PRODUCT_UOM_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**
+
+
+## W3 Construction owner adoption
+
+Construction rate and quantity lines use the Catalog unit-reference capability. Development seed includes M2 and M3 units for synthetic Construction scenarios.

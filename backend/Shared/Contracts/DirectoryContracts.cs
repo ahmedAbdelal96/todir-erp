@@ -2,6 +2,15 @@ using Shared.Primitives.Identifiers;
 
 namespace Shared.Contracts.Directory;
 
+public sealed record DirectoryPartyReference(Guid PartyId, string DisplayName, IReadOnlyList<string> Roles);
+public sealed record DirectoryPartyReferencePage(IReadOnlyList<DirectoryPartyReference> Items, int Page, int PageSize, bool HasMore);
+
+public interface IDirectoryPartySearchReader
+{
+    Task<DirectoryPartyReferencePage> SearchActivePartiesAsync(TenantId tenant, Guid legalEntityId, string? role,
+        string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Tenant and legal-entity scoped party validation for module consumers.</summary>
 public interface IDirectoryCapabilities
 {

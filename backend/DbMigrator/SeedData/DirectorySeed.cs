@@ -148,6 +148,13 @@ public static class DirectorySeed
             var display = isPerson ? people[index % people.Length] : named.Item1;
             var type = isPerson ? "Person" : "Organization";
             var roles = index % 5 == 0 ? new[] { new PartyRole("Customer", "Active"), new PartyRole("Supplier", "Active") } : new[] { new PartyRole(index % 2 == 0 ? "Customer" : "Supplier", index == count - 2 ? "Inactive" : "Active") };
+            // Construction reuses these parties in both customer and subcontract source records.
+            if (tenant.Id == SeedIds.AtlasTenant && humanIndex is 2 or 3 or 4 or 5 or 6 or 8 or 10)
+            {
+                var requiredRole = humanIndex is 2 or 4 or 6 or 8 or 10 ? "Customer" : "Supplier";
+                if (!roles.Any(role => role.Code == requiredRole))
+                    roles = [.. roles, new PartyRole(requiredRole, "Active")];
+            }
             result.Add(new(SeedIds.Party(tenant.Id, humanIndex), humanIndex, type, isArchived ? "Archived" : "Active", display, isPerson ? null : display, isPerson ? null : named.Item2, isPerson ? display : named.Item1, isPerson ? named.Item2 : null, isPerson ? display.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0] : null, isPerson ? "عميل" : null, isPerson ? display.Split(' ', StringSplitOptions.RemoveEmptyEntries).Last() : null, roles));
         }
         return result;
