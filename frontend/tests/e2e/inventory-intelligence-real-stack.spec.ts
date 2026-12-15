@@ -765,12 +765,24 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       });
     });
     console.log("Expiry table column geometry", JSON.stringify(expiryHeadersFit));
-    expect(expiryHeadersFit.map((header) => header.fits), "Expiry identity, quantity, unit, date and risk must be readable together at desktop width").toEqual([true, true, true, true, true, true, true, true, true]);
+    const expiryTableViewport = await expiredLotTable.evaluate((table) => {
+      const region = table.closest<HTMLElement>(".inventory-intelligence-table-scroll")!.getBoundingClientRect();
+      return { left: region.left, right: region.right, viewportWidth: window.innerWidth, documentWidth: document.documentElement.scrollWidth };
+    });
+    expect(expiryTableViewport.left).toBeGreaterThanOrEqual(-1);
+    expect(expiryTableViewport.right).toBeLessThanOrEqual(expiryTableViewport.viewportWidth + 1);
+    expect(expiryTableViewport.documentWidth).toBeLessThanOrEqual(expiryTableViewport.viewportWidth + 1);
+    expect(expiryHeadersFit.map((header) => header.fits), "Product, lot, warehouse, quantity with unit, expiry and combined status must remain readable").toEqual([true, true, true, true, true, true, true]);
     const expiredRiskRow = expiredLotTable.locator("tbody tr").filter({ hasText: expiryLotNumber });
     await expect(expiredRiskRow).toContainText("تشغيلة منتهية الصلاحية");
     await expect(expiredRiskRow).toContainText("منتهية منذ 1 يوم");
+    const expiryRisk = projections!.lotRisks.find((row) => row.lotId === expiryLotId)!;
+    await expect(expiredRiskRow.locator("td").nth(3)).toContainText(`4 ${expiryRisk.unitCode}`);
+    await expect(expiredRiskRow.locator("td").nth(3)).not.toContainText("4.0000");
     await expect(expiredRiskRow.locator("td").nth(1)).toHaveCSS("white-space", "normal");
-    await expect(expiredRiskRow.locator(".inventory-intelligence-risk-actions")).toHaveCSS("flex-wrap", "wrap");
+    await expect(expiredRiskRow.locator("td").nth(5).locator(".inventory-intelligence-risk-state")).toBeVisible();
+    await expect(expiredRiskRow.locator("td").nth(5).locator(".inventory-intelligence-risk-relative-time")).toBeVisible();
+    await expect(expiredRiskRow.getByRole("button", { name: `عرض تفاصيل التشغيلة: ${expiryLotNumber}`, exact: true })).toHaveText("التفاصيل");
     await expect(expiredRiskRow.getByRole("link", { name: "فتح مسار العمل", exact: true })).toBeVisible();
     const nearExpiryLotTable = page.getByRole("table", { name: "تشغيلات قاربت انتهاء الصلاحية" });
     await expect(nearExpiryLotTable).toContainText(localizedName(nearExpiryProduct[0]!, "ar", nearExpiryProduct[3]!));
@@ -823,6 +835,22 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       .filter({ hasText: "مراجعة عجز طلب مؤكد" })
       .filter({ hasText: demandProductNameAr }).first();
     await expect(shortageCard).toBeVisible();
+    await expect(shortageCard.locator(".inventory-intelligence-recommendation-main")).toHaveCSS("min-width", "0px");
+    await expect(shortageCard.locator(".inventory-intelligence-recommendation-buttons")).toHaveCount(1);
+    await expect(shortageCard.locator(".inventory-intelligence-recommendation-actions .inventory-intelligence-recommendation-buttons")).toHaveCount(0);
+    const recommendationLayout = await shortageCard.evaluate((card) => {
+      const cardBounds = card.getBoundingClientRect();
+      const title = card.querySelector(".inventory-intelligence-recommendation-main h3")!.getBoundingClientRect();
+      const product = card.querySelector(".inventory-intelligence-recommendation-product")!.getBoundingClientRect();
+      const nextStep = card.querySelector(".inventory-intelligence-recommendation-action-label")!.getBoundingClientRect();
+      const actions = card.querySelector(".inventory-intelligence-recommendation-buttons")!.getBoundingClientRect();
+      return { cardWidth: cardBounds.width, titleWidth: title.width, productWidth: product.width, nextStepWidth: nextStep.width, actionsBottom: actions.bottom, nextStepBottom: nextStep.bottom };
+    });
+    expect(recommendationLayout.titleWidth).toBeGreaterThan(recommendationLayout.cardWidth * 0.75);
+    expect(recommendationLayout.productWidth).toBeGreaterThan(recommendationLayout.cardWidth * 0.75);
+    expect(recommendationLayout.nextStepWidth).toBeGreaterThan(recommendationLayout.cardWidth * 0.75);
+    expect(recommendationLayout.actionsBottom).toBeGreaterThan(recommendationLayout.nextStepBottom);
+    await expect(shortageCard.locator(".inventory-intelligence-recommendation-main h3")).toHaveCSS("overflow-wrap", "break-word");
     await shortageCard.getByRole("button", { name: "التفاصيل والأدلة", exact: true }).click();
     await expect(page.getByText("الدليل المرتبط", { exact: true })).toBeVisible();
     await expect.poll(() => browserEvidenceReads).toBeGreaterThan(0);

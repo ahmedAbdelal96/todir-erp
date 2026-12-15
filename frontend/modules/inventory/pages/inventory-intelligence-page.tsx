@@ -623,6 +623,10 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     if (days < 0) return t("intelligence.daysOverdue", { count: Math.abs(days) });
     return t("intelligence.expiredOnSnapshot");
   };
+  const displayedQuantityPrecision = (quantity: string | number) => {
+    const fraction = String(quantity).split(".")[1] ?? "";
+    return Math.min(8, fraction.replace(/0+$/, "").length);
+  };
   const recommendationCard = (recommendation: InventoryAnalysisRecommendation, compact = false) => {
     const destination = canOpenInventoryRuleRoute(recommendation.ruleCode, can) ? recommendationDestination(recommendation.ruleCode) : undefined;
     return <article key={recommendation.id} data-testid="inventory-recommendation-card" className={`inventory-intelligence-recommendation${compact ? " inventory-intelligence-recommendation--compact" : ""}`} style={{ borderInlineStartColor: recommendation.priority === "Critical" ? "#b91c1c" : recommendation.priority === "High" ? "#c2410c" : "#2563eb" }}>
@@ -640,15 +644,15 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       <div className="inventory-intelligence-recommendation-context">
         <span><strong>{t("intelligence.responsibleFunction")}:</strong> {recommendationOwner(recommendation.ownerFunction)}</span>
         {recommendation.quantity != null && recommendation.unitCode && <span><strong>{t("intelligence.observedQuantity")}:</strong> <QuantityDisplay value={{ value: String(recommendation.quantity), unitOfMeasure: recommendation.unitCode }} /></span>}
-        {recommendation.amount != null && recommendation.currency && canReadValue && <span><strong>{t("intelligence.observedAmount")}:</strong> <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></span>}
+        {recommendation.amount != null && recommendation.currency && canReadValue && <span className="inventory-intelligence-recommendation-exposure"><strong>{t("intelligence.observedAmount")}:</strong> <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></span>}
       </div>
       <div className="inventory-intelligence-recommendation-actions">
         <span className="inventory-intelligence-recommendation-action-label"><strong>{t("intelligence.nextStepTitle")}:</strong> {recommendationAction(recommendation)}</span>
-        <div className="inventory-intelligence-recommendation-buttons">
-          {allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.openDetails")}</Button>}
-          {destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
-        </div>
       </div>
+      {(allowed["analysis.inventory-intelligence.evidence.read"] || destination) && <div className="inventory-intelligence-recommendation-buttons">
+        {allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.openDetails")}</Button>}
+        {destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
+      </div>}
     </article>;
   };
   const overviewExceptionRow = (recommendation: InventoryAnalysisRecommendation) => {
@@ -945,13 +949,13 @@ export function InventoryIntelligencePage(): React.JSX.Element {
                 return <section key={risk} style={{ marginBlockEnd: "1rem" }}>
                   <h3>{title}</h3>
                   {rows.length === 0 ? <p>{t("intelligence.noRiskRows")}</p> : <div className="inventory-intelligence-table-scroll" role="region" aria-label={title} tabIndex={0}><Table density="compact" aria-label={title} className="inventory-intelligence-risk-table" style={{ minWidth: "960px" }}>
-                    <colgroup><col style={{ width: "160px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "90px" }} /><col style={{ width: "60px" }} /><col style={{ width: "100px" }} /><col style={{ width: "120px" }} /><col style={{ width: "90px" }} /><col style={{ width: "110px" }} /></colgroup>
-                    <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.riskLotNumber")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead align="end">{t("intelligence.riskQuantity")}</TableHead><TableHead>{t("intelligence.unitColumn")}</TableHead><TableHead>{t("intelligence.riskExpiryDate")}</TableHead><TableHead>{t("intelligence.riskState")}</TableHead><TableHead>{t("intelligence.riskDays")}</TableHead><TableHead>{t("intelligence.reviewAction")}</TableHead></TableRow></TableHeader>
+                    <colgroup><col style={{ width: "190px" }} /><col style={{ width: "150px" }} /><col style={{ width: "150px" }} /><col style={{ width: "120px" }} /><col style={{ width: "110px" }} /><col style={{ width: "160px" }} /><col style={{ width: "120px" }} /></colgroup>
+                    <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.riskLotNumber")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead>{t("intelligence.riskQuantity")}</TableHead><TableHead>{t("intelligence.riskExpiryDate")}</TableHead><TableHead>{t("intelligence.riskStateAndTiming")}</TableHead><TableHead>{t("intelligence.reviewAction")}</TableHead></TableRow></TableHeader>
                     <TableBody>{pageSlice(rows).map((row) => <TableRow key={inventoryProjectionIdentity(row.productVariantId, "Lot", row.warehouseId, row.unitCode, row.lotId)}>
-                      <TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell><bdi>{row.lotNumber ?? "—"}</bdi></TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell>
-                      <TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell><bdi>{row.unitCode}</bdi></TableCell>
-                      <TableCell><LocalDateDisplay value={row.expiresOn} /></TableCell><TableCell><span className={`inventory-intelligence-risk-state inventory-intelligence-risk-state--${row.risk.toLowerCase()}`}>{row.risk === "Expired" ? t("intelligence.expiredExpiryReview") : t("intelligence.nearExpiryExpiryReview")}</span></TableCell><TableCell>{expiryRelativeLabel(row.expiresOn)}</TableCell>
-                      <TableCell>{(() => { const recommendation = expiryRecommendations.find((item) => item.lotId === row.lotId && item.productVariantId === row.productVariantId); const destination = canOpenInventoryRuleRoute("expiry.review", can) ? recommendationDestination("expiry.review") : undefined; return <div className="inventory-intelligence-risk-actions">{recommendation && allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.reviewRiskDetails")}</Button>}{destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}</div>; })()}</TableCell>
+                      <TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell className="inventory-intelligence-risk-lot"><bdi>{row.lotNumber ?? "—"}</bdi></TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell>
+                      <TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay decimals={displayedQuantityPrecision(row.quantity)} value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell>
+                      <TableCell><LocalDateDisplay value={row.expiresOn} /></TableCell><TableCell><div className="inventory-intelligence-risk-status-timing"><span className={`inventory-intelligence-risk-state inventory-intelligence-risk-state--${row.risk.toLowerCase()}`}>{row.risk === "Expired" ? t("intelligence.expiredExpiryReview") : t("intelligence.nearExpiryExpiryReview")}</span><span className="inventory-intelligence-risk-relative-time">{expiryRelativeLabel(row.expiresOn)}</span></div></TableCell>
+                      <TableCell>{(() => { const recommendation = expiryRecommendations.find((item) => item.lotId === row.lotId && item.productVariantId === row.productVariantId); const destination = canOpenInventoryRuleRoute("expiry.review", can) ? recommendationDestination("expiry.review") : undefined; return <div className="inventory-intelligence-risk-actions">{recommendation && allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" aria-label={t("intelligence.openRiskDetails", { lot: row.lotNumber ?? row.productLabel })} onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.shortReviewAction")}</Button>}{destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}</div>; })()}</TableCell>
                     </TableRow>)}</TableBody>
                   </Table></div>}
                 </section>;

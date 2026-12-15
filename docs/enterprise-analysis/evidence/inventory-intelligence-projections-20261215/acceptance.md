@@ -1,9 +1,9 @@
-# Inventory Intelligence final visual refinement
+# Inventory Intelligence recommendation and expiry presentation closure
 
 **Disposition:** Ready for explicit Product Owner visual acceptance for this bounded frontend assignment. This is local, non-production evidence. It does not declare Inventory module completion or production certification.
 
-**Starting baseline:** `3e951650ce3557b5b46e63f87d83f50ecc41f6a6`  
-**Tested source snapshot:** SHA-256 `7d47765715b474a29d3aa493d0c1bbab49e59a4825111864ade2575889e0e276` over the seven frontend source/test files listed in `manifest.json`; generated from sorted relative paths and their SHA-256 hashes.  
+**Starting baseline:** `f67da1787d9aaa5ad624dfd32a0967d00c40cbd4`  
+**Tested source snapshot:** SHA-256 `0ec950285c08866c4b46495286345b61a7fe30cbb2898925fe73e0d0c200d431` over the seven frontend source/test files in the manifest, generated from sorted relative paths and their SHA-256 hashes.  
 **Scope:** final visual refinement of the existing persisted Inventory Intelligence projections. No backend, API, migration, analyzer, or financial policy change was made.
 
 **Governance receipt:** followed repository `AGENTS.md`, `PRODUCT_ENGINEERING_PRINCIPLES.md`, `frontend/AGENTS.md`, and `.agents/skills/erp-frontend-architect/SKILL.md`, including its discovery, pre-code, UX, domain-safety, localization, and visual acceptance gates. The existing analytical product UX standard now requires readable, wrapped business content on desktop/mobile, snapshot-relative dates, and visual review of content readability rather than overflow alone.
@@ -17,36 +17,37 @@
 - Availability presents product, free stock, confirmed demand, uncovered demand, and review action together at desktop width, with one UOM per row, expandable secondary stock details, search, and table-local scrolling on narrow screens.
 - Movement and risk tables now size their table wrappers to the content viewport. Long lot identities, risk labels, and actions wrap without overlapping adjacent columns. Expiry rows retain product, lot, warehouse, quantity/UOM, date, persisted risk state, and days relative to the saved snapshot.
 - Recommendations wrap complete titles and explanations; observed amounts remain explicitly observed exposure, not predicted savings or guaranteed impact. English interface labels stay English while legitimate Arabic business data is preserved.
+- Recommendation title, product, authorized exposure, and suggested action use the card's full content width. Details/workflow controls are in a distinct bottom action row. The expiry table combines persisted risk status and snapshot-relative timing, renders quantity with its UOM at the source value's displayed precision, and uses a short visible details action with a lot-specific accessible name. Ordinary Arabic text wraps at word boundaries; only long lot identifiers may break within a token.
 - The Arabic mobile header is under the tested 110px bound, the first KPI remains in the initial viewport, the existing accessible section picker remains available, and the document has no horizontal overflow.
 
 ## Verification
 
-Final local real-stack run used `.\artifacts\tmp\inventory-intelligence-ux-acceptance.ps1`, the existing disposable PostgreSQL runner with `TestId=invintel-projections-20261215`, `-SeedDevelopment`, 346 ordered scripts across 31 module manifests, and canonical Development Seed `2026-10-10`. The actual API, AnalysisWorker, PostgreSQL, Vite preview, and one-worker Chromium Playwright ran together. Owned processes and disposable database storage were cleaned by the runner.
+Final local real-stack run used `.\artifacts\tmp\inventory-intelligence-ux-acceptance.ps1`, the existing disposable PostgreSQL runner with `TestId=invintel-projections-20261215`, `-SeedDevelopment`, 346 ordered scripts across 31 module manifests, and canonical Development Seed `2026-10-10`. The actual API, AnalysisWorker, PostgreSQL, Vite preview, and one-worker Chromium Playwright ran together. Owned processes and disposable database storage were cleaned by the runner; the pre-existing `accept-invintel-owner-regression-20261215b` container was left untouched.
 
 - `node --test frontend/modules/inventory/tests/inventory-intelligence.test.ts`: **9/9 passed**.
-- `pnpm typecheck`: **passed** after the final source/test changes.
-- `pnpm run architecture:frontend`: **passed**, including localization resource parity and hardcoded-copy guard.
-- `pnpm --dir frontend build`: **passed**. Existing advisory: two application chunks exceed 500 KB. Local Node is `24.15.0`; the repository requests `24.13.0`.
-- Real-stack `frontend/tests/e2e/inventory-intelligence-real-stack.spec.ts`: **2/2 passed**, one Chromium worker. It covers saved-result-first/no implicit run, explicit refresh, populated projections, financial values, recommendations/evidence, review persistence, cancellation/failure retention, scope changes, permission revocation, cross-entity isolation, mobile layout, and desktop visibility of all primary availability and expiry columns.
+- `pnpm --dir frontend typecheck`: **passed** after the final source/test changes.
+- `pnpm localization:verify`: **passed**, including resource parity and hardcoded-copy guard.
+- `pnpm --dir frontend build`: **passed**. Existing advisory: application chunks exceed 500 KB. Local Node is `24.15.0`; the repository requests `24.13.0`.
+- Focused real-stack `frontend/tests/e2e/inventory-intelligence-real-stack.spec.ts`: **2/2 passed**, one Chromium worker. Final assertions verify seven expiry columns, viewport/document bounds, combined status and snapshot-relative days, quantity+UOM without fixed trailing zeros, lot-specific accessible details action, full-width recommendation content, and a separate bottom action row, alongside the saved-result journey.
 - The API and AnalysisWorker Release builds were not rerun because no backend files changed; their passing results remain from the accepted backend baseline.
 
 Final browser run identifiers:
 
-- Saved result / persisted review: `01a27b02-639d-77d6-8b93-5e32e5ee2d1b`.
-- Concurrent equivalent intent: `01a27b02-3510-72de-b16e-b0bd5096a74d`.
-- Cancelled refresh: `01a27b02-a331-75c3-94ad-8cdede72dcaf`.
-- Warehouse-scoped run: `01a27aff-3173-7586-b652-4e16ae55630f`.
-- Issue and reversal classification runs: `01a27b02-c89f-72b8-88f9-0ea3f95567f1` and `01a27b02-e816-7781-abeb-163d79eaa72a`.
-- Permission-revocation/source-lifecycle run: `01a27b03-01c4-77dc-b6ec-3e1af5c85f59` (completed; unauthorized cached result removed).
-- Failed source-lifecycle refresh: `01a27b03-1fb8-7ac6-9dc7-084788a3a269` (failed as injected; prior published result preserved).
+- Saved result / persisted review: `01a27b1a-79c8-7d7a-a93a-3b423302d0f2`.
+- Concurrent equivalent intent: `01a27b1a-52de-77fc-8abb-bc68ca57ac65`.
+- Cancelled refresh: `01a27b1a-d3ce-7920-88f2-5cda7544805e`.
+- Warehouse-scoped run: `01a27b1b-02ed-7765-b329-cbe19e654ac2`.
+- Issue and reversal classification runs: `01a27b1b-222a-7a5e-be6e-f304c9c97221` and `01a27b1b-51ea-7838-8947-6b5b72ad4155`.
+- Permission-revocation/source-lifecycle run: `01a27b1b-6b9c-7df8-8931-244b8914f708` (failed as expected after revocation).
+- Failed source-lifecycle refresh: `01a27b1b-7d5c-796d-af33-dd48cc62a4c7` (failed as injected; prior published result preserved).
 - Result/evidence/recommendation resource revocation and cross-entity denial were confirmed against the persisted result above.
 - Authorized entity-wide value summary: **37.25 EGP**; the independently reconciled product amount remains **21.25 EGP**. Branch-scoped carrying value remains suppressed.
 
-The final Playwright log contains the measured expiry-table column geometry and `2 passed (1.4m)`. Service readiness/exit status is in `logs/runtime-status.txt`; matching API, AnalysisWorker, Vite output/error streams are retained beside it. An earlier focused run exposed the mobile header height and the risk-table no-wrap issue; both were corrected before this final passing run.
+The final Playwright log contains the measured seven-column geometry (table and viewport region both 1020px), confirms no document overflow, and ends with `2 passed (1.7m)`. Service readiness/exit status is in `logs/runtime-status.txt`; matching API, AnalysisWorker, Vite output/error streams are retained beside it. The two screenshots below were recaptured and visually inspected after the final CSS change; earlier screenshots for unaffected views remain retained as historical evidence.
 
 ## Inspected screenshots
 
-All listed images were captured from the final passing local run and visually opened after the last code change. Desktop viewports are 1440×900 unless noted; mobile is Arabic 390×844.
+The risk and recommendation screenshots were captured from the final passing local run and visually opened after the last CSS change. Other listed screens are retained from the previously accepted run and were not recaptured for this bounded correction. Desktop viewports are 1440×900 unless noted; mobile is Arabic 390×844.
 
 | View | Evidence |
 |---|---|

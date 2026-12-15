@@ -9,7 +9,7 @@
 | Analytical hierarchy, semantic headline indicators, actionable recommendations | PASS for tested scope | Populated overview screenshot; recommendation and expiry/shortage review indicators; observed exposure and next step kept separate from execution. |
 | Typed persisted projections and old-result compatibility | PASS | Focused analyzer PostgreSQL tests 28/28; older JSON snapshots missing optional coverage fields deserialize without inventing values. |
 | Managerial indicators and covered/uncovered demand visualization | PASS for tested scope | Persisted summary and product/scope projections; independent fixture demand 10, covered 6, uncovered 4; overview screenshot shows business-priority recommendations and the comparison. |
-| Seven saved-result views and compact business tables | PASS for tested scope | Final screenshots for overview, availability, movement, value, risks, recommendations/evidence, and history; all primary availability and expiry columns fit together at desktop width; long risk text wraps without overlap; views reuse the saved result. |
+| Seven saved-result views and compact business tables | PASS for tested scope | Existing screenshots cover all views; final real-stack assertions and refreshed Arabic risk/recommendation screens verify seven expiry columns, combined state/timing, quantity with UOM and trimmed zeroes, readable lot identity, full-width recommendation content, a separate action row, and no document overflow. Views reuse the saved result. |
 | Unit, currency, value-permission, and source-coverage truth | PASS for tested scope | Availability remains product/UOM/scope separated; 21.25 EGP reconciled independently; value is permission-gated; source coverage remains visible. |
 | Evidence and source references | PASS | Real API evidence read and detail drawer; document reference is presented without the internal `SalesOrder:` type prefix. |
 | Arabic RTL, English LTR, and responsive presentation | PASS for captured screens | Fresh 1440×900, 1280×800, English LTR, and Arabic 390×844 screenshots inspected; mobile header under 110px, business KPI in the initial viewport, accessible section picker, and no document overflow. |
@@ -17,7 +17,7 @@
 | Focused backend/frontend tests, typecheck, architecture/localization, Release builds | PASS for tested scope | Retained analyzer 28/28; frontend 9/9; final TypeScript and architecture/localization pass; API/Worker Release builds remain valid from the accepted backend candidate; Vite build passes with the existing large-chunk advisory. |
 | Human/product and production boundary | OUTSTANDING | Explicit Product Owner visual acceptance is required; no production exposure, production capacity certification, or `MODULE COMPLETE` claim. |
 
-Final real-stack Playwright passed 2/2 on the accepted disposable PostgreSQL/API/AnalysisWorker stack. Exact run identifiers, runtime logs, source identity and inspected screenshots are listed in the linked acceptance record.
+Final real-stack Playwright passed 2/2 on the disposable PostgreSQL/API/AnalysisWorker stack. The final saved result is `01a27b1a-79c8-7d7a-a93a-3b423302d0f2`. Exact run identifiers, runtime logs, tested source fingerprint and inspected screenshots are listed in the linked acceptance record.
 
 ## Inventory Intelligence implementation acceptance — 2026-12-15
 

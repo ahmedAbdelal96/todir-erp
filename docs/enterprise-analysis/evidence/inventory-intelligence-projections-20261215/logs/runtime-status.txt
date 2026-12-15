@@ -1,10 +1,10 @@
-READY API pid=22884 http://127.0.0.1:5180/health
-READY AnalysisWorker pid=28396 http://127.0.0.1:5680/health/live
-READY Vite pid=14340 http://127.0.0.1:5273/
+READY API pid=21384 http://127.0.0.1:5180/health
+READY AnalysisWorker pid=18908 http://127.0.0.1:5680/health/live
+READY Vite pid=25788 http://127.0.0.1:5273/
 PlaywrightExit=0
-ServiceExit pid=14340 exit= after Playwright (null=running)
-ServiceExit pid=28396 exit= after Playwright (null=running)
-ServiceExit pid=22884 exit= after Playwright (null=running)
-Cleanup pid=22884 exited=True exit=-1
-Cleanup pid=28396 exited=True exit=-1
-Cleanup pid=14340 exited=True exit=-1
+ServiceExit pid=25788 exit= after Playwright (null=running)
+ServiceExit pid=18908 exit= after Playwright (null=running)
+ServiceExit pid=21384 exit= after Playwright (null=running)
+Cleanup pid=21384 exited=True exit=-1
+Cleanup pid=18908 exited=True exit=-1
+Cleanup pid=25788 exited=True exit=-1
