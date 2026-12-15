@@ -2,13 +2,15 @@
   "package": "TODIR Business Analysis & Decision Recommendations Design Pack",
   "version": "1.38-inventory-intelligence-presentation-closure-2026-12-15",
   "created_on": "2026-11-22",
-  "status": "READY_FOR_EXPLICIT_PRODUCT_OWNER_REVIEW",
+  "status": "ACCEPTED_BY_PRODUCT_OWNER_FOR_BOUNDED_INVENTORY_INTELLIGENCE_SCOPE",
   "phase": "INVENTORY_INTELLIGENCE_PRODUCT_UX_CORRECTION",
   "pinned_branch": "dev",
-  "pinned_sha": "f67da1787d9aaa5ad624dfd32a0967d00c40cbd4",
+  "pinned_sha": "6817dd3d9a3d70229b3f64f15c2c782db38a9c2d",
   "audited_on": "2026-12-15",
   "current_acceptance": {
-    "status": "READY_FOR_EXPLICIT_PRODUCT_OWNER_REVIEW",
+    "status": "ACCEPTED_BY_PRODUCT_OWNER",
+    "accepted_source_sha": "6817dd3d9a3d70229b3f64f15c2c782db38a9c2d",
+    "accepted_on": "2026-12-15",
     "evidence_path": "evidence/inventory-intelligence-projections-20261215/acceptance.md",
     "tested_source_base_sha": "f67da1787d9aaa5ad624dfd32a0967d00c40cbd4",
     "tested_source_snapshot_sha256": "0ec950285c08866c4b46495286345b61a7fe30cbb2898925fe73e0d0c200d431",
@@ -64,7 +66,7 @@
     "runtime_status_log": "evidence/inventory-intelligence-projections-20261215/logs/runtime-status.txt",
     "production_exposure": false,
     "module_complete": false,
-    "human_approval": "outstanding"
+    "human_approval": "accepted for this bounded scope; broader Inventory operational acceptance remains separate"
   },
   "sales_product_ux_20261208": {
     "status": "READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL",

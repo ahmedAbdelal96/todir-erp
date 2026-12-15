@@ -2,7 +2,7 @@
 
 ## Inventory Intelligence Product UX correction — 2026-12-15
 
-**Disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE`; see [final local evidence](evidence/inventory-intelligence-projections-20261215/acceptance.md). This bounded assignment refines the existing persisted projection presentation and does not claim module completion.
+**Disposition:** `ACCEPTED BY PRODUCT OWNER` at commit `6817dd3d9a3d70229b3f64f15c2c782db38a9c2d` on 2026-12-15; see [final local evidence](evidence/inventory-intelligence-projections-20261215/acceptance.md). This bounded assignment refines the existing persisted projection presentation and does not accept the wider Inventory Operational Excellence mission or claim module completion.
 
 | Requirement | Disposition | Evidence / exact boundary |
 |---|---|---|
@@ -15,15 +15,13 @@
 | Arabic RTL, English LTR, and responsive presentation | PASS for captured screens | Fresh 1440×900, 1280×800, English LTR, and Arabic 390×844 screenshots inspected; mobile header under 110px, business KPI in the initial viewport, accessible section picker, and no document overflow. |
 | Saved-result-first lifecycle, explicit refresh, cancellation, failure retention, review, revocation | PASS | Real-stack Playwright 2/2; exact run IDs, API/Worker logs, and persisted review/revocation outcomes recorded in the acceptance evidence. |
 | Focused backend/frontend tests, typecheck, architecture/localization, Release builds | PASS for tested scope | Retained analyzer 28/28; frontend 9/9; final TypeScript and architecture/localization pass; API/Worker Release builds remain valid from the accepted backend candidate; Vite build passes with the existing large-chunk advisory. |
-| Human/product and production boundary | OUTSTANDING | Explicit Product Owner visual acceptance is required; no production exposure, production capacity certification, or `MODULE COMPLETE` claim. |
+| Human/product and production boundary | Product Owner accepted this bounded Inventory Intelligence scope; other gates remain separate | Explicit acceptance is recorded at the stated SHA. No production exposure, production-capacity certification, broader Inventory operational acceptance, or `MODULE COMPLETE` claim follows from it. |
 
 Final real-stack Playwright passed 2/2 on the disposable PostgreSQL/API/AnalysisWorker stack. The final saved result is `01a27b1a-79c8-7d7a-a93a-3b423302d0f2`. Exact run identifiers, runtime logs, tested source fingerprint and inspected screenshots are listed in the linked acceptance record.
 
-## Inventory Intelligence implementation acceptance — 2026-12-15
+## Inventory Intelligence implementation acceptance — prior engineering snapshot, superseded 2026-12-15
 
-## Inventory Intelligence implementation acceptance — 2026-12-15
-
-Current bounded evidence: [local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md). This assignment is **NOT COMPLETE**; PASS applies only to the exact rows below and does not imply human or production acceptance.
+Current bounded evidence: [local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md). The Product Owner accepted the implementation at commit `6817dd3d9a3d70229b3f64f15c2c782db38a9c2d`; the rows below retain the earlier engineering snapshot and its exact evidence boundaries.
 
 | Requirement | Disposition | Evidence / exact boundary |
 |---|---|---|
@@ -44,7 +42,7 @@ Current bounded evidence: [local acceptance record](evidence/inventory-intellige
 | Optional source failure | PASS for injected timeouts | Sales, Manufacturing and Purchasing mid-page timeouts discard partial populations and suppress dependent purchasing decisions. Live outage certification is not claimed. |
 | POS completed-sale demand treatment | NOT APPLICABLE to outstanding demand | Completed POS checkout is fulfilled; its stock consumption is represented by Inventory issue movements. Counting completed checkout as open demand would double count. A future POS-owned unfulfilled commitment needs a distinct typed source contract. |
 | Historical stock/FX, warehouse-level value, financial turnover, PO arrival timing, unapproved slow-moving thresholds | DEFERRED / SUPPRESSED | Unsupported historical populations, rates, cost numerator, destination value allocation, dates or approved policy threshold are not fabricated. |
-| Current Inventory Intelligence disposition | **NOT COMPLETE** | Supported analysis verified; valued Sales return requires an owner cost-allocation contract. Human Product/Operational acceptance is separate. No production exposure or `MODULE COMPLETE`. |
+| Disposition in this historical snapshot | Superseded | Later owner-source/value evidence and Product Owner acceptance are recorded in the current acceptance section above and the linked final record. The broader Inventory Operational Excellence acceptance remains separate; no production exposure or `MODULE COMPLETE` is implied. |
 
 ## Current Product/UX acceptance — 2026-12-08
 

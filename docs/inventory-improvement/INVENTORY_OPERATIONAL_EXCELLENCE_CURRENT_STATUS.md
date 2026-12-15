@@ -1,10 +1,45 @@
 # Inventory Operational Excellence — Current Status
 
-The final bounded acceptance continuation below is authoritative current
-status. Later dated sections are retained as historical evidence snapshots
-and may describe dispositions that were subsequently superseded.
+The 2026-12-15 status below is authoritative. Later dated sections are retained
+as historical evidence snapshots and may describe dispositions that were
+subsequently superseded.
 
-## Final bounded acceptance continuation — 2026-12-14
+## Resumed integrated closure — 2026-12-15
+
+Current repository source is `6817dd3d9a3d70229b3f64f15c2c782db38a9c2d`;
+`dev` matched `origin/dev` at review. The individual 112-row ledger reconciles
+to 109 PASS, one approved non-blocking IN29 deferral, one Product Owner-deferred
+IN33 extended-capacity item, and human IN35 acceptance required. There are no
+remaining executable engineering gaps in the approved scope. Each PASS row
+retains its exact evidence/run and tested-source identity; this is not a claim
+that all historical cases were rerun together at the current SHA.
+
+- The latest shared Inventory/backend source was exercised by the accepted
+  Inventory Intelligence real-stack campaign: Inventory PostgreSQL 47/47,
+  Analysis 73/73, Sales 2/2, focused owner-source/read oracles 1/1 each, and
+  real browser/API/Worker/PostgreSQL 2/2. Logs and run identifiers are in
+  `../enterprise-analysis/evidence/inventory-intelligence-20261215/`.
+- Focused shared navigation/permission/route verification passed 44/44 after
+  the route updates: access, destination consistency and permission-manifest
+  audit tests. Command and scope are recorded in the checkpoint.
+- The final five-row operational closure remains the local run
+  `inv-final-five-row-closure-20261214`, tested at
+  `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`; per-row ledger evidence preserves
+  other exact source identities. No unchanged operational regression campaign
+  was repeated in this acceptance reconciliation.
+- IN29 remains a governed deferral; no new replenishment engine is in scope.
+  IN33 million-scale and extended capacity certification are Product
+  Owner-deferred and not passed. IN35 needs explicit human operational
+  sign-off. Automated UI interaction measurements are not human handling-time
+  measurements.
+- Operational engineering status: **READY FOR EXPLICIT OPERATIONAL
+  ACCEPTANCE**. Production certification and `MODULE COMPLETE` are not claimed.
+
+The Product Owner's acceptance of Inventory Intelligence at
+`6817dd3d9a3d70229b3f64f15c2c782db38a9c2d` closes that separate correction
+mission only.
+
+## Final bounded acceptance continuation — 2026-12-14 (historical evidence)
 
 Tested source commit: `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`.
 The remaining five executable rows are reconciled to PASS; current ledger

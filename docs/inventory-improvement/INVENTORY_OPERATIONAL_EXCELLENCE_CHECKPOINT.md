@@ -4,7 +4,42 @@ The opening checkpoint is authoritative current state. All later dated
 entries are historical recovery records and may contain superseded status
 statements; they are preserved as evidence history.
 
-## Current verified checkpoint — 2026-12-14
+## Current verified checkpoint — 2026-12-15
+
+The resumed review found no remaining executable requirement in the approved
+operational scope. The individual ledger has 112 rows: 109 PASS, IN29 as an
+approved non-blocking capability deferral, IN33 as Product Owner-deferred
+extended capacity, and IN35 awaiting human operational acceptance. All 109
+PASS rows retain their individual evidence and tested source identities; this
+summary does not claim that every historical test was rerun at one SHA.
+
+- Current repository source is `6817dd3d9a3d70229b3f64f15c2c782db38a9c2d`
+  (`dev` matched `origin/dev` at resume). The Product Owner separately accepted
+  the Inventory Intelligence scope at that exact commit; this does not replace
+  operational acceptance.
+- The latest shared Inventory/backend integration evidence at this source
+  includes Inventory PostgreSQL 47/47, Analysis 73/73, Sales 2/2, focused owner
+  source and read oracles 1/1 each, and real-stack browser 2/2. Exact run IDs,
+  environment, and limitations remain in
+  `../enterprise-analysis/evidence/inventory-intelligence-20261215/acceptance.md`. The
+  operational closure runs at `df37576684d2644d87e2d2d1d5d1395a0f3df3f4` and
+  earlier remain row-bound evidence; no unchanged broad campaign was repeated.
+- After the accepted route/localization changes, focused navigation access,
+  route consistency and permission-manifest tests passed **44/44** on the
+  current source: `node --test frontend/tests/navigation/navigation-access.test.ts frontend/tests/navigation/navigation-consistency.test.ts frontend/tests/navigation/permissions-manifest-audit.test.ts`.
+- IN29 remains outside the implementation scope (no replenishment engine);
+  IN33's million-scale/extended capacity work remains explicitly deferred and
+  is not a capacity claim. IN35 remains a human operational sign-off. Human
+  handling-time observation is separate from automated interaction counts.
+- Engineering disposition: `READY_FOR_EXPLICIT_OPERATIONAL_ACCEPTANCE`.
+  No production certification or `MODULE COMPLETE` claim is made.
+
+Skill/manual receipt for this continuation: root and scoped backend/frontend
+instructions, Product Engineering Principles, backend and frontend architect
+skills, the Inventory study/specification, and canonical Module 13 were
+consulted. The accepted Inventory Intelligence work was preserved.
+
+### Prior bounded implementation checkpoint — 2026-12-14 (historical)
 
 Tested source: `df37576684d2644d87e2d2d1d5d1395a0f3df3f4`.
 All five remaining executable rows from the bounded 32-row assignment are

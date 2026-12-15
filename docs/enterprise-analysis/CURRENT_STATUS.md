@@ -1,12 +1,12 @@
 # Current status
 
-## Inventory Intelligence Product UX correction — 2026-12-15
+## Inventory Intelligence Product UX correction — Product Owner accepted 2026-12-15
 
-**Authoritative disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE` for the bounded Inventory Intelligence frontend polish. The final evidence is [here](evidence/inventory-intelligence-projections-20261215/acceptance.md). Assignment baseline: `f67da1787d9aaa5ad624dfd32a0967d00c40cbd4`; the exact tested frontend source snapshot is pinned by SHA-256 in the manifest and acceptance record.
+**Authoritative disposition:** `ACCEPTED BY PRODUCT OWNER` at source commit `6817dd3d9a3d70229b3f64f15c2c782db38a9c2d` for the bounded Inventory Intelligence implementation and visual correction. The final evidence is [here](evidence/inventory-intelligence-projections-20261215/acceptance.md). Assignment baseline: `f67da1787d9aaa5ad624dfd32a0967d00c40cbd4`; the exact tested frontend source snapshot is pinned by SHA-256 in the manifest and acceptance record.
 
 The final affected run passed frontend unit tests **9/9**, TypeScript, localization verification, Vite production build, and focused real-stack Playwright **2/2** on one Chromium worker against 346 ordered migrations, canonical Development Seed, real PostgreSQL/API/AnalysisWorker/Vite. Analyzer tests **28/28** and API/AnalysisWorker Release builds remain from the accepted unchanged backend; no backend source changed. Persisted result `01a27b1a-79c8-7d7a-a93a-3b423302d0f2` displays authorized entity-wide value **37.25 EGP**. New browser assertions verify full-width recommendation content and separate action row, seven readable expiry columns with status/timing combined, quantity/UOM precision, and no page overflow. The final Arabic risk and recommendation screenshots were captured from this run and visually inspected.
 
-Financial formulas, owner-source contracts, authorization rules, backend projections, and operational workflows did not change in this frontend-only polish. Human Product Owner visual approval remains outstanding; production exposure and `MODULE COMPLETE` are not claimed. This section supersedes earlier same-day UX candidate records for this presentation scope only.
+The Product Owner's explicit acceptance closes the Inventory Intelligence correction mission at the stated source SHA. It does not approve production exposure, production capacity, the broader Inventory Operational Excellence mission, or `MODULE COMPLETE`. The Inventory Operational Excellence status is recorded separately in `../inventory-improvement/INVENTORY_OPERATIONAL_EXCELLENCE_CURRENT_STATUS.md`. This section supersedes earlier same-day UX candidate records for this presentation scope only.
 
 ## Inventory Intelligence implementation — 2026-12-15
 
