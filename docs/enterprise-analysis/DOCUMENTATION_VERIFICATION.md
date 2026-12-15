@@ -2,7 +2,7 @@
 
 ## Inventory Intelligence Product UX correction — 2026-12-15
 
-The current Product UX record is [the bounded local acceptance package](evidence/inventory-intelligence-projections-20261215/acceptance.md). The final visual refinement records analyzer tests 28/28 retained for the unchanged backend, frontend tests 7/7, TypeScript, architecture/localization, API/Worker Release builds retained from the accepted backend candidate, Vite build, real-stack browser 2/2, exact run IDs, matching local API/Worker/Vite logs, persisted numerical checks and fifteen inspected populated screenshots. Human Product Owner visual acceptance remains outstanding. This record supersedes earlier same-day Inventory Intelligence UX candidate claims only; underlying accepted owner-source evidence is reused.
+The current Product UX record is [the bounded local acceptance package](evidence/inventory-intelligence-projections-20261215/acceptance.md). The final visual refinement records frontend tests 9/9, TypeScript, architecture/localization, Vite build, real-stack browser 2/2, exact run IDs, matching local API/Worker/Vite logs, persisted numerical checks and fresh inspected screenshots. Analyzer tests 28/28 and API/Worker Release builds are retained from the accepted unchanged backend; this frontend-only task did not rerun them. Human Product Owner visual acceptance remains outstanding. This record supersedes earlier same-day Inventory Intelligence UX candidate claims only; underlying accepted owner-source evidence is reused.
 
 ## Inventory Intelligence final correction record — 2026-12-15
 

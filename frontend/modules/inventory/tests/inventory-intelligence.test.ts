@@ -11,6 +11,8 @@ import {
   inventoryProjectionIdentity,
   inventoryProductDisplayName,
   inventoryExpiryRecommendationRisk,
+  inventoryDaysUntilExpiryAtSnapshot,
+  compareInventoryDecimal,
   type InventoryAnalysisProjections,
   type InventoryAnalysisRun,
   type InventoryAnalysisRunRequest,
@@ -117,5 +119,18 @@ describe("Inventory Intelligence frontend contract", () => {
     assert.equal(inventoryExpiryRecommendationRisk({ lotId: "lot-near", productVariantId: "product-a" }, lotRisks), "NearExpiry");
     assert.equal(inventoryExpiryRecommendationRisk({ lotId: "lot-expired", productVariantId: "product-b" }, lotRisks), null);
     assert.equal(inventoryExpiryRecommendationRisk({ lotId: null, productVariantId: null }, lotRisks), null);
+  });
+
+  it("derives expiry day labels from the saved snapshot date, including invalid dates", () => {
+    assert.equal(inventoryDaysUntilExpiryAtSnapshot("2026-12-20", "2026-12-15"), 5);
+    assert.equal(inventoryDaysUntilExpiryAtSnapshot("2026-12-14", "2026-12-15"), -1);
+    assert.equal(inventoryDaysUntilExpiryAtSnapshot("2026-12-15", "2026-12-15"), 0);
+    assert.equal(inventoryDaysUntilExpiryAtSnapshot("not-a-date", "2026-12-15"), null);
+  });
+
+  it("ranks saved financial values exactly within their currency group", () => {
+    assert.equal(compareInventoryDecimal("100000000000000000.01", "100000000000000000.1"), -1);
+    assert.equal(compareInventoryDecimal("-2.50", "-10"), 1);
+    assert.equal(compareInventoryDecimal("1.2300", "1.23"), 0);
   });
 });

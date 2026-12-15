@@ -206,6 +206,7 @@ Analysis routes render the latest authorized, persisted compatible result on vis
 - A generic metric transport contract must not dictate the product experience. When required source facts lack business dimensions, add typed, backward-compatible, persisted projections to the saved result rather than rendering raw facts. Visual acceptance must prove populated decision support for the required decisions, not merely tabs, cards, and tables.
 - Put actionable recommendations ahead of secondary metrics. Show the observed exposure, responsible function, next step, and review state separately from any financial or operational execution. Load detailed evidence only on request and retain review authorization.
 - Use progressive disclosure for source coverage, limitations, technical metadata, detailed evidence, and saved history. Keep material incompleteness visible beside affected content.
+- Analytical cards describe business outcomes, keep essential content readable without truncation at ordinary desktop/mobile sizes, and derive relative dates from the saved snapshot. Visual acceptance inspects actual content readability, not overflow alone.
 - Analytical tabs, search, sorting, and presentation filters reuse the persisted result and must not enqueue computation. Only an explicit authorized Refresh/Start action may request a run.
 - Capture and personally inspect populated Arabic RTL, English LTR, desktop, and mobile viewport screenshots after the final relevant change. Visual evidence must show the actual saved result and state under review.
 

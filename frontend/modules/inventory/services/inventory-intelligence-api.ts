@@ -137,6 +137,37 @@ export function inventoryExpiryRecommendationRisk(
     (!recommendation.productVariantId || risk.productVariantId === recommendation.productVariantId))?.risk ?? null;
 }
 
+/** Signed calendar-day distance from the persisted analysis snapshot to expiry. */
+export function inventoryDaysUntilExpiryAtSnapshot(expiresOn: string, snapshotDate: string): number | null {
+  const expiry = Date.parse(`${expiresOn}T00:00:00.000Z`);
+  const snapshot = Date.parse(`${snapshotDate}T00:00:00.000Z`);
+  if (!Number.isFinite(expiry) || !Number.isFinite(snapshot)) return null;
+  return Math.round((expiry - snapshot) / 86_400_000);
+}
+
+/** Compares persisted base-ten values without converting the ranked amounts to binary floats. */
+export function compareInventoryDecimal(left: string | number, right: string | number): number {
+  const parse = (value: string | number) => {
+    const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+    if (!match) return null;
+    const integer = match[2]!.replace(/^0+(?=\d)/, "");
+    const fraction = (match[3] ?? "").replace(/0+$/, "");
+    const zero = integer === "0" && fraction.length === 0;
+    return { negative: match[1] === "-" && !zero, integer, fraction };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  if (!a || !b) return Number(left) - Number(right);
+  if (a.negative !== b.negative) return a.negative ? -1 : 1;
+  const sign = a.negative ? -1 : 1;
+  if (a.integer.length !== b.integer.length) return (a.integer.length < b.integer.length ? -1 : 1) * sign;
+  if (a.integer !== b.integer) return (a.integer < b.integer ? -1 : 1) * sign;
+  const fractionLength = Math.max(a.fraction.length, b.fraction.length);
+  const leftFraction = a.fraction.padEnd(fractionLength, "0");
+  const rightFraction = b.fraction.padEnd(fractionLength, "0");
+  return (leftFraction === rightFraction ? 0 : leftFraction < rightFraction ? -1 : 1) * sign;
+}
+
 export interface InventoryAnalysisResult {
   readonly runId: string;
   readonly code: typeof INVENTORY_INTELLIGENCE_CODE;

@@ -1,68 +1,63 @@
-# Inventory Intelligence persisted projections and product acceptance
+# Inventory Intelligence final visual refinement
 
-**Disposition:** Ready for explicit Product Owner visual acceptance for this bounded correction. This is local, non-production evidence. It does not declare Inventory module completion or production certification.
+**Disposition:** Ready for explicit Product Owner visual acceptance for this bounded frontend assignment. This is local, non-production evidence. It does not declare Inventory module completion or production certification.
 
-**Visual-refinement baseline:** `fa9c3188c426b15b105ddd44a33689220501b195`  
-**Tested source snapshot:** SHA-256 `99acf353745c82682ceff9d90119974b4afa8d0960a6025b6d54ee7a5fc97596` over the seven listed frontend source/test files; the pushed commit is reported with delivery.  
-**Scope:** typed, persisted Inventory Intelligence projections and populated Arabic/English analytical presentation. Previously accepted owner-source, authorization and saved-result behavior was reused; the suspended Inventory Operational Excellence mission was not resumed.
+**Starting baseline:** `3e951650ce3557b5b46e63f87d83f50ecc41f6a6`  
+**Tested source snapshot:** SHA-256 `7d47765715b474a29d3aa493d0c1bbab49e59a4825111864ade2575889e0e276` over the seven frontend source/test files listed in `manifest.json`; generated from sorted relative paths and their SHA-256 hashes.  
+**Scope:** final visual refinement of the existing persisted Inventory Intelligence projections. No backend, API, migration, analyzer, or financial policy change was made.
 
-**Governance receipt:** reviewed and followed repository `AGENTS.md`, `PRODUCT_ENGINEERING_PRINCIPLES.md`, `frontend/AGENTS.md`, and `.agents/skills/erp-frontend-architect/SKILL.md` (including the applicable discovery, UX, domain-safety, localization and visual acceptance gates).
+**Governance receipt:** followed repository `AGENTS.md`, `PRODUCT_ENGINEERING_PRINCIPLES.md`, `frontend/AGENTS.md`, and `.agents/skills/erp-frontend-architect/SKILL.md`, including its discovery, pre-code, UX, domain-safety, localization, and visual acceptance gates. The existing analytical product UX standard now requires readable, wrapped business content on desktop/mobile, snapshot-relative dates, and visual review of content readability rather than overflow alone.
 
-## Delivered behavior
+## Delivered presentation
 
-- The analyzer persists typed summary, product/scope availability, demand coverage, movement, product/category value, lot risk, operational risk, and recommendation identity projections alongside the existing saved result.
-- Stable product, warehouse/scope, category and lot identities drive grouping. Display names are presentation only.
-- Availability separates physical, reserved, free, confirmed demand, covered demand, uncovered demand and supported open supply by compatible product/UOM scope. The saved projection in the fixture records demand `10`, covered `6`, uncovered `4` (60%/40%). Old saved snapshots that omit the optional coverage fields deserialize with null values; absent demand remains unknown rather than zero.
-- Movement distinguishes observed gross issues from eligible net consumption and does not label zero observed consumption as obsolete stock.
-- Value concentration is grouped by product/category and currency, gated by value permission, and is not inferred from sampled evidence or recommendation limits.
-- Expired and near-expiry lots are separate, identified risk rows. Unsupported valuation, historical FX, turnover, replenishment, and unapproved materiality claims remain suppressed.
-- The refined overview presents prominent business KPI numbers, separate expired/near-expiry/operational indicators, authorized values where the persisted scope permits, a persisted covered/uncovered demand comparison, and compact prioritized exceptions. Full explanations remain in recommendation details. Navigation, view changes and filters use the saved result and do not start new analysis jobs.
-- Availability has a readable product-first five-column layout, searchable localized product names, one UOM label per row, expandable secondary stock details and a table-local horizontal scroller. Movement ranking uses comparable coverage days; value totals stay separated by currency and use persisted projections.
-- Expiry recommendation titles follow the matching persisted lot-risk identity: expired stock is labeled expired, near-expiry stock is labeled accordingly, and an unmatched recommendation uses the generic expiry-review label.
-- The 390×844 Arabic mobile view keeps the business indicators and demand visualization accessible in the initial viewport while retaining the existing accessible mobile section picker.
-- The existing result lifecycle, evidence details, recommendation review, permission revocation, scope handling, RTL/LTR and mobile layout remain in place.
-
-## Independent numerical and persistence checks
-
-- Focused PostgreSQL-backed analyzer tests: `28/28 PASS`, including saved-projection serialization/backward compatibility and independently stated demand coverage expectations.
-- The live owner-source comparison captured physical/reserved totals by UOM: `EA 5/0`, `KG 13/2`, `PACK 9/2`. This deliberately preserves the observed distinction between physical and reserved amounts; it does not rewrite source quantities to make a row appear intuitive.
-- Persisted carrying-value oracle: **21.25 EGP**, independently reconciled to owner-source values. Permission-restricted result omits protected financial details.
-- The final visual acceptance persisted run and review under `01a27abf-a4db-7086-bdf5-8c7476399185`; concurrent idempotency intent `01a27abf-766e-7232-87d9-364ca4787da2`. The authorized entity-wide value screen shows the persisted summary total **37.25 EGP**, with the independently reconciled product value **21.25 EGP**; branch-scoped value remains correctly suppressed.
-- The same real-stack journey recorded cancelled run `01a27ac0-0371-75f2-adcf-0d5fd12e328a`, warehouse-scoped run `01a27ac0-0c65-764a-9ee4-7a083a884028`, issue and transfer runs `01a27ac0-293a-77b6-ad8a-4b9d47679fad` / `01a27ac0-51fd-7002-86a4-3af499969ae3`, permission-revocation run `01a27ac0-6c3a-7afa-8dde-335622cd9411`, and failed source-lifecycle run `01a27ac0-7f6f-7429-9dff-8a950edfb173`.
-- Warehouse-scoped saved run: `01a27a52-5607-712d-8788-2a89de9a463c`.
-- Issue and reversal analysis runs: `01a27a52-6292-7024-abc0-75038def020b` and `01a27a52-89f9-70e0-a14d-084311cd0fc7`.
-- Permission-revocation run: `01a27a52-a151-740c-b4ca-02836592e019`; the revoked source was denied and the unauthorized cached result removed.
-- Failed source-lifecycle run `01a27a52-be74-7212-97fc-edf069285ae9` preserved the previously published result. Cancelled refresh `01a27a52-2c04-7993-ad0e-31bdb642e7c6` likewise left the prior result available.
-- Result/evidence/recommendation access after revocation and cross-entity denial were exercised against run `01a27a51-eef1-7e07-a1fd-775f7d828b32`.
+- The overview has a compact header and refresh action; the shell remains the source for legal entity/branch context. Saved snapshot, run time, period, and source completeness remain visible.
+- KPI and expiry/exception indicators navigate to the relevant saved-result view. They do not start an analysis job. Missing authorized value is stated as unavailable without presenting a zero or oversized empty card.
+- Demand coverage shows covered/uncovered percentages and quantities, per-row partial-source status, and accessible semantic colors directly below the KPIs. Prioritized exceptions remain compact; full explanations stay in details.
+- Authorized financial totals and product/category concentration are grouped by currency. Horizontal bars compare persisted values only within each currency. Branch-scoped values remain suppressed.
+- Availability presents product, free stock, confirmed demand, uncovered demand, and review action together at desktop width, with one UOM per row, expandable secondary stock details, search, and table-local scrolling on narrow screens.
+- Movement and risk tables now size their table wrappers to the content viewport. Long lot identities, risk labels, and actions wrap without overlapping adjacent columns. Expiry rows retain product, lot, warehouse, quantity/UOM, date, persisted risk state, and days relative to the saved snapshot.
+- Recommendations wrap complete titles and explanations; observed amounts remain explicitly observed exposure, not predicted savings or guaranteed impact. English interface labels stay English while legitimate Arabic business data is preserved.
+- The Arabic mobile header is under the tested 110px bound, the first KPI remains in the initial viewport, the existing accessible section picker remains available, and the document has no horizontal overflow.
 
 ## Verification
 
-One local disposable PostgreSQL acceptance runtime (`TestId=invintel-projections-20261215`) applied 346 ordered migration scripts across 31 module manifests, then canonical Development Seed `2026-10-10`. The real API, AnalysisWorker, PostgreSQL and browser were used. The runner and its owned API/Worker/Vite processes completed cleanup; no shared development database or volume was reset.
+Final local real-stack run used `.\artifacts\tmp\inventory-intelligence-ux-acceptance.ps1`, the existing disposable PostgreSQL runner with `TestId=invintel-projections-20261215`, `-SeedDevelopment`, 346 ordered scripts across 31 module manifests, and canonical Development Seed `2026-10-10`. The actual API, AnalysisWorker, PostgreSQL, Vite preview, and one-worker Chromium Playwright ran together. Owned processes and disposable database storage were cleaned by the runner.
 
-- `dotnet test backend/Tests/Todir.Tests.csproj -c Release --no-restore --filter FullyQualifiedName~InventoryIntelligenceAnalyzerTests`: **28/28 passed**.
-- `node --test frontend/modules/inventory/tests/inventory-intelligence.test.ts`: **7/7 passed**, including locale-specific Catalog naming and persisted expiry-risk label selection.
-- `pnpm typecheck`: passed.
-- `pnpm run architecture:frontend`: passed, including frontend localization verification.
-- `pnpm --dir frontend build`: passed; existing large-chunk advisory remains.
-- API Release build: passed, 0 warnings / 0 errors.
-- AnalysisWorker Release build: passed, 0 warnings / 0 errors.
-- Real-stack Playwright `frontend/tests/e2e/inventory-intelligence-real-stack.spec.ts`: **2/2 passed**, one Chromium worker. The final run additionally asserted the overview visualization, business indicators, five availability columns, searchable product rows, expandable stock details, readable product-cell width, locale-specific names, expiry title classification, and mobile first-viewport KPI. Existing checks still prove saved-result-first behavior, no implicit run, persisted result/review, cancellation/failure retention, scope, permission revocation and cross-entity denial.
+- `node --test frontend/modules/inventory/tests/inventory-intelligence.test.ts`: **9/9 passed**.
+- `pnpm typecheck`: **passed** after the final source/test changes.
+- `pnpm run architecture:frontend`: **passed**, including localization resource parity and hardcoded-copy guard.
+- `pnpm --dir frontend build`: **passed**. Existing advisory: two application chunks exceed 500 KB. Local Node is `24.15.0`; the repository requests `24.13.0`.
+- Real-stack `frontend/tests/e2e/inventory-intelligence-real-stack.spec.ts`: **2/2 passed**, one Chromium worker. It covers saved-result-first/no implicit run, explicit refresh, populated projections, financial values, recommendations/evidence, review persistence, cancellation/failure retention, scope changes, permission revocation, cross-entity isolation, mobile layout, and desktop visibility of all primary availability and expiry columns.
+- The API and AnalysisWorker Release builds were not rerun because no backend files changed; their passing results remain from the accepted backend baseline.
 
-Matching process output is in `logs/api.stdout.log`, `logs/analysis-worker.stdout.log`, and `logs/vite.stdout.log`; error streams are also retained. The exact Playwright run and service exit/readiness records are in `logs/playwright.log` and `logs/runtime-status.txt`.
+Final browser run identifiers:
+
+- Saved result / persisted review: `01a27b02-639d-77d6-8b93-5e32e5ee2d1b`.
+- Concurrent equivalent intent: `01a27b02-3510-72de-b16e-b0bd5096a74d`.
+- Cancelled refresh: `01a27b02-a331-75c3-94ad-8cdede72dcaf`.
+- Warehouse-scoped run: `01a27aff-3173-7586-b652-4e16ae55630f`.
+- Issue and reversal classification runs: `01a27b02-c89f-72b8-88f9-0ea3f95567f1` and `01a27b02-e816-7781-abeb-163d79eaa72a`.
+- Permission-revocation/source-lifecycle run: `01a27b03-01c4-77dc-b6ec-3e1af5c85f59` (completed; unauthorized cached result removed).
+- Failed source-lifecycle refresh: `01a27b03-1fb8-7ac6-9dc7-084788a3a269` (failed as injected; prior published result preserved).
+- Result/evidence/recommendation resource revocation and cross-entity denial were confirmed against the persisted result above.
+- Authorized entity-wide value summary: **37.25 EGP**; the independently reconciled product amount remains **21.25 EGP**. Branch-scoped carrying value remains suppressed.
+
+The final Playwright log contains the measured expiry-table column geometry and `2 passed (1.4m)`. Service readiness/exit status is in `logs/runtime-status.txt`; matching API, AnalysisWorker, Vite output/error streams are retained beside it. An earlier focused run exposed the mobile header height and the risk-table no-wrap issue; both were corrected before this final passing run.
 
 ## Inspected screenshots
 
-All screenshots below were captured from the final passing real-stack run and opened for visual inspection. Desktop screenshots use a 1440×900 viewport; the Arabic mobile capture uses 390×844. The Arabic overview shows the demand chart and compact exceptions. Availability quantities and UOMs are readable without document overflow. Entity-wide value is separated by currency and displays a meaningful authorized total; branch scope does not disclose value. Expired and near-expiry lots remain distinct. English copy is LTR while Arabic catalog names remain legitimate business data in Arabic mode.
+All listed images were captured from the final passing local run and visually opened after the last code change. Desktop viewports are 1440×900 unless noted; mobile is Arabic 390×844.
 
 | View | Evidence |
 |---|---|
 | Arabic populated overview and demand coverage | [ar-inventory-overview-1440.png](screenshots/ar-inventory-overview-1440.png) |
-| Availability | [ar-availability-1440.png](screenshots/ar-availability-1440.png) |
-| Product movement and nonmoving stock | [ar-movement-1440.png](screenshots/ar-movement-1440.png) |
-| Authorized financial values | [ar-financial-values.png](screenshots/ar-financial-values.png) |
-| Restricted financial values | [ar-financial-restricted.png](screenshots/ar-financial-restricted.png) |
-| Expired/near-expiry and operational risks | [ar-risks-1440.png](screenshots/ar-risks-1440.png) |
-| Recommendation evidence and source | [ar-recommendation-evidence-1440.png](screenshots/ar-recommendation-evidence-1440.png) |
+| Arabic overview, 1280×800 | [ar-inventory-overview-1280x800.png](screenshots/ar-inventory-overview-1280x800.png) |
+| Product availability and primary quantities | [ar-availability-1440.png](screenshots/ar-availability-1440.png) |
+| Movement and nonmoving analysis | [ar-movement-1440.png](screenshots/ar-movement-1440.png) |
+| Authorized financial total and currency-ranked bars | [ar-financial-values.png](screenshots/ar-financial-values.png) |
+| Restricted financial view | [ar-financial-restricted.png](screenshots/ar-financial-restricted.png) |
+| Lot expiry and operational risks | [ar-risks-1440.png](screenshots/ar-risks-1440.png) |
+| Recommendation evidence details | [ar-recommendation-evidence-1440.png](screenshots/ar-recommendation-evidence-1440.png) |
 | Recommendation list | [ar-recommendations-1440.png](screenshots/ar-recommendations-1440.png) |
 | Saved history | [ar-history-1440.png](screenshots/ar-history-1440.png) |
 | English overview | [en-inventory-overview-1440.png](screenshots/en-inventory-overview-1440.png) |
@@ -72,4 +67,4 @@ All screenshots below were captured from the final passing real-stack run and op
 
 ## Boundaries
 
-This evidence supports the bounded analytical projections and presentation correction only. It does not claim live optional-source outage certification, historical valuation/FX, production capacity, Inventory Operational Excellence completion, production exposure, or `MODULE COMPLETE`. Explicit Product Owner visual acceptance remains outstanding.
+This acceptance is limited to the requested Inventory Intelligence presentation. Existing saved-result, evidence, permission, and financial contracts were preserved. It does not certify optional-source outages, historical valuation/FX, production capacity, or the separate Inventory Operational Excellence mission. Explicit Product Owner visual acceptance remains outstanding. Production exposure and `MODULE COMPLETE` are not claimed.

@@ -32,6 +32,8 @@ import {
   inventoryProjectionIdentity,
   inventoryProductDisplayName,
   inventoryExpiryRecommendationRisk,
+  inventoryDaysUntilExpiryAtSnapshot,
+  compareInventoryDecimal,
   isExactInventoryAnalysisMatch,
   type InventoryAnalysisEvidence,
   type InventoryAnalysisFilters,
@@ -65,11 +67,19 @@ const ANALYSIS_PERMISSIONS = [
 
 const INVENTORY_ANALYSIS_VIEWS = ["overview", "availability", "movement", "value", "risks", "recommendations", "history"] as const;
 type InventoryAnalysisView = (typeof INVENTORY_ANALYSIS_VIEWS)[number];
+type InventoryExpiryFilter = "all" | "expired" | "near-expiry";
 const INVENTORY_ANALYSIS_PAGE_SIZE = 10;
 const ARIA_SORT_VALUES = { ascending: "ascending", descending: "descending", none: "none" } as const;
 
 function priorityRank(priority: string): number {
   return ({ Critical: 4, High: 3, Medium: 2, Low: 1 } as Readonly<Record<string, number>>)[priority] ?? 0;
+}
+
+function valueBarWidth(amount: string | number, maximum: string | number): number {
+  const value = Number(amount);
+  const max = Number(maximum);
+  if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value <= 0) return 0;
+  return Math.min(100, (value / max) * 100);
 }
 
 function today(timeZone?: string): string {
@@ -190,6 +200,8 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   const { t, i18n } = useTranslation("inventory");
   const [params, setParams] = useSearchParams();
   const requestedView = params.get("view");
+  const requestedExpiryFilter = params.get("risk");
+  const activeExpiryFilter: InventoryExpiryFilter = requestedExpiryFilter === "expired" || requestedExpiryFilter === "near-expiry" ? requestedExpiryFilter : "all";
   const [productSearch, setProductSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [tablePage, setTablePage] = useState(0);
@@ -362,7 +374,6 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   const shownResult = resultQuery.data;
   const details = shownResult?.inventory;
   const projections = details?.projections ?? null;
-  const displayedBranchId = details ? details.branchId : branchId;
   const recommendationsList = recommendations.data ?? [];
   const presentationProductVariantIds = [...new Set([
     ...(projections?.availability.map((row) => row.productVariantId) ?? []),
@@ -420,12 +431,6 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     ? t("intelligence.completeness.complete")
     : details ? t("intelligence.completeness.partial") : t("intelligence.completeness.unavailable");
   const completenessTone = details?.completeness === "Complete" ? "#166534" : details ? "#9a3412" : "var(--color-content-muted)";
-  const branchName = displayedBranchId
-    ? outlet?.branches?.find((item) => item.id === displayedBranchId)?.name ?? t("intelligence.branchScopeUnavailable")
-    : t("intelligence.allAuthorizedBranches");
-  const warehouseName = details?.warehouseId
-    ? warehouses.find((warehouse) => warehouse.id === details.warehouseId)?.name ?? t("intelligence.warehouseScopeUnavailable")
-    : null;
   const carryingValues = canReadValue ? metrics.filter((metric) => metric.code === "carrying-value") : [];
   const headlineValue = projections && canReadValue
     ? projections.summary.carryingValueByCurrency.map((value) => ({ amount: value.amount, currencyCode: value.currencyCode, unitCode: "", code: "carrying-value", count: 0 } as (typeof metrics)[number]))
@@ -506,9 +511,22 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     .sort((left, right) => (left.coverageDays ?? Number.POSITIVE_INFINITY) - (right.coverageDays ?? Number.POSITIVE_INFINITY) || left.unitCode.localeCompare(right.unitCode, i18n.language) ||
       productLabel(left.productVariantId, left.productLabel).localeCompare(productLabel(right.productVariantId, right.productLabel), i18n.language)) ?? [];
   const projectionValueRows = canReadValue ? projections?.productValues.filter((row) => (categoryFilter === "all" || row.categoryId === categoryFilter) && matchesProductSearch(row.productVariantId, row.productLabel))
-    .sort((left, right) => left.currencyCode.localeCompare(right.currencyCode) || productLabel(left.productVariantId, left.productLabel).localeCompare(productLabel(right.productVariantId, right.productLabel), i18n.language)) ?? [] : [];
+    .sort((left, right) => left.currencyCode.localeCompare(right.currencyCode) || compareInventoryDecimal(String(right.carryingValue), String(left.carryingValue)) || productLabel(left.productVariantId, left.productLabel).localeCompare(productLabel(right.productVariantId, right.productLabel), i18n.language)) ?? [] : [];
   const projectionCategoryRows = canReadValue ? projections?.categoryValues.filter((row) => categoryFilter === "all" || row.categoryId === categoryFilter) ?? [] : [];
-  const projectionLotRisks = projections?.lotRisks.filter((row) => (categoryFilter === "all" || row.categoryId === categoryFilter) && matchesProductSearch(row.productVariantId, row.productLabel))
+  const projectionValueGroups = [...new Set(projectionValueRows.map((row) => row.currencyCode))].map((currencyCode) => ({
+    currencyCode,
+    rows: projectionValueRows.filter((row) => row.currencyCode === currencyCode)
+      .sort((left, right) => compareInventoryDecimal(String(right.carryingValue), String(left.carryingValue)) ||
+        productLabel(left.productVariantId, left.productLabel).localeCompare(productLabel(right.productVariantId, right.productLabel), i18n.language))
+  }));
+  const projectionCategoryGroups = [...new Set(projectionCategoryRows.map((row) => row.currencyCode))].map((currencyCode) => ({
+    currencyCode,
+    rows: projectionCategoryRows.filter((row) => row.currencyCode === currencyCode)
+      .sort((left, right) => compareInventoryDecimal(String(right.carryingValue), String(left.carryingValue)) ||
+        left.categoryLabel.localeCompare(right.categoryLabel, i18n.language))
+  }));
+  const projectionLotRisks = projections?.lotRisks.filter((row) => (categoryFilter === "all" || row.categoryId === categoryFilter) &&
+    (activeExpiryFilter === "all" || row.risk === (activeExpiryFilter === "expired" ? "Expired" : "NearExpiry")) && matchesProductSearch(row.productVariantId, row.productLabel))
     .sort((left, right) => left.risk.localeCompare(right.risk) || left.expiresOn.localeCompare(right.expiresOn) || productLabel(left.productVariantId, left.productLabel).localeCompare(productLabel(right.productVariantId, right.productLabel), i18n.language)) ?? [];
   const projectionOperationalRisks = projections?.operationalRisks.filter((row) => matchesProductSearch(row.productVariantId, row.productLabel)) ?? [];
   const riskProjectionPageCount = Math.max(...["Expired", "NearExpiry"].map((risk) => projectionLotRisks.filter((item) => item.risk === risk).length), projectionOperationalRisks.length);
@@ -533,7 +551,11 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   </div> : null;
   const changeView = (key: React.Key) => {
     setTablePage(0);
-    updateParams(setParams, { view: key === "overview" ? null : String(key) });
+    updateParams(setParams, { view: key === "overview" ? null : String(key), risk: String(key) === "risks" ? params.get("risk") : null });
+  };
+  const changeExpiryView = (risk: InventoryExpiryFilter) => {
+    setTablePage(0);
+    updateParams(setParams, { view: "risks", risk: risk === "all" ? null : risk });
   };
   const presentationFilters = (allowSearch: boolean) => <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))", gap: "0.75rem", marginBlockEnd: "0.75rem" }}>
     {allowSearch && <TextField label={t("intelligence.filterResultByProduct")} value={productSearch} onChange={(value) => { setProductSearch(value); setTablePage(0); setValueSharePage(0); }} />}
@@ -594,25 +616,35 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     const localized = t(`intelligence.ruleActions.${actionKey}`, { defaultValue: "" });
     return localized || (isArabic ? recommendation.suggestedAction ?? t("intelligence.actionUnavailable") : t("intelligence.actionUnavailable"));
   };
+  const expiryRelativeLabel = (expiresOn: string) => {
+    const days = details ? inventoryDaysUntilExpiryAtSnapshot(expiresOn, details.snapshotDate) : null;
+    if (days === null) return "—";
+    if (days > 0) return t("intelligence.daysRemaining", { count: days });
+    if (days < 0) return t("intelligence.daysOverdue", { count: Math.abs(days) });
+    return t("intelligence.expiredOnSnapshot");
+  };
   const recommendationCard = (recommendation: InventoryAnalysisRecommendation, compact = false) => {
     const destination = canOpenInventoryRuleRoute(recommendation.ruleCode, can) ? recommendationDestination(recommendation.ruleCode) : undefined;
-    return <article key={recommendation.id} data-testid="inventory-recommendation-card" style={{ display: "grid", gap: "0.45rem", padding: compact ? "0.75rem" : "1rem", background: "#fff", border: "1px solid #cbd5e1", borderInlineStart: `4px solid ${recommendation.priority === "Critical" ? "#b91c1c" : recommendation.priority === "High" ? "#c2410c" : "#2563eb"}`, borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: "0.75rem", flexWrap: "wrap" }}>
-        <div style={{ minWidth: 0 }}><h3 style={{ margin: 0, fontSize: "0.95rem" }}>{recommendationRuleLabel(recommendation)}</h3>
-          {recommendation.subjectLabel && <p style={{ margin: "0.3rem 0 0", fontWeight: 600 }}><bdi>{productLabel(recommendation.productVariantId, recommendation.subjectLabel)}</bdi></p>}
+    return <article key={recommendation.id} data-testid="inventory-recommendation-card" className={`inventory-intelligence-recommendation${compact ? " inventory-intelligence-recommendation--compact" : ""}`} style={{ borderInlineStartColor: recommendation.priority === "Critical" ? "#b91c1c" : recommendation.priority === "High" ? "#c2410c" : "#2563eb" }}>
+      <div className="inventory-intelligence-recommendation-heading">
+        <div className="inventory-intelligence-recommendation-main">
+          <h3>{recommendationRuleLabel(recommendation)}</h3>
+          {recommendation.subjectLabel && <p className="inventory-intelligence-recommendation-product"><bdi>{productLabel(recommendation.productVariantId, recommendation.subjectLabel)}</bdi></p>}
         </div>
-        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ padding: "0.2rem 0.5rem", borderRadius: "999px", background: "var(--color-surface-subtle)", fontSize: "0.75rem" }}>{priorityLabel(recommendation.priority)}</span>
-          <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>{t(`intelligence.status.${recommendation.status}`, { defaultValue: t("intelligence.status.unknown") })}</span>
+        <div className="inventory-intelligence-recommendation-state">
+          <span className={`inventory-intelligence-priority inventory-intelligence-priority--${recommendation.priority.toLowerCase()}`}>{priorityLabel(recommendation.priority)}</span>
+          <span className="inventory-intelligence-recommendation-status">{t(`intelligence.status.${recommendation.status}`, { defaultValue: t("intelligence.status.unknown") })}</span>
         </div>
       </div>
-      {!compact && <p style={{ margin: 0, lineHeight: 1.5 }}>{isArabic ? recommendation.explanation : recommendation.explanationEn ?? t("intelligence.recommendationExplanationUnavailable")}</p>}
-      {compact && <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}><strong>{t("intelligence.nextStepTitle")}:</strong> {recommendationAction(recommendation)}</p>}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}>{t("intelligence.responsibleFunction")}: {recommendationOwner(recommendation.ownerFunction)}</span>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          {recommendation.quantity != null && recommendation.unitCode && <span>{t("intelligence.observedQuantity")}: <QuantityDisplay value={{ value: String(recommendation.quantity), unitOfMeasure: recommendation.unitCode }} /></span>}
-          {recommendation.amount != null && recommendation.currency && canReadValue && <span>{t("intelligence.observedAmount")}: <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></span>}
+      {!compact && <p className="inventory-intelligence-recommendation-explanation">{isArabic ? recommendation.explanation : recommendation.explanationEn ?? t("intelligence.recommendationExplanationUnavailable")}</p>}
+      <div className="inventory-intelligence-recommendation-context">
+        <span><strong>{t("intelligence.responsibleFunction")}:</strong> {recommendationOwner(recommendation.ownerFunction)}</span>
+        {recommendation.quantity != null && recommendation.unitCode && <span><strong>{t("intelligence.observedQuantity")}:</strong> <QuantityDisplay value={{ value: String(recommendation.quantity), unitOfMeasure: recommendation.unitCode }} /></span>}
+        {recommendation.amount != null && recommendation.currency && canReadValue && <span><strong>{t("intelligence.observedAmount")}:</strong> <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></span>}
+      </div>
+      <div className="inventory-intelligence-recommendation-actions">
+        <span className="inventory-intelligence-recommendation-action-label"><strong>{t("intelligence.nextStepTitle")}:</strong> {recommendationAction(recommendation)}</span>
+        <div className="inventory-intelligence-recommendation-buttons">
           {allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.openDetails")}</Button>}
           {destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
         </div>
@@ -637,16 +669,12 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   return (
     <main className="inventory-intelligence-page" style={{ display: "grid", gap: "0.8rem", padding: "1rem", minWidth: 0 }} data-testid="inventory-intelligence-page">
       <header className="inventory-intelligence-header">
-        <div style={{ minWidth: 0 }}>
+        <div className="inventory-intelligence-header-main">
           <h1 className="inventory-intelligence-title">{t("intelligence.title")}</h1>
-          <p className="inventory-intelligence-subtitle">{t("intelligence.subtitle")}</p>
-          <p className="inventory-intelligence-scope">
-            <bdi>{outlet?.legalEntityName ?? t("intelligence.currentCompany")}</bdi> · {branchName}{warehouseName && <> · {warehouseName}</>}
-          </p>
           <div className="inventory-intelligence-run-meta">
             <span data-testid="inventory-analysis-completeness" style={{ color: completenessTone, fontWeight: 700 }}>{completenessLabel}</span>
-            {details && <span style={{ color: "var(--color-content-muted)" }}>· {t("intelligence.snapshotDate")} <LocalDateDisplay value={details.snapshotDate} /> · {t("intelligence.periodMeaning")} <LocalDateDisplay value={details.activityFrom} /> — <LocalDateDisplay value={details.activityTo} /></span>}
-            {shownResult && <span style={{ color: "var(--color-content-muted)" }}>· {t("intelligence.lastSuccessfulAnalysis")} <DateTimeDisplay value={shownResult.publishedAt} type="datetime" /></span>}
+            {shownResult && <span className="inventory-intelligence-last-run">{t("intelligence.lastSuccessfulAnalysis")}: <DateTimeDisplay value={shownResult.publishedAt} type="datetime" /></span>}
+            {details && <span className="inventory-intelligence-period">{t("intelligence.snapshotDate")} <LocalDateDisplay value={details.snapshotDate} /> · {t("intelligence.periodMeaning")} <LocalDateDisplay value={details.activityFrom} /> — <LocalDateDisplay value={details.activityTo} /></span>}
           </div>
         </div>
         <div className="inventory-intelligence-refresh">
@@ -722,23 +750,20 @@ export function InventoryIntelligencePage(): React.JSX.Element {
           <div className="inventory-intelligence-overview">
             <div className="inventory-intelligence-kpis" data-testid="inventory-intelligence-kpis">
               {projections && <>
-                <article data-testid="inventory-intelligence-kpi" className="inventory-intelligence-kpi inventory-intelligence-kpi--shortage">
+                <Button variant="ghost" className="inventory-intelligence-kpi inventory-intelligence-kpi-button inventory-intelligence-kpi--shortage" data-testid="inventory-intelligence-kpi" aria-label={t("intelligence.kpis.uncoveredDemandProducts")} onPress={() => changeView("availability")}>
                   <h2>{t("intelligence.kpis.uncoveredDemandProducts")}</h2>
                   <strong>{projections.summary.productsWithUncoveredDemand.toLocaleString(i18n.language)}</strong>
-                </article>
-                <article data-testid="inventory-intelligence-kpi" className="inventory-intelligence-kpi inventory-intelligence-kpi--nonmoving">
+                </Button>
+                <Button variant="ghost" className="inventory-intelligence-kpi inventory-intelligence-kpi-button inventory-intelligence-kpi--nonmoving" data-testid="inventory-intelligence-kpi" aria-label={t("intelligence.kpis.nonmovingProducts")} onPress={() => changeView("movement")}>
                   <h2>{t("intelligence.kpis.nonmovingProducts")}</h2>
                   <strong>{projections.summary.productsWithPositiveStockNoObservedConsumption.toLocaleString(i18n.language)}</strong>
-                </article>
+                </Button>
               </>}
-              {headlineValue.length > 0 && <article data-testid="inventory-intelligence-kpi" className="inventory-intelligence-kpi inventory-intelligence-kpi--value">
+              {headlineValue.length > 0 && <Button variant="ghost" className="inventory-intelligence-kpi inventory-intelligence-kpi-button inventory-intelligence-kpi--value" data-testid="inventory-intelligence-kpi" aria-label={t("intelligence.kpis.carryingValue")} onPress={() => changeView("value")}>
                 <h2>{t("intelligence.kpis.carryingValue")}</h2>
                 <div>{headlineValue.map((metric) => <strong key={metric.currencyCode}><MoneyDisplay value={{ amount: String(metric.amount), currency: metric.currencyCode! }} /></strong>)}</div>
-              </article>}
-              {projections && canReadValue && headlineValue.length === 0 && <article data-testid="inventory-intelligence-kpi" className="inventory-intelligence-kpi inventory-intelligence-kpi--value">
-                <h2>{t("intelligence.kpis.carryingValue")}</h2>
-                <span>{details?.branchId || details?.warehouseId ? t("intelligence.valueUnavailableForScope") : t("intelligence.valueUnavailableTitle")}</span>
-              </article>}
+              </Button>}
+              {projections && canReadValue && headlineValue.length === 0 && <p className="inventory-intelligence-value-unavailable" data-testid="inventory-intelligence-value-unavailable">{t("intelligence.kpis.valueUnavailable")}</p>}
               {!projections && headlineCountAvailable && <article data-testid="inventory-intelligence-kpi" className="inventory-intelligence-kpi">
                 <h2>{t("intelligence.kpis.reviewItems")}</h2>
                 <strong>{t("intelligence.kpis.reviewItemsValue", { count: recommendationsList.length })}</strong>
@@ -746,10 +771,10 @@ export function InventoryIntelligencePage(): React.JSX.Element {
               </article>}
             </div>
             {projections && <div className="inventory-intelligence-signal-chips" data-testid="inventory-intelligence-operational-indicators">
-              <span><strong>{projections.summary.expiredLotCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.expiredLotsLabel")}</span>
-              <span><strong>{projections.summary.nearExpiryLotCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.nearExpiryLotsLabel")}</span>
-              <span><strong>{projections.summary.materialOperationalExceptionCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.operationalExceptionsLabel")}</span>
-              {canReadValue && projections.summary.nonmovingCarryingValueByCurrency.map((item) => <span key={item.currencyCode}>{t("intelligence.kpis.nonmovingExposureShort")}: <strong><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></strong></span>)}
+              <Button variant="ghost" className="inventory-intelligence-signal inventory-intelligence-signal--expired" aria-label={`${projections.summary.expiredLotCount} ${t("intelligence.kpis.expiredLotsLabel")}`} onPress={() => changeExpiryView("expired")}><strong>{projections.summary.expiredLotCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.expiredLotsLabel")}</Button>
+              <Button variant="ghost" className="inventory-intelligence-signal inventory-intelligence-signal--near-expiry" aria-label={`${projections.summary.nearExpiryLotCount} ${t("intelligence.kpis.nearExpiryLotsLabel")}`} onPress={() => changeExpiryView("near-expiry")}><strong>{projections.summary.nearExpiryLotCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.nearExpiryLotsLabel")}</Button>
+              <Button variant="ghost" className="inventory-intelligence-signal inventory-intelligence-signal--exception" aria-label={`${projections.summary.materialOperationalExceptionCount} ${t("intelligence.kpis.operationalExceptionsLabel")}`} onPress={() => changeExpiryView("all")}><strong>{projections.summary.materialOperationalExceptionCount.toLocaleString(i18n.language)}</strong> {t("intelligence.kpis.operationalExceptionsLabel")}</Button>
+              {canReadValue && projections.summary.nonmovingCarryingValueByCurrency.map((item) => <Button key={item.currencyCode} variant="ghost" className="inventory-intelligence-signal inventory-intelligence-signal--nonmoving-value" onPress={() => changeView("movement")}>{t("intelligence.kpis.nonmovingExposureShort")}: <strong><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></strong></Button>)}
             </div>}
             <div className="inventory-intelligence-overview-grid">
               {projections && <Surface title={t("intelligence.demandCoverageTitle")} description={t("intelligence.demandCoverageDescription")} padding="compact">
@@ -762,19 +787,21 @@ export function InventoryIntelligencePage(): React.JSX.Element {
                     const uncovered = Number(row.uncoveredDemandQuantity);
                     const coveredPercent = Number(row.coveredDemandPercentage);
                     const uncoveredPercent = Number(row.uncoveredDemandPercentage);
+                    const formatPercent = (value: number) => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(value);
                     return <div key={inventoryProjectionIdentity(row.productVariantId, row.scopeKind, row.warehouseId, row.unitCode)} className="inventory-intelligence-coverage-row">
                       <div className="inventory-intelligence-coverage-heading">
                         <strong><bdi>{productLabel(row.productVariantId, row.productLabel)}</bdi></strong>
                         <span><bdi>{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</bdi> · <bdi>{row.unitCode}</bdi></span>
+                        {row.demandStatus === "Partial" && <span className="inventory-intelligence-partial-badge">{t("intelligence.demandCoveragePartial")}</span>}
                       </div>
-                      <div role="img" aria-label={t("intelligence.demandCoverageAccessible", { covered: `${row.coveredDemandQuantity} ${row.unitCode}`, uncovered: `${uncovered} ${row.unitCode}` })}
+                      <div role="img" aria-label={t("intelligence.demandCoverageAccessible", { covered: `${row.coveredDemandQuantity} ${row.unitCode}`, uncovered: `${uncovered} ${row.unitCode}`, coveredPercent: `${formatPercent(coveredPercent)}%`, uncoveredPercent: `${formatPercent(uncoveredPercent)}%` })}
                         className="inventory-intelligence-coverage-bar">
                         {coveredPercent > 0 && <span aria-hidden="true" style={{ width: `${coveredPercent}%`, background: "#166534" }} />}
                         {uncoveredPercent > 0 && <span aria-hidden="true" style={{ width: `${uncoveredPercent}%`, background: "#c2410c" }} />}
                       </div>
                       <div className="inventory-intelligence-coverage-values">
-                        <span>{t("intelligence.demandCoveredValue")}: <QuantityDisplay value={{ value: String(row.coveredDemandQuantity), unitOfMeasure: row.unitCode }} /></span>
-                        <span>{t("intelligence.demandUncoveredValue")}: <QuantityDisplay value={{ value: String(uncovered), unitOfMeasure: row.unitCode }} /></span>
+                        <span className="inventory-intelligence-coverage-covered"><strong>{t("intelligence.demandCoveredPercent", { percent: `${formatPercent(coveredPercent)}%` })}</strong> · <QuantityDisplay hideUnit value={{ value: String(row.coveredDemandQuantity), unitOfMeasure: row.unitCode }} /></span>
+                        <span className="inventory-intelligence-coverage-uncovered"><strong>{t("intelligence.demandUncoveredPercent", { percent: `${formatPercent(uncoveredPercent)}%` })}</strong> · <QuantityDisplay hideUnit value={{ value: String(uncovered), unitOfMeasure: row.unitCode }} /></span>
                       </div>
                     </div>;
                   })}
@@ -795,7 +822,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
         <TabPanel id="availability">
           <Surface title={t("intelligence.availabilityTitle")} description={t(categoryFilter === "all" ? "intelligence.availabilityDescription" : "intelligence.categoryAvailabilityDescription")}>
             {presentationFilters(true)}
-            {projections ? projectionAvailabilityRows.length === 0 ? noProjectionRowsState() : <Table density="compact" aria-label={t("intelligence.availabilityTable")} className="inventory-intelligence-availability-table" style={{ minWidth: "760px" }}>
+            {projections ? projectionAvailabilityRows.length === 0 ? noProjectionRowsState() : <div className="inventory-intelligence-table-scroll" role="region" aria-label={t("intelligence.availabilityTable")} tabIndex={0}><Table density="compact" aria-label={t("intelligence.availabilityTable")} className="inventory-intelligence-availability-table" style={{ minWidth: "760px" }}>
               <colgroup><col style={{ width: "38%" }} /><col style={{ width: "14%" }} /><col style={{ width: "15%" }} /><col style={{ width: "17%" }} /><col style={{ width: "16%" }} /></colgroup>
               <TableHeader><TableRow>
                 <TableHead>{t("intelligence.productColumn")}</TableHead>
@@ -835,7 +862,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
                   </TableCell></TableRow>}
                 </React.Fragment>;
               })}</TableBody>
-            </Table> : availabilityRowsArray.length === 0 ? <EmptyState title={t("intelligence.noFactsTitle")} description={t("intelligence.noFactsDescription")} /> : <Table density="compact" aria-label={t("intelligence.availabilityTable")}>
+            </Table></div> : availabilityRowsArray.length === 0 ? <EmptyState title={t("intelligence.noFactsTitle")} description={t("intelligence.noFactsDescription")} /> : <Table density="compact" aria-label={t("intelligence.availabilityTable")}>
               <TableHeader><TableRow>{categoryFilter !== "all" && <TableHead>{t("intelligence.categoryColumn")}</TableHead>}<TableHead>{t("intelligence.unitColumn")}</TableHead>
                 {availabilityRowsArray.some((row) => row.currencyCode) && <TableHead>{t("intelligence.sourceCurrencyColumn")}</TableHead>}
                 <TableHead align="end">{t("intelligence.metrics.physicalStock")}</TableHead><TableHead align="end">{t("intelligence.metrics.reservedStock")}</TableHead><TableHead align="end">{t("intelligence.metrics.availableStock")}</TableHead>
@@ -853,7 +880,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
         <TabPanel id="movement">
           <Surface title={t("intelligence.movementTitle")} description={t("intelligence.movementDescription")}>
             {presentationFilters(true)}
-            {projections ? projectionMovementRows.length === 0 ? noProjectionRowsState() : <><Table density="compact" aria-label={t("intelligence.movementTitle")}><TableHeader><TableRow>{(["productColumn", "warehouseColumn", "currentStockColumn", "grossIssuesColumn", "netConsumptionColumn", "lastConsumptionColumn", "coverageColumn", "carryingValueColumn"] as const).map((key) => <TableHead key={key}>{t(`intelligence.${key}`)}</TableHead>)}</TableRow></TableHeader><TableBody>{pageSlice(projectionMovementRows).map((row) => <TableRow key={inventoryProjectionIdentity(row.productVariantId, row.scopeKind, row.warehouseId, row.unitCode)}><TableCell>{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell>{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell><TableCell><QuantityDisplay value={{ value: String(row.currentStockQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell><QuantityDisplay value={{ value: String(row.grossIssueQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell><QuantityDisplay value={{ value: String(row.netEligibleConsumptionQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell>{row.lastEligibleConsumptionDate ? <LocalDateDisplay value={row.lastEligibleConsumptionDate} /> : "—"}</TableCell><TableCell>{row.coverageDays?.toLocaleString(i18n.language) ?? "—"}</TableCell><TableCell>{canReadValue && row.carryingValue !== null && row.currencyCode ? <MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /> : "—"}</TableCell></TableRow>)}</TableBody></Table>{pageControls(projectionMovementRows.length)}</>
+            {projections ? projectionMovementRows.length === 0 ? noProjectionRowsState() : <><div className="inventory-intelligence-table-scroll" role="region" aria-label={t("intelligence.movementTitle")} tabIndex={0}><Table density="compact" aria-label={t("intelligence.movementTitle")} className="inventory-intelligence-movement-table" style={{ minWidth: "1120px" }}><colgroup><col style={{ width: "19rem" }} /><col style={{ width: "5.5rem" }} /><col style={{ width: "13rem" }} /><col style={{ width: "8rem" }} /><col style={{ width: "8rem" }} /><col style={{ width: "9rem" }} /><col style={{ width: "10rem" }} /><col style={{ width: "8rem" }} /><col style={{ width: "10rem" }} /></colgroup><TableHeader><TableRow>{(["productColumn", "unitColumn", "warehouseColumn", "currentStockColumn", "grossIssuesColumn", "netConsumptionColumn", "lastConsumptionColumn", "coverageColumn", "carryingValueColumn"] as const).map((key) => <TableHead key={key}>{t(`intelligence.${key}`)}</TableHead>)}</TableRow></TableHeader><TableBody>{pageSlice(projectionMovementRows).map((row) => <TableRow key={inventoryProjectionIdentity(row.productVariantId, row.scopeKind, row.warehouseId, row.unitCode)}><TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell><bdi>{row.unitCode}</bdi></TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell><TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.currentStockQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.grossIssueQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.netEligibleConsumptionQuantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell>{row.lastEligibleConsumptionDate ? <LocalDateDisplay value={row.lastEligibleConsumptionDate} /> : "—"}</TableCell><TableCell className="inventory-intelligence-number-cell" align="end">{row.coverageDays?.toLocaleString(i18n.language, { maximumFractionDigits: 1 }) ?? "—"}</TableCell><TableCell className="inventory-intelligence-number-cell" align="end">{canReadValue && row.carryingValue !== null && row.currencyCode ? <MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /> : "—"}</TableCell></TableRow>)}</TableBody></Table></div>{pageControls(projectionMovementRows.length)}</>
               : <>
             {commonMovementSubject && commonMovementSubject !== t("intelligence.overallScope").trim() && <p style={{ marginBlock: "0 0.75rem" }}>{t("intelligence.productOrScope")}: <bdi>{commonMovementSubject}</bdi></p>}
             {resultMetricTable(movementMetrics, {
@@ -869,11 +896,17 @@ export function InventoryIntelligencePage(): React.JSX.Element {
             {!canReadValue ? <Alert variant="info">{t("intelligence.valueRestricted")}</Alert> : <>
               {presentationFilters(true)}
               {projections ? projectionValueRows.length + projectionCategoryRows.length === 0 ? <EmptyState title={t("intelligence.valueUnavailableTitle")} description={t("intelligence.valueUnavailableDescription")} /> : <>
-                <h3 style={{ marginBlock: "0 0.5rem" }}>{t("intelligence.valueByProductTitle")}</h3>
                 <div className="inventory-intelligence-value-summary" data-testid="inventory-intelligence-value-summary"><h3>{t("intelligence.valueSummaryTitle")}</h3><div>{projections.summary.carryingValueByCurrency.map((item) => <span key={item.currencyCode}><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></span>)}</div></div>
-                <Table density="compact" aria-label={t("intelligence.valueByProductTitle")}><TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.categoryColumn")}</TableHead><TableHead>{t("intelligence.sourceCurrencyColumn")}</TableHead><TableHead align="end">{t("intelligence.carryingValueColumn")}</TableHead></TableRow></TableHeader><TableBody>{pageSlice(projectionValueRows).map((row) => <TableRow key={`product|${row.productVariantId}|${row.currencyCode}`}><TableCell>{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell>{row.categoryLabel ?? "—"}</TableCell><TableCell><bdi>{row.currencyCode}</bdi></TableCell><TableCell align="end"><MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /></TableCell></TableRow>)}</TableBody></Table>{pageControls(projectionValueRows.length)}
-                <h3 style={{ marginBlock: "1rem 0.5rem" }}>{t("intelligence.categoryConcentration")}</h3>
-                <section aria-label={t("intelligence.categoryConcentration")} style={{ display: "grid", gap: ".5rem" }}>{projectionCategoryRows.map((row) => { const sameCurrency = projectionCategoryRows.filter((item) => item.currencyCode === row.currencyCode); const max = Math.max(...sameCurrency.map((item) => Number(item.carryingValue)), 0); return <div key={`${row.categoryId}|${row.currencyCode}`} style={{ display: "grid", gridTemplateColumns: "minmax(8rem, 1fr) minmax(8rem, 2fr) auto", gap: ".6rem", alignItems: "center" }}><span>{row.categoryLabel}</span><progress aria-label={`${row.categoryLabel} ${row.currencyCode}`} max={max || 1} value={Number(row.carryingValue)} style={{ width: "100%", accentColor: "var(--color-action-primary)" }} /><span><MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /></span></div>; })}</section>
+                <section className="inventory-intelligence-concentration" aria-label={t("intelligence.rankedProducts")}>
+                  <h3>{t("intelligence.rankedProducts")}</h3>
+                  {projectionValueGroups.map((group) => { const maximum = group.rows[0]?.carryingValue ?? 0; return <section key={group.currencyCode} className="inventory-intelligence-concentration-currency" aria-label={`${t("intelligence.rankedProducts")} ${group.currencyCode}`}><h4><bdi>{group.currencyCode}</bdi></h4><ol className="inventory-intelligence-ranked-list">{group.rows.slice(0, 5).map((row, index) => <li key={`${row.productVariantId}|${row.currencyCode}`} className="inventory-intelligence-ranked-row"><span className="inventory-intelligence-ranked-label"><bdi>{index + 1}. {productLabel(row.productVariantId, row.productLabel)}</bdi></span><span className="inventory-intelligence-value-bar" role="img" aria-label={t("intelligence.valueShareFor", { subject: productLabel(row.productVariantId, row.productLabel) })}><span style={{ width: `${valueBarWidth(String(row.carryingValue), String(maximum))}%` }} /></span><strong className="inventory-intelligence-ranked-amount"><MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /></strong></li>)}</ol></section>; })}
+                </section>
+                <section className="inventory-intelligence-concentration" aria-label={t("intelligence.rankedCategories")}>
+                  <h3>{t("intelligence.rankedCategories")}</h3>
+                  {projectionCategoryGroups.map((group) => { const maximum = group.rows[0]?.carryingValue ?? 0; return <section key={group.currencyCode} className="inventory-intelligence-concentration-currency" aria-label={`${t("intelligence.rankedCategories")} ${group.currencyCode}`}><h4><bdi>{group.currencyCode}</bdi></h4><ol className="inventory-intelligence-ranked-list">{group.rows.slice(0, 5).map((row, index) => <li key={`${row.categoryId}|${row.currencyCode}`} className="inventory-intelligence-ranked-row"><span className="inventory-intelligence-ranked-label"><bdi>{index + 1}. {row.categoryLabel}</bdi></span><span className="inventory-intelligence-value-bar" role="img" aria-label={t("intelligence.valueShareFor", { subject: row.categoryLabel })}><span style={{ width: `${valueBarWidth(String(row.carryingValue), String(maximum))}%` }} /></span><strong className="inventory-intelligence-ranked-amount"><MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /></strong></li>)}</ol></section>; })}
+                </section>
+                <h3 className="inventory-intelligence-detail-heading">{t("intelligence.valueByProductTitle")}</h3>
+                <div className="inventory-intelligence-table-scroll" role="region" aria-label={t("intelligence.valueByProductTitle")} tabIndex={0}><Table density="compact" aria-label={t("intelligence.valueByProductTitle")} className="inventory-intelligence-value-table" style={{ minWidth: "900px" }}><colgroup><col style={{ width: "24rem" }} /><col style={{ width: "18rem" }} /><col style={{ width: "9rem" }} /><col style={{ width: "13rem" }} /></colgroup><TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.categoryColumn")}</TableHead><TableHead>{t("intelligence.sourceCurrencyColumn")}</TableHead><TableHead align="end">{t("intelligence.carryingValueColumn")}</TableHead></TableRow></TableHeader><TableBody>{pageSlice(projectionValueRows).map((row) => <TableRow key={`product|${row.productVariantId}|${row.currencyCode}`}><TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.categoryLabel ?? "—"}</TableCell><TableCell><bdi>{row.currencyCode}</bdi></TableCell><TableCell className="inventory-intelligence-number-cell" align="end"><MoneyDisplay value={{ amount: String(row.carryingValue), currency: row.currencyCode }} /></TableCell></TableRow>)}</TableBody></Table></div>{pageControls(projectionValueRows.length)}
               </> : valueMetrics.length === 0 ? <EmptyState title={t("intelligence.valueUnavailableTitle")} description={t("intelligence.valueUnavailableDescription")} /> : <>
                 <h3 style={{ marginBlock: "0 0.5rem" }}>{t("intelligence.valueByProductTitle")}</h3>
                 {resultMetricTable(valueDetailMetrics, { includeCategory: true })}
@@ -901,29 +934,36 @@ export function InventoryIntelligencePage(): React.JSX.Element {
         <TabPanel id="risks">
           <Surface title={t("intelligence.risksTitle")} description={t("intelligence.risksDescription")}>
             {presentationFilters(false)}
+            <Select label={t("intelligence.expiryRiskFilterLabel")} selectedKey={activeExpiryFilter}
+              onSelectionChange={(key) => changeExpiryView(String(key) as InventoryExpiryFilter)}
+              options={[{ id: "all", label: t("intelligence.expiryRiskFilterAll") }, { id: "expired", label: t("intelligence.expiryRiskFilterExpired") }, { id: "near-expiry", label: t("intelligence.expiryRiskFilterNear") }]} />
             {projections ? <>
+              <p className="inventory-intelligence-snapshot-note">{t("intelligence.expirySnapshotNote")} <LocalDateDisplay value={details.snapshotDate} /></p>
               {(["Expired", "NearExpiry"] as const).map((risk) => {
                 const rows = projectionLotRisks.filter((item) => item.risk === risk);
                 const title = risk === "Expired" ? t("intelligence.expiredLotDetails") : t("intelligence.nearExpiryLotDetails");
                 return <section key={risk} style={{ marginBlockEnd: "1rem" }}>
                   <h3>{title}</h3>
-                  {rows.length === 0 ? <p>{t("intelligence.noRiskRows")}</p> : <Table density="compact" aria-label={title}>
-                    <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead>{t("intelligence.riskLotNumber")}</TableHead><TableHead>{t("intelligence.riskExpiryDate")}</TableHead><TableHead>{t("intelligence.riskQuantity")}</TableHead></TableRow></TableHeader>
+                  {rows.length === 0 ? <p>{t("intelligence.noRiskRows")}</p> : <div className="inventory-intelligence-table-scroll" role="region" aria-label={title} tabIndex={0}><Table density="compact" aria-label={title} className="inventory-intelligence-risk-table" style={{ minWidth: "960px" }}>
+                    <colgroup><col style={{ width: "160px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "90px" }} /><col style={{ width: "60px" }} /><col style={{ width: "100px" }} /><col style={{ width: "120px" }} /><col style={{ width: "90px" }} /><col style={{ width: "110px" }} /></colgroup>
+                    <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.riskLotNumber")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead align="end">{t("intelligence.riskQuantity")}</TableHead><TableHead>{t("intelligence.unitColumn")}</TableHead><TableHead>{t("intelligence.riskExpiryDate")}</TableHead><TableHead>{t("intelligence.riskState")}</TableHead><TableHead>{t("intelligence.riskDays")}</TableHead><TableHead>{t("intelligence.reviewAction")}</TableHead></TableRow></TableHeader>
                     <TableBody>{pageSlice(rows).map((row) => <TableRow key={inventoryProjectionIdentity(row.productVariantId, "Lot", row.warehouseId, row.unitCode, row.lotId)}>
-                      <TableCell>{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell>{row.warehouseLabel}</TableCell><TableCell><bdi>{row.lotNumber ?? "—"}</bdi></TableCell>
-                      <TableCell><LocalDateDisplay value={row.expiresOn} /></TableCell><TableCell><QuantityDisplay value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell>
+                      <TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell><bdi>{row.lotNumber ?? "—"}</bdi></TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell>
+                      <TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell><bdi>{row.unitCode}</bdi></TableCell>
+                      <TableCell><LocalDateDisplay value={row.expiresOn} /></TableCell><TableCell><span className={`inventory-intelligence-risk-state inventory-intelligence-risk-state--${row.risk.toLowerCase()}`}>{row.risk === "Expired" ? t("intelligence.expiredExpiryReview") : t("intelligence.nearExpiryExpiryReview")}</span></TableCell><TableCell>{expiryRelativeLabel(row.expiresOn)}</TableCell>
+                      <TableCell>{(() => { const recommendation = expiryRecommendations.find((item) => item.lotId === row.lotId && item.productVariantId === row.productVariantId); const destination = canOpenInventoryRuleRoute("expiry.review", can) ? recommendationDestination("expiry.review") : undefined; return <div className="inventory-intelligence-risk-actions">{recommendation && allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.reviewRiskDetails")}</Button>}{destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}</div>; })()}</TableCell>
                     </TableRow>)}</TableBody>
-                  </Table>}
+                  </Table></div>}
                 </section>;
               })}
               <h3>{t("intelligence.operationalRiskDetails")}</h3>
-              {projectionOperationalRisks.length > 0 ? <Table density="compact" aria-label={t("intelligence.operationalRiskDetails")}>
-                <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead>{t("intelligence.riskStatus")}</TableHead><TableHead>{t("intelligence.riskQuantity")}</TableHead></TableRow></TableHeader>
+              {projectionOperationalRisks.length > 0 ? <div className="inventory-intelligence-table-scroll" role="region" aria-label={t("intelligence.operationalRiskDetails")} tabIndex={0}><Table density="compact" aria-label={t("intelligence.operationalRiskDetails")} className="inventory-intelligence-operational-risk-table" style={{ minWidth: "760px" }}>
+                <TableHeader><TableRow><TableHead>{t("intelligence.productColumn")}</TableHead><TableHead>{t("intelligence.warehouseColumn")}</TableHead><TableHead>{t("intelligence.riskStatus")}</TableHead><TableHead align="end">{t("intelligence.riskQuantity")}</TableHead><TableHead>{t("intelligence.unitColumn")}</TableHead></TableRow></TableHeader>
                 <TableBody>{pageSlice(projectionOperationalRisks).map((row) => <TableRow key={inventoryProjectionIdentity(row.productVariantId, "Risk", row.warehouseId, row.unitCode, row.lotId)}>
-                  <TableCell>{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell>{row.warehouseLabel}</TableCell><TableCell>{row.kind === "RestrictedStock" ? t("intelligence.riskKinds.RestrictedStock") : row.kind === "NegativeStock" ? t("intelligence.riskKinds.NegativeStock") : row.kind === "RepeatedAdjustment" ? t("intelligence.riskKinds.RepeatedAdjustment") : t("intelligence.riskKinds.InTransit")}</TableCell>
-                  <TableCell><QuantityDisplay value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell>
+                  <TableCell className="inventory-intelligence-product-cell">{productLabel(row.productVariantId, row.productLabel)}</TableCell><TableCell className="inventory-intelligence-secondary-cell">{row.warehouseLabel ?? t("intelligence.authorizedInventoryScope")}</TableCell><TableCell>{row.kind === "RestrictedStock" ? t("intelligence.riskKinds.RestrictedStock") : row.kind === "NegativeStock" ? t("intelligence.riskKinds.NegativeStock") : row.kind === "RepeatedAdjustment" ? t("intelligence.riskKinds.RepeatedAdjustment") : t("intelligence.riskKinds.InTransit")}</TableCell>
+                  <TableCell className="inventory-intelligence-number-cell" align="end"><QuantityDisplay hideUnit decimals={4} value={{ value: String(row.quantity), unitOfMeasure: row.unitCode }} /></TableCell><TableCell><bdi>{row.unitCode}</bdi></TableCell>
                 </TableRow>)}</TableBody>
-              </Table> : <p>{t("intelligence.noRiskRows")}</p>}
+              </Table></div> : <p>{t("intelligence.noRiskRows")}</p>}
               {pageControls(riskProjectionPageCount)}
             </> : resultMetricTable(riskMetrics, { includeCategory: true })}
             {expiryRecommendations.length > 0 && <section style={{ display: "grid", gap: "0.55rem", marginBlockStart: "1rem" }}><h3 style={{ margin: 0 }}>{t("intelligence.expiryActionsTitle")}</h3>{expiryRecommendations.slice(0, INVENTORY_ANALYSIS_PAGE_SIZE).map((item) => recommendationCard(item, true))}</section>}
