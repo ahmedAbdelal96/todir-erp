@@ -1,13 +1,18 @@
 import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Surface } from "../../../../components/pages/surface.tsx";
 import { Table } from "../../../../components/primitives/table.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { Pagination } from "../../../../components/primitives/pagination.tsx";
+import { Dialog } from "../../../../components/primitives/dialog.tsx";
+import { Select, type SelectOption } from "../../../../components/primitives/select.tsx";
 import {
   useExpenseAdvancesQuery,
   useApproveAdvanceMutation
 } from "../../hooks/use-expenses-queries.ts";
+import { expenseKeys } from "../../hooks/use-expenses-queries.ts";
+import { expensesApi } from "../../services/expenses-api.ts";
 import { useIsMobile } from "../../hooks/use-is-mobile.ts";
 import { RequestAdvanceModal } from "../modals/request-advance-modal.tsx";
 import { IssueAdvanceModal } from "../modals/issue-advance-modal.tsx";
@@ -20,15 +25,21 @@ import type { BusinessAdvanceDto } from "../../types.ts";
 
 export interface ExpensesAdvancesTabProps {
   readonly legalEntityId: string;
+  readonly constructionSiteId?: string;
 }
 
-export function ExpensesAdvancesTab({ legalEntityId }: ExpensesAdvancesTabProps): React.JSX.Element {
+export function ExpensesAdvancesTab({ legalEntityId, constructionSiteId }: ExpensesAdvancesTabProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
+  const queryClient = useQueryClient();
   const isMobile = useIsMobile(768);
 
   const [stateFilter, setStateFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [isRequestOpen, setIsRequestOpen] = useState(false);
+  const [isLinkExistingOpen, setIsLinkExistingOpen] = useState(false);
+  const [existingAdvanceId, setExistingAdvanceId] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [isLinking, setIsLinking] = useState(false);
   const [issueAdvance, setIssueAdvance] = useState<BusinessAdvanceDto | null>(null);
   const [applyAdvance, setApplyAdvance] = useState<BusinessAdvanceDto | null>(null);
   const [returnAdvance, setReturnAdvance] = useState<BusinessAdvanceDto | null>(null);
@@ -39,6 +50,7 @@ export function ExpensesAdvancesTab({ legalEntityId }: ExpensesAdvancesTabProps)
     page,
     pageSize: 15
   });
+  const allAdvancesQuery = useExpenseAdvancesQuery(legalEntityId, { page: 1, pageSize: 100 });
 
   const approveMutation = useApproveAdvanceMutation(legalEntityId);
 
@@ -47,6 +59,31 @@ export function ExpensesAdvancesTab({ legalEntityId }: ExpensesAdvancesTabProps)
       id: adv.id,
       request: { version: adv.version, reason: "Approved by finance manager" }
     });
+  };
+
+  const eligibleExistingAdvances = (allAdvancesQuery.data?.items ?? []).filter((advance) =>
+    ["Issued", "PartiallySettled"].includes(advance.state) &&
+    advance.issuedAmount - advance.appliedAmount - advance.returnedAmount - advance.writtenOffAmount > 0
+  );
+
+  const handleLinkExistingAdvance = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!constructionSiteId || !existingAdvanceId) return;
+    setLinkError(null);
+    setIsLinking(true);
+    try {
+      await expensesApi.linkConstructionSiteAdvance(legalEntityId, constructionSiteId, existingAdvanceId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...expenseKeys.all, "advances", legalEntityId] }),
+        queryClient.invalidateQueries({ queryKey: ["construction"] })
+      ]);
+      setIsLinkExistingOpen(false);
+      setExistingAdvanceId("");
+    } catch (error: unknown) {
+      setLinkError(error instanceof Error ? error.message : t("common.errorTitle"));
+    } finally {
+      setIsLinking(false);
+    }
   };
 
   return (
@@ -65,6 +102,11 @@ export function ExpensesAdvancesTab({ legalEntityId }: ExpensesAdvancesTabProps)
           <Button variant="primary" onClick={() => setIsRequestOpen(true)}>
             + {t("advances.requestAdvance")}
           </Button>
+          {constructionSiteId && (
+            <Button variant="secondary" onClick={() => { setLinkError(null); setIsLinkExistingOpen(true); }}>
+              {t("advances.linkExisting")}
+            </Button>
+          )}
         </div>
 
         {/* Filter Pills */}
@@ -348,7 +390,46 @@ export function ExpensesAdvancesTab({ legalEntityId }: ExpensesAdvancesTabProps)
         isOpen={isRequestOpen}
         onClose={() => setIsRequestOpen(false)}
         legalEntityId={legalEntityId}
+        {...(constructionSiteId ? { constructionSiteId } : {})}
       />
+
+      {constructionSiteId && (
+        <Dialog
+          isOpen={isLinkExistingOpen}
+          onOpenChange={(open) => {
+            if (!open) setIsLinkExistingOpen(false);
+          }}
+          title={t("advances.linkExistingTitle")}
+          description={t("advances.linkExistingDescription")}
+          footer={
+            <>
+              <Button variant="secondary" onPress={() => setIsLinkExistingOpen(false)} isDisabled={isLinking}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="primary" type="submit" form="link-existing-advance-form" isDisabled={isLinking || !existingAdvanceId || eligibleExistingAdvances.length === 0}>
+                {isLinking ? t("common.loading") : t("advances.linkExistingSubmit")}
+              </Button>
+            </>
+          }
+        >
+          <form id="link-existing-advance-form" onSubmit={handleLinkExistingAdvance} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {linkError && <div role="alert" style={{ padding: "0.75rem", color: "var(--color-status-danger, #b91c1c)", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "0.5rem" }}>{linkError}</div>}
+            {allAdvancesQuery.isLoading ? <p>{t("common.loading")}</p> : eligibleExistingAdvances.length === 0 ? <p>{t("advances.noEligibleToLink")}</p> : (
+              <Select<SelectOption>
+                label={t("advances.linkExistingLabel")}
+                placeholder={t("advances.linkExistingPlaceholder")}
+                isRequired
+                selectedKey={existingAdvanceId || null}
+                onSelectionChange={(key) => setExistingAdvanceId(String(key ?? ""))}
+                options={eligibleExistingAdvances.map((advance) => {
+                  const remaining = advance.issuedAmount - advance.appliedAmount - advance.returnedAmount - advance.writtenOffAmount;
+                  return { id: advance.id, label: `${advance.purpose} — ${remaining.toFixed(2)} ${advance.currencyCode} — ${t(`states.advance.${advance.state}` as any, { defaultValue: advance.state })}` };
+                })}
+              />
+            )}
+          </form>
+        </Dialog>
+      )}
 
       <IssueAdvanceModal
         isOpen={Boolean(issueAdvance)}

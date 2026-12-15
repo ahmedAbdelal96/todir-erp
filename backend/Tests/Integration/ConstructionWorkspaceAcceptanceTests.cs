@@ -1,7 +1,18 @@
 using System.Net;
+using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Payments.DTOs;
+using Modules.Payments.Entities;
+using Modules.Payments.Services;
 using Modules.Construction;
+using Modules.Expenses.DTOs;
+using Modules.Expenses.Repositories;
+using Modules.Projects.Services;
+using Npgsql;
+using Shared.Primitives.Identifiers;
 using Shared.Contracts.Construction;
 using Xunit;
 
@@ -9,6 +20,303 @@ namespace KernelIntegrationTests;
 
 public sealed partial class ProjectsCrossModuleAcceptanceTests
 {
+    [Fact(DisplayName = "Construction site advance application leaves the exact U01 balance")]
+    public async Task ConstructionSiteAdvanceApplicationLeaves8500From10000()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for advance acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for advance acceptance.");
+        var actor = await FindAdminActorMembershipAsync(adminConnectionString, AtlasTenant);
+        var claimant = await FindPermissionActorMembershipAsync(adminConnectionString, AtlasTenant, actor.ActorId, "expenses.submit");
+        var approver = await FindApprovalActorMembershipAsync(adminConnectionString, AtlasTenant, claimant.ActorId);
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await SetTenantAsync(admin, AtlasTenant);
+        var employeeId = (Guid)(await ScalarAsync(admin,
+            "select e.id from business_hr.employee e join business_hr.employment em on em.tenant_id=e.tenant_id and em.employee_id=e.id where e.tenant_id=$1 and em.legal_entity_id=$2 and e.membership_id=$3 and e.status='Active' and em.status in ('Active','Suspended','NoticePeriod') order by e.id limit 1",
+            AtlasTenant.Value, AtlasEntity, claimant.MembershipId))!;
+        var paymentAccountId = (Guid)(await ScalarAsync(admin,
+            "select id from finance_payments.payment_account where tenant_id=$1 and legal_entity_id=$2 and code='BANK-EGP-MAIN' and status='Active' limit 1",
+            AtlasTenant.Value, AtlasEntity))!;
+        var categoryVersionId = (Guid)(await ScalarAsync(admin,
+            "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
+            AtlasTenant.Value, AtlasEntity))!;
+        var projectId = (Guid)(await ScalarAsync(admin,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var siteId = (Guid)(await ScalarAsync(admin,
+            "select id from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and state in ('Draft','Active') order by id limit 1",
+            AtlasTenant.Value, AtlasEntity, projectId))!;
+        using var factory = CreateFactory(runtimeConnectionString);
+        var expenses = factory.Services.GetRequiredService<ExpenseRepository>();
+        var siteTransitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var tenant = AtlasTenant;
+        var advance = await expenses.CreateAdvanceAsync(tenant, new(AtlasEntity, employeeId, "Construction site field work", 10000m, "EGP"), CancellationToken.None);
+        var link = await siteTransitions.LinkAdvanceAsync(tenant, AtlasEntity, siteId, advance.Id, actor.ActorId,
+            actor.MembershipId, "construction-u01-site-link-" + advance.Id.ToString("N"), true, CancellationToken.None);
+        advance = await expenses.TransitionAdvanceAsync(tenant, AtlasEntity, advance.Id, advance.Version, "approve", CancellationToken.None);
+        var date = new DateOnly(2026, 11, 10);
+        advance = await expenses.IssueAdvanceAsync(tenant, AtlasEntity, advance.Id, actor.ActorId, actor.MembershipId,
+            new(paymentAccountId, "BankTransfer", 10000m, date, date, advance.Version,
+                "construction-u01-issue-" + advance.Id.ToString("N")), CancellationToken.None);
+        Assert.Equal(10000m, advance.IssuedAmount);
+        Assert.NotNull(advance.IssuancePaymentId);
+
+        var personalExpense = await expenses.CreateAsync(tenant,
+            new(AtlasEntity, employeeId, "Personal out-of-pocket site supplies", date, 250m, "EGP", "EmployeePaid", categoryVersionId, "Personal funds", ProjectId: projectId),
+            CancellationToken.None);
+        var personalApplication = await Assert.ThrowsAsync<ExpenseRepositoryException>(() => expenses.ApplyAdvanceAsync(
+            tenant, AtlasEntity, advance.Id, new(personalExpense.Id, 250m), CancellationToken.None));
+        Assert.Equal("expenses.advance_expense_invalid", personalApplication.Code);
+        await expenses.DeclareMissingReceiptAsync(tenant, actor.ActorId, AtlasEntity, personalExpense.Id,
+            new("Original receipt is unavailable for this personal purchase"), CancellationToken.None);
+        await PublishApprovalRequiredPolicyAsync(expenses, tenant, AtlasEntity, personalExpense.ExpenseDate, personalExpense.MerchantName);
+        var personalSubmitted = await expenses.TransitionAsync(tenant, AtlasEntity, personalExpense.Id,
+            new(personalExpense.Version), "submit", CancellationToken.None);
+        await expenses.EvaluatePolicyAsync(tenant, AtlasEntity, personalExpense.Id, CancellationToken.None);
+        var personalApproval = await expenses.RequestApprovalAsync(tenant, claimant.ActorId, claimant.MembershipId, AtlasEntity,
+            personalExpense.Id, "Construction U02 personal expense approval", CancellationToken.None);
+        var personalApproved = await expenses.DecideApprovalAsync(tenant, approver.ActorId, approver.MembershipId, AtlasEntity,
+            personalExpense.Id, new(personalApproval.RequestId, "Approved", "Approved under the configured expense policy"), CancellationToken.None);
+        await expenses.TransitionAsync(tenant, AtlasEntity, personalExpense.Id,
+            new(personalApproved.ResourceVersion + 1), "finalize", CancellationToken.None);
+        var personalLink = await siteTransitions.LinkExpenseAsync(tenant, AtlasEntity, siteId, personalExpense.Id,
+            actor.ActorId, actor.MembershipId, "construction-u02-site-link-" + personalExpense.Id.ToString("N"), true, CancellationToken.None);
+        Assert.NotEqual(Guid.Empty, personalLink.Id);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_expenses.expense_reimbursement_obligation where tenant_id=$1 and legal_entity_id=$2 and expense_id=$3 and status='Pending' and amount=250",
+            tenant.Value, AtlasEntity, personalExpense.Id))!);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from finance_ledger.accounting_fact where tenant_id=$1 and legal_entity_id=$2 and source_module='expenses' and source_reference=$3::text and fact_type='ExpenseRecognized' and status='Posted'",
+            tenant.Value, AtlasEntity, personalExpense.Id))!);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from finance_ledger.journal_entry e join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.legal_entity_id=e.legal_entity_id and l.journal_entry_id=e.id join finance_ledger.account_mapping_version mv on mv.tenant_id=l.tenant_id and mv.legal_entity_id=l.legal_entity_id and mv.target_account_id=l.account_id join finance_ledger.account_mapping m on m.tenant_id=mv.tenant_id and m.legal_entity_id=mv.legal_entity_id and m.id=mv.mapping_id join finance_ledger.account_role r on r.tenant_id=m.tenant_id and r.legal_entity_id=m.legal_entity_id and r.id=m.role_id where e.tenant_id=$1 and e.legal_entity_id=$2 and e.source_module='expenses' and e.source_reference=$3::text and e.status='Posted' and r.code='EmployeeReimbursementPayable' and l.credit=250",
+            tenant.Value, AtlasEntity, personalExpense.Id))!);
+
+        var expense = await expenses.CreateAsync(tenant,
+            new(AtlasEntity, employeeId, "Construction site materials", date, 1500m, "EGP", "Advance", categoryVersionId, "Site materials"),
+            CancellationToken.None);
+        await expenses.DeclareMissingReceiptAsync(tenant, actor.ActorId, AtlasEntity, expense.Id,
+            new("Original receipt is unavailable for this field purchase"), CancellationToken.None);
+        await PublishApprovalRequiredPolicyAsync(expenses, tenant, AtlasEntity, expense.ExpenseDate, expense.MerchantName);
+        var submitted = await expenses.TransitionAsync(tenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
+        await expenses.EvaluatePolicyAsync(tenant, AtlasEntity, expense.Id, CancellationToken.None);
+        var approval = await expenses.RequestApprovalAsync(tenant, claimant.ActorId, claimant.MembershipId, AtlasEntity,
+            expense.Id, "Construction U01 expense approval", CancellationToken.None);
+        var approved = await expenses.DecideApprovalAsync(tenant, approver.ActorId, approver.MembershipId, AtlasEntity,
+            expense.Id, new(approval.RequestId, "Approved", "Approved under the configured expense policy"), CancellationToken.None);
+        await expenses.TransitionAsync(tenant, AtlasEntity, expense.Id, new(approved.ResourceVersion + 1), "finalize", CancellationToken.None);
+        advance = await expenses.ApplyAdvanceAsync(tenant, AtlasEntity, advance.Id, new(expense.Id, 1500m), CancellationToken.None);
+        Assert.Equal(1500m, advance.AppliedAmount);
+        Assert.Equal(8500m, advance.IssuedAmount - advance.AppliedAmount - advance.ReturnedAmount - advance.WrittenOffAmount);
+        Assert.Equal(0L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_expenses.expense_reimbursement_obligation where tenant_id=$1 and legal_entity_id=$2 and expense_id=$3",
+            tenant.Value, AtlasEntity, expense.Id))!);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from finance_ledger.journal_entry e join finance_ledger.journal_entry_line l on l.tenant_id=e.tenant_id and l.legal_entity_id=e.legal_entity_id and l.journal_entry_id=e.id join finance_ledger.account_mapping_version mv on mv.tenant_id=l.tenant_id and mv.legal_entity_id=l.legal_entity_id and mv.target_account_id=l.account_id join finance_ledger.account_mapping m on m.tenant_id=mv.tenant_id and m.legal_entity_id=mv.legal_entity_id and m.id=mv.mapping_id join finance_ledger.account_role r on r.tenant_id=m.tenant_id and r.legal_entity_id=m.legal_entity_id and r.id=m.role_id where e.tenant_id=$1 and e.legal_entity_id=$2 and e.source_module='expenses' and e.source_reference=$3::text and e.status='Posted' and r.code='EmployeeReceivable' and l.credit=1500",
+            tenant.Value, AtlasEntity, expense.Id))!);
+        var siteAdvance = Assert.Single(await siteTransitions.ListAdvanceLinksAsync(tenant, AtlasEntity, siteId, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None), item => item.Id == link.Id);
+        Assert.Equal(1500m, siteAdvance.AppliedAmount);
+        Assert.Equal(advance.IssuancePaymentId, siteAdvance.IssuancePaymentId);
+    }
+
+    [Fact(DisplayName = "Construction site expense reassignment remains visible and correctable")]
+    public async Task ConstructionSiteExpenseProjectReassignmentCanBeCorrectedWithHistory()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for site association acceptance.");
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for site association acceptance.");
+        var actor = await FindAdminActorMembershipAsync(adminConnectionString, AtlasTenant);
+        using var factory = CreateFactory(runtimeConnection);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var sites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var expenses = factory.Services.GetRequiredService<ExpenseRepository>();
+        var tenant = AtlasTenant;
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var projectA = await projects.CreateAsync(tenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"R3A-MOVE-A-{suffix}", "InternalProject", null, null, DateOnly.FromDateTime(DateTime.UtcNow.Date), null),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var projectB = await projects.CreateAsync(tenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"R3A-MOVE-B-{suffix}", "InternalProject", null, null, DateOnly.FromDateTime(DateTime.UtcNow.Date), null),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var siteA = await sites.CreateAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId, $"r3a-site-a-{suffix}",
+            new(projectA.Id, $"A-{suffix[..8]}", "Original construction site"), Guid.CreateVersion7(), CancellationToken.None);
+        var siteB = await sites.CreateAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId, $"r3a-site-b-{suffix}",
+            new(projectB.Id, $"B-{suffix[..8]}", "Corrected construction site"), Guid.CreateVersion7(), CancellationToken.None);
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await SetTenantAsync(admin, tenant);
+        var categoryVersionId = (Guid)(await ScalarAsync(admin,
+            "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
+            tenant.Value, AtlasEntity))!;
+        var expense = await expenses.CreateAsync(tenant,
+            new(AtlasEntity, null, "Correctable site expense", new DateOnly(2026, 11, 12), 425m, "EGP", "CompanyPaid", categoryVersionId,
+                "Expense before project reassignment", ProjectId: projectA.Id), CancellationToken.None);
+        var initialLink = await transitions.LinkExpenseAsync(tenant, AtlasEntity, siteA.Id, expense.Id, actor.ActorId,
+            actor.MembershipId, $"r3a-expense-link-{suffix}", true, CancellationToken.None);
+        expense = await expenses.UpdateAsync(tenant, AtlasEntity, expense.Id,
+            new("Correctable site expense", expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.CategoryVersionId,
+                "Expense after project reassignment", expense.Description, expense.Version, ProjectId: projectB.Id), CancellationToken.None);
+        var stale = Assert.Single(await transitions.ListExpenseLinksAsync(tenant, AtlasEntity, siteA.Id, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None));
+        Assert.Equal("ProjectChanged", stale.AssociationState);
+        Assert.Equal(projectB.Id, stale.CurrentProjectId);
+
+        var correctionKey = $"r3a-expense-correction-{suffix}";
+        var corrected = await transitions.CorrectExpenseLinkAsync(tenant, AtlasEntity, siteA.Id, siteB.Id, expense.Id,
+            actor.ActorId, actor.MembershipId, correctionKey, "Expense now belongs to the corrected project", true, CancellationToken.None);
+        var replay = await transitions.CorrectExpenseLinkAsync(tenant, AtlasEntity, siteA.Id, siteB.Id, expense.Id,
+            actor.ActorId, actor.MembershipId, correctionKey, "Expense now belongs to the corrected project", true, CancellationToken.None);
+        Assert.Equal(initialLink.Id, corrected.Id);
+        Assert.Equal(corrected.Id, replay.Id);
+        Assert.Empty(await transitions.ListExpenseLinksAsync(tenant, AtlasEntity, siteA.Id, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None));
+        var current = Assert.Single(await transitions.ListExpenseLinksAsync(tenant, AtlasEntity, siteB.Id, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None));
+        Assert.Equal(expense.Id, current.ExpenseId);
+        Assert.Equal("Current", current.AssociationState);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and source_module='expenses' and source_type='expense' and source_id=$3 and site_id=$4",
+            tenant.Value, AtlasEntity, expense.Id, siteB.Id))!);
+        var conflict = await Assert.ThrowsAsync<ConstructionException>(() => transitions.CorrectExpenseLinkAsync(tenant, AtlasEntity,
+            siteA.Id, siteB.Id, expense.Id, actor.ActorId, actor.MembershipId, correctionKey,
+            "Different correction intent", true, CancellationToken.None));
+        Assert.Equal("construction.idempotency_conflict", conflict.Code);
+    }
+
+    [Fact(DisplayName = "Construction funding allocates an owner receipt without hiding the unallocated balance")]
+    public async Task ConstructionFundingUsesCompletedReceiptAndPreservesTheUnallocatedBalance()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for construction funding acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for construction funding acceptance.");
+        var actor = await FindAdminActorMembershipAsync(adminConnectionString, AtlasTenant);
+        var party = await FindPartyAsync(adminConnectionString, AtlasTenant);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString);
+            builder.UseSetting("TODIR_RABBITMQ_HOST", string.Empty);
+        });
+        var payments = factory.Services.GetRequiredService<PaymentsService>();
+        var workspace = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        var tenant = AtlasTenant;
+        var date = new DateOnly(2026, 11, 10);
+        var paymentKey = "construction-fin01-payment-" + Guid.CreateVersion7().ToString("N");
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await SetTenantAsync(admin, AtlasTenant);
+        var projectA = (Guid)(await ScalarAsync(admin,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            tenant.Value, AtlasEntity))!;
+        var projectB = (Guid)(await ScalarAsync(admin,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and id<>$3 order by project_number limit 1",
+            tenant.Value, AtlasEntity, projectA))!;
+        var site = (Guid)(await ScalarAsync(admin,
+            "select id from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and state in ('Draft','Active') order by id limit 1",
+            tenant.Value, AtlasEntity, projectA))!;
+        var account = (Guid)(await ScalarAsync(admin,
+            "select id from finance_payments.payment_account where tenant_id=$1 and legal_entity_id=$2 and code='BANK-EGP-MAIN' and status='Active' limit 1",
+            tenant.Value, AtlasEntity))!;
+        var payment = await payments.CreateDraftAsync(tenant, actor.ActorId, actor.MembershipId, Guid.CreateVersion7(),
+            new(AtlasEntity, null, PaymentType.CustomerReceipt, party, "250000.00", "EGP",
+                PaymentMethod.BankTransfer, account, date, date, null, "CONSTRUCTION-FIN01", null,
+                null, "ConstructionSite", site.ToString("D")), paymentKey, CancellationToken.None);
+        payment = await payments.CompleteManualAsync(tenant, actor.ActorId, actor.MembershipId, AtlasEntity,
+            payment.Id, paymentKey + "-complete", Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(PaymentBusinessState.Completed, payment.State);
+        Assert.Equal("ConstructionSite", payment.SourceType);
+        Assert.Equal(site.ToString("D"), payment.SourceReference);
+        var supplier = await FindPartyAsync(adminConnectionString, tenant, "Supplier");
+        var outgoingKey = "construction-site-outgoing-" + Guid.CreateVersion7().ToString("N");
+        var outgoing = await payments.CreateDraftAsync(tenant, actor.ActorId, actor.MembershipId, Guid.CreateVersion7(),
+            new(AtlasEntity, null, PaymentType.SupplierPayment, supplier, "650.00", "EGP",
+                PaymentMethod.BankTransfer, account, date, date, null, "CONSTRUCTION-OUTGOING", null,
+                null, "ConstructionSite", site.ToString("D")), outgoingKey, CancellationToken.None);
+        outgoing = await payments.CompleteManualAsync(tenant, actor.ActorId, actor.MembershipId, AtlasEntity,
+            outgoing.Id, outgoingKey + "-complete", Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(PaymentBusinessState.Completed, outgoing.State);
+        Assert.Equal("ConstructionSite", outgoing.SourceType);
+        Assert.Equal(site.ToString("D"), outgoing.SourceReference);
+        Assert.Equal(0L, (long)(await ScalarAsync(admin,
+            "select count(*) from finance_ledger.accounting_fact where tenant_id=$1 and legal_entity_id=$2 and source_module='payments' and source_reference=$3::text and fact_type='ExpenseRecognized'",
+            tenant.Value, AtlasEntity, outgoing.Id))!);
+        var details = JsonSerializer.SerializeToElement(new FundingDetails("Receipt", 250000m, "EGP", date,
+            payment.Id, "CONSTRUCTION-FIN01", "Site collection", []));
+        var funding = await workspace.CreateAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "funding", new("FIN01 site collection", projectA, site, null, details), paymentKey + "-funding", CancellationToken.None);
+        var allocated = await workspace.ActAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "funding", funding.Id, "allocate", new(funding.Version, "FIN01 project allocation",
+                JsonSerializer.SerializeToElement(new FundingAllocationRequest([new(projectA, 50000m), new(projectB, 180000m)]))),
+            paymentKey + "-allocation", Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(20000m, allocated.Details.GetProperty("unallocatedAmount").GetDecimal());
+        Assert.Equal(2, allocated.Details.GetProperty("allocations").GetArrayLength());
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(admin,
+            "select count(distinct document_id) from business_construction.funding where tenant_id=$1 and legal_entity_id=$2 and payment_id=$3",
+            tenant.Value, AtlasEntity, payment.Id), CultureInfo.InvariantCulture));
+    }
+
+    [Fact(DisplayName = "Construction site advance association is owner-backed and idempotent")]
+    public async Task ConstructionSiteAdvanceAssociationIsOwnerBackedAndIdempotent()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var constructionSites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var expenses = factory.Services.GetRequiredService<ExpenseRepository>();
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        await using var db = new Npgsql.NpgsqlConnection(connection);
+        await db.OpenAsync();
+        await SetTenantAsync(db, AtlasTenant);
+        await using (var scope = new Npgsql.NpgsqlCommand("select set_config('app.legal_entity_id',$1,false)", db))
+        {
+            scope.Parameters.AddWithValue(AtlasEntity.ToString("D"));
+            await scope.ExecuteNonQueryAsync();
+        }
+        var project = (Guid)(await ScalarAsync(db,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var site = (Guid)(await ScalarAsync(db,
+            "select id from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and state in ('Draft','Active') order by id limit 1",
+            AtlasTenant.Value, AtlasEntity, project))!;
+        var employee = (Guid)(await ScalarAsync(db,
+            "select e.id from business_hr.employee e join business_hr.employment em on em.tenant_id=e.tenant_id and em.employee_id=e.id where e.tenant_id=$1 and em.legal_entity_id=$2 and e.status='Active' and em.status in ('Active','Suspended','NoticePeriod') order by e.id limit 1",
+            AtlasTenant.Value, AtlasEntity))!;
+        var advance = await expenses.CreateAdvanceAsync(AtlasTenant,
+            new(AtlasEntity, employee, "Site field operations", 10000m, "EGP"), CancellationToken.None);
+        var key = "construction-site-advance-" + Guid.CreateVersion7().ToString("N");
+        var linked = await transitions.LinkAdvanceAsync(AtlasTenant, AtlasEntity, site, advance.Id, actor.ActorId,
+            actor.MembershipId, key, true, CancellationToken.None);
+        var replay = await transitions.LinkAdvanceAsync(AtlasTenant, AtlasEntity, site, advance.Id, actor.ActorId,
+            actor.MembershipId, key, true, CancellationToken.None);
+        Assert.Equal(linked.Id, replay.Id);
+        Assert.Equal(site, replay.SiteId);
+        Assert.Equal(project, replay.ProjectId);
+        Assert.Equal(advance.Id, replay.AdvanceId);
+        Assert.Equal(10000m, replay.Amount);
+        var unauthorized = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkAdvanceAsync(AtlasTenant,
+            AtlasEntity, site, advance.Id, actor.ActorId, Guid.CreateVersion7(), "construction-site-advance-unauthorized-" + Guid.CreateVersion7().ToString("N"), false, CancellationToken.None));
+        Assert.Equal("construction.site_not_found", unauthorized.Code);
+        var listed = await transitions.ListAdvanceLinksAsync(AtlasTenant, AtlasEntity, site, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None);
+        Assert.Contains(listed, item => item.Id == linked.Id && item.AdvanceId == advance.Id);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var otherSite = await constructionSites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "construction-second-site-" + suffix, new(project, "R3-" + suffix[..8], "R3 second site"), Guid.CreateVersion7(), CancellationToken.None);
+        var conflict = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkAdvanceAsync(AtlasTenant,
+            AtlasEntity, otherSite.Id, advance.Id, actor.ActorId, actor.MembershipId, "construction-site-advance-other-" + Guid.CreateVersion7().ToString("N"), true, CancellationToken.None));
+        Assert.Equal("construction.advance_already_linked", conflict.Code);
+        var crossEntity = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkAdvanceAsync(AtlasTenant,
+            Guid.CreateVersion7(), site, advance.Id, actor.ActorId, actor.MembershipId,
+            "construction-site-advance-cross-entity-" + Guid.CreateVersion7().ToString("N"), true, CancellationToken.None));
+        Assert.Equal("construction.site_not_found", crossEntity.Code);
+    }
+
     [Fact(DisplayName = "Construction subcontract assignments retain the selected source line and cap scope")]
     public async Task ConstructionSubcontractAssignmentsRespectLineScope()
     {

@@ -90,6 +90,12 @@ export const expensesApi = {
       { method: "POST", body: JSON.stringify({ expenseId, idempotencyKey: "construction-expense-" + expenseId }) }
     );
   },
+  async linkConstructionSiteAdvance(legalEntityId: string, siteId: string, advanceId: string): Promise<void> {
+    await httpClient(
+      "/api/v1/construction/legal-entities/" + encodeURIComponent(legalEntityId) + "/sites/" + encodeURIComponent(siteId) + "/advance-links",
+      { method: "POST", body: JSON.stringify({ advanceId, idempotencyKey: "construction-advance-" + advanceId }) }
+    );
+  },
   // --- Category Management ---
   listCategories: (legalEntityId: string): Promise<readonly ExpenseCategoryDto[]> =>
     httpClient<readonly ExpenseCategoryDto[]>(`${BASE}/legal-entities/${legalEntityId}/categories`),

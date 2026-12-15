@@ -89,6 +89,23 @@ export function ConstructionStatementsPage() {
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}
+          {query.data.siteAdvances?.length ? <section className={styles.stack} aria-label={text("fields.siteAdvances")}>
+            <h2>{text("fields.siteAdvances")}</h2>
+            <Table density="compact" aria-label={text("fields.siteAdvances")}>
+              <TableHeader><TableRow><TableHead>{text("fields.site")}</TableHead><TableHead>{text("fields.purpose")}</TableHead>
+                <TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.issuedAmount")}</TableHead>
+                <TableHead>{text("fields.appliedAmount")}</TableHead><TableHead>{text("fields.returnedAmount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.siteAdvances.map(item => <TableRow key={item.linkId}>
+                <TableCell><Link to={"/construction/sites/" + item.siteId}>{item.siteName}</Link></TableCell>
+                <TableCell>{item.purpose}</TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.issuedAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.appliedAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.returnedAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell>{translate("states." + item.state)}</TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
           {query.data.values.length ? <Table density="compact" aria-label={text("tasks.statements")}>
             <TableHeader><TableRow>
               <TableHead>{text("fields.kind")}</TableHead><TableHead>{text("fields.category")}</TableHead><TableHead>{text("messages.source")}</TableHead><TableHead>{text("fields.amount")}</TableHead>

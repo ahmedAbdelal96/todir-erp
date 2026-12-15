@@ -36,7 +36,7 @@ export const ar = {
     allocations: "توزيع المشروعات", handoffAmount: "القيمة المراد فوترتها", importFile: "ملف CSV أو نص مفصول بعلامات الجدولة", unitCode: "كود الوحدة",
     handoverDate: "تاريخ التسليم الفعلي", handedOverScope: "نطاق الأعمال المسلّمة", recipient: "المستلم", unresolvedItems: "الملاحظات غير المعالجة",
     outstandingObligations: "الالتزامات التعاقدية المتبقية", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
-    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteExpenses: "المصروفات المسجلة لهذا الموقع", merchant: "التاجر أو مقدم الخدمة"
+    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteExpenses: "المصروفات المسجلة لهذا الموقع", siteAdvances: "السلف المرتبطة بهذا الموقع", merchant: "التاجر أو مقدم الخدمة", purpose: "الغرض", issuedAmount: "المبلغ المصروف", appliedAmount: "المبلغ المسوّى", returnedAmount: "المبلغ المرتد", targetSite: "الموقع ضمن المشروع الحالي"
   },
   choices: {
     Customer: "عميل", Subcontract: "مقاول من الباطن", UnitRate: "سعر الوحدة", Fixed: "قيمة مقطوعة",
@@ -52,7 +52,7 @@ export const ar = {
   states: {
     Draft: "مسودة", Issued: "صادرة", Awarded: "تم الإسناد", Active: "نشط", Recorded: "مسجل",
     Certified: "معتمد", Disputed: "محل نزاع", Corrected: "تم تصحيحه", Completed: "مكتمل", Closed: "مغلق",
-    Cancelled: "ملغى", Terminated: "منتهٍ بالفسخ", Validated: "تم التحقق", Applied: "تم التطبيق", Pending: "قيد الانتظار", Linked: "مرتبط", NeedsResolution: "يحتاج إلى معالجة"
+    Cancelled: "ملغى", Terminated: "منتهٍ بالفسخ", Validated: "تم التحقق", Applied: "تم التطبيق", Pending: "قيد الانتظار", Requested: "مطلوبة", Approved: "معتمدة", PartiallyIssued: "مصروفة جزئياً", PartiallySettled: "مسوّاة جزئياً", Settled: "تمت التسوية", IssuancePending: "الصرف قيد التنفيذ", Linked: "مرتبط", NeedsResolution: "يحتاج إلى معالجة"
   },
   coverage: { Complete: "مكتملة", Partial: "جزئية", Unavailable: "غير متاحة" },
   statementKinds: {
@@ -90,7 +90,7 @@ export const ar = {
     addAdjustment: "إضافة تسوية", addRow: "إضافة صف", search: "بحث", clear: "مسح التصفية", select: "اختيار",
     print: "طباعة المستخلص", load: "عرض الكشف", allocate: "توزيع على المشروعات", pasteOpening: "لصق الأرصدة الافتتاحية",
     selectProject: "اختيار مشروع قائم", createProject: "إنشاء مشروع", linkProject: "ربط المشروع",
-    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", recordSiteExpense: "تسجيل مصروف للموقع", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار",
+    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", recordSiteExpense: "تسجيل مصروف للموقع", requestSiteAdvance: "طلب سلفة للموقع", recordSiteFunding: "تسجيل تمويل للموقع", collectForSite: "تسجيل تحصيل للموقع", payForSite: "تسجيل سداد للموقع", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار", correctExpenseLink: "تصحيح ربط المصروف بالموقع",
     releaseOnly: "رد المحتجزات فقط", includeWorkLines: "إضافة بنود أعمال"
   },
   messages: {
@@ -106,7 +106,10 @@ export const ar = {
     correction: "يبقى السجل الأصلي محفوظًا. أدخل سبب التصحيح.",
     pasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. القسم، البيان، الكمية، تكلفة الخامات، العمالة، المعدات، المقاول، المصاريف غير المباشرة، سعر البيع.",
     handoff: "ينشئ هذا الإجراء مسودة فاتورة مرتبطة بالمصدر أو يستعيدها. لا يرحّل قيدًا ماليًا.",
-    external: "أدخل المرجع الخارجي الفعلي دون اختلاق رقم.", noSiteExpenses: "لا توجد مصروفات مرتبطة بهذا الموقع حتى الآن.",
+    external: "أدخل المرجع الخارجي الفعلي دون اختلاق رقم.", noSiteExpenses: "لا توجد مصروفات مرتبطة بهذا الموقع حتى الآن.", noSiteAdvances: "لا توجد سلف مرتبطة بهذا الموقع حتى الآن.",
+    expenseProjectChanged: "أصبح هذا المصروف تابعًا لمشروع آخر. صحح ربطه بالموقع حتى يبقى سجل الموقع دقيقًا.",
+    expenseCorrectionHelp: "اختر موقعًا ضمن المشروع الحالي للمصروف، ثم اذكر سبب تغيير الربط.",
+    expenseCorrectionFailed: "تعذر تصحيح الربط. حدّث المصدر ثم حاول مرة أخرى.",
     openingPasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. مرجع الصف، النوع، الكمية، المبلغ، العملة، المرجع. الأنواع هي بند عقد أو كمية سبق اعتمادها أو قيمة سبق اعتمادها أو مصروفات لحساب المالك. اربط بنود العقد بعد الاستيراد.",
     loading: "جارٍ التحميل", noValue: "غير متاح", source: "المصدر", updated: "آخر تحديث",
     statementEmpty: "لا تتوفر قيم مصدرية لهذا المشروع.", confirm: "أكد تنفيذ هذا الإجراء.",

@@ -14,4 +14,14 @@ public interface IExpenseConstructionSourceReader
 
     Task<ExpenseConstructionSourceReference?> FindForMemberAsync(TenantId tenantId, Guid membershipId,
         Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default);
+
+    Task<BusinessAdvanceConstructionSourceReference?> FindAdvanceAsync(TenantId tenantId, Guid legalEntityId,
+        Guid advanceId, CancellationToken cancellationToken = default);
+
+    Task<BusinessAdvanceConstructionSourceReference?> FindAdvanceForMemberAsync(TenantId tenantId, Guid membershipId,
+        Guid legalEntityId, Guid advanceId, CancellationToken cancellationToken = default);
 }
+
+public sealed record BusinessAdvanceConstructionSourceReference(Guid AdvanceId, Guid LegalEntityId, Guid EmployeeId,
+    string Purpose, decimal Amount, decimal IssuedAmount, decimal AppliedAmount, decimal ReturnedAmount,
+    string CurrencyCode, string State, long Version, DateTimeOffset CreatedAt, Guid? IssuancePaymentId);

@@ -1,0 +1,1 @@
+GRANT UPDATE ON business_construction.construction_site_owner_source_link TO erp_app;

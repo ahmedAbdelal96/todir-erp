@@ -15,10 +15,28 @@ public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contra
 
     public async Task<Shared.Contracts.Expenses.ExpenseConstructionSourceReference?> FindForMemberAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)
     {
-        var expense = await repository.GetSelfForSiteLinkAsync(tenantId, membershipId, legalEntityId, expenseId, cancellationToken);
+        ExpenseDto? expense;
+        try { expense = await repository.GetSelfForSiteLinkAsync(tenantId, membershipId, legalEntityId, expenseId, cancellationToken); }
+        catch (ExpenseRepositoryException error) when (error.Code == "expenses.self_employee_not_found") { return null; }
         return expense is null ? null : new(expense.Id, expense.LegalEntityId, expense.ProjectId, expense.EmployeeId,
             expense.ExpenseState, expense.Version, expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.MerchantName, expense.CreatedAt);
     }
+    public async Task<Shared.Contracts.Expenses.BusinessAdvanceConstructionSourceReference?> FindAdvanceAsync(TenantId tenantId, Guid legalEntityId, Guid advanceId, CancellationToken cancellationToken = default)
+    {
+        var advance = await repository.GetAdvanceForSiteLinkAsync(tenantId, legalEntityId, advanceId, cancellationToken);
+        return advance is null ? null : ToConstructionAdvanceSource(advance);
+    }
+    public async Task<Shared.Contracts.Expenses.BusinessAdvanceConstructionSourceReference?> FindAdvanceForMemberAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, Guid advanceId, CancellationToken cancellationToken = default)
+    {
+        BusinessAdvanceDto? advance;
+        try { advance = await repository.GetSelfAdvanceForSiteLinkAsync(tenantId, membershipId, legalEntityId, advanceId, cancellationToken); }
+        catch (ExpenseRepositoryException error) when (error.Code == "expenses.self_employee_not_found") { return null; }
+        return advance is null ? null : ToConstructionAdvanceSource(advance);
+    }
+    private static Shared.Contracts.Expenses.BusinessAdvanceConstructionSourceReference ToConstructionAdvanceSource(BusinessAdvanceDto advance) =>
+        new(advance.Id, advance.LegalEntityId, advance.EmployeeId, advance.Purpose, advance.Amount, advance.IssuedAmount,
+            advance.AppliedAmount, advance.ReturnedAmount, advance.CurrencyCode, advance.State, advance.Version,
+            advance.CreatedAt, advance.IssuancePaymentId);
     public Task<ExpensePage<ExpenseDto>> ListAsync(TenantId tenant, Guid entity, Guid? employeeId, string? state, string? search, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, entity, employeeId, state, search, page, pageSize, ct);
     public Task<ExpenseDto?> GetAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) => repository.GetAsync(tenant, entity, id, ct);
     public async Task<Shared.Contracts.Expenses.FixedAssetExpenseSourceSnapshot?> GetFinalizedCapitalSourceAsync(TenantId tenantId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)

@@ -113,6 +113,13 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<ExpensePage<BusinessAdvanceDto>> ListSelfAdvancesAsync(TenantId tenant, Guid membershipId, Guid entity, string? state, bool overdue, int page, int pageSize, CancellationToken ct)
         => await ListAdvancesAsync(tenant, entity, state, await ResolveSelfEmployeeAsync(tenant, membershipId, entity, ct), overdue, page, pageSize, ct);
 
+    public async Task<BusinessAdvanceDto?> GetSelfAdvanceForSiteLinkAsync(TenantId tenant, Guid membershipId, Guid entity, Guid advanceId, CancellationToken ct)
+    {
+        var employeeId = await ResolveSelfEmployeeAsync(tenant, membershipId, entity, ct);
+        var advance = await GetAdvanceAsync(tenant, entity, advanceId, ct);
+        return advance?.EmployeeId == employeeId ? advance : null;
+    }
+
     public async Task<BusinessAdvanceDto> CreateSelfAdvanceAsync(TenantId tenant, Guid membershipId, CreateBusinessAdvanceRequest request, CancellationToken ct)
     {
         var employeeId = await ResolveSelfEmployeeAsync(tenant, membershipId, request.LegalEntityId, ct);
@@ -557,7 +564,13 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
                 }
             }
             var factId = StableFactId(id);
-            var payload = new ExpenseRecognizedPayload(amount, currency, category, source == "EmployeePaid" ? "EmployeeReimbursementPayable" : "Cash", baseAmount, baseCurrency, exchangeRate, financialContext?.ExchangeRate?.ApprovedRateId?.ToString("D"), financialContextJson, taxAmount, taxSnapshotJson);
+            var settlementAccountRole = source switch
+            {
+                "EmployeePaid" => "EmployeeReimbursementPayable",
+                "Advance" => "EmployeeReceivable",
+                _ => "Cash"
+            };
+            var payload = new ExpenseRecognizedPayload(amount, currency, category, settlementAccountRole, baseAmount, baseCurrency, exchangeRate, financialContext?.ExchangeRate?.ApprovedRateId?.ToString("D"), financialContextJson, taxAmount, taxSnapshotJson);
             var fact = new AccountingFactEnvelope<IAccountingFactPayload>(factId, tenant, new LegalEntityId(entity), AccountingFactTypes.ExpenseRecognized, 1, "expenses", id.ToString("D"), $"expense-finalize:{id:D}", date, date, payload, Guid.CreateVersion7(), Guid.Empty);
             var posted = await ledgerPosting.PostExpenseAsync(context, fact, payload, token);
             await using (var update = new NpgsqlCommand("update business_expenses.expense set expense_state='Finalized',accounting_state='Posted',accounting_fact_id=$4,ledger_entry_id=$5,settlement_state=case when payment_source='EmployeePaid' then 'ReimbursementPending' else 'NotApplicable' end,policy_state=$6,base_currency_code=$8,base_amount=$9,financial_context_snapshot=$10::jsonb,tax_amount=$11,tax_snapshot=$12::jsonb,version=version+1,finalized_at=now(),updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$7 and expense_state='Submitted' and approval_state in ('Approved','NotRequired')", context.Connection, context.Transaction))
@@ -937,7 +950,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             }
             if (property.NameEquals("paymentSources"))
             {
-                ValidateStringArray(property.Value, new HashSet<string>(StringComparer.Ordinal) { "EmployeePaid", "CompanyPaid", "CorporateCard", "PettyCash" }, "expenses.policy_payment_source_rule_invalid");
+                ValidateStringArray(property.Value, new HashSet<string>(StringComparer.Ordinal) { "EmployeePaid", "CompanyPaid", "CorporateCard", "PettyCash", "Advance" }, "expenses.policy_payment_source_rule_invalid");
                 continue;
             }
             if (property.NameEquals("actualMealCategoryVersionIds") || property.NameEquals("fuelCategoryVersionIds"))
@@ -952,7 +965,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             }
             if (property.NameEquals("blockedPaymentSources"))
             {
-                ValidateStringArray(property.Value, new HashSet<string>(StringComparer.Ordinal) { "EmployeePaid", "CompanyPaid", "CorporateCard", "PettyCash" }, "expenses.policy_payment_source_rule_invalid");
+                ValidateStringArray(property.Value, new HashSet<string>(StringComparer.Ordinal) { "EmployeePaid", "CompanyPaid", "CorporateCard", "PettyCash", "Advance" }, "expenses.policy_payment_source_rule_invalid");
                 continue;
             }
             if (property.NameEquals("employeeIds") || property.NameEquals("categoryVersionIds"))
@@ -1505,11 +1518,11 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
         Add(advance, tenant.Value, entity, advanceId); await using var ar = await advance.ExecuteReaderAsync(ct);
         if (!await ar.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.advance_not_found");
         var employee = ar.GetGuid(0); var issued = ar.GetDecimal(2); var applied = ar.GetDecimal(3); var returned = ar.GetDecimal(4); var currency = ar.GetString(5); var state = ar.GetString(6); var writtenOff = ar.GetDecimal(7); await ar.CloseAsync();
-        await using var expense = new NpgsqlCommand("select employee_id,currency_code,expense_date,expense_state from business_expenses.expense where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", scope.Connection, scope.Transaction);
+        await using var expense = new NpgsqlCommand("select employee_id,currency_code,expense_date,expense_state,payment_source from business_expenses.expense where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", scope.Connection, scope.Transaction);
         Add(expense, tenant.Value, entity, request.ExpenseId); await using var er = await expense.ExecuteReaderAsync(ct);
         if (!await er.ReadAsync(ct)) throw new ExpenseRepositoryException("expenses.expense_not_found");
-        var expenseEmployee = er.IsDBNull(0) ? (Guid?)null : er.GetGuid(0); var expenseCurrency = er.GetString(1); var expenseDate = er.GetFieldValue<DateOnly>(2); var expenseState = er.GetString(3); await er.CloseAsync();
-        if (expenseEmployee != employee || expenseState is not ("Submitted" or "Approved" or "Finalized")) throw new ExpenseRepositoryException("expenses.advance_expense_invalid");
+        var expenseEmployee = er.IsDBNull(0) ? (Guid?)null : er.GetGuid(0); var expenseCurrency = er.GetString(1); var expenseDate = er.GetFieldValue<DateOnly>(2); var expenseState = er.GetString(3); var expenseSource = er.GetString(4); await er.CloseAsync();
+        if (expenseEmployee != employee || expenseSource != "Advance" || expenseState is not ("Submitted" or "Approved" or "Finalized")) throw new ExpenseRepositoryException("expenses.advance_expense_invalid");
         var normalizedExpenseCurrency = expenseCurrency.Trim().ToUpperInvariant(); var normalizedAdvanceCurrency = currency.Trim().ToUpperInvariant();
         decimal advanceEquivalent = request.Amount; string? fxSnapshot = null;
         if (!string.Equals(normalizedAdvanceCurrency, normalizedExpenseCurrency, StringComparison.OrdinalIgnoreCase))
@@ -2325,6 +2338,8 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
         await using var command = new NpgsqlCommand("select id,legal_entity_id,employee_id,purpose,amount,issued_amount,applied_amount,returned_amount,currency_code,state,version,created_at,issuance_payment_id,settlement_due_date,written_off_amount from business_expenses.business_advance where tenant_id=$1 and legal_entity_id=$2 and id=$3", scope.Connection, scope.Transaction);
         Add(command, tenant.Value, entity, id); await using var reader = await command.ExecuteReaderAsync(ct); var result = await reader.ReadAsync(ct) ? ReadAdvance(reader) : null; await reader.CloseAsync(); await scope.Transaction.CommitAsync(ct); return result;
     }
+    public Task<BusinessAdvanceDto?> GetAdvanceForSiteLinkAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) =>
+        GetAdvanceAsync(tenant, entity, id, ct);
     private static ExpenseCardTransactionDto ReadCard(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6), r.GetString(7), r.IsDBNull(8) ? null : r.GetGuid(8), r.IsDBNull(9) ? null : r.GetGuid(9));
     private static ExpenseCardAdjustmentDto ReadCardAdjustment(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetFieldValue<DateTimeOffset>(8), r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9));
     private static ExpenseRatePolicyDto ReadRatePolicy(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetString(4), r.GetFieldValue<DateOnly>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateOnly>(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.GetString(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13));

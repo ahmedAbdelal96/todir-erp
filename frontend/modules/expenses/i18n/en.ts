@@ -74,6 +74,13 @@ export const expensesEn = {
     filterSettled: "Fully Settled",
     overdueWarning: "Advance is past its settlement due date",
     empty: "No business advances recorded yet.",
+    linkExisting: "Link existing advance",
+    linkExistingTitle: "Link an existing advance",
+    linkExistingDescription: "Choose an issued advance with an outstanding balance to include it in this site's funding and settlement view.",
+    linkExistingLabel: "Eligible advances",
+    linkExistingPlaceholder: "Choose an advance",
+    linkExistingSubmit: "Link to site",
+    noEligibleToLink: "There are no issued advances with an outstanding balance available to link.",
     issueAction: "Issue Advance",
     applyAction: "Apply Expense",
     returnAction: "Record Returned Amount",
@@ -333,7 +340,9 @@ export const expensesEn = {
       amountLabel: "Requested Amount",
       currencyLabel: "Currency",
       dueDateLabel: "Expected Settlement Due Date",
-      submitButton: "Submit Advance Request"
+      submitButton: "Submit Advance Request",
+      siteLinkRetry: "The advance request was created but could not be linked to the site. Retry the link without creating another request.",
+      retrySiteLink: "Retry linking advance to site"
     },
     issueAdvance: {
       title: "Issue Business Advance",
@@ -354,6 +363,8 @@ export const expensesEn = {
       title: "Apply Expense Against Advance",
       description: "Offset an approved expense against the active business advance balance",
       expenseLabel: "Expense to Apply",
+      expensePlaceholder: "Choose an eligible expense",
+      noEligibleExpenses: "No eligible expenses are currently available for this employee",
       amountLabel: "Amount to Deduct from Advance",
       submitButton: "Apply Offset"
     },

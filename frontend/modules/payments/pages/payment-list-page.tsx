@@ -757,6 +757,7 @@ export function PaymentListPage({ initialTab }: PaymentListPageProps = {}): Reac
         legalEntityId={legalEntityId}
         branchId={branchId}
         accounts={accounts}
+        {...(searchParams.get("constructionSiteId") ? { constructionSiteId: searchParams.get("constructionSiteId")! } : {})}
       />
 
       <PaySupplierDialog
@@ -765,6 +766,7 @@ export function PaymentListPage({ initialTab }: PaymentListPageProps = {}): Reac
         legalEntityId={legalEntityId}
         branchId={branchId}
         accounts={accounts}
+        {...(searchParams.get("constructionSiteId") ? { constructionSiteId: searchParams.get("constructionSiteId")! } : {})}
       />
 
       <InternalTransferDialog

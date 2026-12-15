@@ -170,6 +170,7 @@ export interface ConstructionStatement {
   issues: string[];
   contracts?: ConstructionContractStatement[] | null;
   siteExpenses?: ConstructionSiteExpenseStatementSource[] | null;
+  siteAdvances?: ConstructionSiteAdvanceStatementSource[] | null;
 }
 
 export interface ConstructionSiteExpenseStatementSource {
@@ -197,6 +198,41 @@ export interface ConstructionSiteExpenseLink {
   expenseState: string;
   expenseVersion: number;
   linkedAt: string;
+  currentProjectId?: string | null;
+  associationState?: "Current" | "ProjectChanged" | "ProjectRemoved";
+}
+
+export interface ConstructionSiteAdvanceLink {
+  id: string;
+  siteId: string;
+  projectId: string;
+  advanceId: string;
+  purpose: string;
+  amount: Decimal;
+  issuedAmount: Decimal;
+  appliedAmount: Decimal;
+  returnedAmount: Decimal;
+  currencyCode: string;
+  state: string;
+  version: number;
+  issuancePaymentId?: string | null;
+  linkedAt: string;
+}
+
+export interface ConstructionSiteAdvanceStatementSource {
+  linkId: string;
+  siteId: string;
+  siteName: string;
+  advanceId: string;
+  purpose: string;
+  amount: Decimal;
+  issuedAmount: Decimal;
+  appliedAmount: Decimal;
+  returnedAmount: Decimal;
+  currencyCode: string;
+  state: string;
+  version: number;
+  issuancePaymentId?: string | null;
 }
 
 export interface ConstructionContractStatement {

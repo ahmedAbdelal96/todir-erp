@@ -852,14 +852,21 @@ public sealed class LedgerRepository(
             throw new LedgerDomainException("ledger.currency_mismatch", "Expense exchange rate must be positive.");
         var configuration = await ResolveConfigurationAsync(context, fact.PostingDate, fact.TenantId.Value, fact.LegalEntityId.Value, ct);
         var expenseAccount = await ResolveSemanticAccountIdAsync(context, fact, configuration, "PurchaseExpense", ct);
-        var reimbursementAccount = await ResolveSemanticAccountIdAsync(context, fact, configuration,
-            payload.SettlementAccountRole is "Cash" or "EmployeeReimbursementPayable" ? payload.SettlementAccountRole : "EmployeeReimbursementPayable", ct);
+        var settlementAccountRole = payload.SettlementAccountRole is "Cash" or "EmployeeReimbursementPayable" or "EmployeeReceivable"
+            ? payload.SettlementAccountRole
+            : "EmployeeReimbursementPayable";
+        var reimbursementAccount = await ResolveSemanticAccountIdAsync(context, fact, configuration, settlementAccountRole, ct);
         var journal = await ScalarGuidAsync(context, "select id from finance_ledger.journal where tenant_id=$1 and legal_entity_id=$2 and code='GENERAL' and status='Active'", ct, fact.TenantId.Value, fact.LegalEntityId.Value)
             ?? throw new LedgerDomainException("ledger.journal_missing", "The General journal is not configured.");
         var lines = new[]
         {
             new LedgerPostingLinePayload(expenseAccount, baseAmount, 0m, currency, payload.Amount, 0m, baseAmount, 0m, exchangeRate, [], $"Expense: {payload.ExpenseCategory}", fact.SourceReference),
-            new LedgerPostingLinePayload(reimbursementAccount, 0m, baseAmount, currency, 0m, payload.Amount, 0m, baseAmount, exchangeRate, [], payload.SettlementAccountRole == "Cash" ? "Company-paid cash settlement" : "Employee reimbursement payable", fact.SourceReference)
+            new LedgerPostingLinePayload(reimbursementAccount, 0m, baseAmount, currency, 0m, payload.Amount, 0m, baseAmount, exchangeRate, [], settlementAccountRole switch
+            {
+                "Cash" => "Company-paid cash settlement",
+                "EmployeeReceivable" => "Employee advance application",
+                _ => "Employee reimbursement payable"
+            }, fact.SourceReference)
         };
         return await PostSemanticExplicitInTransactionAsync(context, fact,
             new ExplicitLedgerPostingPayload(journal, $"Expense recognized: {payload.ExpenseCategory}", baseCurrency, lines), payload, configuration, ct);

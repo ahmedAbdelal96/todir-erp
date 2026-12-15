@@ -24,6 +24,7 @@ export interface PaySupplierDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly legalEntityId: string;
   readonly branchId?: string | undefined;
+  readonly constructionSiteId?: string | undefined;
   readonly accounts: readonly PaymentAccount[];
   readonly onSuccess?: () => void;
 }
@@ -33,6 +34,7 @@ export function PaySupplierDialog({
   onOpenChange,
   legalEntityId,
   branchId,
+  constructionSiteId,
   accounts,
   onSuccess
 }: PaySupplierDialogProps): React.JSX.Element {
@@ -106,7 +108,8 @@ export function PaySupplierDialog({
         paymentDate,
         postingDate: paymentDate,
         bankReference: bankReference.trim() || null,
-        supplierReference: supplierReference.trim() || null
+        supplierReference: supplierReference.trim() || null,
+        ...(constructionSiteId ? { sourceType: "ConstructionSite", sourceReference: constructionSiteId } : {})
       };
 
       const created = await createOutgoing.mutateAsync({

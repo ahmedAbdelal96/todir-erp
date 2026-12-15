@@ -24,7 +24,7 @@ import { ReferenceLabel } from "../components/reference-label.tsx";
 import { ReferencePicker } from "../components/reference-picker.tsx";
 import { DecimalField } from "../components/decimal-field.tsx";
 import { isNonnegativeDecimal } from "../boq-import.ts";
-import type { ConstructionCollection, ConstructionDetails, ConstructionDocument, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
+import type { ConstructionCollection, ConstructionDetails, ConstructionDocument, ConstructionSiteExpenseLink, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
 import styles from "../construction.module.css";
 
 const actionLabels: Record<ConstructionAction, string> = {
@@ -121,6 +121,9 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
   const [handoverUnresolved, setHandoverUnresolved] = useState("");
   const [handoverObligations, setHandoverObligations] = useState("");
   const [handoverFiles, setHandoverFiles] = useState<File[]>([]);
+  const [expenseCorrection, setExpenseCorrection] = useState<ConstructionSiteExpenseLink | null>(null);
+  const [targetExpenseSiteId, setTargetExpenseSiteId] = useState("");
+  const [expenseCorrectionReason, setExpenseCorrectionReason] = useState("");
   const key = useRef(generateKey());
   const query = useQuery({
     queryKey: ["construction", scopeKey, collection, "detail", id],
@@ -131,6 +134,25 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
     queryKey: ["construction", scopeKey, "site-expense-links", id],
     queryFn: ({ signal }) => constructionApi.siteExpenseLinks(entityId, id, signal),
     enabled: collection === "sites" && Boolean(entityId && id)
+  });
+  const siteAdvanceLinks = useQuery({
+    queryKey: ["construction", scopeKey, "site-advance-links", id],
+    queryFn: ({ signal }) => constructionApi.siteAdvanceLinks(entityId, id, signal),
+    enabled: collection === "sites" && Boolean(entityId && id)
+  });
+  const correctExpenseLinkMutation = useMutation({
+    mutationFn: () => {
+      if (!expenseCorrection || !targetExpenseSiteId) throw new Error("construction.expense_correction_target_required");
+      return constructionApi.correctSiteExpenseLink(entityId, id, {
+        expenseId: expenseCorrection.expenseId, targetSiteId: targetExpenseSiteId,
+        idempotencyKey: generateKey(), reason: expenseCorrectionReason
+      });
+    },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ["construction", scopeKey, "site-expense-links"] });
+      await cache.invalidateQueries({ queryKey: ["construction", scopeKey, "statements"] });
+      setExpenseCorrection(null); setTargetExpenseSiteId(""); setExpenseCorrectionReason("");
+    }
   });
   const ownerBatches = useQuery({
     queryKey: ["construction", scopeKey, "owner-batches", ownerSearch],
@@ -280,23 +302,51 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
             </Link>)}
           </div>}
           {collection === "sites" && record.projectId && (record.state === "Draft" || record.state === "Active") && <div className={styles.actions}>
-            {EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
+            {can("construction.site.create") && EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
               const context = record.name;
               const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionSiteId: record.id, constructionContext: context });
               return <React.Fragment key={destination.id}>
                 <Link to={destination.path + "?" + expenseParams.toString()}>{text("actions.recordSiteExpense")}</Link>
               </React.Fragment>;
             })}
+            {can("construction.site.create") && EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-advances" && isDestinationPermitted(destination, access)).map(destination => {
+              const advanceParams = new URLSearchParams({ constructionSiteId: record.id, constructionContext: record.name });
+              return <Link key={destination.id} to={destination.path + "?" + advanceParams.toString()}>{text("actions.requestSiteAdvance")}</Link>;
+            })}
+            {canAll("construction.funding.manage", "construction.finance.manage") && <Link
+              to={"/construction/funding/new?" + new URLSearchParams({ projectId: record.projectId, siteId: record.id }).toString()}>
+              {text("actions.recordSiteFunding")}
+            </Link>}
+            {PAYMENTS_DESTINATIONS.filter(destination => ["payments-incoming", "payments-outgoing"].includes(destination.id) && isDestinationPermitted(destination, access)).map(destination => {
+              const paymentParams = new URLSearchParams({ constructionSiteId: record.id, constructionProjectId: record.projectId! });
+              return <Link key={destination.id} to={destination.path + "?" + paymentParams.toString()}>
+                {text(destination.id === "payments-incoming" ? "actions.collectForSite" : "actions.payForSite")}
+              </Link>;
+            })}
           </div>}
+          {collection === "sites" && <section className={styles.stack} aria-label={text("fields.siteAdvances")}>
+            <h2>{text("fields.siteAdvances")}</h2>
+            <QueryState loading={siteAdvanceLinks.isPending} error={siteAdvanceLinks.isError} retry={() => void siteAdvanceLinks.refetch()} />
+            {siteAdvanceLinks.data?.length ? <Table density="compact" aria-label={text("fields.siteAdvances")}>
+              <TableHeader><TableRow><TableHead>{text("fields.purpose")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.issuedAmount")}</TableHead><TableHead>{text("fields.appliedAmount")}</TableHead><TableHead>{text("fields.returnedAmount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableBody>{siteAdvanceLinks.data.map(item => <TableRow key={item.id}>
+                <TableCell>{item.purpose}</TableCell><TableCell><Money value={item.amount} currency={item.currencyCode} /></TableCell>
+                <TableCell><Money value={item.issuedAmount} currency={item.currencyCode} /></TableCell><TableCell><Money value={item.appliedAmount} currency={item.currencyCode} /></TableCell>
+                <TableCell><Money value={item.returnedAmount} currency={item.currencyCode} /></TableCell><TableCell><ConstructionState state={item.state} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : siteAdvanceLinks.isSuccess ? <p>{text("messages.noSiteAdvances")}</p> : null}
+          </section>}
           {collection === "sites" && <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
             <QueryState loading={siteExpenseLinks.isPending} error={siteExpenseLinks.isError} retry={() => void siteExpenseLinks.refetch()} />
             {siteExpenseLinks.data?.length ? <Table density="compact" aria-label={text("fields.siteExpenses")}>
-              <TableHeader><TableRow><TableHead>{text("fields.merchant")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>{text("fields.merchant")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead><TableHead>{text("actions.correctExpenseLink")}</TableHead></TableRow></TableHeader>
               <TableBody>{siteExpenseLinks.data.map(item => <TableRow key={item.id}>
                 <TableCell>{item.merchantName}</TableCell><TableCell><bdi>{formatDate(item.expenseDate, { locale: currentIntlLocale() })}</bdi></TableCell>
                 <TableCell><Money value={item.amount} currency={item.currencyCode} /></TableCell>
-                <TableCell><ConstructionState state={item.expenseState} /></TableCell>
+                <TableCell><ConstructionState state={item.expenseState} />{item.associationState && item.associationState !== "Current" ? <p className={styles.notice}>{text("messages.expenseProjectChanged")}</p> : null}</TableCell>
+                <TableCell>{item.associationState && item.associationState !== "Current" && item.currentProjectId && can("construction.site.create") ?
+                  <Button variant="secondary" size="compact" onPress={() => { setExpenseCorrection(item); setTargetExpenseSiteId(""); }}>{text("actions.correctExpenseLink")}</Button> : null}</TableCell>
               </TableRow>)}</TableBody>
             </Table> : siteExpenseLinks.isSuccess ? <p>{text("messages.noSiteExpenses")}</p> : null}
           </section>}
@@ -397,6 +447,14 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               (action === "handoff" && Boolean(invoiceAmount) && !isNonnegativeDecimal(invoiceAmount))}>{text("actions." + (action ? actionLabels[action] : actionLabels.revise))}</Button>
           </div>
         </form>
+      </Dialog>
+      <Dialog isOpen={expenseCorrection !== null} onClose={() => setExpenseCorrection(null)} title={text("actions.correctExpenseLink")} description={text("messages.expenseCorrectionHelp")} size="medium"
+        footer={<><Button variant="secondary" onPress={() => setExpenseCorrection(null)}>{text("actions.cancel")}</Button><Button variant="primary" isDisabled={!targetExpenseSiteId || expenseCorrectionReason.trim().length < 5 || correctExpenseLinkMutation.isPending} onPress={() => correctExpenseLinkMutation.mutate()}>{text("actions.save")}</Button></>}>
+        <div className={styles.stack}>
+          <ReferencePicker kind="sites" label={text("fields.targetSite") as string} value={targetExpenseSiteId} onChange={setTargetExpenseSiteId} {...(expenseCorrection?.currentProjectId ? { projectId: expenseCorrection.currentProjectId } : {})} required />
+          <TextArea label={text("fields.correctionReason")} value={expenseCorrectionReason} onChange={setExpenseCorrectionReason} isRequired />
+          {correctExpenseLinkMutation.isError ? <p role="alert">{text("messages.expenseCorrectionFailed")}</p> : null}
+        </div>
       </Dialog>
     </ConstructionFrame>
   );

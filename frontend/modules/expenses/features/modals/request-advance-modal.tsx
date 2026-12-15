@@ -7,6 +7,7 @@ import {
   useCreateAdvanceMutation,
   useCreateMyAdvanceMutation
 } from "../../hooks/use-expenses-queries.ts";
+import { expensesApi } from "../../services/expenses-api.ts";
 
 export interface RequestAdvanceModalProps {
   readonly isOpen: boolean;
@@ -14,6 +15,7 @@ export interface RequestAdvanceModalProps {
   readonly legalEntityId: string;
   readonly employeeId?: string;
   readonly isSelfService?: boolean;
+  readonly constructionSiteId?: string;
 }
 
 export function RequestAdvanceModal({
@@ -21,7 +23,8 @@ export function RequestAdvanceModal({
   onClose,
   legalEntityId,
   employeeId,
-  isSelfService = false
+  isSelfService = false,
+  constructionSiteId
 }: RequestAdvanceModalProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
 
@@ -33,6 +36,25 @@ export function RequestAdvanceModal({
   const [currencyCode, setCurrencyCode] = useState("EGP");
   const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pendingAdvanceId, setPendingAdvanceId] = useState<string | null>(null);
+
+  const linkToSite = async (advanceId: string) => {
+    if (!constructionSiteId) return true;
+    try {
+      await expensesApi.linkConstructionSiteAdvance(legalEntityId, constructionSiteId, advanceId);
+      setPendingAdvanceId(null);
+      return true;
+    } catch {
+      setPendingAdvanceId(advanceId);
+      setError(t("modals.requestAdvance.siteLinkRetry"));
+      return false;
+    }
+  };
+
+  const retrySiteLink = async () => {
+    if (!pendingAdvanceId) return;
+    if (await linkToSite(pendingAdvanceId)) onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,8 +71,16 @@ export function RequestAdvanceModal({
     }
 
     try {
-      if (isSelfService) {
-        await createMyMutation.mutateAsync({
+      const created = isSelfService
+        ? await createMyMutation.mutateAsync({
+          legalEntityId,
+          employeeId: employeeId || "00000000-0000-0000-0000-000000000000",
+          purpose: purpose.trim(),
+          amount: parsedAmount,
+          currencyCode,
+          settlementDueDate: dueDate || null
+        })
+        : await createMutation.mutateAsync({
           legalEntityId,
           employeeId: employeeId || "00000000-0000-0000-0000-000000000000",
           purpose: purpose.trim(),
@@ -58,16 +88,8 @@ export function RequestAdvanceModal({
           currencyCode,
           settlementDueDate: dueDate || null
         });
-      } else {
-        await createMutation.mutateAsync({
-          legalEntityId,
-          employeeId: employeeId || "00000000-0000-0000-0000-000000000000",
-          purpose: purpose.trim(),
-          amount: parsedAmount,
-          currencyCode,
-          settlementDueDate: dueDate || null
-        });
-      }
+
+      if (!(await linkToSite(created.id))) return;
 
       onClose();
       setPurpose("");
@@ -114,6 +136,11 @@ export function RequestAdvanceModal({
           >
             {error}
           </div>
+        )}
+        {pendingAdvanceId && (
+          <Button variant="secondary" type="button" onPress={retrySiteLink} isDisabled={isSubmitting}>
+            {t("modals.requestAdvance.retrySiteLink")}
+          </Button>
         )}
 
         <TextField

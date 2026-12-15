@@ -173,12 +173,13 @@ export function useExpensesListQuery(
     search?: string | null;
     page?: number;
     pageSize?: number;
-  }
+  },
+  enabled = true
 ) {
   return useQuery({
     queryKey: expenseKeys.list(legalEntityId, params),
     queryFn: () => expensesApi.listExpenses(legalEntityId, params),
-    enabled: Boolean(legalEntityId)
+    enabled: Boolean(legalEntityId) && enabled
   });
 }
 

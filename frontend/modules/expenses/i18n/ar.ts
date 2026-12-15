@@ -74,6 +74,13 @@ export const expensesAr = {
     filterSettled: "مسواة بالكامل",
     overdueWarning: "سلفة متأخرة عن موعد التسوية",
     empty: "لا توجد سلف عمل مسجلة حتى الآن.",
+    linkExisting: "ربط سلفة قائمة",
+    linkExistingTitle: "ربط سلفة قائمة",
+    linkExistingDescription: "اختر سلفة منصرفة ذات رصيد قائم لعرضها ضمن تمويل الموقع وتسوياته.",
+    linkExistingLabel: "السلف المتاحة",
+    linkExistingPlaceholder: "اختر سلفة",
+    linkExistingSubmit: "ربط بالموقع",
+    noEligibleToLink: "لا توجد سلف منصرفة ذات رصيد قائم متاحة للربط.",
     issueAction: "صرف السلفة",
     applyAction: "تسوية بمصروف",
     returnAction: "تسجيل رد المبلغ",
@@ -333,7 +340,9 @@ export const expensesAr = {
       amountLabel: "مبلغ السلفة المطلوب",
       currencyLabel: "العملة",
       dueDateLabel: "تاريخ استحقاق التسوية المتوقع",
-      submitButton: "إرسال طلب السلفة"
+      submitButton: "إرسال طلب السلفة",
+      siteLinkRetry: "تم إنشاء طلب السلفة، وتعذر ربطه بالموقع. أعد المحاولة لإكمال الربط دون إنشاء طلب آخر.",
+      retrySiteLink: "إعادة ربط طلب السلفة بالموقع"
     },
     issueAdvance: {
       title: "صرف سلفة العمل للموظف",
@@ -354,6 +363,8 @@ export const expensesAr = {
       title: "تسوية مصروف خصماً من السلفة",
       description: "تطبيق مصروف معتمد لخصمه من رصيد سلفة العمل القائمة",
       expenseLabel: "المصروف المطلوب تسويته",
+      expensePlaceholder: "اختر مصروفاً مؤهلاً",
+      noEligibleExpenses: "لا توجد مصروفات مؤهلة لهذا الموظف حالياً",
       amountLabel: "المبلغ المخصوم من السلفة",
       submitButton: "تطبيق التسوية"
     },

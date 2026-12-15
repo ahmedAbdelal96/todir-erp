@@ -26,6 +26,7 @@ export interface ReceivePaymentDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly legalEntityId: string;
   readonly branchId?: string | undefined;
+  readonly constructionSiteId?: string | undefined;
   readonly accounts: readonly PaymentAccount[];
   readonly onSuccess?: () => void;
 }
@@ -35,6 +36,7 @@ export function ReceivePaymentDialog({
   onOpenChange,
   legalEntityId,
   branchId,
+  constructionSiteId,
   accounts,
   onSuccess
 }: ReceivePaymentDialogProps): React.JSX.Element {
@@ -110,7 +112,8 @@ export function ReceivePaymentDialog({
         paymentDate,
         postingDate: paymentDate,
         bankReference: bankReference.trim() || null,
-        customerReference: customerReference.trim() || null
+        customerReference: customerReference.trim() || null,
+        ...(constructionSiteId ? { sourceType: "ConstructionSite", sourceReference: constructionSiteId } : {})
       };
 
       const created = await createIncoming.mutateAsync({

@@ -370,7 +370,8 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
           contextLabel={searchParams.get("constructionContext") ?? undefined}
           initialAction={searchParams.get("action") === "new-expense" ? "new-expense" : undefined} />}
         {currentTab === "review" && <ExpensesReviewTab legalEntityId={legalEntityId} />}
-        {currentTab === "advances" && <ExpensesAdvancesTab legalEntityId={legalEntityId} />}
+        {currentTab === "advances" && <ExpensesAdvancesTab legalEntityId={legalEntityId}
+          {...(searchParams.get("constructionSiteId") ? { constructionSiteId: searchParams.get("constructionSiteId")! } : {})} />}
         {currentTab === "corporate-cards" && <ExpensesCorporateCardsTab legalEntityId={legalEntityId} />}
         {currentTab === "reimbursements" && <ExpensesReimbursementsTab legalEntityId={legalEntityId} />}
         {currentTab === "reports" && <ExpensesReportsTab legalEntityId={legalEntityId} />}

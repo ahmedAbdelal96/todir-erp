@@ -731,6 +731,7 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("expenses-forward-fix-deletion-attribution.sql", StringComparison.Ordinal) => 19,
     _ when fileName.Equals("expenses-forward-fix-zzzzzzz-advance-return-runtime-grants.sql", StringComparison.Ordinal) => 20,
     _ when fileName.Equals("expenses-forward-fix-zzzzzzzz-not-required-approval-state.sql", StringComparison.Ordinal) => 21,
+    _ when fileName.Equals("expenses-forward-fix-advance-expense-source.sql", StringComparison.Ordinal) => 22,
     // The exchange table is introduced by this forward-fix and must exist before
     // its grants and seeded permission rows are applied on a fresh database.
     _ when fileName.Equals("pos-forward-fix-exchanges.sql", StringComparison.Ordinal) => 4,

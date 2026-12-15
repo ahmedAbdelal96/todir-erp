@@ -15,7 +15,12 @@ public sealed record ConstructionSiteHandoverUploadRequest(string FileName, stri
 public sealed record ConstructionSiteExpenseLinkRequest(Guid ExpenseId, string IdempotencyKey);
 public sealed record ConstructionSiteExpenseLinkDto(Guid Id, Guid SiteId, Guid ProjectId, Guid ExpenseId,
     string MerchantName, DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string ExpenseState,
-    long ExpenseVersion, DateTimeOffset LinkedAt);
+    long ExpenseVersion, DateTimeOffset LinkedAt, Guid? CurrentProjectId = null, string AssociationState = "Current");
+public sealed record ConstructionSiteAdvanceLinkRequest(Guid AdvanceId, string IdempotencyKey);
+public sealed record CorrectConstructionSiteExpenseLinkRequest(Guid ExpenseId, Guid TargetSiteId, string IdempotencyKey, string Reason);
+public sealed record ConstructionSiteAdvanceLinkDto(Guid Id, Guid SiteId, Guid ProjectId, Guid AdvanceId,
+    string Purpose, decimal Amount, decimal IssuedAmount, decimal AppliedAmount, decimal ReturnedAmount,
+    string CurrencyCode, string State, long Version, Guid? IssuancePaymentId, DateTimeOffset LinkedAt);
 public sealed record ConstructionDocumentDto(Guid Id, Guid LegalEntityId, string Number, string Name, Guid? ProjectId,
     Guid? SiteId, Guid? ContractId, Guid? CorrectionOfId, string State, long Version, int Revision, DateTimeOffset CreatedAt, JsonElement Details);
 public sealed record ConstructionPage(IReadOnlyList<ConstructionDocumentDto> Items, int TotalCount, int Page, int PageSize);

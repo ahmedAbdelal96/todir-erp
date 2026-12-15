@@ -129,10 +129,12 @@ export function ConstructionEditorPage({ collection }: { collection: Constructio
     return <ConstructionFrame title={text("tasks." + collection)}><p role="alert">{text("messages.conflict")}</p></ConstructionFrame>;
   }
   return <EditorForm key={[scopeKey, collection, id ?? "new", action].join("|")} collection={collection}
-    {...(id && query.data ? { record: query.data, action } : {})} />;
+    {...(id && query.data ? { record: query.data, action } : {})}
+    {...(!id && params.get("projectId") ? { initialProjectId: params.get("projectId")! } : {})}
+    {...(!id && params.get("siteId") ? { initialSiteId: params.get("siteId")! } : {})} />;
 }
 
-function EditorForm({ collection, record, action }: { collection: ConstructionCollection; record?: ConstructionDocument; action?: "revise" | "correct" }) {
+function EditorForm({ collection, record, action, initialProjectId, initialSiteId }: { collection: ConstructionCollection; record?: ConstructionDocument; action?: "revise" | "correct"; initialProjectId?: string; initialSiteId?: string }) {
   const { entityId, scopeKey, currency, timeZone, can } = useConstructionScope();
   const canFinance = can("construction.finance.manage");
   const text = useConstructionText();
@@ -142,8 +144,8 @@ function EditorForm({ collection, record, action }: { collection: ConstructionCo
   const today = getLocalDateInputValue(new Date(), timeZone);
   const [name, setName] = useState(record?.name ?? "");
   const [siteCode, setSiteCode] = useState("");
-  const [projectId, setProjectId] = useState(record?.projectId ?? "");
-  const [siteId, setSiteId] = useState(record?.siteId ?? "");
+  const [projectId, setProjectId] = useState(record?.projectId ?? initialProjectId ?? "");
+  const [siteId, setSiteId] = useState(record?.siteId ?? initialSiteId ?? "");
   const [contractId, setContractId] = useState(record?.contractId ?? "");
   const [details, setDetails] = useState<ConstructionDetails>(record?.details ?? initialDetails(collection, currency, today));
   const partyRole = details.direction === "Subcontract" ? "Supplier" : "Customer";

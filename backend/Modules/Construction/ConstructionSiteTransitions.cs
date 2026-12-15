@@ -136,12 +136,145 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             var expense=canReadEntity
                 ? await expenseSources.FindAsync(tenant,entity,reference.ExpenseId,ct)
                 : await expenseSources.FindForMemberAsync(tenant,membership,entity,reference.ExpenseId,ct);
-            if(expense is null || expense.ProjectId!=site.ProjectId || expense.LegalEntityId!=entity) continue;
+            if(expense is null || expense.LegalEntityId!=entity) continue;
             links.Add(new(reference.Id,siteId,reference.ProjectId,expense.ExpenseId,expense.MerchantName,expense.ExpenseDate,
-                expense.Amount,expense.CurrencyCode,expense.State,expense.Version,reference.LinkedAt));
+                expense.Amount,expense.CurrencyCode,expense.State,expense.Version,reference.LinkedAt,expense.ProjectId,
+                expense.ProjectId==reference.ProjectId ? "Current" : expense.ProjectId.HasValue ? "ProjectChanged" : "ProjectRemoved"));
         }
         return links;
     }
+
+    public async Task<ConstructionSiteExpenseLinkDto> CorrectExpenseLinkAsync(TenantId tenant,Guid entity,Guid originSiteId,
+        Guid targetSiteId,Guid expenseId,Guid actor,Guid membership,string? rawKey,string? reason,bool canReadEntity,CancellationToken ct)
+    {
+        if(expenseSources is null) throw new ConstructionException("construction.expense_source_unavailable");
+        if(string.IsNullOrWhiteSpace(reason) || reason.Trim().Length<5) throw new ConstructionException("construction.expense_correction_reason_required");
+        var origin=await GetAsync(tenant,entity,originSiteId,actor,membership,ct);
+        var target=await GetAsync(tenant,entity,targetSiteId,actor,membership,ct);
+        if(origin is null || target is null) throw new ConstructionException("construction.site_not_found");
+        if(target.State is not ("Draft" or "Active")) throw new ConstructionException("construction.site_not_operational");
+        var expense=canReadEntity ? await expenseSources.FindAsync(tenant,entity,expenseId,ct)
+            : await expenseSources.FindForMemberAsync(tenant,membership,entity,expenseId,ct);
+        if(expense is null) throw new ConstructionException("construction.expense_not_found");
+        if(expense.LegalEntityId!=entity || expense.ProjectId!=target.ProjectId)
+            throw new ConstructionException("construction.expense_scope_invalid");
+        var key=Key(rawKey);
+        var payload=Hash(new {originSiteId,targetSiteId,projectId=target.ProjectId,expenseId,reason=reason.Trim()});
+        return await store.InScopeAsync<ConstructionSiteExpenseLinkDto>(tenant,entity,true,async(c,t)=>
+        {
+            await using(var replay=Command(c,t,"select id,site_id,project_id,source_id,payload_hash,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",tenant.Value,entity,key))
+            await using(var reader=await replay.ExecuteReaderAsync(ct))
+            {
+                if(await reader.ReadAsync(ct))
+                {
+                    if(reader.GetGuid(1)!=targetSiteId || reader.GetGuid(2)!=target.ProjectId || reader.GetGuid(3)!=expenseId || reader.GetString(4)!=payload)
+                        throw new ConstructionException("construction.idempotency_conflict");
+                    return new(reader.GetGuid(0),targetSiteId,target.ProjectId,expense.ExpenseId,expense.MerchantName,expense.ExpenseDate,
+                        expense.Amount,expense.CurrencyCode,expense.State,expense.Version,ReadUtcTimestamp(reader,5),expense.ProjectId,"Current");
+                }
+            }
+            Guid linkId; Guid currentSiteId; Guid currentProjectId; DateTimeOffset linkedAt;
+            await using(var current=Command(c,t,"select id,site_id,project_id,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and source_module='expenses' and source_type='expense' and source_id=$3 for update",tenant.Value,entity,expenseId))
+            await using(var reader=await current.ExecuteReaderAsync(ct))
+            {
+                if(!await reader.ReadAsync(ct)) throw new ConstructionException("construction.expense_link_not_found");
+                linkId=reader.GetGuid(0); currentSiteId=reader.GetGuid(1); currentProjectId=reader.GetGuid(2); linkedAt=ReadUtcTimestamp(reader,3);
+            }
+            if(currentSiteId!=originSiteId || (currentSiteId==targetSiteId && currentProjectId==target.ProjectId))
+                throw new ConstructionException("construction.expense_correction_scope_invalid");
+            await ExecuteAsync(c,t,"update business_construction.construction_site_owner_source_link set site_id=$4,project_id=$5,idempotency_key=$6,payload_hash=$7,linked_by=$8 where tenant_id=$1 and legal_entity_id=$2 and id=$3",ct,tenant.Value,entity,linkId,targetSiteId,target.ProjectId,key,payload,actor);
+            var entry=new AuditEntry(Guid.CreateVersion7(),tenant,entity,null,"Human",actor,membership,"construction",
+                "site_expense_link_corrected","construction_site_owner_source_link",linkId,null,
+                JsonSerializer.Serialize(new {expenseId,reason=reason.Trim(),fromSiteId=originSiteId,fromProjectId=origin.ProjectId,toSiteId=targetSiteId,toProjectId=target.ProjectId}),null,"api",
+                Guid.CreateVersion7(),System.Diagnostics.Activity.Current?.Id,DateTimeOffset.UtcNow,null);
+            if(audit is NpgsqlAuditWriter pg) await NpgsqlAuditWriter.WriteAsync(c,t,entry,ct); else await audit.WriteAsync(entry,ct);
+            return new(linkId,targetSiteId,target.ProjectId,expense.ExpenseId,expense.MerchantName,expense.ExpenseDate,
+                expense.Amount,expense.CurrencyCode,expense.State,expense.Version,linkedAt,expense.ProjectId,"Current");
+        },ct);
+    }
+
+    public async Task<ConstructionSiteAdvanceLinkDto> LinkAdvanceAsync(TenantId tenant,Guid entity,Guid siteId,Guid advanceId,
+        Guid actor,Guid membership,string? rawKey,bool canReadEntity,CancellationToken ct)
+    {
+        if(expenseSources is null) throw new ConstructionException("construction.advance_source_unavailable");
+        var site=await GetAsync(tenant,entity,siteId,actor,membership,ct);
+        if(site is null) throw new ConstructionException("construction.site_not_found");
+        if(site.State is not ("Draft" or "Active")) throw new ConstructionException("construction.site_not_operational");
+        var advance=canReadEntity ? await expenseSources.FindAdvanceAsync(tenant,entity,advanceId,ct)
+            : await expenseSources.FindAdvanceForMemberAsync(tenant,membership,entity,advanceId,ct);
+        if(advance is null) throw new ConstructionException("construction.advance_not_found");
+        if(advance.LegalEntityId!=entity) throw new ConstructionException("construction.advance_scope_invalid");
+        var key=Key(rawKey);
+        var payload=Hash(new {siteId,projectId=site.ProjectId,advanceId,sourceModule="expenses",sourceType="advance"});
+        return await store.InScopeAsync<ConstructionSiteAdvanceLinkDto>(tenant,entity,true,async(c,t)=>
+        {
+            await using(var existing=Command(c,t,"""
+                select id,site_id,project_id,linked_at from business_construction.construction_site_owner_source_link
+                where tenant_id=$1 and legal_entity_id=$2 and source_module='expenses' and source_type='advance' and source_id=$3
+                """,tenant.Value,entity,advanceId))
+            await using(var reader=await existing.ExecuteReaderAsync(ct))
+            {
+                if(await reader.ReadAsync(ct))
+                {
+                    if(reader.GetGuid(1)!=siteId || reader.GetGuid(2)!=site.ProjectId) throw new ConstructionException("construction.advance_already_linked");
+                    return ToAdvanceLink(reader.GetGuid(0),siteId,site.ProjectId,advance,ReadUtcTimestamp(reader,3));
+                }
+            }
+            await using(var replay=Command(c,t,"select id,site_id,project_id,source_id,payload_hash,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",tenant.Value,entity,key))
+            await using(var reader=await replay.ExecuteReaderAsync(ct))
+            {
+                if(await reader.ReadAsync(ct))
+                {
+                    if(reader.GetGuid(1)!=siteId || reader.GetGuid(2)!=site.ProjectId || reader.GetGuid(3)!=advanceId || reader.GetString(4)!=payload)
+                        throw new ConstructionException("construction.idempotency_conflict");
+                    return ToAdvanceLink(reader.GetGuid(0),siteId,site.ProjectId,advance,ReadUtcTimestamp(reader,5));
+                }
+            }
+            var linkId=Guid.CreateVersion7();
+            await ExecuteAsync(c,t,"""
+                insert into business_construction.construction_site_owner_source_link
+                  (tenant_id,id,legal_entity_id,site_id,project_id,source_module,source_type,source_id,idempotency_key,payload_hash,linked_by)
+                values($1,$2,$3,$4,$5,'expenses','advance',$6,$7,$8,$9)
+                """,ct,tenant.Value,linkId,entity,siteId,site.ProjectId,advanceId,key,payload,actor);
+            var entry=new AuditEntry(Guid.CreateVersion7(),tenant,entity,null,"Human",actor,membership,"construction",
+                "site_advance_linked","construction_site",siteId,null,JsonSerializer.Serialize(new {advanceId,projectId=site.ProjectId}),null,"api",
+                Guid.CreateVersion7(),System.Diagnostics.Activity.Current?.Id,DateTimeOffset.UtcNow,null);
+            if(audit is NpgsqlAuditWriter pg) await NpgsqlAuditWriter.WriteAsync(c,t,entry,ct); else await audit.WriteAsync(entry,ct);
+            await using var linked=Command(c,t,"select linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and id=$3",tenant.Value,entity,linkId);
+            var linkedAt=await linked.ExecuteScalarAsync(ct) is DateTime timestamp?new DateTimeOffset(DateTime.SpecifyKind(timestamp,DateTimeKind.Utc)):DateTimeOffset.UtcNow;
+            return ToAdvanceLink(linkId,siteId,site.ProjectId,advance,linkedAt);
+        },ct);
+    }
+
+    public async Task<IReadOnlyList<ConstructionSiteAdvanceLinkDto>> ListAdvanceLinksAsync(TenantId tenant,Guid entity,Guid siteId,
+        Guid actor,Guid membership,bool canReadEntity,CancellationToken ct)
+    {
+        if(expenseSources is null) return [];
+        var site=await GetAsync(tenant,entity,siteId,actor,membership,ct);
+        if(site is null) throw new ConstructionException("construction.site_not_found");
+        var references=await store.InScopeAsync(tenant,entity,false,async(c,t)=>
+        {
+            var result=new List<(Guid Id,Guid ProjectId,Guid AdvanceId,DateTimeOffset LinkedAt)>();
+            await using var command=Command(c,t,"select id,project_id,source_id,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and site_id=$3 and source_module='expenses' and source_type='advance' order by linked_at desc,id limit 100",tenant.Value,entity,siteId);
+            await using var reader=await command.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct)) result.Add((reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),ReadUtcTimestamp(reader,3)));
+            return result;
+        },ct);
+        var links=new List<ConstructionSiteAdvanceLinkDto>();
+        foreach(var reference in references)
+        {
+            var advance=canReadEntity?await expenseSources.FindAdvanceAsync(tenant,entity,reference.AdvanceId,ct)
+                :await expenseSources.FindAdvanceForMemberAsync(tenant,membership,entity,reference.AdvanceId,ct);
+            if(advance is null || advance.LegalEntityId!=entity) continue;
+            links.Add(ToAdvanceLink(reference.Id,siteId,reference.ProjectId,advance,reference.LinkedAt));
+        }
+        return links;
+    }
+
+    private static ConstructionSiteAdvanceLinkDto ToAdvanceLink(Guid id,Guid siteId,Guid projectId,
+        Shared.Contracts.Expenses.BusinessAdvanceConstructionSourceReference advance,DateTimeOffset linkedAt) =>
+        new(id,siteId,projectId,advance.AdvanceId,advance.Purpose,advance.Amount,advance.IssuedAmount,advance.AppliedAmount,
+            advance.ReturnedAmount,advance.CurrencyCode,advance.State,advance.Version,advance.IssuancePaymentId,linkedAt);
 
     public async Task<Shared.Contracts.Platform.SignedPlatformFileDownload?> CreateHandoverDownloadAsync(TenantId tenant,Guid entity,Guid id,
         Guid fileRef,Guid actor,Guid membership,CancellationToken ct)
@@ -257,6 +390,44 @@ public static class ConstructionSiteEndpoints
             var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct);
             return site is null ? Results.NotFound() : Results.Ok(site);
         }).RequireModuleRead("construction","construction.site.read");
+        group.MapGet("/{id:guid}/advance-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.read",legalEntityId,ct);
+            if(a is null) return Results.Unauthorized();
+            if(!a.Allowed) return Results.Forbid();
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var canReadEntity=auth.Authorize(subject,"expenses.reimbursement.manage",scope) || auth.Authorize(subject,"expenses.approve",scope)
+                || auth.Authorize(subject,"expenses.finalize",scope);
+            try { return Results.Ok(await sites.ListAdvanceLinksAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,canReadEntity,ct)); }
+            catch(ConstructionException e) { return Results.NotFound(new {code=e.Code}); }
+        }).RequireModuleRead("construction","construction.site.read");
+        group.MapPost("/{id:guid}/advance-links",async(Guid legalEntityId,Guid id,ConstructionSiteAdvanceLinkRequest request,
+            HttpContext http,ConstructionSiteTransitions sites,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.create",legalEntityId,ct);
+            if(a is null) return Results.Unauthorized();
+            if(!a.Allowed) return Results.Forbid();
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var canReadEntity=auth.Authorize(subject,"expenses.reimbursement.manage",scope) || auth.Authorize(subject,"expenses.approve",scope)
+                || auth.Authorize(subject,"expenses.finalize",scope);
+            try
+            {
+                var link=await sites.LinkAdvanceAsync(a.Tenant,legalEntityId,id,request.AdvanceId,a.ActorId,a.MembershipId,
+                    request.IdempotencyKey,canReadEntity,ct);
+                return Results.Created($"/api/v1/construction/legal-entities/{legalEntityId:D}/sites/{id:D}/advance-links/{link.Id:D}",link);
+            }
+            catch(ConstructionException e)
+            {
+                var status=e.Code.Contains("conflict",StringComparison.Ordinal) || e.Code.Contains("already_linked",StringComparison.Ordinal) ? 409
+                    : e.Code.EndsWith("not_found",StringComparison.Ordinal) ? 404 : 400;
+                return Results.Problem(statusCode:status,title:e.Code,extensions:new Dictionary<string,object?> { ["code"]=e.Code });
+            }
+        }).RequireModuleMutation("construction","construction.site.create");
         group.MapGet("/{id:guid}/expense-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
         {
@@ -291,6 +462,30 @@ public static class ConstructionSiteEndpoints
             catch(ConstructionException e)
             {
                 var status=e.Code.Contains("conflict",StringComparison.Ordinal) || e.Code.Contains("already_linked",StringComparison.Ordinal) ? 409
+                    : e.Code.EndsWith("not_found",StringComparison.Ordinal) ? 404 : 400;
+                return Results.Problem(statusCode:status,title:e.Code,extensions:new Dictionary<string,object?> { ["code"]=e.Code });
+            }
+        }).RequireModuleMutation("construction","construction.site.create");
+        group.MapPost("/{id:guid}/expense-links/correct",async(Guid legalEntityId,Guid id,CorrectConstructionSiteExpenseLinkRequest request,
+            HttpContext http,ConstructionSiteTransitions sites,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.create",legalEntityId,ct);
+            if(a is null) return Results.Unauthorized();
+            if(!a.Allowed) return Results.Forbid();
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var canReadEntity=auth.Authorize(subject,"expenses.edit",scope) || auth.Authorize(subject,"expenses.approve",scope)
+                || auth.Authorize(subject,"expenses.finalize",scope) || auth.Authorize(subject,"expenses.audit.read",scope);
+            try
+            {
+                var link=await sites.CorrectExpenseLinkAsync(a.Tenant,legalEntityId,id,request.TargetSiteId,request.ExpenseId,
+                    a.ActorId,a.MembershipId,request.IdempotencyKey,request.Reason,canReadEntity,ct);
+                return Results.Ok(link);
+            }
+            catch(ConstructionException e)
+            {
+                var status=e.Code.Contains("conflict",StringComparison.Ordinal) || e.Code.Contains("scope_invalid",StringComparison.Ordinal) ? 409
                     : e.Code.EndsWith("not_found",StringComparison.Ordinal) ? 404 : 400;
                 return Results.Problem(statusCode:status,title:e.Code,extensions:new Dictionary<string,object?> { ["code"]=e.Code });
             }

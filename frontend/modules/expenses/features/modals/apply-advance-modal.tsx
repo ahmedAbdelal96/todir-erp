@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
+import { Select } from "../../../../components/primitives/select.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { AccountPicker, usePaymentAccounts } from "../../../payments/public.ts";
 import {
   useApplyAdvanceMutation,
   useReturnAdvanceMutation,
-  useRequestAdvanceWriteOffMutation
+  useRequestAdvanceWriteOffMutation,
+  useExpensesListQuery
 } from "../../hooks/use-expenses-queries.ts";
 import type { BusinessAdvanceDto } from "../../types.ts";
 
@@ -26,6 +28,14 @@ export function ApplyAdvanceModal({
 }: ApplyAdvanceModalProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
   const applyMutation = useApplyAdvanceMutation(legalEntityId);
+  const eligibleExpensesQuery = useExpensesListQuery(legalEntityId, {
+    ...(advance?.employeeId ? { employeeId: advance.employeeId } : {}),
+    page: 1,
+    pageSize: 100
+  }, Boolean(isOpen && advance?.employeeId));
+  const eligibleExpenses = (eligibleExpensesQuery.data?.items ?? []).filter(expense =>
+    expense.employeeId === advance?.employeeId && ["Submitted", "Approved", "Finalized"].includes(expense.expenseState)
+  );
 
   const [expenseId, setExpenseId] = useState("");
   const [amount, setAmount] = useState("");
@@ -98,12 +108,23 @@ export function ApplyAdvanceModal({
           </div>
         )}
 
-        <TextField
+        <Select
           label={t("modals.applyAdvance.expenseLabel")}
-          value={expenseId}
-          onChange={setExpenseId}
+          placeholder={t("modals.applyAdvance.expensePlaceholder")}
+          selectedKey={expenseId || null}
+          onSelectionChange={(key) => setExpenseId(key ? String(key) : "")}
+          options={eligibleExpenses.map(expense => ({
+            id: expense.id,
+            label: `${expense.merchantName} · ${expense.expenseDate}`
+          }))}
+          isDisabled={eligibleExpensesQuery.isPending || eligibleExpensesQuery.isError}
           isRequired
         />
+        {eligibleExpensesQuery.isPending && <p role="status">{t("common.loading")}</p>}
+        {eligibleExpensesQuery.isError && <div role="alert" style={{ color: "var(--color-status-danger, #dc2626)" }}>
+          {t("common.errorTitle")} <Button variant="secondary" type="button" onPress={() => void eligibleExpensesQuery.refetch()}>{t("common.retry")}</Button>
+        </div>}
+        {eligibleExpensesQuery.isSuccess && eligibleExpenses.length === 0 && <p role="status">{t("modals.applyAdvance.noEligibleExpenses")}</p>}
 
         <TextField
           label={t("modals.applyAdvance.amountLabel")}

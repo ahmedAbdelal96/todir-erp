@@ -36,7 +36,7 @@ export const en = {
     allocations: "Project allocations", handoffAmount: "Amount to invoice", importFile: "CSV or tab-separated file", unitCode: "Unit code",
     handoverDate: "Handover date", handedOverScope: "Handed-over scope", recipient: "Recipient", unresolvedItems: "Unresolved items",
     outstandingObligations: "Outstanding contractual obligations", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
-    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteExpenses: "Expenses recorded for this site", merchant: "Merchant or provider"
+    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteExpenses: "Expenses recorded for this site", siteAdvances: "Advances linked to this site", merchant: "Merchant or provider", purpose: "Purpose", issuedAmount: "Issued amount", appliedAmount: "Applied amount", returnedAmount: "Returned amount", targetSite: "Site in the current project"
   },
   choices: {
     Customer: "Customer", Subcontract: "Subcontractor", UnitRate: "Unit rate", Fixed: "Fixed price",
@@ -52,7 +52,7 @@ export const en = {
   states: {
     Draft: "Draft", Issued: "Issued", Awarded: "Awarded", Active: "Active", Recorded: "Recorded",
     Certified: "Certified", Disputed: "Disputed", Corrected: "Corrected", Completed: "Completed", Closed: "Closed",
-    Cancelled: "Cancelled", Terminated: "Terminated", Validated: "Validated", Applied: "Applied", Pending: "Pending", Linked: "Linked", NeedsResolution: "Needs resolution"
+    Cancelled: "Cancelled", Terminated: "Terminated", Validated: "Validated", Applied: "Applied", Pending: "Pending", Requested: "Requested", Approved: "Approved", PartiallyIssued: "Partially issued", PartiallySettled: "Partially settled", Settled: "Settled", IssuancePending: "Issuance pending", Linked: "Linked", NeedsResolution: "Needs resolution"
   },
   coverage: { Complete: "Complete", Partial: "Partial", Unavailable: "Unavailable" },
   statementKinds: {
@@ -90,7 +90,7 @@ export const en = {
     addAdjustment: "Add adjustment", addRow: "Add row", search: "Search", clear: "Clear filters", select: "Select",
     print: "Print certificate", load: "Show statement", allocate: "Allocate to projects", pasteOpening: "Paste opening rows",
     selectProject: "Select existing project", createProject: "Create project", linkProject: "Link project",
-    openPayments: "Open Payments", openExpenses: "Open Expenses", recordSiteExpense: "Record site expense", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation",
+    openPayments: "Open Payments", openExpenses: "Open Expenses", recordSiteExpense: "Record site expense", requestSiteAdvance: "Request site advance", recordSiteFunding: "Record site funding", collectForSite: "Collect for site", payForSite: "Pay for site", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation", correctExpenseLink: "Correct expense site",
     releaseOnly: "Release retention only", includeWorkLines: "Include work lines"
   },
   messages: {
@@ -106,7 +106,10 @@ export const en = {
     correction: "The original remains in the record. Provide a reason for the correction.",
     pasteHint: "Paste tab-separated rows in this order. Section, description, quantity, material rate, labor rate, equipment rate, subcontract rate, overhead rate, selling rate.",
     handoff: "This creates or links a source-aware invoice draft. It does not post a financial transaction.",
-    external: "Record the actual external reference. Do not enter an invented number.", noSiteExpenses: "No expenses are linked to this site yet.",
+    external: "Record the actual external reference. Do not enter an invented number.", noSiteExpenses: "No expenses are linked to this site yet.", noSiteAdvances: "No advances are linked to this site yet.",
+    expenseProjectChanged: "This expense now belongs to a different project. Correct its site association to keep the site history accurate.",
+    expenseCorrectionHelp: "Choose a site in the expense's current project and record why the association changed.",
+    expenseCorrectionFailed: "The association could not be corrected. Refresh the source and try again.",
     openingPasteHint: "Paste tab-separated rows in this order. Source row reference, type, quantity, amount, currency, reference. Use Contract line, Previously certified quantity, Previously certified value or Managed spend for the type. Map contract lines after import.",
     loading: "Loading", noValue: "Unavailable", source: "Source", updated: "Updated",
     statementEmpty: "No source values are available for this project.", confirm: "Confirm this action.",

@@ -18,9 +18,13 @@ public sealed record ConstructionStatementValue(string Kind, string Category, st
 public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, DateTimeOffset ReadAt, string Coverage,
     IReadOnlyList<ConstructionStatementValue> Values, IReadOnlyList<string> Issues, bool IsStale = false,
     IReadOnlyList<ConstructionContractStatement>? Contracts = null,
-    IReadOnlyList<ConstructionSiteExpenseStatementSource>? SiteExpenses = null);
+    IReadOnlyList<ConstructionSiteExpenseStatementSource>? SiteExpenses = null,
+    IReadOnlyList<ConstructionSiteAdvanceStatementSource>? SiteAdvances = null);
 public sealed record ConstructionSiteExpenseStatementSource(Guid LinkId, Guid SiteId, string SiteName, Guid ExpenseId,
     string MerchantName, DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string State, long Version);
+public sealed record ConstructionSiteAdvanceStatementSource(Guid LinkId, Guid SiteId, string SiteName, Guid AdvanceId,
+    string Purpose, decimal Amount, decimal IssuedAmount, decimal AppliedAmount, decimal ReturnedAmount,
+    string CurrencyCode, string State, long Version, Guid? IssuancePaymentId);
 public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
     string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
 public sealed record ConstructionPortfolioFinancialValue(string Direction, string CurrencyCode, decimal? ContractValue,
@@ -355,6 +359,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         }, ct);
         values.AddRange(local.Rows);
         IReadOnlyList<ConstructionSiteExpenseStatementSource> siteExpenses = [];
+        IReadOnlyList<ConstructionSiteAdvanceStatementSource> siteAdvances = [];
         if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null)
         {
             var references = await coordinator.ExecuteAsync(tenant, async (context, token) =>
@@ -394,11 +399,46 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
                     expense.MerchantName, expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.State, expense.Version));
             }
             siteExpenses = sourceRows;
+
+            var advanceReferences = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+            {
+                await using var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction);
+                scope.Parameters.AddWithValue(entity.ToString("D"));
+                await scope.ExecuteNonQueryAsync(token);
+                await using var command = new NpgsqlCommand("""
+                    select l.id,l.site_id,s.display_name,l.source_id
+                    from business_construction.construction_site_owner_source_link l
+                    join business_construction.construction_site s on s.tenant_id=l.tenant_id
+                      and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
+                    where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
+                      and l.source_module='expenses' and l.source_type='advance'
+                    order by l.linked_at,l.id
+                    """, context.Connection, context.Transaction);
+                command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(entity); command.Parameters.AddWithValue(project);
+                var rows = new List<(Guid LinkId,Guid SiteId,string SiteName,Guid AdvanceId)>();
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while(await reader.ReadAsync(token)) rows.Add((reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),reader.GetGuid(3)));
+                return rows;
+            }, ct);
+            var advanceRows = new List<ConstructionSiteAdvanceStatementSource>();
+            foreach(var reference in advanceReferences)
+            {
+                var advance = await expenseSources.FindAdvanceAsync(tenant,entity,reference.AdvanceId,ct);
+                if(advance is null || advance.LegalEntityId!=entity)
+                {
+                    issues.Add("AdvanceSourceIncomplete");
+                    continue;
+                }
+                advanceRows.Add(new(reference.LinkId,reference.SiteId,reference.SiteName,advance.AdvanceId,advance.Purpose,
+                    advance.Amount,advance.IssuedAmount,advance.AppliedAmount,advance.ReturnedAmount,advance.CurrencyCode,
+                    advance.State,advance.Version,advance.IssuancePaymentId));
+            }
+            siteAdvances = advanceRows;
         }
         // Owner reads are taken separately. Missing links or unapproved policy effects remain visible.
         if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
         if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
         return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues,
-            Contracts: local.Contracts, SiteExpenses: siteExpenses);
+            Contracts: local.Contracts, SiteExpenses: siteExpenses, SiteAdvances: siteAdvances);
     }
 }
