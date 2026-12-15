@@ -1,6 +1,6 @@
 # Inventory Intelligence — final local correction acceptance
 
-Date: 2026-12-15 (Africa/Cairo). Assignment baseline: `d7987602c62b53b1feea932b88aa80c480ed2231`. Tested source and evidence tree: `a4334d080bccbb7de13917529d5a26701a7bb310`.
+Date: 2026-12-15 (Africa/Cairo). Assignment baseline: `d7987602c62b53b1feea932b88aa80c480ed2231`. Tested source and evidence tree: `acedf437a8a0ef0e501b54042522e3c76bb2999a`.
 
 **Disposition: READY FOR EXPLICIT PRODUCT OWNER REVIEW** for the bounded Inventory Intelligence correction scope. The corrections and listed local gates passed. This is not human approval, production certification, or `MODULE COMPLETE`.
 
@@ -14,7 +14,7 @@ The original baseline is preserved. Corrected movement and demand semantics incr
 
 | Finding | Correction and independent proof | Disposition |
 |---|---|---|
-| Historical movement disappeared with zero current balance | Activity aggregation is read independently from current stock positions. `DepletedLotActivityRemainsVisibleAndReturnsAndReversalsReduceNetConsumption` asserts 100 units of historical issues remain visible while current stock is 50, returns reduce net consumption, and no false nonmoving recommendation is emitted. The real-stack Sales issue also depleted its product to zero and remained visible as an issue without a coverage-days claim. | PASS for product-level historical activity and zero-balance depletion. Lot-specific source allocation is not represented as an independent metric. |
+| Historical movement disappeared with zero current balance | Activity aggregation is read independently from current stock positions. A fresh migrated-PostgreSQL fixture receives 100 units into Lot A, receives 50 into Lot B, and issues Lot A completely. The owner-source oracle asserts Lot A has no current position, Lot B remains at 50, and product-period gross issues and net consumption are each exactly 100 with one issue movement. `DepletedLotActivityRemainsVisibleAndReturnsAndReversalsReduceNetConsumption` additionally asserts the analyzer preserves 100 observed issues and emits no false nonmoving-capital recommendation while stock remains 50; returns/reversals are separately checked. | PASS |
 | Demand horizons and reservation lineage | `FutureConfirmedDemandOutsideActivityPeriodStillUsesCurrentFreeStock` verifies free stock 20 against confirmed demand 100 produces exactly 80 uncovered. Reservation tests prove linked demand is deducted once, conflicting reservations suppress the decision, and Manufacturing demand is retained. Undated demand stays undated. | PASS |
 | Redistribution and purchase decisions | Source stock is protected for Sales and Manufacturing requirements. `RedistributionIsBoundedByDestinationNeedAndSourceSurplusAfterProtectingSourceDemand` and `RedistributionProtectsUnassignedManufacturingRequirementsAndSuppressesUnprovenSourceSurplus` verify bounded movement candidates and suppression when surplus is not proven. Purchase review does not invent an arrival date. | PASS |
 | Financial and source authorization | Owner Inventory cost/valuation authorization is required in addition to Analysis value access. Current access is checked through run, extraction, result, evidence, recommendation, review, and history boundaries. Real browser revocation removed cached unauthorized data and denied result/evidence/recommendation/review reads; foreign-entity access was denied. Financially restricted screenshots contain no inventory carrying values. | PASS for the exercised real-stack scopes and revocations |
@@ -30,6 +30,7 @@ The original baseline is preserved. Corrected movement and demand semantics incr
 |---|---|
 | Analysis suite, migrated PostgreSQL | **73/73 PASS**, zero skipped. The suite includes the PostgreSQL integration cases. |
 | Inventory suite, migrated PostgreSQL | **47/47 PASS**, zero skipped |
+| Exact depleted-lot owner-source oracle | **1/1 PASS** in a separate fresh migrated PostgreSQL Development Seed database. `InventoryIntelligenceIncludesDepletedLotIssuesAlongsideRemainingLotBalance` independently verifies Lot A 100/0 after full issue, Lot B 50 on hand, and product activity exactly 100. See [test log](logs/inventory-depleted-lot-oracle.log). |
 | Focused Inventory read measurement | **1/1 PASS** on a separate migrated Development Seed database; [captured command counts and query plan](logs/inventory-read-measurement.log) |
 | Sales suite, migrated PostgreSQL | **2/2 PASS**, zero skipped |
 | Ledger suite | **59/60 PASS** in the grouped campaign; the single worker-recovery test initially lacked a broker because that campaign had RabbitMQ disabled. The exact worker-recovery test then passed **1/1** on a separate seeded disposable database with local RabbitMQ. No Ledger source change was made to address this harness configuration. |

@@ -17,6 +17,7 @@ using Core.Services;
 using Todir.Inventory.Contracts;
 using Core.Transactions;
 using Npgsql;
+using Shared.Contracts.Analysis;
 using Shared.Contracts.Ledger;
 using Shared.Primitives.Identifiers;
 using Todir.Sales.Contracts;
@@ -31,6 +32,86 @@ public sealed class InventoryPostgresIntegrationTests
     private readonly ITestOutputHelper output;
 
     public InventoryPostgresIntegrationTests(ITestOutputHelper output) => this.output = output;
+
+    [Fact]
+    public async Task InventoryIntelligenceIncludesDepletedLotIssuesAlongsideRemainingLotBalance()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_INVENTORY_TEST_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_INVENTORY_TEST_CONNECTION to a migrated and seeded disposable PostgreSQL database.");
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var tenantId = Stable("tenant:atlas");
+        var tenant = new TenantId(tenantId);
+        var entityId = Stable($"{tenantId:D}:legal-entity");
+        var actorId = Stable($"{tenantId:D}:identity:admin");
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var master = new CatalogMasterDataService(new CatalogMasterDataRepository(coordinator, dataSource));
+        var detail = new CatalogDetailService(new CatalogDetailRepository(coordinator, dataSource));
+        var catalog = new CatalogCapabilities(new CatalogCapabilityRepository(dataSource));
+        var ledger = new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System);
+        var inventory = new InventoryRepository(dataSource, coordinator, TimeProvider.System, catalog, catalog, new LedgerTransactionCapability(ledger));
+        var suffix = Guid.NewGuid().ToString("N");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var baseUomId = await FindBaseUomAsync(dataSource, tenantId, Stable($"{tenantId:D}:variant:0002:default"));
+        var movementUom = await master.CreateUomAsync(tenant,
+            new CreateUomRequest($"HA{suffix[..6]}", "وحدة حركة", "History unit", UomDimension.Count, false, 0), default);
+        var productService = new ProductService(new ProductRepository(coordinator, dataSource));
+        var product = await productService.CreateAsync(tenant, actorId, Guid.CreateVersion7(),
+            new CreateProductRequest($"Historical activity {suffix[..8]}", ProductNature.Goods, $"HA-{suffix[..8]}",
+                "صنف حركة تاريخية", "Historical activity item", null, null, baseUomId), Guid.CreateVersion7(), null, default);
+        var variantId = product.DefaultVariantId;
+        await detail.AddUomAsync(tenant, product.Id, variantId,
+            new AddProductUomRequest(movementUom.Id, 1m, DateTimeOffset.UtcNow.AddDays(-1)), default);
+        await inventory.SaveProfileAsync(tenant, actorId, entityId,
+            new CreateInventoryProfileRequest(variantId, InventoryState.StockTracked, TrackingMode.Lot,
+                ValuationMode.NonValuated, null, NegativeStockPolicy.Disallow, null, ReservationMode.Disabled), Guid.CreateVersion7(), default);
+        var warehouse = await inventory.CreateWarehouseAsync(tenant, actorId, entityId,
+            new CreateWarehouseRequest($"HIST-{suffix[..8]}", "Historical activity oracle", LocationTrackingMode.WarehouseOnly, null), Guid.CreateVersion7(), default);
+        var unitId = movementUom.Id;
+        var lotA = await inventory.CreateLotAsync(tenant, actorId, entityId,
+            new CreateLotRequest(variantId, $"HIST-A-{suffix}", today.AddDays(-1), today.AddYears(1), "historical activity lot A"), Guid.CreateVersion7(), default);
+        var lotB = await inventory.CreateLotAsync(tenant, actorId, entityId,
+            new CreateLotRequest(variantId, $"HIST-B-{suffix}", today.AddDays(-1), today.AddYears(1), "historical activity lot B"), Guid.CreateVersion7(), default);
+        await inventory.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 100m, today, today,
+                $"inventory-historical-receipt-a-{suffix}", "inventory", null, LotId: lotA.Id), Guid.CreateVersion7(), null, default);
+        await inventory.ReceiveAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 50m, today, today,
+                $"inventory-historical-receipt-b-{suffix}", "inventory", null, LotId: lotB.Id), Guid.CreateVersion7(), null, default);
+        await inventory.IssueAsync(tenant, actorId, entityId,
+            new ConfirmStockMovementRequest(variantId, warehouse.Id, null, unitId, 100m, today, today,
+                $"inventory-historical-issue-a-{suffix}", "inventory", null, LotId: lotA.Id), Guid.CreateVersion7(), null, default);
+
+        var source = new InventoryIntelligenceOwnerSource(dataSource);
+        var query = new InventoryIntelligenceQuery(entityId, null, warehouse.Id, today, today.AddDays(-30), today, 10, false);
+        await using var session = await source.BeginReadSessionAsync(tenant, query);
+        var positions = new List<InventoryIntelligencePositionFact>();
+        string? balanceCursor = null;
+        InventoryIntelligencePage balancePage;
+        do
+        {
+            balancePage = await session.ReadPageAsync(balanceCursor);
+            positions.AddRange(balancePage.Items);
+            balanceCursor = balancePage.NextCursor;
+        } while (!balancePage.Complete);
+
+        string? activityCursor = null;
+        InventoryIntelligenceActivityPage activityPage;
+        var activityRows = new List<InventoryIntelligenceActivityFact>();
+        do
+        {
+            activityPage = await session.ReadActivityPageAsync(activityCursor);
+            activityRows.AddRange(activityPage.Items);
+            activityCursor = activityPage.NextCursor;
+        } while (!activityPage.Complete);
+
+        var remainingPosition = Assert.Single(positions, position => position.LotId == lotB.Id);
+        Assert.Equal(50m, remainingPosition.OnHandQuantity);
+        Assert.DoesNotContain(positions, position => position.LotId == lotA.Id);
+        var productActivity = Assert.Single(activityRows, activity => activity.ProductVariantId == variantId);
+        Assert.Equal(100m, productActivity.GrossIssueQuantity);
+        Assert.Equal(100m, productActivity.NetConsumptionQuantity);
+        Assert.Equal(1, productActivity.IssueMovementCount);
+    }
 
     [Fact]
     public async Task OpeningBatchResumesCommittedLinesWithoutDuplicateStockAndRejectsChangedIntent()
