@@ -2,18 +2,22 @@
 
 ## Inventory Intelligence Product UX correction — 2026-12-15
 
-**Disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE`; see [final local evidence](evidence/inventory-intelligence-ux-20261215/acceptance.md). This bounded UX acceptance reuses the existing analyzer and owner-source evidence and does not claim module completion.
+**Disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE`; see [final local evidence](evidence/inventory-intelligence-projections-20261215/acceptance.md). This bounded correction adds backward-compatible persisted business projections and does not claim module completion.
 
 | Requirement | Disposition | Evidence / exact boundary |
 |---|---|---|
 | Analytical hierarchy, semantic headline indicators, actionable recommendations | PASS for tested scope | Populated overview screenshot; recommendation and expiry/shortage review indicators; observed exposure and next step kept separate from execution. |
+| Typed persisted projections and old-result compatibility | PASS | Focused analyzer PostgreSQL tests 28/28; older JSON snapshots missing optional coverage fields deserialize without inventing values. |
+| Managerial indicators and covered/uncovered demand visualization | PASS for tested scope | Persisted summary and product/scope projections; independent fixture demand 10, covered 6, uncovered 4; overview screenshot shows business-priority recommendations and the comparison. |
 | Seven saved-result views and compact business tables | PASS for tested scope | Final screenshots for overview, availability, movement, value, risks, recommendations/evidence, and history; views reuse the saved result. |
-| Unit, currency, value-permission, and source-coverage truth | PASS for tested scope | Availability remains unit-separated; value is currency-separated and permission-gated; partial source coverage is visible and details are expandable. |
+| Unit, currency, value-permission, and source-coverage truth | PASS for tested scope | Availability remains product/UOM/scope separated; 21.25 EGP reconciled independently; value is permission-gated; source coverage remains visible. |
 | Evidence and source references | PASS | Real API evidence read and detail drawer; document reference is presented without the internal `SalesOrder:` type prefix. |
-| Arabic RTL, English LTR, and responsive presentation | PASS for captured screens | Nine populated screenshots inspected; English navigation and copy are English, legitimate Arabic business data remains; mobile view picker is accessible and document width does not overflow. |
+| Arabic RTL, English LTR, and responsive presentation | PASS for captured screens | Thirteen populated/state screenshots inspected; English navigation and copy are English, legitimate Arabic business data remains; mobile view picker is accessible and document width does not overflow. |
 | Saved-result-first lifecycle, explicit refresh, cancellation, failure retention, review, revocation | PASS | Real-stack Playwright 2/2; exact run IDs, API/Worker logs, and persisted review/revocation outcomes recorded in the acceptance evidence. |
-| Focused frontend tests, typecheck, architecture/localization, production build | PASS | Focused Inventory Intelligence 4/4; TypeScript and frontend architecture/localization pass; Vite build passes with existing large-chunk advisory. |
+| Focused backend/frontend tests, typecheck, architecture/localization, Release builds | PASS | Analyzer 28/28; frontend 5/5; TypeScript and architecture/localization pass; API/Worker Release builds 0 warnings/errors; Vite build passes with existing large-chunk advisory. |
 | Human/product and production boundary | OUTSTANDING | Explicit Product Owner visual acceptance is required; no production exposure, production capacity certification, or `MODULE COMPLETE` claim. |
+
+Final real-stack Playwright passed 2/2 on the accepted disposable PostgreSQL/API/AnalysisWorker stack. Exact run identifiers, runtime logs, source identity and inspected screenshots are listed in the linked acceptance record.
 
 ## Inventory Intelligence implementation acceptance — 2026-12-15
 

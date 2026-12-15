@@ -3,7 +3,7 @@
 **Disposition:** Ready for explicit Product Owner visual acceptance for this bounded correction. This is local, non-production evidence. It does not declare Inventory module completion or production certification.
 
 **Baseline:** `42aea7d16426977024b0c3759d900290182a3c28`  
-**Tested implementation source:** recorded in the enterprise-analysis manifest after the implementation/evidence commit.  
+**Tested implementation source:** `c35dff6e8731240cd8c16dff52f4e9dcf9412283`.  
 **Scope:** typed, persisted Inventory Intelligence projections and populated Arabic/English analytical presentation. Previously accepted owner-source, authorization and saved-result behavior was reused; the suspended Inventory Operational Excellence mission was not resumed.
 
 ## Delivered behavior
@@ -31,7 +31,7 @@
 
 ## Verification
 
-One local disposable PostgreSQL acceptance runtime applied 346 ordered migration scripts across 31 module manifests, then canonical Development Seed `2026-10-10`. The real API, AnalysisWorker, PostgreSQL and browser were used. The disposable runner completed cleanup; no shared development database or volume was reset.
+One local disposable PostgreSQL acceptance runtime (`TestId=invintel-projections-20261215`) applied 346 ordered migration scripts across 31 module manifests, then canonical Development Seed `2026-10-10`. The real API, AnalysisWorker, PostgreSQL and browser were used. The runner and its owned API/Worker/Vite processes completed cleanup; no shared development database or volume was reset.
 
 - `dotnet test backend/Tests/Todir.Tests.csproj -c Release --no-restore --filter FullyQualifiedName~InventoryIntelligenceAnalyzerTests`: **28/28 passed**.
 - `node --test frontend/modules/inventory/tests/inventory-intelligence.test.ts`: **5/5 passed**.
