@@ -14,13 +14,15 @@
 
 > **نتيجة P3:** `READY_FOR_FINANCE_OWNER_APPROVAL`. تم التحقق من نسخة Collections Hygiene v3 على قاعدة disposable جديدة، بما في ذلك فصل gross debit عن open credit، signed net positions، snapshot واحد عبر صفحات المصدر، provenance ثابتة للأدلة، توصيات advisory مع Accept/Reject/Defer، وفصل النقد عن أرصدة الذمم. حالة المصدر الحالية، عدم دعم التاريخ/الفرع، وغياب مصدر دفع تحليلي معتمد موثقة كحدود لا كادعاءات مكتملة. راجع [دليل قبول الأعمال الحالي](evidence/collections-acceptance/collections-business-acceptance.md)، [سجل التصحيح النهائي](evidence/collections-acceptance/collections-financial-consistency-correction.md) و[السجل الآلي](evidence/collections-acceptance/collections-business-acceptance.json).
 
-> **P5-SALES integrated:** `NOT_COMPLETE`. عقد v3 للـSales Intelligence والواجهة المعزولة أصبحا متوافقين مع Analysis API الحالي، مع صلاحيات definition-scoped، `DocumentDate` للطلبات الجديدة، مراجعة `Accepted/Rejected/Deferred`، وأدلة تاريخية privacy-safe. اجتازت البوابات الثابتة، لكن قبول real-stack النهائي محجوب حاليًا بتعطل Docker/PostgreSQL وبقية قرارات المالك والعيوب الخارجية؛ لا توجد موافقة إنتاج أو `MODULE COMPLETE`.
+> **P5-SALES Product/UX package — 2026-12-08:** `READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL` على أدلة محلية غير إنتاجية، كما هو موثق في [الحالة الحالية](CURRENT_STATUS.md). هذه الحزمة لا تدّعي وجود موافقة بشرية أو تعرّض إنتاجي أو `MODULE COMPLETE`.
+
+> **Inventory Intelligence — 2026-12-15:** [Specification](INVENTORY_INTELLIGENCE_SPECIFICATION.md) and [local acceptance](evidence/inventory-intelligence-20261215/acceptance.md). Analysis 68/68 and real browser 2/2 passed, including movement classification, failed refresh, revocation and scope switching. Status remains `NOT COMPLETE` for the valued Sales return owner limitation and separate human acceptance.
 
 ## نقطة الدخول الحالية
 
 اقرأ الوثائق الجديدة بالترتيب التالي قبل أي قرار تنفيذ:
 
-1. [الحالة الراهنة](CURRENT_STATUS.md) ثم [المواصفة الجاهزية لتحليل المبيعات](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) ثم [المصالحة](CURRENT_STATE_RECONCILIATION.md).
+1. [الحالة الراهنة](CURRENT_STATUS.md) ثم [مواصفة Inventory Intelligence](INVENTORY_INTELLIGENCE_SPECIFICATION.md) و[قبولها المحلي](evidence/inventory-intelligence-20261215/acceptance.md)، وبعدها [مواصفة جاهزية Sales Intelligence](SALES_PERFORMANCE_GROWTH_INTELLIGENCE_SPECIFICATION.md) ثم [المصالحة](CURRENT_STATE_RECONCILIATION.md).
 2. [ملف الاعتماد](ARCHITECTURE_APPROVAL_BRIEF.md) و[سجل القرارات](DECISION_REGISTER.md).
 3. [المنتج والـPilot](PRODUCT_AND_PILOT_DOSSIER.md) و[عقود الملكية والزمن](SOURCE_OWNERSHIP_AND_TEMPORAL_TRUTH.md).
 4. [التنفيذ والبيانات والأمان](EXECUTION_AND_DATA_ARCHITECTURE.md) ثم [عقد UX/API/Performance](UX_API_AND_PERFORMANCE_CONTRACT.md).

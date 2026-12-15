@@ -193,6 +193,10 @@ When implementing or reviewing a specific domain in TODIR, read its dedicated ve
 المتبقي: <متطلبات لم تُثبت بعد أو اعتماد بشري منفصل، إن وجد>
 ```
 
+## Analysis pages — saved-result-first behavior
+
+Analysis routes render the latest authorized, persisted compatible result on visit, navigation, reload, and presentation filtering; none of these actions starts extraction. Only an explicit Start/Refresh action may submit a run. Keep the last successful result visible while a new run is queued or running, and retain it after cancellation or failure. Publish a new result only after the backend confirms atomic completion. Scope query/cache identity to the trusted tenant, membership, legal entity, branch/warehouse, definition and policy; clear sensitive cached data immediately when context or effective permissions change. Fetch large detail and evidence pages on demand, poll only a live job, and do not automatically recompute after a filter change. Real browser tests must assert no run on visit/reload/navigation/filtering and preserve confidentiality under refresh and permission revocation.
+
 ## Identity and session safety
 
 When changing authenticated shell behavior, treat the PostgreSQL-backed server session as the sole authority. Meaningful activity may be sent through a throttled, coalesced endpoint, but render/query polling must not extend a session. Build warning and expiry states with i18n and accessible governed primitives; never persist bearer credentials, refresh tokens, tenant identifiers, or MFA proofs in browser storage. Native mobile authentication is a backend-owned system-browser Authorization Code + PKCE flow and must not be recreated with Password Grant, Implicit Grant, WebViews, or client-side token issuance.

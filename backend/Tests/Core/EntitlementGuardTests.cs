@@ -50,6 +50,18 @@ public sealed class EntitlementGuardTests
         Assert.False(guard.IsEntitled(tenantId, "purchasing"));
     }
 
+    [Fact]
+    public void DevelopmentSeedEntitlementUsesAValidDevelopmentOnlySignature()
+    {
+        var issuedAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks - DateTimeOffset.UtcNow.Ticks % 10, TimeSpan.Zero);
+        var snapshot = new EntitlementSnapshot(TenantId.New(), 1, issuedAt, issuedAt.AddYears(100), "current",
+            new HashSet<string>(["analysis", "inventory"], StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.Ordinal),
+            new Dictionary<string, long>(StringComparer.Ordinal), string.Empty);
+        var signed = snapshot with { Signature = DevelopmentEntitlementSigning.Sign(snapshot) };
+        Assert.True(new HmacEntitlementVerifier(new Dictionary<string, byte[]> { ["current"] = Encoding.UTF8.GetBytes(DevelopmentEntitlementSigning.SigningKey) }).Verify(signed));
+        Assert.False(new HmacEntitlementVerifier(new Dictionary<string, byte[]>()).Verify(signed));
+    }
+
     private static EntitlementSnapshot CreateSnapshot(TenantId tenantId, long version, string[] modules)
     {
         var issuedAt = DateTimeOffset.UtcNow.AddSeconds(-1);

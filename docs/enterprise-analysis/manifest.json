@@ -920,6 +920,48 @@
     "fresh_browser": "PENDING_DOCKER_ENGINE_RECOVERY",
     "production_exposure": false
   },
+  "inventory_intelligence_current": {
+    "status": "NOT_COMPLETE",
+    "phase": "INVENTORY_INTELLIGENCE_LOCAL_IMPLEMENTATION",
+    "starting_sha": "5d10204b22d2c49ab9f7ddaef6fba3d9fec79360",
+    "evidence_path": "evidence/inventory-intelligence-20261215/acceptance.md",
+    "tested_source_tree": "d1fe323595f6d253950b42827347bec5e9d9622f",
+    "analyzer_tests": "21/21 PASS",
+    "analysis_postgres_suite": "68/68 PASS; includes 16 PostgreSQL integration cases",
+    "real_stack_browser": "2/2 PASS",
+    "concurrent_run_id": "01a2771f-b8df-72e9-aebc-2fe0703d6d6a",
+    "explicit_refresh_run_id": "01a2771f-c8b8-793b-9f29-eeb4fb4d7b3e",
+    "cancelled_refresh_run_id": "01a2771f-f3c8-7895-8a0a-8435bac68ccd",
+    "failed_refresh_run_id": "01a27720-4ac3-7762-b900-f133537b65f0",
+    "warehouse_scope_run_id": "01a2771f-f764-721e-aafa-7723a1e8d054",
+    "movement_issue_run_id": "01a27720-0edd-798d-a1ee-3e1a1b24cbc7",
+    "sales_return_id": "01a27720-2c62-767a-8a27-8b7f02329ece",
+    "movement_transfer_run_id": "01a27720-317f-7e5b-9195-e593083c68e8",
+    "real_inventory_value_oracle": "20 EGP receipt + 1.25 EGP posted value-only correction = 21.25 EGP; cost-state quantity and stock on hand remain 1",
+    "permission_revocation": "403 for result, evidence, recommendations and review after role revocation; foreign-entity access denied",
+    "frontend_tests": "334/334 PASS",
+    "typecheck": "PASS",
+    "frontend_architecture_localization": "PASS",
+    "api_drift_paths": 66,
+    "module_manifests": 33,
+    "migration_policy_sql_files": 349,
+    "release_controls": "73/73 PASS",
+    "api_release_build": "0 warnings, 0 errors",
+    "analysis_worker_release_build": "0 warnings, 0 errors",
+    "remaining_owner_limitations": [
+      "Valued Sales return fails without owner-provided cost allocation; non-valuated return classification passed",
+      "Optional owner outage handling tested with injected timeouts, not live infrastructure failure"
+    ],
+    "deferred_or_suppressed": [
+      "Historical stock reconstruction and historical FX",
+      "Warehouse-level carrying value, financial turnover and expected purchase arrival timing",
+      "Slow-moving classification without an approved threshold",
+      "Production capacity certification"
+    ],
+    "production_exposure": false,
+    "module_complete": false,
+    "human_acceptance": "separate from engineering; outstanding"
+  },
   "p4c_evidence": {
     "status": "FRONTEND_COMPLETE",
     "engineering_scope": "frontend-experience-resilience-and-integration-acceptance",

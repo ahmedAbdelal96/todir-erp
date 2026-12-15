@@ -1,4 +1,6 @@
 using Npgsql;
+using Core.Entitlements;
+using Shared.Primitives.Identifiers;
 
 namespace DbMigrator.SeedData;
 
@@ -12,6 +14,7 @@ public static class PlatformSeed
 
     public static async Task EnsureTenantsAsync(NpgsqlConnection connection, DateTimeOffset asOf, CancellationToken cancellationToken)
     {
+        asOf = new DateTimeOffset(asOf.Ticks - asOf.Ticks % 10, TimeSpan.Zero);
         foreach (var tenant in Tenants)
         {
             await using var context = await SeedContext.OpenAsync(connection, tenant, asOf, cancellationToken);
@@ -26,7 +29,12 @@ public static class PlatformSeed
                 await context.ExecuteAsync("insert into platform.branch (id,tenant_id,legal_entity_id,code,name,timezone_override,status,created_at,version) values ($1,$2,$3,'SECONDARY',$4,'Africa/Cairo','Active',$5,1) on conflict (id) do update set legal_entity_id=excluded.legal_entity_id,name=excluded.name,status='Active',version=platform.branch.version+1", cancellationToken, secondaryBranchId, tenant.Id, secondaryEntityId, $"{tenant.TradeName ?? tenant.DisplayName} — Secondary Branch", asOf);
 
                 const string modulesJson = "[\"manufacturing\",\"accounting\",\"analysis\",\"banking\",\"catalog\",\"crm\",\"directory\",\"expenses\",\"finbase\",\"fixed-assets\",\"hr\",\"inventory\",\"invoicing\",\"ledger\",\"payments\",\"payroll\",\"planning\",\"pos\",\"pricing\",\"projects\",\"purchasing\",\"sales\",\"sample\",\"service\",\"subledger\",\"tax\",\"quality\",\"support\"]";
-                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $2 + interval '100 years', 'dev-key', $3::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, 'seed-signature') on conflict (tenant_id, snapshot_version) do update set valid_until = excluded.valid_until, modules = excluded.modules", cancellationToken, tenant.Id, asOf, modulesJson);
+                var entitlementModules = System.Text.Json.JsonSerializer.Deserialize<string[]>(modulesJson) ?? throw new InvalidOperationException("Development entitlement module list is invalid.");
+                var entitlement = new EntitlementSnapshot(new TenantId(tenant.Id), 1, asOf, asOf.AddYears(100), "current",
+                    entitlementModules.ToHashSet(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.Ordinal),
+                    new Dictionary<string, long>(StringComparer.Ordinal), string.Empty);
+                var entitlementSignature = DevelopmentEntitlementSigning.Sign(entitlement);
+                await context.ExecuteAsync("insert into platform.entitlement_snapshot (tenant_id, snapshot_version, issued_at, valid_until, key_id, modules, features, limits, scopes, signature) values ($1, 1, $2, $3, 'current', $4::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb, $5) on conflict (tenant_id, snapshot_version) do update set issued_at = excluded.issued_at, valid_until = excluded.valid_until, key_id = excluded.key_id, modules = excluded.modules, signature = excluded.signature", cancellationToken, tenant.Id, asOf, asOf.AddYears(100), modulesJson, entitlementSignature);
 
                 var purchasableModules = new[] { "manufacturing", "accounting", "analysis", "fixed-assets", "hr", "payroll", "planning", "pos", "projects", "service", "quality", "support" };
                 foreach (var mod in purchasableModules)

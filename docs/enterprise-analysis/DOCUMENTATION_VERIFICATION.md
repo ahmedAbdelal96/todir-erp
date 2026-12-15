@@ -1,5 +1,9 @@
 # Documentation verification
 
+## Inventory Intelligence local evidence — 2026-12-15
+
+The [Inventory Intelligence evidence](evidence/inventory-intelligence-20261215/acceptance.md) records the tested source tree, Analysis 68/68, browser 2/2, movement classification, 21.25 EGP value, failed/cancelled refresh, revocation and warehouse scope. Optional source timeouts use injected faults. Valued Sales return remains an owner contract limitation. Status is `NOT COMPLETE`; the separate Sales/Collections acceptance package is unchanged.
+
 ## Final local verification — 2026-12-08
 
 The current acceptance package is bound to the final verified source SHA recorded in `manifest.json`. The complete Analysis suite passed **46/46**, including all 16 PostgreSQL integration cases, on the recovered local disposable database using separate runtime and admin connections. The final real-stack Sales browser suite passed **3/3** with populated summary/dimensions/recommendations/source details/history plus cancellation and failed-history status assertions; the populated run is `01a254f4-467c-7b7a-a3d5-f50288c599fb` and the Sales oracle is 2,200 EGP, 7 evidence, 3 current-policy recommendations and zero unresolved references. The earlier host-admin authentication limitation is historical and superseded. The historical five-recommendation fixture is retained as historical evidence; the current policy publication is not forced to reproduce its count.

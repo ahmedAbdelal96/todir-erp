@@ -32,3 +32,33 @@ For design-only work, report audited paths, decisions, unresolved owner approval
 ## Frontend product boundary
 
 Analysis APIs remain the authority for completeness, source coverage, attribution, financial values, recommendation materiality, suppression, and lifecycle state. The frontend must inherit trusted entity/branch context, avoid redundant company/date-basis/definition-version controls, and must not derive or repair financial truth client-side. It must render separate populated, no-data, incomplete, suppressed, disabled, and no-material states, preserve explicit user actions, and expose source-owned explanations in natural market language. Review is not acceptance unless the API lifecycle contract says so.
+
+## Business-First Analysis, Decision Support and Resource Efficiency
+
+### Business-first design
+
+- Start from real business problems, operational decisions, preventable losses, and employee difficulties—not available columns or attractive charts.
+- Every significant metric answers a practical business question. Every recommendation names the problem, supporting evidence, review action, responsible function, measurable benefit when supported, and limitations.
+- Do not manufacture recommendations to fill a dashboard. Distinguish observed facts, calculated indicators, possible explanations, and proposed actions; do not claim unsupported causality.
+- Help employees discover and resolve material exceptions with less repeated entry and fewer unnecessary approvals. Do not expose technical identifiers or raw database structures.
+
+### Saved-result-first architecture
+
+- Page visit, reload, navigation, or presentation filtering never initiates computation. Show the latest authorized, persisted compatible result from PostgreSQL.
+- Only an explicit user Refresh/Update action requests extraction. A first-time empty state offers an explicit Start Analysis action.
+- Keep the previous authorized result visible during refresh. Publish/switch only after atomic successful completion; failure or cancellation preserves the prior result.
+- Prevent equivalent concurrent computations across browser sessions. A retry recovers its exact authorized intent; a new refresh is a new explicit intent.
+- Keep immutable history with definition, filters, policy, scope, and source-cutoff identity. Never serve a result across tenant, entity, branch, warehouse, permission, or population scope.
+- Do not auto-run on filter change. Apply local presentation filters only when they do not alter computation scope.
+
+### Resource efficiency
+
+- Render saved results promptly; disable unnecessary automatic refetch on remount, focus, and reconnect. Lightweight authorization/metadata reads must not extract source facts.
+- Poll only active authorized job status and stop on terminal state. Load detail, recommendations, and evidence on demand with bounded pagination.
+- Never download all source facts for browser aggregation. Use bounded owner sessions, stable keyset pagination, set-based queries, cancellation, and existing worker resource controls.
+- Protect operational Sales, POS, Inventory, and Accounting workloads. Do not add Redis, services, Python, external AI, or a parallel data platform without separate authorization.
+
+### Evidence and delivery efficiency
+
+- Use the smallest sufficient representative fixtures and reuse valid evidence. Do not rerun unchanged successful workloads just to increase counts.
+- Large-scale capacity certification is separate from functional correctness. Never trade stock conservation, financial accuracy, source completeness, isolation, authorization, or idempotency for speed.

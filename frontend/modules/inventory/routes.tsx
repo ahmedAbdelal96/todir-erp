@@ -12,6 +12,7 @@ const InventoryCountsPage = lazyNamed(() => import("./pages/inventory-counts-pag
 const InventoryAdjustmentsPage = lazyNamed(() => import("./pages/inventory-adjustments-page.tsx"), "InventoryAdjustmentsPage");
 const InventoryWarehousesPage = lazyNamed(() => import("./pages/inventory-warehouses-page.tsx"), "InventoryWarehousesPage");
 const InventoryTraceabilityPage = lazyNamed(() => import("./pages/inventory-traceability-page.tsx"), "InventoryTraceabilityPage");
+const InventoryIntelligencePage = lazyNamed(() => import("./pages/inventory-intelligence-page.tsx"), "InventoryIntelligencePage");
 
 const inventoryModulePermissions: PermissionCondition = {
   anyOf: [
@@ -29,7 +30,12 @@ const inventoryModulePermissions: PermissionCondition = {
     "inventory.adjustment.post",
     "inventory.warehouse.manage",
     "inventory.location.manage",
-    "inventory.traceability.manage"
+    "inventory.traceability.manage",
+    "analysis.inventory-intelligence.history.read",
+    "analysis.inventory-intelligence.run.create",
+    "analysis.inventory-intelligence.result.read",
+    "analysis.inventory-intelligence.recommendation.read",
+    "analysis.inventory-intelligence.evidence.read"
   ]
 };
 
@@ -130,6 +136,24 @@ export const inventoryRoutes: ModuleRouteRegistration = {
           mode="read"
         >
           <InventoryTraceabilityPage />
+        </PermissionGuard>
+      )
+    },
+    {
+      path: "inventory/analysis",
+      element: (
+        <PermissionGuard
+          permission={{ anyOf: [
+            "analysis.inventory-intelligence.history.read",
+            "analysis.inventory-intelligence.run.create",
+            "analysis.inventory-intelligence.result.read",
+            "analysis.inventory-intelligence.recommendation.read",
+            "analysis.inventory-intelligence.evidence.read"
+          ] }}
+          moduleId="inventory"
+          mode="read"
+        >
+          <InventoryIntelligencePage />
         </PermissionGuard>
       )
     }

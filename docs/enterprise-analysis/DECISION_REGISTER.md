@@ -1,5 +1,17 @@
 # Decision register
 
+## Inventory Intelligence implementation boundary — 2026-12-15
+
+| Decision | Current status | Boundary / evidence |
+|---|---|---|
+| POS completed checkout is not open demand | `IMPLEMENTED_FROM_OWNER_LIFECYCLE` | Completed checkout is fulfilled and its consumption is represented by Inventory issue movements. Do not count the same sale as outstanding demand. |
+| Entity-level posted carrying value is not allocated to a branch or warehouse | `SUPPORTED_SCOPE_LIMIT` | Analysis reports only where the selected source scope supports the value; no proportional allocation or invented historical FX. |
+| 20 EGP receipt + 1.25 EGP posted value correction | `REAL_SOURCE_ACCEPTANCE_PASS` | Separate approver posted the correction; independent PostgreSQL checks verified 21.25 EGP and unchanged quantity; saved entity-wide Analysis metric matched. See [acceptance evidence](evidence/inventory-intelligence-20261215/acceptance.md). |
+| Inventory Intelligence revocation and refresh | `REAL_STACK_ACCEPTANCE_PASS_FOR_TESTED_BOUNDARY` | Scoped reads and review are denied after revocation. Cancelled and failed refreshes preserve the prior result; warehouse scope changes do not auto-run. |
+| Movement classification and optional source failure | `VERIFIED_WITH_BOUNDARIES` | Real issue, reversal, transfer and non-valuated Sales return were classified. Optional owner timeout injections discard partial data and suppress dependent decisions. |
+| Valued Sales return | `OWNER_CONTRACT_REQUIRED` | The real valued return failed with `sales.return_cross_module_failed`; Sales supplies no unit cost and Inventory requires it. Module 13 §171/§430 requires governed original/carrying context. Do not invent a cost allocation. |
+| Human Product/Operational acceptance | `OUTSTANDING_SEPARATE_GATE` | Local technical evidence is not human approval, production exposure or `MODULE COMPLETE`. |
+
 ## Final engineering-gate reconciliation — 2026-12-08
 
 The applied continuation decisions below are authoritative for the delegated implementation. Older `NEEDS_OWNER_APPROVAL`/`BLOCKED` rows remain historical policy records and do not describe missing engineering work where this table says applied.

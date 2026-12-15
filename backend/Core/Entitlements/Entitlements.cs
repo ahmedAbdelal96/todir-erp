@@ -29,6 +29,28 @@ public sealed class HmacEntitlementVerifier(IReadOnlyDictionary<string, byte[]> 
         try { return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(snapshot.Signature), HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonical))); } catch (FormatException) { return false; }
     }
 }
+
+/// <summary>Signing material for local Development Seed only; production deployments must supply their governed key.</summary>
+public static class DevelopmentEntitlementSigning
+{
+    public const string SigningKey = "TODIR-LOCAL-DEVELOPMENT-ONLY-ENTITLEMENT-KEY-v1";
+
+    public static string Sign(EntitlementSnapshot snapshot)
+    {
+        var canonical = JsonSerializer.Serialize(new
+        {
+            tenant = snapshot.TenantId.Value,
+            snapshot = snapshot.SnapshotVersion,
+            issued = snapshot.IssuedAt,
+            valid = snapshot.ValidUntil,
+            modules = snapshot.Modules.OrderBy(value => value, StringComparer.Ordinal),
+            features = snapshot.Features.OrderBy(value => value, StringComparer.Ordinal),
+            limits = snapshot.Limits.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        });
+        return Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(SigningKey), Encoding.UTF8.GetBytes(canonical)));
+    }
+}
+
 public sealed class EntitlementGuard(IEntitlementVerifier? verifier = null) : IEntitlementGuard
 {
     private readonly Dictionary<TenantId, EntitlementSnapshot> snapshots = [];

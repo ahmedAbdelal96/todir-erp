@@ -26,6 +26,15 @@ public sealed class SalesIntelligenceDefinitionHandler(CommercialSalesAnalyzer a
         => analyzer.AnalyzeAsync(tenantId, claim, request, cancellationToken);
 }
 
+public sealed class InventoryIntelligenceDefinitionHandler(InventoryIntelligenceAnalyzer analyzer) : IAnalysisDefinitionHandler
+{
+    public string Code => InventoryIntelligenceAnalyzer.Code;
+    public int Version => InventoryIntelligenceAnalyzer.DefinitionVersion;
+    public AnalysisDefinitionDto Descriptor => new(Code, Version, "تحليل المخزون", "Inventory Intelligence", "Active");
+    public Task<AnalysisWorkResult> AnalyzeAsync(Shared.Primitives.Identifiers.TenantId tenantId, AnalysisJobClaim claim, CreateAnalysisRunRequest request, CancellationToken cancellationToken)
+        => analyzer.AnalyzeAsync(tenantId, claim, request, cancellationToken);
+}
+
 public sealed class AnalysisDefinitionRegistry(IEnumerable<IAnalysisDefinitionHandler> handlers)
 {
     private readonly IReadOnlyDictionary<string, IAnalysisDefinitionHandler> byCode = handlers.ToDictionary(x => x.Code, StringComparer.Ordinal);

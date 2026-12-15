@@ -214,6 +214,8 @@ public static class PlatformHostingExtensions
             : new InMemorySupportAccessWorkflow(provider.GetRequiredService<SupportAccessService>()));
         services.AddSingleton<IImportCheckpointStore, InMemoryImportCheckpointStore>();
         var entitlementKey = configuration["TODIR_ENTITLEMENT_HMAC_KEY"];
+        var isDevelopment = string.Equals(configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["DOTNET_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(entitlementKey) && isDevelopment) entitlementKey = DevelopmentEntitlementSigning.SigningKey;
         services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(string.IsNullOrWhiteSpace(entitlementKey) ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { ["current"] = Encoding.UTF8.GetBytes(entitlementKey) }));
         services.AddSingleton<IEntitlementGuard, EntitlementGuard>();
         services.AddSingleton<IEntitlementSnapshotStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource

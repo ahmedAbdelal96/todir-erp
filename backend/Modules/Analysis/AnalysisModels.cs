@@ -4,7 +4,8 @@ namespace Modules.Analysis;
 
 public sealed record AnalysisDefinitionDto(string Code, int Version, string DisplayNameAr, string DisplayNameEn, string Status);
 public sealed record CreateAnalysisRunRequest(Guid LegalEntityId, Guid? BranchId, IReadOnlyCollection<Guid>? PartyIds, DateOnly? AsOfDate, DateOnly? DueBefore, int? PageSize,
-    string Code = "collections-hygiene", DateOnly? FromDate = null, DateOnly? ToDate = null, string DateBasis = "DocumentDate");
+    string Code = "collections-hygiene", DateOnly? FromDate = null, DateOnly? ToDate = null, string DateBasis = "DocumentDate",
+    Guid? WarehouseId = null, int? ExpiryHorizonDays = null, bool IncludeFinancialValues = false);
 public sealed record AnalysisRunDto(
     Guid Id,
     string Code,
@@ -18,9 +19,13 @@ public sealed record AnalysisRunDto(
     string? FromDate = null,
     string? ToDate = null,
     string? DueBefore = null,
-    string? DateBasis = null);
+    string? DateBasis = null,
+    string? WarehouseId = null,
+    string? AsOfDate = null,
+    int? ExpiryHorizonDays = null,
+    bool IncludeFinancialValues = false);
 public sealed record AnalysisRunPage(IReadOnlyList<AnalysisRunDto> Items, string? NextCursor);
-public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt, SalesAnalysisDetailsDto? Sales = null, IReadOnlyList<AnalysisSourceMetadataDto>? SourceMetadata = null);
+public sealed record AnalysisResultDto(Guid RunId, string Code, int DefinitionVersion, DateOnly CutoffDate, IReadOnlyList<AnalysisMetricDto> Metrics, IReadOnlyList<AnalysisPartySummaryDto> PartySummaries, IReadOnlyList<string> Warnings, string SourceWatermark, DateTimeOffset PublishedAt, SalesAnalysisDetailsDto? Sales = null, IReadOnlyList<AnalysisSourceMetadataDto>? SourceMetadata = null, InventoryIntelligenceDetailsDto? Inventory = null);
 public sealed record AnalysisMetricDto(string Code, string LabelAr, string Currency, decimal Amount, long Count);
 public sealed record AnalysisPartySummaryDto(
     string Label,
@@ -53,7 +58,10 @@ public sealed record AnalysisEvidenceDto(
     decimal? TransactionAmount = null,
     string? TransactionCurrency = null,
     string? ExplanationEn = null,
-    string? AnalysisPeriod = null);
+    string? AnalysisPeriod = null,
+    decimal? Quantity = null,
+    string? UnitCode = null,
+    string? WarehouseLabel = null);
 public sealed record AnalysisEvidencePage(IReadOnlyList<AnalysisEvidenceDto> Items, string? NextCursor);
 public sealed record AnalysisRecommendationDto(
     Guid Id,
@@ -73,17 +81,33 @@ public sealed record AnalysisRecommendationDto(
     IReadOnlyList<string>? EvidenceReferences = null,
     string? ExplanationEn = null,
     string PolicyVersion = "sales-policy-v1",
-    string? PolicyFingerprint = null);
+    string? PolicyFingerprint = null,
+    string? SubjectLabel = null,
+    string? OwnerFunction = null,
+    string? SuggestedAction = null,
+    decimal? Quantity = null,
+    string? UnitCode = null,
+    Guid? CategoryId = null,
+    string? CategoryLabel = null);
 
 internal static class AnalysisPermissionNames
 {
     public static string ForDefinition(string code, string genericPermission)
-        => code == CommercialSalesAnalyzer.Code && genericPermission.StartsWith("analysis.", StringComparison.Ordinal)
-            ? $"analysis.sales-intelligence.{genericPermission[9..]}"
+        => code is CommercialSalesAnalyzer.Code or InventoryIntelligenceAnalyzer.Code && genericPermission.StartsWith("analysis.", StringComparison.Ordinal)
+            ? $"analysis.{(code == CommercialSalesAnalyzer.Code ? "sales-intelligence" : "inventory-intelligence")}.{genericPermission[9..]}"
             : genericPermission;
 }
+
+public sealed record InventoryMetricDto(string Code, decimal Amount, string UnitCode, string? CurrencyCode = null, long Count = 0,
+    string? SubjectLabel = null, Guid? CategoryId = null, string? CategoryLabel = null, DateOnly? ObservedOn = null);
+public sealed record InventoryIntelligenceDetailsDto(string Completeness, DateOnly SnapshotDate, DateOnly ActivityFrom, DateOnly ActivityTo,
+    Guid? BranchId, Guid? WarehouseId, DateTimeOffset SourceReadAtUtc, string IsolationLevel, bool ReadOnly,
+    bool PopulationBoundaryProven, bool WatermarkAvailable, IReadOnlyList<string> SuppressedMetrics,
+    IReadOnlyList<InventoryMetricDto> Metrics, IReadOnlyList<string> UnavailableSources, string PolicyVersion,
+    int ExpiryHorizonDays = 30, bool IncludeFinancialValues = false);
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
-public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId);
+public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId,
+    IReadOnlySet<string>? AuthorizedSourceModules = null);
 public sealed record AnalysisWorkResult(AnalysisResultDto Result, IReadOnlyList<AnalysisEvidenceDto> Evidence, IReadOnlyList<AnalysisRecommendationDto> Recommendations);
 public sealed class AnalysisException(string code, string message) : Exception(message) { public string Code { get; } = code; }
 

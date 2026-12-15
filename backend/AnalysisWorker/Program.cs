@@ -17,6 +17,9 @@ using Modules.Expenses;
 using Modules.Payroll;
 using Modules.Inventory;
 using Modules.POS;
+using Modules.Sales;
+using Modules.Purchasing;
+using Modules.Manufacturing;
 using Shared.BuildingBlocks.Observability;
 using Npgsql;
 
@@ -41,6 +44,9 @@ builder.Services.AddHrModule();
 builder.Services.AddExpensesModule();
 builder.Services.AddPayrollModule();
 builder.Services.AddPosModule();
+builder.Services.AddSalesModule();
+builder.Services.AddPurchasingModule();
+builder.Services.AddManufacturingModule();
 builder.Services.AddAnalysisModule();
 builder.Services.AddHostedService<AnalysisBackgroundWorker>();
 

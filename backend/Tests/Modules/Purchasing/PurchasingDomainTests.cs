@@ -1,5 +1,6 @@
 using Modules.Purchasing.DTOs;
 using Modules.Purchasing.Entities;
+using Shared.Contracts.Purchasing;
 using Xunit;
 
 namespace PurchasingTests;
@@ -107,5 +108,24 @@ public sealed class PurchasingDomainTests
 
         Assert.Equal(invoiceId, request.OriginalInvoiceId);
         Assert.Equal("SupplierCredit", request.Resolution);
+    }
+
+    [Fact]
+    public void InventoryIntelligenceSupplyContractPreservesPurchasingUomAndUnknownDeliveryFacts()
+    {
+        var orderId = Guid.NewGuid();
+        var lineId = Guid.NewGuid();
+        var entityId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var line = new InventoryIntelligenceOpenPurchaseOrderLine(orderId, lineId, entityId, productId,
+            7.5m, "BOX", "PartiallyCompleted", null, null);
+
+        Assert.Equal(orderId, line.SourceDocumentId);
+        Assert.Equal(lineId, line.SourceLineId);
+        Assert.Equal(productId, line.ProductVariantId);
+        Assert.Equal(7.5m, line.RemainingQuantity);
+        Assert.Equal("BOX", line.UomCode);
+        Assert.Null(line.PromisedDate);
+        Assert.Null(line.DestinationWarehouseId);
     }
 }

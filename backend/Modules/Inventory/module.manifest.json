@@ -29,7 +29,7 @@
     "inventory.reconciliation.read", "inventory.audit.view"
   ],
   "capabilities": {
-    "provides": ["inventory.availability", "inventory.reservations", "inventory.receipts", "inventory.receipt-batches", "inventory.purchase-receipts", "inventory.purchase-returns", "inventory.issues", "inventory.issue-batches", "inventory.transfers", "inventory.history", "inventory.valuation", "inventory.value-corrections", "inventory.reconciliation", "inventory.scan-resolution", "inventory.opening-batches", "inventory.read-models", "inventory.warehouse-picking", "inventory.warehouse-putaway"],
+    "provides": ["inventory.availability", "inventory.reservations", "inventory.receipts", "inventory.receipt-batches", "inventory.purchase-receipts", "inventory.purchase-returns", "inventory.issues", "inventory.issue-batches", "inventory.transfers", "inventory.history", "inventory.valuation", "inventory.value-corrections", "inventory.reconciliation", "inventory.scan-resolution", "inventory.opening-batches", "inventory.read-models", "inventory.intelligence-read", "inventory.warehouse-picking", "inventory.warehouse-putaway"],
     "consumes": ["catalog.product", "catalog.quantity-conversion", "finbase.money", "ledger.semantic-facts", "platform.transaction-coordination", "platform.outbox"]
   },
   "messaging": {

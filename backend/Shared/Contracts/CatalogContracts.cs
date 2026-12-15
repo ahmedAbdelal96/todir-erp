@@ -37,7 +37,8 @@ public sealed record CatalogProductSummary(Guid ProductTemplateId, string Displa
 public sealed record CatalogProductTemplateReferences(string ProductTemplateCode, string DisplayName);
 
 /// <summary>Canonical product identity for a transaction line; consumers persist ProductVariantId.</summary>
-public sealed record CatalogVariantIdentity(Guid ProductVariantId, Guid ProductTemplateId, string DisplayName, string? Sku, string Nature, string Status);
+public sealed record CatalogVariantIdentity(Guid ProductVariantId, Guid ProductTemplateId, string DisplayName, string? Sku, string Nature, string Status,
+    Guid? CategoryId = null, string? CategoryName = null);
 public sealed record CatalogVariantReferences(string? Sku, IReadOnlyList<string> ExternalReferences);
 public sealed record CatalogVariantPricingContext(Guid ProductVariantId, Guid ProductTemplateId, Guid? CategoryId, IReadOnlyList<Guid> CategoryPath, Guid? BrandId, string Status);
 

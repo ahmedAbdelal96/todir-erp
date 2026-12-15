@@ -47,6 +47,8 @@ public static class InventoryModuleExtensions
         services.AddSingleton<ISalesInventoryCapabilities, SalesInventoryCapabilities>();
         services.AddSingleton<InventoryPlanningOwnerSource>();
         services.AddSingleton<Shared.Contracts.Planning.IPlanningOwnerReconciliationSource>(provider => provider.GetRequiredService<InventoryPlanningOwnerSource>());
+        services.AddSingleton<InventoryIntelligenceOwnerSource>();
+        services.AddSingleton<Shared.Contracts.Analysis.IInventoryIntelligenceReadCapability>(provider => provider.GetRequiredService<InventoryIntelligenceOwnerSource>());
         return services;
     }
 
@@ -652,8 +654,8 @@ public static class InventoryModuleExtensions
         var warehouseIds = await repository.GetOperationWarehouseIdsAsync(tenant.Value, entityId, operationId, ct);
         if (warehouseIds is null || warehouseIds.Count == 0)
             return await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
-        Access? access = null;
-        foreach (var warehouseId in warehouseIds)
+        var access = await WarehouseAccessAsync(http, repository, subjects, authorizer, permission, entityId, warehouseIds[0], ct);
+        foreach (var warehouseId in warehouseIds.Skip(1))
             access = CombineAccess(access, await WarehouseAccessAsync(http, repository, subjects, authorizer,
                 permission, entityId, warehouseId, ct));
         return access;

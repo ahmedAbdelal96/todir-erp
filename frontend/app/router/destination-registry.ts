@@ -325,6 +325,25 @@ export const ACCOUNTING_DESTINATIONS: readonly NavDestination[] = [
 
 export const INVENTORY_DESTINATIONS: readonly NavDestination[] = [
   {
+    id: "inventory-intelligence",
+    category: "inventory",
+    moduleId: "inventory",
+    path: "/inventory/analysis",
+    labelKey: "inventoryAnalysis",
+    fallbackLabel: "تحليل المخزون",
+    icon: "reports",
+    permission: { anyOf: [
+      "analysis.inventory-intelligence.history.read",
+      "analysis.inventory-intelligence.run.create",
+      "analysis.inventory-intelligence.result.read",
+      "analysis.inventory-intelligence.recommendation.read",
+      "analysis.inventory-intelligence.evidence.read"
+    ] },
+    order: 15,
+    mode: "read",
+    keywords: ["تحليل المخزون", "استثناءات المخزون", "inventory intelligence", "inventory analysis"]
+  },
+  {
     id: "inventory-overview",
     category: "inventory",
     moduleId: "inventory",

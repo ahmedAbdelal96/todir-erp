@@ -1,5 +1,15 @@
 # Current status
 
+## Inventory Intelligence implementation — 2026-12-15
+
+**Authoritative disposition:** `NOT COMPLETE` — the supported analysis scope passed local verification; a valued Sales return exposed an upstream owner limitation. Human approval remains separate.
+
+Current evidence is [Inventory Intelligence local acceptance](evidence/inventory-intelligence-20261215/acceptance.md). Starting source was `5d10204b22d2c49ab9f7ddaef6fba3d9fec79360`; tested source tree `d1fe323595f6d253950b42827347bec5e9d9622f`. Analysis **68/68** (16 PostgreSQL cases), analyzer **21/21**, real-stack browser **2/2**, and API/AnalysisWorker Release builds **0 warnings/errors** passed. Earlier unchanged frontend production verification passed **334/334**, typecheck, architecture/localization, API drift **66 paths**, module architecture **33 manifests**, migration policy **349 SQL files**, and release controls **73/73**. Explicit run `01a2771f-c8b8-793b-9f29-eeb4fb4d7b3e` preserved its result after cancellation and an authorization-failed refresh. Warehouse switching, revocation of reads/review, real movement classification and the 21.25 EGP value oracle passed.
+
+Implemented coverage includes Inventory/Catalog/Sales/Purchasing/Manufacturing typed owner reads, stock and restrictions, expiry, observed issues, demand and reservation reconciliation, purchase review, redistribution, carrying value, filters and persisted recommendations. Optional owner timeout tests discard partial data. Valued Sales returns currently fail because the owner does not supply the required cost; the real return classification uses a non-valuated product. The owner must resolve the original-cost allocation policy and contract before valued returns can be accepted. POS completed checkouts are fulfilled and represented by Inventory issues. Historical stock/FX, warehouse value allocation, turnover, promised arrival and unapproved slow-moving thresholds remain suppressed or deferred. Sales/Collections financial baselines are historical. Human approval and production exposure remain separate.
+
+This Inventory Intelligence status is current for the new assignment; the P5 Sales Product/UX and backend closure sections below remain historical records for their own scope and are not overwritten.
+
 ## Final Product/UX acceptance package — 2026-12-08
 
 **Authoritative status:** `READY_FOR_EXPLICIT_PRODUCT_OWNER_APPROVAL` (local non-production evidence only).

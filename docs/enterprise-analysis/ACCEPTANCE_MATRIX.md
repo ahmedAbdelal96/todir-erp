@@ -1,5 +1,30 @@
 # P1 acceptance matrix
 
+## Inventory Intelligence implementation acceptance — 2026-12-15
+
+Current bounded evidence: [local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md). This assignment is **NOT COMPLETE**; PASS applies only to the exact rows below and does not imply human or production acceptance.
+
+| Requirement | Disposition | Evidence / exact boundary |
+|---|---|---|
+| Definition lifecycle, typed owner-source reads, saved results and persisted publication | PASS for tested scope | Analysis `68/68`, including 16 PostgreSQL cases; UI run `01a2771f-c8b8-793b-9f29-eeb4fb4d7b3e`. Inventory, Catalog, Sales, Manufacturing and Purchasing use typed owner contracts. |
+| Physical/free/reserved/restricted reconciliation | PASS | Independent analyzer fixture reconciles 100 physical = 60 free + 20 reserved + 15 QualityHold + 5 Damaged. |
+| Confirmed demand and linked reservation | PASS | 80 demand − 50 linked reservation − 10 free = 20 uncovered; Sales and Manufacturing cases and reservation conflict suppression are tested. |
+| Redistribution bound by source surplus and destination need | PASS | Independent source/destination demand fixture; proposed review quantity is 20 and does not exceed either bound. |
+| Undated open purchase order | PASS | Missing promised date remains null; no arrival date inferred from order date. |
+| Positive/zero-stock expired lots | PASS | Positive lot is exposed; zero balance creates no expiry exposure. |
+| Persisted evidence and recommendation references | PASS for executed runs | Every recommendation returned in the real browser journey resolved to persisted evidence; result page contained no more than 500 evidence rows. |
+| Saved-result-first, no auto-run, concurrent equivalent intent and explicit refresh | PASS for tested journeys | Page visit, filter, reload create no run; two equivalent concurrent requests resolve to one run; explicit refresh publishes a new immutable run. |
+| Arabic/English and responsive views | PASS for captured screens | Arabic RTL desktop/mobile and English LTR screenshots captured and inspected. |
+| Category, product and movement summaries | PASS for implemented/presented scope | Category/Product filters are local to persisted results; issue quantity, frequency, date and adjustment pattern metrics are included. |
+| Real owner-source value oracle: 20 EGP + posted correction 1.25 EGP = 21.25 EGP, quantity unchanged | PASS | Actual profile and receipt APIs, independent approval/posting, SQL control totals and persisted entity-wide Analysis metric all assert 21.25 EGP and unchanged quantity 1. |
+| Inventory-specific permission revocation and saved resource isolation | PASS | Result, evidence, recommendations and review denied after revocation; foreign-entity request denied. In-session warehouse switch required explicit execution and returned scoped data. |
+| Cancelled and failed refresh preserve prior successful result | PASS | Real cancellation and worker authorization failure preserved the previous result in the browser. |
+| Independent movement classification for issue/transfer/return/reversal | PASS for supported owner operations | Real issue, reversal, transfer and separate non-valuated Sales return were checked. Valued Sales return remains an upstream owner limitation. |
+| Optional source failure | PASS for injected timeouts | Sales, Manufacturing and Purchasing mid-page timeouts discard partial populations and suppress dependent purchasing decisions. Live outage certification is not claimed. |
+| POS completed-sale demand treatment | NOT APPLICABLE to outstanding demand | Completed POS checkout is fulfilled; its stock consumption is represented by Inventory issue movements. Counting completed checkout as open demand would double count. A future POS-owned unfulfilled commitment needs a distinct typed source contract. |
+| Historical stock/FX, warehouse-level value, financial turnover, PO arrival timing, unapproved slow-moving thresholds | DEFERRED / SUPPRESSED | Unsupported historical populations, rates, cost numerator, destination value allocation, dates or approved policy threshold are not fabricated. |
+| Current Inventory Intelligence disposition | **NOT COMPLETE** | Supported analysis verified; valued Sales return requires an owner cost-allocation contract. Human Product/Operational acceptance is separate. No production exposure or `MODULE COMPLETE`. |
+
 ## Current Product/UX acceptance — 2026-12-08
 
 | Gate | Result | Evidence / exact boundary |

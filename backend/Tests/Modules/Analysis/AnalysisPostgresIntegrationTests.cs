@@ -266,6 +266,43 @@ public sealed class AnalysisPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task ConcurrentEquivalentInventoryRequestsWithDifferentKeysShareAndRecoverOneIntent()
+    {
+        await using var dataSource = CreateRuntimeDataSource();
+        await using var admin = CreateAdminDataSource();
+        await CleanupTestRowsAsync(admin);
+        var repository = new AnalysisRepository(dataSource);
+        var definitionId = await repository.EnsureDefinitionAsync(Tenant, InventoryIntelligenceAnalyzer.Code, default);
+        var request = new CreateAnalysisRunRequest(LegalEntityId, null, null, DateOnly.FromDateTime(DateTime.UtcNow), null, 25,
+            Code: InventoryIntelligenceAnalyzer.Code, ExpiryHorizonDays: 30);
+        var actor = Guid.CreateVersion7();
+        var membership = Guid.CreateVersion7();
+        var firstKey = $"integration-inventory-intent-a-{Guid.NewGuid():N}";
+        var secondKey = $"integration-inventory-intent-b-{Guid.NewGuid():N}";
+        var hash = AnalysisRepository.Hash(request);
+
+        var concurrent = await Task.WhenAll(
+            repository.CreateRunAsync(Tenant, request, firstKey, hash, definitionId, actor, membership, default),
+            repository.CreateRunAsync(Tenant, request, secondKey, hash, definitionId, actor, membership, default));
+
+        Assert.Single(concurrent.Select(result => result.RunId).Distinct());
+        Assert.Single(concurrent, result => !result.Existing);
+        Assert.Single(concurrent, result => result.Existing);
+        var replay = await repository.CreateRunAsync(Tenant, request, secondKey, hash, definitionId, actor, membership, default);
+        Assert.True(replay.Existing);
+        Assert.Equal(concurrent[0].RunId, replay.RunId);
+
+        await ExecuteAdminAsync(admin, "update business_analysis.analysis_run set status='Completed',completed_at=now() where tenant_id=$1 and id=$2", Tenant.Value, concurrent[0].RunId);
+        var intentionalRefresh = await repository.CreateRunAsync(Tenant, request, $"integration-inventory-intent-new-{Guid.NewGuid():N}", hash,
+            definitionId, actor, membership, default);
+        Assert.False(intentionalRefresh.Existing);
+        Assert.NotEqual(concurrent[0].RunId, intentionalRefresh.RunId);
+
+        await DeleteRunAsync(admin, concurrent[0].RunId);
+        await DeleteRunAsync(admin, intentionalRefresh.RunId);
+    }
+
+    [Fact]
     public async Task IdempotentRetryReturnsAuthoritativeStatusAndAdmissionIsBounded()
     {
         await using var dataSource = CreateRuntimeDataSource();

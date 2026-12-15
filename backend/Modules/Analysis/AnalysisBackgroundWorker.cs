@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using System.Net.Sockets;
 using System.Collections.Concurrent;
 using Core.Modules;
+using Core.Authorization;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Analysis;
@@ -37,7 +38,7 @@ public sealed class AnalysisWorkerRuntimeState
     internal void Stopping() => Volatile.Write(ref stopping, 1);
 }
 
-public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, AnalysisDefinitionRegistry definitions, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration, AnalysisWorkerRuntimeState runtimeState) : BackgroundService
+public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, AnalysisDefinitionRegistry definitions, IModuleLifecycleEnforcer lifecycle, ILogger<AnalysisBackgroundWorker> logger, IConfiguration configuration, AnalysisWorkerRuntimeState runtimeState, IAuthorizationSubjectStore authorizationSubjects, IPermissionAuthorizer permissionAuthorizer) : BackgroundService
 {
     private readonly string workerId = $"analysis-{Environment.MachineName}-{Guid.CreateVersion7():N}";
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -102,11 +103,14 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Anal
         {
             AnalysisPerformanceLog.Phase(logger, "job-claimed", claim.RunId, DateTimeOffset.UtcNow);
             if (await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { cancelRequested = true; await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
-            await EnsureLifecycleAsync(claim, jobCts.Token);
+            var authorizedSources = await EnsureLifecycleAsync(claim, jobCts.Token);
+            claim = claim with { AuthorizedSourceModules = authorizedSources };
             var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, jobCts.Token) ?? throw new AnalysisException("analysis.request_missing", "The analysis request could not be loaded.");
             var work = await definitions.Get(request.Code).AnalyzeAsync(new TenantId(claim.TenantId), claim, request, jobCts.Token);
             if (cancelRequested || await repository.IsCancelRequestedAsync(claim, jobCts.Token)) { await repository.MarkCancelledAsync(claim, CancellationToken.None); return; }
-            await EnsureLifecycleAsync(claim, jobCts.Token);
+            var publicationSources = await EnsureLifecycleAsync(claim, jobCts.Token);
+            if (!authorizedSources.SetEquals(publicationSources))
+                throw new AnalysisException("analysis.authorization_revoked", "Access to an analysis source changed before publication.");
             AnalysisPerformanceLog.Phase(logger, "publication-started", claim.RunId, DateTimeOffset.UtcNow);
             await repository.SaveWorkAsync(new TenantId(claim.TenantId), claim, work, work.Result.SourceWatermark, jobCts.Token);
             AnalysisPerformanceLog.Phase(logger, "publication-completed", claim.RunId, DateTimeOffset.UtcNow);
@@ -189,9 +193,37 @@ public sealed class AnalysisBackgroundWorker(AnalysisRepository repository, Anal
 
     private static bool IsRetryable(Exception exception) => AnalysisRepository.IsRetryableException(exception);
 
-    private async Task EnsureLifecycleAsync(AnalysisJobClaim claim, CancellationToken ct)
+    private async Task<IReadOnlySet<string>> EnsureLifecycleAsync(AnalysisJobClaim claim, CancellationToken ct)
     {
         if (!await lifecycle.CanMutateAsync(new TenantId(claim.TenantId), "analysis", claim.LegalEntityId, ct))
             throw new AnalysisException("analysis.module_unavailable", "Analysis processing is not available for this business scope.");
+        var security = await repository.GetRunSecurityAsync(new TenantId(claim.TenantId), claim.RunId, ct);
+        if (security is not { } scoped || scoped.Code != InventoryIntelligenceAnalyzer.Code) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!await lifecycle.CanMutateAsync(new TenantId(claim.TenantId), "inventory", scoped.LegalEntityId, ct))
+            throw new AnalysisException("analysis.inventory_source_unavailable", "Inventory analysis is not available for this business scope.");
+        var subject = await authorizationSubjects.LoadAsync(new TenantId(claim.TenantId), scoped.RequestedByMembership, ct);
+        var scope = scoped.BranchId is { } branch
+            ? PermissionScope.ForBranch(new TenantId(claim.TenantId), new(scoped.LegalEntityId), new(branch))
+            : PermissionScope.ForLegalEntity(new TenantId(claim.TenantId), new(scoped.LegalEntityId));
+        if (subject is null || !permissionAuthorizer.Authorize(subject, "analysis.inventory-intelligence.run.create", scope)
+            || !permissionAuthorizer.Authorize(subject, "inventory.stock.read", scope))
+            throw new AnalysisException("analysis.authorization_revoked", "Analysis access changed before processing.");
+        var request = await repository.LoadRequestAsync(new TenantId(claim.TenantId), claim.RunId, ct);
+        if (request?.IncludeFinancialValues == true && !permissionAuthorizer.Authorize(subject, "analysis.inventory-intelligence.value.read", scope))
+            throw new AnalysisException("analysis.authorization_revoked", "Financial access changed before processing.");
+
+        var tenantId = new TenantId(claim.TenantId);
+        var authorized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await AddIfAuthorizedAsync("sales", ["sales.order.read"]);
+        await AddIfAuthorizedAsync("purchasing", ["purchasing.po.read"]);
+        await AddIfAuthorizedAsync("manufacturing", ["manufacturing.production.read", "manufacturing.material.read"]);
+        return authorized;
+
+        async Task AddIfAuthorizedAsync(string moduleId, IReadOnlyList<string> readPermissions)
+        {
+            var module = await lifecycle.EvaluateAccessAsync(tenantId, moduleId, scoped.LegalEntityId, false, ct);
+            if (!module.Allowed) return;
+            if (readPermissions.Any(permission => permissionAuthorizer.Authorize(subject, permission, scope))) authorized.Add(moduleId);
+        }
     }
 }

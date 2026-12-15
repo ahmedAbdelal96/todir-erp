@@ -1,5 +1,13 @@
 # Future-agent handoff
 
+## Inventory Intelligence continuation — 2026-12-15
+
+The `inventory-intelligence` candidate started at `5d10204b22d2c49ab9f7ddaef6fba3d9fec79360`; tested source tree `d1fe323595f6d253950b42827347bec5e9d9622f`. Do not reopen the Inventory Operational Excellence mission. Current disposition is `NOT COMPLETE`; see the [evidence record](evidence/inventory-intelligence-20261215/acceptance.md).
+
+Verified locally: Analysis `68/68` (16 PostgreSQL cases), analyzer `21/21`, real-stack browser `2/2`, API/AnalysisWorker Release builds with zero warnings/errors. Earlier frontend production verification passed `334/334`, typecheck and architecture/localization; API drift, module manifests, migration policy and release gates passed. UI run `01a2771f-c8b8-793b-9f29-eeb4fb4d7b3e` persisted review and survived cancelled and failed refreshes. Warehouse switching and revoked resource/review access were tested. Logs and inspected screenshots are in the evidence record.
+
+The remaining owner limitation is a valued Sales return: the Sales workflow supplies no unit cost while Inventory requires it. Module 13 §171/§430 requires the appropriate cost context; establish the governed original-issue allocation through the owner contract before accepting that workflow. The non-valuated return classification passed. Optional owner timeout coverage is unit fault injection; real source outage certification is not claimed. POS completed checkouts are fulfilled and consumed through Inventory issues, not outstanding demand. Historical stock/FX, warehouse value allocation, turnover, arrival prediction, unapproved slow-movement thresholds and production capacity remain deferred/suppressed. Keep production exposure disabled and human approval separate.
+
 ## Current Product/UX handoff — 2026-12-08
 
 The current acceptance package is [product-ux-acceptance-20261208.md](evidence/collections-acceptance/product-ux-acceptance-20261208.md). Confirmed shell, history, date-language, Sales/Collections copy and mobile-context defects are corrected and visually inspected against fresh local evidence.

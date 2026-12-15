@@ -160,3 +160,59 @@ public static class CollectionsAnalysisEvidenceIdentity
     public static string? For(string? sourceType, Guid? sourceItemId)
         => sourceType is null || sourceItemId is null ? null : For(sourceType, sourceItemId.Value);
 }
+
+public sealed record InventoryIntelligenceQuery(Guid LegalEntityId, Guid? BranchId, Guid? WarehouseId, DateOnly AsOfDate, DateOnly FromDate, DateOnly ToDate, int PageSize = 250, bool IncludeValuation = false);
+public sealed record InventoryIntelligencePositionFact(
+    Guid BalanceId, Guid ProductVariantId, Guid WarehouseId, string WarehouseName, Guid? BranchId,
+    string StockStatus, decimal OnHandQuantity, decimal ReservedQuantity, decimal FreeQuantity,
+    string BaseUnitCode, Guid? LotId, string? LotNumber, DateOnly? ExpiresOn,
+    bool IsValuated, decimal? CarryingValue, string? CurrencyCode, string CostingMethod,
+    decimal PeriodIssueQuantity, decimal PeriodReturnQuantity, decimal PeriodAdjustmentQuantity,
+    DateOnly? LastEligibleConsumptionDate, long SourceVersion, long PeriodIssueMovementCount = 0);
+public sealed record InventoryIntelligencePage(IReadOnlyList<InventoryIntelligencePositionFact> Items, string? NextCursor,
+    bool Complete, long? PopulationCount, IReadOnlyList<string> Warnings, string SnapshotId, DateTimeOffset ReadAtUtc,
+    string IsolationLevel, bool ReadOnly, bool PopulationBoundaryProven, bool WatermarkAvailable, string? DurableChangeMarker);
+public sealed record InventoryIntelligenceReservationFact(Guid ReservationId, Guid ProductVariantId, Guid WarehouseId,
+    string SourceModule, Guid SourceDocumentId, Guid? SourceLineId, decimal ReservedQuantity, string Status, DateTimeOffset? ExpiresAt);
+public sealed record InventoryIntelligenceReservationPage(IReadOnlyList<InventoryIntelligenceReservationFact> Items, string? NextCursor, bool Complete);
+public sealed record InventoryIntelligenceAdjustmentPatternFact(Guid ProductVariantId, Guid WarehouseId, Guid? BranchId,
+    string WarehouseName, long ConfirmedOperationCount, decimal AbsoluteQuantity, string BaseUnitCode, DateOnly FirstOperationDate, DateOnly LastOperationDate,
+    IReadOnlyList<Guid> SupportingOperationIds);
+public sealed record InventoryIntelligenceAdjustmentPatternPage(IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact> Items,
+    string? NextCursor, bool Complete, bool Supported);
+public interface IInventoryIntelligenceReadSession : IAsyncDisposable
+{
+    string SnapshotId { get; }
+    Task<InventoryIntelligencePage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
+    Task<InventoryIntelligenceReservationPage> ReadReservationsPageAsync(string? cursor, CancellationToken cancellationToken = default);
+    Task<InventoryIntelligenceAdjustmentPatternPage> ReadAdjustmentPatternsPageAsync(string? cursor, CancellationToken cancellationToken = default)
+        => Task.FromResult(new InventoryIntelligenceAdjustmentPatternPage([], null, true, false));
+}
+public interface IInventoryIntelligenceReadCapability
+{
+    Task<bool> IsScopeValidAsync(TenantId tenantId, Guid legalEntityId, Guid? branchId, Guid? warehouseId, CancellationToken cancellationToken = default);
+    Task<IInventoryIntelligenceReadSession> BeginReadSessionAsync(TenantId tenantId, InventoryIntelligenceQuery query,
+        CancellationToken cancellationToken = default);
+}
+public sealed record InventoryIntelligenceDemandQuery(Guid LegalEntityId, Guid? BranchId, DateOnly FromDate, DateOnly ToDate, int PageSize = 250);
+public sealed record InventoryIntelligenceDemandFact(Guid SourceDocumentId, Guid SourceLineId, Guid ProductVariantId, Guid? BranchId,
+    DateOnly? NeedDate, decimal RemainingBaseQuantity, string BaseUnitCode, string SourceReference, string SourceType);
+public sealed record InventoryIntelligenceDemandPage(IReadOnlyList<InventoryIntelligenceDemandFact> Items, string? NextCursor,
+    bool Complete, long? PopulationCount, string SnapshotId, DateTimeOffset ReadAtUtc, string IsolationLevel, bool ReadOnly,
+    bool PopulationBoundaryProven, bool WatermarkAvailable, IReadOnlyList<string> Warnings);
+public interface IInventoryIntelligenceDemandReadSession : IAsyncDisposable
+{
+    string SnapshotId { get; }
+    Task<InventoryIntelligenceDemandPage> ReadPageAsync(string? cursor, CancellationToken cancellationToken = default);
+}
+public interface IInventoryIntelligenceDemandReadCapability
+{
+    Task<IInventoryIntelligenceDemandReadSession> BeginReadSessionAsync(TenantId tenantId, InventoryIntelligenceDemandQuery query,
+        CancellationToken cancellationToken = default);
+}
+/// <summary>Production material requirements exposed by Manufacturing, independently from commercial demand.</summary>
+public interface IInventoryIntelligenceProductionDemandReadCapability
+{
+    Task<IInventoryIntelligenceDemandReadSession> BeginReadSessionAsync(TenantId tenantId, InventoryIntelligenceDemandQuery query,
+        CancellationToken cancellationToken = default);
+}
