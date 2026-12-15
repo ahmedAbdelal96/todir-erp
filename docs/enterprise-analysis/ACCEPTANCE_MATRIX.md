@@ -1,5 +1,22 @@
 # P1 acceptance matrix
 
+## Inventory Intelligence Product UX correction — 2026-12-15
+
+**Disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE`; see [final local evidence](evidence/inventory-intelligence-ux-20261215/acceptance.md). This bounded UX acceptance reuses the existing analyzer and owner-source evidence and does not claim module completion.
+
+| Requirement | Disposition | Evidence / exact boundary |
+|---|---|---|
+| Analytical hierarchy, semantic headline indicators, actionable recommendations | PASS for tested scope | Populated overview screenshot; recommendation and expiry/shortage review indicators; observed exposure and next step kept separate from execution. |
+| Seven saved-result views and compact business tables | PASS for tested scope | Final screenshots for overview, availability, movement, value, risks, recommendations/evidence, and history; views reuse the saved result. |
+| Unit, currency, value-permission, and source-coverage truth | PASS for tested scope | Availability remains unit-separated; value is currency-separated and permission-gated; partial source coverage is visible and details are expandable. |
+| Evidence and source references | PASS | Real API evidence read and detail drawer; document reference is presented without the internal `SalesOrder:` type prefix. |
+| Arabic RTL, English LTR, and responsive presentation | PASS for captured screens | Nine populated screenshots inspected; English navigation and copy are English, legitimate Arabic business data remains; mobile view picker is accessible and document width does not overflow. |
+| Saved-result-first lifecycle, explicit refresh, cancellation, failure retention, review, revocation | PASS | Real-stack Playwright 2/2; exact run IDs, API/Worker logs, and persisted review/revocation outcomes recorded in the acceptance evidence. |
+| Focused frontend tests, typecheck, architecture/localization, production build | PASS | Focused Inventory Intelligence 4/4; TypeScript and frontend architecture/localization pass; Vite build passes with existing large-chunk advisory. |
+| Human/product and production boundary | OUTSTANDING | Explicit Product Owner visual acceptance is required; no production exposure, production capacity certification, or `MODULE COMPLETE` claim. |
+
+## Inventory Intelligence implementation acceptance — 2026-12-15
+
 ## Inventory Intelligence implementation acceptance — 2026-12-15
 
 Current bounded evidence: [local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md). This assignment is **NOT COMPLETE**; PASS applies only to the exact rows below and does not imply human or production acceptance.

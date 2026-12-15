@@ -1,5 +1,11 @@
 # Future-agent handoff
 
+## Inventory Intelligence Product UX correction — 2026-12-15
+
+The bounded UX correction is ready for explicit Product Owner visual acceptance. Final evidence and nine inspected populated screenshots: [acceptance package](evidence/inventory-intelligence-ux-20261215/acceptance.md). Real-stack Playwright passed 2/2 after the final user-facing copy/table adjustments; focused frontend tests passed 4/4, TypeScript, architecture/localization and Vite build passed. Use the exact tested source SHA in the final manifest entry once the source commit is created.
+
+Do not reopen backend Analysis/Inventory engineering or the suspended Inventory Operational Excellence mission. Human visual approval remains outstanding. Production exposure and `MODULE COMPLETE` remain prohibited.
+
 ## Inventory Intelligence continuation — 2026-12-15
 
 The bounded Inventory Intelligence correction assignment started at `d7987602c62b53b1feea932b88aa80c480ed2231`; tested source/evidence tree `acedf437a8a0ef0e501b54042522e3c76bb2999a`. Do not reopen the Inventory Operational Excellence mission. The current disposition is `READY FOR EXPLICIT PRODUCT OWNER REVIEW`; the final evidence is [here](evidence/inventory-intelligence-20261215/acceptance.md).

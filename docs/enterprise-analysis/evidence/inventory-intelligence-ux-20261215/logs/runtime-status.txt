@@ -1,0 +1,10 @@
+READY API pid=9048 http://127.0.0.1:5080/health
+READY AnalysisWorker pid=22136 http://127.0.0.1:5580/health/live
+READY Vite pid=24144 http://127.0.0.1:5173/
+PlaywrightExit=0
+ServiceExit pid=24144 exit= after Playwright (null=running)
+ServiceExit pid=22136 exit= after Playwright (null=running)
+ServiceExit pid=9048 exit= after Playwright (null=running)
+Cleanup pid=9048 exited=True exit=-1
+Cleanup pid=22136 exited=True exit=-1
+Cleanup pid=24144 exited=True exit=-1

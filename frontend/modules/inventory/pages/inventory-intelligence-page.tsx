@@ -15,6 +15,9 @@ import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { QuantityDisplay } from "../../../components/fields/quantity-display.tsx";
 import { getLocalDateInputValue } from "../../../components/formatting/date-formatter.ts";
 import { TextField } from "../../../components/primitives/text-field.tsx";
+import { Tabs, TabList, Tab, TabPanel } from "../../../components/primitives/tabs.tsx";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { useOptionalCapabilities, useOptionalLegalEntityContext, useOptionalPermissions, useOptionalTenantContext, useOptionalUserContext } from "../../../core/runtime/runtime-provider.tsx";
 import { inventoryApi } from "../services/inventory-api.ts";
 import { ar } from "../i18n/ar.ts";
@@ -26,6 +29,7 @@ import {
   inventoryIntelligenceApi,
   inventoryAnalysisRequestSignature,
   isExactInventoryAnalysisMatch,
+  type InventoryAnalysisEvidence,
   type InventoryAnalysisFilters,
   type InventoryAnalysisRecommendation,
   type InventoryAnalysisRun,
@@ -43,6 +47,7 @@ import {
 } from "../hooks/use-inventory-intelligence.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, generateKey } from "../../../core/api/http-client.ts";
+import "./inventory-intelligence-page.css";
 
 const ANALYSIS_PERMISSIONS = [
   "analysis.inventory-intelligence.history.read",
@@ -53,6 +58,15 @@ const ANALYSIS_PERMISSIONS = [
   "analysis.inventory-intelligence.recommendation.review",
   "analysis.inventory-intelligence.value.read"
 ] as const;
+
+const INVENTORY_ANALYSIS_VIEWS = ["overview", "availability", "movement", "value", "risks", "recommendations", "history"] as const;
+type InventoryAnalysisView = (typeof INVENTORY_ANALYSIS_VIEWS)[number];
+const INVENTORY_ANALYSIS_PAGE_SIZE = 10;
+const ARIA_SORT_VALUES = { ascending: "ascending", descending: "descending", none: "none" } as const;
+
+function priorityRank(priority: string): number {
+  return ({ Critical: 4, High: 3, Medium: 2, Low: 1 } as Readonly<Record<string, number>>)[priority] ?? 0;
+}
 
 function today(timeZone?: string): string {
   return getLocalDateInputValue(new Date(), timeZone);
@@ -171,8 +185,12 @@ function inventoryWarningKey(warning: string): InventoryWarningMessage | null {
 export function InventoryIntelligencePage(): React.JSX.Element {
   const { t, i18n } = useTranslation("inventory");
   const [params, setParams] = useSearchParams();
+  const requestedView = params.get("view");
   const [productSearch, setProductSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [tablePage, setTablePage] = useState(0);
+  const [valueSharePage, setValueSharePage] = useState(0);
+  const [metricSort, setMetricSort] = useState<{ field: "subject" | "fact"; direction: "asc" | "desc" }>({ field: "fact", direction: "asc" });
   const outlet = useOutletContext<WorkspaceOutletContext | undefined>();
   const tenantContext = useOptionalTenantContext();
   const entityContext = useOptionalLegalEntityContext();
@@ -190,6 +208,13 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       : outlet.branchId;
   const can = (permission: string) => permissions?.hasPermission(permission) ?? false;
   const allowed = Object.fromEntries(ANALYSIS_PERMISSIONS.map((permission) => [permission, can(permission)])) as Record<(typeof ANALYSIS_PERMISSIONS)[number], boolean>;
+  const viewAllowed = (view: InventoryAnalysisView) =>
+    (view !== "value" || (allowed["analysis.inventory-intelligence.value.read"] && can("inventory.cost.read") && can("inventory.valuation.read"))) &&
+    (view !== "recommendations" || allowed["analysis.inventory-intelligence.recommendation.read"]) &&
+    (view !== "history" || allowed["analysis.inventory-intelligence.history.read"]);
+  const activeView: InventoryAnalysisView = INVENTORY_ANALYSIS_VIEWS.includes(requestedView as InventoryAnalysisView) && viewAllowed(requestedView as InventoryAnalysisView)
+    ? requestedView as InventoryAnalysisView
+    : "overview";
   const canReadValue = allowed["analysis.inventory-intelligence.value.read"]
     && can("inventory.cost.read") && can("inventory.valuation.read");
   const permissionFingerprint = [...ANALYSIS_PERMISSIONS, "inventory.stock.read", "inventory.cost.read", "inventory.valuation.read",
@@ -203,7 +228,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
   const mutation = useStartInventoryAnalysis(scope);
   const isReadOnly = capabilities?.getState("analysis") === "ReadOnly" || capabilities?.getState("inventory") === "ReadOnly";
   const canRun = allowed["analysis.inventory-intelligence.run.create"] && !isReadOnly;
-  const history = useInventoryAnalysisHistory(scope, allowed["analysis.inventory-intelligence.history.read"]);
+  const history = useInventoryAnalysisHistory(scope, allowed["analysis.inventory-intelligence.history.read"] && activeView === "history");
   const historyRuns = useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
   const latestRun = useLatestInventoryAnalysisRun(scope, filters, params.has("from") || params.has("to"), params.has("expiryDays"),
     allowed["analysis.inventory-intelligence.history.read"] && allowed["analysis.inventory-intelligence.result.read"]);
@@ -291,6 +316,7 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     }
     previousScope.current = currentScope;
   }, [actorId, branchId, legalEntityId, permissionFingerprint, queryClient, tenantId]);
+  useEffect(() => { setTablePage(0); setValueSharePage(0); }, [activeView, categoryFilter, productSearch]);
 
   const changeFilters = (patch: Record<string, string | null>) => {
     mutation.reset();
@@ -354,56 +380,239 @@ export function InventoryIntelligencePage(): React.JSX.Element {
     return <main style={{ padding: "1.25rem" }}><Alert variant="warning" title={t("intelligence.contextUnavailableTitle")}>{t("intelligence.contextUnavailableDescription")}</Alert></main>;
   }
 
-  const selectedMetrics = new Set(["available-stock", "reserved-stock", "expired-positive-stock"]);
-  const headlineMetrics = categoryFilter === "all"
-    ? metrics.filter((metric) => selectedMetrics.has(metric.code)).slice(0, 3)
-    : metrics.filter((metric) => metric.categoryId === categoryFilter && ["category.available-stock", "category.reserved-stock", "category.physical-stock"].includes(metric.code));
   const evidenceItems = evidence.data?.pages.flatMap((page) => page.items) ?? [];
   const linkedEvidence = selectedRecommendation?.evidenceReferences?.flatMap((reference) => {
     const parts = reference.split("|");
     if (parts.length < 2) return [];
     return evidenceItems.filter((item) => item.sourceType === parts[0] && item.sourceItemId === parts[1]);
   }) ?? [];
-
+  const resultWarnings = shownResult?.warnings.map(inventoryWarningKey).filter((warning): warning is InventoryWarningMessage => warning !== null) ?? [];
+  const completenessLabel = details?.completeness === "Complete"
+    ? t("intelligence.completeness.complete")
+    : details ? t("intelligence.completeness.partial") : t("intelligence.completeness.unavailable");
+  const completenessTone = details?.completeness === "Complete" ? "#166534" : details ? "#9a3412" : "var(--color-content-muted)";
+  const branchName = displayedBranchId
+    ? outlet?.branches?.find((item) => item.id === displayedBranchId)?.name ?? t("intelligence.branchScopeUnavailable")
+    : t("intelligence.allAuthorizedBranches");
+  const warehouseName = details?.warehouseId
+    ? warehouses.find((warehouse) => warehouse.id === details.warehouseId)?.name ?? t("intelligence.warehouseScopeUnavailable")
+    : null;
+  const availableByUnit = metrics.filter((metric) => metric.code === "available-stock");
+  const carryingValues = canReadValue ? metrics.filter((metric) => metric.code === "carrying-value") : [];
+  const headlineValue = carryingValues.length === 1 ? carryingValues : [];
+  const headlineAvailability = availableByUnit.length > 0 && availableByUnit.length <= 3
+    && new Set(availableByUnit.map((metric) => metric.unitCode)).size === availableByUnit.length ? availableByUnit : [];
+  const headlineCountAvailable = Boolean(displayCompleted && allowed["analysis.inventory-intelligence.recommendation.read"] && recommendations.data);
+  const headlineReviewBreakdown = [
+    { key: "shortageReviews" as const, count: recommendationsList.filter((item) => item.ruleCode === "shortage.review").length },
+    { key: "expiryReviews" as const, count: recommendationsList.filter((item) => item.ruleCode === "expiry.review").length }
+  ].filter((item) => item.count > 0);
+  const sortedRecommendations = [...visibleRecommendations].sort((left, right) => priorityRank(right.priority) - priorityRank(left.priority));
+  const overviewRecommendations = sortedRecommendations.slice(0, 3);
+  const metricOrder = (left: (typeof metrics)[number], right: (typeof metrics)[number]) =>
+    t(`intelligence.${INVENTORY_METRIC_LABEL_KEYS[left.code] ?? "unknownMetric"}`, { defaultValue: t("intelligence.unknownMetric") })
+      .localeCompare(t(`intelligence.${INVENTORY_METRIC_LABEL_KEYS[right.code] ?? "unknownMetric"}`, { defaultValue: t("intelligence.unknownMetric") }), i18n.language)
+      || (left.subjectLabel ?? "").localeCompare(right.subjectLabel ?? "", i18n.language);
+  const sortMetricRows = (rows: readonly (typeof metrics)[number][]) => [...rows].sort((left, right) => {
+    const primary = metricSort.field === "subject"
+      ? (left.subjectLabel ?? left.categoryLabel ?? "").localeCompare(right.subjectLabel ?? right.categoryLabel ?? "", i18n.language)
+      : metricOrder(left, right);
+    return (metricSort.direction === "asc" ? primary : -primary) || metricOrder(left, right);
+  });
+  const toggleMetricSort = (field: "subject" | "fact") => {
+    setMetricSort((current) => ({ field, direction: current.field === field && current.direction === "asc" ? "desc" : "asc" }));
+    setTablePage(0);
+  };
+  const movementMetrics = visibleMetrics.filter((metric) => [
+    "observed-issues-by-product", "issue-movement-frequency", "last-eligible-consumption", "days-coverage", "observed-returns", "observed-adjustments"
+  ].includes(metric.code)).sort(metricOrder);
+  const movementSubjectIdentities = new Set(movementMetrics.map((metric) => metric.subjectLabel?.trim() ?? ""));
+  const movementCategoryIdentities = new Set(movementMetrics.map((metric) => metric.categoryId ?? metric.categoryLabel ?? ""));
+  const commonMovementSubject = movementSubjectIdentities.size === 1 ? [...movementSubjectIdentities][0] : null;
+  const valueMetrics = visibleMetrics.filter((metric) => [
+    "carrying-value-by-product", "category.carrying-value", "observed-value-share"
+  ].includes(metric.code)).sort(metricOrder);
+  const valueDetailMetrics = valueMetrics.filter((metric) => metric.code === "carrying-value-by-product" || metric.code === "category.carrying-value");
+  const valueShareMetrics = valueMetrics.filter((metric) => metric.code === "observed-value-share");
+  const riskMetrics = visibleMetrics.filter((metric) => metric.code === "expired-positive-stock" || metric.code === "negative-stock-incidents" || metric.code.startsWith("stock-status.")).sort(metricOrder);
+  const expiryRecommendations = sortedRecommendations.filter((recommendation) => recommendation.ruleCode === "expiry.review");
+  const availabilityCodeMap: Readonly<Record<string, string>> = {
+    physical: categoryFilter === "all" ? "physical-stock" : "category.physical-stock",
+    reserved: categoryFilter === "all" ? "reserved-stock" : "category.reserved-stock",
+    available: categoryFilter === "all" ? "available-stock" : "category.available-stock",
+    demand: categoryFilter === "all" ? "confirmed-demand" : "category.confirmed-demand",
+    demandReserved: categoryFilter === "all" ? "reserved-confirmed-demand" : "category.reserved-demand",
+    uncovered: categoryFilter === "all" ? "uncovered-demand" : "category.uncovered-demand",
+    unallocated: categoryFilter === "all" ? "unallocated-confirmed-demand" : "category.unallocated-confirmed-demand"
+  };
+  const availabilityMetrics = metrics.filter((metric) => {
+    if (categoryFilter === "all") return ["physical-stock", "reserved-stock", "available-stock", "confirmed-demand", "reserved-confirmed-demand", "uncovered-demand", "unallocated-confirmed-demand"].includes(metric.code);
+    return metric.categoryId === categoryFilter && metric.code.startsWith("category.")
+      && ["category.physical-stock", "category.reserved-stock", "category.available-stock", "category.confirmed-demand", "category.reserved-demand", "category.uncovered-demand", "category.unallocated-confirmed-demand"].includes(metric.code);
+  });
+  const availabilityRows = new Map<string, { unitCode: string; currencyCode: string | null; categoryId: string | null; categoryLabel: string | null; values: Map<string, (typeof metrics)[number]> }>();
+  for (const metric of availabilityMetrics) {
+    const categoryId = categoryFilter === "all" ? null : metric.categoryId ?? null;
+    const currencyCode = metric.currencyCode ?? null;
+    const key = `${categoryId ?? "all"}|${metric.unitCode}|${currencyCode ?? ""}`;
+    const row = availabilityRows.get(key) ?? { unitCode: metric.unitCode, currencyCode, categoryId, categoryLabel: metric.categoryLabel ?? null, values: new Map() };
+    const field = Object.entries(availabilityCodeMap).find(([, code]) => code === metric.code)?.[0];
+    if (field) row.values.set(field, metric);
+    availabilityRows.set(key, row);
+  }
+  const availabilityRowsArray = [...availabilityRows.values()].sort((left, right) =>
+    (left.categoryLabel ?? "").localeCompare(right.categoryLabel ?? "", i18n.language) || left.unitCode.localeCompare(right.unitCode, i18n.language)
+      || (left.currencyCode ?? "").localeCompare(right.currencyCode ?? "", i18n.language));
+  const activeFilteredCount = activeView === "movement" ? movementMetrics.length
+    : activeView === "value" ? valueDetailMetrics.length
+    : activeView === "risks" ? riskMetrics.length
+    : activeView === "recommendations" ? sortedRecommendations.length
+    : activeView === "availability" ? availabilityRowsArray.length
+    : activeView === "history" ? historyRuns.length : 0;
+  const pageCount = Math.max(1, Math.ceil(activeFilteredCount / INVENTORY_ANALYSIS_PAGE_SIZE));
+  const safeTablePage = Math.min(tablePage, pageCount - 1);
+  const pageSlice = <T,>(items: readonly T[]): readonly T[] => items.slice(safeTablePage * INVENTORY_ANALYSIS_PAGE_SIZE, (safeTablePage + 1) * INVENTORY_ANALYSIS_PAGE_SIZE);
+  const valueSharePageCount = Math.max(1, Math.ceil(valueShareMetrics.length / INVENTORY_ANALYSIS_PAGE_SIZE));
+  const safeValueSharePage = Math.min(valueSharePage, valueSharePageCount - 1);
+  const valueShareSlice = valueShareMetrics.slice(safeValueSharePage * INVENTORY_ANALYSIS_PAGE_SIZE, (safeValueSharePage + 1) * INVENTORY_ANALYSIS_PAGE_SIZE);
+  const pageControls = (count: number) => count > INVENTORY_ANALYSIS_PAGE_SIZE ? <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBlockStart: "0.75rem" }}>
+    <span style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.pageOf", { page: safeTablePage + 1, pages: Math.ceil(count / INVENTORY_ANALYSIS_PAGE_SIZE) })}</span>
+    <div style={{ display: "flex", gap: "0.5rem" }}>
+      <Button size="compact" variant="secondary" isDisabled={safeTablePage === 0} onPress={() => setTablePage((page) => Math.max(0, page - 1))}>{t("intelligence.previousPage")}</Button>
+      <Button size="compact" variant="secondary" isDisabled={safeTablePage + 1 >= Math.ceil(count / INVENTORY_ANALYSIS_PAGE_SIZE)} onPress={() => setTablePage((page) => page + 1)}>{t("intelligence.nextPage")}</Button>
+    </div>
+  </div> : null;
+  const changeView = (key: React.Key) => {
+    setTablePage(0);
+    updateParams(setParams, { view: key === "overview" ? null : String(key) });
+  };
+  const presentationFilters = (allowSearch: boolean) => <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))", gap: "0.75rem", marginBlockEnd: "0.75rem" }}>
+    {allowSearch && <TextField label={t("intelligence.filterResultByProduct")} value={productSearch} onChange={(value) => { setProductSearch(value); setTablePage(0); setValueSharePage(0); }} />}
+    {categoryOptions.length > 0 && <Select label={t("intelligence.filterResultByCategory")} selectedKey={categoryFilter}
+      onSelectionChange={(key) => { setCategoryFilter(String(key)); setTablePage(0); setValueSharePage(0); }}
+      options={[{ id: "all", label: t("intelligence.allCategories") }, ...categoryOptions]} />}
+  </div>;
+  const metricTitle = (metric: (typeof metrics)[number]) => t(`intelligence.${INVENTORY_METRIC_LABEL_KEYS[metric.code] ?? "unknownMetric"}`, { defaultValue: t("intelligence.unknownMetric") });
+  const resultMetricTable = (rows: readonly (typeof metrics)[number][], options: { includeCategory?: boolean; hideSubject?: boolean } = {}) => rows.length === 0
+    ? <EmptyState title={normalizedProductSearch ? t("intelligence.noProductMatches") : categoryFilter !== "all" ? t("intelligence.noCategoryMatches") : t("intelligence.noFactsTitle")}
+        description={normalizedProductSearch ? t("intelligence.clearProductFilter") : categoryFilter !== "all" ? t("intelligence.clearCategoryFilter") : t("intelligence.noFactsDescription")} />
+    : <>
+      <Table density="compact" aria-label={t("intelligence.savedFactsTable")}>
+        <TableHeader><TableRow>
+          {!options.hideSubject && <TableHead aria-sort={metricSort.field === "subject" ? metricSort.direction === "asc" ? ARIA_SORT_VALUES.ascending : ARIA_SORT_VALUES.descending : ARIA_SORT_VALUES.none}><Button size="compact" variant="ghost" aria-label={t("intelligence.sortByProduct")} onPress={() => toggleMetricSort("subject")}>{t("intelligence.productOrScope")}</Button></TableHead>}
+          {options.includeCategory && <TableHead>{t("intelligence.categoryColumn")}</TableHead>}
+          <TableHead aria-sort={metricSort.field === "fact" ? metricSort.direction === "asc" ? ARIA_SORT_VALUES.ascending : ARIA_SORT_VALUES.descending : ARIA_SORT_VALUES.none}><Button size="compact" variant="ghost" aria-label={t("intelligence.sortByFact")} onPress={() => toggleMetricSort("fact")}>{t("intelligence.factColumn")}</Button></TableHead>
+          <TableHead align="end">{t("intelligence.valueColumn")}</TableHead>
+        </TableRow></TableHeader>
+        <TableBody>{pageSlice(sortMetricRows(rows)).map((metric, index) => <TableRow key={`${metric.code}|${metric.subjectLabel ?? ""}|${metric.categoryId ?? ""}|${metric.unitCode}|${metric.currencyCode ?? ""}|${safeTablePage * INVENTORY_ANALYSIS_PAGE_SIZE + index}`}>
+          {!options.hideSubject && <TableCell>{metric.subjectLabel ? <bdi>{metric.subjectLabel}</bdi> : t("intelligence.overallScope")}</TableCell>}
+          {options.includeCategory && <TableCell>{metric.categoryLabel ?? "—"}</TableCell>}
+          <TableCell>{metricTitle(metric)}</TableCell>
+          <TableCell align="end">{metricValue(metric, canReadValue, i18n.language, t("intelligence.metrics.daysCoverage"))}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+      {pageControls(rows.length)}
+    </>;
+  const recommendationRuleLabel = (recommendation: InventoryAnalysisRecommendation) => {
+    const ruleKey = recommendation.ruleCode.replaceAll(".", "_").replaceAll("-", "_");
+    return t(`intelligence.rules.${ruleKey}`, { defaultValue: t("intelligence.unknownRecommendation") });
+  };
+  const recommendationOwner = (owner: string | null | undefined) => {
+    if (!owner) return t("intelligence.ownerUnavailable");
+    const ownerKeys: Readonly<Record<string, "manufacturingInventory" | "salesInventory" | "purchasing" | "inventory" | "qualityInventory">> = {
+      "الإنتاج والمخزون": "manufacturingInventory", "المبيعات والمخزون": "salesInventory", "المشتريات": "purchasing",
+      "إدارة المخزون": "inventory", "الجودة والمخزون": "qualityInventory"
+    };
+    const key = ownerKeys[owner];
+    return key ? t(`intelligence.ownerFunctions.${key}`, { defaultValue: owner }) : (isArabic ? owner : t("intelligence.ownerUnavailable"));
+  };
+  const priorityLabel = (priority: string) => t(`intelligence.priority.${priority}`, { defaultValue: t("intelligence.priority.Unspecified") });
+  const evidenceSourceReference = (item: InventoryAnalysisEvidence) => {
+    const typedPrefix = item.sourceType ? `${item.sourceType}:` : null;
+    const knownDocumentPrefix = item.evidenceType === "ConfirmedSalesDemand" && item.sourceReference.startsWith("SalesOrder:") ? "SalesOrder:" : null;
+    const prefix = typedPrefix && item.sourceReference.startsWith(typedPrefix) ? typedPrefix : knownDocumentPrefix;
+    return prefix ? item.sourceReference.slice(prefix.length) : item.sourceReference;
+  };
+  const recommendationAction = (recommendation: InventoryAnalysisRecommendation) => {
+    const actionKey = recommendation.ruleCode.replaceAll(".", "_").replaceAll("-", "_");
+    const localized = t(`intelligence.ruleActions.${actionKey}`, { defaultValue: "" });
+    return localized || (isArabic ? recommendation.suggestedAction ?? t("intelligence.actionUnavailable") : t("intelligence.actionUnavailable"));
+  };
+  const recommendationCard = (recommendation: InventoryAnalysisRecommendation, compact = false) => {
+    const destination = canOpenInventoryRuleRoute(recommendation.ruleCode, can) ? recommendationDestination(recommendation.ruleCode) : undefined;
+    return <article key={recommendation.id} data-testid="inventory-recommendation-card" style={{ display: "grid", gap: "0.45rem", padding: compact ? "0.75rem" : "1rem", background: "#fff", border: "1px solid #cbd5e1", borderInlineStart: `4px solid ${recommendation.priority === "Critical" ? "#b91c1c" : recommendation.priority === "High" ? "#c2410c" : "#2563eb"}`, borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: "0.75rem", flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}><h3 style={{ margin: 0, fontSize: "0.95rem" }}>{recommendationRuleLabel(recommendation)}</h3>
+          {recommendation.subjectLabel && <p style={{ margin: "0.3rem 0 0", fontWeight: 600 }}><bdi>{recommendation.subjectLabel}</bdi></p>}
+        </div>
+        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ padding: "0.2rem 0.5rem", borderRadius: "999px", background: "var(--color-surface-subtle)", fontSize: "0.75rem" }}>{priorityLabel(recommendation.priority)}</span>
+          <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>{t(`intelligence.status.${recommendation.status}`, { defaultValue: t("intelligence.status.unknown") })}</span>
+        </div>
+      </div>
+      {!compact && <p style={{ margin: 0, lineHeight: 1.5 }}>{isArabic ? recommendation.explanation : recommendation.explanationEn ?? t("intelligence.recommendationExplanationUnavailable")}</p>}
+      {compact && <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}><strong>{t("intelligence.nextStepTitle")}:</strong> {recommendationAction(recommendation)}</p>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", justifyContent: "space-between" }}>
+        <span style={{ color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}>{t("intelligence.responsibleFunction")}: {recommendationOwner(recommendation.ownerFunction)}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          {recommendation.quantity != null && recommendation.unitCode && <span>{t("intelligence.observedQuantity")}: <QuantityDisplay value={{ value: String(recommendation.quantity), unitOfMeasure: recommendation.unitCode }} /></span>}
+          {recommendation.amount != null && recommendation.currency && canReadValue && <span>{t("intelligence.observedAmount")}: <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></span>}
+          {allowed["analysis.inventory-intelligence.evidence.read"] && <Button size="compact" variant="secondary" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.openDetails")}</Button>}
+          {destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
+        </div>
+      </div>
+    </article>;
+  };
   return (
-    <main style={{ display: "grid", gap: "1rem", padding: "1rem", minWidth: 0 }} data-testid="inventory-intelligence-page">
-      <header style={{ display: "grid", gap: "0.25rem" }}>
-        <h1 style={{ margin: 0, color: "var(--color-content-primary)", fontSize: "1.5rem" }}>{t("intelligence.title")}</h1>
-        <p style={{ margin: 0, color: "var(--color-content-muted)" }}>{t("intelligence.subtitle")}</p>
-        <p style={{ margin: 0, color: "var(--color-content-secondary)", fontSize: "0.875rem" }}>{t("intelligence.entityScope")}: <bdi>{outlet?.legalEntityName ?? t("intelligence.currentCompany")}</bdi>{displayedBranchId && outlet?.branches?.find((item) => item.id === displayedBranchId) ? ` · ${t("intelligence.branchScope")}: ${outlet.branches.find((item) => item.id === displayedBranchId)?.name}` : ` · ${t("intelligence.allAuthorizedBranches")}`}</p>
+    <main className="inventory-intelligence-page" style={{ display: "grid", gap: "0.8rem", padding: "1rem", minWidth: 0 }} data-testid="inventory-intelligence-page">
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: "1rem", flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ margin: 0, color: "var(--color-content-primary)", fontSize: "1.5rem" }}>{t("intelligence.title")}</h1>
+          <p style={{ margin: "0.2rem 0 0", color: "var(--color-content-muted)", minWidth: 0, overflowWrap: "anywhere" }}>{t("intelligence.subtitle")}</p>
+          <p style={{ margin: "0.4rem 0 0", color: "var(--color-content-secondary)", fontSize: "0.875rem" }}>
+            <bdi>{outlet?.legalEntityName ?? t("intelligence.currentCompany")}</bdi> · {branchName}{warehouseName && <> · {warehouseName}</>}
+          </p>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.45rem", marginBlockStart: "0.5rem", fontSize: "0.8125rem" }}>
+            <span data-testid="inventory-analysis-completeness" style={{ color: completenessTone, fontWeight: 700 }}>{completenessLabel}</span>
+            {details && <span style={{ color: "var(--color-content-muted)" }}>· {t("intelligence.snapshotDate")} <LocalDateDisplay value={details.snapshotDate} /> · {t("intelligence.periodMeaning")} <LocalDateDisplay value={details.activityFrom} /> — <LocalDateDisplay value={details.activityTo} /></span>}
+            {shownResult && <span style={{ color: "var(--color-content-muted)" }}>· {t("intelligence.lastSuccessfulAnalysis")} <DateTimeDisplay value={shownResult.publishedAt} type="datetime" /></span>}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          {displayRunId
+            ? <Button variant="secondary" size="compact" aria-label={t("intelligence.refresh")}
+                onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">↻</Button>
+            : <Button onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">{t("intelligence.run")}</Button>}
+        </div>
       </header>
 
-      <Surface title={t("intelligence.filtersTitle")} description={t("intelligence.filtersDescription")}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))", gap: "0.75rem", alignItems: "end" }}>
-          <div style={{ display: "grid", gap: "0.25rem", alignContent: "end", minHeight: "var(--density-field-height, 2.5rem)" }}>
-            <span style={{ color: "var(--color-content-secondary)", fontSize: "0.875rem", fontWeight: 500 }}>{t("intelligence.asOfDate")}</span>
-            <strong><LocalDateDisplay value={filters.asOfDate} /></strong>
+      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <details style={{ flex: "1 1 18rem", border: "1px solid var(--color-border-default)", borderRadius: "0.65rem", background: "#fff", padding: "0.65rem 0.85rem" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>{t("intelligence.filtersTitle")}</summary>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))", gap: "0.75rem", alignItems: "end", marginBlockStart: "0.75rem" }}>
+            <div><span style={{ color: "var(--color-content-secondary)", fontSize: "0.8125rem" }}>{t("intelligence.asOfDate")}</span><strong style={{ display: "block" }}><LocalDateDisplay value={filters.asOfDate} /></strong></div>
+            <TextField label={t("intelligence.activityFrom")} type="date" value={filters.fromDate} onChange={(value) => changeFilters({ from: value })} />
+            <TextField label={t("intelligence.activityTo")} type="date" value={filters.toDate} onChange={(value) => changeFilters({ to: value })} />
+            <TextField label={t("intelligence.expiryHorizon")} type="number" min="0" step="1" value={String(filters.expiryHorizonDays)} onChange={(value) => changeFilters({ expiryDays: value })} />
+            {can("inventory.stock.read") && <Select label={t("intelligence.warehouse")} selectedKey={filters.warehouseId ?? "all"}
+              onSelectionChange={(key) => changeFilters({ warehouseId: key === "all" ? null : String(key) })}
+              options={[{ id: "all", label: t("intelligence.allWarehouses") }, ...warehouses.map((warehouse) => ({ id: warehouse.id, label: warehouse.name } satisfies SelectOption))]}
+              isDisabled={warehousesQuery.isError} />}
           </div>
-          <TextField label={t("intelligence.activityFrom")} type="date" value={filters.fromDate} onChange={(value) => changeFilters({ from: value })} />
-          <TextField label={t("intelligence.activityTo")} type="date" value={filters.toDate} onChange={(value) => changeFilters({ to: value })} />
-          <TextField label={t("intelligence.expiryHorizon")} type="number" min="0" step="1" value={String(filters.expiryHorizonDays)} onChange={(value) => changeFilters({ expiryDays: value })} />
-          {can("inventory.stock.read") && <Select
-            label={t("intelligence.warehouse")}
-            selectedKey={filters.warehouseId ?? "all"}
-            onSelectionChange={(key) => changeFilters({ warehouseId: key === "all" ? null : String(key) })}
-            options={[{ id: "all", label: t("intelligence.allWarehouses") }, ...warehouses.map((warehouse) => ({ id: warehouse.id, label: warehouse.name } satisfies SelectOption))]}
-            isDisabled={warehousesQuery.isError}
-          />}
-          {displayRunId
-            ? <span title={t("intelligence.refreshTooltip")} style={{ display: "inline-flex" }}>
-                <Button variant="secondary" size="compact" aria-label={t("intelligence.refresh")}
-                  onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">↻</Button>
-              </span>
-            : <Button onPress={() => void startAnalysis()} isDisabled={!canSubmit} isLoading={mutation.isPending || activeRun} data-testid="inventory-analysis-run">
-                {t("intelligence.run")}
-              </Button>}
-        </div>
-        {filters.fromDate > filters.toDate && <Alert variant="danger">{t("intelligence.invalidPeriod")}</Alert>}
-        <p style={{ marginBlock: "0.75rem 0", color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>
-          {t("intelligence.periodMeaning")}: <LocalDateDisplay value={filters.fromDate} /> — <LocalDateDisplay value={filters.toDate} />
-          <br />{t("intelligence.savedResultSeparation")}
-        </p>
-      </Surface>
+          {filters.fromDate > filters.toDate && <Alert variant="danger">{t("intelligence.invalidPeriod")}</Alert>}
+          <p style={{ marginBlock: "0.65rem 0", color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.savedResultSeparation")}</p>
+        </details>
+        {details && <details style={{ flex: "1 1 18rem", border: "1px solid var(--color-border-default)", borderRadius: "0.65rem", background: "#fff", padding: "0.65rem 0.85rem" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>{t("intelligence.coveragePanel", { count: resultWarnings.length + details.unavailableSources.length + details.suppressedMetrics.length })}</summary>
+          <div style={{ display: "grid", gap: "0.5rem", marginBlockStart: "0.75rem" }}>
+            {details.completeness !== "Complete" && <Alert variant="warning" title={t("intelligence.partialTitle")}>{t("intelligence.partialDescription", { count: details.unavailableSources.length })}</Alert>}
+            {details.unavailableSources.length > 0 && <ul style={{ margin: 0 }}>{details.unavailableSources.map((source) => <li key={source}>{t(sourceTranslationKey(source), { defaultValue: t("intelligence.sources.other") })}</li>)}</ul>}
+            {resultWarnings.length > 0 && <ul style={{ margin: 0 }}>{resultWarnings.map((warning, index) => <li key={`${warning.key}|${index}`}>{warning.count === undefined ? t(warning.key) : t(warning.key, { count: warning.count })}</li>)}</ul>}
+            {details.suppressedMetrics.length > 0 && <div><strong>{t("intelligence.suppressedTitle")}</strong><ul>{details.suppressedMetrics.map((metric) => <li key={metric}>{t(`intelligence.suppressedMetrics.${metric}`, { defaultValue: t("intelligence.unknownSuppressedMetric") })}</li>)}</ul></div>}
+            <p style={{ margin: 0, color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.sourceReadAt")}: <DateTimeDisplay value={details.sourceReadAtUtc} type="datetime" /></p>
+          </div>
+        </details>}
+      </div>
 
       {selectedStatus.isLoading && runIdFromUrl && <LoadingState message={t("intelligence.loadingRun")} />}
       {selectedStatus.isError && runIdFromUrl && <ErrorState title={t("intelligence.loadErrorTitle")} message={t("intelligence.loadErrorDescription")} onRetry={() => void selectedStatus.refetch()} />}
@@ -417,122 +626,204 @@ export function InventoryIntelligencePage(): React.JSX.Element {
       {resultQuery.isError && displayRunId && !shownResult && <ErrorState title={t("intelligence.resultUnavailableTitle")} message={t("intelligence.resultUnavailableDescription")} onRetry={() => void resultQuery.refetch()} />}
 
       {shownResult && details && allowed["analysis.inventory-intelligence.result.read"] ? <>
-        {shownResult.warnings.map(inventoryWarningKey).filter((warning): warning is InventoryWarningMessage => warning !== null).length > 0 &&
-          <Alert variant="info" title={t("intelligence.warnings.title")}>
-            <ul style={{ marginBlock: 0, paddingInlineStart: "1.25rem" }}>
-              {shownResult.warnings.map(inventoryWarningKey).filter((warning): warning is InventoryWarningMessage => warning !== null)
-                .map((warning, index) => <li key={`${warning.key}|${index}`}>{warning.count === undefined
-                  ? t(warning.key)
-                  : t(warning.key, { count: warning.count })}</li>)}
-            </ul>
-          </Alert>}
-        {details.completeness !== "Complete" && <Alert variant="warning" title={t("intelligence.partialTitle")}>
-          {t("intelligence.partialDescription", { count: details.unavailableSources.length })}
-          {details.unavailableSources.length > 0 && <ul>{details.unavailableSources.map((source) => <li key={source}>{t(sourceTranslationKey(source), { defaultValue: t("intelligence.sources.other") })}</li>)}</ul>}
-        </Alert>}
-        {details.suppressedMetrics.length > 0 && <Alert variant="info" title={t("intelligence.suppressedTitle")}>
-          {t("intelligence.suppressedDescription", { count: details.suppressedMetrics.length })}
-          <ul>{details.suppressedMetrics.map((metric) => <li key={metric}>{t(`intelligence.suppressedMetrics.${metric}`, { defaultValue: t("intelligence.unknownSuppressedMetric") })}</li>)}</ul>
-        </Alert>}
-        <Surface title={t("intelligence.resultTitle")} description={t("intelligence.snapshotScopeDescription")}>
-          <p style={{ marginBlockStart: 0, color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>
-            {t("intelligence.snapshotDate")}: <LocalDateDisplay value={details.snapshotDate} /> · {t("intelligence.activityRange")}: <LocalDateDisplay value={details.activityFrom} /> — <LocalDateDisplay value={details.activityTo} />
-            <br />{t("intelligence.sourceReadAt")}: <DateTimeDisplay value={details.sourceReadAtUtc} type="datetime" /> · {t("intelligence.publishedAt")}: <DateTimeDisplay value={shownResult.publishedAt} type="datetime" />
-          </p>
-          <div style={{ maxWidth: "32rem", marginBlockEnd: "0.75rem" }}>
-            <TextField label={t("intelligence.filterResultByProduct")} value={productSearch} onChange={setProductSearch} />
-          </div>
-          {categoryOptions.length > 0 && <div style={{ maxWidth: "32rem", marginBlockEnd: "0.75rem" }}>
-            <Select label={t("intelligence.filterResultByCategory")} selectedKey={categoryFilter}
-              onSelectionChange={(key) => setCategoryFilter(String(key))}
-              options={[{ id: "all", label: t("intelligence.allCategories") }, ...categoryOptions]} />
-          </div>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 13rem), 1fr))", gap: "0.75rem" }}>
-            {headlineMetrics.map((metric) => <article key={`${metric.code}|${metric.unitCode}|${metric.currencyCode ?? ""}`} style={{ background: "var(--color-surface-card, #fff)", border: "1px solid var(--color-border-default, #cbd5e1)", borderRadius: "0.65rem", padding: "1rem", boxShadow: "var(--shadow-sm)" }}>
-            <h2 style={{ fontSize: "0.875rem", margin: "0 0 0.5rem" }}>{t(`intelligence.${INVENTORY_METRIC_LABEL_KEYS[metric.code] ?? "unknownMetric"}`, { defaultValue: t("intelligence.unknownMetric") })}</h2>
-              <strong style={{ display: "block", fontSize: "1.25rem" }}>{metricValue(metric, canReadValue, i18n.language, t("intelligence.metrics.daysCoverage"))}</strong>
-            </article>)}
-          </div>
-          <section aria-label={t("intelligence.allMetricsTitle")} style={{ marginBlockStart: "1.25rem" }}>
-            <h3 style={{ margin: "0 0 0.5rem", fontSize: "1rem" }}>{t("intelligence.allMetricsTitle")}</h3>
-            {visibleMetrics.length === 0 ? <p role="status">{normalizedProductSearch ? t("intelligence.noProductMatches") : categoryFilter !== "all" ? t("intelligence.noCategoryMatches") : t("intelligence.metricsNotReturned")}</p> : <div style={{ display: "grid", gap: "0.5rem" }}>
-              {visibleMetrics.map((metric, index) => <div key={`${metric.code}|${metric.unitCode}|${metric.currencyCode ?? ""}|${index}`} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.75rem", borderBlockStart: "1px solid var(--color-border-subtle)", paddingBlock: "0.65rem" }}>
-                <span>{t(`intelligence.${INVENTORY_METRIC_LABEL_KEYS[metric.code] ?? "unknownMetric"}`, { defaultValue: t("intelligence.unknownMetric") })}{metric.categoryLabel ? ` · ${metric.categoryLabel}` : ""}{metric.subjectLabel ? ` · ${metric.subjectLabel}` : ""}</span>
-                <span>{metricValue(metric, canReadValue, i18n.language, t("intelligence.metrics.daysCoverage"))} <small style={{ color: "var(--color-content-muted)" }}>{t("intelligence.positionCount", { count: metric.count })}</small></span>
-              </div>)}
-            </div>}
-          </section>
-        </Surface>
+        <div className="inventory-intelligence-mobile-view-picker" style={{ display: "none" }}>
+          <Select label={t("intelligence.viewsLabel")} selectedKey={activeView} onSelectionChange={(key) => changeView(String(key))}
+            options={[
+              { id: "overview", label: t("intelligence.views.overview") },
+              { id: "availability", label: t("intelligence.views.availability") },
+              { id: "movement", label: t("intelligence.views.movement") },
+              ...(canReadValue ? [{ id: "value", label: t("intelligence.views.value") }] : []),
+              { id: "risks", label: t("intelligence.views.risks") },
+              ...(allowed["analysis.inventory-intelligence.recommendation.read"] ? [{ id: "recommendations", label: t("intelligence.views.recommendations") }] : []),
+              ...(allowed["analysis.inventory-intelligence.history.read"] ? [{ id: "history", label: t("intelligence.views.history") }] : [])
+            ]} />
+        </div>
+        <Tabs selectedKey={activeView} onSelectionChange={changeView} aria-label={t("intelligence.viewsLabel")} data-testid="inventory-intelligence-views">
+        <TabList aria-label={t("intelligence.viewsLabel")} className="inventory-intelligence-view-list">
+          <Tab id="overview">{t("intelligence.views.overview")}</Tab><Tab id="availability">{t("intelligence.views.availability")}</Tab>
+          <Tab id="movement">{t("intelligence.views.movement")}</Tab><Tab id="value" isDisabled={!canReadValue}>{t("intelligence.views.value")}</Tab>
+          <Tab id="risks">{t("intelligence.views.risks")}</Tab>
+          {allowed["analysis.inventory-intelligence.recommendation.read"] && <Tab id="recommendations">{t("intelligence.views.recommendations")}</Tab>}
+          {allowed["analysis.inventory-intelligence.history.read"] && <Tab id="history">{t("intelligence.views.history")}</Tab>}
+        </TabList>
 
+        <TabPanel id="overview">
+          <div style={{ display: "grid", gap: "0.85rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 13rem), 1fr))", gap: "0.65rem" }} data-testid="inventory-intelligence-kpis">
+              {headlineValue.map((metric) => <article key={`value|${metric.currencyCode}`} data-testid="inventory-intelligence-kpi" style={{ padding: "0.75rem 0.9rem", background: "#fff", border: "1px solid #cbd5e1", borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
+                <h2 style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-secondary)" }}>{t("intelligence.kpis.carryingValue")}</h2>
+                <strong style={{ display: "block", marginBlockStart: "0.3rem", fontSize: "1.15rem" }}><MoneyDisplay value={{ amount: String(metric.amount), currency: metric.currencyCode! }} /></strong>
+              </article>)}
+              {headlineAvailability.length > 0 && <article data-testid="inventory-intelligence-kpi" style={{ padding: "0.75rem 0.9rem", background: "#fff", border: "1px solid #cbd5e1", borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
+                <h2 style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-secondary)" }}>{t("intelligence.kpis.availableStock")}</h2>
+                <div style={{ display: "grid", gap: "0.15rem", marginBlockStart: "0.3rem" }}>{headlineAvailability.map((metric) => <strong key={metric.unitCode}><QuantityDisplay value={{ value: String(metric.amount), unitOfMeasure: metric.unitCode }} /></strong>)}</div>
+              </article>}
+              {headlineCountAvailable && <article data-testid="inventory-intelligence-kpi" style={{ padding: "0.75rem 0.9rem", background: "#fff", border: "1px solid #cbd5e1", borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
+                <h2 style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-secondary)" }}>{t("intelligence.kpis.reviewItems")}</h2>
+                <strong style={{ display: "block", marginBlockStart: "0.3rem", fontSize: "1.15rem" }}>{t("intelligence.kpis.reviewItemsValue", { count: recommendationsList.length })}</strong>
+                {shownResult.warnings.some((warning) => warning.startsWith("analysis.inventory_recommendations_bounded:")) && <small>{t("intelligence.kpis.boundedItems")}</small>}
+              </article>}
+              {headlineCountAvailable && headlineReviewBreakdown.map(({ key, count }) => <article key={key} data-testid="inventory-intelligence-kpi" style={{ padding: "0.75rem 0.9rem", background: "#fff", border: "1px solid #cbd5e1", borderRadius: "0.65rem", boxShadow: "var(--shadow-sm)" }}>
+                <h2 style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-content-secondary)" }}>{t(`intelligence.kpis.${key}`)}</h2>
+                <strong style={{ display: "block", marginBlockStart: "0.3rem", fontSize: "1.15rem" }}>{i18n.language.startsWith("en") && count === 1
+                  ? t("intelligence.kpis.recommendationValueSingular", { count })
+                  : t("intelligence.kpis.recommendationsValue", { count })}</strong>
+              </article>)}
+            </div>
+            <Surface title={t("intelligence.resultTitle")} description={t("intelligence.overviewPriorityDescription")} padding="compact">
+              <p style={{ marginBlock: "0 0.65rem", color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.snapshotScopeDescription")}</p>
+              {allowed["analysis.inventory-intelligence.recommendation.read"] ? recommendations.isLoading ? <LoadingState message={t("intelligence.loadingRecommendations")} />
+                : recommendations.isError ? <ErrorState title={t("intelligence.recommendationsErrorTitle")} message={t("intelligence.recommendationsErrorDescription")} onRetry={() => void recommendations.refetch()} />
+                : overviewRecommendations.length === 0 ? <EmptyState title={t("intelligence.noRecommendationsTitle")} description={t("intelligence.noRecommendationsDescription")} />
+                : <div style={{ display: "grid", gap: "0.55rem" }}>{overviewRecommendations.map((recommendation) => recommendationCard(recommendation, true))}
+                    {sortedRecommendations.length > overviewRecommendations.length && <Button variant="secondary" size="compact" onPress={() => changeView("recommendations")}>{t("intelligence.views.allRecommendations")}</Button>}</div>
+                : <Alert variant="info">{t("intelligence.recommendationsNoPermission")}</Alert>}
+            </Surface>
+            {reviewMutation.isError && <Alert variant="danger" title={t("intelligence.reviewFailedTitle")}>{t("intelligence.reviewFailedDescription")}</Alert>}
+          </div>
+        </TabPanel>
+
+        <TabPanel id="availability">
+          <Surface title={t("intelligence.availabilityTitle")} description={t(categoryFilter === "all" ? "intelligence.availabilityDescription" : "intelligence.categoryAvailabilityDescription")}>
+            {presentationFilters(false)}
+            {availabilityRowsArray.length === 0 ? <EmptyState title={t("intelligence.noFactsTitle")} description={t("intelligence.noFactsDescription")} /> : <Table density="compact" aria-label={t("intelligence.availabilityTable")}>
+              <TableHeader><TableRow>{categoryFilter !== "all" && <TableHead>{t("intelligence.categoryColumn")}</TableHead>}<TableHead>{t("intelligence.unitColumn")}</TableHead>
+                {availabilityRowsArray.some((row) => row.currencyCode) && <TableHead>{t("intelligence.sourceCurrencyColumn")}</TableHead>}
+                <TableHead align="end">{t("intelligence.metrics.physicalStock")}</TableHead><TableHead align="end">{t("intelligence.metrics.reservedStock")}</TableHead><TableHead align="end">{t("intelligence.metrics.availableStock")}</TableHead>
+                <TableHead align="end">{t("intelligence.metrics.confirmedDemand")}</TableHead><TableHead align="end">{t("intelligence.metrics.reservedDemand")}</TableHead>
+                <TableHead align="end">{t("intelligence.metrics.uncoveredDemand")}</TableHead><TableHead align="end">{t("intelligence.metrics.unallocatedConfirmedDemand")}</TableHead></TableRow></TableHeader>
+              <TableBody>{pageSlice(availabilityRowsArray).map((row) => <TableRow key={`${row.categoryId ?? "all"}|${row.unitCode}|${row.currencyCode ?? ""}`}>
+                {categoryFilter !== "all" && <TableCell>{row.categoryLabel ?? "—"}</TableCell>}<TableCell><bdi>{row.unitCode}</bdi></TableCell>
+                {availabilityRowsArray.some((item) => item.currencyCode) && <TableCell><bdi>{row.currencyCode ?? "—"}</bdi></TableCell>}
+                {(["physical", "reserved", "available", "demand", "demandReserved", "uncovered", "unallocated"] as const).map((field) => <TableCell key={field} align="end">{row.values.has(field) ? metricValue(row.values.get(field)!, canReadValue, i18n.language, t("intelligence.metrics.daysCoverage")) : "—"}</TableCell>)}
+              </TableRow>)}</TableBody>
+            </Table>}{pageControls(availabilityRowsArray.length)}
+            <p style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.unitComparisonNote")}</p>
+            {sortedRecommendations.filter((item) => item.ruleCode === "shortage.review" || item.ruleCode === "purchase.need.review").length > 0 && <section style={{ display: "grid", gap: "0.55rem", marginBlockStart: "1rem" }}>
+              <h3 style={{ margin: 0 }}>{t("intelligence.shortageActionsTitle")}</h3>{sortedRecommendations.filter((item) => item.ruleCode === "shortage.review" || item.ruleCode === "purchase.need.review").slice(0, INVENTORY_ANALYSIS_PAGE_SIZE).map((item) => recommendationCard(item, true))}
+            </section>}
+          </Surface>
+        </TabPanel>
+
+        <TabPanel id="movement">
+          <Surface title={t("intelligence.movementTitle")} description={t("intelligence.movementDescription")}>
+            {presentationFilters(true)}
+            {commonMovementSubject && commonMovementSubject !== t("intelligence.overallScope").trim() && <p style={{ marginBlock: "0 0.75rem" }}>{t("intelligence.productOrScope")}: <bdi>{commonMovementSubject}</bdi></p>}
+            {resultMetricTable(movementMetrics, {
+              includeCategory: movementCategoryIdentities.size > 1 && movementMetrics.some((metric) => Boolean(metric.categoryLabel)),
+              hideSubject: movementSubjectIdentities.size === 1
+            })}
+          </Surface>
+        </TabPanel>
+
+        <TabPanel id="value">
+          <Surface title={t("intelligence.valueTitle")} description={t("intelligence.valueDescription")}>
+            {!canReadValue ? <Alert variant="info">{t("intelligence.valueRestricted")}</Alert> : <>
+              {presentationFilters(true)}
+              {valueMetrics.length === 0 ? <EmptyState title={t("intelligence.valueUnavailableTitle")} description={t("intelligence.valueUnavailableDescription")} /> : <>
+                <h3 style={{ marginBlock: "0 0.5rem" }}>{t("intelligence.valueByProductTitle")}</h3>
+                {resultMetricTable(valueDetailMetrics, { includeCategory: true })}
+                {valueShareMetrics.length > 0 && <section style={{ marginBlockStart: "1rem" }}>
+                  <h3 style={{ marginBlock: "0 0.5rem" }}>{t("intelligence.valueShareTitle")}</h3>
+                  <div style={{ display: "grid", gap: "0.6rem" }}>
+                    {valueShareSlice.map((metric, index) => <div key={`${metric.subjectLabel ?? ""}|${metric.categoryId ?? ""}|${metric.currencyCode ?? ""}|${safeValueSharePage * INVENTORY_ANALYSIS_PAGE_SIZE + index}`} style={{ display: "grid", gridTemplateColumns: "minmax(8rem, 1fr) minmax(8rem, 2fr) auto", gap: "0.75rem", alignItems: "center" }}>
+                      <span><bdi>{metric.subjectLabel ?? metric.categoryLabel ?? t("intelligence.overallScope")}</bdi></span>
+                      <progress aria-label={t("intelligence.valueShareFor", { subject: metric.subjectLabel ?? metric.categoryLabel ?? "" })} max={100} value={Number(metric.amount)} style={{ width: "100%", accentColor: "var(--color-action-primary)" }} />
+                      <span><bdi>{metricValue(metric, canReadValue, i18n.language, t("intelligence.metrics.daysCoverage"))}</bdi> <bdi>{metric.currencyCode}</bdi></span>
+                    </div>)}
+                  </div>
+                  {valueShareMetrics.length > INVENTORY_ANALYSIS_PAGE_SIZE && <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBlockStart: "0.75rem" }}>
+                    <span style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.pageOf", { page: safeValueSharePage + 1, pages: valueSharePageCount })}</span>
+                    <div style={{ display: "flex", gap: "0.5rem" }}><Button size="compact" variant="secondary" isDisabled={safeValueSharePage === 0} onPress={() => setValueSharePage((page) => Math.max(0, page - 1))}>{t("intelligence.previousPage")}</Button>
+                      <Button size="compact" variant="secondary" isDisabled={safeValueSharePage + 1 >= valueSharePageCount} onPress={() => setValueSharePage((page) => page + 1)}>{t("intelligence.nextPage")}</Button></div>
+                  </div>}
+                  <p style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.valueShareNote")}</p>
+                </section>}
+              </>}
+            </>}
+          </Surface>
+        </TabPanel>
+
+        <TabPanel id="risks">
+          <Surface title={t("intelligence.risksTitle")} description={t("intelligence.risksDescription")}>
+            {presentationFilters(false)}
+            {resultMetricTable(riskMetrics, { includeCategory: true })}
+            {expiryRecommendations.length > 0 && <section style={{ display: "grid", gap: "0.55rem", marginBlockStart: "1rem" }}><h3 style={{ margin: 0 }}>{t("intelligence.expiryActionsTitle")}</h3>{expiryRecommendations.slice(0, INVENTORY_ANALYSIS_PAGE_SIZE).map((item) => recommendationCard(item, true))}</section>}
+            {metrics.some((metric) => metric.code === "expired-positive-stock") && <p style={{ color: "var(--color-content-muted)", fontSize: "0.8125rem" }}>{t("intelligence.lotDetailLimitation")}</p>}
+          </Surface>
+        </TabPanel>
+
+        {allowed["analysis.inventory-intelligence.recommendation.read"] && <TabPanel id="recommendations">
+          <Surface title={t("intelligence.recommendationsTitle")} description={t("intelligence.recommendationsDescription")}>
+            {reviewMutation.isError && <Alert variant="danger" title={t("intelligence.reviewFailedTitle")}>{t("intelligence.reviewFailedDescription")}</Alert>}
+            {presentationFilters(true)}
+            {recommendations.isLoading ? <LoadingState message={t("intelligence.loadingRecommendations")} />
+              : recommendations.isError ? <ErrorState title={t("intelligence.recommendationsErrorTitle")} message={t("intelligence.recommendationsErrorDescription")} onRetry={() => void recommendations.refetch()} />
+              : sortedRecommendations.length === 0 ? <EmptyState title={normalizedProductSearch ? t("intelligence.noProductMatches") : categoryFilter !== "all" ? t("intelligence.noCategoryMatches") : t("intelligence.noRecommendationsTitle")} description={t("intelligence.noRecommendationsDescription")} />
+              : <div style={{ display: "grid", gap: "0.65rem" }}>{pageSlice(sortedRecommendations).map((item) => recommendationCard(item))}{pageControls(sortedRecommendations.length)}</div>}
+          </Surface>
+        </TabPanel>}
+
+        {allowed["analysis.inventory-intelligence.history.read"] && <TabPanel id="history">
+          <Surface title={t("intelligence.historyTitle")} description={t("intelligence.historyDescription")}>
+            {history.isLoading ? <LoadingState message={t("intelligence.loadingHistory")} />
+              : history.isError ? <ErrorState title={t("intelligence.historyErrorTitle")} message={t("intelligence.historyErrorDescription")} onRetry={() => void history.refetch()} />
+              : historyRuns.length === 0 ? <EmptyState title={t("intelligence.noHistoryTitle")} description={t("intelligence.noHistoryDescription")} />
+              : <>
+                <Table density="compact" aria-label={t("intelligence.historyTable")}><TableHeader><TableRow>
+                  <TableHead>{t("intelligence.historyPeriodColumn")}</TableHead><TableHead>{t("intelligence.snapshotDate")}</TableHead><TableHead>{t("intelligence.branchScope")}</TableHead><TableHead>{t("intelligence.historyStatusColumn")}</TableHead><TableHead>{t("intelligence.historyExecutedColumn")}</TableHead>
+                </TableRow></TableHeader><TableBody>{pageSlice(historyRuns).map((run) => <TableRow key={run.id}>
+                  <TableCell>{run.fromDate && run.toDate ? <><LocalDateDisplay value={run.fromDate} /> — <LocalDateDisplay value={run.toDate} /></> : t("intelligence.periodUnavailable")}</TableCell>
+                  <TableCell>{run.asOfDate ? <LocalDateDisplay value={run.asOfDate} /> : "—"}</TableCell>
+                  <TableCell>{run.branchId ? outlet?.branches?.find((item) => item.id === run.branchId)?.name ?? t("intelligence.branchScopeUnavailable") : t("intelligence.allAuthorizedBranches")}</TableCell>
+                  <TableCell>{t(`intelligence.status.${run.status}`, { defaultValue: t("intelligence.status.unknown") })}</TableCell>
+                  <TableCell>{run.completedAt ? <DateTimeDisplay value={run.completedAt} type="datetime" /> : <DateTimeDisplay value={run.requestedAt} type="datetime" />}
+                    {run.status === "Completed" && <Button size="compact" variant="tertiary" onPress={() => { mutation.reset(); setSelectedRecommendation(null); updateParams(setParams, { runId: run.id, view: null }); }}>{t("intelligence.openSavedResult")}</Button>}
+                  </TableCell>
+                </TableRow>)}</TableBody></Table>
+                {pageControls(historyRuns.length)}
+                {history.hasNextPage && safeTablePage + 1 >= pageCount && <Button variant="secondary" size="compact" isLoading={history.isFetchingNextPage} onPress={() => void history.fetchNextPage()}>{t("intelligence.moreHistory")}</Button>}
+              </>}
+          </Surface>
+        </TabPanel>}
+        </Tabs>
       </> : !shownResult && !allowed["analysis.inventory-intelligence.result.read"]
         ? <Alert variant="info">{t("intelligence.resultNoPermission")}</Alert>
         : !shownResult && !resultQuery.isLoading && <EmptyState title={t("intelligence.noSavedResultTitle")} description={candidateRun && !candidateIsExact ? t("intelligence.compatibilityUnknown") : t("intelligence.noSavedResultDescription")} />}
 
-      {displayCompleted && allowed["analysis.inventory-intelligence.recommendation.read"] && <Surface title={t("intelligence.recommendationsTitle")} description={t("intelligence.recommendationsDescription")}>
-        {reviewMutation.isError && <Alert variant="danger" title={t("intelligence.reviewFailedTitle")}>{t("intelligence.reviewFailedDescription")}</Alert>}
-        {recommendations.isLoading ? <LoadingState message={t("intelligence.loadingRecommendations")} />
-          : recommendations.isError ? <ErrorState title={t("intelligence.recommendationsErrorTitle")} message={t("intelligence.recommendationsErrorDescription")} onRetry={() => void recommendations.refetch()} />
-            : visibleRecommendations.length === 0 ? <EmptyState title={normalizedProductSearch ? t("intelligence.noProductMatches") : categoryFilter !== "all" ? t("intelligence.noCategoryMatches") : t("intelligence.noRecommendationsTitle")} description={normalizedProductSearch ? t("intelligence.clearProductFilter") : categoryFilter !== "all" ? t("intelligence.clearCategoryFilter") : t("intelligence.noRecommendationsDescription")} />
-              : <div style={{ display: "grid", gap: "0.75rem" }}>
-                {visibleRecommendations.map((recommendation) => {
-                  const destination = canOpenInventoryRuleRoute(recommendation.ruleCode, can) ? recommendationDestination(recommendation.ruleCode) : undefined;
-                    const ruleKey = recommendation.ruleCode.replaceAll(".", "_").replaceAll("-", "_");
-                  return <article key={recommendation.id} style={{ background: "#fff", border: "1px solid #cbd5e1", borderRadius: "0.65rem", padding: "1rem", boxShadow: "var(--shadow-sm)" }}>
-                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.5rem", alignItems: "start" }}>
-                      <div><h3 style={{ margin: 0 }}>{t(`intelligence.rules.${ruleKey}`, { defaultValue: t("intelligence.unknownRecommendation") })}</h3>
-                        {recommendation.subjectLabel && <p style={{ margin: "0.3rem 0", fontWeight: 600 }}>{recommendation.subjectLabel}</p>}
-                        <p style={{ margin: "0.3rem 0", lineHeight: 1.5 }}>{isArabic ? recommendation.explanation : recommendation.explanationEn ?? t("intelligence.recommendationExplanationUnavailable")}</p>
-                        {recommendation.ownerFunction && <p style={{ margin: "0.25rem 0", color: "var(--color-content-muted)" }}>{t("intelligence.responsibleFunction")}: {recommendation.ownerFunction}</p>}
-                        <p style={{ margin: "0.25rem 0", color: "var(--color-content-muted)" }}>{t("intelligence.recommendationStatus")}: {t(`intelligence.status.${recommendation.status}`, { defaultValue: t("intelligence.status.unknown") })}</p>
-                      </div>
-                      <div style={{ textAlign: "end" }}>
-                        {recommendation.quantity != null && recommendation.unitCode && <div><QuantityDisplay value={{ value: String(recommendation.quantity), unitOfMeasure: recommendation.unitCode }} /></div>}
-                        {recommendation.amount != null && recommendation.currency && canReadValue && <div>{t("intelligence.observedAmount")}: <MoneyDisplay value={{ amount: String(recommendation.amount), currency: recommendation.currency }} /></div>}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBlockStart: "0.75rem" }}>
-                      {destination && <Link to={destination} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
-                      {allowed["analysis.inventory-intelligence.evidence.read"] && <Button variant="secondary" size="compact" onPress={() => setSelectedRecommendation(recommendation)}>{t("intelligence.viewEvidence")}</Button>}
-                      {allowed["analysis.inventory-intelligence.recommendation.review"] && ["Pending", "Open"].includes(recommendation.status) && <>
-                        <Button variant="secondary" size="compact" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: recommendation.id, decision: "Accepted", expectedVersion: recommendation.version })}>{t("intelligence.reviewAccept")}</Button>
-                        <Button variant="secondary" size="compact" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: recommendation.id, decision: "Deferred", expectedVersion: recommendation.version })}>{t("intelligence.reviewDefer")}</Button>
-                        <Button variant="tertiary" size="compact" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: recommendation.id, decision: "Rejected", expectedVersion: recommendation.version })}>{t("intelligence.reviewReject")}</Button>
-                      </>}
-                    </div>
-                  </article>;
-                })}
-              </div>}
-      </Surface>}
-
-      {selectedRecommendation && allowed["analysis.inventory-intelligence.evidence.read"] && <Surface title={t("intelligence.evidenceTitle")} description={selectedRecommendation.subjectLabel ?? undefined}>
-          {evidence.isLoading ? <LoadingState message={t("intelligence.loadingEvidence")} />
-          : evidence.isError ? <ErrorState title={t("intelligence.evidenceErrorTitle")} message={t("intelligence.evidenceErrorDescription")} onRetry={() => void evidence.refetch()} />
-            : linkedEvidence.length === 0 ? <EmptyState title={t("intelligence.evidenceUnavailableTitle")} description={t("intelligence.evidenceUnavailableDescription")} />
-              : linkedEvidence.map((item, index) => <div key={`${item.sourceType}|${item.sourceItemId}|${index}`} style={{ borderBlockStart: "1px solid var(--color-border-subtle)", paddingBlock: "0.75rem" }}>
-                <strong>{t(`intelligence.evidenceTypes.${item.evidenceType}`, { defaultValue: t("intelligence.evidenceTypes.other") })}</strong>
-                {item.warehouseLabel && <p>{item.warehouseLabel}</p>}
-                <p>{isArabic ? item.explanation : item.explanationEn ?? t("intelligence.evidenceExplanationUnavailable")}</p>
-                {item.quantity != null && item.unitCode && <QuantityDisplay value={{ value: String(item.quantity), unitOfMeasure: item.unitCode }} />}
-              </div>)}
-        {evidence.hasNextPage && <Button variant="secondary" isLoading={evidence.isFetchingNextPage} onPress={() => void evidence.fetchNextPage()}>{t("intelligence.moreEvidence")}</Button>}
-        <Button variant="tertiary" onPress={() => setSelectedRecommendation(null)}>{t("intelligence.closeEvidence")}</Button>
-      </Surface>}
-
-      {allowed["analysis.inventory-intelligence.history.read"] && <Surface title={t("intelligence.historyTitle")} description={t("intelligence.historyDescription")}>
-        {history.isLoading ? <LoadingState message={t("intelligence.loadingHistory")} />
-          : history.isError ? <ErrorState title={t("intelligence.historyErrorTitle")} message={t("intelligence.historyErrorDescription")} onRetry={() => void history.refetch()} />
-            : historyRuns.length === 0 ? <EmptyState title={t("intelligence.noHistoryTitle")} description={t("intelligence.noHistoryDescription")} />
-              : <div style={{ display: "grid", gap: "0.5rem" }}>
-                {historyRuns.map((run) => <button key={run.id} type="button" onClick={() => { mutation.reset(); setSelectedRecommendation(null); updateParams(setParams, { runId: run.id }); }} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.5rem", textAlign: "start", padding: "0.75rem", border: "1px solid #cbd5e1", borderRadius: "0.5rem", background: "#fff", cursor: "pointer", color: "inherit" }}>
-                  <span>{run.fromDate && run.toDate ? <><LocalDateDisplay value={run.fromDate} /> — <LocalDateDisplay value={run.toDate} /></> : t("intelligence.periodUnavailable")}{run.asOfDate && <> · {t("intelligence.snapshotDate")}: <LocalDateDisplay value={run.asOfDate} /></>}</span>
-                  <span>{run.branchId ? outlet?.branches?.find((item) => item.id === run.branchId)?.name ?? t("intelligence.branchScopeUnavailable") : t("intelligence.allAuthorizedBranches")}</span>
-                  {run.warehouseId && <span>{warehouses.find((warehouse) => warehouse.id === run.warehouseId)?.name ?? t("intelligence.warehouseScopeUnavailable")}</span>}
-                  <span>{t(`intelligence.status.${run.status}`, { defaultValue: t("intelligence.status.unknown") })}</span>
-                  <span><DateTimeDisplay value={run.requestedAt} type="datetime" /></span>
-                </button>)}
-                {history.hasNextPage && <Button variant="secondary" isLoading={history.isFetchingNextPage} onPress={() => void history.fetchNextPage()}>{t("intelligence.moreHistory")}</Button>}
-              </div>}
-      </Surface>}
+      {selectedRecommendation && allowed["analysis.inventory-intelligence.evidence.read"] && <Dialog isOpen onOpenChange={(open) => { if (!open) setSelectedRecommendation(null); }} title={recommendationRuleLabel(selectedRecommendation)} description={selectedRecommendation.subjectLabel ?? undefined} size="large">
+        <div style={{ display: "grid", gap: "0.75rem" }}>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <strong>{priorityLabel(selectedRecommendation.priority)}</strong><span>· {t(`intelligence.status.${selectedRecommendation.status}`, { defaultValue: t("intelligence.status.unknown") })}</span>
+            <span>· {t("intelligence.responsibleFunction")}: {recommendationOwner(selectedRecommendation.ownerFunction)}</span>
+          </div>
+          <p style={{ margin: 0, lineHeight: 1.6 }}>{isArabic ? selectedRecommendation.explanation : selectedRecommendation.explanationEn ?? t("intelligence.recommendationExplanationUnavailable")}</p>
+          <Surface title={t("intelligence.nextStepTitle")} padding="compact" variant="subtle"><p style={{ margin: 0 }}>{recommendationAction(selectedRecommendation)}</p></Surface>
+          {selectedRecommendation.quantity != null && selectedRecommendation.unitCode && <p style={{ margin: 0 }}>{t("intelligence.observedQuantity")}: <QuantityDisplay value={{ value: String(selectedRecommendation.quantity), unitOfMeasure: selectedRecommendation.unitCode }} /></p>}
+          {selectedRecommendation.amount != null && selectedRecommendation.currency && canReadValue && <p style={{ margin: 0 }}>{t("intelligence.observedAmount")}: <MoneyDisplay value={{ amount: String(selectedRecommendation.amount), currency: selectedRecommendation.currency }} /></p>}
+          {allowed["analysis.inventory-intelligence.evidence.read"] && <section aria-label={t("intelligence.evidenceTitle")}>
+            <h3>{t("intelligence.evidenceTitle")}</h3>
+            {evidence.isLoading ? <LoadingState message={t("intelligence.loadingEvidence")} />
+              : evidence.isError ? <ErrorState title={t("intelligence.evidenceErrorTitle")} message={t("intelligence.evidenceErrorDescription")} onRetry={() => void evidence.refetch()} />
+                : linkedEvidence.length === 0 ? <EmptyState title={t("intelligence.evidenceUnavailableTitle")} description={t("intelligence.evidenceUnavailableDescription")} />
+                  : linkedEvidence.map((item, index) => <div key={`${item.sourceType}|${item.sourceItemId}|${index}`} style={{ borderBlockStart: "1px solid var(--color-border-default)", paddingBlock: "0.65rem" }}>
+                    <strong>{t(`intelligence.evidenceTypes.${item.evidenceType}`, { defaultValue: t("intelligence.evidenceTypes.other") })}</strong>
+                    {item.sourceReference && <p>{t("intelligence.sourceReferenceLabel")}: <bdi>{evidenceSourceReference(item)}</bdi></p>}
+                    {item.warehouseLabel && <p>{item.warehouseLabel}</p>}
+                    <p>{isArabic ? item.explanation : item.explanationEn ?? t("intelligence.evidenceExplanationUnavailable")}</p>
+                    {item.dueDate && <p>{t("intelligence.evidenceDate")}: <LocalDateDisplay value={item.dueDate} /></p>}
+                    {item.quantity != null && item.unitCode && <p>{t("intelligence.observedQuantity")}: <QuantityDisplay value={{ value: String(item.quantity), unitOfMeasure: item.unitCode }} /></p>}
+                  </div>)}
+            {evidence.hasNextPage && <Button variant="secondary" isLoading={evidence.isFetchingNextPage} onPress={() => void evidence.fetchNextPage()}>{t("intelligence.moreEvidence")}</Button>}
+          </section>}
+          {canOpenInventoryRuleRoute(selectedRecommendation.ruleCode, can) && recommendationDestination(selectedRecommendation.ruleCode) && <Link to={recommendationDestination(selectedRecommendation.ruleCode)!} className="ui-link">{t("intelligence.openWorkflow")}</Link>}
+          {allowed["analysis.inventory-intelligence.recommendation.review"] && ["Pending", "Open"].includes(selectedRecommendation.status) && <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <Button variant="primary" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: selectedRecommendation.id, decision: "Accepted", expectedVersion: selectedRecommendation.version })}>{t("intelligence.reviewAccept")}</Button>
+            <Button variant="secondary" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: selectedRecommendation.id, decision: "Deferred", expectedVersion: selectedRecommendation.version })}>{t("intelligence.reviewDefer")}</Button>
+            <Button variant="tertiary" isDisabled={reviewMutation.isPending} onPress={() => reviewMutation.mutate({ recommendationId: selectedRecommendation.id, decision: "Rejected", expectedVersion: selectedRecommendation.version })}>{t("intelligence.reviewReject")}</Button>
+          </div>}
+        </div>
+      </Dialog>}
 
       {historyRuns.length > 0 && allowed["analysis.inventory-intelligence.result.read"] && candidateRun && !candidateIsExact && !runIdFromUrl && <Alert variant="info" title={t("intelligence.compatibilityTitle")}>{t("intelligence.compatibilityUnknown")}</Alert>}
       <span hidden data-request-signature={requestSignature} />

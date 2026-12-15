@@ -197,6 +197,17 @@ When implementing or reviewing a specific domain in TODIR, read its dedicated ve
 
 Analysis routes render the latest authorized, persisted compatible result on visit, navigation, reload, and presentation filtering; none of these actions starts extraction. Only an explicit Start/Refresh action may submit a run. Keep the last successful result visible while a new run is queued or running, and retain it after cancellation or failure. Publish a new result only after the backend confirms atomic completion. Scope query/cache identity to the trusted tenant, membership, legal entity, branch/warehouse, definition and policy; clear sensitive cached data immediately when context or effective permissions change. Fetch large detail and evidence pages on demand, poll only a live job, and do not automatically recompute after a filter change. Real browser tests must assert no run on visit/reload/navigation/filtering and preserve confidentiality under refresh and permission revocation.
 
+## Analytical Product UX Standards
+
+- An analytical workspace is a decision-support product, not a raw metric DTO renderer. Never accept a long, undifferentiated metric dump as finished UX.
+- The first viewport must communicate the authorized business scope, saved-result freshness/completeness, and the highest-priority actionable outcomes.
+- Select at most three headline KPIs by semantic meaning. Use distinct signals only when the persisted population, identity, scope, units, currency, and permissions support the claim. A sample, page, bounded recommendation set, or ambiguous `count` is never a total population or unique-product count.
+- Prefer compact, accessible comparisons and business-oriented tables. Do not merge quantities across incompatible units or financial values across currencies. Do not invent a trend, allocation, forecast, percentage, threshold, product identity, lot, or warehouse detail absent from the saved contract.
+- Put actionable recommendations ahead of secondary metrics. Show the observed exposure, responsible function, next step, and review state separately from any financial or operational execution. Load detailed evidence only on request and retain review authorization.
+- Use progressive disclosure for source coverage, limitations, technical metadata, detailed evidence, and saved history. Keep material incompleteness visible beside affected content.
+- Analytical tabs, search, sorting, and presentation filters reuse the persisted result and must not enqueue computation. Only an explicit authorized Refresh/Start action may request a run.
+- Capture and personally inspect populated Arabic RTL, English LTR, desktop, and mobile viewport screenshots after the final relevant change. Visual evidence must show the actual saved result and state under review.
+
 ## Identity and session safety
 
 When changing authenticated shell behavior, treat the PostgreSQL-backed server session as the sole authority. Meaningful activity may be sent through a throttled, coalesced endpoint, but render/query polling must not extend a session. Build warning and expiry states with i18n and accessible governed primitives; never persist bearer credentials, refresh tokens, tenant identifiers, or MFA proofs in browser storage. Native mobile authentication is a backend-owned system-browser Authorization Code + PKCE flow and must not be recreated with Password Grant, Implicit Grant, WebViews, or client-side token issuance.

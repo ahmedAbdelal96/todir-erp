@@ -1,0 +1,9 @@
+@media (max-width: 640px) {
+  .inventory-intelligence-mobile-view-picker {
+    display: block !important;
+  }
+
+  .inventory-intelligence-view-list {
+    display: none !important;
+  }
+}

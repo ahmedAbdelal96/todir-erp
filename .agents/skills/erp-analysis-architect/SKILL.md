@@ -62,3 +62,14 @@ Analysis APIs remain the authority for completeness, source coverage, attributio
 
 - Use the smallest sufficient representative fixtures and reuse valid evidence. Do not rerun unchanged successful workloads just to increase counts.
 - Large-scale capacity certification is separate from functional correctness. Never trade stock conservation, financial accuracy, source completeness, isolation, authorization, or idempotency for speed.
+
+## Analytical Product UX Standards
+
+- An analytical workspace is a decision-support product, not a raw metric DTO renderer. A long, undifferentiated metric dump is not an accepted presentation.
+- The first viewport communicates business scope, saved-result freshness and completeness, and the highest-priority actionable outcomes.
+- Headline KPIs are semantic, distinct, and limited to three. A metric count or bounded sample does not establish unique entities or total population. Do not aggregate incompatible units, scopes, or currencies.
+- Use charts only when the persisted contract supports a truthful comparison. Do not fabricate time series, identities, allocations, percentages, thresholds, or forecasts in the browser.
+- Organize persisted facts into concise business tables and prioritize evidence-backed recommendations. Keep observed exposure, review state, and proposed action distinct from financial or operational execution.
+- Use progressive disclosure for source coverage, limitations, technical metadata, evidence, and history while keeping material incompleteness visible beside affected facts.
+- Presentation navigation and filters reuse the immutable saved result and never trigger analysis. Evidence/detail pages are loaded on demand under existing permissions.
+- Populated Arabic RTL, English LTR, desktop, and mobile viewport screenshots must be captured from the real application after the final relevant change and visually inspected before UX acceptance.

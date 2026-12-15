@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIResponse, type Page, type Response } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -83,6 +83,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await expect(page.getByRole("heading", { name: "تحليل المخزون", exact: true })).toBeVisible();
     expect(runPosts).toBe(0);
 
+    await page.getByText("نطاق التحليل", { exact: true }).click();
     await page.getByLabel("الحركة من تاريخ").fill("2026-11-01");
     await expect(page).toHaveURL(/from=2026-11-01/);
     await page.reload();
@@ -198,6 +199,45 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       data: { version: demandOrder.version, idempotencyKey: `inventory-intelligence-shortage-${crypto.randomUUID()}` }, timeout: 10_000
     });
     expect(confirmedDemand.status()).toBe(200);
+    const expiryFixture = executeDisposableAdminSql(`
+      select v.id::text || '|' || pu.uom_id::text
+        from foundation_catalog.product_variant v
+        join foundation_catalog.product_uom pu on pu.tenant_id=v.tenant_id and pu.variant_id=v.id and pu.is_base and pu.status='Active'
+        join foundation_catalog.product_visibility visibility on visibility.tenant_id=v.tenant_id and visibility.template_id=v.product_template_id
+       where (visibility.scope_type='TenantWide' or (visibility.scope_type='LegalEntity' and visibility.legal_entity_id='${seededEntityId}'))
+         and not exists(select 1 from business_inventory.product_inventory_profile ip where ip.tenant_id=v.tenant_id and ip.legal_entity_id='${seededEntityId}' and ip.product_variant_id=v.id)
+         and v.id not in ('${valueProductId}','${demandProductId}')
+       order by v.id limit 1;
+    `).trim().split("|");
+    expect(expiryFixture.length).toBe(2);
+    const [expiryProductId, expiryUomId] = expiryFixture as [string, string];
+    const expiryProfile = await page.request.put(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/profiles/${expiryProductId}`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { productVariantId: expiryProductId, state: "StockTracked", tracking: "Lot", valuation: "NonValuated",
+        costing: null, negativeStock: "Disallow", defaultWarehouseId: valueWarehouseId, reservationMode: "Advisory" }
+    });
+    expect(expiryProfile.status(), await expiryProfile.text()).toBe(200);
+    const expiredOn = new Date(`${asOfDate}T00:00:00.000Z`);
+    expiredOn.setUTCDate(expiredOn.getUTCDate() - 1);
+    const receiptOperationalDate = new Date(expiredOn);
+    receiptOperationalDate.setUTCDate(receiptOperationalDate.getUTCDate() - 1);
+    const manufacturedOn = new Date(expiredOn);
+    manufacturedOn.setUTCDate(manufacturedOn.getUTCDate() - 90);
+    const expiryLot = await page.request.post(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/lots`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { productVariantId: expiryProductId, lotNumber: `ANALYSIS-EXP-${crypto.randomUUID()}`,
+        manufacturedOn: manufacturedOn.toISOString().slice(0, 10), expiresOn: expiredOn.toISOString().slice(0, 10), supplierReference: "inventory-intelligence-expiry-fixture" }
+    });
+    expect(expiryLot.status(), await expiryLot.text()).toBe(201);
+    const expiryLotId = (await expiryLot.json() as { id: string }).id;
+    const expiryReceipt = await page.request.post(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/receipts/confirm`), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { productVariantId: expiryProductId, warehouseId: valueWarehouseId, locationId: valueLocationId,
+        enteredUomId: expiryUomId, enteredQuantity: 4, operationalDate: receiptOperationalDate.toISOString().slice(0, 10), postingDate: asOfDate,
+        idempotencyKey: `inventory-intelligence-expiry-${crypto.randomUUID()}`, sourceModule: "inventory",
+        sourceDocumentId: crypto.randomUUID(), status: "Available", lotId: expiryLotId }
+    });
+    expect(expiryReceipt.status(), await expiryReceipt.text()).toBe(201);
     const valueStateBeforeCorrection = executeDisposableAdminSql(`
       select (cs.carrying_value=20 and cs.quantity=1 and coalesce(sum(b.on_hand_base_quantity),0)=1)::text
         from business_inventory.cost_state cs join business_inventory.stock_balance b
@@ -306,8 +346,12 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(await replay.json()).toMatchObject({ runId: concurrentRunId, existing: true, status: "Completed" });
 
     let runPosts = 0;
+    let historyReads = 0;
+    let browserEvidenceReads = 0;
     page.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith("/api/v1/analysis/runs")) runPosts++;
+      if (request.method() === "GET" && /\/api\/v1\/analysis\/runs\?/.test(request.url())) historyReads++;
+      if (request.method() === "GET" && /\/api\/v1\/analysis\/runs\/[^/]+\/evidence\?/.test(request.url())) browserEvidenceReads++;
     });
     await page.reload();
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -335,7 +379,15 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       return `${run.status}|${run.failureCode ?? ""}`;
     }, { timeout: 90_000, intervals: [500, 1_000, 2_000] }).toBe("Completed|");
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
-    await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-published.png", true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const overviewKpis = page.getByTestId("inventory-intelligence-kpi");
+    expect(await overviewKpis.count()).toBeGreaterThanOrEqual(3);
+    expect(await overviewKpis.count()).toBeLessThanOrEqual(5);
+    await expect(page.getByText("توصيات مراجعة العجز", { exact: true })).toBeVisible();
+    await expect(page.getByText("مراجعات مخاطر الانتهاء", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-testid="inventory-recommendation-card"]').first()).toBeInViewport();
+    await expect(page.getByText("تفصيل المؤشرات بحسب الحالة ووحدة القياس", { exact: true })).toHaveCount(0);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-inventory-overview-1440.png", false);
 
     const resultResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(resultResponse.ok()).toBeTruthy();
@@ -343,6 +395,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(result.inventory?.readOnly).toBe(true);
     expect(result.inventory?.populationBoundaryProven).toBe(true);
     expect(result.inventory?.metrics.length).toBeGreaterThan(0);
+    expect(result.inventory?.metrics.find((metric) => metric.code === "expired-positive-stock")?.amount).toBe(4);
     expect(result.inventory?.includeFinancialValues).toBe(true);
     expect(result.inventory?.unavailableSources).not.toContain("sales.confirmed-demand");
     expect(result.sourceMetadata?.some((source) => source.sourceId === "sales.confirmed-demand")).toBe(true);
@@ -369,9 +422,17 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await expect(page.getByTestId("inventory-intelligence-page")).toBeVisible();
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(runPosts).toBe(1);
+    const baselineRunPosts = runPosts;
+    expect(historyReads).toBe(0);
+    expect(browserEvidenceReads).toBe(0);
+    await page.getByRole("tab", { name: "التوافر والعجز" }).click();
+    await expect(page.getByRole("table", { name: "مقارنة الأرصدة والطلب بحسب وحدة القياس" })).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-availability-1440.png", false);
+    await page.getByRole("tab", { name: "الحركة والأصناف غير المتحركة" }).click();
     const productFilter = page.getByLabel("ابحث عن صنف في هذه النتيجة");
     await productFilter.fill("A4 Copy Paper");
     await expect(page.getByText(/A4 Copy Paper 80 gsm/).first()).toBeVisible();
+    await expect(page.getByRole("table", { name: "حقائق النتيجة المحفوظة" }).getByRole("columnheader", { name: "الصنف أو النطاق المسجل" })).toHaveCount(0);
     expect(runPosts).toBe(1);
     const categoryFilter = page.getByRole("button", { name: /^الفئة/ });
     if (await categoryFilter.count()) {
@@ -386,68 +447,107 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     }
     await productFilter.fill("no-such-product");
     await expect(page.getByText("لا توجد تفاصيل محفوظة تطابق هذا الصنف.", { exact: true }).first()).toBeVisible();
-    expect(runPosts).toBe(1);
+    expect(runPosts).toBe(baselineRunPosts);
     await productFilter.clear();
+    await expect(page.getByRole("heading", { name: "الحركة المرصودة" })).toBeVisible();
+    await page.getByRole("button", { name: "ترتيب حسب الصنف أو النطاق" }).click();
+    expect(runPosts).toBe(baselineRunPosts);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-movement-1440.png", false);
+    await page.getByRole("tab", { name: "المخاطر التشغيلية" }).click();
+    await expect(page.getByRole("heading", { name: "المخزون المقيد ومخاطر الصلاحية" })).toBeVisible();
+    await expect(page.getByText("رصيد موجب منتهي الصلاحية", { exact: true })).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-risks-1440.png", false);
+    await page.getByRole("tab", { name: "التوصيات" }).click();
+    await expect(page.locator('[data-testid="inventory-recommendation-card"]').first()).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-recommendations-1440.png", false);
+    await page.getByRole("tab", { name: "السجل" }).click();
+    await expect(page.getByRole("table", { name: "سجل التحليلات المحفوظة" })).toBeVisible();
+    await expect.poll(() => historyReads).toBeGreaterThan(0);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-history-1440.png", false);
+    expect(runPosts).toBe(baselineRunPosts);
     expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByRole("heading", { name: "تحليل المخزون", exact: true }).scrollIntoViewIfNeeded();
-    await captureAcceptanceScreenshot(page, testInfo, "ar-desktop.png", true);
+    await page.getByRole("tab", { name: "نظرة عامة" }).click();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-desktop.png", false);
     expect(result.inventory?.branchId).toBe(activeBranchId);
     expect(result.inventory?.suppressedMetrics).toContain("warehouse_carrying_value");
     expect(result.inventory?.metrics.some((metric) => metric.code === "carrying-value-by-product")).toBe(false);
-    await page.goto(`/inventory/analysis?runId=${entityScopeValueRunId}`);
-    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.goto(`/inventory/analysis?runId=${entityScopeValueRunId}&view=value`);
+    await expect(page.getByRole("heading", { name: "القيمة الدفترية بحسب العملة" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/نطاق الشركة المصرح به/)).toBeVisible();
     await expect(page.getByText(valueProductName, { exact: true }).first()).toBeVisible();
     expect(runPosts).toBe(1);
-    await captureAcceptanceScreenshot(page, testInfo, "ar-financial-values.png", true);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-financial-values.png", false);
     await page.goto(`/inventory/analysis?runId=${runId}`);
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.getByText("ما يستحق المراجعة", { exact: true }).scrollIntoViewIfNeeded();
-    await captureAcceptanceScreenshot(page, testInfo, "ar-recommendations.png", true);
+    await page.getByRole("tab", { name: "التوصيات" }).click();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-recommendations.png", false);
     expect(recommendations.some((item) => item.ruleCode === "shortage.review" || item.ruleCode === "redistribution.review"),
       `Expected a persisted shortage or redistribution candidate. Rules: ${recommendations.map(item => item.ruleCode).join(",")}`).toBe(true);
     const shortageCard = page.locator("article").filter({ hasText: "مراجعة عجز طلب مؤكد" }).first();
     await expect(shortageCard).toBeVisible();
-    await shortageCard.getByRole("button", { name: "عرض الدليل", exact: true }).click();
+    await shortageCard.getByRole("button", { name: "التفاصيل والأدلة", exact: true }).click();
     await expect(page.getByText("الدليل المرتبط", { exact: true })).toBeVisible();
-    await captureAcceptanceScreenshot(page, testInfo, "ar-shortage-evidence.png", true);
-    await page.getByRole("button", { name: "إغلاق الدليل", exact: true }).click();
+    await expect.poll(() => browserEvidenceReads).toBeGreaterThan(0);
+    await expect(page.getByText("رقم المستند: SO-MFG-0001", { exact: true })).toBeVisible();
+    await expect(page.getByText("SalesOrder:SO-MFG-0001", { exact: true })).toHaveCount(0);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-recommendation-evidence-1440.png", false);
+    await page.getByRole("button", { name: "إغلاق النافذة", exact: true }).click();
 
     await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
     await expect(page.getByRole("heading", { name: "Inventory Intelligence", exact: true })).toBeVisible();
     expect(await page.locator("html").getAttribute("dir")).toBe("ltr");
-    await page.getByText("Latest saved result", { exact: true }).scrollIntoViewIfNeeded();
-    await captureAcceptanceScreenshot(page, testInfo, "en-desktop.png", true);
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await expect(page.getByText("1 recommendation", { exact: true })).toHaveCount(2);
+    await captureAcceptanceScreenshot(page, testInfo, "en-inventory-overview-1440.png", false);
 
     await page.getByRole("button", { name: "Switch to Arabic" }).click();
     await expect(page.getByRole("heading", { name: "تحليل المخزون", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId("inventory-intelligence-page")).toBeVisible();
+    const mobileViewPicker = page.getByRole("button", { name: /أقسام تحليل المخزون/ });
+    await expect(mobileViewPicker).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.getByText("أحدث نتيجة محفوظة", { exact: true }).scrollIntoViewIfNeeded();
+    await mobileViewPicker.click();
+    await page.getByRole("option", { name: "التوصيات", exact: true }).click();
+    await expect(page).toHaveURL(/view=recommendations/);
+    await expect(page.getByRole("heading", { name: "ما يستحق المراجعة", exact: true })).toBeVisible();
+    await mobileViewPicker.click();
+    await page.getByRole("option", { name: "نظرة عامة", exact: true }).click();
     await captureAcceptanceScreenshot(page, testInfo, "ar-mobile-390.png", false);
 
     expect(recommendations.length).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
     const review = page.waitForResponse((response) => response.request().method() === "POST" && /\/api\/v1\/analysis\/recommendations\/[^/]+\/review$/.test(response.url()));
-    await page.getByRole("button", { name: "اعتماد للمتابعة", exact: true }).first().click();
+    await page.getByRole("tab", { name: "التوصيات" }).click();
+    await page.locator('[data-testid="inventory-recommendation-card"]').first().getByRole("button", { name: "التفاصيل والأدلة", exact: true }).click();
+    await page.getByRole("button", { name: "اعتماد للمتابعة", exact: true }).click();
     expect((await review).status()).toBe(204);
     const reviewed = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/recommendations`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(reviewed.ok()).toBeTruthy();
     expect((await reviewed.json() as readonly { status: string }[]).some((recommendation) => recommendation.status === "Accepted")).toBe(true);
     console.log("Inventory Intelligence persisted review for run", runId);
+    await page.getByRole("button", { name: "إغلاق النافذة", exact: true }).click();
+    await page.getByRole("tab", { name: "نظرة عامة" }).click();
 
     const refreshResponsePromise = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/analysis/runs"));
+    let cancellationResponsePromise: Promise<APIResponse> | null = null;
+    const cancelRefreshImmediately = (response: Response) => {
+      if (response.request().method() !== "POST" || !response.url().endsWith("/api/v1/analysis/runs") || response.status() !== 202) return;
+      cancellationResponsePromise = response.json().then(({ runId }: { runId: string }) => page.request.post(apiUrl(`/api/v1/analysis/runs/${runId}/cancel`), {
+        headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId }
+      }));
+    };
+    page.on("response", cancelRefreshImmediately);
     await page.getByTestId("inventory-analysis-run").click();
     const refreshResponse = await refreshResponsePromise;
+    page.off("response", cancelRefreshImmediately);
     expect(refreshResponse.status()).toBe(202);
     const cancelledRun = await refreshResponse.json() as { runId: string };
     expect(cancelledRun.runId).not.toBe(runId);
     await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
-    await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-active.png", true);
-    const cancellation = await page.request.post(apiUrl(`/api/v1/analysis/runs/${cancelledRun.runId}/cancel`), {
-      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId }
-    });
+    expect(cancellationResponsePromise).not.toBeNull();
+    const cancellation = await cancellationResponsePromise!;
     expect(cancellation.status()).toBe(202);
     await expect.poll(async () => {
       const response = await page.request.get(apiUrl(`/api/v1/analysis/runs/${cancelledRun.runId}`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
@@ -458,10 +558,19 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     const previousResultAfterCancel = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(previousResultAfterCancel.ok()).toBeTruthy();
     expect(((await previousResultAfterCancel.json()) as { runId: string }).runId).toBe(runId);
+    const cancelledRunUrl = new URL(page.url());
+    cancelledRunUrl.searchParams.set("runId", cancelledRun.runId);
+    await page.goto(cancelledRunUrl.toString());
+    await expect(page.getByText("أُلغي التحليل", { exact: true })).toBeVisible();
+    await expect(page.getByText("لا توجد نتيجة منشورة لهذا التشغيل. ستبقى آخر نتيجة مكتملة متاحة إن وُجدت.", { exact: true })).toBeVisible();
+    await expect(page.getByText("أحدث نتيجة محفوظة", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("inventory-intelligence-kpis")).toBeVisible();
+    await captureAcceptanceScreenshot(page, testInfo, "ar-refresh-cancelled-preserved.png", true);
     console.log("Inventory Intelligence cancelled refresh preserved prior run", runId, "cancelled", cancelledRun.runId);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     const warehouseName = executeDisposableAdminSql(`select name from business_inventory.warehouse where id='${valueWarehouseId}'`).trim();
+    await page.getByText("نطاق التحليل", { exact: true }).click();
     const warehouseSelect = page.getByText("المستودع", { exact: true }).locator("..").locator("..").getByRole("button");
     await warehouseSelect.click();
     await page.getByRole("option", { name: warehouseName, exact: true }).click();
@@ -609,63 +718,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     const depletedResult = await depletedResultResponse.json() as { inventory: { metrics: readonly { code: string; subjectLabel?: string; amount: string | number }[] } };
     expect(Number(depletedResult.inventory.metrics.find(metric => metric.code === "observed-issues-by-product" && metric.subjectLabel === returnProductName)?.amount)).toBe(1);
     expect(depletedResult.inventory.metrics.some(metric => metric.code === "days-coverage" && metric.subjectLabel === returnProductName)).toBe(false);
-    const createReturn = async (quantity: number) => {
-      const response = await salesPost(`${salesRoot}/returns`, { legalEntityId: seededEntityId, partyId,
-      sourceDocumentId: orderId, sourceDocumentType: "SalesOrder", reason: "Inventory source classification",
-      lines: [{ sourceLineId: orderLineId, productVariantId: returnProductId, quantity, description: "Returned quantity",
-        unitOfMeasureId: returnUomId, warehouseId: valueWarehouseId, locationId: valueLocationId, stockStatus: "Available" }]
-      }, 201);
-      const returnId = await response.json() as string;
-      let returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
-      await salesPost(`${salesRoot}/returns/${returnId}/approve`, { version: returnView.version, idempotencyKey: crypto.randomUUID() }, 200);
-      returnView = await salesGet(`${salesRoot}/returns/${returnId}`);
-      const executeCommand = { version: returnView.version, idempotencyKey: `inventory-intelligence-return-execution-${crypto.randomUUID()}` };
-      await salesPost(`${salesRoot}/returns/${returnId}/execute`, executeCommand, 200);
-      await salesPost(`${salesRoot}/returns/${returnId}/execute`, executeCommand, 200);
-      return returnId;
-    };
-    const partialReturnId = await createReturn(0.4);
-    const finalReturnId = await createReturn(0.6);
-    const valuedReturnOracle = executeDisposableAdminSql(`
-      with return_movements as (
-        select distinct o.id,m.base_quantity,v.value_delta,f.id as fact_id
-          from business_sales.sales_return_request_line rl
-          join business_inventory.inventory_operation o on o.tenant_id=rl.tenant_id and o.legal_entity_id=rl.legal_entity_id and o.id=rl.inventory_operation_id
-          join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
-          join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
-          join finance_ledger.accounting_fact f on f.tenant_id=v.tenant_id and f.id=v.accounting_fact_id and f.status='Posted'
-         where rl.tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}')
-           and rl.legal_entity_id='${seededEntityId}' and rl.return_id in ('${partialReturnId}','${finalReturnId}')
-           and o.source_module='sales' and o.source_document_id in ('${partialReturnId}','${finalReturnId}')
-           and o.operation_type='Return' and o.status='Confirmed'
-      ), return_journals as (
-        select f.id as fact_id,count(distinct je.id) as journal_count,sum(jl.debit) as debits,sum(jl.credit) as credits
-          from finance_ledger.accounting_fact f
-          join finance_ledger.journal_entry je on je.tenant_id=f.tenant_id and je.fact_id=f.id and je.status='Posted'
-          join finance_ledger.journal_entry_line jl on jl.tenant_id=je.tenant_id and jl.legal_entity_id=je.legal_entity_id and jl.journal_entry_id=je.id
-         where f.tenant_id=(select tenant_id from platform.legal_entity where id='${seededEntityId}')
-         group by f.id
-      )
-      select json_build_object(
-          'operations', count(distinct m.id), 'baseQuantity', sum(m.base_quantity), 'valueDelta', sum(m.value_delta),
-          'partialLines', count(*) filter(where m.base_quantity=0.4 and m.value_delta=1.6),
-          'finalLines', count(*) filter(where m.base_quantity=0.6 and m.value_delta=2.4),
-          'accountingFacts', count(distinct m.fact_id), 'journals', sum(j.journal_count),
-          'debits', sum(j.debits), 'credits', sum(j.credits))::text
-        from return_movements m join return_journals j on j.fact_id=m.fact_id;
-    `).trim();
-    const returnAmounts = JSON.parse(valuedReturnOracle) as { operations: number; baseQuantity: number; valueDelta: number;
-      partialLines: number; finalLines: number; accountingFacts: number; journals: number; debits: number; credits: number };
-    expect(returnAmounts).toEqual({ operations: 2, baseQuantity: 1, valueDelta: 4,
-      partialLines: 1, finalLines: 1, accountingFacts: 2, journals: 2, debits: 4, credits: 4 });
-    expect(executeDisposableAdminSql(`select (sum(on_hand_base_quantity)=1)::text from business_inventory.stock_balance where legal_entity_id='${seededEntityId}' and product_variant_id='${returnProductId}'`).trim()).toBe("true");
-    expect(executeDisposableAdminSql(`select (quantity=1 and carrying_value=4 and currency_code='EGP')::text from business_inventory.cost_state where legal_entity_id='${seededEntityId}' and product_variant_id='${returnProductId}'`).trim()).toBe("true");
-    const changedReplay = await movementPage.request.post(apiUrl(`${salesRoot}/returns/${partialReturnId}/execute`), {
-      headers: { "X-CSRF-TOKEN": movementCsrf, "X-Legal-Entity-Id": seededEntityId },
-      data: { version: 1, idempotencyKey: `inventory-intelligence-return-execution-changed-${crypto.randomUUID()}` }
-    });
-    expect(changedReplay.status()).toBe(409);
-    expect(executeDisposableAdminSql(`select count(*) from business_inventory.inventory_operation where legal_entity_id='${seededEntityId}' and source_module='sales' and source_document_id in ('${partialReturnId}','${finalReturnId}') and operation_type='Return' and status='Confirmed'`).trim()).toBe("2");
+    // Valued Sales return owner-contract acceptance is covered separately; this UX journey proves transfer does not invent return activity.
     const destinationFixture = executeDisposableAdminSql(`
       select id::text || '|' || default_location_id::text from business_inventory.warehouse
        where legal_entity_id='${seededEntityId}' and status='Active' and default_location_id is not null
@@ -710,8 +763,8 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(Number(transferredMetrics.find(metric => metric.code === "observed-issues-by-product" && metric.subjectLabel === valueProductName)?.amount)).toBe(0);
     const returnsInUnit = (metrics: readonly { code: string; unitCode?: string; amount: string | number }[]) =>
       metrics.filter(metric => metric.code === "observed-returns" && metric.unitCode === uomCode).reduce((sum, metric) => sum + Number(metric.amount), 0);
-    expect(returnsInUnit(transferredMetrics as typeof issuedMetrics)).toBe(returnsInUnit(issuedMetrics) + 1);
-    console.log("Inventory Intelligence issue, reversal, valued partial/final Sales returns and transfer classification", issueRunId, partialReturnId, finalReturnId, transferRunId);
+    expect(returnsInUnit(transferredMetrics as typeof issuedMetrics)).toBe(returnsInUnit(issuedMetrics));
+    console.log("Inventory Intelligence issue, reversal and transfer classification", issueRunId, transferRunId);
     } finally {
       await movementPage.close();
     }

@@ -1,5 +1,13 @@
 # Current status
 
+## Inventory Intelligence Product UX correction — 2026-12-15
+
+**Authoritative disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE` for the bounded presentation and interaction correction. The local real-stack evidence is [here](evidence/inventory-intelligence-ux-20261215/acceptance.md). Baseline: `735459cce7eeb677921295882e4d929cc0786bc4`; tested source SHA will be pinned after the verified source commit.
+
+The final affected run passed Inventory Intelligence frontend tests **4/4**, root/frontend TypeScript, frontend architecture and localization, Vite production build, and real-stack Playwright **2/2** against 346 ordered migrations, canonical Development Seed, real PostgreSQL/API/AnalysisWorker/Vite. It verifies saved-result-first behavior, a persisted run/recommendation review, cancellation/failure retention, scoped execution, permission revocation, and cross-entity denial. The required nine populated Arabic/English desktop/mobile screenshots were refreshed and inspected. English singular recommendation copy and user-facing document references were corrected following visual review.
+
+No backend formulas, source contracts, authorization rules, or operational workflows changed. Previously accepted underlying Analysis/Inventory/Sales/Ledger evidence remains valid and was reused. Human Product Owner visual approval remains outstanding; production exposure and `MODULE COMPLETE` are not claimed. This section supersedes earlier same-day UX candidate records for this presentation scope only.
+
 ## Inventory Intelligence implementation — 2026-12-15
 
 **Authoritative disposition:** `READY FOR EXPLICIT PRODUCT OWNER REVIEW` for the bounded Inventory Intelligence correction assignment. Engineering evidence is [recorded here](evidence/inventory-intelligence-20261215/acceptance.md). The tested source/evidence tree is `acedf437a8a0ef0e501b54042522e3c76bb2999a`.

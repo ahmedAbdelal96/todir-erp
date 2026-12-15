@@ -1,5 +1,9 @@
 # Documentation verification
 
+## Inventory Intelligence Product UX correction — 2026-12-15
+
+The current Product UX record is [the bounded local acceptance package](evidence/inventory-intelligence-ux-20261215/acceptance.md). It records the final 2/2 real-stack browser run, 4/4 focused frontend tests, TypeScript, architecture/localization and Vite build results, run IDs, matching local API/Worker/Vite logs, and the nine inspected populated screenshots. Human Product Owner visual acceptance remains outstanding. This record supersedes earlier same-day Inventory Intelligence UX candidate claims only; underlying accepted backend evidence is reused.
+
 ## Inventory Intelligence final correction record — 2026-12-15
 
 The [final local acceptance record](evidence/inventory-intelligence-20261215/acceptance.md) supersedes the earlier same-day candidate note. Tested source/evidence tree `acedf437a8a0ef0e501b54042522e3c76bb2999a`; Analysis 73/73, Inventory 47/47 plus focused read and depleted-lot owner-source oracles 1/1 each, Sales 2/2, real browser 2/2, API and AnalysisWorker Release builds clean, and the exact Ledger broker-recovery case passed 1/1 after being rerun with a real local broker. The depleted-lot source fixture, seeded read command counts and query plan, valued Sales returns, authorization revocation, saved-result retention, bounded-population behavior, run IDs, and ten inspected screenshots are recorded there. Engineering is ready for explicit Product Owner review. Human approval and production certification remain outstanding; `MODULE COMPLETE` is not claimed.
