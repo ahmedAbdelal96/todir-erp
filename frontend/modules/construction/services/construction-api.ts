@@ -1,5 +1,5 @@
 import { httpClient } from "../../../core/api/http-client.ts";
-import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionStatement, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
+import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionSiteExpenseLink, ConstructionStatement, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
 
 function base(entityId: string): string {
   return "/api/v1/construction/legal-entities/" + encodeURIComponent(entityId);
@@ -53,6 +53,9 @@ export const constructionApi = {
       return { ...site, number: site.siteCode, name: site.displayName, details: {} };
     }
     return httpClient<ConstructionDocument>(base(entityId) + "/" + collection + "/" + encodeURIComponent(id), { ...(signal ? { signal } : {}) });
+  },
+  siteExpenseLinks(entityId: string, siteId: string, signal?: AbortSignal): Promise<ConstructionSiteExpenseLink[]> {
+    return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/expense-links", { ...(signal ? { signal } : {}) });
   },
   create(entityId: string, collection: ConstructionCollection, body: ConstructionCommand | { projectId: string; siteCode: string; displayName: string }, key: string): Promise<ConstructionDocument | ConstructionSite> {
     return httpClient(base(entityId) + "/" + collection, { ...commandOptions(key), body: JSON.stringify(body) });

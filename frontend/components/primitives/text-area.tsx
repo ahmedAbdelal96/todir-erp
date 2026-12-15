@@ -59,7 +59,7 @@ export function TextArea({
             }}
           >
             {label}
-            {props.isRequired && <span style={{ color: "var(--color-status-danger)", marginInlineStart: "0.25rem" }}>*</span>}
+            {props.isRequired && <span aria-hidden="true" style={{ color: "var(--color-status-danger)", marginInlineStart: "0.25rem" }}>*</span>}
           </AriaLabel>
           {isLocked && lockedReason && (
             <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>

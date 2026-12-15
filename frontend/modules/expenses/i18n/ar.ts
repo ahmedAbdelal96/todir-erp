@@ -307,6 +307,8 @@ export const expensesAr = {
       title: "تسجيل مصروف جديد",
       description: "أدخل بيانات النفقة وتفاصيل التاجر والقيمة ومصدر السداد",
       constructionContext: "السياق المرتبط بالمصروف: {{siteName}}",
+      siteLinkPending: "تم حفظ المصروف، وما زال ربطه بالموقع معلقًا. أعد المحاولة لإكمال الربط.",
+      retrySiteLink: "إعادة ربط المصروف بالموقع",
       merchantLabel: "اسم التاجر أو مزود الخدمة",
       dateLabel: "تاريخ النفقة",
       amountLabel: "المبلغ المالي",

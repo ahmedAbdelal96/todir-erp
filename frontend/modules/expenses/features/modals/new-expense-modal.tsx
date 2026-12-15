@@ -22,6 +22,7 @@ export interface NewExpenseModalProps {
   readonly legalEntityId: string;
   readonly isSelfService?: boolean;
   readonly projectId?: string | undefined;
+  readonly constructionSiteId?: string | undefined;
   readonly contextLabel?: string | undefined;
 }
 
@@ -31,6 +32,7 @@ export function NewExpenseModal({
   legalEntityId,
   isSelfService = false,
   projectId,
+  constructionSiteId,
   contextLabel
 }: NewExpenseModalProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
@@ -51,6 +53,7 @@ export function NewExpenseModal({
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState<string>("");
   const [currencyCode, setCurrencyCode] = useState(defaultCurrency);
+  const [pendingSiteLinkExpenseId, setPendingSiteLinkExpenseId] = useState<string | null>(null);
   const [paymentSource, setPaymentSource] = useState<PaymentSource>("EmployeePaid");
   const [categoryId, setCategoryId] = useState("");
   const [businessPurpose, setBusinessPurpose] = useState("");
@@ -160,6 +163,16 @@ export function NewExpenseModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (pendingSiteLinkExpenseId && constructionSiteId) {
+      try {
+        await expensesApi.linkConstructionSiteExpense(legalEntityId, constructionSiteId, pendingSiteLinkExpenseId);
+        setPendingSiteLinkExpenseId(null);
+        onClose();
+      } catch {
+        setError(t("modals.newExpense.siteLinkPending"));
+      }
+      return;
+    }
 
     if (expenseMode === "mileage" && !selectedMileagePolicy) {
       setError(t("mileagePerDiem.noMileagePolicyNotice"));
@@ -256,6 +269,16 @@ export function NewExpenseModal({
         });
       }
 
+      if (constructionSiteId) {
+        try {
+          await expensesApi.linkConstructionSiteExpense(legalEntityId, constructionSiteId, createdExpense.id);
+        } catch {
+          setPendingSiteLinkExpenseId(createdExpense.id);
+          setError(t("modals.newExpense.siteLinkPending"));
+          return;
+        }
+      }
+
       onClose();
       setMerchantName("");
       setAmount("");
@@ -331,13 +354,14 @@ export function NewExpenseModal({
               (expenseMode === "perDiem" && !selectedPerDiemPolicy)
             }
           >
-            {isSubmitting ? t("common.loading") : t("modals.newExpense.submitButton")}
+            {isSubmitting ? t("common.loading") : pendingSiteLinkExpenseId ? t("modals.newExpense.retrySiteLink") : t("modals.newExpense.submitButton")}
           </Button>
         </div>
       }
     >
       <form onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         {contextLabel && <p role="status">{t("modals.newExpense.constructionContext", { siteName: contextLabel })}</p>}
+        {pendingSiteLinkExpenseId && <p role="status">{t("modals.newExpense.siteLinkPending")}</p>}
         {error && (
           <div
             style={{

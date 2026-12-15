@@ -36,7 +36,7 @@ export const ar = {
     allocations: "توزيع المشروعات", handoffAmount: "القيمة المراد فوترتها", importFile: "ملف CSV أو نص مفصول بعلامات الجدولة", unitCode: "كود الوحدة",
     handoverDate: "تاريخ التسليم الفعلي", handedOverScope: "نطاق الأعمال المسلّمة", recipient: "المستلم", unresolvedItems: "الملاحظات غير المعالجة",
     outstandingObligations: "الالتزامات التعاقدية المتبقية", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
-    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة"
+    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteExpenses: "المصروفات المسجلة لهذا الموقع", merchant: "التاجر أو مقدم الخدمة"
   },
   choices: {
     Customer: "عميل", Subcontract: "مقاول من الباطن", UnitRate: "سعر الوحدة", Fixed: "قيمة مقطوعة",
@@ -77,6 +77,7 @@ export const ar = {
     ReceivableSourceIncomplete: "بعض بيانات المستحقات لدى العملاء غير مكتملة.",
     PolicyEffectsNotIncluded: "لا يتضمن الكشف الآثار المالية التي لم تُعتمد سياستها.",
     InvoiceCorrectionsNotIncluded: "لا يتضمن الكشف تصحيحات الفواتير. راجع الفواتير المصدرية.",
+    ExpenseSourceIncomplete: "تعذر مطابقة بعض مصروفات المواقع المرتبطة مع سجلاتها الحالية لدى المالك.",
     Other: "تعذر تضمين بعض بيانات المصادر."
   },
   sources: { construction: "المقاولات", projects: "المشاريع", subledger: "دفتر الأستاذ المساعد", Other: "مصدر آخر" },
@@ -105,7 +106,7 @@ export const ar = {
     correction: "يبقى السجل الأصلي محفوظًا. أدخل سبب التصحيح.",
     pasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. القسم، البيان، الكمية، تكلفة الخامات، العمالة، المعدات، المقاول، المصاريف غير المباشرة، سعر البيع.",
     handoff: "ينشئ هذا الإجراء مسودة فاتورة مرتبطة بالمصدر أو يستعيدها. لا يرحّل قيدًا ماليًا.",
-    external: "أدخل المرجع الخارجي الفعلي دون اختلاق رقم.",
+    external: "أدخل المرجع الخارجي الفعلي دون اختلاق رقم.", noSiteExpenses: "لا توجد مصروفات مرتبطة بهذا الموقع حتى الآن.",
     openingPasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. مرجع الصف، النوع، الكمية، المبلغ، العملة، المرجع. الأنواع هي بند عقد أو كمية سبق اعتمادها أو قيمة سبق اعتمادها أو مصروفات لحساب المالك. اربط بنود العقد بعد الاستيراد.",
     loading: "جارٍ التحميل", noValue: "غير متاح", source: "المصدر", updated: "آخر تحديث",
     statementEmpty: "لا تتوفر قيم مصدرية لهذا المشروع.", confirm: "أكد تنفيذ هذا الإجراء.",

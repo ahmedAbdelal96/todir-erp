@@ -307,6 +307,8 @@ export const expensesEn = {
       title: "Record New Expense",
       description: "Enter expense details, merchant, amount, and payment source",
       constructionContext: "Expense context: {{siteName}}",
+      siteLinkPending: "The expense was saved. Its site link is still pending. Retry to finish linking it.",
+      retrySiteLink: "Retry site link",
       merchantLabel: "Merchant or Provider Name",
       dateLabel: "Expense Date",
       amountLabel: "Amount",

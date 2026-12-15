@@ -366,6 +366,7 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
       >
         {currentTab === "self-service" && <ExpensesSelfServiceTab legalEntityId={legalEntityId}
           contextProjectId={searchParams.get("projectId") ?? undefined}
+          contextSiteId={searchParams.get("constructionSiteId") ?? undefined}
           contextLabel={searchParams.get("constructionContext") ?? undefined}
           initialAction={searchParams.get("action") === "new-expense" ? "new-expense" : undefined} />}
         {currentTab === "review" && <ExpensesReviewTab legalEntityId={legalEntityId} />}

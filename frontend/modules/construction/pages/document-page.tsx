@@ -127,6 +127,11 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
     queryFn: ({ signal }) => constructionApi.detail(entityId, collection, id, signal),
     enabled: Boolean(entityId && id)
   });
+  const siteExpenseLinks = useQuery({
+    queryKey: ["construction", scopeKey, "site-expense-links", id],
+    queryFn: ({ signal }) => constructionApi.siteExpenseLinks(entityId, id, signal),
+    enabled: collection === "sites" && Boolean(entityId && id)
+  });
   const ownerBatches = useQuery({
     queryKey: ["construction", scopeKey, "owner-batches", ownerSearch],
     queryFn: ({ signal }) => constructionApi.openingOwnerBatches(entityId, ownerSearch, signal),
@@ -274,15 +279,27 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               {text(destination.id === "payments-overview" ? "actions.openPayments" : "actions.openExpenses")}
             </Link>)}
           </div>}
-          {collection === "sites" && record.projectId && <div className={styles.actions}>
+          {collection === "sites" && record.projectId && (record.state === "Draft" || record.state === "Active") && <div className={styles.actions}>
             {EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
               const context = record.name;
-              const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionContext: context });
+              const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionSiteId: record.id, constructionContext: context });
               return <React.Fragment key={destination.id}>
                 <Link to={destination.path + "?" + expenseParams.toString()}>{text("actions.recordSiteExpense")}</Link>
               </React.Fragment>;
             })}
           </div>}
+          {collection === "sites" && <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
+            <h2>{text("fields.siteExpenses")}</h2>
+            <QueryState loading={siteExpenseLinks.isPending} error={siteExpenseLinks.isError} retry={() => void siteExpenseLinks.refetch()} />
+            {siteExpenseLinks.data?.length ? <Table density="compact" aria-label={text("fields.siteExpenses")}>
+              <TableHeader><TableRow><TableHead>{text("fields.merchant")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableBody>{siteExpenseLinks.data.map(item => <TableRow key={item.id}>
+                <TableCell>{item.merchantName}</TableCell><TableCell><bdi>{formatDate(item.expenseDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><Money value={item.amount} currency={item.currencyCode} /></TableCell>
+                <TableCell><ConstructionState state={item.expenseState} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : siteExpenseLinks.isSuccess ? <p>{text("messages.noSiteExpenses")}</p> : null}
+          </section>}
           {collection === "certificates" && <div className={styles.stack}>
             <dl className={styles.details}>{(["grossAmount", "adjustmentTotal", "netAmount"] as const).map(field =>
               <div key={field}><dt>{text("fields." + field)}</dt><dd><Money value={details[field]} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>)}</dl>

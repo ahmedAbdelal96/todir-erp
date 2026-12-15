@@ -15,7 +15,7 @@ import styles from "../construction.module.css";
 
 const kinds = ["ActivityCount", "ContractValue", "ClaimedGross", "RemainingQuantity", "CertifiedGross", "CertifiedNet", "Retention", "RetentionRelease", "AdvanceRecovery", "Deduction", "Addition", "ManagedSpend", "AllocatedFunding", "ActualCost", "OpenCommitment", "Forecast", "OpenReceivable", "OpenPayable", "Invoice", "Settlement"];
 const categories = ["Measurement", "Labor", "Equipment", "Material", "Note", "Customer", "Subcontract", "Receipt", "Advance", "ManagedSpend", "Observation"];
-const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "BillingRestricted", "SettlementRestricted", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded"];
+const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "BillingRestricted", "SettlementRestricted", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded", "ExpenseSourceIncomplete"];
 
 export function ConstructionStatementsPage() {
   const { entityId, scopeKey } = useConstructionScope();
@@ -73,6 +73,19 @@ export function ConstructionStatementsPage() {
                 <TableCell><MoneyDisplay value={contract.contractValue == null ? null : { amount: String(contract.contractValue), currency: contract.currencyCode }} /></TableCell>
                 <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedGross), currency: contract.currencyCode }} /></TableCell>
                 <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedNet), currency: contract.currencyCode }} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
+          {query.data.siteExpenses?.length ? <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
+            <h2>{text("fields.siteExpenses")}</h2>
+            <Table density="compact" aria-label={text("fields.siteExpenses")}>
+              <TableHeader><TableRow><TableHead>{text("fields.site")}</TableHead><TableHead>{text("fields.merchant")}</TableHead>
+                <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.siteExpenses.map(item => <TableRow key={item.linkId}>
+                <TableCell><Link to={"/construction/sites/" + item.siteId}>{item.siteName}</Link></TableCell>
+                <TableCell>{item.merchantName}</TableCell><TableCell><bdi>{formatDateTime(item.expenseDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></TableCell>
+                <TableCell>{translate("states." + item.state)}</TableCell>
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}

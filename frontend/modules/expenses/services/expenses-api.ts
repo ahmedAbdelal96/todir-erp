@@ -84,6 +84,12 @@ import type {
 const BASE = "/api/v1/expenses";
 
 export const expensesApi = {
+  async linkConstructionSiteExpense(legalEntityId: string, siteId: string, expenseId: string): Promise<void> {
+    await httpClient(
+      "/api/v1/construction/legal-entities/" + encodeURIComponent(legalEntityId) + "/sites/" + encodeURIComponent(siteId) + "/expense-links",
+      { method: "POST", body: JSON.stringify({ expenseId, idempotencyKey: "construction-expense-" + expenseId }) }
+    );
+  },
   // --- Category Management ---
   listCategories: (legalEntityId: string): Promise<readonly ExpenseCategoryDto[]> =>
     httpClient<readonly ExpenseCategoryDto[]>(`${BASE}/legal-entities/${legalEntityId}/categories`),

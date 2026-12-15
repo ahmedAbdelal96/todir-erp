@@ -29,12 +29,13 @@ import type { ExpenseCardTransactionDto } from "../../types.ts";
 export interface ExpensesSelfServiceTabProps {
   readonly legalEntityId: string;
   readonly contextProjectId?: string | undefined;
+  readonly contextSiteId?: string | undefined;
   readonly contextLabel?: string | undefined;
   readonly initialAction?: "new-expense" | undefined;
 }
 
 export function ExpensesSelfServiceTab({
-  legalEntityId, contextProjectId, contextLabel, initialAction
+  legalEntityId, contextProjectId, contextSiteId, contextLabel, initialAction
 }: ExpensesSelfServiceTabProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
   const isMobile = useIsMobile(768);
@@ -807,6 +808,7 @@ export function ExpensesSelfServiceTab({
         legalEntityId={legalEntityId}
         isSelfService={true}
         projectId={contextProjectId}
+        constructionSiteId={contextSiteId}
         contextLabel={contextLabel}
       />
 

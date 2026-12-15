@@ -36,7 +36,7 @@ export const en = {
     allocations: "Project allocations", handoffAmount: "Amount to invoice", importFile: "CSV or tab-separated file", unitCode: "Unit code",
     handoverDate: "Handover date", handedOverScope: "Handed-over scope", recipient: "Recipient", unresolvedItems: "Unresolved items",
     outstandingObligations: "Outstanding contractual obligations", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
-    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch"
+    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteExpenses: "Expenses recorded for this site", merchant: "Merchant or provider"
   },
   choices: {
     Customer: "Customer", Subcontract: "Subcontractor", UnitRate: "Unit rate", Fixed: "Fixed price",
@@ -77,6 +77,7 @@ export const en = {
     ReceivableSourceIncomplete: "Some receivable source records are incomplete.",
     PolicyEffectsNotIncluded: "The statement excludes financial policy effects that have not been approved.",
     InvoiceCorrectionsNotIncluded: "Invoice corrections are not included. Review the source invoices.",
+    ExpenseSourceIncomplete: "Some linked site expenses could not be reconciled with their current owner records.",
     Other: "Some source information could not be included."
   },
   sources: { construction: "Construction", projects: "Projects", subledger: "Subledger", Other: "Other source" },
@@ -105,7 +106,7 @@ export const en = {
     correction: "The original remains in the record. Provide a reason for the correction.",
     pasteHint: "Paste tab-separated rows in this order. Section, description, quantity, material rate, labor rate, equipment rate, subcontract rate, overhead rate, selling rate.",
     handoff: "This creates or links a source-aware invoice draft. It does not post a financial transaction.",
-    external: "Record the actual external reference. Do not enter an invented number.",
+    external: "Record the actual external reference. Do not enter an invented number.", noSiteExpenses: "No expenses are linked to this site yet.",
     openingPasteHint: "Paste tab-separated rows in this order. Source row reference, type, quantity, amount, currency, reference. Use Contract line, Previously certified quantity, Previously certified value or Managed spend for the type. Map contract lines after import.",
     loading: "Loading", noValue: "Unavailable", source: "Source", updated: "Updated",
     statementEmpty: "No source values are available for this project.", confirm: "Confirm this action.",

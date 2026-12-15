@@ -169,6 +169,34 @@ export interface ConstructionStatement {
   values: Array<{ kind: string; category: string; currencyCode?: string | null; amount?: Decimal | null; sourceCount: number; sourceUpdatedAt?: string | null; sourceModule?: string }>;
   issues: string[];
   contracts?: ConstructionContractStatement[] | null;
+  siteExpenses?: ConstructionSiteExpenseStatementSource[] | null;
+}
+
+export interface ConstructionSiteExpenseStatementSource {
+  linkId: string;
+  siteId: string;
+  siteName: string;
+  expenseId: string;
+  merchantName: string;
+  expenseDate: string;
+  amount: Decimal;
+  currencyCode: string;
+  state: string;
+  version: number;
+}
+
+export interface ConstructionSiteExpenseLink {
+  id: string;
+  siteId: string;
+  projectId: string;
+  expenseId: string;
+  merchantName: string;
+  expenseDate: string;
+  amount: Decimal;
+  currencyCode: string;
+  expenseState: string;
+  expenseVersion: number;
+  linkedAt: string;
 }
 
 export interface ConstructionContractStatement {

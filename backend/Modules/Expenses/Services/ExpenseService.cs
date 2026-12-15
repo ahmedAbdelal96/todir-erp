@@ -4,8 +4,21 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Expenses.Services;
 
-public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contracts.Expenses.IExpenseFixedAssetCapabilities
+public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contracts.Expenses.IExpenseFixedAssetCapabilities, Shared.Contracts.Expenses.IExpenseConstructionSourceReader
 {
+    public async Task<Shared.Contracts.Expenses.ExpenseConstructionSourceReference?> FindAsync(TenantId tenantId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)
+    {
+        var expense = await repository.GetAsync(tenantId, legalEntityId, expenseId, cancellationToken);
+        return expense is null ? null : new(expense.Id, expense.LegalEntityId, expense.ProjectId, expense.EmployeeId,
+            expense.ExpenseState, expense.Version, expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.MerchantName, expense.CreatedAt);
+    }
+
+    public async Task<Shared.Contracts.Expenses.ExpenseConstructionSourceReference?> FindForMemberAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)
+    {
+        var expense = await repository.GetSelfForSiteLinkAsync(tenantId, membershipId, legalEntityId, expenseId, cancellationToken);
+        return expense is null ? null : new(expense.Id, expense.LegalEntityId, expense.ProjectId, expense.EmployeeId,
+            expense.ExpenseState, expense.Version, expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.MerchantName, expense.CreatedAt);
+    }
     public Task<ExpensePage<ExpenseDto>> ListAsync(TenantId tenant, Guid entity, Guid? employeeId, string? state, string? search, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, entity, employeeId, state, search, page, pageSize, ct);
     public Task<ExpenseDto?> GetAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) => repository.GetAsync(tenant, entity, id, ct);
     public async Task<Shared.Contracts.Expenses.FixedAssetExpenseSourceSnapshot?> GetFinalizedCapitalSourceAsync(TenantId tenantId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)

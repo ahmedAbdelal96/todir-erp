@@ -41,6 +41,13 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
         return await CreateAsync(tenant, new CreateExpenseRequest(request.LegalEntityId, employeeId, request.MerchantName, request.ExpenseDate, request.Amount, request.CurrencyCode, request.PaymentSource, request.CategoryVersionId, request.BusinessPurpose, request.Description, request.ProjectId, request.TaskId, request.CostCategory, request.Billable, request.BudgetBucketId), ct);
     }
 
+    public async Task<ExpenseDto?> GetSelfForSiteLinkAsync(TenantId tenant, Guid membershipId, Guid entity, Guid expenseId, CancellationToken ct)
+    {
+        var employeeId = await ResolveSelfEmployeeAsync(tenant, membershipId, entity, ct);
+        var expense = await GetAsync(tenant, entity, expenseId, ct);
+        return expense?.EmployeeId == employeeId ? expense : null;
+    }
+
     public async Task<ExpenseDto> SubmitSelfAsync(TenantId tenant, Guid membershipId, Guid entity, Guid expenseId, ExpenseActionRequest request, CancellationToken ct)
     {
         var employeeId = await ResolveSelfEmployeeAsync(tenant, membershipId, entity, ct);

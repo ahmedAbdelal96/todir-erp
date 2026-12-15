@@ -17,7 +17,10 @@ public sealed record ConstructionStatementValue(string Kind, string Category, st
     int SourceCount, DateTimeOffset? SourceUpdatedAt, string SourceModule);
 public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, DateTimeOffset ReadAt, string Coverage,
     IReadOnlyList<ConstructionStatementValue> Values, IReadOnlyList<string> Issues, bool IsStale = false,
-    IReadOnlyList<ConstructionContractStatement>? Contracts = null);
+    IReadOnlyList<ConstructionContractStatement>? Contracts = null,
+    IReadOnlyList<ConstructionSiteExpenseStatementSource>? SiteExpenses = null);
+public sealed record ConstructionSiteExpenseStatementSource(Guid LinkId, Guid SiteId, string SiteName, Guid ExpenseId,
+    string MerchantName, DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string State, long Version);
 public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
     string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
 public sealed record ConstructionPortfolioFinancialValue(string Direction, string CurrencyCode, decimal? ContractValue,
@@ -56,7 +59,7 @@ public static class ConstructionStatementsExtensions
             if (!Allowed("construction.statement.read") || !Allowed("projects.read")) return Results.Forbid();
             var permissions = new ConstructionStatementPermissions(Allowed("construction.finance.read"),
                 Allowed("projects.cost.read"), Allowed("projects.forecast.read"), Allowed("projects.billing.read"),
-                Allowed("subledger.statement.read"));
+                Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"));
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireModuleRead("construction", "construction.statement.read");
@@ -81,10 +84,12 @@ public static class ConstructionStatementsExtensions
     }
 }
 
-public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger);
+public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger,
+    bool ExpenseSources = false);
 
 public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
-    ISubledgerInvoiceStatementReader subledger, IMemoryCache cache)
+    ISubledgerInvoiceStatementReader subledger, IMemoryCache cache,
+    Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null)
 {
     public async Task<ConstructionStatement?> ReadAsync(TenantId tenant, Guid entity, Guid project, Guid actor,
         Guid membership, ConstructionStatementPermissions permissions, bool refresh, CancellationToken ct)
@@ -349,9 +354,51 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             return (Rows: rows, Contracts: contracts);
         }, ct);
         values.AddRange(local.Rows);
+        IReadOnlyList<ConstructionSiteExpenseStatementSource> siteExpenses = [];
+        if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null)
+        {
+            var references = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+            {
+                await using (var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction))
+                {
+                    scope.Parameters.AddWithValue(entity.ToString("D"));
+                    await scope.ExecuteNonQueryAsync(token);
+                }
+                await using var command = new NpgsqlCommand("""
+                    select l.id,l.site_id,s.display_name,l.source_id
+                    from business_construction.construction_site_owner_source_link l
+                    join business_construction.construction_site s on s.tenant_id=l.tenant_id
+                      and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
+                    where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
+                      and l.source_module='expenses' and l.source_type='expense'
+                    order by l.linked_at,l.id
+                    """, context.Connection, context.Transaction);
+                command.Parameters.AddWithValue(tenant.Value);
+                command.Parameters.AddWithValue(entity);
+                command.Parameters.AddWithValue(project);
+                var rows = new List<(Guid LinkId, Guid SiteId, string SiteName, Guid ExpenseId)>();
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token)) rows.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetGuid(3)));
+                return rows;
+            }, ct);
+            var sourceRows = new List<ConstructionSiteExpenseStatementSource>();
+            foreach (var reference in references)
+            {
+                var expense = await expenseSources.FindAsync(tenant, entity, reference.ExpenseId, ct);
+                if (expense is null || expense.LegalEntityId != entity || expense.ProjectId != project)
+                {
+                    issues.Add("ExpenseSourceIncomplete");
+                    continue;
+                }
+                sourceRows.Add(new(reference.LinkId, reference.SiteId, reference.SiteName, expense.ExpenseId,
+                    expense.MerchantName, expense.ExpenseDate, expense.Amount, expense.CurrencyCode, expense.State, expense.Version));
+            }
+            siteExpenses = sourceRows;
+        }
         // Owner reads are taken separately. Missing links or unapproved policy effects remain visible.
         if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
         if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
-        return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues, Contracts: local.Contracts);
+        return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues,
+            Contracts: local.Contracts, SiteExpenses: siteExpenses);
     }
 }
