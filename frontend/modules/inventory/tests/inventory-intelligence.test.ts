@@ -8,6 +8,7 @@ import {
   buildInventoryAnalysisHistoryQuery,
   inventoryAnalysisRequestSignature,
   isExactInventoryAnalysisMatch,
+  inventoryProjectionIdentity,
   type InventoryAnalysisRun,
   type InventoryAnalysisRunRequest,
   type InventoryAnalysisResult
@@ -85,5 +86,14 @@ describe("Inventory Intelligence frontend contract", () => {
     assert.equal(INVENTORY_RULE_ROUTE["purchase.duplicate.review"], "/purchasing/orders");
     assert.equal(canOpenInventoryRuleRoute("purchase.need.review", permission => permission === "purchasing.po.read"), true);
     assert.equal(canOpenInventoryRuleRoute("purchase.duplicate.review", () => false), false);
+  });
+
+  it("keeps projection row identity stable across duplicate labels and distinct scopes or lots", () => {
+    const first = inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG");
+    assert.equal(first, inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG"));
+    assert.notEqual(first, inventoryProjectionIdentity("product-2", "Warehouse", "warehouse-1", "KG"));
+    assert.notEqual(first, inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-2", "KG"));
+    assert.notEqual(first, inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "EA"));
+    assert.notEqual(inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG", "lot-a"), inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG", "lot-b"));
   });
 });

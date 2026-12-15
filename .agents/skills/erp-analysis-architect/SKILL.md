@@ -69,6 +69,7 @@ Analysis APIs remain the authority for completeness, source coverage, attributio
 - The first viewport communicates business scope, saved-result freshness and completeness, and the highest-priority actionable outcomes.
 - Headline KPIs are semantic, distinct, and limited to three. A metric count or bounded sample does not establish unique entities or total population. Do not aggregate incompatible units, scopes, or currencies.
 - Use charts only when the persisted contract supports a truthful comparison. Do not fabricate time series, identities, allocations, percentages, thresholds, or forecasts in the browser.
+- A generic metric transport contract must not dictate the product experience. When required source facts lack business dimensions, add typed, backward-compatible, persisted projections to the saved result rather than rendering raw facts. Visual acceptance must prove populated decision support for the required decisions, not merely tabs, cards, and tables.
 - Organize persisted facts into concise business tables and prioritize evidence-backed recommendations. Keep observed exposure, review state, and proposed action distinct from financial or operational execution.
 - Use progressive disclosure for source coverage, limitations, technical metadata, evidence, and history while keeping material incompleteness visible beside affected facts.
 - Presentation navigation and filters reuse the immutable saved result and never trigger analysis. Evidence/detail pages are loaded on demand under existing permissions.

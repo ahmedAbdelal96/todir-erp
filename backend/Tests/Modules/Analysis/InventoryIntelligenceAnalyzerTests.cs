@@ -3,6 +3,8 @@ using Modules.Analysis;
 using Shared.Contracts.Analysis;
 using Shared.Contracts.Catalog;
 using Shared.Primitives.Identifiers;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Modules.Analysis.Tests;
@@ -76,6 +78,10 @@ public sealed class InventoryIntelligenceAnalyzerTests
         Assert.Equal(20m, Assert.Single(work.Result.Inventory.Metrics, x => x.Code == "carrying-value-by-product").Amount);
         Assert.Equal(100m, Assert.Single(work.Result.Inventory.Metrics, x => x.Code == "observed-value-share").Amount);
         Assert.Equal(10m, Sum(work.Result.Inventory.Metrics, "physical-stock"));
+        var projections = work.Result.Inventory.Projections!;
+        Assert.Equal(20m, Assert.Single(projections.ProductValues).CarryingValue);
+        Assert.Equal(20m, Assert.Single(projections.Summary.CarryingValueByCurrency).Amount);
+        Assert.Equal(20m, Assert.Single(projections.Movement).CarryingValue);
         var review = Assert.Single(work.Recommendations, x => x.RuleCode == "nonmoving.capital.review");
         Assert.Contains("No eligible issues", review.ExplanationEn);
         Assert.Equal(2, review.EvidenceReferences!.Count);
@@ -100,6 +106,12 @@ public sealed class InventoryIntelligenceAnalyzerTests
         var identities = work.Evidence.Select(e => $"{e.SourceType}|{e.SourceItemId:D}|{e.AnalysisPeriod?.ToLowerInvariant()}").ToHashSet(StringComparer.Ordinal);
 
         Assert.NotEmpty(work.Recommendations);
+        Assert.All(work.Recommendations, recommendation =>
+        {
+            Assert.Equal(ProductId, recommendation.ProductVariantId);
+            Assert.NotNull(recommendation.SourceType);
+            Assert.NotNull(recommendation.SourceItemId);
+        });
         Assert.All(work.Recommendations, recommendation => Assert.All(recommendation.EvidenceReferences!, reference => Assert.Contains(reference, identities)));
         Assert.True(work.Evidence.Count <= 500);
     }
@@ -121,6 +133,120 @@ public sealed class InventoryIntelligenceAnalyzerTests
         Assert.Equal(categoryId, recommendation.CategoryId);
         Assert.Equal("مواد خام", recommendation.CategoryLabel);
         Assert.DoesNotContain(categoryId.ToString(), recommendation.Explanation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PersistedBusinessProjectionsGroupByStableIdentityAndReconcileIndependentPopulations()
+    {
+        var secondProduct = Guid.Parse("30000000-0000-0000-0000-000000000002");
+        var nearExpiryProduct = Guid.Parse("30000000-0000-0000-0000-000000000004");
+        var demandProduct = Guid.Parse("30000000-0000-0000-0000-000000000003");
+        var foreignCurrencyProduct = Guid.Parse("30000000-0000-0000-0000-000000000005");
+        var secondWarehouse = Guid.Parse("40000000-0000-0000-0000-000000000002");
+        var categoryOne = Guid.Parse("50000000-0000-0000-0000-000000000001");
+        var categoryTwo = Guid.Parse("50000000-0000-0000-0000-000000000002");
+        var identities = new Dictionary<Guid, CatalogVariantIdentity>
+        {
+            [ProductId] = new(ProductId, Guid.NewGuid(), "Water filter", "WF-1", "Stock", "Active", categoryOne, "Filters"),
+            [secondProduct] = new(secondProduct, Guid.NewGuid(), "Valve", "VL-1", "Stock", "Active", categoryOne, "Filters"),
+            [nearExpiryProduct] = new(nearExpiryProduct, Guid.NewGuid(), "Sealant", "ST-1", "Stock", "Active", categoryTwo, "Pumps"),
+            [demandProduct] = new(demandProduct, Guid.NewGuid(), "Pump", "PM-1", "Stock", "Active", categoryTwo, "Pumps"),
+            [foreignCurrencyProduct] = new(foreignCurrencyProduct, Guid.NewGuid(), "Coupling", "CP-1", "Stock", "Active", categoryOne, "Filters")
+        };
+        var expiredLot = Guid.Parse("60000000-0000-0000-0000-000000000001");
+        var nearLot = Guid.Parse("60000000-0000-0000-0000-000000000002");
+        var issueDate = Today.AddDays(-6);
+        var facts = new[]
+        {
+            Fact("Available", 2m, reserved: 1m, free: 1m, expiredLot, Today.AddDays(-2), 12m) with
+            { PeriodIssueQuantity = 4m, PeriodNetConsumptionQuantity = 3m, PeriodActivityLoaded = true,
+                LastEligibleConsumptionDate = issueDate, WarehouseId = secondWarehouse, WarehouseName = "North" },
+            Fact("Available", 2m, reserved: 4m, free: 0m) with
+            { ProductVariantId = secondProduct, WarehouseId = secondWarehouse, WarehouseName = "North", CurrencyCode = "EGP", CarryingValue = 8m, IsValuated = true },
+            Fact("Available", 10m, reserved: 3m, free: 7m, nearLot, Today.AddDays(5), 20m) with
+            { ProductVariantId = nearExpiryProduct, PeriodIssueQuantity = 2m, PeriodNetConsumptionQuantity = 2m, PeriodActivityLoaded = true,
+                LastEligibleConsumptionDate = issueDate },
+            Fact("Available", 6m, reserved: 3m, free: 3m, carryingValue: 15m) with
+            { ProductVariantId = demandProduct, PeriodIssueQuantity = 1m, PeriodNetConsumptionQuantity = 1m,
+                PeriodActivityLoaded = true, LastEligibleConsumptionDate = issueDate },
+            Fact("Available", 12m, free: 12m, carryingValue: 4m, unitCode: "KG", currencyCode: "USD") with
+            { ProductVariantId = foreignCurrencyProduct, PeriodIssueQuantity = 1m, PeriodNetConsumptionQuantity = 1m,
+                PeriodActivityLoaded = true, LastEligibleConsumptionDate = issueDate }
+        };
+        var demandDocument = Guid.NewGuid();
+        var demandLine = Guid.NewGuid();
+        var demand = new InventoryIntelligenceDemandFact(demandDocument, demandLine, demandProduct, null,
+            Today.AddDays(2), 10m, "EA", "SalesOrder:SO-PROJECTION", "SalesOrder");
+        var reservation = new InventoryIntelligenceReservationFact(Guid.NewGuid(), demandProduct, WarehouseId, "sales",
+            demandDocument, demandLine, 3m, "Active", null);
+        var work = await Run(facts, [reservation], [demand], includeFinancialValues: true,
+            catalog: new StubCatalog(identities: identities, baseUnits: new Dictionary<Guid, string> { [foreignCurrencyProduct] = "KG" }));
+
+        var result = work.Result.Inventory!;
+        var projections = Assert.IsType<InventoryIntelligenceProjectionsDto>(result.Projections);
+        Assert.Equal(5, projections.Availability.Count);
+        Assert.Equal((2m, 1m), (Assert.Single(projections.Availability, x => x.ProductVariantId == ProductId).PhysicalQuantity,
+            Assert.Single(projections.Availability, x => x.ProductVariantId == ProductId).ReservedQuantity));
+        Assert.Equal((2m, 4m), (Assert.Single(projections.Availability, x => x.ProductVariantId == secondProduct).PhysicalQuantity,
+            Assert.Single(projections.Availability, x => x.ProductVariantId == secondProduct).ReservedQuantity));
+        Assert.Equal(4m, projections.Availability.Where(x => x.ProductVariantId == ProductId || x.ProductVariantId == secondProduct).Sum(x => x.PhysicalQuantity));
+        Assert.Equal(5m, projections.Availability.Where(x => x.ProductVariantId == ProductId || x.ProductVariantId == secondProduct).Sum(x => x.ReservedQuantity));
+        Assert.Equal(4m, Assert.Single(projections.Availability, x => x.ProductVariantId == demandProduct).UncoveredDemandQuantity);
+        Assert.Equal(10m, Assert.Single(projections.Availability, x => x.ProductVariantId == demandProduct).ConfirmedDemandQuantity);
+        Assert.Equal(6m, Assert.Single(projections.Availability, x => x.ProductVariantId == demandProduct).CoveredDemandQuantity);
+        Assert.Equal(60m, Assert.Single(projections.Availability, x => x.ProductVariantId == demandProduct).CoveredDemandPercentage);
+        Assert.Equal(40m, Assert.Single(projections.Availability, x => x.ProductVariantId == demandProduct).UncoveredDemandPercentage);
+        Assert.Equal(55m, Assert.Single(projections.Summary.CarryingValueByCurrency, x => x.CurrencyCode == "EGP").Amount);
+        Assert.Equal(4m, Assert.Single(projections.Summary.CarryingValueByCurrency, x => x.CurrencyCode == "USD").Amount);
+        Assert.Equal("Expired", Assert.Single(projections.LotRisks, x => x.LotId == expiredLot).Risk);
+        Assert.Equal("NearExpiry", Assert.Single(projections.LotRisks, x => x.LotId == nearLot).Risk);
+        Assert.Equal(1, projections.Summary.ProductsWithUncoveredDemand);
+        Assert.Equal(1, projections.Summary.ProductsWithPositiveStockNoObservedConsumption);
+        Assert.Equal(8m, Assert.Single(projections.Summary.NonmovingCarryingValueByCurrency, x => x.CurrencyCode == "EGP").Amount);
+        Assert.Equal(categoryOne, Assert.Single(projections.CategoryValues, x => x.CategoryId == categoryOne && x.CurrencyCode == "EGP").CategoryId);
+        Assert.Equal(20m, Assert.Single(projections.CategoryValues, x => x.CategoryId == categoryOne && x.CurrencyCode == "EGP").CarryingValue);
+        Assert.Equal(4m, Assert.Single(projections.CategoryValues, x => x.CategoryId == categoryOne && x.CurrencyCode == "USD").CarryingValue);
+        Assert.Equal(8m, Assert.Single(projections.ProductValues, x => x.ProductVariantId == secondProduct).CarryingValue);
+        Assert.Equal(15m, Assert.Single(projections.ProductValues, x => x.ProductVariantId == demandProduct).CarryingValue);
+        Assert.Equal(1, projections.Availability.Select(x => x.ProductVariantId).Distinct().Count(x => x == demandProduct));
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var persisted = JsonSerializer.Deserialize<AnalysisResultDto>(JsonSerializer.Serialize(work.Result, jsonOptions), jsonOptions);
+        Assert.Equal(55m, persisted!.Inventory!.Projections!.Summary.CarryingValueByCurrency.Single(x => x.CurrencyCode == "EGP").Amount);
+        Assert.Equal(4m, persisted.Inventory.Projections.Summary.CarryingValueByCurrency.Single(x => x.CurrencyCode == "USD").Amount);
+        Assert.Equal(4m, persisted.Inventory.Projections.Availability.Single(x => x.ProductVariantId == demandProduct).UncoveredDemandQuantity);
+        var priorProjectionJson = JsonNode.Parse(JsonSerializer.Serialize(work.Result, jsonOptions))!;
+        var priorAvailability = priorProjectionJson["inventory"]!["projections"]!["availability"]!.AsArray()
+            .Single(row => row!["productVariantId"]!.GetValue<Guid>() == demandProduct)!.AsObject();
+        priorAvailability.Remove("coveredDemandQuantity");
+        priorAvailability.Remove("coveredDemandPercentage");
+        priorAvailability.Remove("uncoveredDemandPercentage");
+        var priorProjection = JsonSerializer.Deserialize<AnalysisResultDto>(priorProjectionJson.ToJsonString(), jsonOptions)!;
+        Assert.Null(priorProjection.Inventory!.Projections!.Availability.Single(x => x.ProductVariantId == demandProduct).CoveredDemandQuantity);
+        Assert.Null(priorProjection.Inventory.Projections.Availability.Single(x => x.ProductVariantId == demandProduct).CoveredDemandPercentage);
+        Assert.Null(priorProjection.Inventory.Projections.Availability.Single(x => x.ProductVariantId == demandProduct).UncoveredDemandPercentage);
+        var legacy = JsonSerializer.Deserialize<AnalysisResultDto>("""{"runId":"00000000-0000-0000-0000-000000000001","code":"inventory-intelligence","definitionVersion":2,"cutoffDate":"2026-12-15","metrics":[],"partySummaries":[],"warnings":[],"sourceWatermark":"legacy","publishedAt":"2026-12-15T00:00:00Z","inventory":{"completeness":"Complete","snapshotDate":"2026-12-15","activityFrom":"2026-11-16","activityTo":"2026-12-15","branchId":null,"warehouseId":null,"sourceReadAtUtc":"2026-12-15T00:00:00Z","isolationLevel":"RepeatableRead","readOnly":true,"populationBoundaryProven":true,"watermarkAvailable":false,"suppressedMetrics":[],"metrics":[],"unavailableSources":[],"policyVersion":"inventory-review-policy-v2"}}""", jsonOptions);
+        Assert.Null(legacy!.Inventory!.Projections);
+    }
+
+    [Fact]
+    public async Task BusinessProjectionsDoNotInventMissingDemandSupplyOrFinancialFacts()
+    {
+        var stock = Fact("Available", 5m, free: 5m);
+        var work = await Run([stock], catalog: new StubCatalog());
+        var projection = work.Result.Inventory!.Projections!;
+        var row = Assert.Single(projection.Availability);
+
+        Assert.Equal("Unavailable", row.DemandStatus);
+        Assert.Null(row.ConfirmedDemandQuantity);
+        Assert.Null(row.UncoveredDemandQuantity);
+        Assert.Null(row.CoveredDemandQuantity);
+        Assert.Null(row.CoveredDemandPercentage);
+        Assert.Null(row.UncoveredDemandPercentage);
+        Assert.Null(row.OpenSupplyQuantity);
+        Assert.Empty(projection.Summary.CarryingValueByCurrency);
+        Assert.Empty(projection.ProductValues);
+        Assert.Null(Assert.Single(projection.Movement).CarryingValue);
     }
 
     [Fact]
@@ -451,9 +577,9 @@ public sealed class InventoryIntelligenceAnalyzerTests
         => metrics.Where(x => x.Code == code && x.UnitCode == "EA").Sum(x => x.Amount);
 
     private static InventoryIntelligencePositionFact Fact(string status, decimal onHand, decimal reserved = 0, decimal free = 0,
-        Guid? lotId = null, DateOnly? expiry = null, decimal? carryingValue = null)
-        => new(Guid.NewGuid(), ProductId, WarehouseId, "Main", null, status, onHand, reserved, free, "EA", lotId,
-            lotId is null ? null : "LOT-1", expiry, carryingValue is not null, carryingValue, carryingValue is null ? null : "EGP",
+        Guid? lotId = null, DateOnly? expiry = null, decimal? carryingValue = null, string unitCode = "EA", string currencyCode = "EGP")
+        => new(Guid.NewGuid(), ProductId, WarehouseId, "Main", null, status, onHand, reserved, free, unitCode, lotId,
+            lotId is null ? null : "LOT-1", expiry, carryingValue is not null, carryingValue, carryingValue is null ? null : currencyCode,
             carryingValue is null ? string.Empty : "MovingAverage", 0, 0, 0, null, 1);
 
     private static Task<AnalysisWorkResult> Run(IReadOnlyList<InventoryIntelligencePositionFact> facts,
@@ -498,23 +624,26 @@ public sealed class InventoryIntelligenceAnalyzerTests
                 lines, fail ? new(Guid.NewGuid(), Guid.NewGuid()) : null, fail, !fail, Boundary));
     }
 
-    private sealed class StubCatalog(Guid? categoryId = null, string? categoryName = null) : ICatalogCapabilities
+    private sealed class StubCatalog(Guid? categoryId = null, string? categoryName = null,
+        IReadOnlyDictionary<Guid, CatalogVariantIdentity>? identities = null,
+        IReadOnlyDictionary<Guid, string>? baseUnits = null) : ICatalogCapabilities
     {
-        private CatalogVariantIdentity Identity => new(ProductId, Guid.NewGuid(), "Item", "ITEM-1", "Stock", "Active", categoryId, categoryName);
+        private CatalogVariantIdentity IdentityFor(Guid productId) => identities?.GetValueOrDefault(productId)
+            ?? new(productId, Guid.NewGuid(), "Item", "ITEM-1", "Stock", "Active", categoryId, categoryName);
         public Task<CatalogProductSummary?> GetProductSummaryAsync(TenantId tenantId, Guid productTemplateId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogProductSummary?>(null);
         public Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> ResolveProductTemplatesByCodeAsync(TenantId tenantId, IReadOnlyCollection<string> codes, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<Guid>>>(new Dictionary<string, IReadOnlyList<Guid>>());
         public Task<IReadOnlyDictionary<Guid, CatalogProductTemplateReferences>> GetProductTemplateReferencesBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productTemplateIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, CatalogProductTemplateReferences>>(new Dictionary<Guid, CatalogProductTemplateReferences>());
         public Task<bool> IsActiveCategoryAsync(TenantId tenantId, Guid categoryId, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<bool> IsActiveBrandAsync(TenantId tenantId, Guid brandId, CancellationToken cancellationToken = default) => Task.FromResult(false);
-        public Task<CatalogVariantIdentity?> FindVariantAsync(TenantId tenantId, Guid productVariantId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogVariantIdentity?>(Identity);
-        public Task<IReadOnlyDictionary<Guid, CatalogVariantIdentity>> FindVariantsBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productVariantIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, CatalogVariantIdentity>>(productVariantIds.ToDictionary(id => id, _ => Identity));
+        public Task<CatalogVariantIdentity?> FindVariantAsync(TenantId tenantId, Guid productVariantId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogVariantIdentity?>(IdentityFor(productVariantId));
+        public Task<IReadOnlyDictionary<Guid, CatalogVariantIdentity>> FindVariantsBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productVariantIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, CatalogVariantIdentity>>(productVariantIds.ToDictionary(id => id, IdentityFor));
         public Task<CatalogVariantPricingContext?> GetPricingContextAsync(TenantId tenantId, Guid productVariantId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogVariantPricingContext?>(null);
         public Task<IReadOnlyDictionary<Guid, CatalogVariantPricingContext>> GetPricingContextsBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productVariantIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, CatalogVariantPricingContext>>(new Dictionary<Guid, CatalogVariantPricingContext>());
         public Task<IReadOnlyDictionary<Guid, Guid>> GetBaseUomsBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productVariantIds, DateTimeOffset effectiveAt, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<CatalogAllowedUom>>> GetAllowedUomsBatchAsync(TenantId tenantId, IReadOnlyCollection<Guid> productVariantIds, DateTimeOffset effectiveAt, Guid? legalEntityId, CancellationToken cancellationToken = default)
         {
-            var allowed = new CatalogAllowedUom(Guid.NewGuid(), "EA", 1m, true, false, 3, effectiveAt.AddYears(-1), null);
-            return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<CatalogAllowedUom>>>(productVariantIds.ToDictionary(id => id, _ => (IReadOnlyList<CatalogAllowedUom>)[allowed]));
+            return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<CatalogAllowedUom>>>(productVariantIds.ToDictionary(id => id,
+                id => (IReadOnlyList<CatalogAllowedUom>)[new CatalogAllowedUom(Guid.NewGuid(), baseUnits?.GetValueOrDefault(id) ?? "EA", 1m, true, false, 3, effectiveAt.AddYears(-1), null)]));
         }
         public Task<CatalogVariantSnapshot?> ResolveVariantAsync(TenantId tenantId, string skuOrBarcode, DateTimeOffset effectiveAt, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogVariantSnapshot?>(null);
         public Task<IReadOnlyDictionary<string, CatalogVariantIdentity>> ResolveVariantsBySkuAsync(TenantId tenantId, IReadOnlyCollection<string> skus, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, CatalogVariantIdentity>>(new Dictionary<string, CatalogVariantIdentity>());

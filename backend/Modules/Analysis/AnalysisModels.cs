@@ -88,7 +88,12 @@ public sealed record AnalysisRecommendationDto(
     decimal? Quantity = null,
     string? UnitCode = null,
     Guid? CategoryId = null,
-    string? CategoryLabel = null);
+    string? CategoryLabel = null,
+    Guid? ProductVariantId = null,
+    Guid? WarehouseId = null,
+    Guid? LotId = null,
+    string? SourceType = null,
+    Guid? SourceItemId = null);
 
 internal static class AnalysisPermissionNames
 {
@@ -104,7 +109,44 @@ public sealed record InventoryIntelligenceDetailsDto(string Completeness, DateOn
     Guid? BranchId, Guid? WarehouseId, DateTimeOffset SourceReadAtUtc, string IsolationLevel, bool ReadOnly,
     bool PopulationBoundaryProven, bool WatermarkAvailable, IReadOnlyList<string> SuppressedMetrics,
     IReadOnlyList<InventoryMetricDto> Metrics, IReadOnlyList<string> UnavailableSources, string PolicyVersion,
-    int ExpiryHorizonDays = 30, bool IncludeFinancialValues = false);
+    int ExpiryHorizonDays = 30, bool IncludeFinancialValues = false, InventoryIntelligenceProjectionsDto? Projections = null);
+
+// Additive persisted presentation contract. Older result_json payloads deserialize with Projections=null.
+public sealed record InventoryIntelligenceProjectionsDto(
+    InventoryIntelligenceSummaryDto Summary,
+    IReadOnlyList<InventoryAvailabilityProjectionDto> Availability,
+    IReadOnlyList<InventoryMovementProjectionDto> Movement,
+    IReadOnlyList<InventoryProductValueProjectionDto> ProductValues,
+    IReadOnlyList<InventoryCategoryValueProjectionDto> CategoryValues,
+    IReadOnlyList<InventoryLotRiskProjectionDto> LotRisks,
+    IReadOnlyList<InventoryOperationalRiskProjectionDto> OperationalRisks);
+public sealed record InventoryIntelligenceCurrencyValueDto(string CurrencyCode, decimal Amount);
+public sealed record InventoryIntelligenceSummaryDto(
+    IReadOnlyList<InventoryIntelligenceCurrencyValueDto> CarryingValueByCurrency,
+    long ProductsWithUncoveredDemand,
+    long ProductsWithPositiveStockNoObservedConsumption,
+    IReadOnlyList<InventoryIntelligenceCurrencyValueDto> NonmovingCarryingValueByCurrency,
+    long ExpiredLotCount,
+    long NearExpiryLotCount,
+    long MaterialOperationalExceptionCount);
+public sealed record InventoryAvailabilityProjectionDto(Guid ProductVariantId, string ProductLabel, Guid? CategoryId,
+    string? CategoryLabel, string ScopeKind, Guid? WarehouseId, string? WarehouseLabel, string UnitCode,
+    decimal PhysicalQuantity, decimal ReservedQuantity, decimal FreeQuantity, decimal? ConfirmedDemandQuantity,
+    decimal? UncoveredDemandQuantity, string DemandStatus, decimal? OpenSupplyQuantity,
+    decimal? CoveredDemandQuantity = null, decimal? CoveredDemandPercentage = null, decimal? UncoveredDemandPercentage = null);
+public sealed record InventoryMovementProjectionDto(Guid ProductVariantId, string ProductLabel, Guid? CategoryId,
+    string? CategoryLabel, string ScopeKind, Guid? WarehouseId, string? WarehouseLabel, string UnitCode,
+    decimal CurrentStockQuantity, decimal GrossIssueQuantity, decimal NetEligibleConsumptionQuantity,
+    DateOnly? LastEligibleConsumptionDate, decimal? CoverageDays, decimal? CarryingValue, string? CurrencyCode);
+public sealed record InventoryProductValueProjectionDto(Guid ProductVariantId, string ProductLabel, Guid? CategoryId,
+    string? CategoryLabel, string CurrencyCode, decimal CarryingValue);
+public sealed record InventoryCategoryValueProjectionDto(Guid CategoryId, string CategoryLabel, string CurrencyCode,
+    decimal CarryingValue);
+public sealed record InventoryLotRiskProjectionDto(Guid ProductVariantId, string ProductLabel, Guid? CategoryId,
+    string? CategoryLabel, Guid WarehouseId, string WarehouseLabel, Guid LotId, string? LotNumber, DateOnly ExpiresOn,
+    decimal Quantity, string UnitCode, string Risk);
+public sealed record InventoryOperationalRiskProjectionDto(Guid ProductVariantId, string ProductLabel, Guid WarehouseId,
+    string WarehouseLabel, Guid? LotId, string UnitCode, decimal Quantity, string Status, string Kind);
 public sealed record ReviewRecommendationRequest(string Decision, string? Note, long ExpectedVersion);
 public sealed record AnalysisJobClaim(Guid TenantId, Guid LegalEntityId, Guid JobId, Guid RunId, Guid LeaseId,
     IReadOnlySet<string>? AuthorizedSourceModules = null);

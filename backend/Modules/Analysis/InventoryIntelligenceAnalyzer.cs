@@ -467,14 +467,216 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
         if (!adjustmentPatternsSupported) suppressedMetrics.Add("adjustment_pattern");
         if (coverageMetrics.Count == 0) suppressedMetrics.Add("days_coverage");
         if (!request.IncludeFinancialValues) suppressedMetrics.Add("carrying_value");
+        var projections = BuildProjections(enriched, evaluatedDemand, purchaseSupply, negativeConditions, enrichedAdjustmentPatterns, productIdentity, request,
+            asOf, horizon, demandAvailable, productionDemandAvailable, purchasingAvailable);
         var details = new InventoryIntelligenceDetailsDto(completeness, asOf, from, to, request.BranchId, request.WarehouseId,
             metadata[0].StartedAtUtc, "RepeatableRead", true, boundaryProven, watermarked,
-            suppressedMetrics, metrics, unavailableSources, "inventory-review-policy-v2", horizon, request.IncludeFinancialValues);
+            suppressedMetrics, metrics, unavailableSources, "inventory-review-policy-v2", horizon, request.IncludeFinancialValues, projections);
         var watermark = $"inventory-snapshot:{snapshot};boundary:{population};watermark:{watermarked}";
         var result = new AnalysisResultDto(claim.RunId, Code, DefinitionVersion, asOf, [], [], warnings.Distinct(StringComparer.Ordinal).ToArray(),
             watermark, DateTimeOffset.UtcNow, SourceMetadata: metadata, Inventory: details);
         if (logger is not null) AnalysisPerformanceLog.Phase(logger, "inventory-aggregation-completed", claim.RunId, DateTimeOffset.UtcNow);
         return new(result, sampled, recommendations);
+    }
+
+    private static InventoryIntelligenceProjectionsDto BuildProjections(
+        IReadOnlyList<InventoryIntelligencePositionFact> facts,
+        IReadOnlyList<EvaluatedDemand> demand,
+        IReadOnlyList<NormalizedPurchaseSupply> supply,
+        IReadOnlyList<InventoryIntelligenceNegativeStockFact> negativeConditions,
+        IReadOnlyList<InventoryIntelligenceAdjustmentPatternFact> adjustmentPatterns,
+        IReadOnlyDictionary<Guid, CatalogVariantIdentity> identities,
+        CreateAnalysisRunRequest request,
+        DateOnly asOf,
+        int expiryHorizonDays,
+        bool salesDemandAvailable,
+        bool manufacturingDemandAvailable,
+        bool purchasingAvailable)
+    {
+        var entityWide = request.WarehouseId is null && request.BranchId is null;
+        var valueVisible = entityWide && request.IncludeFinancialValues;
+        var scopeKind = request.WarehouseId.HasValue ? "Warehouse" : "AuthorizedInventoryScope";
+        var scopedWarehouse = request.WarehouseId;
+        var scopedWarehouseLabel = scopedWarehouse is { } warehouseId
+            ? facts.FirstOrDefault(x => x.WarehouseId == warehouseId)?.WarehouseName
+            : null;
+        var demandSourceCount = (salesDemandAvailable ? 1 : 0) + (manufacturingDemandAvailable ? 1 : 0);
+        var demandStatus = demandSourceCount == 0 ? "Unavailable" : salesDemandAvailable && manufacturingDemandAvailable ? "Complete" : "Partial";
+
+        var demandByProduct = demand.Where(x => !x.ConflictingReservation)
+            .GroupBy(x => (x.Source.ProductVariantId, x.Source.BaseUnitCode))
+            .ToDictionary(group => group.Key, group => new
+            {
+                Confirmed = group.Sum(x => x.Source.RemainingBaseQuantity),
+                Reserved = group.Sum(x => x.ReservedQuantity),
+                Uncovered = group.Where(x => !x.Unallocatable).Sum(x => x.UncoveredQuantity),
+                HasUnallocatable = group.Any(x => x.Unallocatable)
+            });
+        var supplyByProduct = supply.GroupBy(x => (x.ProductVariantId, x.UnitCode)).ToDictionary(group => group.Key, group => new
+        {
+            Quantity = group.Where(x => x.Converted).Sum(x => x.Quantity),
+            Incomplete = group.Any(x => !x.Converted)
+        });
+
+        var availability = new List<InventoryAvailabilityProjectionDto>();
+        var movement = new List<InventoryMovementProjectionDto>();
+        var productIds = facts.Select(x => x.ProductVariantId)
+            .Concat(demand.Select(x => x.Source.ProductVariantId))
+            .Concat(supply.Select(x => x.ProductVariantId))
+            .Concat(negativeConditions.Select(x => x.ProductVariantId))
+            .Concat(adjustmentPatterns.Select(x => x.ProductVariantId)).Distinct().Order().ToArray();
+        var windowDays = request.ToDate.HasValue && request.FromDate.HasValue
+            ? request.ToDate.Value.DayNumber - request.FromDate.Value.DayNumber + 1
+            : 30;
+
+        foreach (var productId in productIds)
+        {
+            var identity = identities.GetValueOrDefault(productId);
+            var label = identity?.DisplayName ?? "صنف غير متاح الوصف";
+            var productFacts = facts.Where(x => x.ProductVariantId == productId && !x.MovementOnly).ToArray();
+            var productDemand = demandByProduct.Where(x => x.Key.ProductVariantId == productId).ToArray();
+            var productSupply = supplyByProduct.Where(x => x.Key.ProductVariantId == productId).ToArray();
+            var units = productFacts.Select(x => x.BaseUnitCode)
+                .Concat(productDemand.Select(x => x.Key.BaseUnitCode))
+                .Concat(productSupply.Select(x => x.Key.UnitCode))
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+
+            foreach (var unit in units)
+            {
+                var unitFacts = productFacts.Where(x => x.BaseUnitCode == unit).ToArray();
+                var unitDemand = productDemand.Where(x => x.Key.BaseUnitCode == unit).Select(x => x.Value).ToArray();
+                var unitSupply = productSupply.Where(x => x.Key.UnitCode == unit).Select(x => x.Value).ToArray();
+                var hasDemand = demandStatus != "Unavailable";
+                var hasUnallocatableDemand = unitDemand.Any(x => x.HasUnallocatable);
+                var hasUnconvertedSupply = unitSupply.Any(x => x.Incomplete);
+                var confirmedDemand = unitDemand.Length == 0 ? 0m : unitDemand.Sum(x => x.Confirmed);
+                var uncoveredDemand = unitDemand.Sum(x => x.Uncovered);
+                var comparableDemand = hasDemand && !hasUnallocatableDemand && confirmedDemand > 0m;
+                var coveredDemand = comparableDemand ? Math.Max(0m, confirmedDemand - uncoveredDemand) : (decimal?)null;
+                decimal? coveredDemandPercentage = comparableDemand
+                    ? decimal.Round(coveredDemand!.Value / confirmedDemand * 100m, 2, MidpointRounding.ToEven)
+                    : null;
+                availability.Add(new(productId, label, identity?.CategoryId, identity?.CategoryName, scopeKind,
+                    scopedWarehouse, scopedWarehouseLabel, unit,
+                    unitFacts.Where(x => x.StockStatus != "InTransit").Sum(x => x.OnHandQuantity),
+                    unitFacts.Where(x => x.StockStatus == "Available").Sum(x => x.ReservedQuantity),
+                    unitFacts.Where(x => x.StockStatus == "Available").Sum(x => x.FreeQuantity),
+                    hasDemand ? confirmedDemand : null,
+                    hasDemand && !hasUnallocatableDemand ? uncoveredDemand : null,
+                    demandStatus,
+                    purchasingAvailable && entityWide && !hasUnconvertedSupply
+                        ? unitSupply.Sum(x => x.Quantity)
+                        : null,
+                    coveredDemand,
+                    coveredDemandPercentage,
+                    coveredDemandPercentage.HasValue ? 100m - coveredDemandPercentage.Value : null));
+            }
+
+            foreach (var unit in units)
+            {
+                var unitFacts = facts.Where(x => x.ProductVariantId == productId && x.BaseUnitCode == unit).ToArray();
+                var grossIssues = unitFacts.Sum(x => x.PeriodIssueQuantity);
+                var netConsumption = unitFacts.Sum(x => x.PeriodActivityLoaded ? x.PeriodNetConsumptionQuantity : x.PeriodIssueQuantity);
+                var lastConsumption = unitFacts.Where(x => x.LastEligibleConsumptionDate.HasValue)
+                    .Select(x => x.LastEligibleConsumptionDate).Max();
+                var currentStock = unitFacts.Where(x => !x.MovementOnly && x.StockStatus != "InTransit").Sum(x => x.OnHandQuantity);
+                decimal? daysCoverage = currentStock > 0 && netConsumption > 0 && windowDays > 0
+                    ? decimal.Round(unitFacts.Where(x => x.StockStatus == "Available").Sum(x => x.FreeQuantity) / (netConsumption / windowDays), 1, MidpointRounding.ToEven)
+                    : null;
+                var productValue = valueVisible
+                    ? unitFacts.Where(x => !x.MovementOnly && x.IsValuated && x.CarryingValue.HasValue && !string.IsNullOrWhiteSpace(x.CurrencyCode))
+                        .GroupBy(x => x.CurrencyCode!, StringComparer.Ordinal)
+                        .Select(group => new { Currency = group.Key, Amount = group.OrderBy(x => x.BalanceId).First().CarryingValue!.Value }).ToArray()
+                    : [];
+                var singleCurrencyValue = productValue.Length == 1 ? productValue[0] : null;
+                movement.Add(new(productId, label, identity?.CategoryId, identity?.CategoryName, scopeKind,
+                    scopedWarehouse, scopedWarehouseLabel, unit, currentStock, grossIssues, netConsumption,
+                    lastConsumption, daysCoverage, singleCurrencyValue?.Amount, singleCurrencyValue?.Currency));
+            }
+        }
+
+        var productValueRows = valueVisible
+            ? facts.Where(x => !x.MovementOnly && x.IsValuated && x.CarryingValue.HasValue && !string.IsNullOrWhiteSpace(x.CurrencyCode))
+                .GroupBy(x => (x.ProductVariantId, x.CurrencyCode!)).Select(group =>
+                {
+                    var source = group.OrderBy(x => x.BalanceId).First();
+                    var identity = identities.GetValueOrDefault(group.Key.ProductVariantId);
+                    return new InventoryProductValueProjectionDto(group.Key.ProductVariantId, identity?.DisplayName ?? "صنف غير متاح الوصف",
+                        identity?.CategoryId, identity?.CategoryName, group.Key.Item2, source.CarryingValue!.Value);
+                }).OrderBy(x => x.ProductLabel, StringComparer.Ordinal).ThenBy(x => x.CurrencyCode, StringComparer.Ordinal).ToArray()
+            : [];
+        var categoryValueRows = valueVisible
+            ? productValueRows.Where(x => x.CategoryId.HasValue && !string.IsNullOrWhiteSpace(x.CategoryLabel))
+                .GroupBy(x => (x.CategoryId!.Value, x.CategoryLabel!, x.CurrencyCode))
+                .Select(group => new InventoryCategoryValueProjectionDto(group.Key.Value, group.Key.Item2,
+                    group.Key.CurrencyCode, group.Sum(x => x.CarryingValue))).ToArray()
+            : [];
+
+        var productMovements = movement.GroupBy(x => x.ProductVariantId).ToDictionary(x => x.Key, x => new
+        {
+            CurrentStockQuantity = x.Sum(row => row.CurrentStockQuantity),
+            GrossIssueQuantity = x.Sum(row => row.GrossIssueQuantity)
+        });
+        var nonmovingValue = valueVisible
+            ? productValueRows.Where(row => productMovements.TryGetValue(row.ProductVariantId, out var item)
+                  && item.CurrentStockQuantity > 0 && item.GrossIssueQuantity == 0)
+                .GroupBy(x => x.CurrencyCode, StringComparer.Ordinal)
+                .Select(group => new InventoryIntelligenceCurrencyValueDto(group.Key, group.Sum(x => x.CarryingValue))).ToArray()
+            : [];
+        var carryingByCurrency = valueVisible
+            ? productValueRows.GroupBy(x => x.CurrencyCode, StringComparer.Ordinal)
+                .Select(group => new InventoryIntelligenceCurrencyValueDto(group.Key, group.Sum(x => x.CarryingValue))).ToArray()
+            : [];
+
+        var lotRisks = facts.Where(x => !x.MovementOnly && x.LotId.HasValue && x.ExpiresOn.HasValue)
+            .GroupBy(x => (x.ProductVariantId, x.WarehouseId, x.LotId, x.LotNumber, ExpiresOn: x.ExpiresOn!.Value, x.BaseUnitCode))
+            .Select(group => new
+            {
+                group.Key.ProductVariantId, group.Key.WarehouseId, group.Key.LotId, group.Key.LotNumber,
+                group.Key.ExpiresOn, group.Key.BaseUnitCode,
+                Quantity = group.Sum(x => x.OnHandQuantity),
+                WarehouseLabel = group.Select(x => x.WarehouseName).FirstOrDefault() ?? string.Empty
+            })
+            .Where(x => x.Quantity > 0 && (x.ExpiresOn < asOf || x.ExpiresOn <= asOf.AddDays(expiryHorizonDays)))
+            .Select(x =>
+            {
+                var identity = identities.GetValueOrDefault(x.ProductVariantId);
+                return new InventoryLotRiskProjectionDto(x.ProductVariantId, identity?.DisplayName ?? "صنف غير متاح الوصف",
+                    identity?.CategoryId, identity?.CategoryName, x.WarehouseId, x.WarehouseLabel, x.LotId!.Value,
+                    x.LotNumber, x.ExpiresOn, x.Quantity, x.BaseUnitCode, x.ExpiresOn < asOf ? "Expired" : "NearExpiry");
+            }).OrderBy(x => x.ExpiresOn).ThenBy(x => x.ProductLabel, StringComparer.Ordinal).ToArray();
+
+        var operationalRisks = facts.Where(x => !x.MovementOnly && x.OnHandQuantity > 0
+                && (x.StockStatus is "QualityHold" or "Quarantine" or "Damaged" or "ReturnsInspection" or "Blocked" or "ScrapPending" or "InTransit"))
+            .GroupBy(x => (x.ProductVariantId, x.WarehouseId, x.LotId, x.BaseUnitCode, x.StockStatus))
+            .Select(group =>
+            {
+                var item = group.First();
+                var kind = item.StockStatus == "InTransit" ? "InTransit" : "RestrictedStock";
+                return new InventoryOperationalRiskProjectionDto(item.ProductVariantId,
+                    identities.GetValueOrDefault(item.ProductVariantId)?.DisplayName ?? "صنف غير متاح الوصف",
+                    item.WarehouseId, item.WarehouseName, item.LotId, item.BaseUnitCode,
+                    group.Sum(x => x.OnHandQuantity), item.StockStatus, kind);
+            }).ToList();
+        operationalRisks.AddRange(negativeConditions.Select(item => new InventoryOperationalRiskProjectionDto(
+            item.ProductVariantId, identities.GetValueOrDefault(item.ProductVariantId)?.DisplayName ?? "صنف غير متاح الوصف",
+            item.WarehouseId, item.WarehouseName, item.LotId, facts.FirstOrDefault(x => x.ProductVariantId == item.ProductVariantId)?.BaseUnitCode ?? string.Empty,
+            item.ShortfallBaseQuantity, item.StockStatus, "NegativeStock")));
+        operationalRisks.AddRange(adjustmentPatterns.Select(item => new InventoryOperationalRiskProjectionDto(
+            item.ProductVariantId, identities.GetValueOrDefault(item.ProductVariantId)?.DisplayName ?? "صنف غير متاح الوصف",
+            item.WarehouseId, item.WarehouseName, null, item.BaseUnitCode, item.AbsoluteQuantity, "RepeatedAdjustment", "RepeatedAdjustment")));
+
+        var uncoveredProducts = availability.Where(x => x.UncoveredDemandQuantity > 0)
+            .Select(x => x.ProductVariantId).Distinct().LongCount();
+        var nonmovingProducts = movement.Where(x => x.CurrentStockQuantity > 0 && x.GrossIssueQuantity == 0)
+            .Select(x => x.ProductVariantId).Distinct().LongCount();
+        var expiredCount = lotRisks.LongCount(x => x.Risk == "Expired");
+        var nearExpiryCount = lotRisks.LongCount(x => x.Risk == "NearExpiry");
+        return new(new(carryingByCurrency, uncoveredProducts, nonmovingProducts, nonmovingValue, expiredCount,
+                nearExpiryCount, operationalRisks.Count),
+            availability.OrderBy(x => x.ProductLabel, StringComparer.Ordinal).ThenBy(x => x.UnitCode, StringComparer.Ordinal).ToArray(),
+            movement.OrderBy(x => x.ProductLabel, StringComparer.Ordinal).ThenBy(x => x.UnitCode, StringComparer.Ordinal).ToArray(),
+            productValueRows, categoryValueRows, lotRisks, operationalRisks);
     }
 
     private static List<InventoryMetricDto> BuildMetrics(IReadOnlyList<InventoryIntelligencePositionFact> facts,
@@ -688,7 +890,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                 ExplanationEn: production ? "A confirmed production material requirement remains uncovered after linked reservations and eligible available stock are considered." :
                     "A confirmed sales order remains partially uncovered after its linked reservations and eligible available stock are considered.",
                 CategoryId: identities.GetValueOrDefault(x.Source.ProductVariantId)?.CategoryId,
-                CategoryLabel: identities.GetValueOrDefault(x.Source.ProductVariantId)?.CategoryName);
+                CategoryLabel: identities.GetValueOrDefault(x.Source.ProductVariantId)?.CategoryName,
+                ProductVariantId: x.Source.ProductVariantId);
         }).ToList();
 
     private static List<Candidate> BuildOpenPurchaseOrderReviewRecommendations(
@@ -717,7 +920,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                     "المشتريات", "مراجعة أوامر الشراء المفتوحة", "Low", label, quantity.Quantity, quantity.UnitCode, null, null, evidence,
                     ExplanationEn: "An open purchase order line still has an unreceived or unclosed quantity. Review it before adding more supply; the source does not provide a reliable arrival date or destination warehouse.",
                     CategoryId: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryId,
-                    CategoryLabel: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryName);
+                    CategoryLabel: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryName,
+                    ProductVariantId: line.ProductVariantId);
             }).ToList();
     }
 
@@ -759,7 +963,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                     shortage.Source.BaseUnitCode, null, null, demandEvidence, purchaseEvidence,
                     "Confirmed demand remains uncovered while an open purchase line exists for this product. Review that order before requesting more supply; no arrival date or destination is assumed.",
                     CategoryId: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryId,
-                    CategoryLabel: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryName));
+                    CategoryLabel: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryName,
+                    ProductVariantId: shortage.Source.ProductVariantId));
                 continue;
             }
 
@@ -769,7 +974,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                 shortage.Source.BaseUnitCode, null, null, demandEvidence,
                 ExplanationEn: "Confirmed sales demand remains uncovered and no comparable open purchase line is recorded. Review the supply need before deciding whether to procure.",
                 CategoryId: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryId,
-                CategoryLabel: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryName));
+                CategoryLabel: identities.GetValueOrDefault(shortage.Source.ProductVariantId)?.CategoryName,
+                ProductVariantId: shortage.Source.ProductVariantId));
         }
         return output;
     }
@@ -864,7 +1070,9 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                             null, null, targetEvidence, [sourceEvidence],
                             $"Confirmed demand remains uncovered in one branch, while {sourceBalance.WarehouseName} has eligible quantity remaining after observed demand in the source branch is protected. Verify transfer eligibility and receiving location before creating a document.",
                             CategoryId: identities.GetValueOrDefault(target.Line.ProductVariantId)?.CategoryId,
-                            CategoryLabel: identities.GetValueOrDefault(target.Line.ProductVariantId)?.CategoryName));
+                            CategoryLabel: identities.GetValueOrDefault(target.Line.ProductVariantId)?.CategoryName,
+                            ProductVariantId: target.Line.ProductVariantId,
+                            WarehouseId: sourceBalance.WarehouseId));
                         transferableByBalance[sourceBalance.BalanceId] = surplus - quantity;
                         remainingTargetNeed -= quantity;
                         if (remainingTargetNeed <= 0) break;
@@ -913,7 +1121,9 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                     null, null, reservationEvidence, [demandEvidence],
                     "The active reservation linked to this confirmed order exceeds its remaining quantity. Review the source order and reservation before taking action; analysis does not change stock.",
                     CategoryId: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryId,
-                    CategoryLabel: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryName));
+                    CategoryLabel: identities.GetValueOrDefault(line.ProductVariantId)?.CategoryName,
+                    ProductVariantId: line.ProductVariantId,
+                    WarehouseId: linked[0].WarehouseId));
             }
         }
         return output;
@@ -959,7 +1169,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                 output.Add(new(rule, title, explanation, owner, action, priority, name, quantity, fact.BaseUnitCode,
                     amount, currency, evidence, relatedEvidence, explanationEn,
                     CategoryId: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryId,
-                    CategoryLabel: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryName));
+                    CategoryLabel: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryName,
+                    ProductVariantId: fact.ProductVariantId, WarehouseId: fact.WarehouseId, LotId: fact.LotId));
             }
         }
         var expiredReservations = reservations.Where(x => x.Status == "Active" && x.ExpiresAt <= DateTimeOffset.UtcNow).ToArray();
@@ -975,7 +1186,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
             output.Add(new("reservation.review", "مراجعة حجز تجاوز موعد انتهائه", "ما زال الحجز نشطًا رغم تجاوز موعد انتهائه المسجل؛ راجع مصدر الطلب قبل أي إجراء.", "المخزون", "مراجعة الحجوزات", "Medium", identities.GetValueOrDefault(fact.ProductVariantId)?.DisplayName ?? "صنف يحتاج مراجعة", reservation.ReservedQuantity, fact.BaseUnitCode, null, null, evidence,
                 ExplanationEn: "This reservation is still active after its recorded expiry time. Review the linked request before taking action.",
                 CategoryId: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryId,
-                CategoryLabel: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryName));
+                CategoryLabel: identities.GetValueOrDefault(fact.ProductVariantId)?.CategoryName,
+                ProductVariantId: reservation.ProductVariantId, WarehouseId: reservation.WarehouseId));
         }
         return output;
     }
@@ -999,7 +1211,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                 "إدارة المخزون", "فتح سجل الحركات", "High", name, condition.ShortfallBaseQuantity, unitCode,
                 null, null, evidence, ExplanationEn: "Inventory recorded an active negative-stock condition for this product and warehouse. Review the linked movements before correcting it.",
                 CategoryId: identities.GetValueOrDefault(condition.ProductVariantId)?.CategoryId,
-                CategoryLabel: identities.GetValueOrDefault(condition.ProductVariantId)?.CategoryName);
+                CategoryLabel: identities.GetValueOrDefault(condition.ProductVariantId)?.CategoryName,
+                ProductVariantId: condition.ProductVariantId, WarehouseId: condition.WarehouseId, LotId: condition.LotId);
         });
 
     private static AnalysisEvidenceDto ToEvidence(InventoryIntelligencePositionFact fact, string? productName)
@@ -1042,7 +1255,7 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
                 "إدارة المخزون", "مراجعة سجل التسويات", "Low", identity.DisplayName, pattern.AbsoluteQuantity, pattern.BaseUnitCode,
                 null, null, evidence[0], [evidence[1]],
                 $"{pattern.ConfirmedOperationCount} confirmed stock adjustments were recorded for this product at {pattern.WarehouseName} between {pattern.FirstOperationDate:yyyy-MM-dd} and {pattern.LastOperationDate:yyyy-MM-dd}. Review the source documents and operating context; this alone does not indicate misconduct.",
-                identity.CategoryId, identity.CategoryName));
+                identity.CategoryId, identity.CategoryName, ProductVariantId: pattern.ProductVariantId, WarehouseId: pattern.WarehouseId));
         }
         return output;
     }
@@ -1077,7 +1290,9 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
             Amount: candidate.Amount, RuleVersion: 1, Confidence: "Observed", DataQuality: "PartialWithWarnings", EvidenceReferences: references,
             ExplanationEn: candidate.ExplanationEn, PolicyVersion: "inventory-review-policy-v2", SubjectLabel: candidate.SubjectLabel,
             OwnerFunction: candidate.OwnerFunction, SuggestedAction: candidate.Action, Quantity: candidate.Quantity, UnitCode: candidate.UnitCode,
-            CategoryId: candidate.CategoryId, CategoryLabel: candidate.CategoryLabel);
+            CategoryId: candidate.CategoryId, CategoryLabel: candidate.CategoryLabel, ProductVariantId: candidate.ProductVariantId,
+            WarehouseId: candidate.WarehouseId, LotId: candidate.LotId, SourceType: candidate.Evidence.SourceType,
+            SourceItemId: candidate.Evidence.SourceItemId);
     }
 
     private static Guid StableId(string value)
@@ -1088,7 +1303,8 @@ public sealed class InventoryIntelligenceAnalyzer(IEnumerable<IInventoryIntellig
 
     private sealed record Candidate(string RuleCode, string Title, string Explanation, string OwnerFunction, string Action,
         string Priority, string SubjectLabel, decimal Quantity, string UnitCode, decimal? Amount, string? Currency, AnalysisEvidenceDto Evidence,
-        IReadOnlyList<AnalysisEvidenceDto>? RelatedEvidence = null, string? ExplanationEn = null, Guid? CategoryId = null, string? CategoryLabel = null);
+        IReadOnlyList<AnalysisEvidenceDto>? RelatedEvidence = null, string? ExplanationEn = null, Guid? CategoryId = null, string? CategoryLabel = null,
+        Guid? ProductVariantId = null, Guid? WarehouseId = null, Guid? LotId = null);
     private sealed record EvaluatedDemand(InventoryIntelligenceDemandFact Source, decimal ReservedQuantity, decimal UncoveredQuantity, decimal CoveredByFree,
         bool ConflictingReservation, bool Unallocatable);
     private sealed record NormalizedPurchaseSupply(Guid ProductVariantId, Guid SourceLineId, decimal Quantity, string UnitCode, bool Converted);

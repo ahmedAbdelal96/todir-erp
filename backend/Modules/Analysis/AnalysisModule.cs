@@ -289,6 +289,17 @@ public static class AnalysisModuleExtensions
             Inventory = result.Inventory is null ? null : result.Inventory with
             {
                 Metrics = result.Inventory.Metrics.Where(x => !financialMetrics.Contains(x.Code, StringComparer.Ordinal)).ToArray(),
+                Projections = result.Inventory.Projections is null ? null : result.Inventory.Projections with
+                {
+                    Summary = result.Inventory.Projections.Summary with
+                    {
+                        CarryingValueByCurrency = [],
+                        NonmovingCarryingValueByCurrency = []
+                    },
+                    Movement = result.Inventory.Projections.Movement.Select(x => x with { CarryingValue = null, CurrencyCode = null }).ToArray(),
+                    ProductValues = [],
+                    CategoryValues = []
+                },
                 IncludeFinancialValues = false,
                 SuppressedMetrics = result.Inventory.SuppressedMetrics.Contains("carrying_value", StringComparer.Ordinal)
                     ? result.Inventory.SuppressedMetrics

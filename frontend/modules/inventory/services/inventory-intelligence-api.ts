@@ -68,6 +68,55 @@ export interface InventoryAnalysisDetails {
   readonly metrics: readonly InventoryAnalysisMetric[];
   readonly unavailableSources: readonly string[];
   readonly policyVersion: string;
+  /** Persisted business dimensions; absent on results created before this contract. */
+  readonly projections?: InventoryAnalysisProjections | null;
+}
+
+export type InventoryAnalysisQuantity = string | number;
+
+export interface InventoryAnalysisProjections {
+  readonly summary: {
+    readonly carryingValueByCurrency: readonly { readonly currencyCode: string; readonly amount: InventoryAnalysisQuantity }[];
+    readonly productsWithUncoveredDemand: number;
+    readonly productsWithPositiveStockNoObservedConsumption: number;
+    readonly nonmovingCarryingValueByCurrency: readonly { readonly currencyCode: string; readonly amount: InventoryAnalysisQuantity }[];
+    readonly expiredLotCount: number;
+    readonly nearExpiryLotCount: number;
+    readonly materialOperationalExceptionCount: number;
+  };
+  readonly availability: readonly {
+    readonly productVariantId: string; readonly productLabel: string; readonly categoryId: string | null; readonly categoryLabel: string | null;
+    readonly scopeKind: "Warehouse" | "AuthorizedInventoryScope"; readonly warehouseId: string | null; readonly warehouseLabel: string | null;
+    readonly unitCode: string; readonly physicalQuantity: InventoryAnalysisQuantity; readonly reservedQuantity: InventoryAnalysisQuantity;
+    readonly freeQuantity: InventoryAnalysisQuantity; readonly confirmedDemandQuantity: InventoryAnalysisQuantity | null;
+    readonly uncoveredDemandQuantity: InventoryAnalysisQuantity | null; readonly demandStatus: "Complete" | "Partial" | "Unavailable";
+    readonly openSupplyQuantity: InventoryAnalysisQuantity | null; readonly coveredDemandQuantity?: InventoryAnalysisQuantity | null;
+    readonly coveredDemandPercentage?: number | null; readonly uncoveredDemandPercentage?: number | null;
+  }[];
+  readonly movement: readonly {
+    readonly productVariantId: string; readonly productLabel: string; readonly categoryId: string | null; readonly categoryLabel: string | null;
+    readonly scopeKind: "Warehouse" | "AuthorizedInventoryScope"; readonly warehouseId: string | null; readonly warehouseLabel: string | null;
+    readonly unitCode: string; readonly currentStockQuantity: InventoryAnalysisQuantity; readonly grossIssueQuantity: InventoryAnalysisQuantity;
+    readonly netEligibleConsumptionQuantity: InventoryAnalysisQuantity; readonly lastEligibleConsumptionDate: string | null;
+    readonly coverageDays: number | null; readonly carryingValue: InventoryAnalysisQuantity | null; readonly currencyCode: string | null;
+  }[];
+  readonly productValues: readonly { readonly productVariantId: string; readonly productLabel: string; readonly categoryId: string | null; readonly categoryLabel: string | null; readonly currencyCode: string; readonly carryingValue: InventoryAnalysisQuantity }[];
+  readonly categoryValues: readonly { readonly categoryId: string; readonly categoryLabel: string; readonly currencyCode: string; readonly carryingValue: InventoryAnalysisQuantity }[];
+  readonly lotRisks: readonly {
+    readonly productVariantId: string; readonly productLabel: string; readonly categoryId: string | null; readonly categoryLabel: string | null;
+    readonly warehouseId: string | null; readonly warehouseLabel: string | null; readonly lotId: string; readonly lotNumber: string;
+    readonly expiresOn: string; readonly quantity: InventoryAnalysisQuantity; readonly unitCode: string; readonly risk: "Expired" | "NearExpiry";
+  }[];
+  readonly operationalRisks: readonly {
+    readonly productVariantId: string; readonly productLabel: string; readonly warehouseId: string | null; readonly warehouseLabel: string | null;
+    readonly lotId: string | null; readonly unitCode: string; readonly quantity: InventoryAnalysisQuantity; readonly status: string;
+    readonly kind: "RestrictedStock" | "NegativeStock" | "RepeatedAdjustment" | "InTransit";
+  }[];
+}
+
+/** Stable row identity for rendering product facts without grouping by translated labels. */
+export function inventoryProjectionIdentity(productVariantId: string, scopeKind: string, warehouseId: string | null, unitCode: string, lotId?: string | null): string {
+  return [productVariantId, scopeKind, warehouseId ?? "authorized-scope", unitCode, lotId ?? ""].join("|");
 }
 
 export interface InventoryAnalysisResult {
@@ -118,6 +167,11 @@ export interface InventoryAnalysisRecommendation {
   readonly evidenceReferences?: readonly string[] | null;
   readonly categoryId?: string | null;
   readonly categoryLabel?: string | null;
+  readonly productVariantId?: string | null;
+  readonly warehouseId?: string | null;
+  readonly lotId?: string | null;
+  readonly sourceType?: string | null;
+  readonly sourceItemId?: string | null;
 }
 
 export type InventoryAnalysisRecommendationDecision = "Accepted" | "Rejected" | "Deferred";
