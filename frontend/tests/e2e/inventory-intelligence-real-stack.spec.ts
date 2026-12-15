@@ -267,6 +267,22 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     `).trim().split(/\r?\n/).map((line) => line.split("|"));
     expect(additionalFixtures).toHaveLength(4);
     const [secondaryValue, activeMovement, nonmovingProduct, nearExpiryProduct] = additionalFixtures as [string, string, string, string][][];
+    const localizedNamesResponse = await page.request.post(apiUrl("/api/v1/catalog/resolve/batch"), {
+      headers: { "X-CSRF-TOKEN": csrfToken, "X-Legal-Entity-Id": seededEntityId },
+      data: { values: [valueProductId, demandProductId, expiryProductId, nearExpiryProduct[0]] },
+      timeout: 10_000
+    });
+    expect(localizedNamesResponse.ok(), await localizedNamesResponse.text()).toBeTruthy();
+    const localizedNames = await localizedNamesResponse.json() as readonly { variantId: string; nameAr?: string | null; nameEn?: string | null; displayName: string }[];
+    const localizedName = (variantId: string, language: "ar" | "en", fallback: string) => {
+      const item = localizedNames.find((candidate) => candidate.variantId === variantId);
+      return (language === "ar" ? item?.nameAr : item?.nameEn)?.trim() || item?.displayName?.trim() || fallback;
+    };
+    const demandProductNameAr = localizedName(demandProductId, "ar", demandProductName);
+    const demandProductNameEn = localizedName(demandProductId, "en", demandProductName);
+    const expiryProductNameAr = localizedName(expiryProductId, "ar", expiryProductName);
+    const valueProductNameAr = localizedName(valueProductId, "ar", valueProductName);
+    const valueProductNameEn = localizedName(valueProductId, "en", valueProductName);
     const configureProduct = async (fixture: readonly string[], valuation: "Perpetual" | "NonValuated", tracking: "Quantity" | "Lot", defaultWarehouseId: string) => {
       const [productId, , , productName] = fixture;
       const response = await page.request.put(apiUrl(`/api/v1/inventory/legal-entities/${seededEntityId}/profiles/${productId}`), {
@@ -590,13 +606,17 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await expect(page.getByText("أصناف برصيد دون استهلاك مرصود", { exact: true })).toBeVisible();
     const demandCoverageComparison = page.getByTestId("inventory-demand-coverage-comparison");
     await expect(demandCoverageComparison).toBeVisible();
-    await expect(demandCoverageComparison).toContainText(demandProductName);
+    await expect(demandCoverageComparison).toContainText(demandProductNameAr);
     expect(await demandCoverageComparison.locator('[role="img"]').count()).toBeGreaterThan(0);
-    await expect(page.getByText(/تشغيلات منتهية:/)).toBeVisible();
-    await expect(page.getByText(/تشغيلات قاربت الانتهاء:/)).toBeVisible();
-    await expect(page.locator('[data-testid="inventory-recommendation-card"]').first()).toBeInViewport();
+    await expect(demandCoverageComparison).toBeInViewport();
+    const operationalIndicators = page.getByTestId("inventory-intelligence-operational-indicators");
+    await expect(operationalIndicators).toContainText("تشغيلة منتهية");
+    await expect(operationalIndicators).toContainText("تشغيلة قاربت الانتهاء");
+    const overviewExceptions = page.getByTestId("inventory-intelligence-exception-row");
+    expect(await overviewExceptions.count()).toBeGreaterThan(0);
+    await expect(overviewExceptions.first()).toBeVisible();
     await expect(page.getByText("تفصيل المؤشرات بحسب الحالة ووحدة القياس", { exact: true })).toHaveCount(0);
-    await captureAcceptanceScreenshot(page, testInfo, "ar-inventory-overview-1440.png", true);
+    await captureAcceptanceScreenshot(page, testInfo, "ar-inventory-overview-1440.png", false);
 
     const resultResponse = await page.request.get(apiUrl(`/api/v1/analysis/runs/${runId}/result`), { headers: { "X-Legal-Entity-Id": seededEntityId } });
     expect(resultResponse.ok()).toBeTruthy();
@@ -647,12 +667,32 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     expect(historyReads).toBe(0);
     expect(browserEvidenceReads).toBe(0);
     await page.getByRole("tab", { name: "التوافر والعجز" }).click();
-    await expect(page.getByRole("table", { name: "مقارنة الأرصدة والطلب بحسب وحدة القياس" })).toBeVisible();
+    const availabilityTable = page.getByRole("table", { name: "التوافر والطلب بحسب الصنف" });
+    await expect(availabilityTable).toBeVisible();
+    const availabilityHeaders = await availabilityTable.getByRole("columnheader").allTextContents();
+    expect(availabilityHeaders).toEqual(["الصنف", "المتاح", "الطلب المؤكد", "الطلب غير المغطى", "إجراء المراجعة"]);
+    const availabilityRows = availabilityTable.locator("tbody tr");
+    const availabilityRowCount = await availabilityRows.count();
+    expect(availabilityRowCount).toBeGreaterThan(0);
+    const firstAvailabilityRow = availabilityRows.first();
+    expect(await firstAvailabilityRow.locator(".inventory-intelligence-uom").count()).toBe(1);
+    const firstProductBounds = await firstAvailabilityRow.locator("td").first().boundingBox();
+    expect(firstProductBounds?.width ?? 0).toBeGreaterThanOrEqual(240);
+    const availabilityDetails = firstAvailabilityRow.getByRole("button", { name: "تفاصيل الرصيد", exact: true });
+    await availabilityDetails.click();
+    await expect(firstAvailabilityRow.getByRole("button", { name: "إخفاء التفاصيل", exact: true })).toHaveAttribute("aria-expanded", "true");
+    expect(await availabilityTable.locator("tbody tr").count()).toBeGreaterThan(availabilityRowCount);
+    await firstAvailabilityRow.getByRole("button", { name: "إخفاء التفاصيل", exact: true }).click();
+    await expect(firstAvailabilityRow.getByRole("button", { name: "تفاصيل الرصيد", exact: true })).toHaveAttribute("aria-expanded", "false");
+    const availabilitySearch = page.getByLabel("ابحث عن صنف في هذه النتيجة");
+    await availabilitySearch.fill(demandProductNameAr);
+    await expect(availabilityTable).toContainText(demandProductNameAr);
+    await availabilitySearch.clear();
     await captureAcceptanceScreenshot(page, testInfo, "ar-availability-1440.png", false);
     await page.getByRole("tab", { name: "الحركة والأصناف غير المتحركة" }).click();
     const productFilter = page.getByLabel("ابحث عن صنف في هذه النتيجة");
-    await productFilter.fill("A4 Copy Paper");
-    await expect(page.getByText(/A4 Copy Paper 80 gsm/).first()).toBeVisible();
+    await productFilter.fill(valueProductNameAr);
+    await expect(page.getByRole("table", { name: "الحركة المرصودة" })).toContainText(valueProductNameAr);
     await expect(page.getByRole("table", { name: "حقائق النتيجة المحفوظة" }).getByRole("columnheader", { name: "الصنف أو النطاق المسجل" })).toHaveCount(0);
     expect(runPosts).toBe(1);
     const categoryFilter = page.getByRole("button", { name: /^الفئة/ });
@@ -677,14 +717,21 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await page.getByRole("tab", { name: "المخاطر التشغيلية" }).click();
     await expect(page.getByRole("heading", { name: "المخزون المقيد ومخاطر الصلاحية" })).toBeVisible();
     const expiredLotTable = page.getByRole("table", { name: "تشغيلات منتهية الصلاحية" });
-    await expect(expiredLotTable).toContainText(expiryProductName);
+    await expect(expiredLotTable).toContainText(expiryProductNameAr);
     await expect(expiredLotTable).toContainText(expiryLotNumber);
     const nearExpiryLotTable = page.getByRole("table", { name: "تشغيلات قاربت انتهاء الصلاحية" });
-    await expect(nearExpiryLotTable).toContainText(nearExpiryProduct[3]!);
+    await expect(nearExpiryLotTable).toContainText(localizedName(nearExpiryProduct[0]!, "ar", nearExpiryProduct[3]!));
     await expect(nearExpiryLotTable).toContainText(nearLotNumber);
     await captureAcceptanceScreenshot(page, testInfo, "ar-risks-1440.png", false);
     await page.getByRole("tab", { name: "التوصيات" }).click();
     await expect(page.locator('[data-testid="inventory-recommendation-card"]').first()).toBeVisible();
+    const expiredExpiryRecommendation = recommendations.find((item) => item.ruleCode === "expiry.review" && item.lotId === expiryLotId);
+    if (expiredExpiryRecommendation) {
+      const expiredExpiryCard = page.locator('[data-testid="inventory-recommendation-card"]')
+        .filter({ hasText: expiryProductNameAr });
+      await expect(expiredExpiryCard.getByRole("heading", { name: "مراجعة تشغيلة منتهية الصلاحية", exact: true })).toBeVisible();
+      await expect(expiredExpiryCard.getByRole("heading", { name: "مراجعة تشغيلة قاربت انتهاء الصلاحية", exact: true })).toHaveCount(0);
+    }
     await captureAcceptanceScreenshot(page, testInfo, "ar-recommendations-1440.png", false);
     await page.getByRole("tab", { name: "السجل" }).click();
     await expect(page.getByRole("table", { name: "سجل التحليلات المحفوظة" })).toBeVisible();
@@ -700,7 +747,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await page.goto(`/inventory/analysis?runId=${entityScopeValueRunId}&view=value`);
     await expect(page.getByRole("heading", { name: "القيمة الدفترية بحسب العملة" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/نطاق الشركة المصرح به/)).toBeVisible();
-    await expect(page.getByText(valueProductName, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(valueProductNameAr, { exact: true }).first()).toBeVisible();
     expect(runPosts).toBe(1);
     await captureAcceptanceScreenshot(page, testInfo, "ar-financial-values.png", false);
     await page.goto(`/inventory/analysis?runId=${runId}`);
@@ -711,7 +758,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
       `Expected a persisted shortage or redistribution candidate. Rules: ${recommendations.map(item => item.ruleCode).join(",")}`).toBe(true);
     const shortageCard = page.getByTestId("inventory-recommendation-card")
       .filter({ hasText: "مراجعة عجز طلب مؤكد" })
-      .filter({ hasText: demandProductName }).first();
+      .filter({ hasText: demandProductNameAr }).first();
     await expect(shortageCard).toBeVisible();
     await shortageCard.getByRole("button", { name: "التفاصيل والأدلة", exact: true }).click();
     await expect(page.getByText("الدليل المرتبط", { exact: true })).toBeVisible();
@@ -727,6 +774,8 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await page.getByRole("tab", { name: "Overview" }).click();
     await expect(page.getByText("Products with uncovered demand", { exact: true })).toBeVisible();
     await expect(page.getByText("Products with stock and no observed consumption", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("inventory-demand-coverage-comparison")).toContainText(demandProductNameEn);
+    await expect(page.getByTestId("inventory-demand-coverage-comparison")).toBeInViewport();
     await captureAcceptanceScreenshot(page, testInfo, "en-inventory-overview-1440.png", false);
 
     await page.getByRole("button", { name: "Switch to Arabic" }).click();
@@ -735,6 +784,7 @@ test.describe("Inventory Intelligence saved-result-first real-stack journey", ()
     await expect(page.getByTestId("inventory-intelligence-page")).toBeVisible();
     const mobileViewPicker = page.getByRole("button", { name: /أقسام تحليل المخزون/ });
     await expect(mobileViewPicker).toBeVisible();
+    await expect(page.getByTestId("inventory-intelligence-kpis")).toBeInViewport();
     await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await mobileViewPicker.click();

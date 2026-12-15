@@ -119,6 +119,24 @@ export function inventoryProjectionIdentity(productVariantId: string, scopeKind:
   return [productVariantId, scopeKind, warehouseId ?? "authorized-scope", unitCode, lotId ?? ""].join("|");
 }
 
+export function inventoryProductDisplayName(
+  localized: { readonly nameAr?: string | null; readonly nameEn?: string | null; readonly displayName?: string | null } | undefined,
+  savedLabel: string,
+  language: string
+): string {
+  const languageName = language.startsWith("ar") ? localized?.nameAr : localized?.nameEn;
+  return languageName?.trim() || localized?.displayName?.trim() || savedLabel;
+}
+
+export function inventoryExpiryRecommendationRisk(
+  recommendation: Pick<InventoryAnalysisRecommendation, "lotId" | "productVariantId">,
+  lotRisks: InventoryAnalysisProjections["lotRisks"] | undefined
+): "Expired" | "NearExpiry" | null {
+  if (!recommendation.lotId || !lotRisks) return null;
+  return lotRisks.find((risk) => risk.lotId === recommendation.lotId &&
+    (!recommendation.productVariantId || risk.productVariantId === recommendation.productVariantId))?.risk ?? null;
+}
+
 export interface InventoryAnalysisResult {
   readonly runId: string;
   readonly code: typeof INVENTORY_INTELLIGENCE_CODE;

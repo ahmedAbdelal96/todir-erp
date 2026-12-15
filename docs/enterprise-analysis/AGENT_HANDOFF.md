@@ -2,7 +2,7 @@
 
 ## Inventory Intelligence Product UX correction — 2026-12-15
 
-The bounded persisted-projection and UX correction is ready for explicit Product Owner visual acceptance. Final evidence and inspected screenshots: [acceptance package](evidence/inventory-intelligence-projections-20261215/acceptance.md). Real-stack Playwright passed 2/2; analyzer tests 28/28, frontend tests 5/5, TypeScript, architecture/localization, API/Worker Release builds and Vite build passed. Exact tested source SHA and run IDs are pinned in the manifest and evidence record.
+The bounded persisted-projection and UX correction is ready for explicit Product Owner visual acceptance. Final evidence and inspected screenshots: [acceptance package](evidence/inventory-intelligence-projections-20261215/acceptance.md). Visual refinement from `fa9c3188c426b15b105ddd44a33689220501b195` passed real-stack Playwright 2/2, analyzer tests 28/28 retained from unchanged backend behavior, frontend tests 7/7, TypeScript, architecture/localization and Vite build. Fifteen final screenshots were visually inspected; the accepted entity-wide value view displays 37.25 EGP. Human visual approval remains outstanding.
 
 Do not reopen backend Analysis/Inventory engineering or the suspended Inventory Operational Excellence mission. Human visual approval remains outstanding. Production exposure and `MODULE COMPLETE` remain prohibited.
 

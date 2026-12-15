@@ -1,4 +1,417 @@
+.inventory-intelligence-page {
+  gap: 0.65rem !important;
+}
+
+.inventory-intelligence-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.inventory-intelligence-title {
+  margin: 0;
+  color: var(--color-content-primary);
+  font-size: 1.35rem;
+}
+
+.inventory-intelligence-subtitle {
+  margin: 0.15rem 0 0;
+  color: var(--color-content-muted);
+  overflow-wrap: anywhere;
+}
+
+.inventory-intelligence-scope {
+  margin: 0.25rem 0 0;
+  color: var(--color-content-secondary);
+  font-size: 0.8125rem;
+}
+
+.inventory-intelligence-run-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-start: 0.35rem;
+  color: var(--color-content-muted);
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-refresh {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.inventory-intelligence-overview {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.inventory-intelligence-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.55rem;
+}
+
+.inventory-intelligence-kpi {
+  display: grid;
+  align-content: center;
+  gap: 0.15rem;
+  min-height: 4.6rem;
+  padding: 0.55rem 0.8rem;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.65rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.inventory-intelligence-kpi h2 {
+  margin: 0;
+  color: var(--color-content-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.inventory-intelligence-kpi strong {
+  color: var(--color-content-primary);
+  font-size: 1.45rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-intelligence-kpi--value > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+}
+
+.inventory-intelligence-kpi--value strong {
+  font-size: 1.2rem;
+}
+
+.inventory-intelligence-signal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.inventory-intelligence-signal-chips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.75rem;
+  padding: 0.2rem 0.55rem;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  color: var(--color-content-secondary);
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-signal-chips strong {
+  color: var(--color-content-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-intelligence-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 0.85fr);
+  align-items: start;
+  gap: 0.65rem;
+}
+
+.inventory-intelligence-overview-grid > .ui-surface {
+  min-width: 0;
+}
+
+.inventory-intelligence-overview-grid .ui-surface__header,
+.inventory-intelligence-overview-grid .ui-surface > div:first-child {
+  min-width: 0;
+}
+
+.inventory-intelligence-value-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0 0.75rem;
+  padding: 0.65rem 0.8rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.6rem;
+}
+
+.inventory-intelligence-value-summary h3 {
+  margin: 0;
+  color: var(--color-content-secondary);
+  font-size: 0.85rem;
+}
+
+.inventory-intelligence-value-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-intelligence-coverage-row {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.2rem;
+}
+
+.inventory-intelligence-coverage-heading,
+.inventory-intelligence-coverage-values {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+}
+
+.inventory-intelligence-coverage-heading > span {
+  color: var(--color-content-secondary);
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-coverage-bar {
+  display: flex;
+  width: 100%;
+  min-height: 0.8rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+  outline: 1px solid #94a3b8;
+}
+
+.inventory-intelligence-coverage-values {
+  color: var(--color-content-secondary);
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-exception-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inventory-intelligence-exception-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-inline-start: 3px solid #c2410c;
+  border-radius: 0.55rem;
+}
+
+.inventory-intelligence-exception-main {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+  font-size: 0.8rem;
+}
+
+.inventory-intelligence-exception-main > strong,
+.inventory-intelligence-exception-product,
+.inventory-intelligence-exception-next-step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inventory-intelligence-exception-product {
+  color: var(--color-content-primary);
+  font-weight: 600;
+}
+
+.inventory-intelligence-exception-next-step {
+  color: var(--color-content-muted);
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-exception-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+}
+
+.inventory-intelligence-priority {
+  padding: 0.15rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  white-space: nowrap;
+}
+
+.inventory-intelligence-priority--critical,
+.inventory-intelligence-priority--high {
+  color: #9a3412;
+}
+
+.inventory-intelligence-priority--low {
+  color: var(--color-content-muted);
+}
+
+.inventory-intelligence-availability-table .inventory-intelligence-availability-product {
+  min-width: 16rem;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.inventory-intelligence-availability-product > strong {
+  display: block;
+  line-height: 1.3;
+}
+
+.inventory-intelligence-availability-product .inventory-intelligence-uom {
+  display: inline-block;
+  margin-block-start: 0.15rem;
+  color: var(--color-content-muted);
+  font-size: 0.7rem;
+}
+
+.inventory-intelligence-availability-product button {
+  display: block;
+  margin-block-start: 0.2rem;
+}
+
+.inventory-intelligence-availability-table .inventory-intelligence-quantity-cell {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-intelligence-availability-table .inventory-intelligence-availability-details-row td {
+  background: #f8fafc;
+}
+
+.inventory-intelligence-availability-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.25rem;
+  color: var(--color-content-secondary);
+  font-size: 0.8rem;
+}
+
 @media (max-width: 640px) {
+  .inventory-intelligence-page {
+    gap: 0.45rem !important;
+    padding: 0.55rem !important;
+  }
+
+  .inventory-intelligence-header {
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .inventory-intelligence-title {
+    font-size: 1.05rem;
+    line-height: 1.2;
+  }
+
+  .inventory-intelligence-subtitle {
+    display: none;
+  }
+
+  .inventory-intelligence-scope {
+    margin-block-start: 0.15rem;
+    font-size: 0.7rem;
+    line-height: 1.25;
+  }
+
+  .inventory-intelligence-run-meta {
+    gap: 0.15rem 0.35rem;
+    margin-block-start: 0.2rem;
+    font-size: 0.675rem;
+  }
+
+  .inventory-intelligence-refresh button {
+    min-width: 2.1rem;
+    min-height: 2.1rem;
+  }
+
+  .inventory-intelligence-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-intelligence-overview-grid > .ui-surface > div:first-child {
+    padding: 0.65rem 0.75rem !important;
+  }
+
+  .inventory-intelligence-overview-grid > .ui-surface > div:nth-child(2) {
+    padding: 0.65rem 0.75rem !important;
+  }
+
+  .inventory-intelligence-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .inventory-intelligence-kpi {
+    min-height: 3.75rem;
+    padding: 0.4rem 0.55rem;
+    gap: 0.08rem;
+  }
+
+  .inventory-intelligence-kpi h2 {
+    font-size: 0.68rem;
+    line-height: 1.2;
+  }
+
+  .inventory-intelligence-kpi strong {
+    font-size: 1.2rem;
+  }
+
+  .inventory-intelligence-kpi--value {
+    grid-column: 1 / -1;
+    min-height: 3.2rem;
+  }
+
+  .inventory-intelligence-kpi--value strong {
+    font-size: 1.05rem;
+  }
+
+  .inventory-intelligence-signal-chips {
+    gap: 0.25rem;
+  }
+
+  .inventory-intelligence-signal-chips > span {
+    min-height: 1.55rem;
+    padding: 0.1rem 0.42rem;
+    font-size: 0.68rem;
+  }
+
+  .inventory-intelligence-exception-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+    padding: 0.4rem 0.5rem;
+  }
+
+  .inventory-intelligence-exception-actions {
+    justify-content: flex-start;
+  }
+
+  .inventory-intelligence-coverage-values > span {
+    font-size: 0.7rem;
+  }
+
+  .inventory-intelligence-availability-table {
+    min-width: 760px;
+  }
+
   .inventory-intelligence-mobile-view-picker {
     display: block !important;
   }

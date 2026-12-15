@@ -9,6 +9,9 @@ import {
   inventoryAnalysisRequestSignature,
   isExactInventoryAnalysisMatch,
   inventoryProjectionIdentity,
+  inventoryProductDisplayName,
+  inventoryExpiryRecommendationRisk,
+  type InventoryAnalysisProjections,
   type InventoryAnalysisRun,
   type InventoryAnalysisRunRequest,
   type InventoryAnalysisResult
@@ -95,5 +98,24 @@ describe("Inventory Intelligence frontend contract", () => {
     assert.notEqual(first, inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-2", "KG"));
     assert.notEqual(first, inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "EA"));
     assert.notEqual(inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG", "lot-a"), inventoryProjectionIdentity("product-1", "Warehouse", "warehouse-1", "KG", "lot-b"));
+  });
+
+  it("uses available Catalog names for the current locale and preserves the saved label as fallback", () => {
+    const product = { variantId: "variant-1", displayName: "Display name", nameAr: "اسم الصنف", nameEn: "Product name" };
+    assert.equal(inventoryProductDisplayName(product, "Saved label", "ar-EG"), "اسم الصنف");
+    assert.equal(inventoryProductDisplayName(product, "Saved label", "en-US"), "Product name");
+    assert.equal(inventoryProductDisplayName({ displayName: "Display name" }, "Saved label", "ar"), "Display name");
+    assert.equal(inventoryProductDisplayName(undefined, "Saved label", "en"), "Saved label");
+  });
+
+  it("labels expiry recommendations only from the matching persisted lot risk", () => {
+    const lotRisks: InventoryAnalysisProjections["lotRisks"] = [
+      { productVariantId: "product-a", productLabel: "Product A", categoryId: null, categoryLabel: null, warehouseId: "warehouse-a", warehouseLabel: "Warehouse A", lotId: "lot-expired", lotNumber: "EXP-1", expiresOn: "2026-12-01", quantity: "4", unitCode: "EA", risk: "Expired" },
+      { productVariantId: "product-a", productLabel: "Product A", categoryId: null, categoryLabel: null, warehouseId: "warehouse-a", warehouseLabel: "Warehouse A", lotId: "lot-near", lotNumber: "NEAR-1", expiresOn: "2026-12-31", quantity: "2", unitCode: "EA", risk: "NearExpiry" }
+    ];
+    assert.equal(inventoryExpiryRecommendationRisk({ lotId: "lot-expired", productVariantId: "product-a" }, lotRisks), "Expired");
+    assert.equal(inventoryExpiryRecommendationRisk({ lotId: "lot-near", productVariantId: "product-a" }, lotRisks), "NearExpiry");
+    assert.equal(inventoryExpiryRecommendationRisk({ lotId: "lot-expired", productVariantId: "product-b" }, lotRisks), null);
+    assert.equal(inventoryExpiryRecommendationRisk({ lotId: null, productVariantId: null }, lotRisks), null);
   });
 });
