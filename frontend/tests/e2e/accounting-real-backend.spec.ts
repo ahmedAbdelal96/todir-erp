@@ -8,7 +8,7 @@ test.describe('Accounting Real-Backend Full-Stack Verification Suite', () => {
     const csrfRes = await request.get(`${REAL_BACKEND_URL}/api/v1/auth/csrf`);
     const { token } = await csrfRes.json();
     const loginRes = await request.post(`${REAL_BACKEND_URL}/api/v1/auth/login`, {
-      data: { email: 'admin@atlas.com', password: 'TodirDev2026!' },
+      data: { email: 'admin@atlas.com', password: (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!') },
       headers: { 'X-CSRF-TOKEN': token }
     });
     expect(loginRes.status()).toBe(200);
@@ -25,7 +25,7 @@ test.describe('Accounting Real-Backend Full-Stack Verification Suite', () => {
     const csrfRes = await request.get(`${REAL_BACKEND_URL}/api/v1/auth/csrf`);
     const { token } = await csrfRes.json();
     await request.post(`${REAL_BACKEND_URL}/api/v1/auth/login`, {
-      data: { email: 'admin@atlas.com', password: 'TodirDev2026!' },
+      data: { email: 'admin@atlas.com', password: (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!') },
       headers: { 'X-CSRF-TOKEN': token }
     });
 
@@ -45,7 +45,7 @@ test.describe('Accounting Real-Backend Full-Stack Verification Suite', () => {
     const csrfRes = await request.get(`${REAL_BACKEND_URL}/api/v1/auth/csrf`);
     const { token } = await csrfRes.json();
     await request.post(`${REAL_BACKEND_URL}/api/v1/auth/login`, {
-      data: { email: 'admin@atlas.com', password: 'TodirDev2026!' },
+      data: { email: 'admin@atlas.com', password: (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!') },
       headers: { 'X-CSRF-TOKEN': token }
     });
 
@@ -68,7 +68,7 @@ test.describe('Accounting Real-Backend Full-Stack Verification Suite', () => {
     const csrfRes = await request.get(`${REAL_BACKEND_URL}/api/v1/auth/csrf`);
     const { token } = await csrfRes.json();
     await request.post(`${REAL_BACKEND_URL}/api/v1/auth/login`, {
-      data: { email: 'admin@atlas.com', password: 'TodirDev2026!' },
+      data: { email: 'admin@atlas.com', password: (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!') },
       headers: { 'X-CSRF-TOKEN': token }
     });
 
@@ -82,7 +82,7 @@ test.describe('Accounting Real-Backend Full-Stack Verification Suite', () => {
     const csrfRes = await request.get(`${REAL_BACKEND_URL}/api/v1/auth/csrf`);
     const { token } = await csrfRes.json();
     await request.post(`${REAL_BACKEND_URL}/api/v1/auth/login`, {
-      data: { email: 'admin@atlas.com', password: 'TodirDev2026!' },
+      data: { email: 'admin@atlas.com', password: (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!') },
       headers: { 'X-CSRF-TOKEN': token }
     });
 

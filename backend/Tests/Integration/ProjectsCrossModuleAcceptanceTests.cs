@@ -101,7 +101,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Contains("FinancialFiguresRestricted", restricted.Issues);
         Assert.All(restricted.Values, v => Assert.Equal("ActivityCount", v.Kind));
         Assert.Null(await statements.ReadAsync(AtlasTenant, Guid.NewGuid(), project, actor.ActorId, actor.MembershipId, permissions, true, CancellationToken.None));
-        var portfolio = await statements.PortfolioAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "PRJ-C01", CancellationToken.None);
+        var portfolio = await statements.PortfolioAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "PRJ-C01", false, CancellationToken.None);
         var portfolioCount = await ScalarAsync(sourceConnection, """
             select count(*) from business_construction.construction_document
             where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and kind='certificates' and state='Certified'

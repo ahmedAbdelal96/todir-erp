@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Surface } from "../../../../components/pages/surface.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
@@ -28,10 +28,13 @@ import type { ExpenseCardTransactionDto } from "../../types.ts";
 
 export interface ExpensesSelfServiceTabProps {
   readonly legalEntityId: string;
+  readonly contextProjectId?: string | undefined;
+  readonly contextLabel?: string | undefined;
+  readonly initialAction?: "new-expense" | undefined;
 }
 
 export function ExpensesSelfServiceTab({
-  legalEntityId
+  legalEntityId, contextProjectId, contextLabel, initialAction
 }: ExpensesSelfServiceTabProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
   const isMobile = useIsMobile(768);
@@ -45,6 +48,9 @@ export function ExpensesSelfServiceTab({
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
   const [isNewExpenseOpen, setIsNewExpenseOpen] = useState(false);
   const [isRequestAdvanceOpen, setIsRequestAdvanceOpen] = useState(false);
+  useEffect(() => {
+    if (initialAction === "new-expense") setIsNewExpenseOpen(true);
+  }, [initialAction]);
   const [selectedCard, setSelectedCard] = useState<ExpenseCardTransactionDto | null>(null);
 
   const myExpensesQuery = useMyExpensesQuery(legalEntityId, {
@@ -800,6 +806,8 @@ export function ExpensesSelfServiceTab({
         onClose={() => setIsNewExpenseOpen(false)}
         legalEntityId={legalEntityId}
         isSelfService={true}
+        projectId={contextProjectId}
+        contextLabel={contextLabel}
       />
 
       <RequestAdvanceModal

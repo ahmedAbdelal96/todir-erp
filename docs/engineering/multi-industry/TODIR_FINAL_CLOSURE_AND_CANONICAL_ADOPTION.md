@@ -467,20 +467,22 @@ The Product Owner authorized independent C01–C09 implementation and first-cons
 
 Construction owns commercial and operational records. Projects, Purchasing, Invoicing, Payments, Catalog, Directory and Subledger retain their respective source ownership. The three architect skills and root, backend and frontend manuals were consulted for the integrated mission. The Construction pack and W2 §13.5 govern scope.
 
-Implementation and verification are in progress. The next executable action is the grouped disposable PostgreSQL acceptance run, followed by focused browser evidence and applicable final gates after the last relevant change. Specialist-dependent effects remain gated pending their documented owners and evidence. The final disposition and original scenario ledger will be recorded here after verification.
+The W3-R1 completion mission continued from branch baseline `cd56df4b5552343e3dc4c3c0a2adcdaf6ce7749f`. F0, W1 and W2 remain closed. The branch was not merged to `dev`; W4 was not started. See the verified completion boundary below for current evidence, remaining work and the exact next action.
 
 
 ### W3 verification and delivery boundary
 
-Starting baseline `74cdc66fcc8303355ffa4bb37b5b9b6c297d7785` on `feature/multi-industry-erp`. Root/backend/frontend manuals, Product Engineering Principles and all three architect Skills were applied. C01–C09 implementation is described in the [Construction pack](../../modules/33_ERP_SAAS_CONSTRUCTION_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md). The owner packs for Directory, Catalog, Sales, Projects, Purchasing, Invoicing, Payments and Subledger record their adopted seams.
+Starting baseline `cd56df4b5552343e3dc4c3c0a2adcdaf6ce7749f` on `feature/multi-industry-erp`. Root/backend/frontend manuals, Product Engineering Principles and all three architect Skills were applied. The canonical scope remains C01–C09 in the [Construction pack](../../modules/33_ERP_SAAS_CONSTRUCTION_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md). F0, W1 and W2 were not reopened. No merge to `dev` or W4 implementation occurred.
 
-The isolated PostgreSQL runner applied or verified 353 ordered scripts across 31 manifests. Development Seed completed, including corrected active Directory roles for W3 counterparties. Eight of nine checks passed in the grouped run. The isolated assignment fixture was corrected for repeatability and passed its focused rerun. Focused PostgreSQL checks cover award and quotation replay, source-aware customer billing, subcontract invoice handoff, independent rates, allocation caps, retention and close constraints, concurrent certification, and permission-aware cached statements. No shared database was reset.
+The isolated PostgreSQL runner applied 354 ordered scripts across 31 manifests and seeded Development data. The final focused backend batch passed 6/6 after the last backend change: exact BM01 line allocation 400 self / 350 subcontract A / 250 subcontract B with the cap enforced; independent certification rates; certificate concurrency/scope; retention release against held balance; seeded source statements and scope; and entitlement idempotency plus site handover rejection of unverified file refs, completion without attachments, and append-only correction. Backend integration build passed with 0 warnings and 0 errors. No shared database was reset.
 
-The real-stack Construction browser spec passed 4/4 against isolated PostgreSQL and API. It verifies anonymous denial, Arabic portfolio and statement refresh, mobile overflow, English site creation/completion, and registered routes. Five screens were visually inspected. Local evidence is under `artifacts/test-results/construction-w3/` with files `01-portfolio-ar.png`, `02-statement-ar.png`, `03-statement-mobile-ar.png`, `04-site-editor-en.png`, and `05-site-completed-en.png`. Visual self-review passed for these screens only. Human Product/UX acceptance remains outstanding.
+Four fresh screenshots were captured and visually inspected under `artifacts/test-results/construction-w3r1/`: `01-portfolio-ar.png`, `02-statement-ar.png`, `03-statement-mobile-ar.png`, and `04-site-editor-en.png`. They show the Arabic portfolio, Arabic desktop and mobile statement, and English site editor. They do not prove source drilldown, saved expense, or handover file upload. The Construction real-stack test reached the expense dialog but failed because i18next displayed the literal interpolation placeholder. The defect was corrected by using `siteName`; a localization test now proves exact English and Arabic output. Localization passed 4/4 and frontend TypeScript passed after that last source change. A fresh real-stack rerun was not possible because the documented Development database at port 15432 was unavailable; the local PostgreSQL on port 5432 rejected the configured `erp_app` credentials. The prior disposable acceptance database was cleaned after stopping the broad browser run.
 
-The full Playwright gate was attempted with 443 collected tests. It was interrupted after at least 23 unrelated failures had been reported, including accessibility timeouts and legacy accounting tests. The isolated API also lacked RabbitMQ and the AnalysisWorker. The suite did not complete and has no passing total. No unrelated module was reopened. Frontend architecture, typecheck, build and unit tests passed, as did localization, module architecture, API drift and database policy checks. The final frontend run followed the reference-picker fix. The database migration policy covered 356 SQL files.
+The single broad Playwright attempt collected 443 tests and was manually interrupted at 185/443 while a 15-minute Inventory interaction-matrix measurement was still running. At least 74 failures had been reported. Observed failure groups included effective-access 401s on legacy Accounting/Expenses journeys, route/text selector mismatches in HR/Expenses/Inventory/FinBase, an absent seeded Inventory identity (`staff-027@atlas.com`), Inventory movement-count drift (27 vs 26), and transfer shipment 400 responses. These are unresolved test, environment or product failures, not certified pre-existing baseline failures because no baseline comparison was performed. The specific Construction regression found in that run is fixed in source but lacks a fresh real-stack retest. The broad browser gate therefore remains incomplete and non-passing. Owned disposable PostgreSQL, RabbitMQ, MinIO and ClamAV resources were verified and cleaned. Do not repeat the whole suite merely to recheck the interpolation correction.
 
-**Independent W3 engineering status — NOT COMPLETE.** The implemented paths and focused proofs do not establish the full independent acceptance chain. Contextual site expense/advance operations currently link to their owner areas without a complete prefilled site workflow, statement source drilldown and Planning/Banking coverage remain incomplete, and complete handover evidence and six-state/role UX journeys need positive verification. The full browser gate is unresolved. Do not mark the complete module ready for release.
+**Independent W3 engineering status — NOT COMPLETE.** Independently executable scope remains open. The contextual site-expense path has not been shown saved exactly once after reload; employee advance issuance, advance-linked expense and return, actual payment/collection, contextual purchase/stock and site-cost linkage, labor/equipment actual-cost linkage, source-record drilldown for invoices/open items/cash, and complete portfolio coverage for cost/commitments/invoiced/collected/obligations/forecast remain incomplete. Handover file verification and browser correction recovery lack live-stack proof. Planning/Banking source coverage, six UI states, narrow-role positive access and the required grouped browser journeys remain unverified. Do not mark the complete module ready for release.
+
+**Resume checkpoint — 2026-12-15.** Authorized scope is the unfinished independent W3 C01–C09 work on `feature/multi-industry-erp`; F0/W1/W2 stay closed and W4 remains handoff-only. Verified work includes the portfolio/contract-value projection, contract source rows, site contextual expense project linkage, the site handover API and correction guard, BM01 and the focused 6/6 PostgreSQL batch above. The latest change fixed English/Arabic expense-context interpolation and added exact translation assertions; localization is 4/4 and frontend typecheck passes. The focused real browser proof and all outstanding owner workflows remain unfinished. Current test limitation is the unavailable configured Development database on port 15432; port 5432 rejected the configured `erp_app` credentials. The broad Playwright run is incomplete at 185/443 and is not a passing gate. Next, restore access to the repository Development database without mutating unrelated databases, run only the affected Construction real-stack acceptance, then continue the remaining owner integrations and exact scenario ledger gaps. Valid evidence is limited to the 6/6 PostgreSQL result, backend build, 4/4 localization tests, frontend typecheck, and the four visually inspected screenshots named above. No evidence for the saved expense, upload, or full browser gate is valid after the last UI change.
 
 **Specialist-dependent positive requirements.** G-F1 requires approved noncash third-party and custody/AP settlement and reversals. G-F2 requires signed customer/vendor retention, advance recovery, deductions, due schedules and correction vectors. G-F3 requires jurisdiction-specific tax and legal invoice policy. G-F4 requires recognition, principal/agent and WIP accounting decisions. G-F5 requires authoritative nonowned material custody, issues, returns, chargebacks and valuation. G-F6 requires approved labor/equipment cost allocation without double counting. G-F7 engineering adoption is recorded for implemented seams only. G-F8 requires human pilot and policy validation. Preserve X04–X08 and P01–P15 exactly as recorded in the pack and design freeze.
 
@@ -492,8 +494,8 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 
 | ID | Disposition and evidence boundary |
 |---|---|
-| BM01 | P · source-line assignment cap tested; exact 400/350/250 oracle remains unproven |
-| BM02 | P · PostgreSQL verifies 70,000 upstream and 40,500 downstream at independent rates; the complete measured-work scenario remains open |
+| BM01 | P · PostgreSQL exact 400 self / 350 subcontract A / 250 subcontract B allocation and cap oracle passed; full measured-work browser journey remains open |
+| BM02 | P · PostgreSQL verified 70,000 upstream and 40,500 downstream at independent rates; complete measured-work journey remains open |
 | BM03 | G · nonowned custody and valuation await G-F5 |
 | BM04 | P · counterparty identity and direction stored per contract |
 | BM05 | P · fee basis and managed spend recorded; exact eligible-basis oracle unproven |
@@ -524,7 +526,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | UX04 | P · source-line allocation cap tested; overlap UX not separately accepted |
 | UX05 | G · Inventory owner receipt remains subject to valid owner prerequisites and G-F5 for nonowned stock |
 | UX06 | G · stock owner issues and returns retain owner controls; nonowned custody awaits G-F5 |
-| UX07 | P · contextual Expenses link available; complete site expense journey unproven |
+| UX07 | P · contextual owner link carries project/site label and project context; exact-once saved expense and statement source proof remain open; i18next interpolation correction passed localization tests only |
 | UX08 | P · funding attribution and owner Payments links; exact allocation oracle unproven |
 | UX09 | G · ordinary Expenses operations linked; custody-to-AP awaits G-F1 |
 | UX10 | P · owner routes available; multi-owner cash purchase orchestration unproven |
@@ -535,7 +537,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | UX15 | G · Payments/Subledger owner effects retain controls; exceptional settlement awaits G-F1 |
 | UX16 | G · commercial correction history supported; posted reversal awaits G-F2 |
 | UX17 | P · scoped cached project statement tested; complete source and drilldown coverage unproven |
-| UX18 | P · site completion and contract termination tested; full handover evidence journey unproven |
+| UX18 | P · backend handover validation, no-attachment completion and append-only correction passed PostgreSQL tests; verified file upload/download and browser recovery remain unproven |
 | UX19 | G · safe mapped text preview and owner opening supported; stock/custody migration awaits G-F5 |
 | U01 | P · ordinary Expenses owner path available; exact custody balance not verified |
 | U02 | P · ordinary expense owner path available; personal reimbursement vector unverified |
@@ -545,7 +547,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | U06 | G · external observation supported; lawful settlement awaits G-F1 |
 | U07 | G · daily activity capture available; automated owner costing awaits G-F6 |
 | U08 | P · subcontract direct agreement and certificate path tested |
-| U09 | P · selected source-line cap tested; full self-plus-two allocation oracle unverified |
+| U09 | P · exact self-plus-two allocation oracle 400/350/250 and cap passed PostgreSQL; full work/certificate journey remains open |
 | U10 | P · current/cumulative and mixed bases implemented; exact delta oracle unverified |
 | U11 | G · commercial cap and partial billing tested; financial retention/recovery awaits G-F2 |
 | U12 | G · linked commercial corrections supported; posted owner corrections await G-F2 |
@@ -556,7 +558,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | U17 | G · mapping preview and financial opening supported; full workbook/stock reconciliation awaits G-F5 |
 | U18 | P · completion and outstanding contract obligations distinguished; retention UI oracle unverified |
 | U19 | P · permission-driven routes and anonymous denial verified; narrow-role positive browser proof outstanding |
-| U20 | P · Arabic desktop/mobile and English site journey passed; keyboard-only full journey unverified |
+| U20 | P · Arabic portfolio/statement desktop/mobile and English site editor screenshots inspected; keyboard-only and completed-site handover journey unverified |
 | U21 | P · partial source warnings visible in browser; six-state matrix unverified |
 | U22 | P · direct flow supported; configured genuine approval journey unverified |
 

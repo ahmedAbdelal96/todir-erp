@@ -21,13 +21,17 @@ export interface NewExpenseModalProps {
   readonly onClose: () => void;
   readonly legalEntityId: string;
   readonly isSelfService?: boolean;
+  readonly projectId?: string | undefined;
+  readonly contextLabel?: string | undefined;
 }
 
 export function NewExpenseModal({
   isOpen,
   onClose,
   legalEntityId,
-  isSelfService = false
+  isSelfService = false,
+  projectId,
+  contextLabel
 }: NewExpenseModalProps): React.JSX.Element {
   const { t } = useTranslation("expenses");
   const legalEntityContext = useOptionalLegalEntityContext();
@@ -210,7 +214,8 @@ export function NewExpenseModal({
           paymentSource,
           categoryVersionId: activeVersionId,
           businessPurpose: finalPurpose,
-          description: description.trim() || null
+          description: description.trim() || null,
+          projectId: projectId ?? null
         });
       } else {
         createdExpense = await createMutation.mutateAsync({
@@ -222,7 +227,8 @@ export function NewExpenseModal({
           paymentSource,
           categoryVersionId: activeVersionId,
           businessPurpose: finalPurpose,
-          description: description.trim() || null
+          description: description.trim() || null,
+          projectId: projectId ?? null
         });
       }
 
@@ -331,6 +337,7 @@ export function NewExpenseModal({
       }
     >
       <form onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        {contextLabel && <p role="status">{t("modals.newExpense.constructionContext", { siteName: contextLabel })}</p>}
         {error && (
           <div
             style={{

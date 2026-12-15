@@ -57,10 +57,24 @@ export const constructionApi = {
   create(entityId: string, collection: ConstructionCollection, body: ConstructionCommand | { projectId: string; siteCode: string; displayName: string }, key: string): Promise<ConstructionDocument | ConstructionSite> {
     return httpClient(base(entityId) + "/" + collection, { ...commandOptions(key), body: JSON.stringify(body) });
   },
-  action(entityId: string, collection: ConstructionCollection, id: string, action: string, body: unknown, key: string): Promise<ConstructionDocument> {
+  action(entityId: string, collection: ConstructionCollection, id: string, action: string, body: unknown, key: string): Promise<ConstructionDocument | ConstructionSite> {
     return httpClient(base(entityId) + "/" + collection + "/" + encodeURIComponent(id) + "/actions/" + encodeURIComponent(action), {
       ...commandOptions(key), body: JSON.stringify(body)
     });
+  },
+  async uploadHandoverEvidence(entityId: string, siteId: string, file: File): Promise<string> {
+    const intent = await httpClient<{ fileRef: string; url: string; fields: Record<string, string> }>(
+      base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/handover-evidence/upload-intents", {
+        method: "POST", body: JSON.stringify({ fileName: file.name, contentType: file.type || "application/octet-stream", sizeBytes: file.size })
+      });
+    const form = new FormData();
+    for (const [key, value] of Object.entries(intent.fields)) form.append(key, value);
+    form.append("file", file);
+    const response = await fetch(intent.url, { method: "POST", body: form });
+    if (!response.ok) throw new Error("construction.handover_upload_failed");
+    await httpClient<{ fileRef: string; ready: boolean }>(base(entityId) + "/sites/" + encodeURIComponent(siteId) +
+      "/handover-evidence/uploads/" + encodeURIComponent(intent.fileRef) + "/complete", { method: "POST", body: "{}" });
+    return intent.fileRef;
   },
   async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
     if (kind === "sites") {

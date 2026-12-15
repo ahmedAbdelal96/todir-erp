@@ -67,7 +67,7 @@ async function ensureAuthenticated(page: Page) {
   } else {
     const emailInput = page.locator('#login-email, input[type="email"]');
     if (await emailInput.isVisible({ timeout: 2000 }).catch(() => false)) {
-      const password = process.env.SEED_DEFAULT_PASSWORD || 'TodirDev2026!';
+      const password = process.env.SEED_DEFAULT_PASSWORD || (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
       await emailInput.fill('admin@atlas.com');
       const pwdInput = page.locator('#login-password, input[type="password"]');
       await pwdInput.fill(password);

@@ -6,6 +6,7 @@ import { Button } from "../../../components/primitives/button.tsx";
 import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { TextArea } from "../../../components/primitives/text-area.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
+import { FileInput } from "../../../components/primitives/file-input.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
@@ -23,12 +24,12 @@ import { ReferenceLabel } from "../components/reference-label.tsx";
 import { ReferencePicker } from "../components/reference-picker.tsx";
 import { DecimalField } from "../components/decimal-field.tsx";
 import { isNonnegativeDecimal } from "../boq-import.ts";
-import type { ConstructionCollection, ConstructionDetails, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
+import type { ConstructionCollection, ConstructionDetails, ConstructionDocument, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
 import styles from "../construction.module.css";
 
 const actionLabels: Record<ConstructionAction, string> = {
   issue: "issue", award: "award", agree: "agree", revise: "revise", certify: "certify",
-  dispute: "dispute", correct: "correct", complete: "complete", close: "close", cancel: "cancelRecord",
+  dispute: "dispute", correct: "correct", "correct-handover": "correctHandover", complete: "complete", close: "close", cancel: "cancelRecord",
   validate: "validate", apply: "apply", handoff: "handoff", allocate: "allocate", "link-project": "linkProject", "reconcile-owner": "reconcileOwner", quote: "quote", terminate: "terminate"
 };
 
@@ -114,6 +115,12 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
   const [ownerBatch, setOwnerBatch] = useState("");
   const [ownerMapping, setOwnerMapping] = useState<Record<string, string>>({});
   const [allocations, setAllocations] = useState<Array<{ projectId: string; amount: string }>>([]);
+  const [handoverDate, setHandoverDate] = useState("");
+  const [handoverScope, setHandoverScope] = useState("");
+  const [handoverRecipient, setHandoverRecipient] = useState("");
+  const [handoverUnresolved, setHandoverUnresolved] = useState("");
+  const [handoverObligations, setHandoverObligations] = useState("");
+  const [handoverFiles, setHandoverFiles] = useState<File[]>([]);
   const key = useRef(generateKey());
   const query = useQuery({
     queryKey: ["construction", scopeKey, collection, "detail", id],
@@ -136,9 +143,24 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
         version: query.data!.version, subledgerBatchId: ownerBatch,
         rows: Object.entries(ownerMapping).filter(([, value]) => Boolean(value)).map(([rowKey, ownerRowKey]) => ({ rowKey, ownerRowKey }))
       }, key.current);
+      const handoverAction = collection === "sites" && (action === "complete" || action === "correct-handover");
+      const evidenceFileRefs = handoverAction
+        ? await Promise.all(handoverFiles.map(file => constructionApi.uploadHandoverEvidence(entityId, id, file)))
+        : undefined;
+      const existingEvidenceRefs = action === "correct-handover"
+        ? ((query.data as (ConstructionDocument & { handover?: import("../types.ts").ConstructionSite["handover"] }) | undefined)?.handover?.evidenceFileRefs ?? [])
+        : [];
       return constructionApi.action(entityId, collection, id, action!, {
       version: query.data!.version,
       ...(reason.trim() ? { reason: reason.trim() } : {}),
+      ...(handoverAction ? { details: {
+        handedOverOn: handoverDate,
+        workScope: handoverScope.trim(),
+        recipient: handoverRecipient.trim(),
+        unresolvedItems: handoverUnresolved.split("\n").map(item => item.trim()).filter(Boolean),
+        outstandingContractualObligations: handoverObligations.split("\n").map(item => item.trim()).filter(Boolean),
+        evidenceFileRefs: [...existingEvidenceRefs, ...(evidenceFileRefs ?? [])]
+      } } : {}),
       ...(action === "handoff" ? { details: {
         ...(invoiceNumber.trim() ? { supplierInvoiceNumber: invoiceNumber.trim() } : {}),
         ...(invoiceDate ? { supplierInvoiceDate: invoiceDate } : {}),
@@ -169,21 +191,29 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
     setQuoteDate(getLocalDateInputValue(new Date(), timeZone)); setQuoteValidUntil("");
     setOwnerSearchInput(""); setOwnerSearch(""); setOwnerBatch(""); setOwnerMapping({});
     setAllocations(query.data?.details.allocations?.map(item => ({ ...item, amount: String(item.amount) })) ?? [{ projectId: "", amount: "" }]);
+    const handover = collection === "sites" ? (query.data as ConstructionDocument & { handover?: import("../types.ts").ConstructionSite["handover"] } | undefined)?.handover : undefined;
+    setHandoverDate(handover?.handedOverOn ?? getLocalDateInputValue(new Date(), timeZone));
+    setHandoverScope(handover?.workScope ?? ""); setHandoverRecipient(handover?.recipient ?? "");
+    setHandoverUnresolved(handover?.unresolvedItems.join("\n") ?? "");
+    setHandoverObligations(handover?.outstandingContractualObligations.join("\n") ?? "");
+    setHandoverFiles([]);
     mutation.reset();
     setAction(next);
   };
   const record = query.data;
   const details = record?.details;
+  const siteHandover = collection === "sites" ? (record as (ConstructionDocument & { handover?: import("../types.ts").ConstructionSite["handover"] }) | undefined)?.handover : undefined;
   const permission = writePermission(collection);
   const canManage = typeof permission === "string" ? can(permission) : canAll(...permission.allOf);
   const canReconcile = canAll("construction.opening.manage", "construction.finance.read", "subledger.opening.manage");
   const canHandoff = can("construction.finance.manage") && (details?.direction === "Customer"
     ? canAll("projects.billing.manage", "invoicing.customer_invoice.create")
     : details?.direction === "Subcontract" && canAll("purchasing.invoice.create_from_po", "invoicing.supplier_invoice.create"));
-  const needsReason = action === "cancel" || action === "dispute" || action === "terminate";
+  const needsReason = action === "cancel" || action === "dispute" || action === "terminate" || action === "correct-handover";
   const errorMessage = mutation.error instanceof ApiError && mutation.error.status === 409
     ? text("messages.conflict") : mutation.error instanceof ApiError && mutation.error.status === 403
-      ? text("messages.forbidden") : text("messages.saveError");
+      ? text("messages.forbidden") : mutation.error instanceof Error && mutation.error.message === "construction.handover_upload_failed"
+        ? text("messages.handoverUploadFailed") : text("messages.saveError");
   const backPath = collection === "sites" ? "/construction" : "/construction/" + collection;
   return (
     <ConstructionFrame title={record?.name ?? text("tasks." + collection)}
@@ -195,6 +225,17 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
             {collection === "certificates" && <Button variant="secondary" onPress={() => window.print()}>{text("actions.print")}</Button>}
           </div>
           <dl className={styles.details}>
+            {siteHandover && <>
+              <div><dt>{text("fields.handoverDate")}</dt><dd><bdi>{formatDate(siteHandover.handedOverOn, { locale: currentIntlLocale() })}</bdi></dd></div>
+              <div><dt>{text("fields.handedOverScope")}</dt><dd>{siteHandover.workScope}</dd></div>
+              <div><dt>{text("fields.recipient")}</dt><dd>{siteHandover.recipient}</dd></div>
+              <div><dt>{text("fields.unresolvedItems")}</dt><dd>{siteHandover.unresolvedItems.length ? siteHandover.unresolvedItems.join("، ") : text("messages.noneRecorded")}</dd></div>
+              <div><dt>{text("fields.outstandingObligations")}</dt><dd>{siteHandover.outstandingContractualObligations.length ? siteHandover.outstandingContractualObligations.join("، ") : text("messages.noneRecorded")}</dd></div>
+              <div><dt>{text("fields.handoverDocuments")}</dt><dd>{siteHandover.evidenceFileRefs.length
+                ? siteHandover.evidenceFileRefs.map((fileRef, index) => <React.Fragment key={fileRef}>{index > 0 ? " · " : ""}<a href={`/api/v1/construction/legal-entities/${encodeURIComponent(entityId)}/sites/${encodeURIComponent(id)}/handover-evidence/${encodeURIComponent(fileRef)}/download`}>{text("fields.handoverDocument")} {index + 1}</a></React.Fragment>)
+                : text("messages.noHandoverDocuments")}</dd></div>
+              {siteHandover.correctionReason && <div><dt>{text("fields.correctionReason")}</dt><dd>{siteHandover.correctionReason}</dd></div>}
+            </>}
             {record.projectId && <div><dt>{text("fields.project")}</dt><dd><ReferenceLabel kind="projects" id={record.projectId} /></dd></div>}
             {record.siteId && <div><dt>{text("fields.site")}</dt><dd><ReferenceLabel kind="sites" id={record.siteId} /></dd></div>}
             {record.contractId && <div><dt>{text("fields.contract")}</dt><dd><ReferenceLabel kind="contracts" id={record.contractId} /></dd></div>}
@@ -233,6 +274,15 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               {text(destination.id === "payments-overview" ? "actions.openPayments" : "actions.openExpenses")}
             </Link>)}
           </div>}
+          {collection === "sites" && record.projectId && <div className={styles.actions}>
+            {EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
+              const context = record.name;
+              const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionContext: context });
+              return <React.Fragment key={destination.id}>
+                <Link to={destination.path + "?" + expenseParams.toString()}>{text("actions.recordSiteExpense")}</Link>
+              </React.Fragment>;
+            })}
+          </div>}
           {collection === "certificates" && <div className={styles.stack}>
             <dl className={styles.details}>{(["grossAmount", "adjustmentTotal", "netAmount"] as const).map(field =>
               <div key={field}><dt>{text("fields." + field)}</dt><dd><Money value={details[field]} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>)}</dl>
@@ -244,6 +294,7 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
           <div className={styles.actions}>{availableActions(collection, record.state)
             .filter(item => item === "reconcile-owner" ? canReconcile : canManage)
             .filter(item => item !== "handoff" || (canHandoff && details.handoffState === "Ready"))
+            .filter(item => item !== "correct-handover" || Boolean(siteHandover))
             .filter(item => item !== "link-project" || !record.projectId)
             .filter(item => item !== "quote" || (can("sales.quotation.create") && !details.quotationId))
             .filter(item => !(collection === "certificates" && (item === "revise" || item === "correct") &&
@@ -255,6 +306,15 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
         <form className={styles.stack} onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
           <p>{text(action === "handoff" ? "messages.handoff" : "messages.confirm")}</p>
           {action === "award" && <TextField label={text("fields.awardedOn")} type="date" value={awardedOn} onChange={setAwardedOn} isRequired />}
+          {collection === "sites" && (action === "complete" || action === "correct-handover") && <div className={styles.stack}>
+            {action === "correct-handover" && <p>{text("messages.correction")}</p>}
+            <TextField label={text("fields.handoverDate")} type="date" value={handoverDate} onChange={setHandoverDate} isRequired />
+            <TextArea label={text("fields.handedOverScope")} value={handoverScope} onChange={setHandoverScope} isRequired />
+            <TextField label={text("fields.recipient")} value={handoverRecipient} onChange={setHandoverRecipient} isRequired />
+            <TextArea label={text("fields.unresolvedItems")} description={text("messages.oneItemPerLine")} value={handoverUnresolved} onChange={setHandoverUnresolved} />
+            <TextArea label={text("fields.outstandingObligations")} description={text("messages.oneItemPerLine")} value={handoverObligations} onChange={setHandoverObligations} />
+            <FileInput label={text("fields.handoverDocuments")} description={text("messages.handoverEvidenceOptional")} accept=".pdf,.png,.jpg,.jpeg,.txt" maxSizeBytes={25 * 1024 * 1024} multiple files={handoverFiles} onFilesChange={setHandoverFiles} />
+          </div>}
           {action === "quote" && <div className={styles.stack}>
             <ReferencePicker kind="parties" role="Customer" label={text("fields.party")} value={quoteParty} onChange={setQuoteParty} required />
             <TextField label={text("fields.quoteDate")} type="date" value={quoteDate} onChange={setQuoteDate} isRequired />
@@ -309,6 +369,7 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
           <div className={styles.actions}>
             <Button variant="secondary" onPress={() => setAction(null)}>{text("actions.cancel")}</Button>
             <Button type="submit" isLoading={mutation.isPending} isDisabled={(needsReason && !reason.trim()) ||
+              (collection === "sites" && (action === "complete" || action === "correct-handover") && (!handoverDate || !handoverScope.trim() || !handoverRecipient.trim())) ||
               (action === "link-project" && !record?.projectId && !(createProject ? newProjectName.trim() : awardProject)) ||
               (action === "award" && !awardedOn) ||
               (action === "quote" && (!quoteParty || !quoteDate || Boolean(quoteValidUntil && quoteValidUntil < quoteDate))) ||

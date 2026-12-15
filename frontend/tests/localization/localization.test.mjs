@@ -27,12 +27,14 @@ test("i18next is the single live language state and persists selection while syn
   assert.equal(readSavedLanguage(), "en");
   assert.equal(document.documentElement.lang, "en");
   assert.equal(document.documentElement.dir, "ltr");
+  assert.equal(locale.i18n.t("expenses:modals.newExpense.constructionContext", { siteName: "Site A" }), "Expense context: Site A");
   assert.equal(locale.i18n.t("common:__missing_test_key__"), "Text unavailable");
   await locale.changeLanguage("ar");
   assert.equal(locale.currentLanguage(), "ar");
   assert.equal(readSavedLanguage(), "ar");
   assert.equal(document.documentElement.lang, "ar");
   assert.equal(document.documentElement.dir, "rtl");
+  assert.equal(locale.i18n.t("expenses:modals.newExpense.constructionContext", { siteName: "موقع أ" }), "السياق المرتبط بالمصروف: موقع أ");
   assert.equal(locale.i18n.t("common:__missing_test_key__"), "النص غير متاح");
   synchronizeDocumentLanguage("ar");
 });

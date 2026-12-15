@@ -31,6 +31,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var customerParty = await FindPartyAsync(connection, AtlasTenant);
         var supplierParty = await FindPartyAsync(connection, AtlasTenant, "Supplier");
         var key = Guid.CreateVersion7().ToString("N");
+        var contractSequence = 0;
         static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
         async Task<ConstructionDocumentDto> Contract(string direction, Guid party, decimal quantity)
         {
@@ -38,26 +39,39 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
                 new("Assignment " + direction, project, null, null, Json(new { direction, partyId = party, currencyCode = "EGP",
                     effectiveOn = new DateOnly(2026, 9, 1), signedOn = new DateOnly(2026, 9, 1), lines = new[] { new { description = "Excavation", basis = "UnitRate",
                         materialResponsibility = "Company", unitId = unit, quantity, rate = 130m } } })),
-                "assignment-contract-" + direction + key, CancellationToken.None);
+                "assignment-contract-" + direction + (++contractSequence).ToString(System.Globalization.CultureInfo.InvariantCulture) + key, CancellationToken.None);
             return await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
-                contract.Id, "agree", new(contract.Version, null, null), "assignment-agree-" + direction + key,
+                contract.Id, "agree", new(contract.Version, null, null), "assignment-agree-" + direction + contractSequence.ToString(System.Globalization.CultureInfo.InvariantCulture) + key,
                 Guid.CreateVersion7(), CancellationToken.None);
         }
         var customerContract = await Contract("Customer", customerParty, 1000m);
-        var supplierContract = await Contract("Subcontract", supplierParty, 250m);
+        var supplierContractA = await Contract("Subcontract", supplierParty, 350m);
+        var supplierContractB = await Contract("Subcontract", supplierParty, 250m);
         var customer = customerContract.Id;
-        var subcontract = supplierContract.Id;
         var customerLine = customerContract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
-        var subcontractLine = supplierContract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
-        ConstructionDocumentRequest Request(decimal quantity) => new("Assigned scope", project, site, customer,
+        var subcontractLineA = supplierContractA.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var subcontractLineB = supplierContractB.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        ConstructionDocumentRequest Request(ConstructionDocumentDto subcontractContract, Guid subcontractLine, decimal quantity) => new("Assigned scope", project, site, customer,
             JsonSerializer.SerializeToElement(new { contractLineId = customerLine, assignment = "Subcontract",
-                subcontractId = subcontract, subcontractLineId = subcontractLine, quantity }));
+                subcontractId = subcontractContract.Id, subcontractLineId = subcontractLine, quantity }));
         var saved = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "work-packages",
-            Request(250m), "assignment-" + key, CancellationToken.None);
-        Assert.Equal(subcontractLine, saved.Details.GetProperty("subcontractLineId").GetGuid());
+            Request(supplierContractA, subcontractLineA, 350m), "assignment-a-" + key, CancellationToken.None);
+        Assert.Equal(subcontractLineA, saved.Details.GetProperty("subcontractLineId").GetGuid());
+        var savedB = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "work-packages",
+            Request(supplierContractB, subcontractLineB, 250m), "assignment-b-" + key, CancellationToken.None);
+        Assert.Equal(subcontractLineB, savedB.Details.GetProperty("subcontractLineId").GetGuid());
         var error = await Assert.ThrowsAsync<ConstructionException>(() => service.CreateAsync(AtlasTenant, AtlasEntity,
-            actor.ActorId, actor.MembershipId, "work-packages", Request(1m), "assignment-excess-" + key, CancellationToken.None));
+            actor.ActorId, actor.MembershipId, "work-packages", Request(supplierContractB, subcontractLineB, 1m), "assignment-excess-" + key, CancellationToken.None));
         Assert.Equal("construction.scope_overallocated", error.Code);
+        var assignedA = (decimal)(await ScalarAsync(db,
+            "select coalesce(sum(quantity),0)::numeric from business_construction.work_package where tenant_id=$1 and legal_entity_id=$2 and contract_line_id=$3 and subcontract_id=$4",
+            AtlasTenant.Value, AtlasEntity, customerLine, supplierContractA.Id))!;
+        var assignedB = (decimal)(await ScalarAsync(db,
+            "select coalesce(sum(quantity),0)::numeric from business_construction.work_package where tenant_id=$1 and legal_entity_id=$2 and contract_line_id=$3 and subcontract_id=$4",
+            AtlasTenant.Value, AtlasEntity, customerLine, supplierContractB.Id))!;
+        Assert.Equal(350m, assignedA);
+        Assert.Equal(250m, assignedB);
+        Assert.Equal(400m, 1000m - assignedA - assignedB);
     }
 
     [Fact(DisplayName = "Construction retention releases cannot exceed the certified holdback")]

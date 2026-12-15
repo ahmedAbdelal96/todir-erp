@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD ?? 'TodirDev2026!';
+const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD ?? (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
 
 test.describe('TODIR ERP — P3 Waves 3–5 direct navigation real-stack smoke', () => {
   test.setTimeout(120_000);

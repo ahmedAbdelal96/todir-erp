@@ -14,7 +14,7 @@ const ATLAS_ENTITY_ID = "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const DEV_PASSWORD =
   process.env["TODIR_ACCEPTANCE_PASSWORD"] ||
   process.env["SEED_DEFAULT_PASSWORD"] ||
-  "TodirDev2026!";
+  (process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!");
 
 test.describe("TODIR Module 28: Budgeting & FP&A — Real-Stack Acceptance Suite", () => {
   test.describe.configure({ mode: "serial" });

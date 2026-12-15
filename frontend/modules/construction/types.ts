@@ -129,6 +129,20 @@ export interface ConstructionSite {
   state: string;
   version: number;
   createdAt: string;
+  handover?: ConstructionSiteHandover | null;
+}
+
+export interface ConstructionSiteHandover {
+  revision: number;
+  handedOverOn: string;
+  workScope: string;
+  recipient: string;
+  unresolvedItems: string[];
+  outstandingContractualObligations: string[];
+  evidenceFileRefs: string[];
+  recordedAt: string;
+  recordedBy: string;
+  correctionReason?: string | null;
 }
 
 export interface ConstructionCommand {
@@ -154,6 +168,19 @@ export interface ConstructionStatement {
   isStale: boolean;
   values: Array<{ kind: string; category: string; currencyCode?: string | null; amount?: Decimal | null; sourceCount: number; sourceUpdatedAt?: string | null; sourceModule?: string }>;
   issues: string[];
+  contracts?: ConstructionContractStatement[] | null;
+}
+
+export interface ConstructionContractStatement {
+  contractId: string;
+  number: string;
+  name: string;
+  direction: string;
+  partyId: string;
+  currencyCode: string;
+  contractValue?: Decimal | null;
+  certifiedGross: Decimal;
+  certifiedNet: Decimal;
 }
 
 export interface ConstructionPortfolioItem {
@@ -165,6 +192,16 @@ export interface ConstructionPortfolioItem {
   activePackages: number;
   recordedActivities: number;
   certifiedDocuments: number;
+  financialAccess: boolean;
+  financialValues?: ConstructionPortfolioFinancialValue[] | null;
+}
+
+export interface ConstructionPortfolioFinancialValue {
+  direction: string;
+  currencyCode: string;
+  contractValue?: Decimal | null;
+  certifiedGross: Decimal;
+  certifiedNet: Decimal;
 }
 
 export interface OpeningOwnerBatch {

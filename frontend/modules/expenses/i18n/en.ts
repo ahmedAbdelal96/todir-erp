@@ -306,6 +306,7 @@ export const expensesEn = {
     newExpense: {
       title: "Record New Expense",
       description: "Enter expense details, merchant, amount, and payment source",
+      constructionContext: "Expense context: {{siteName}}",
       merchantLabel: "Merchant or Provider Name",
       dateLabel: "Expense Date",
       amountLabel: "Amount",

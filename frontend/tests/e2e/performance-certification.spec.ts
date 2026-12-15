@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const password = process.env.ERP_DEV_PASSWORD || 'TodirDev2026!';
+const password = process.env.ERP_DEV_PASSWORD || (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
 const operationalRoutes = ['/invoicing', '/accounting', '/inventory', '/payments', '/hr', '/payroll', '/projects', '/pos'];
 
 async function login(page: Page) {

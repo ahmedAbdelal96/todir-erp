@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "../../../components/primitives/button.tsx";
+import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
@@ -35,7 +36,20 @@ export function ConstructionPortfolioPage() {
             <TableHead>{text("tasks.statements")}</TableHead>
           </TableRow></TableHeader>
           <TableBody>{query.data.map(item => <TableRow key={item.projectId}>
-            <TableCell><strong>{item.name}</strong> <bdi>{item.number}</bdi></TableCell>
+            <TableCell><div className={styles.stack}>
+              <div><strong>{item.name}</strong> <bdi>{item.number}</bdi></div>
+              {item.financialAccess && (item.financialValues?.length
+                ? <details>
+                    <summary>{text("fields.financialSummary")}</summary>
+                    <div className={styles.stack}>{item.financialValues.map((value, index) => <div key={value.direction + value.currencyCode + index}>
+                      <strong>{text("choices." + value.direction)} · {value.currencyCode}</strong>
+                      <div>{text("fields.contractValue")} <MoneyDisplay value={value.contractValue == null ? null : { amount: String(value.contractValue), currency: value.currencyCode }} /></div>
+                      <div>{text("fields.certifiedGross")} <MoneyDisplay value={{ amount: String(value.certifiedGross), currency: value.currencyCode }} /></div>
+                      <div>{text("fields.certifiedNet")} <MoneyDisplay value={{ amount: String(value.certifiedNet), currency: value.currencyCode }} /></div>
+                    </div>)}</div>
+                  </details>
+                : <span>{text("fields.financialNoRecords")}</span>)}
+            </div></TableCell>
             <TableCell><ConstructionState state={item.state} /></TableCell>
             <TableCell>{item.sites}</TableCell><TableCell>{item.activePackages}</TableCell>
             <TableCell>{item.recordedActivities}</TableCell><TableCell>{item.certifiedDocuments}</TableCell>

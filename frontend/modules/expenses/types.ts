@@ -53,6 +53,10 @@ export interface CreateExpenseRequest {
   readonly categoryVersionId: string;
   readonly businessPurpose?: string | null;
   readonly description?: string | null;
+  readonly projectId?: string | null;
+  readonly taskId?: string | null;
+  readonly costCategory?: string | null;
+  readonly billable?: boolean;
 }
 
 export interface CreateMyExpenseRequest {
@@ -65,6 +69,10 @@ export interface CreateMyExpenseRequest {
   readonly categoryVersionId: string;
   readonly businessPurpose?: string | null;
   readonly description?: string | null;
+  readonly projectId?: string | null;
+  readonly taskId?: string | null;
+  readonly costCategory?: string | null;
+  readonly billable?: boolean;
 }
 
 export interface UpdateExpenseRequest {

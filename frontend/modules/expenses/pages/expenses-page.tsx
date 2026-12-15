@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { useOptionalLegalEntityContext, useOptionalPermissions } from "../../../core/runtime/runtime-provider.tsx";
@@ -166,6 +166,13 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
     return Boolean(destination && outletCtx?.effectiveAccess && isDestinationPermitted(destination, outletCtx.effectiveAccess));
   });
   const currentTab = visibleTabs.some((t) => t.id === activeTab) ? activeTab : "self-service";
+  const contextualAction = searchParams.get("action");
+  useEffect(() => {
+    if (currentTab !== "self-service" || contextualAction !== "new-expense") return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+  }, [currentTab, contextualAction, searchParams, setSearchParams]);
 
   if (!legalEntityId) {
     return (
@@ -357,7 +364,10 @@ export function ExpensesPage({ initialTab }: ExpensesPageProps = {}): React.JSX.
           boxSizing: "border-box"
         }}
       >
-        {currentTab === "self-service" && <ExpensesSelfServiceTab legalEntityId={legalEntityId} />}
+        {currentTab === "self-service" && <ExpensesSelfServiceTab legalEntityId={legalEntityId}
+          contextProjectId={searchParams.get("projectId") ?? undefined}
+          contextLabel={searchParams.get("constructionContext") ?? undefined}
+          initialAction={searchParams.get("action") === "new-expense" ? "new-expense" : undefined} />}
         {currentTab === "review" && <ExpensesReviewTab legalEntityId={legalEntityId} />}
         {currentTab === "advances" && <ExpensesAdvancesTab legalEntityId={legalEntityId} />}
         {currentTab === "corporate-cards" && <ExpensesCorporateCardsTab legalEntityId={legalEntityId} />}

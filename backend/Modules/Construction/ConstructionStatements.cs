@@ -20,8 +20,11 @@ public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, D
     IReadOnlyList<ConstructionContractStatement>? Contracts = null);
 public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
     string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
+public sealed record ConstructionPortfolioFinancialValue(string Direction, string CurrencyCode, decimal? ContractValue,
+    decimal CertifiedGross, decimal CertifiedNet);
 public sealed record ConstructionPortfolioItem(Guid ProjectId, string Number, string Name, string State, int Sites,
-    int ActivePackages, int RecordedActivities, int CertifiedDocuments);
+    int ActivePackages, int RecordedActivities, int CertifiedDocuments, bool FinancialAccess = false,
+    IReadOnlyList<ConstructionPortfolioFinancialValue>? FinancialValues = null);
 
 public static class ConstructionStatementsExtensions
 {
@@ -71,7 +74,8 @@ public static class ConstructionStatementsExtensions
             bool Allowed(string permission) => authorizer.Authorize(subject, permission, PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId)))
                 || authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
             if (!Allowed("construction.statement.read") || !Allowed("projects.read")) return Results.Forbid();
-            return Results.Ok(await statements.PortfolioAsync(tenant, legalEntityId, actor, membership, search, ct));
+            return Results.Ok(await statements.PortfolioAsync(tenant, legalEntityId, actor, membership, search,
+                Allowed("construction.finance.read"), ct));
         }).RequireModuleRead("construction", "construction.statement.read");
         return app;
     }
@@ -96,7 +100,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
     }
 
     public async Task<IReadOnlyList<ConstructionPortfolioItem>> PortfolioAsync(TenantId tenant, Guid entity, Guid actor,
-        Guid membership, string? search, CancellationToken ct)
+        Guid membership, string? search, bool financialAccess, CancellationToken ct)
     {
         var projectsInScope = await projects.SearchAsync(tenant, entity, actor, membership, search, 100, ct);
         if (projectsInScope.Count == 0) return [];
@@ -129,10 +133,60 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             while (await reader.ReadAsync(token)) result[reader.GetGuid(0)] = (reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5));
             return result;
         }, ct);
+        var financial = financialAccess ? await coordinator.ExecuteAsync(tenant, async (context, token) =>
+        {
+            await using (var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction))
+            {
+                scope.Parameters.AddWithValue(entity.ToString("D"));
+                await scope.ExecuteNonQueryAsync(token);
+            }
+            await using var command = new NpgsqlCommand("""
+                with contracts as (
+                  select d.project_id,r.direction,trim(r.currency_code) currency_code,
+                    case when bool_and(l.amount is not null) then sum(l.amount) else null end contract_value
+                  from business_construction.construction_document d
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.id and r.revision=d.revision
+                  join business_construction.contract_line l on l.tenant_id=r.tenant_id and l.legal_entity_id=r.legal_entity_id
+                    and l.document_id=r.document_id and l.revision=r.revision
+                  where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=any($3)
+                    and d.kind='contracts' and d.state in ('Active','Completed','Terminated','Closed')
+                  group by d.project_id,r.direction,r.currency_code
+                ), certified as (
+                  select d.project_id,r.direction,trim(r.currency_code) currency_code,
+                    sum(c.gross_amount) certified_gross,sum(c.net_amount) certified_net
+                  from business_construction.construction_document d
+                  join business_construction.certificate c on c.tenant_id=d.tenant_id and c.legal_entity_id=d.legal_entity_id
+                    and c.document_id=d.id and c.revision=d.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=c.contract_revision
+                  where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=any($3) and d.state='Certified'
+                  group by d.project_id,r.direction,r.currency_code
+                )
+                select coalesce(c.project_id,s.project_id),coalesce(c.direction,s.direction),coalesce(c.currency_code,s.currency_code),
+                  c.contract_value,coalesce(s.certified_gross,0),coalesce(s.certified_net,0)
+                from contracts c full join certified s using(project_id,direction,currency_code)
+                order by 1,2,3
+                """, context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(entity);
+            command.Parameters.AddWithValue(projectsInScope.Select(p => p.Id).ToArray());
+            var result = new Dictionary<Guid, List<ConstructionPortfolioFinancialValue>>();
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var projectId = reader.GetGuid(0);
+                if (!result.TryGetValue(projectId, out var values)) result[projectId] = values = [];
+                values.Add(new(reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                    reader.GetDecimal(4), reader.GetDecimal(5)));
+            }
+            return result;
+        }, ct) : null;
         return projectsInScope.Where(p => counts.TryGetValue(p.Id, out var n) && (n.Sites > 0 || n.Documents > 0)).Select(p =>
         {
             var n = counts.GetValueOrDefault(p.Id);
-            return new ConstructionPortfolioItem(p.Id, p.Number, p.Name, p.State, n.Sites, n.Packages, n.Activities, n.Certificates);
+            return new ConstructionPortfolioItem(p.Id, p.Number, p.Name, p.State, n.Sites, n.Packages, n.Activities, n.Certificates,
+                financialAccess, financial?.GetValueOrDefault(p.Id) ?? (financialAccess ? [] : null));
         }).ToArray();
     }
 

@@ -5,6 +5,13 @@ namespace Modules.Construction;
 
 public sealed record ConstructionDocumentRequest(string Name, Guid? ProjectId, Guid? SiteId, Guid? ContractId, JsonElement Details);
 public sealed record ConstructionActionRequest(long Version, string? Reason, JsonElement? Details);
+public sealed record ConstructionSiteHandoverRequest(DateOnly HandedOverOn, string WorkScope, string Recipient,
+    IReadOnlyList<string>? UnresolvedItems = null, IReadOnlyList<string>? OutstandingContractualObligations = null,
+    IReadOnlyList<Guid>? EvidenceFileRefs = null);
+public sealed record ConstructionSiteHandoverDto(int Revision, DateOnly HandedOverOn, string WorkScope, string Recipient,
+    IReadOnlyList<string> UnresolvedItems, IReadOnlyList<string> OutstandingContractualObligations,
+    IReadOnlyList<Guid> EvidenceFileRefs, DateTimeOffset RecordedAt, Guid RecordedBy, string? CorrectionReason = null);
+public sealed record ConstructionSiteHandoverUploadRequest(string FileName, string ContentType, long SizeBytes);
 public sealed record ConstructionDocumentDto(Guid Id, Guid LegalEntityId, string Number, string Name, Guid? ProjectId,
     Guid? SiteId, Guid? ContractId, Guid? CorrectionOfId, string State, long Version, int Revision, DateTimeOffset CreatedAt, JsonElement Details);
 public sealed record ConstructionPage(IReadOnlyList<ConstructionDocumentDto> Items, int TotalCount, int Page, int PageSize);

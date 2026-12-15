@@ -8,7 +8,7 @@ const ATLAS_SECONDARY_ENTITY_ID = "d8eb39bb-b048-7c5d-bacd-e3a923eee21c";
 const PASSWORD =
   process.env["TODIR_ACCEPTANCE_PASSWORD"] ??
   process.env["SEED_DEFAULT_PASSWORD"] ??
-  "TodirDev2026!";
+  (process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!");
 
 const perfMetrics: Record<string, number> = {};
 

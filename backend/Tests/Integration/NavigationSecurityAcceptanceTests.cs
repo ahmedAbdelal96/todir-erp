@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -22,6 +23,8 @@ namespace KernelIntegrationTests;
 public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestBase
 {
     private static readonly string[] DefaultAllowedUses = ["Operating"];
+    private static readonly string[] HandoverUnresolvedItems = ["Replace two damaged tiles"];
+    private static readonly string[] HandoverObligations = ["Retainage release remains pending"];
     private static readonly byte[] EntitlementTestKey = Encoding.UTF8.GetBytes("local-disposable-entitlement-acceptance-key");
 
     private static string GetAdminConnectionString()
@@ -1225,6 +1228,51 @@ public sealed class NavigationSecurityAcceptanceTests : DatabaseIntegrationTestB
         }, constructionUpgradeKey);
         Assert.Equal(HttpStatusCode.OK, constructionUpgrade.StatusCode);
         Assert.Equal(1L, await fixture.ScalarAsync("select count(*) from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and site_code='W1-SITE'", fixture.Tenant.Value, fixture.EntityA));
+
+        var handoverSiteId=Guid.Parse(await fixture.ScalarTextAsync("select id::text from business_construction.construction_site where tenant_id=$1 and legal_entity_id=$2 and site_code='W1-SITE'",fixture.Tenant.Value,fixture.EntityA)
+            ?? throw new InvalidOperationException("Construction site was not created."));
+        using var siteRead=await client.GetAsync($"/api/v1/construction/legal-entities/{fixture.EntityA}/sites/{handoverSiteId}");
+        Assert.Equal(HttpStatusCode.OK,siteRead.StatusCode);
+        var siteBeforeHandover=await siteRead.Content.ReadFromJsonAsync<JsonElement>();
+        var actualHandoverDate=DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var unverifiedEvidence=await fixture.PostAsync(client,$"/api/v1/construction/legal-entities/{fixture.EntityA}/sites/{handoverSiteId}/actions/complete",new
+        {
+            version=siteBeforeHandover.GetProperty("version").GetInt64(),
+            details=new { handedOverOn=actualHandoverDate,workScope="Completed office fit-out",recipient="Facilities manager",
+                unresolvedItems=Array.Empty<string>(),outstandingContractualObligations=Array.Empty<string>(),evidenceFileRefs=new[]{Guid.CreateVersion7()} }
+        },"w3-site-handover-unverified-evidence-v1");
+        Assert.Equal(HttpStatusCode.BadRequest,unverifiedEvidence.StatusCode);
+        Assert.Equal(0L,await fixture.ScalarAsync("select count(*) from business_construction.construction_site_handover_revision where tenant_id=$1 and legal_entity_id=$2 and site_id=$3",fixture.Tenant.Value,fixture.EntityA,handoverSiteId));
+        const string handoverKey="w3-site-handover-v1";
+        var handover=await fixture.PostAsync(client,$"/api/v1/construction/legal-entities/{fixture.EntityA}/sites/{handoverSiteId}/actions/complete",new
+        {
+            version=siteBeforeHandover.GetProperty("version").GetInt64(),
+            details=new { handedOverOn=actualHandoverDate,workScope="Completed office fit-out",recipient="Facilities manager",
+                unresolvedItems=HandoverUnresolvedItems,outstandingContractualObligations=HandoverObligations,evidenceFileRefs=Array.Empty<Guid>() }
+        },handoverKey);
+        Assert.Equal(HttpStatusCode.OK,handover.StatusCode);
+        var handedOver=await handover.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Completed",handedOver.GetProperty("state").GetString());
+        var handoverDetails=handedOver.GetProperty("handover");
+        Assert.Equal(actualHandoverDate,handoverDetails.GetProperty("handedOverOn").GetString());
+        Assert.Equal("Completed office fit-out",handoverDetails.GetProperty("workScope").GetString());
+        Assert.Equal("Facilities manager",handoverDetails.GetProperty("recipient").GetString());
+        Assert.Equal("Retainage release remains pending",handoverDetails.GetProperty("outstandingContractualObligations")[0].GetString());
+        Assert.Equal(1L,await fixture.ScalarAsync("select count(*) from business_construction.construction_site_handover_revision where tenant_id=$1 and legal_entity_id=$2 and site_id=$3",fixture.Tenant.Value,fixture.EntityA,handoverSiteId));
+
+        const string handoverCorrectionKey="w3-site-handover-correction-v1";
+        var correctedHandover=await fixture.PostAsync(client,$"/api/v1/construction/legal-entities/{fixture.EntityA}/sites/{handoverSiteId}/actions/correct-handover",new
+        {
+            version=handedOver.GetProperty("version").GetInt64(),reason="Recipient confirmed the full handover area.",
+            details=new { handedOverOn=actualHandoverDate,workScope="Completed office and reception fit-out",recipient="Facilities manager",
+                unresolvedItems=HandoverUnresolvedItems,outstandingContractualObligations=HandoverObligations,evidenceFileRefs=Array.Empty<Guid>() }
+        },handoverCorrectionKey);
+        Assert.Equal(HttpStatusCode.OK,correctedHandover.StatusCode);
+        var correctedHandoverBody=await correctedHandover.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2,correctedHandoverBody.GetProperty("handover").GetProperty("revision").GetInt32());
+        Assert.Equal("Recipient confirmed the full handover area.",correctedHandoverBody.GetProperty("handover").GetProperty("correctionReason").GetString());
+        Assert.Equal(2L,await fixture.ScalarAsync("select count(*) from business_construction.construction_site_handover_revision where tenant_id=$1 and legal_entity_id=$2 and site_id=$3",fixture.Tenant.Value,fixture.EntityA,handoverSiteId));
+        Assert.Equal("Completed office fit-out",await fixture.ScalarTextAsync("select work_scope from business_construction.construction_site_handover_revision where tenant_id=$1 and legal_entity_id=$2 and site_id=$3 and revision=1",fixture.Tenant.Value,fixture.EntityA,handoverSiteId));
 
         var realEstatePreview = await client.GetFromJsonAsync<JsonElement>($"/api/v1/platform/industry-profiles/legal-entities/{fixture.EntityA}/preview/real-estate-development");
         Assert.True(realEstatePreview.GetProperty("canConfirm").GetBoolean());

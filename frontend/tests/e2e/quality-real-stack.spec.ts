@@ -13,7 +13,7 @@ const ATLAS_ENTITY_ID = 'aad8a34b-344c-9e5b-8d58-57f182fc6528';
 const DEV_PASSWORD =
   process.env['TODIR_ACCEPTANCE_PASSWORD'] ||
   process.env['SEED_DEFAULT_PASSWORD'] ||
-  'TodirDev2026!';
+  (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
 
 test.describe('TODIR Module 27: Quality Management — Real-Stack Transactional Acceptance Suite', () => {
   test.describe.configure({ mode: 'serial' });

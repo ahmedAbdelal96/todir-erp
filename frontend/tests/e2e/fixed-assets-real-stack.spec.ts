@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const ARTIFACTS_DIR = process.env.TEST_ARTIFACTS_DIR || path.resolve('artifacts/fixed-assets-acceptance/real-stack');
 const ATLAS_ENTITY_ID = 'aad8a34b-344c-9e5b-8d58-57f182fc6528';
-const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD ?? 'TodirDev2026!';
+const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD ?? (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
 
 test.describe.configure({ mode: 'serial' });
 

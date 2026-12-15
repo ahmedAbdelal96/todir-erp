@@ -4,7 +4,7 @@ import path from "node:path";
 
 const ENTITY_ID = "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const OTHER_ENTITY_ID = "bbdcc188-1acc-805e-8721-f43308540a4d";
-const PASSWORD = process.env["TODIR_ACCEPTANCE_PASSWORD"] ?? "TodirDev2026!";
+const PASSWORD = process.env["TODIR_ACCEPTANCE_PASSWORD"] ?? (process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!");
 const ARTIFACTS = path.resolve(process.cwd(), "../artifacts/analysis-acceptance/product-ux-20261208/sales");
 
 test.describe("Sales Intelligence local real-stack acceptance", () => {

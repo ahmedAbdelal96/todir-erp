@@ -1,8 +1,7 @@
 import React from "react";
-import { NavLink, useOutletContext } from "react-router-dom";
+import { useOutletContext } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
-import { CONSTRUCTION_DESTINATIONS, isDestinationPermitted } from "../../../app/router/destination-registry.ts";
 import { hasAllPermissionsInAccess, hasAnyPermissionInAccess } from "../../../core/runtime/effective-access.ts";
 import { useOptionalLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
@@ -30,8 +29,7 @@ export function useConstructionText() {
 }
 
 export function ConstructionFrame({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
-  const { access, entityName } = useConstructionScope();
-  const { t } = useTranslation("navigation");
+  const { entityName } = useConstructionScope();
   const text = useConstructionText();
   return (
     <main className={styles.page}>
@@ -42,11 +40,6 @@ export function ConstructionFrame({ title, children, actions }: { title: string;
         </div>
         {actions}
       </header>
-      <nav className={styles.nav} aria-label={text("title")}>
-        {CONSTRUCTION_DESTINATIONS.filter(destination => isDestinationPermitted(destination, access)).map(destination => (
-          <NavLink key={destination.id} to={destination.path} end>{t(destination.labelKey as never)}</NavLink>
-        ))}
-      </nav>
       {children}
     </main>
   );

@@ -13,7 +13,7 @@ const AGENT_BRAIN_DIR =
 const DEV_PASSWORD =
   process.env["TODIR_ACCEPTANCE_PASSWORD"] ||
   process.env["SEED_DEFAULT_PASSWORD"] ||
-  "TodirDev2026!";
+  (process.env.SEED_DEFAULT_PASSWORD ?? "TodirDev2026!");
 
 test.describe("TODIR Module 29: Helpdesk & Customer Support — Final Real-Stack Acceptance Suite", () => {
   test.describe.configure({ mode: "serial" });

@@ -86,12 +86,52 @@ test.describe("Construction real stack", () => {
     await expect(page.locator("h1")).toHaveText(name);
     const id = new URL(page.url()).pathname.split("/").pop();
     expect(id).toBeTruthy();
+
+    const siteBefore = await page.request.get(api + "/sites/" + id);
+    expect(siteBefore.ok()).toBeTruthy();
+    const projectId = (await siteBefore.json()).projectId as string;
+    expect(projectId).toBeTruthy();
+    await page.getByRole("link", { name: "Record site expense", exact: true }).click();
+    await expect(page).toHaveURL(/\/expenses\/self-service\?/);
+    const expenseDialog = page.getByRole("dialog");
+    await expect(expenseDialog.getByText("Expense context: " + name, { exact: true })).toBeVisible();
+    await expenseDialog.getByLabel("Merchant or Provider Name", { exact: true }).fill("Site handover materials");
+    await expenseDialog.getByLabel("Amount", { exact: true }).fill("120.00");
+    await screenshot(page, "06-site-expense-context-en.png");
+    const createdExpenseResponse = page.waitForResponse(response =>
+      response.request().method() === "POST" && response.url().includes("/api/v1/expenses/my/expenses"));
+    await expenseDialog.getByRole("button", { name: "Record Expense", exact: true }).click();
+    const expenseResponse = await createdExpenseResponse;
+    expect(expenseResponse.ok()).toBeTruthy();
+    const createdExpense = await expenseResponse.json() as { id: string; projectId?: string | null };
+    expect(createdExpense.projectId).toBe(projectId);
+    const myExpenses = await page.request.get("/api/v1/expenses/my/expenses?legalEntityId=" + entityId);
+    expect(myExpenses.ok()).toBeTruthy();
+    const expenseRows = await myExpenses.json() as { items: Array<{ id: string; projectId?: string | null }> };
+    expect(expenseRows.items.filter(item => item.id === createdExpense.id && item.projectId === projectId)).toHaveLength(1);
+
+    await page.goto("/construction/sites/" + id);
     await page.getByRole("button", { name: "Complete", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
+    const handoverDialog = page.getByRole("dialog");
+    await handoverDialog.getByLabel("Handover date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
+    await handoverDialog.getByLabel("Handed-over scope", { exact: true }).fill("Completed foundation and structural work");
+    await handoverDialog.getByLabel("Recipient", { exact: true }).fill("Client site representative");
+    await handoverDialog.getByLabel("Unresolved items", { exact: true }).fill("Final paint inspection");
+    await handoverDialog.getByLabel("Outstanding contractual obligations", { exact: true }).fill("Retention release remains subject to contract");
+    await handoverDialog.getByLabel("Handover documents", { exact: true }).setInputFiles({
+      name: "handover-record.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic development handover evidence")
+    });
+    await handoverDialog.getByRole("button", { name: "Complete", exact: true }).click();
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
     const saved = await page.request.get(api + "/sites/" + id);
     expect(saved.ok()).toBeTruthy();
-    expect((await saved.json()).state).toBe("Completed");
+    const savedSite = await saved.json() as { state: string; handover?: { handedOverOn: string; recipient: string; workScope: string; evidenceFileRefs: string[]; unresolvedItems: string[]; outstandingContractualObligations: string[] } };
+    expect(savedSite.state).toBe("Completed");
+    expect(savedSite.handover?.recipient).toBe("Client site representative");
+    expect(savedSite.handover?.workScope).toBe("Completed foundation and structural work");
+    expect(savedSite.handover?.evidenceFileRefs).toHaveLength(1);
+    expect(savedSite.handover?.unresolvedItems).toContain("Final paint inspection");
+    expect(savedSite.handover?.outstandingContractualObligations).toContain("Retention release remains subject to contract");
     await screenshot(page, "05-site-completed-en.png");
   });
 

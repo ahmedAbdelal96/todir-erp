@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../components/primitives/button.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
@@ -8,6 +8,7 @@ import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { formatDateTime } from "../../../components/formatting/date-formatter.ts";
 import { currentIntlLocale } from "../../../core/i18n/i18n.ts";
 import { ReferencePicker } from "../components/reference-picker.tsx";
+import { ReferenceLabel } from "../components/reference-label.tsx";
 import { ConstructionFrame, QueryState, useConstructionScope, useConstructionText } from "../components/workspace.tsx";
 import { constructionApi } from "../services/construction-api.ts";
 import styles from "../construction.module.css";
@@ -57,6 +58,24 @@ export function ConstructionStatementsPage() {
           {query.data.issues.length > 0 && <div className={styles.notice} role="status">
             {query.data.issues.map((issue, index) => <p key={index}>{translate("issues." + (issues.includes(issue) ? issue : "Other"))}</p>)}
           </div>}
+          {query.data.contracts?.length ? <section className={styles.stack} aria-label={text("tasks.contracts")}>
+            <h2>{text("tasks.contracts")}</h2>
+            <Table density="compact" aria-label={text("tasks.contracts")}>
+              <TableHeader><TableRow>
+                <TableHead>{text("fields.contract")}</TableHead><TableHead>{text("fields.direction")}</TableHead>
+                <TableHead>{text("fields.party")}</TableHead><TableHead>{text("fields.contractValue")}</TableHead>
+                <TableHead>{text("fields.certifiedGross")}</TableHead><TableHead>{text("fields.certifiedNet")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{query.data.contracts.map(contract => <TableRow key={contract.contractId}>
+                <TableCell><Link to={"/construction/contracts/" + contract.contractId}>{contract.number} · {contract.name}</Link></TableCell>
+                <TableCell>{text("choices." + contract.direction)}</TableCell>
+                <TableCell><ReferenceLabel kind="parties" id={contract.partyId} /></TableCell>
+                <TableCell><MoneyDisplay value={contract.contractValue == null ? null : { amount: String(contract.contractValue), currency: contract.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedGross), currency: contract.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedNet), currency: contract.currencyCode }} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
           {query.data.values.length ? <Table density="compact" aria-label={text("tasks.statements")}>
             <TableHeader><TableRow>
               <TableHead>{text("fields.kind")}</TableHead><TableHead>{text("fields.category")}</TableHead><TableHead>{text("messages.source")}</TableHead><TableHead>{text("fields.amount")}</TableHead>

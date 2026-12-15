@@ -19,7 +19,7 @@ test.describe('Accounting Real-Backend Visual Acceptance Suite', () => {
     const emailInput = page.locator('#login-email');
     if (await emailInput.isVisible({ timeout: 5000 }).catch(() => false)) {
       await emailInput.fill('admin@atlas.com');
-      await page.locator('#login-password').fill('TodirDev2026!');
+      await page.locator('#login-password').fill((process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!'));
       await page.getByRole('button', { name: /تسجيل الدخول|Sign in/i }).click();
       await emailInput.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
       await page.waitForLoadState('networkidle');

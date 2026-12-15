@@ -4,7 +4,7 @@ test.describe.configure({ mode: 'serial' });
 
 const MAIN_ENTITY_ID = 'aad8a34b-344c-9e5b-8d58-57f182fc6528';
 const SECONDARY_ENTITY_ID = 'd8eb39bb-b048-7c5d-bacd-e3a923eee21c';
-const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD || 'TodirDev2026!';
+const DEV_PASSWORD = process.env.ERP_DEV_PASSWORD || (process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
 
 async function loginUser(page: Page, email: string) {
   await page.context().clearCookies();

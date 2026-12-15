@@ -13,6 +13,8 @@ export const en = {
   fields: {
     name: "Name", number: "Number", state: "Status", project: "Project", site: "Site", contract: "Contract",
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
+    contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
+    financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
     reference: "Reference", signedOn: "Signed date", effectiveOn: "Effective date", sourceEstimate: "Source estimate",
     section: "Section", description: "Description", basis: "Pricing basis", unit: "Unit", quantity: "Quantity",
     materialRate: "Material rate", laborRate: "Labor rate", equipmentRate: "Equipment rate", subcontractRate: "Subcontract rate",
@@ -32,6 +34,8 @@ export const en = {
     paymentId: "Completed payment", purchaseOrderId: "Purchase order", purchaseOrderLineId: "Purchase order line",
     currencyCode: "Currency", evidenceReference: "Evidence reference", sourceEstimateId: "Source estimate",
     allocations: "Project allocations", handoffAmount: "Amount to invoice", importFile: "CSV or tab-separated file", unitCode: "Unit code",
+    handoverDate: "Handover date", handedOverScope: "Handed-over scope", recipient: "Recipient", unresolvedItems: "Unresolved items",
+    outstandingObligations: "Outstanding contractual obligations", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
     sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch"
   },
   choices: {
@@ -80,12 +84,12 @@ export const en = {
     create: "Add", save: "Save", cancel: "Cancel", back: "Back to list", refresh: "Refresh", retry: "Retry",
     details: "View details", edit: "Edit draft", revise: "Revise", correct: "Record correction", issue: "Issue",
     award: "Record award", agree: "Record agreement", record: "Record", certify: "Certify", dispute: "Record dispute",
-    complete: "Complete", terminate: "Terminate contract", close: "Close", cancelRecord: "Cancel record", validate: "Validate", apply: "Apply",
+    complete: "Complete", correctHandover: "Correct handover details", terminate: "Terminate contract", close: "Close", cancelRecord: "Cancel record", validate: "Validate", apply: "Apply",
     handoff: "Send to invoicing", addLine: "Add line", remove: "Remove", paste: "Paste BOQ", import: "Import rows",
     addAdjustment: "Add adjustment", addRow: "Add row", search: "Search", clear: "Clear filters", select: "Select",
     print: "Print certificate", load: "Show statement", allocate: "Allocate to projects", pasteOpening: "Paste opening rows",
     selectProject: "Select existing project", createProject: "Create project", linkProject: "Link project",
-    openPayments: "Open Payments", openExpenses: "Open Expenses", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation",
+    openPayments: "Open Payments", openExpenses: "Open Expenses", recordSiteExpense: "Record site expense", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation",
     releaseOnly: "Release retention only", includeWorkLines: "Include work lines"
   },
   messages: {
@@ -95,6 +99,8 @@ export const en = {
     forbidden: "You do not have permission for this action.", required: "Complete the required fields.",
     invalidDecimal: "Enter a valid nonnegative decimal.", invalidPaste: "Check the highlighted rows. Each row needs a description and a valid quantity.",
     noSelection: "Select a project to view its statement.", unavailable: "Source data is unavailable or incomplete.",
+    oneItemPerLine: "Enter one item per line.", handoverEvidenceOptional: "Attach verified supporting files when available. A file is recorded only after platform security checks.",
+    noneRecorded: "None recorded", noHandoverDocuments: "No documents attached", handoverEvidenceUnverified: "A selected document is not verified and ready.", handoverUploadFailed: "The document could not be uploaded.", handoverUploadUnavailable: "Document storage is unavailable. Try again later.",
     commercialOnly: "Commercial calculation only. Financial posting requires the applicable approved policy.",
     correction: "The original remains in the record. Provide a reason for the correction.",
     pasteHint: "Paste tab-separated rows in this order. Section, description, quantity, material rate, labor rate, equipment rate, subcontract rate, overhead rate, selling rate.",

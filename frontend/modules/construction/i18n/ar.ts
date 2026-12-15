@@ -13,6 +13,8 @@ export const ar = {
   fields: {
     name: "الاسم", number: "الرقم", state: "الحالة", project: "المشروع", site: "الموقع", contract: "العقد",
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
+    contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
+    financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
     reference: "المرجع", signedOn: "تاريخ التوقيع", effectiveOn: "تاريخ السريان", sourceEstimate: "المقايسة المرتبطة",
     section: "القسم", description: "البيان", basis: "أساس التسعير", unit: "الوحدة", quantity: "الكمية",
     materialRate: "تكلفة الخامات", laborRate: "تكلفة العمالة", equipmentRate: "تكلفة المعدات", subcontractRate: "تكلفة المقاول",
@@ -32,6 +34,8 @@ export const ar = {
     paymentId: "الدفعة المنفذة", purchaseOrderId: "أمر الشراء", purchaseOrderLineId: "بند أمر الشراء",
     currencyCode: "العملة", evidenceReference: "مرجع المستند", sourceEstimateId: "المقايسة المرتبطة",
     allocations: "توزيع المشروعات", handoffAmount: "القيمة المراد فوترتها", importFile: "ملف CSV أو نص مفصول بعلامات الجدولة", unitCode: "كود الوحدة",
+    handoverDate: "تاريخ التسليم الفعلي", handedOverScope: "نطاق الأعمال المسلّمة", recipient: "المستلم", unresolvedItems: "الملاحظات غير المعالجة",
+    outstandingObligations: "الالتزامات التعاقدية المتبقية", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
     sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة"
   },
   choices: {
@@ -80,12 +84,12 @@ export const ar = {
     create: "إضافة", save: "حفظ", cancel: "إلغاء", back: "العودة للقائمة", refresh: "تحديث", retry: "إعادة المحاولة",
     details: "عرض التفاصيل", edit: "تعديل المسودة", revise: "إصدار تعديل", correct: "تسجيل تصحيح", issue: "إصدار",
     award: "تسجيل الإسناد", agree: "تسجيل الاتفاق", record: "تسجيل", certify: "اعتماد المستخلص", dispute: "تسجيل نزاع",
-    complete: "إكمال", terminate: "فسخ العقد", close: "إغلاق", cancelRecord: "إلغاء السجل", validate: "التحقق", apply: "تطبيق",
+    complete: "تسجيل التسليم", correctHandover: "تصحيح بيانات التسليم", terminate: "فسخ العقد", close: "إغلاق", cancelRecord: "إلغاء السجل", validate: "التحقق", apply: "تطبيق",
     handoff: "إرسال إلى الفواتير", addLine: "إضافة بند", remove: "حذف", paste: "لصق المقايسة", import: "استيراد الصفوف",
     addAdjustment: "إضافة تسوية", addRow: "إضافة صف", search: "بحث", clear: "مسح التصفية", select: "اختيار",
     print: "طباعة المستخلص", load: "عرض الكشف", allocate: "توزيع على المشروعات", pasteOpening: "لصق الأرصدة الافتتاحية",
     selectProject: "اختيار مشروع قائم", createProject: "إنشاء مشروع", linkProject: "ربط المشروع",
-    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار",
+    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", recordSiteExpense: "تسجيل مصروف للموقع", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار",
     releaseOnly: "رد المحتجزات فقط", includeWorkLines: "إضافة بنود أعمال"
   },
   messages: {
@@ -95,6 +99,8 @@ export const ar = {
     forbidden: "لا تملك صلاحية تنفيذ هذا الإجراء.", required: "أكمل الحقول المطلوبة.",
     invalidDecimal: "أدخل قيمة عشرية صحيحة غير سالبة.", invalidPaste: "راجع الصفوف. يلزم بيان وكمية صحيحة لكل صف.",
     noSelection: "اختر مشروعًا لعرض كشف الحساب.", unavailable: "بيانات المصدر غير متاحة أو غير مكتملة.",
+    oneItemPerLine: "أدخل كل بند في سطر مستقل.", handoverEvidenceOptional: "أرفق المستندات الداعمة عند توفرها. لا يُسجل الملف إلا بعد اجتياز فحوصات الأمان.",
+    noneRecorded: "لا توجد بنود مسجلة", noHandoverDocuments: "لا توجد مستندات مرفقة", handoverEvidenceUnverified: "أحد المستندات المختارة لم يتم التحقق منه أو لم يصبح جاهزًا.", handoverUploadFailed: "تعذر رفع المستند.", handoverUploadUnavailable: "خدمة تخزين المستندات غير متاحة. حاول مرة أخرى لاحقًا.",
     commercialOnly: "هذه حسابات تجارية. يتطلب الترحيل المالي السياسة المعتمدة ذات الصلة.",
     correction: "يبقى السجل الأصلي محفوظًا. أدخل سبب التصحيح.",
     pasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. القسم، البيان، الكمية، تكلفة الخامات، العمالة، المعدات، المقاول، المصاريف غير المباشرة، سعر البيع.",
