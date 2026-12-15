@@ -2,7 +2,7 @@
 
 ## Inventory Intelligence Product UX correction — 2026-12-15
 
-**Authoritative disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE` for the bounded presentation and interaction correction. The local real-stack evidence is [here](evidence/inventory-intelligence-ux-20261215/acceptance.md). Baseline: `735459cce7eeb677921295882e4d929cc0786bc4`; tested source SHA will be pinned after the verified source commit.
+**Authoritative disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE` for the bounded presentation and interaction correction. The local real-stack evidence is [here](evidence/inventory-intelligence-ux-20261215/acceptance.md). Baseline: `735459cce7eeb677921295882e4d929cc0786bc4`; tested source SHA: f9a01639425a614bbe24880c8688c422bf622590.
 
 The final affected run passed Inventory Intelligence frontend tests **4/4**, root/frontend TypeScript, frontend architecture and localization, Vite production build, and real-stack Playwright **2/2** against 346 ordered migrations, canonical Development Seed, real PostgreSQL/API/AnalysisWorker/Vite. It verifies saved-result-first behavior, a persisted run/recommendation review, cancellation/failure retention, scoped execution, permission revocation, and cross-entity denial. The required nine populated Arabic/English desktop/mobile screenshots were refreshed and inspected. English singular recommendation copy and user-facing document references were corrected following visual review.
 

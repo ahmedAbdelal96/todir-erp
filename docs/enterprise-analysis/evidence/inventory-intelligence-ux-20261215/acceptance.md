@@ -3,7 +3,7 @@
 **Disposition:** `READY FOR EXPLICIT PRODUCT OWNER VISUAL ACCEPTANCE` for this bounded UX correction. This is local, non-production evidence. Human approval, operational acceptance, production certification, and `MODULE COMPLETE` are not claimed.
 
 **Baseline:** `735459cce7eeb677921295882e4d929cc0786bc4`  
-**Tested source SHA:** `SOURCE_SHA_PIN_PENDING`  
+**Tested source SHA:** `f9a01639425a614bbe24880c8688c422bf622590`  
 **Final local run:** `2026-12-15`, disposable PostgreSQL test ID `invintel-ux-20261215`, Development Seed `2026-10-10`, 346 ordered migration scripts across 31 module manifests.
 
 **Governance receipt:** Repository `AGENTS.md`, `frontend/AGENTS.md`, `/PRODUCT_ENGINEERING_PRINCIPLES.md`, and the applicable `erp-frontend-architect` and `erp-analysis-architect` skills were followed. Their analytical UX, accessibility, localization, domain-safety, and final visual inspection gates were applied. No backend implementation changed.
