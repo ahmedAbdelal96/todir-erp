@@ -1313,13 +1313,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                    (array_agg(m.product_variant_id order by m.sequence))[1],(array_agg(m.warehouse_id order by m.sequence))[1],
                    (array_agg(m.location_id order by m.sequence))[1],(array_agg(m.entered_uom_id order by m.sequence))[1],
                    (array_agg(m.conversion_factor_snapshot order by m.sequence))[1],(array_agg(m.lot_id order by m.sequence))[1],
-                   (array_agg(m.serial_id order by m.sequence))[1]
+                   (array_agg(m.serial_id order by m.sequence))[1],o.project_id
             from business_inventory.inventory_operation o
             left join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
             left join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
             where o.tenant_id=$1 and o.legal_entity_id=$2
               and (($3::uuid is not null and o.id=$3) or ($3::uuid is null and o.source_module=$4 and o.source_document_id=$5 and o.idempotency_key=$6))
-            group by o.id,o.legal_entity_id,o.status,o.source_module,o.source_document_id,o.idempotency_key,o.idempotency_hash,o.operation_type
+            group by o.id,o.legal_entity_id,o.status,o.source_module,o.source_document_id,o.idempotency_key,o.idempotency_hash,o.operation_type,o.project_id
             limit 1
             """;
         await using var command = new NpgsqlCommand(sql, connection);
@@ -1331,7 +1331,7 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             reader.GetString(3), NullGuid(reader, 4), reader.GetString(5), reader.GetString(6).Trim(), reader.GetDecimal(7),
             reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetString(9).Trim(), reader.GetBoolean(10),
             NullGuid(reader, 11), NullGuid(reader, 12), NullGuid(reader, 13), NullGuid(reader, 14),
-            reader.IsDBNull(15) ? null : reader.GetDecimal(15), NullGuid(reader, 16), NullGuid(reader, 17));
+            reader.IsDBNull(15) ? null : reader.GetDecimal(15), NullGuid(reader, 16), NullGuid(reader, 17), NullGuid(reader,18));
     }
 
     public async Task<InventoryValuationTotal?> GetValuationTotalAsync(TenantId tenant, Guid entity, DateOnly asOfDate, CancellationToken ct)

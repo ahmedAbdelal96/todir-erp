@@ -46,7 +46,8 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
         var result = await repository.IssueAsync(new TenantId(tenantId), actorId, issue.LegalEntityId,
             new ConfirmStockMovementRequest(issue.ProductVariantId, issue.WarehouseId, issue.LocationId, issue.EnteredUomId,
                 issue.Quantity, issue.OperationalDate, issue.PostingDate, issue.IdempotencyKey, issue.SourceModule,
-                issue.SourceDocumentId, StockStatus.Available, issue.LotId, issue.SerialId), Guid.CreateVersion7(), null,
+                issue.SourceDocumentId, StockStatus.Available, issue.LotId, issue.SerialId, issue.UnitCost, issue.CurrencyCode,
+                issue.ProjectId), Guid.CreateVersion7(), null,
             cancellationToken, reservationId: reservationId);
         return result.OperationId;
     }
@@ -373,7 +374,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ConfirmStockMovementRequest(receipt.ProductVariantId, receipt.WarehouseId, receipt.LocationId, receipt.EnteredUomId,
                 receipt.Quantity, receipt.OperationalDate, receipt.PostingDate, receipt.IdempotencyKey, receipt.SourceModule,
                 receipt.SourceDocumentId, StockStatus.Available, receipt.LotId, receipt.SerialId, receipt.UnitCost, receipt.CurrencyCode,
-                ExpectedConversionFactorSnapshot: receipt.ConversionFactorSnapshot), Guid.CreateVersion7(), null, cancellationToken);
+                ProjectId: receipt.ProjectId, ExpectedConversionFactorSnapshot: receipt.ConversionFactorSnapshot), Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
     }
     public async Task<Shared.Contracts.Inventory.PurchaseReceiptResult> ReceivePurchaseAsync(Guid tenantId, Guid actorId, Shared.Contracts.Inventory.PurchaseReceiptRequest request, CancellationToken cancellationToken = default)
@@ -511,7 +512,7 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ConfirmStockMovementRequest(request.ProductVariantId, request.WarehouseId, request.LocationId,
                 request.EnteredUomId, request.Quantity, request.OperationalDate, request.PostingDate,
                 request.IdempotencyKey, request.SourceModule, request.SourceDocumentId, status,
-                request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode),
+                request.LotId, request.SerialId, request.UnitCost, request.CurrencyCode, request.ProjectId),
             Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
     }

@@ -12,6 +12,7 @@ using Modules.Inventory.Contracts;
 using Todir.Inventory.Contracts;
 using Todir.Sales.Contracts;
 using Shared.Contracts.Accounting;
+using Shared.Contracts.Projects;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.Inventory;
@@ -206,18 +207,21 @@ public static class InventoryModuleExtensions
             await Execute(http, await AccessAsync(http, subjects, authorizer, "inventory.stock.read", entityId, ct), () => repository.SuggestPickingAsync(Tenant(http), entityId, productVariantId, warehouseId, limit ?? 100, ct))).RequireModuleRead("inventory");
         group.MapPost("/legal-entities/{entityId:guid}/scan/resolve", async (Guid entityId, ResolveInventoryScanRequest request, HttpContext http, InventoryService repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
             await Execute(http, await AccessAsync(http, subjects, authorizer, "inventory.stock.read", entityId, ct), () => repository.ResolveScanAsync(Tenant(http), entityId, request.Code, ct))).RequireModuleRead("inventory");
-        group.MapPost("/legal-entities/{entityId:guid}/receipts/confirm", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/receipts/confirm", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            if (!await ProjectReferenceAllowedAsync(http, projects, entityId, request.ProjectId, ct)) return Results.Forbid();
             var access = await WarehouseAccessAsync(http, repository, subjects, authorizer, "inventory.receipt.confirm", entityId, request.WarehouseId, ct);
             if (request.UnitCost is not null || request.CurrencyCode is not null)
                 access = CombineAccess(access, await AccessAsync(http, subjects, authorizer, "inventory.revaluation.manage", entityId, ct));
             return await ExecuteMutation(http, access, lifecycle, entityId,
                 () => repository.ReceiveAsync(new TenantId(Tenant(http)), Actor(http), entityId, request with { SourceModule = "inventory" }, Correlation(http), Activity(http), ct), StatusCodes.Status201Created);
         }).RequireModuleMutation("inventory", "inventory.receipt.confirm");
-        group.MapPost("/legal-entities/{entityId:guid}/receipts/batch", async (Guid entityId, ReceiveStockBatchRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/receipts/batch", async (Guid entityId, ReceiveStockBatchRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             if (request.Lines is null || request.Lines.Count is < 1 or > 500 || request.Lines.Any(line => line is null || line.Movement is null))
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Receipt batch lines are invalid.", extensions: new Dictionary<string, object?> { ["code"] = "inventory.batch_line_count_invalid" });
+            foreach (var projectId in request.Lines.Select(line => line.Movement.ProjectId).Where(id => id is not null).Distinct())
+                if (!await ProjectReferenceAllowedAsync(http, projects, entityId, projectId, ct)) return Results.Forbid();
             var warehouses = request.Lines?.Select(line => line.Movement.WarehouseId).Distinct().ToArray() ?? [];
             var access = warehouses.Length == 0
                 ? await AccessAsync(http, subjects, authorizer, "inventory.receipt.confirm", entityId, ct)
@@ -231,16 +235,19 @@ public static class InventoryModuleExtensions
                 () => repository.ReceiveStockDocumentBatchAsync(new TenantId(Tenant(http)), Actor(http), entityId, request,
                     Correlation(http), Activity(http), ct), StatusCodes.Status201Created);
         }).RequireModuleMutation("inventory", "inventory.receipt.confirm");
-        group.MapPost("/legal-entities/{entityId:guid}/issues/confirm", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/issues/confirm", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository repository, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            if (!await ProjectReferenceAllowedAsync(http, projects, entityId, request.ProjectId, ct)) return Results.Forbid();
             var access = await WarehouseAccessAsync(http, repository, subjects, authorizer, "inventory.issue.confirm", entityId, request.WarehouseId, ct);
             var canOverrideNegative = await HasPermissionAsync(http, subjects, authorizer, "inventory.stock.negative.override", entityId, ct);
             return await ExecuteMutation(http, access, lifecycle, entityId, () => repository.IssueAsync(new TenantId(Tenant(http)), Actor(http), entityId, request with { SourceModule = "inventory" }, Correlation(http), Activity(http), ct, canOverrideNegative), StatusCodes.Status201Created);
         }).RequireModuleMutation("inventory", "inventory.issue.confirm");
-        group.MapPost("/legal-entities/{entityId:guid}/issues/batch", async (Guid entityId, IssueStockBatchRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/issues/batch", async (Guid entityId, IssueStockBatchRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             if (request.Lines is null || request.Lines.Count is < 1 or > 500 || request.Lines.Any(line => line is null || line.Movement is null))
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Issue batch lines are invalid.", extensions: new Dictionary<string, object?> { ["code"] = "inventory.batch_line_count_invalid" });
+            foreach (var projectId in request.Lines.Select(line => line.Movement.ProjectId).Where(id => id is not null).Distinct())
+                if (!await ProjectReferenceAllowedAsync(http, projects, entityId, projectId, ct)) return Results.Forbid();
             var warehouses = request.Lines.Select(line => line.Movement.WarehouseId).Distinct().ToArray();
             var access = warehouses.Length == 0
                 ? await AccessAsync(http, subjects, authorizer, "inventory.issue.confirm", entityId, ct)
@@ -253,16 +260,20 @@ public static class InventoryModuleExtensions
                 () => service.IssueBatchAsync(new TenantId(Tenant(http)), Actor(http), entityId, request,
                     Correlation(http), Activity(http), ct, canOverrideNegative), StatusCodes.Status201Created);
         }).RequireModuleMutation("inventory", "inventory.issue.confirm");
-        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/post", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/post", async (Guid entityId, ConfirmStockMovementRequest request, HttpContext http, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            if (!await ProjectReferenceAllowedAsync(http, projects, entityId, request.ProjectId, ct)) return Results.Forbid();
             var access = await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.opening.post", entityId, request.WarehouseId, ct);
             if (request.UnitCost is not null || request.CurrencyCode is not null)
                 access = CombineAccess(access, await AccessAsync(http, subjects, authorizer, "inventory.revaluation.manage", entityId, ct));
             return await ExecuteMutation(http, access, lifecycle, entityId,
                 () => inventory.OpenAsync(new TenantId(Tenant(http)), Actor(http), entityId, request with { SourceModule = "inventory" }, Correlation(http), Activity(http), ct), StatusCodes.Status201Created);
         }).RequireModuleMutation("inventory", "inventory.opening.post");
-        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/batches", async (Guid entityId, CreateOpeningStockBatchRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/batches", async (Guid entityId, CreateOpeningStockBatchRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            foreach (var projectId in (request.Lines ?? []).Where(line => line?.Movement is not null)
+                         .Select(line => line.Movement.ProjectId).Where(id => id is not null).Distinct())
+                if (!await ProjectReferenceAllowedAsync(http, projects, entityId, projectId, ct)) return Results.Forbid();
             var access = await AccessAsync(http, subjects, authorizer, "inventory.opening.manage", entityId, ct);
             if (access is { Allowed: true })
                 foreach (var warehouseId in (request.Lines?.Where(line => line?.Movement is not null).Select(line => line.Movement.WarehouseId).Distinct()) ?? [])
@@ -285,8 +296,9 @@ public static class InventoryModuleExtensions
         }).RequireModuleRead("inventory");
         group.MapGet("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}", async (Guid entityId, Guid batchId, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
             await Execute(http, await OpeningBatchAccessAsync(http, service, inventory, subjects, authorizer, "inventory.opening.manage", entityId, batchId, ct), () => service.GetOpeningBatchAsync(new TenantId(Tenant(http)), entityId, batchId, ct))).RequireModuleRead("inventory");
-        group.MapPut("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}/lines/{lineId:guid}", async (Guid entityId, Guid batchId, Guid lineId, CorrectOpeningStockBatchLineRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPut("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}/lines/{lineId:guid}", async (Guid entityId, Guid batchId, Guid lineId, CorrectOpeningStockBatchLineRequest request, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
+            if (!await ProjectReferenceAllowedAsync(http, projects, entityId, request.Movement.ProjectId, ct)) return Results.Forbid();
             var access = await OpeningBatchAccessAsync(http, service, inventory, subjects, authorizer, "inventory.opening.manage", entityId, batchId, ct);
             access = CombineAccess(access, await WarehouseAccessAsync(http, inventory, subjects, authorizer, "inventory.opening.manage", entityId, request.Movement.WarehouseId, ct));
             if (request.Movement.UnitCost is not null || request.Movement.CurrencyCode is not null)
@@ -296,12 +308,18 @@ public static class InventoryModuleExtensions
         }).RequireModuleMutation("inventory", "inventory.opening.manage");
         group.MapPost("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}/validate", async (Guid entityId, Guid batchId, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
             await Execute(http, await OpeningBatchAccessAsync(http, service, inventory, subjects, authorizer, "inventory.opening.manage", entityId, batchId, ct), () => service.ValidateOpeningBatchAsync(new TenantId(Tenant(http)), Actor(http), entityId, batchId, Correlation(http), ct))).RequireModuleRead("inventory");
-        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}/post", async (Guid entityId, Guid batchId, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
+        group.MapPost("/legal-entities/{entityId:guid}/opening-stock/batches/{batchId:guid}/post", async (Guid entityId, Guid batchId, HttpContext http, InventoryService service, InventoryRepository inventory, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IProjectStatementReader projects, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var tenant = new TenantId(Tenant(http));
             var access = await OpeningBatchAccessAsync(http, service, inventory, subjects, authorizer, "inventory.opening.post", entityId, batchId, ct);
-            if (access is { Allowed: true } && await service.OpeningBatchRequiresValuationPermissionAsync(tenant, entityId, batchId, ct))
-                access = CombineAccess(access, await AccessAsync(http, subjects, authorizer, "inventory.revaluation.manage", entityId, ct));
+            if (access is { Allowed: true })
+            {
+                var batch = await service.GetOpeningBatchAsync(tenant, entityId, batchId, ct);
+                foreach (var projectId in batch.Lines.Select(line => line.ProjectId).Where(id => id is not null).Distinct())
+                    if (!await ProjectReferenceAllowedAsync(http, projects, entityId, projectId, ct)) return Results.Forbid();
+                if (await service.OpeningBatchRequiresValuationPermissionAsync(tenant, entityId, batchId, ct))
+                    access = CombineAccess(access, await AccessAsync(http, subjects, authorizer, "inventory.revaluation.manage", entityId, ct));
+            }
             return await ExecuteMutation(http, access, lifecycle, entityId,
                 () => service.PostOpeningBatchAsync(tenant, Actor(http), entityId, batchId, Correlation(http), Activity(http), ct));
         }).RequireModuleMutation("inventory", "inventory.opening.post");
@@ -654,8 +672,12 @@ public static class InventoryModuleExtensions
             return await AccessAsync(http, subjects, authorizer, permission, entityId, ct);
         Access? access = null;
         foreach (var warehouseId in warehouseIds)
-            access = CombineAccess(access, await WarehouseAccessAsync(http, repository, subjects, authorizer,
-                permission, entityId, warehouseId, ct));
+        {
+            var warehouseAccess = await WarehouseAccessAsync(http, repository, subjects, authorizer,
+                permission, entityId, warehouseId, ct);
+            if (warehouseAccess is null) return null;
+            access = access is null ? warehouseAccess : CombineAccess(access, warehouseAccess);
+        }
         return access;
     }
 
@@ -722,6 +744,17 @@ public static class InventoryModuleExtensions
 
     private static Guid Tenant(HttpContext http) => Guid.Parse(http.User.FindFirstValue("tenant_id")!);
     private static Guid Actor(HttpContext http) => Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private static async Task<bool> ProjectReferenceAllowedAsync(HttpContext http, IProjectStatementReader projects,
+        Guid entityId, Guid? projectId, CancellationToken ct)
+    {
+        if (projectId is null) return true;
+        if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantId)
+            || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membershipId)
+            || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)
+            || (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var boundEntity) && boundEntity != entityId))
+            return false;
+        return await projects.FindAsync(new TenantId(tenantId), entityId, projectId.Value, actorId, membershipId, ct) is not null;
+    }
     private static async Task<bool> HasPermissionAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, Guid entityId, CancellationToken ct)
     {
         if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membershipId)) return false;

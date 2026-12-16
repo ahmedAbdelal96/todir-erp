@@ -358,6 +358,12 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             return (Rows: rows, Contracts: contracts);
         }, ct);
         values.AddRange(local.Rows);
+        foreach (var inclusiveEtc in values.Where(value => value.Kind == "ForecastEtc" && value.Category == "Inclusive"))
+        {
+            var openCommitments = values.Where(value => value.Kind == "OpenCommitment" && value.CurrencyCode == inclusiveEtc.CurrencyCode)
+                .Sum(value => value.Amount);
+            if (inclusiveEtc.Amount < openCommitments) issues.Add("ForecastCommitmentConflict");
+        }
         IReadOnlyList<ConstructionSiteExpenseStatementSource> siteExpenses = [];
         IReadOnlyList<ConstructionSiteAdvanceStatementSource> siteAdvances = [];
         if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null)

@@ -148,7 +148,7 @@ public sealed record OpeningStockBatchLineRequest(string ExternalLineIdentity, C
     string? LegacyReference = null);
 public sealed record CreateOpeningStockBatchRequest(string IdempotencyKey, IReadOnlyList<OpeningStockBatchLineRequest> Lines);
 public sealed record OpeningStockBatchLineView(Guid Id, string ExternalLineIdentity, int LineNumber, string Status,
-    Guid? OperationId, string? ErrorCode, string RequestHash, string? LegacyReference = null);
+    Guid? OperationId, string? ErrorCode, string RequestHash, string? LegacyReference = null, Guid? ProjectId = null);
 public sealed record OpeningStockBatchView(Guid Id, Guid LegalEntityId, string Status, int TotalLines, int PostedLines,
     int FailedLines, IReadOnlyList<OpeningStockBatchLineView> Lines, bool IdempotentReplay = false);
 public sealed record CorrectOpeningStockBatchLineRequest(string ExpectedRequestHash, ConfirmStockMovementRequest Movement);

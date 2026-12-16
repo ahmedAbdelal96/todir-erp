@@ -543,8 +543,34 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenant, ct);
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
         {
-            var replay = await ExecuteScalarAsync<Guid?>(connection, transaction, "select id from business_purchasing.supplier_return_request where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3 for update", ct, tenant.Value, entity, request.IdempotencyKey);
-            if (replay is { } existingId) { await transaction.CommitAsync(ct); return existingId; }
+            await using (var replayLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
+            {
+                replayLock.Parameters.AddWithValue($"supplier-return:{tenant.Value:D}:{entity:D}:{request.IdempotencyKey}");
+                await replayLock.ExecuteNonQueryAsync(ct);
+            }
+            await using var replayCommand = new NpgsqlCommand("select id,purchase_order_id,resolution,reason,original_invoice_id from business_purchasing.supplier_return_request where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3 for update", connection, transaction);
+            replayCommand.Parameters.AddWithValue(tenant.Value); replayCommand.Parameters.AddWithValue(entity); replayCommand.Parameters.AddWithValue(request.IdempotencyKey);
+            Guid? existingId = null; Guid existingOrderId = default; string? existingResolution = null; string? existingReason = null; Guid? existingInvoiceId = null;
+            await using (var replayReader = await replayCommand.ExecuteReaderAsync(ct))
+            {
+                if (await replayReader.ReadAsync(ct))
+                {
+                    existingId = replayReader.GetGuid(0); existingOrderId = replayReader.GetGuid(1); existingResolution = replayReader.GetString(2);
+                    existingReason = replayReader.GetString(3); existingInvoiceId = replayReader.IsDBNull(4) ? null : replayReader.GetGuid(4);
+                }
+            }
+            if (existingId is { } replayId)
+            {
+                var existingLines = new List<SupplierReturnLineRequest>();
+                await using var linesCommand = new NpgsqlCommand("select purchase_order_line_id,quantity,product_variant_id,unit_of_measure_id,warehouse_id,location_id,lot_id,serial_id from business_purchasing.supplier_return_request_line where tenant_id=$1 and legal_entity_id=$2 and return_request_id=$3", connection, transaction);
+                linesCommand.Parameters.AddWithValue(tenant.Value); linesCommand.Parameters.AddWithValue(entity); linesCommand.Parameters.AddWithValue(replayId);
+                await using (var linesReader = await linesCommand.ExecuteReaderAsync(ct))
+                    while (await linesReader.ReadAsync(ct)) existingLines.Add(new(linesReader.GetGuid(0), linesReader.GetDecimal(1), linesReader.IsDBNull(2) ? null : linesReader.GetGuid(2), linesReader.IsDBNull(3) ? null : linesReader.GetGuid(3), linesReader.IsDBNull(4) ? null : linesReader.GetGuid(4), linesReader.IsDBNull(5) ? null : linesReader.GetGuid(5), linesReader.IsDBNull(6) ? null : linesReader.GetGuid(6), linesReader.IsDBNull(7) ? null : linesReader.GetGuid(7)));
+                if (existingOrderId != orderId || existingResolution != request.Resolution || existingReason != request.Reason || existingInvoiceId != request.OriginalInvoiceId ||
+                    !ReturnLinesEqual(existingLines, request.Lines))
+                    throw new PurchasingException("purchasing.idempotency_conflict");
+                await transaction.CommitAsync(ct); return replayId;
+            }
         }
         var order = await ReadHeaderAsync(connection, transaction, tenant, entity, orderId, ct) ?? throw new PurchasingException("purchasing.po_not_found"); if (order.Version != request.Version) throw new PurchasingException("purchasing.po_stale");
         var id = Uuid7.NewGuid(); await ExecuteAsync(connection, transaction, "insert into business_purchasing.supplier_return_request(tenant_id,legal_entity_id,id,purchase_order_id,supplier_party_id,state,resolution,reason,version,created_by,original_invoice_id,idempotency_key,created_at,updated_at) values($1,$2,$3,$4,$5,'Draft',$6,$7,1,$8,$9,$10,now(),now())", ct, tenant.Value, entity, id, orderId, order.SupplierPartyId, request.Resolution, request.Reason, actor, request.OriginalInvoiceId, request.IdempotencyKey ?? (object)DBNull.Value);
@@ -555,6 +581,14 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         }
         await AddOutboxAsync(connection, transaction, tenant, "SupplierReturnRequestedV1", new { returnRequestId = id, purchaseOrderId = orderId, resolution = request.Resolution }, Guid.CreateVersion7(), ct);
         await transaction.CommitAsync(ct); return id;
+    }
+
+    private static bool ReturnLinesEqual(IReadOnlyList<SupplierReturnLineRequest> existing, IReadOnlyList<SupplierReturnLineRequest> requested)
+    {
+        static IOrderedEnumerable<SupplierReturnLineRequest> Order(IEnumerable<SupplierReturnLineRequest> lines) => lines
+            .OrderBy(line => line.PurchaseOrderLineId).ThenBy(line => line.ProductVariantId).ThenBy(line => line.WarehouseId)
+            .ThenBy(line => line.UnitOfMeasureId).ThenBy(line => line.LocationId).ThenBy(line => line.LotId).ThenBy(line => line.SerialId);
+        return Order(existing).SequenceEqual(Order(requested));
     }
 
     public async Task<SupplierReturnView?> GetReturnAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct)
@@ -710,6 +744,47 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
     {
         var order = await GetAsync(tenant, legalEntityId, id, ct); if (order is null) return null;
         return new(id, "SupplierInvoice", "", legalEntityId, order.BranchId, order.SupplierPartyId, order.OrderDate, order.OrderDate, order.OrderDate, order.CurrencyCode, order.Lines.Select(x => new Shared.Contracts.Purchasing.PurchaseOrderSourceLine(x.ProductVariantId, x.UnitOfMeasureId, x.UnitCode, x.Description, x.OrderedQuantity.ToString(CultureInfo.InvariantCulture), x.UnitPrice.ToString(CultureInfo.InvariantCulture), x.Id.ToString("D"))).ToArray(), null);
+    }
+
+    public async Task<Guid?> FindPurchaseOrderForInvoiceAsync(TenantId tenant, Guid legalEntityId, Guid invoiceId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await SetTenantAsync(connection, null, tenant, ct);
+        await using var command = new NpgsqlCommand("select purchase_order_id from business_purchasing.purchase_order_invoice_link where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3", connection);
+        command.Parameters.AddWithValue(tenant.Value);
+        command.Parameters.AddWithValue(legalEntityId);
+        command.Parameters.AddWithValue(invoiceId);
+        return await command.ExecuteScalarAsync(ct) is Guid purchaseOrderId ? purchaseOrderId : null;
+    }
+
+    public async Task<IReadOnlyList<Shared.Contracts.Purchasing.LinkedPurchaseInvoiceReference>> ListLinkedProjectInvoicesAsync(
+        TenantId tenant, Guid legalEntityId, Guid projectId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await SetTenantAsync(connection, null, tenant, ct);
+        await using var command = new NpgsqlCommand("""
+            select link.invoice_id, order_header.id,
+                   row_number() over(partition by order_header.id order by link.created_at,link.invoice_id)::integer,
+                   order_header.supplier_party_id, order_header.order_date, order_header.currency_code,
+                   coalesce((select line.description from business_purchasing.purchase_order_line line
+                     where line.tenant_id=order_header.tenant_id and line.legal_entity_id=order_header.legal_entity_id
+                       and line.purchase_order_id=order_header.id and line.product_variant_id is null
+                     order by line.sequence,line.id limit 1), 'Purchase order')
+            from business_purchasing.purchase_order_invoice_link link
+            join business_purchasing.purchase_order order_header on order_header.tenant_id=link.tenant_id
+              and order_header.legal_entity_id=link.legal_entity_id and order_header.id=link.purchase_order_id
+            where link.tenant_id=$1 and link.legal_entity_id=$2 and order_header.project_id=$3
+            order by link.created_at desc,link.invoice_id desc limit 100
+            """, connection);
+        command.Parameters.AddWithValue(tenant.Value);
+        command.Parameters.AddWithValue(legalEntityId);
+        command.Parameters.AddWithValue(projectId);
+        var result = new List<Shared.Contracts.Purchasing.LinkedPurchaseInvoiceReference>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetGuid(3),
+                DateOnly.FromDateTime(reader.GetDateTime(4)), reader.GetString(5).Trim(), reader.GetString(6)));
+        return result;
     }
 
     public async Task<IReadOnlyList<Guid>> GetLinkedInvoiceIdsAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)

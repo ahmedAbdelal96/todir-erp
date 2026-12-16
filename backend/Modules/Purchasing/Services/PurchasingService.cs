@@ -43,6 +43,23 @@ public sealed class PurchasingService(
                 line.UnitCode, line.ProductVariantId is null, line.OrderedQuantity,
                 line.OrderedQuantity - line.CancelledQuantity - line.ClosedShortQuantity - line.InvoicedQuantity, line.UnitPrice)).ToArray());
     }
+
+    public async Task<Shared.Contracts.Purchasing.LinkedPurchaseInvoiceSource?> FindLinkedInvoiceAsync(TenantId tenantId,
+        Guid legalEntityId, Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        var purchaseOrderId = await repository.FindPurchaseOrderForInvoiceAsync(tenantId, legalEntityId, invoiceId, cancellationToken);
+        if (purchaseOrderId is null) return null;
+        var order = await repository.GetAsync(tenantId, legalEntityId, purchaseOrderId.Value, true, cancellationToken);
+        if (order?.ProjectId is not { } projectId) return null;
+        var invoiceReference = (await repository.ListLinkedProjectInvoicesAsync(tenantId, legalEntityId, projectId, cancellationToken))
+            .FirstOrDefault(reference => reference.InvoiceId == invoiceId);
+        return invoiceReference is null ? null : new(invoiceId, order.Id, order.LegalEntityId, order.ProjectId,
+            order.SupplierPartyId, order.CurrencyCode, invoiceReference.InvoiceSequence, invoiceReference.PurchaseDescription);
+    }
+
+    public Task<IReadOnlyList<Shared.Contracts.Purchasing.LinkedPurchaseInvoiceReference>> ListLinkedProjectInvoicesAsync(
+        TenantId tenantId, Guid legalEntityId, Guid projectId, CancellationToken cancellationToken = default)
+        => repository.ListLinkedProjectInvoicesAsync(tenantId, legalEntityId, projectId, cancellationToken);
     public async Task<Guid> RequestConstructionSupplierInvoiceAsync(TenantId tenant, Guid actor, Guid membership, Guid legalEntityId,
         Guid certificateId, string supplierInvoiceNumber, DateOnly documentDate, string idempotencyKey,
         Guid correlationId, CancellationToken cancellationToken = default)

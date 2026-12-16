@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Core.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,166 @@ namespace KernelIntegrationTests;
 [Collection("database-integration")]
 public sealed class InventoryTransferAuthorizationAcceptanceTests
 {
+    [Fact]
+    public async Task AdministratorCanReverseInventoryOperationThroughScopedApi()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the Inventory operation reversal acceptance test.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the Inventory operation reversal acceptance test.");
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadFixtureAsync(admin);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+            .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Error)));
+        using var administrator = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        var root = $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}";
+        var suffix = Guid.CreateVersion7().ToString("N");
+        async Task<decimal> OnHandAsync()
+        {
+            await using var command = new NpgsqlCommand("select coalesce(sum(on_hand_base_quantity),0) from business_inventory.stock_balance where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3 and warehouse_id=$4 and stock_status='Available'", admin);
+            command.Parameters.AddWithValue(fixture.TenantId);
+            command.Parameters.AddWithValue(fixture.EntityId);
+            command.Parameters.AddWithValue(fixture.ProductVariantId);
+            command.Parameters.AddWithValue(fixture.SourceWarehouseId);
+            return (decimal)(await command.ExecuteScalarAsync() ?? 0m);
+        }
+
+        await LoginAsync(administrator, "admin@atlas.com");
+        var before = await OnHandAsync();
+        var receiptKey = "reverse-route-receipt-" + suffix;
+        using (var receipt = await SendAsync(administrator, HttpMethod.Post, root + "/receipts/confirm", new
+        {
+            ProductVariantId = fixture.ProductVariantId,
+            WarehouseId = fixture.SourceWarehouseId,
+            LocationId = fixture.SourceLocationId,
+            EnteredUomId = fixture.UomId,
+            EnteredQuantity = 3m,
+            OperationalDate = fixture.Today,
+            PostingDate = fixture.Today,
+            IdempotencyKey = receiptKey,
+            SourceModule = "inventory",
+            Status = "Available"
+        }, receiptKey))
+        {
+            var body = await receipt.Content.ReadAsStringAsync();
+            Assert.True(receipt.StatusCode == HttpStatusCode.Created, $"Reversal fixture receipt failed: {receipt.StatusCode}: {body}");
+            using var result = JsonDocument.Parse(body);
+            var receiptOperationId = result.RootElement.GetProperty("operationId").GetGuid();
+            Assert.Equal(before + 3m, await OnHandAsync());
+
+            var reversalKey = "reverse-route-" + suffix;
+            using var reversal = await SendAsync(administrator, HttpMethod.Post, root + "/operations/reverse", new
+            {
+                OperationId = receiptOperationId,
+                OperationalDate = fixture.Today,
+                PostingDate = fixture.Today,
+                IdempotencyKey = reversalKey
+            }, reversalKey);
+            var reversalBody = await reversal.Content.ReadAsStringAsync();
+            Assert.True(reversal.StatusCode == HttpStatusCode.Created, $"Authorized operation reversal failed: {reversal.StatusCode}: {reversalBody}");
+            Assert.Equal(before, await OnHandAsync());
+        }
+    }
+
+    [Fact]
+    public async Task ReceiptProjectAttributionRequiresScopedProjectReadAndDoesNotPersistOnDenial()
+    {
+        var runtimeConnection = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the Inventory project attribution authorization acceptance test.");
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the Inventory project attribution authorization acceptance test.");
+
+        await using var admin = new NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var fixture = await ReadFixtureAsync(admin);
+        var membership = await ReadMembershipAsync(admin, fixture.TenantId, "office@atlas.com");
+        await using var projectCommand = new NpgsqlCommand(
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'", admin);
+        projectCommand.Parameters.AddWithValue(fixture.TenantId);
+        projectCommand.Parameters.AddWithValue(fixture.EntityId);
+        var projectId = (Guid)(await projectCommand.ExecuteScalarAsync()
+            ?? throw new InvalidOperationException("The Atlas project authorization fixture is missing."));
+        var testPassword = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? "TodirDev2026!";
+        string originalPasswordHash;
+        string originalIdentityStatus;
+        Guid originalSecurityStamp;
+        bool originalMustChangePassword;
+        int originalFailedLoginCount;
+        DateTimeOffset? originalLockedUntil;
+        await using (var identity = new NpgsqlCommand("select password_hash,status,security_stamp,must_change_password,failed_login_count,locked_until from platform.identity where tenant_id=$1 and id=(select identity_id from platform.membership where tenant_id=$1 and id=$2)", admin))
+        {
+            identity.Parameters.AddWithValue(fixture.TenantId);
+            identity.Parameters.AddWithValue(membership.MembershipId);
+            await using var reader = await identity.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync(), "The Inventory attribution test identity is missing.");
+            originalPasswordHash = reader.GetString(0);
+            originalIdentityStatus = reader.GetString(1);
+            originalSecurityStamp = reader.GetGuid(2);
+            originalMustChangePassword = reader.GetBoolean(3);
+            originalFailedLoginCount = reader.GetInt32(4);
+            originalLockedUntil = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5);
+        }
+        await using (var resetPassword = new NpgsqlCommand("update platform.identity set password_hash=$1,status='Active',must_change_password=false,failed_login_count=0,locked_until=null,security_stamp=gen_random_uuid(),version=version+1 where tenant_id=$2 and id=(select identity_id from platform.membership where tenant_id=$2 and id=$3)", admin))
+        {
+            resetPassword.Parameters.AddWithValue(IdentityConventions.HashPassword(testPassword));
+            resetPassword.Parameters.AddWithValue(fixture.TenantId);
+            resetPassword.Parameters.AddWithValue(membership.MembershipId);
+            await resetPassword.ExecuteNonQueryAsync();
+        }
+        var roleId = Guid.CreateVersion7();
+        await GrantRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId, "Branch", fixture.SourceBranchId,
+            "inventory.receipt.confirm");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnection)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty)
+            .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Error)));
+        using var actor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        var idempotencyKey = $"project-attribution-denied-{Guid.CreateVersion7():N}";
+        try
+        {
+            await LoginAsync(actor, "office@atlas.com");
+            using var response = await SendAsync(actor, HttpMethod.Post,
+                $"/api/v1/inventory/legal-entities/{fixture.EntityId:D}/receipts/confirm", new
+                {
+                    ProductVariantId = fixture.ProductVariantId,
+                    WarehouseId = fixture.SourceWarehouseId,
+                    LocationId = fixture.SourceLocationId,
+                    EnteredUomId = fixture.UomId,
+                    EnteredQuantity = 1m,
+                    OperationalDate = fixture.Today,
+                    PostingDate = fixture.Today,
+                    IdempotencyKey = idempotencyKey,
+                    SourceModule = "inventory",
+                    Status = "Available",
+                    ProjectId = projectId
+                });
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(0L, await CountAsync(admin, fixture.TenantId,
+                "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",
+                fixture.TenantId, fixture.EntityId, idempotencyKey));
+        }
+        finally
+        {
+            await RevokeRoleAsync(admin, fixture.TenantId, roleId, membership.MembershipId);
+            await using var restoreIdentity = new NpgsqlCommand("update platform.identity set password_hash=$1,status=$2,security_stamp=$3,must_change_password=$4,failed_login_count=$5,locked_until=$6,version=version+1 where tenant_id=$7 and id=(select identity_id from platform.membership where tenant_id=$7 and id=$8)", admin);
+            restoreIdentity.Parameters.AddWithValue(originalPasswordHash);
+            restoreIdentity.Parameters.AddWithValue(originalIdentityStatus);
+            restoreIdentity.Parameters.AddWithValue(originalSecurityStamp);
+            restoreIdentity.Parameters.AddWithValue(originalMustChangePassword);
+            restoreIdentity.Parameters.AddWithValue(originalFailedLoginCount);
+            restoreIdentity.Parameters.AddWithValue(originalLockedUntil is { } lockedUntil ? lockedUntil : DBNull.Value);
+            restoreIdentity.Parameters.AddWithValue(fixture.TenantId);
+            restoreIdentity.Parameters.AddWithValue(membership.MembershipId);
+            await restoreIdentity.ExecuteNonQueryAsync();
+        }
+    }
+
     [Fact]
     public async Task BranchActorReadsOnlyWarehouseScopedInventoryAndVisibleWarehouseList()
     {

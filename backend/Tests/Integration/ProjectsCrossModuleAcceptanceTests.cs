@@ -110,6 +110,58 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             && p.CertifiedDocuments == Convert.ToInt32(portfolioCount, CultureInfo.InvariantCulture));
     }
 
+    [Fact(DisplayName = "Construction FIN11 reports owner ETC and EAC without double-counting commitments")]
+    public async Task ConstructionFin11ForecastTreatmentIsSourceAware()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"FIN11-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        await projects.RecordCostFactAsync(AtlasTenant, actor.ActorId,
+            new(project.Id, null, "construction", "AcceptanceActual", $"fin11-actual-{project.Id:N}", null, "DirectCost",
+                "EGP", 100_000m, "EGP", 100_000m, 1m, date, $"fin11-actual-key-{project.Id:N}", null, AtlasEntity),
+            Guid.CreateVersion7(), CancellationToken.None);
+        await projects.RecordCommitmentAsync(AtlasTenant,
+            new(project.Id, "purchasing", $"fin11-po-{project.Id:N}", date, "EGP", 120_000m, 0m,
+                $"fin11-commitment-{project.Id:N}", AtlasEntity), CancellationToken.None);
+        var statements = factory.Services.GetRequiredService<ConstructionStatements>();
+        var permissions = new ConstructionStatementPermissions(true, true, true, true, false);
+
+        var additional = await projects.CreateForecastAsync(AtlasTenant, actor.ActorId, project.Id,
+            new(50_000m, false, "Additional to open commitments"), CancellationToken.None);
+        Assert.Equal(270_000m, additional.EacAmount);
+        var additionalStatement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor.ActorId,
+            actor.MembershipId, permissions, true, CancellationToken.None);
+        Assert.NotNull(additionalStatement);
+        Assert.Equal(100_000m, Assert.Single(additionalStatement.Values, value => value.Kind == "ActualCost").Amount);
+        Assert.Equal(120_000m, Assert.Single(additionalStatement.Values, value => value.Kind == "OpenCommitment").Amount);
+        Assert.Contains(additionalStatement.Values, value => value.Kind == "ForecastEtc" && value.Category == "Additional" && value.Amount == 50_000m);
+        Assert.Equal(270_000m, Assert.Single(additionalStatement.Values, value => value.Kind == "ForecastEac").Amount);
+        Assert.DoesNotContain("ForecastCommitmentConflict", additionalStatement.Issues);
+
+        var inclusive = await projects.CreateForecastAsync(AtlasTenant, actor.ActorId, project.Id,
+            new(170_000m, true, "Remaining estimate already includes open commitments"), CancellationToken.None);
+        Assert.Equal(270_000m, inclusive.EacAmount);
+        var inclusiveStatement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor.ActorId,
+            actor.MembershipId, permissions, true, CancellationToken.None);
+        Assert.NotNull(inclusiveStatement);
+        Assert.Contains(inclusiveStatement.Values, value => value.Kind == "ForecastEtc" && value.Category == "Inclusive" && value.Amount == 170_000m);
+        Assert.Equal(270_000m, Assert.Single(inclusiveStatement.Values, value => value.Kind == "ForecastEac").Amount);
+        Assert.DoesNotContain("ForecastCommitmentConflict", inclusiveStatement.Issues);
+
+        var inconsistent = await projects.CreateForecastAsync(AtlasTenant, actor.ActorId, project.Id,
+            new(70_000m, true, "Inclusive remaining estimate is below open commitments"), CancellationToken.None);
+        Assert.Equal(170_000m, inconsistent.EacAmount);
+        var inconsistentStatement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor.ActorId,
+            actor.MembershipId, permissions, true, CancellationToken.None);
+        Assert.NotNull(inconsistentStatement);
+        Assert.Contains("ForecastCommitmentConflict", inconsistentStatement.Issues);
+    }
+
     [Fact(DisplayName = "Construction customer certificate billing binds source, partial amount and replay")]
     public async Task ConstructionCertificateBillingReservesOnceAndRejectsConflictingIntent()
     {

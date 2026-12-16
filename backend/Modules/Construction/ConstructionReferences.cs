@@ -83,6 +83,21 @@ public static partial class ConstructionWorkspaceEndpoints
             var page=await purchasing.SearchApprovedProjectOrdersAsync(a.Tenant,legalEntityId,projectId,search,1,100,ct);
             return Results.Ok(page.Items.Select(x=>new ConstructionReference(x.PurchaseOrderId,x.OrderDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),x.Description)));
         });
+        root.MapGet("/references/supplier-invoices",async(Guid legalEntityId,Guid projectId,string? search,HttpContext http,
+            IPurchasingReadCapabilities purchasing,IProjectStatementReader projects,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"invoicing.supplier_invoice.read",legalEntityId,ct))?.Allowed!=true ||
+               await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var invoices=await purchasing.ListLinkedProjectInvoicesAsync(a.Tenant,legalEntityId,projectId,ct);
+            var term=search?.Trim();
+            var result=invoices.Select(x=>new ConstructionReference(x.InvoiceId,x.CurrencyCode,
+                    $"Supplier invoice {x.InvoiceSequence} · {x.PurchaseDescription} · {x.OrderDate:yyyy-MM-dd}"))
+                .Where(x=>string.IsNullOrWhiteSpace(term) || x.Name.Contains(term,StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            return Results.Ok(result);
+        });
         root.MapGet("/references/purchase-order-lines",async(Guid legalEntityId,Guid purchaseOrderId,HttpContext http,IPurchasingReadCapabilities purchasing,
             IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
         {
@@ -101,6 +116,27 @@ public static partial class ConstructionWorkspaceEndpoints
                (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.finance.read",legalEntityId,ct))?.Allowed!=true) return Results.Forbid();
             var page=await payments.SearchCompletedReceiptsAsync(a.Tenant,legalEntityId,partyId,search,1,100,ct);
             return Results.Ok(page.Items.Select(x=>new ConstructionReference(x.PaymentId,x.PaymentNumber,x.CurrencyCode)));
+        });
+        root.MapGet("/references/inventory-operations",async(Guid legalEntityId,Guid projectId,Guid productVariantId,HttpContext http,
+            Shared.Contracts.Inventory.IInventoryCapabilities inventory,Shared.Contracts.Catalog.ICatalogCapabilities catalog,
+            IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"inventory.history.read",legalEntityId,ct))?.Allowed!=true ||
+               await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var product=await catalog.FindVariantAsync(a.Tenant,productVariantId,legalEntityId,ct);
+            if(product is null || product.Status!="Active" || product.Nature=="Service") return Results.BadRequest();
+            var movements=await inventory.GetMovementHistoryAsync(a.Tenant.Value,new(productVariantId,legalEntityId,PageSize:100),ct);
+            var seen=new HashSet<Guid>();
+            var result=new List<ConstructionReference>();
+            foreach(var movement in movements.Where(x=>seen.Add(x.OperationId)))
+            {
+                var operation=await inventory.GetOperationSnapshotAsync(a.Tenant.Value,legalEntityId,movement.OperationId,ct);
+                if(operation is null || operation.Status!="Confirmed" || operation.IsReversal) continue;
+                var label=$"{movement.EffectiveAt:yyyy-MM-dd} · {movement.MovementType} · {movement.SignedBaseQuantity:0.########} {product.DisplayName}";
+                result.Add(new(movement.OperationId,movement.MovementType,label));
+            }
+            return Results.Ok(result);
         });
     }
 }

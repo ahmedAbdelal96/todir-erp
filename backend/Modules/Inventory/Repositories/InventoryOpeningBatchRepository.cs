@@ -415,16 +415,19 @@ public sealed class InventoryOpeningBatchRepository(NpgsqlDataSource dataSource,
                 ?? throw new InventoryException("inventory.opening_batch_not_found");
         }
         var lines = new List<OpeningStockBatchLineView>();
-        await using (var command = new NpgsqlCommand("select id,external_line_identity,line_number,status,operation_id,error_code,request_hash,legacy_reference from business_inventory.opening_stock_batch_line where tenant_id=$1 and legal_entity_id=$2 and batch_id=$3 order by line_number", connection, transaction))
+        await using (var command = new NpgsqlCommand("select id,external_line_identity,line_number,status,operation_id,error_code,request_hash,legacy_reference,request_payload from business_inventory.opening_stock_batch_line where tenant_id=$1 and legal_entity_id=$2 and batch_id=$3 order by line_number", connection, transaction))
         {
             command.Parameters.AddWithValue(tenant.Value);
             command.Parameters.AddWithValue(entity);
             command.Parameters.AddWithValue(batchId);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
+            {
+                var movement = JsonSerializer.Deserialize<ConfirmStockMovementRequest>(reader.GetString(8));
                 lines.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3),
                     reader.IsDBNull(4) ? null : reader.GetGuid(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6).Trim(),
-                    reader.IsDBNull(7) ? null : reader.GetString(7)));
+                    reader.IsDBNull(7) ? null : reader.GetString(7), movement?.ProjectId));
+            }
         }
         return new(batchId, entity, status, lines.Count, lines.Count(line => line.Status == "Posted"),
             lines.Count(line => line.Status == "Failed"), lines, replay);

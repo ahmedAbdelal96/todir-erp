@@ -14,7 +14,10 @@ namespace Modules.Construction;
 
 public sealed class ConstructionSiteTransitions(ConstructionStore store,IProjectStatementReader projects,IAuditWriter audit,
     Shared.Contracts.Platform.IPlatformFileReferenceCapability? files = null,
-    Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null)
+    Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null,
+    Shared.Contracts.Purchasing.IPurchasingReadCapabilities? purchaseSources = null,
+    Shared.Contracts.Inventory.IInventoryCapabilities? inventorySources = null,
+    Shared.Contracts.Catalog.ICatalogCapabilities? catalog = null)
 {
     private static DateTimeOffset ReadUtcTimestamp(Npgsql.NpgsqlDataReader reader,int ordinal) =>
         new(DateTime.SpecifyKind(reader.GetDateTime(ordinal),DateTimeKind.Utc));
@@ -271,6 +274,145 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
         return links;
     }
 
+    public async Task<ConstructionSiteOwnerSourceLinkDto> LinkOwnerSourceAsync(TenantId tenant,Guid entity,Guid siteId,
+        string sourceModule,string sourceType,Guid sourceId,Guid actor,Guid membership,string? rawKey,CancellationToken ct)
+    {
+        var site=await GetAsync(tenant,entity,siteId,actor,membership,ct);
+        if(site is null) throw new ConstructionException("construction.site_not_found");
+        if(site.State is not ("Draft" or "Active")) throw new ConstructionException("construction.site_not_operational");
+        var module=sourceModule.Trim().ToLowerInvariant();
+        var type=sourceType.Trim().ToLowerInvariant();
+        string displayName,state;
+        if(module=="purchasing" && type=="purchase-order" && purchaseSources is not null)
+        {
+            var order=await purchaseSources.FindApprovedOrderAsync(tenant,entity,sourceId,ct);
+            if(order is null) throw new ConstructionException("construction.purchase_order_not_found");
+            if(order.ProjectId!=site.ProjectId) throw new ConstructionException("construction.purchase_order_scope_invalid");
+            displayName=$"{order.Lines.Count} lines · {order.CurrencyCode}";
+            state="Approved";
+        }
+        else if(module=="purchasing" && type=="supplier-invoice" && purchaseSources is not null)
+        {
+            var invoice=await purchaseSources.FindLinkedInvoiceAsync(tenant,entity,sourceId,ct);
+            if(invoice is null) throw new ConstructionException("construction.supplier_invoice_not_found");
+            if(invoice.ProjectId!=site.ProjectId) throw new ConstructionException("construction.supplier_invoice_scope_invalid");
+            displayName=$"Supplier invoice {invoice.InvoiceSequence} · {invoice.PurchaseDescription} · {invoice.CurrencyCode}";
+            state="Linked";
+        }
+        else if(module=="inventory" && type=="inventory-operation" && inventorySources is not null)
+        {
+            var operation=await inventorySources.GetOperationSnapshotAsync(tenant.Value,entity,sourceId,ct);
+            if(operation is null) throw new ConstructionException("construction.inventory_operation_not_found");
+            if(operation.LegalEntityId!=entity || operation.ProjectId is {} operationProject && operationProject!=site.ProjectId ||
+                operation.Status!="Confirmed" || operation.IsReversal || operation.ProductVariantId is null)
+                throw new ConstructionException("construction.inventory_operation_scope_invalid");
+            var product=catalog is null ? null : await catalog.FindVariantAsync(tenant,operation.ProductVariantId.Value,entity,ct);
+            displayName=$"{product?.DisplayName ?? "Stock movement"} · {Math.Abs(operation.BaseQuantity):0.########}";
+            state=operation.Status;
+        }
+        else throw new ConstructionException("construction.owner_source_type_invalid");
+
+        var key=Key(rawKey);
+        var payload=Hash(new {siteId,projectId=site.ProjectId,sourceModule=module,sourceType=type,sourceId});
+        return await store.InScopeAsync<ConstructionSiteOwnerSourceLinkDto>(tenant,entity,true,async(c,t)=>
+        {
+            await using(var existing=Command(c,t,"""
+                select id,site_id,project_id,linked_at from business_construction.construction_site_owner_source_link
+                where tenant_id=$1 and legal_entity_id=$2 and source_module=$3 and source_type=$4 and source_id=$5
+                """,tenant.Value,entity,module,type,sourceId))
+            await using(var reader=await existing.ExecuteReaderAsync(ct))
+            {
+                if(await reader.ReadAsync(ct))
+                {
+                    if(reader.GetGuid(1)!=siteId || reader.GetGuid(2)!=site.ProjectId)
+                        throw new ConstructionException("construction.owner_source_already_linked");
+                    return new(reader.GetGuid(0),siteId,site.ProjectId,module,type,sourceId,displayName,state,ReadUtcTimestamp(reader,3));
+                }
+            }
+            await using(var replay=Command(c,t,"select id,site_id,project_id,source_module,source_type,source_id,payload_hash,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3",tenant.Value,entity,key))
+            await using(var reader=await replay.ExecuteReaderAsync(ct))
+            {
+                if(await reader.ReadAsync(ct))
+                {
+                    if(reader.GetGuid(1)!=siteId || reader.GetGuid(2)!=site.ProjectId || reader.GetString(3)!=module ||
+                        reader.GetString(4)!=type || reader.GetGuid(5)!=sourceId || reader.GetString(6)!=payload)
+                        throw new ConstructionException("construction.idempotency_conflict");
+                    return new(reader.GetGuid(0),siteId,site.ProjectId,module,type,sourceId,displayName,state,ReadUtcTimestamp(reader,7));
+                }
+            }
+            var linkId=Guid.CreateVersion7();
+            await ExecuteAsync(c,t,"""
+                insert into business_construction.construction_site_owner_source_link
+                  (tenant_id,id,legal_entity_id,site_id,project_id,source_module,source_type,source_id,idempotency_key,payload_hash,linked_by)
+                values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                """,ct,tenant.Value,linkId,entity,siteId,site.ProjectId,module,type,sourceId,key,payload,actor);
+            var entry=new AuditEntry(Guid.CreateVersion7(),tenant,entity,null,"Human",actor,membership,"construction",
+                "site_owner_source_linked","construction_site",siteId,null,JsonSerializer.Serialize(new {sourceModule=module,sourceType=type,sourceId,projectId=site.ProjectId}),null,"api",
+                Guid.CreateVersion7(),System.Diagnostics.Activity.Current?.Id,DateTimeOffset.UtcNow,null);
+            if(audit is NpgsqlAuditWriter pg) await NpgsqlAuditWriter.WriteAsync(c,t,entry,ct); else await audit.WriteAsync(entry,ct);
+            await using var linked=Command(c,t,"select linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and id=$3",tenant.Value,entity,linkId);
+            var linkedAt=await linked.ExecuteScalarAsync(ct) is DateTime timestamp?new DateTimeOffset(DateTime.SpecifyKind(timestamp,DateTimeKind.Utc)):DateTimeOffset.UtcNow;
+            return new(linkId,siteId,site.ProjectId,module,type,sourceId,displayName,state,linkedAt);
+        },ct);
+    }
+
+    public async Task<IReadOnlyList<ConstructionSiteOwnerSourceLinkDto>> ListOwnerSourceLinksAsync(TenantId tenant,Guid entity,
+        Guid siteId,Guid actor,Guid membership,bool canReadPurchaseOrders,bool canReadInventory,bool canReadSupplierInvoices,CancellationToken ct)
+    {
+        var site=await GetAsync(tenant,entity,siteId,actor,membership,ct);
+        if(site is null) throw new ConstructionException("construction.site_not_found");
+        var rows=await store.InScopeAsync(tenant,entity,false,async(c,t)=>
+        {
+            var result=new List<(Guid Id,string Module,string Type,Guid SourceId,DateTimeOffset LinkedAt)>();
+            await using var command=Command(c,t,"select id,source_module,source_type,source_id,linked_at from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and site_id=$3 and source_module in ('purchasing','inventory') order by linked_at desc,id limit 100",tenant.Value,entity,siteId);
+            await using var reader=await command.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct)) result.Add((reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetGuid(3),ReadUtcTimestamp(reader,4)));
+            return result;
+        },ct);
+        var links=new List<ConstructionSiteOwnerSourceLinkDto>();
+        foreach(var row in rows)
+        {
+            if(row.Module=="purchasing" && row.Type=="purchase-order" && !canReadPurchaseOrders ||
+                row.Module=="purchasing" && row.Type=="supplier-invoice" && !canReadSupplierInvoices ||
+                row.Module=="inventory" && !canReadInventory) continue;
+            var linked=await LinkDisplayAsync(tenant,entity,siteId,site.ProjectId,row.Id,row.Module,row.Type,row.SourceId,row.LinkedAt,ct);
+            if(linked is not null) links.Add(linked);
+        }
+        return links;
+    }
+
+    private async Task<ConstructionSiteOwnerSourceLinkDto?> LinkDisplayAsync(TenantId tenant,Guid entity,Guid siteId,Guid projectId,
+        Guid linkId,string module,string type,Guid sourceId,DateTimeOffset linkedAt,CancellationToken ct)
+    {
+        if(module=="purchasing" && type=="purchase-order" && purchaseSources is not null)
+        {
+            var order=await purchaseSources.FindApprovedOrderAsync(tenant,entity,sourceId,ct);
+            if(order is null) return new(linkId,siteId,projectId,module,type,sourceId,"Purchase order unavailable","NeedsResolution",linkedAt);
+            if(order.ProjectId!=projectId) return new(linkId,siteId,projectId,module,type,sourceId,"Purchase order project changed","ProjectChanged",linkedAt);
+            return new(linkId,siteId,projectId,module,type,sourceId,$"{order.Lines.Count} lines · {order.CurrencyCode}","Approved",linkedAt);
+        }
+        if(module=="purchasing" && type=="supplier-invoice" && purchaseSources is not null)
+        {
+            var invoice=await purchaseSources.FindLinkedInvoiceAsync(tenant,entity,sourceId,ct);
+            if(invoice is null) return new(linkId,siteId,projectId,module,type,sourceId,"Supplier invoice unavailable","NeedsResolution",linkedAt);
+            if(invoice.ProjectId!=projectId) return new(linkId,siteId,projectId,module,type,sourceId,"Supplier invoice project changed","ProjectChanged",linkedAt);
+            return new(linkId,siteId,projectId,module,type,sourceId,
+                $"Supplier invoice {invoice.InvoiceSequence} · {invoice.PurchaseDescription} · {invoice.CurrencyCode}","Linked",linkedAt);
+        }
+        if(module=="inventory" && type=="inventory-operation" && inventorySources is not null)
+        {
+            var operation=await inventorySources.GetOperationSnapshotAsync(tenant.Value,entity,sourceId,ct);
+            if(operation is null) return new(linkId,siteId,projectId,module,type,sourceId,"Stock movement unavailable","NeedsResolution",linkedAt);
+            if(operation.Status!="Confirmed" || operation.IsReversal) return new(linkId,siteId,projectId,module,type,sourceId,"Stock movement reversed","Reversed",linkedAt);
+            if(operation.ProjectId is {} operationProject && operationProject!=projectId)
+                return new(linkId,siteId,projectId,module,type,sourceId,"Stock movement project changed","ProjectChanged",linkedAt);
+            if(operation.ProductVariantId is null) return new(linkId,siteId,projectId,module,type,sourceId,"Stock movement has no item detail","NeedsResolution",linkedAt);
+            var product=catalog is null?null:await catalog.FindVariantAsync(tenant,operation.ProductVariantId.Value,entity,ct);
+            return new(linkId,siteId,projectId,module,type,sourceId,$"{product?.DisplayName ?? "Stock movement"} · {Math.Abs(operation.BaseQuantity):0.########}",operation.Status,linkedAt);
+        }
+        return null;
+    }
+
     private static ConstructionSiteAdvanceLinkDto ToAdvanceLink(Guid id,Guid siteId,Guid projectId,
         Shared.Contracts.Expenses.BusinessAdvanceConstructionSourceReference advance,DateTimeOffset linkedAt) =>
         new(id,siteId,projectId,advance.AdvanceId,advance.Purpose,advance.Amount,advance.IssuedAmount,advance.AppliedAmount,
@@ -390,6 +532,47 @@ public static class ConstructionSiteEndpoints
             var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct);
             return site is null ? Results.NotFound() : Results.Ok(site);
         }).RequireModuleRead("construction","construction.site.read");
+        group.MapGet("/{id:guid}/owner-source-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.read",legalEntityId,ct);
+            if(a is null) return Results.Unauthorized();
+            if(!a.Allowed) return Results.Forbid();
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var canReadPurchasing=auth.Authorize(subject,"purchasing.po.read",scope);
+            var canReadInventory=auth.Authorize(subject,"inventory.history.read",scope);
+            var canReadSupplierInvoices=auth.Authorize(subject,"invoicing.supplier_invoice.read",scope);
+            try { return Results.Ok(await sites.ListOwnerSourceLinksAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,canReadPurchasing,canReadInventory,canReadSupplierInvoices,ct)); }
+            catch(ConstructionException e) { return Results.NotFound(new {code=e.Code}); }
+        }).RequireModuleRead("construction","construction.site.read");
+        group.MapPost("/{id:guid}/owner-source-links",async(Guid legalEntityId,Guid id,ConstructionSiteOwnerSourceLinkRequest request,
+            HttpContext http,ConstructionSiteTransitions sites,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.create",legalEntityId,ct);
+            if(a is null) return Results.Unauthorized();
+            if(!a.Allowed) return Results.Forbid();
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var ownerPermission=request.SourceModule=="purchasing" && request.SourceType=="purchase-order" ? "purchasing.po.read" :
+                request.SourceModule=="purchasing" && request.SourceType=="supplier-invoice" ? "invoicing.supplier_invoice.read" :
+                request.SourceModule=="inventory" ? "inventory.history.read" : "";
+            if(ownerPermission.Length==0 || !auth.Authorize(subject,ownerPermission,scope)) return Results.Forbid();
+            try
+            {
+                var link=await sites.LinkOwnerSourceAsync(a.Tenant,legalEntityId,id,request.SourceModule,request.SourceType,
+                    request.SourceId,a.ActorId,a.MembershipId,request.IdempotencyKey,ct);
+                return Results.Created($"/api/v1/construction/legal-entities/{legalEntityId:D}/sites/{id:D}/owner-source-links/{link.Id:D}",link);
+            }
+            catch(ConstructionException e)
+            {
+                var status=e.Code.Contains("conflict",StringComparison.Ordinal) || e.Code.Contains("already_linked",StringComparison.Ordinal) || e.Code.Contains("scope_invalid",StringComparison.Ordinal) ? 409
+                    : e.Code.EndsWith("not_found",StringComparison.Ordinal) ? 404 : 400;
+                return Results.Problem(statusCode:status,title:e.Code,extensions:new Dictionary<string,object?> { ["code"]=e.Code });
+            }
+        }).RequireModuleMutation("construction","construction.site.create");
         group.MapGet("/{id:guid}/advance-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
         {

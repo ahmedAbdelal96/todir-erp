@@ -21,6 +21,9 @@ public sealed record CorrectConstructionSiteExpenseLinkRequest(Guid ExpenseId, G
 public sealed record ConstructionSiteAdvanceLinkDto(Guid Id, Guid SiteId, Guid ProjectId, Guid AdvanceId,
     string Purpose, decimal Amount, decimal IssuedAmount, decimal AppliedAmount, decimal ReturnedAmount,
     string CurrencyCode, string State, long Version, Guid? IssuancePaymentId, DateTimeOffset LinkedAt);
+public sealed record ConstructionSiteOwnerSourceLinkRequest(string SourceModule, string SourceType, Guid SourceId, string IdempotencyKey);
+public sealed record ConstructionSiteOwnerSourceLinkDto(Guid Id, Guid SiteId, Guid ProjectId, string SourceModule,
+    string SourceType, Guid SourceId, string DisplayName, string State, DateTimeOffset LinkedAt);
 public sealed record ConstructionDocumentDto(Guid Id, Guid LegalEntityId, string Number, string Name, Guid? ProjectId,
     Guid? SiteId, Guid? ContractId, Guid? CorrectionOfId, string State, long Version, int Revision, DateTimeOffset CreatedAt, JsonElement Details);
 public sealed record ConstructionPage(IReadOnlyList<ConstructionDocumentDto> Items, int TotalCount, int Page, int PageSize);

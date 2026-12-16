@@ -136,7 +136,7 @@ public sealed class ProjectAcceptanceScenarioTests
         await service.CreateBudgetAsync(AtlasTenant, actor, project.Id, new("Approved budget", "EGP", 1000m), CancellationToken.None);
         await service.RecordCommitmentAsync(AtlasTenant, new(project.Id, "purchasing", $"po:{Guid.NewGuid():N}", new(2026, 1, 2), "EGP", 300m, 0m, $"pj45-po:{Guid.NewGuid():N}", AtlasEntity), CancellationToken.None);
         await service.RecordCostFactAsync(AtlasTenant, actor, new(project.Id, null, "expenses", "ExpenseFinalizedV1", $"cost:{Guid.NewGuid():N}", null, "Expense", "EGP", 200m, "EGP", 200m, 1m, new(2026, 1, 3), $"pj45-cost:{Guid.NewGuid():N}", null, AtlasEntity), Guid.CreateVersion7(), CancellationToken.None);
-        await service.CreateForecastAsync(AtlasTenant, actor, project.Id, new(150m, true, "Remaining delivery estimate"), CancellationToken.None);
+        await service.CreateForecastAsync(AtlasTenant, actor, project.Id, new(150m, false, "Additional remaining delivery estimate"), CancellationToken.None);
         await service.CreateBillingRuleAsync(AtlasTenant, actor, project.Id, new("FixedPrice", "EGP", 1200m), CancellationToken.None);
         var summary = await service.GetSummaryAsync(AtlasTenant, project.Id, CancellationToken.None);
 
@@ -147,6 +147,35 @@ public sealed class ProjectAcceptanceScenarioTests
         Assert.Equal("ContractValue", summary.RevenueBasis);
         Assert.Equal(1200m, summary.RevenueBasisAmount);
         Assert.Equal(550m, summary.ExpectedMargin);
+    }
+
+    [Fact(DisplayName = "PJ49 EAC applies open commitments once for inclusive and additional ETC")]
+    public async Task Pj49EacAvoidsDoubleCountingCommitments()
+    {
+        await using var database = OpenDatabase();
+        var service = CreateService(database);
+        var actor = Guid.CreateVersion7();
+        var project = await service.CreateAsync(AtlasTenant, actor, actor,
+            new(AtlasEntity, $"PJ49-{Guid.NewGuid():N}", "InternalProject", null, null, new(2026, 1, 1), null, CurrencyCode: "EGP"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        await service.RecordCostFactAsync(AtlasTenant, actor,
+            new(project.Id, null, "construction", "AcceptanceActual", "pj49-actual", null, "DirectCost", "EGP", 100_000m,
+                "EGP", 100_000m, 1m, new(2026, 1, 10), "pj49-actual"), Guid.CreateVersion7(), CancellationToken.None);
+        await service.RecordCommitmentAsync(AtlasTenant,
+            new(project.Id, "purchasing", "pj49-open-order", new(2026, 1, 11), "EGP", 120_000m, 0m, "pj49-commitment", AtlasEntity),
+            CancellationToken.None);
+
+        var additionalEtc = await service.CreateForecastAsync(AtlasTenant, actor, project.Id,
+            new(50_000m, false, "Additional work beyond current commitments"), CancellationToken.None);
+        Assert.Equal(270_000m, additionalEtc.EacAmount);
+
+        var inclusiveEtc = await service.CreateForecastAsync(AtlasTenant, actor, project.Id,
+            new(170_000m, true, "Remaining estimate already includes open commitments"), CancellationToken.None);
+        Assert.Equal(270_000m, inclusiveEtc.EacAmount);
+
+        var inconsistentInclusiveEtc = await service.CreateForecastAsync(AtlasTenant, actor, project.Id,
+            new(70_000m, true, "Review: inclusive remaining estimate is below open commitments"), CancellationToken.None);
+        Assert.Equal(170_000m, inconsistentInclusiveEtc.EacAmount);
     }
 
     [Fact(DisplayName = "PJ46 approved change order revises current contract budget and schedule without rewriting history")]

@@ -24,6 +24,7 @@ using Modules.Manufacturing.Services;
 using Modules.Invoicing.DTOs;
 using Modules.Invoicing.Services;
 using Modules.Purchasing.DTOs;
+using Modules.Purchasing.Entities;
 using Modules.Purchasing.Services;
 using Npgsql;
 using Shared.Primitives.Identifiers;
@@ -109,12 +110,15 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             "select plan_version_id,policy_id from business_planning.budget_control_bucket where tenant_id=$1 and legal_entity_id=$2 limit 1",
             Tenant.Value, Entity);
         Assert.NotNull(budgetSeed);
+        var t29CostCategory = "T29-" + Guid.CreateVersion7().ToString("N");
+        var budgetDimension = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { ["costCategory"] = t29CostCategory })).RootElement;
         var budgetBucket = await planning.CreateBucketAsync(Tenant,
             new BudgetBucketRequest((Guid)budgetSeed![0], (Guid)budgetSeed[1], Entity, new DateOnly(today.Year, today.Month, 1), "OPEX",
-                JsonDocument.Parse("{}").RootElement, 100000m, "EGP"), CancellationToken.None);
+                budgetDimension, 100000m, "EGP"), CancellationToken.None);
         var purchaseOrderId = await purchasing.CreateAsync(Tenant, actor,
             new CreatePurchaseOrderRequest(Entity, null, supplier, "EGP", today, null, false,
-                [new PurchaseOrderLineRequest(product.VariantId, product.UomId, "EA", "T29 supplier credit source", 2m, 125m, "Approved T29 fixture price")], BudgetBucketId: budgetBucket),
+                [new PurchaseOrderLineRequest(product.VariantId, product.UomId, "EA", "T29 supplier credit source", 2m, 125m, "Approved T29 fixture price")],
+                CostCategory: t29CostCategory, BudgetBucketId: budgetBucket),
             canOverridePrice: true, Guid.CreateVersion7(), CancellationToken.None);
         var order = await purchasing.GetAsync(Tenant, Entity, purchaseOrderId, true, CancellationToken.None)
             ?? throw new InvalidOperationException("T29 purchase order was not readable.");
@@ -178,10 +182,13 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
             ?? throw new InvalidOperationException("T29 invoiced purchase order was not readable.");
 
         var returnKey = $"t29-supplier-credit:{Guid.CreateVersion7():N}";
-        var returnId = await purchasing.CreateReturnAsync(Tenant, actor, Entity, order.Id,
-            new CreateSupplierReturnRequest(order.Version, "SupplierCredit", "T29 partial supplier credit",
-                [new SupplierReturnLineRequest(line.Id, 1m, product.VariantId, product.UomId, warehouse.WarehouseId, warehouse.LocationId, lotId, serialId)],
-                OriginalInvoiceId: originalFinalized.InvoiceId, IdempotencyKey: returnKey), CancellationToken.None);
+        var returnPayload = new CreateSupplierReturnRequest(order.Version, "SupplierCredit", "T29 partial supplier credit",
+            [new SupplierReturnLineRequest(line.Id, 1m, product.VariantId, product.UomId, warehouse.WarehouseId, warehouse.LocationId, lotId, serialId)],
+            OriginalInvoiceId: originalFinalized.InvoiceId, IdempotencyKey: returnKey);
+        var returnId = await purchasing.CreateReturnAsync(Tenant, actor, Entity, order.Id, returnPayload, CancellationToken.None);
+        Assert.Equal(returnId, await purchasing.CreateReturnAsync(Tenant, actor, Entity, order.Id, returnPayload, CancellationToken.None));
+        await Assert.ThrowsAsync<PurchasingException>(() => purchasing.CreateReturnAsync(Tenant, actor, Entity, order.Id,
+            returnPayload with { Reason = "Conflicting replay intent" }, CancellationToken.None));
         var returnRequest = await purchasing.GetReturnAsync(Tenant, Entity, returnId, CancellationToken.None)
             ?? throw new InvalidOperationException("T29 return request was not readable.");
         await purchasing.ApproveReturnAsync(Tenant, actor, Entity, returnId, returnRequest.Version, CancellationToken.None);
@@ -275,6 +282,7 @@ public sealed class InventoryOwnerFinancialAcceptanceTests
         Assert.Equal(1L, await CountAsync(connection,
             "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and source_module='purchasing' and source_document_id=(select id from business_purchasing.supplier_return_request where tenant_id=$1 and idempotency_key=$3) and status='Confirmed'",
             Tenant.Value, Entity, $"quality-disposition:{disposition.Id:D}"));
+
     }
 
     [Fact(DisplayName = "T34 separate UOM quantities and fail closed on mixed currency without side effects")]

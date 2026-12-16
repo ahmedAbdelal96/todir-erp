@@ -432,6 +432,248 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Equal("construction.unresolved_certificates_conflict", pending.Code);
     }
 
+    [Fact(DisplayName = "Construction site links approved purchasing and actual Inventory movements without duplicating owner facts")]
+    public async Task ConstructionSiteOwnerSourceLinksValidateProjectAndPreserveOwnerIdentity()
+    {
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Construction owner-source acceptance.");
+        var runtimeConnection = RequireConnection();
+        var actor = await FindAdminActorMembershipAsync(adminConnection, AtlasTenant);
+        using var factory = CreateFactory(runtimeConnection);
+        var tenant = AtlasTenant;
+        var projectService = factory.Services.GetRequiredService<ProjectService>();
+        var siteService = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var project = await projectService.CreateAsync(tenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"R3B-SOURCE-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
+        var otherProject = await projectService.CreateAsync(tenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"R3B-OTHER-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var site = await siteService.CreateAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            $"r3b-source-{suffix}", new(project.Id, $"S-{suffix[..8]}", "Construction source acceptance site"), Guid.CreateVersion7(), CancellationToken.None);
+        var otherSite = await siteService.CreateAsync(tenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            $"r3b-other-{suffix}", new(otherProject.Id, $"O-{suffix[..8]}", "Other project acceptance site"), Guid.CreateVersion7(), CancellationToken.None);
+
+        var supplier = await FindPartyAsync(adminConnection, tenant, "Supplier");
+        var purchasing = factory.Services.GetRequiredService<Modules.Purchasing.Services.PurchasingService>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var orderId = await purchasing.CreateAsync(tenant, actor.ActorId,
+            new Modules.Purchasing.DTOs.CreatePurchaseOrderRequest(AtlasEntity, null, supplier, "EGP", today, null, true,
+                [new Modules.Purchasing.DTOs.PurchaseOrderLineRequest(null, null, "EA", "Construction site service", 1m, 125m, "Acceptance fixture agreed price")],
+                ProjectId: project.Id), true, Guid.CreateVersion7(), CancellationToken.None);
+        var pendingOrder = await purchasing.GetAsync(tenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.NotNull(pendingOrder);
+        await purchasing.ApproveAsync(tenant, actor.ActorId, AtlasEntity, orderId,
+            new Modules.Purchasing.DTOs.PurchaseOrderCommandRequest(pendingOrder.Version, $"r3b-approve-po-{suffix}"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var purchaseLink = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "purchasing", "purchase-order",
+            orderId, actor.ActorId, actor.MembershipId, $"r3b-site-po-{suffix}", CancellationToken.None);
+        var purchaseReplay = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "purchasing", "purchase-order",
+            orderId, actor.ActorId, actor.MembershipId, $"r3b-site-po-{suffix}", CancellationToken.None);
+        Assert.Equal(purchaseLink.Id, purchaseReplay.Id);
+        var invoiceOrder = await purchasing.GetAsync(tenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.NotNull(invoiceOrder);
+        var invoiceId = await purchasing.CreateSupplierInvoiceAsync(tenant, actor.ActorId, actor.MembershipId, AtlasEntity,
+            orderId, new Modules.Purchasing.DTOs.CreateSupplierInvoiceRequest(invoiceOrder.Version, $"r3b-invoice-{suffix}",
+                today, today, today, $"R3B-{suffix[..8]}"), Guid.CreateVersion7(), CancellationToken.None);
+        var invoiceReferences = await purchasing.ListLinkedProjectInvoicesAsync(tenant, AtlasEntity, project.Id, CancellationToken.None);
+        Assert.Contains(invoiceReferences, item => item.InvoiceId == invoiceId && item.SupplierPartyId == supplier);
+        var invoiceLink = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "purchasing", "supplier-invoice",
+            invoiceId, actor.ActorId, actor.MembershipId, $"r3b-site-invoice-{suffix}", CancellationToken.None);
+        var invoiceReplay = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "purchasing", "supplier-invoice",
+            invoiceId, actor.ActorId, actor.MembershipId, $"r3b-site-invoice-{suffix}", CancellationToken.None);
+        Assert.Equal(invoiceLink.Id, invoiceReplay.Id);
+        var wrongProjectInvoice = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkOwnerSourceAsync(tenant,
+            AtlasEntity, otherSite.Id, "purchasing", "supplier-invoice", invoiceId, actor.ActorId, actor.MembershipId,
+            $"r3b-wrong-site-invoice-{suffix}", CancellationToken.None));
+        Assert.Equal("construction.supplier_invoice_scope_invalid", wrongProjectInvoice.Code);
+        Assert.Equal("Draft", (string)(await ScalarAsync(adminConnection,
+            "select lifecycle_state from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            tenant.Value, AtlasEntity, invoiceId))!);
+        var journalEntryId = await ScalarAsync(adminConnection,
+            "select journal_entry_id from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            tenant.Value, AtlasEntity, invoiceId);
+        Assert.True(journalEntryId is null or DBNull);
+        var wrongProjectOrder = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkOwnerSourceAsync(tenant,
+            AtlasEntity, otherSite.Id, "purchasing", "purchase-order", orderId, actor.ActorId, actor.MembershipId,
+            $"r3b-wrong-site-po-{suffix}", CancellationToken.None));
+        Assert.Equal("construction.purchase_order_scope_invalid", wrongProjectOrder.Code);
+
+        var warehouse = await ReadInventoryWarehouseAsync(adminConnection, tenant, AtlasEntity);
+        var baseUom = (Guid)(await ScalarAsync(adminConnection,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and is_base and status='Active' order by effective_from desc limit 1",
+            tenant.Value))!;
+        var catalog = factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>();
+        var product = await catalog.CreateAsync(tenant, actor.ActorId, actor.MembershipId,
+            new Modules.Catalog.DTOs.CreateProductRequest($"R3B stock {suffix}", Modules.Catalog.Entities.ProductNature.Goods,
+                $"R3B-{suffix}"[..24], "صنف موقع اختبار", "Construction stock test item", null, null, baseUom),
+            Guid.CreateVersion7(), null, CancellationToken.None);
+        var inventory = factory.Services.GetRequiredService<Modules.Inventory.Services.InventoryService>();
+        await inventory.SaveProfileAsync(tenant, actor.ActorId, AtlasEntity,
+            new Modules.Inventory.DTOs.CreateInventoryProfileRequest(product.DefaultVariantId,
+                Modules.Inventory.Entities.InventoryState.StockTracked, Modules.Inventory.Entities.TrackingMode.Quantity,
+                Modules.Inventory.Entities.ValuationMode.Perpetual, Modules.Inventory.Entities.CostingMethod.MovingAverage,
+                Modules.Inventory.Entities.NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                Modules.Inventory.Entities.ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+        var productUnit = (Guid)(await ScalarAsync(adminConnection,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+            tenant.Value, product.DefaultVariantId))!;
+        var movementDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        var receiptId = await inventory.ReceiveAsync(tenant.Value, actor.ActorId,
+            new Shared.Contracts.Inventory.InventoryMovementRequest(product.DefaultVariantId, AtlasEntity, warehouse.WarehouseId,
+                warehouse.LocationId, 12m, productUnit, null, "construction", site.Id, $"r3b-receipt-{suffix}",
+                movementDate, movementDate, "ConstructionDelivery", UnitCost: 10m, CurrencyCode: "EGP", ProjectId: project.Id),
+            CancellationToken.None);
+        var stockLink = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "inventory", "inventory-operation",
+            receiptId, actor.ActorId, actor.MembershipId, $"r3b-site-stock-{suffix}", CancellationToken.None);
+        var wrongProjectMovement = await Assert.ThrowsAsync<ConstructionException>(() => transitions.LinkOwnerSourceAsync(tenant,
+            AtlasEntity, otherSite.Id, "inventory", "inventory-operation", receiptId, actor.ActorId, actor.MembershipId,
+            $"r3b-wrong-site-stock-{suffix}", CancellationToken.None));
+        Assert.Equal("construction.inventory_operation_scope_invalid", wrongProjectMovement.Code);
+
+        var issueRequest = new Modules.Inventory.DTOs.ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.WarehouseId,
+            warehouse.LocationId, productUnit, 5m, movementDate, movementDate, $"r3b-issue-{suffix}", "construction", site.Id,
+            ProjectId: project.Id, ExpectedConversionFactorSnapshot: 1m);
+        var issue = await inventory.IssueAsync(tenant, actor.ActorId, AtlasEntity, issueRequest, Guid.CreateVersion7(), null,
+            CancellationToken.None);
+        var issueReplay = await inventory.IssueAsync(tenant, actor.ActorId, AtlasEntity, issueRequest, Guid.CreateVersion7(), null,
+            CancellationToken.None);
+        Assert.Equal(issue.OperationId, issueReplay.OperationId);
+        var issueLink = await transitions.LinkOwnerSourceAsync(tenant, AtlasEntity, site.Id, "inventory", "inventory-operation",
+            issue.OperationId, actor.ActorId, actor.MembershipId, $"r3b-site-issue-{suffix}", CancellationToken.None);
+        var returnId = await inventory.ReverseOperationAsync(tenant.Value, actor.ActorId, AtlasEntity, issue.OperationId,
+            movementDate.AddDays(1), movementDate.AddDays(1), $"r3b-return-{suffix}", CancellationToken.None);
+        var returnedIssue = await inventory.GetOperationSnapshotAsync(tenant.Value, AtlasEntity, issue.OperationId, CancellationToken.None);
+        var returnSnapshot = await inventory.GetOperationSnapshotAsync(tenant.Value, AtlasEntity, returnId, CancellationToken.None);
+        Assert.NotNull(returnedIssue);
+        Assert.NotNull(returnSnapshot);
+        Assert.Equal("Reversed", returnedIssue.Status);
+        Assert.True(returnSnapshot.IsReversal);
+        Assert.Equal(project.Id, returnSnapshot.ProjectId);
+        var returnedBalances = await factory.Services.GetRequiredService<Modules.Inventory.Repositories.InventoryRepository>()
+            .GetBalancesPageAsync(tenant, AtlasEntity, product.DefaultVariantId, warehouse.WarehouseId, null, 20, CancellationToken.None);
+        Assert.Equal(12m, Assert.Single(returnedBalances.Items).OnHandBaseQuantity);
+
+        var links = await transitions.ListOwnerSourceLinksAsync(tenant, AtlasEntity, site.Id, actor.ActorId, actor.MembershipId,
+            canReadPurchaseOrders: true, canReadInventory: true, canReadSupplierInvoices: true, CancellationToken.None);
+        Assert.Contains(links, link => link.Id == purchaseLink.Id && link.SourceId == orderId && link.State == "Approved");
+        Assert.Contains(links, link => link.Id == invoiceLink.Id && link.SourceId == invoiceId && link.State == "Linked" &&
+            link.DisplayName.Contains("Construction site service", StringComparison.Ordinal));
+        var linksWithoutInvoicePermission = await transitions.ListOwnerSourceLinksAsync(tenant, AtlasEntity, site.Id,
+            actor.ActorId, actor.MembershipId, canReadPurchaseOrders: true, canReadInventory: true,
+            canReadSupplierInvoices: false, CancellationToken.None);
+        Assert.DoesNotContain(linksWithoutInvoicePermission, link => link.SourceId == invoiceId);
+        Assert.Contains(links, link => link.Id == stockLink.Id && link.SourceId == receiptId && link.State == "Confirmed");
+        Assert.Contains(links, link => link.Id == issueLink.Id && link.SourceId == issue.OperationId && link.State == "Reversed");
+        Assert.Equal(4L, (long)(await ScalarAsync(adminConnection,
+            "select count(*) from business_construction.construction_site_owner_source_link where tenant_id=$1 and legal_entity_id=$2 and site_id=$3 and ((source_module='purchasing' and source_id in ($4,$5)) or (source_module='inventory' and source_id in ($6,$7)))",
+            tenant.Value, AtlasEntity, site.Id, orderId, invoiceId, receiptId, issue.OperationId))!);
+    }
+
+    [Fact(DisplayName = "Construction keeps delivered material separate from measured work without inferring waste")]
+    public async Task ConstructionU03DeliveryAndLaborMeasurementRemainIndependentFacts()
+    {
+        var adminConnection = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Construction U03 acceptance.");
+        var runtimeConnection = RequireConnection();
+        var actor = await FindAdminActorMembershipAsync(adminConnection, AtlasTenant);
+        using var factory = CreateFactory(runtimeConnection);
+        var construction = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        var constructionStore = factory.Services.GetRequiredService<ConstructionStore>();
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var catalog = factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>();
+        var inventory = factory.Services.GetRequiredService<Modules.Inventory.Services.InventoryService>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1).Date);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        await using var admin = new Npgsql.NpgsqlConnection(adminConnection);
+        await admin.OpenAsync();
+        var project = (Guid)(await ScalarAsync(admin,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var site = (Guid)(await ScalarAsync(admin,
+            "select site_id from business_construction.construction_document where tenant_id=$1 and legal_entity_id=$2 and kind='work-packages' and number='WP-C01' and state='Active'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var workPackageId = (Guid)(await ScalarAsync(admin,
+            "select id from business_construction.construction_document where tenant_id=$1 and legal_entity_id=$2 and kind='work-packages' and number='WP-C01' and state='Active'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var warehouse = await ReadInventoryWarehouseAsync(adminConnection, AtlasTenant, AtlasEntity);
+        var cubicMetre = (Guid)(await ScalarAsync(adminConnection,
+            "select id from foundation_catalog.uom where tenant_id=$1 and code='M3' and status='Active'",
+            AtlasTenant.Value))!;
+        var product = await catalog.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new Modules.Catalog.DTOs.CreateProductRequest($"R3 U03 concrete {suffix}", Modules.Catalog.Entities.ProductNature.Goods,
+                $"R3U03-{suffix}"[..24], "خرسانة اختبار", "U03 acceptance concrete", null, null, cubicMetre),
+            Guid.CreateVersion7(), null, CancellationToken.None);
+        await inventory.SaveProfileAsync(AtlasTenant, actor.ActorId, AtlasEntity,
+            new Modules.Inventory.DTOs.CreateInventoryProfileRequest(product.DefaultVariantId,
+                Modules.Inventory.Entities.InventoryState.StockTracked, Modules.Inventory.Entities.TrackingMode.Quantity,
+                Modules.Inventory.Entities.ValuationMode.NonValuated, null,
+                Modules.Inventory.Entities.NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                Modules.Inventory.Entities.ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+
+        var unit = (Guid)(await ScalarAsync(admin,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value, product.DefaultVariantId))!;
+        var receiptRequest = new Shared.Contracts.Inventory.InventoryMovementRequest(product.DefaultVariantId, AtlasEntity, warehouse.WarehouseId,
+            warehouse.LocationId, 160m, unit, null, "inventory", null, $"r3-u03-receipt-{suffix}", date, date, "SupplierDelivery",
+            ProjectId: project);
+        var receipt = await inventory.ReceiveAsync(AtlasTenant.Value, actor.ActorId, receiptRequest, CancellationToken.None);
+        var receiptReplay = await inventory.ReceiveAsync(AtlasTenant.Value, actor.ActorId, receiptRequest, CancellationToken.None);
+        Assert.Equal(receipt, receiptReplay);
+        var activity = await construction.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "activities", new($"R3 U03 labor measurement {suffix}", project, site, null,
+                JsonSerializer.SerializeToElement(new { workPackageId, kind = "Labor", occurredOn = date,
+                    quantity = 147.5m, unitId = cubicMetre, sourceReference = $"U03-{suffix}", notes = "Independent labor measurement; no inferred delivery variance." })),
+            $"r3-u03-activity-{suffix}", CancellationToken.None);
+        var activityReplay = await construction.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "activities", new($"R3 U03 labor measurement {suffix}", project, site, null,
+                JsonSerializer.SerializeToElement(new { workPackageId, kind = "Labor", occurredOn = date,
+                    quantity = 147.5m, unitId = cubicMetre, sourceReference = $"U03-{suffix}", notes = "Independent labor measurement; no inferred delivery variance." })),
+            $"r3-u03-activity-{suffix}", CancellationToken.None);
+        Assert.Equal(activity.Id, activityReplay.Id);
+        var hour = (Guid)(await ScalarAsync(admin,
+            "select id from foundation_catalog.uom where tenant_id=$1 and code='HOUR' and status='Active'",
+            AtlasTenant.Value))!;
+        var equipment = await construction.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "activities", new($"R3 U03 equipment hours {suffix}", project, site, null,
+                JsonSerializer.SerializeToElement(new { workPackageId, kind = "Equipment", occurredOn = date,
+                    quantity = 8m, unitId = hour, sourceReference = $"U03-EQUIPMENT-{suffix}", notes = "Daily equipment hours; no automated owner costing." })),
+            $"r3-u03-equipment-{suffix}", CancellationToken.None);
+        var siteLink = await transitions.LinkOwnerSourceAsync(AtlasTenant, AtlasEntity, site, "inventory", "inventory-operation",
+            receipt, actor.ActorId, actor.MembershipId, $"r3-u03-site-link-{suffix}", CancellationToken.None);
+
+        var balances = await factory.Services.GetRequiredService<Modules.Inventory.Repositories.InventoryRepository>()
+            .GetBalancesPageAsync(AtlasTenant, AtlasEntity, product.DefaultVariantId, warehouse.WarehouseId, null, 20, CancellationToken.None);
+        var persistedLabor = await constructionStore.GetAsync(AtlasTenant, AtlasEntity, "activities", activity.Id, CancellationToken.None);
+        var persistedEquipment = await constructionStore.GetAsync(AtlasTenant, AtlasEntity, "activities", equipment.Id, CancellationToken.None);
+        Assert.Equal(160m, Assert.Single(balances.Items).OnHandBaseQuantity);
+        Assert.NotNull(persistedLabor);
+        Assert.NotNull(persistedEquipment);
+        Assert.Equal(147.5m, persistedLabor!.Details.GetProperty("quantity").GetDecimal());
+        Assert.Equal(cubicMetre, persistedLabor.Details.GetProperty("unitId").GetGuid());
+        Assert.Equal($"U03-{suffix}", persistedLabor.Details.GetProperty("sourceReference").GetString());
+        Assert.Equal(8m, persistedEquipment!.Details.GetProperty("quantity").GetDecimal());
+        Assert.Equal(hour, persistedEquipment.Details.GetProperty("unitId").GetGuid());
+        Assert.Equal($"U03-EQUIPMENT-{suffix}", persistedEquipment.Details.GetProperty("sourceReference").GetString());
+        Assert.Equal(site, siteLink.SiteId);
+        Assert.Equal(project, siteLink.ProjectId);
+        Assert.Equal(receipt, siteLink.SourceId);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and idempotency_key=$4 and status='Confirmed'",
+            AtlasTenant.Value, AtlasEntity, project, $"r3-u03-receipt-{suffix}"))!);
+        Assert.Equal(1L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_inventory.stock_movement_entry m join business_inventory.inventory_operation o on o.tenant_id=m.tenant_id and o.id=m.operation_id where o.tenant_id=$1 and o.legal_entity_id=$2 and o.project_id=$3 and o.idempotency_key=$4",
+            AtlasTenant.Value, AtlasEntity, project, $"r3-u03-receipt-{suffix}"))!);
+        Assert.Equal(0L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='construction' and source_id=$3",
+            AtlasTenant.Value, project, activity.Id.ToString("D")))!);
+        Assert.Equal(0L, (long)(await ScalarAsync(admin,
+            "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='construction' and source_id=$3",
+            AtlasTenant.Value, project, equipment.Id.ToString("D")))!);
+    }
+
     [Fact(DisplayName = "Construction certificates serialize scope, preserve revisions and replay safely")]
     public async Task ConstructionCertificatesSerializeAndRespectScope()
     {

@@ -6,11 +6,11 @@ public sealed record InventoryReservationRequest(Guid ProductVariantId, Guid Leg
 public sealed record InventoryMovementRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId, Guid? LocationId,
     decimal Quantity, Guid EnteredUomId, decimal? ConversionFactorSnapshot, string SourceModule, Guid? SourceDocumentId,
     string IdempotencyKey, DateOnly OperationalDate, DateOnly PostingDate, string? ReasonCode = null, Guid? LotId = null, Guid? SerialId = null,
-    decimal? UnitCost = null, string? CurrencyCode = null);
+    decimal? UnitCost = null, string? CurrencyCode = null, Guid? ProjectId = null);
 public sealed record InventoryReturnRequest(Guid ProductVariantId, Guid LegalEntityId, Guid WarehouseId, Guid? LocationId,
     Guid EnteredUomId, decimal Quantity, string SourceModule, Guid SourceDocumentId, Guid SourceLineId, string IdempotencyKey,
     DateOnly OperationalDate, DateOnly PostingDate, string StockStatus = "Available", Guid? LotId = null, Guid? SerialId = null,
-    decimal? UnitCost = null, string? CurrencyCode = null);
+    decimal? UnitCost = null, string? CurrencyCode = null, Guid? ProjectId = null);
 public sealed record InventoryMovementHistoryRequest(Guid ProductVariantId, Guid LegalEntityId, Guid? WarehouseId = null,
     Guid? LocationId = null, Guid? SourceDocumentId = null, int PageSize = 100);
 public sealed record InventoryMovementHistoryItem(Guid Id, Guid OperationId, Guid ProductVariantId, Guid WarehouseId,
@@ -20,7 +20,7 @@ public sealed record InventoryOperationSnapshot(Guid OperationId, Guid LegalEnti
     Guid? SourceDocumentId, string IdempotencyKey, string IdempotencyHash, decimal BaseQuantity, decimal ValuationAmount,
     string? CurrencyCode, bool IsReversal, Guid? ProductVariantId = null, Guid? WarehouseId = null,
     Guid? LocationId = null, Guid? EnteredUomId = null, decimal? ConversionFactorSnapshot = null,
-    Guid? LotId = null, Guid? SerialId = null);
+    Guid? LotId = null, Guid? SerialId = null, Guid? ProjectId = null);
 public sealed record InventoryLotSnapshot(Guid LotId, Guid ProductVariantId, Guid LegalEntityId, string Status);
 public sealed record InventoryAvailabilitySnapshot(Guid ProductVariantId, Guid WarehouseId, decimal OnHand,
     decimal Reserved, decimal Available, decimal InTransit, string BaseUnitCode);

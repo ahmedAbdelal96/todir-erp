@@ -35,12 +35,20 @@ public interface IPurchasingReadCapabilities
     Task<bool> IsPurchaseOrderApprovedAsync(TenantId tenantId, Guid legalEntityId, Guid purchaseOrderId, CancellationToken cancellationToken = default);
     Task<ApprovedPurchaseOrderSource?> FindApprovedOrderAsync(TenantId tenantId, Guid legalEntityId, Guid purchaseOrderId,
         CancellationToken cancellationToken = default);
+    Task<LinkedPurchaseInvoiceSource?> FindLinkedInvoiceAsync(TenantId tenantId, Guid legalEntityId, Guid invoiceId,
+        CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LinkedPurchaseInvoiceReference>> ListLinkedProjectInvoicesAsync(TenantId tenantId, Guid legalEntityId,
+        Guid projectId, CancellationToken cancellationToken = default);
     Task<ApprovedPurchaseOrderPage> SearchApprovedProjectOrdersAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
         string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 }
 
 public sealed record ApprovedPurchaseOrderSource(Guid PurchaseOrderId, Guid LegalEntityId, Guid? ProjectId, Guid SupplierPartyId,
     string CurrencyCode, IReadOnlyList<ApprovedPurchaseOrderSourceLine> Lines);
+public sealed record LinkedPurchaseInvoiceSource(Guid InvoiceId, Guid PurchaseOrderId, Guid LegalEntityId, Guid? ProjectId,
+    Guid SupplierPartyId, string CurrencyCode, int InvoiceSequence, string PurchaseDescription);
+public sealed record LinkedPurchaseInvoiceReference(Guid InvoiceId, Guid PurchaseOrderId, int InvoiceSequence,
+    Guid SupplierPartyId, DateOnly OrderDate, string CurrencyCode, string PurchaseDescription);
 public sealed record ApprovedPurchaseOrderSourceLine(Guid LineId, string Description, string? UnitCode, bool IsService,
     decimal OrderedQuantity, decimal AvailableQuantity, decimal UnitPrice);
 public sealed record ApprovedPurchaseOrderReference(Guid PurchaseOrderId, Guid SupplierPartyId, DateOnly OrderDate, string Description, string CurrencyCode);
