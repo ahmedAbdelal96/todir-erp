@@ -1,10 +1,10 @@
 # TODIR — Enterprise Operational Excellence
 ## Master development plan and responsibility-routing design
 
-**Revision:** 0.7 — EOE-P1-01 and EOE-P2 closure recorded; approved accessibility deferral preserved.
+**Revision:** 0.9 — EOE-P1-01, EOE-P2, and EOE-P3 closure retained; approved accessibility deferral preserved.
 **Historical baseline:** 2026-12-09, source SHA `7232f5688a14e103cc023b6eb3969eabe80de55a`.
 **Product direction:** deepen existing ERP capabilities; pause new commercial modules for this program. Preserve existing module ownership and MVP decisions. Proposed home: `docs/engineering/ENTERPRISE_OPERATIONAL_EXCELLENCE_MASTER_PLAN.md` (reconcile with current repository docs before committing).
-**Scope:** EOE-P1-01 and EOE-P2 closure are historical and complete. P3–P7 and unrelated module work remain out of scope pending separate authorization.
+**Scope:** EOE-P1-01, EOE-P2, and EOE-P3 Existing Modules Operational Integration are complete within their approved scopes. P4–P7 remain out of scope.
 
 ## Current execution status — 2026-12-17
 
@@ -20,7 +20,15 @@ Required backend, database, migration, security, worker/broker, authorization/re
 
 R17 is closed within the approved P1 performance oracle: 500-item workload, 50 samples per endpoint, p50/p95/p99, declared latency budgets, HTTP error observations, database command counts and query plans, measured worker recovery lag, previously proven bounded fan-out/recovery, and frontend route/bundle evidence. All three API p95 budgets passed and 150/150 sampled API responses returned HTTP 200. No separate requests-per-second or provider fan-out-rate budget was set for P1; no such rate is claimed as measured or passed.
 
-Broader untested scenarios retain their explicit PARTIAL/DEFERRED status in the matrix. P2 closure applies only to its authorized scope and does not declare any module complete. Comprehensive manual screen-reader acceptance remains deferred to the final platform accessibility phase under the Product Owner's decision. P3–P7 work requires separate authorization.
+Broader untested scenarios retain their explicit PARTIAL/DEFERRED status in the matrix. P2 closure applies only to its authorized scope and does not declare any module complete. Comprehensive manual screen-reader acceptance remains deferred to the final platform accessibility phase under the Product Owner's decision. P4–P7 work requires separate authorization.
+
+## EOE-P3 execution update — 2026-12-18
+
+**Status: COMPLETE within the authorized EOE-P3 scope.** On canonical Development and RabbitMQ, live Worker crash-after-Inbox-claim recovery passed for the Expenses and Projects notification consumers and the separate Projects source-integration consumer. Purchasing-to-Projects commitment lifecycle now proves the Product Owner receipt policy, invoice correction, close, and cancellation. Other verified owner paths include Inventory issue/reversal into Projects cost, Inventory receipt capitalization into Fixed Assets, HR membership deactivation, and Projects notification authorization. The shared notification API returns 403 from list and both mark-read routes for an authenticated membership with no owner read permission. Populated real Expenses and Projects notification journeys and bilingual Project financial rendering were inspected in Chromium. Existing P1/P2 500-item API and route evidence applies to unchanged shared read paths; no separate P3 event-throughput target is claimed. The final affected regression and independent review found no in-scope blocker. Exact test, browser, screenshot artifacts, remaining event-contract deferrals, and the approved screen-reader deferral are recorded in `docs/engineering/enterprise-operational-excellence/ACCEPTANCE_AND_VERIFICATION_MATRIX.md` and `EXECUTION_CHECKPOINT.md`.
+
+The shared notification API now also has an explicit negative route-level oracle: a logged-in membership with none of its four owner read permissions received HTTP 403 from list, single mark-read, and bulk mark-read (1/1 on the canonical database; zero database/container provisioning). The Development Worker was restarted after the filtered build, and the existing API and frontend health checks returned 200.
+
+The Purchasing owner receipt/return flow passed `T29SupplierCreditReturnPostsExactFinancialCorrectionOnce` on a seeded disposable PostgreSQL database: two partial receipts, supplier invoice, credit return, balanced posted Ledger credit, and replay-safe physical return. HR effective-date membership deactivation passed through the owner API, actual Worker/Quartz job and RabbitMQ Outbox replay; its strengthened replay oracle drains the real RabbitMQ queue before asserting the Inbox attempt count remains one. Evidence is recorded in `artifacts/test-results/eoe-p3/hr-effective-offboarding-worker-acceptance.json` and `p3-hr-project-commitment-final-r5.log`. **Product Owner decision EOE-P3-D01 (2026-12-18):** receipt leaves the Projects commitment open until supplier invoice, cancellation, or PO closure; Projects does not estimate receipt value absent a project allocation contract. The migration adds the explicit `Closed` state; close releases the remaining open amount while preserving actuals. Fresh `RealSupplierInvoiceActualReconcilesProjectCommitment` passed 1/1 on canonical Development after this change, proving receipt, invoice/correction, close, and cancellation semantics; transcript: `artifacts/test-results/eoe-p3/pj15-receipt-commitment-development-final-r7.log`. The receipt test fixture uses a current effective pricing date and an explicitly scoped Planning bucket. The consolidated affected regression and final independent review completed with no blocking finding. Existing 500-item P1/P2 performance evidence remains valid for unchanged shared notification/My Work read APIs; no separate P3 event-throughput budget or result is claimed. Frontend typecheck, 340/340 frontend tests, architecture boundaries/fixtures, localization verification, authoritative OpenAPI validation, and generated Platform API drift all pass after P3 baseline corrections. `aria-labelledby` reference values are excluded as IDREFs while accessible names remain scanned. No P1/P2 campaign was reopened. Release-level disposable PostgreSQL runs used for T29 and HR were removed with their owned storage. P4–P7 remain unauthorized.
 
 ## Historical execution snapshot — 2026-12-16
 
@@ -206,3 +214,5 @@ This section records the historical P0 snapshot. The R1 closure register in §12
 ### Scope protection
 
 Inventory source/test reconciliation is preserved as an audit finding and is not part of this documentation mission. P1–P7 were not started. The first implementation mission is specified only and is not executed. The checkpoint records the exact next action and evidence limitations.
+
+

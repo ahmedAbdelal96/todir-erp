@@ -413,6 +413,12 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
         return null;
     }, ct);
 
+    public Task CloseCommitmentAsync(TenantId tenant, Guid projectId, string sourceModule, string sourceId, CancellationToken ct) => coordinator.ExecuteAsync<object?>(tenant, async (context, token) =>
+    {
+        await ExecuteAsync(context, "update business_projects.project_commitment set state='Closed',open_amount=0,updated_at=now() where tenant_id=$1 and project_id=$2 and source_module=$3 and source_id=$4 and state in ('Open','PartiallyActualized')", token, tenant.Value, projectId, sourceModule, sourceId);
+        return null;
+    }, ct);
+
     public Task CompleteInvoiceAsync(TenantId tenant, Guid projectId, Guid invoiceRequestId, Guid invoiceId, decimal invoicedAmount, string currencyCode, CancellationToken ct) => coordinator.ExecuteAsync<object?>(tenant, async (context, token) =>
     {
         if (invoicedAmount < 0m || string.IsNullOrWhiteSpace(currencyCode)) throw new ProjectException("projects.invoice_result_invalid");
@@ -763,10 +769,12 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
     {
         if (string.IsNullOrWhiteSpace(request.ExceptionType) || string.IsNullOrWhiteSpace(request.Message)) throw new ProjectException("projects.close_exception_invalid"); var closeId = await ScalarAsync<Guid?>(context, "select id from business_projects.project_close where tenant_id=$1 and project_id=$2", token, tenant.Value, projectId); if (closeId is null) { closeId = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_projects.project_close(tenant_id,id,project_id,requested_by) values($1,$2,$3,$4)", token, tenant.Value, closeId.Value, projectId, actor); }
         var managerUserId = await ScalarAsync<Guid?>(context, "select coalesce(p.manager_user_id,(select tm.user_id from business_projects.project_team_member tm where tm.tenant_id=p.tenant_id and tm.project_id=p.id and tm.is_manager and tm.user_id is not null and (tm.active_to is null or tm.active_to >= current_date) order by tm.id limit 1)) from business_projects.project p where p.tenant_id=$1 and p.id=$2", token, tenant.Value, projectId);
+        var legalEntityId = await ScalarAsync<Guid>(context, "select legal_entity_id from business_projects.project where tenant_id=$1 and id=$2", token, tenant.Value, projectId);
         var id = Guid.CreateVersion7(); await ExecuteAsync(context, "insert into business_projects.project_close_exception(tenant_id,id,project_close_id,exception_type,reference_id,message) values($1,$2,$3,$4,$5,$6)", token, tenant.Value, id, closeId.Value, request.ExceptionType.Trim(), Db(request.ReferenceId), request.Message.Trim()); await AuditAsync(context, tenant, projectId, actor, "close_exception_created", null, request, token);
         context.AddOutbox(new OutboxMessage(Guid.CreateVersion7(), "ProjectCloseExceptionCreatedV1", JsonSerializer.Serialize(new
         {
             projectId,
+            legalEntityId,
             exceptionId = id,
             exceptionType = request.ExceptionType.Trim(),
             referenceId = request.ReferenceId,

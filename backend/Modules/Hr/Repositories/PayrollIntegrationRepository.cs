@@ -278,6 +278,15 @@ public sealed class PayrollIntegrationRepository(ITransactionCoordinator transac
             return (bool)(await command.ExecuteScalarAsync(token) ?? false);
         }, cancellationToken);
 
+    public Task<Guid?> ResolveEmployeeIdentityAsync(TenantId tenantId, Guid employeeId, Guid legalEntityId, CancellationToken cancellationToken = default) =>
+        transactions.ExecuteAsync<Guid?>(tenantId, async (context, token) =>
+        {
+            await using var command = new NpgsqlCommand("select m.identity_id from business_hr.employee e join business_hr.employment em on em.tenant_id=e.tenant_id and em.employee_id=e.id join platform.membership m on m.tenant_id=e.tenant_id and m.id=e.membership_id join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id where e.tenant_id=$1 and e.id=$2 and em.legal_entity_id=$3 and e.status<>'Archived' and em.status in ('Active','Suspended','NoticePeriod') and m.status='Active' and i.status='Active' order by em.start_date desc,em.id limit 1", context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(employeeId); command.Parameters.AddWithValue(legalEntityId);
+            var value = await command.ExecuteScalarAsync(token);
+            return value is Guid id ? id : null;
+        }, cancellationToken);
+
     public Task<bool> IsOffboardingEffectiveAsync(TenantId tenantId, Guid employeeId, Guid legalEntityId, DateOnly asOfDate, CancellationToken cancellationToken = default) =>
         transactions.ExecuteAsync(tenantId, async (context, token) =>
         {

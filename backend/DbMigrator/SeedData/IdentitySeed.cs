@@ -214,6 +214,7 @@ public static class IdentitySeed
             new("hr", "هالة إبراهيم", "hr_officer", "Active", false, true),
             new("hr-privacy", "منال عبدالرحمن", "hr_privacy", "Active", false, true),
             new("hr-manager", "محمود المدير", "hr_manager", "Active", false, true),
+            new("hr-employee-self", "مريم حسن", "hr_employee_self", "Active", false, true),
             new("inactive", "ياسر فوزي", "office", "Suspended", false, true),
             new("temporary", "أحمد مؤقت", "office", "Active", true, true),
             new("technician", "أحمد فني الخدمة الميدانية", "field_technician", "Active", false, true),

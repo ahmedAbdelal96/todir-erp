@@ -10,7 +10,9 @@ import { notificationInboxApi } from "../../core/api/notification-inbox.ts";
 import { notificationKeys, useMarkNotificationRead, useMarkNotificationsRead } from "../../core/api/use-notification-inbox.ts";
 
 export function NotificationCenterPage(): JSX.Element {
-  const { t, i18n } = useTranslation(["common", "purchasing", "support"]);
+  const { t, i18n } = useTranslation(["common", "purchasing", "support", "projects", "expenses"]);
+  const translateModuleNotification = (namespace: "projects" | "expenses", key: string): string =>
+    String(t(key as never, { ns: namespace }));
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { tenantId = "", membershipId = "", legalEntityId = "", permissions } = useOutletContext<WorkspaceOutletContext>();
   const [cursor, setCursor] = useState<{ before: string; id: string } | null>(null);
@@ -54,11 +56,14 @@ export function NotificationCenterPage(): JSX.Element {
         {query.data?.items.map((item) => {
           const isPurchasingApproval = item.ownerModule === "purchasing" && item.ownerEntityType === "purchase_requisition";
           const isSupportCase = item.ownerModule === "support" && item.ownerEntityType === "support_case";
-          const canOpen = item.legalEntityId === legalEntityId && ((isPurchasingApproval && (permissions?.hasPermission("purchasing.request.read") ?? false)) || (isSupportCase && (permissions?.hasPermission("support.case.read") ?? false)));
+          const isProjectException = item.ownerModule === "projects" && item.ownerEntityType === "project" && item.titleKey === "notifications.closeExceptionTitle";
+          const isExpense = item.ownerModule === "expenses" && item.ownerEntityType === "expense";
+          const canOpen = item.legalEntityId === legalEntityId && ((isPurchasingApproval && (permissions?.hasPermission("purchasing.request.read") ?? false)) || (isSupportCase && (permissions?.hasPermission("support.case.read") ?? false)) || (isProjectException && (permissions?.hasPermission("projects.read") ?? false)) || (isExpense && (permissions?.hasPermission("expenses.read") ?? false)));
           const isActionable = canOpen && isPurchasingApproval && (permissions?.hasAllPermissions("purchasing.request.read", "purchasing.request.approve") ?? false);
-          const title = isPurchasingApproval ? t("purchasing:myWork.notificationTitle") : isSupportCase ? t(`support:${item.titleKey}`, { defaultValue: t("support:notifications.caseAssigned") }) : t("common:notifications.title");
-          const summary = isPurchasingApproval ? t("purchasing:myWork.notificationSummary") : isSupportCase ? t(`support:${item.summaryKey}`, { defaultValue: t("support:notifications.caseAssignedSummary") }) : t("common:notifications.subtitle");
-          const destination = isPurchasingApproval ? `/purchasing/my-work?requisition=${encodeURIComponent(item.ownerEntityId)}` : `/support/cases/${encodeURIComponent(item.ownerEntityId)}`;
+          const title = isPurchasingApproval ? t("purchasing:myWork.notificationTitle") : isSupportCase ? t(`support:${item.titleKey}`, { defaultValue: t("support:notifications.caseAssigned") }) : isProjectException ? translateModuleNotification("projects", item.titleKey) : isExpense ? translateModuleNotification("expenses", item.titleKey) : t("common:notifications.title");
+          const summary = isPurchasingApproval ? t("purchasing:myWork.notificationSummary") : isSupportCase ? t(`support:${item.summaryKey}`, { defaultValue: t("support:notifications.caseAssignedSummary") }) : isProjectException ? translateModuleNotification("projects", item.summaryKey) : isExpense ? translateModuleNotification("expenses", item.summaryKey) : t("common:notifications.subtitle");
+          const destination = isPurchasingApproval ? ["", "purchasing", "my-work"].join("/") + ["?", "requisition", "=", encodeURIComponent(item.ownerEntityId)].join("") : isSupportCase ? ["", "support", "cases", encodeURIComponent(item.ownerEntityId)].join("/") : isProjectException ? ["", "projects", encodeURIComponent(item.ownerEntityId)].join("/") : ["", "expenses"].join("/");
+          const openLabel = isProjectException ? t("projects:notifications.openProject") : isExpense ? t("expenses:notifications.openExpenses") : t("common:notifications.openWork");
           return (
             <article key={item.id} style={{ ...cardStyle, borderInlineStart: item.readAt ? undefined : "4px solid var(--color-brand-primary)" }}>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
@@ -76,9 +81,9 @@ export function NotificationCenterPage(): JSX.Element {
                 </span>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: ".75rem", marginBlockStart: ".75rem" }}>
-                {canOpen ? <Link to={destination} style={actionStyle}>{t("common:notifications.openWork")}</Link> : null}
+                {canOpen ? <Link to={destination} style={actionStyle}>{openLabel}</Link> : null}
                 {isActionable ? <span style={{ color: "var(--color-brand-primary)" }}>{t("common:notifications.actionable")}</span> : <span style={{ color: "var(--color-content-muted)" }}>{t("common:notifications.informational")}</span>}
-                {(isPurchasingApproval || isSupportCase) && item.legalEntityId !== legalEntityId ? <span style={{ color: "var(--color-content-muted)" }}>{t("common:notifications.differentEntity")}</span> : null}
+                {(isPurchasingApproval || isSupportCase || isProjectException || isExpense) && item.legalEntityId !== legalEntityId ? <span style={{ color: "var(--color-content-muted)" }}>{t("common:notifications.differentEntity")}</span> : null}
                 {markRead.isError && markRead.variables === item.id ? <span role="alert" style={{ color: "var(--color-status-danger)" }}>{t("common:notifications.markReadFailed")}</span> : null}
                 {!item.readAt ? <Button variant="secondary" isDisabled={markRead.isPending} onPress={() => markRead.mutate(item.id)}>{t("common:notifications.markRead")}</Button> : null}
               </div>

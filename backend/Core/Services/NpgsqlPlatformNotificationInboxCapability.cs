@@ -7,6 +7,14 @@ namespace Core.Services;
 public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource dataSource, TimeProvider clock)
     : IPlatformNotificationInboxCapability, IPlatformNotificationOccurrenceWriter
 {
+    private static string? InformationalReadPermission(string module, string entityType) => (module, entityType) switch
+    {
+        ("support", "support_case") => "support.case.read",
+        ("expenses", "expense") => "expenses.read",
+        ("projects", "project") => "projects.read",
+        _ => null
+    };
+
     public async Task CreateAsync(PlatformNotificationOccurrence occurrence, IReadOnlyList<Guid> recipientMembershipIds,
         CancellationToken cancellationToken = default)
     {
@@ -98,8 +106,8 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
         IReadOnlyList<Guid> recipientIdentityIds, CancellationToken cancellationToken = default)
     {
         var identities = recipientIdentityIds.Distinct().Where(id => id != Guid.Empty).ToArray();
-        if (occurrence.OwnerModule != "support" || occurrence.OwnerEntityType != "support_case" ||
-            occurrence.ResourceVersion < 1 || string.IsNullOrWhiteSpace(occurrence.SemanticKey) ||
+        var requiredPermission = InformationalReadPermission(occurrence.OwnerModule, occurrence.OwnerEntityType);
+        if (requiredPermission is null || occurrence.ResourceVersion < 1 || string.IsNullOrWhiteSpace(occurrence.SemanticKey) ||
             identities.Length == 0 || identities.Length > 100)
             throw new InvalidOperationException("platform.notification_occurrence_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -112,7 +120,7 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
             where m.tenant_id=$1 and i.id=any($2::uuid[]) and m.status='Active' and i.status='Active'
               and exists(select 1 from platform.membership_role_assignment ra
                 join platform.role role on role.tenant_id=ra.tenant_id and role.id=ra.role_id and role.is_active
-                join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='support.case.read'
+                join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code=$4
                 where ra.tenant_id=m.tenant_id and ra.membership_id=m.id
                   and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=$3)))
             order by m.id
@@ -120,7 +128,7 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
         var memberships = new List<Guid>();
         await using (var resolve = new NpgsqlCommand(recipientsSql, connection, transaction))
         {
-            Add(resolve, occurrence.TenantId.Value, identities, occurrence.LegalEntityId);
+            Add(resolve, occurrence.TenantId.Value, identities, occurrence.LegalEntityId, requiredPermission);
             await using var reader = await resolve.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken)) memberships.Add(reader.GetGuid(0));
         }
@@ -132,7 +140,7 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
         const string insert = """
             insert into platform.notification_occurrence(tenant_id,id,legal_entity_id,owner_module,owner_entity_type,owner_entity_id,
                 resource_version,policy_version_id,semantic_key,title_key,summary_key,created_at,expires_at,correlation_id)
-            values($1,$2,$3,'support','support_case',$4,$5,null,$6,$7,$8,$9,$10,$11)
+            values($1,$2,$3,$4,$5,$6,$7,null,$8,$9,$10,$11,$12,$13)
             on conflict do nothing
             returning id
             """;
@@ -140,16 +148,16 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
         await using (var create = new NpgsqlCommand(insert, connection, transaction))
         {
             Add(create, occurrence.TenantId.Value, Guid.CreateVersion7(), occurrence.LegalEntityId,
-                occurrence.OwnerEntityId, occurrence.ResourceVersion, occurrence.SemanticKey.Trim(),
-                occurrence.TitleKey, occurrence.SummaryKey, occurrence.CreatedAt,
+                occurrence.OwnerModule, occurrence.OwnerEntityType, occurrence.OwnerEntityId, occurrence.ResourceVersion,
+                occurrence.SemanticKey.Trim(), occurrence.TitleKey, occurrence.SummaryKey, occurrence.CreatedAt,
                 (object?)occurrence.ExpiresAt ?? DBNull.Value, (object?)occurrence.CorrelationId ?? DBNull.Value);
             var value = await create.ExecuteScalarAsync(cancellationToken);
             if (value is Guid id) occurrenceId = id;
         }
         if (occurrenceId == Guid.Empty)
         {
-            await using var find = new NpgsqlCommand("select id from platform.notification_occurrence where tenant_id=$1 and owner_module='support' and owner_entity_type='support_case' and owner_entity_id=$2 and semantic_key=$3 and policy_version_id is null", connection, transaction);
-            Add(find, occurrence.TenantId.Value, occurrence.OwnerEntityId, occurrence.SemanticKey.Trim());
+            await using var find = new NpgsqlCommand("select id from platform.notification_occurrence where tenant_id=$1 and owner_module=$2 and owner_entity_type=$3 and owner_entity_id=$4 and semantic_key=$5 and policy_version_id is null", connection, transaction);
+            Add(find, occurrence.TenantId.Value, occurrence.OwnerModule, occurrence.OwnerEntityType, occurrence.OwnerEntityId, occurrence.SemanticKey.Trim());
             occurrenceId = (Guid)(await find.ExecuteScalarAsync(cancellationToken) ?? throw new InvalidOperationException("platform.notification_occurrence_conflict"));
         }
         const string insertRecipients = "insert into platform.notification_occurrence_recipient(tenant_id,notification_id,membership_id) select $1,$2,r.membership_id from unnest($3::uuid[]) as r(membership_id) on conflict do nothing";
@@ -191,12 +199,15 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
                   join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='purchasing.request.approve'
                   where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                     and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id))))
-             or (n.owner_module='support' and n.owner_entity_type='support_case' and exists(select 1
+             or (n.owner_module in ('support','expenses','projects')
+                and n.owner_entity_type=case n.owner_module when 'support' then 'support_case' when 'expenses' then 'expense' when 'projects' then 'project' end
+                and exists(select 1
                 from platform.membership eligible
                 where eligible.tenant_id=n.tenant_id and eligible.id=r.membership_id and eligible.status='Active'
                   and exists(select 1 from platform.membership_role_assignment ra
                     join platform.role role on role.tenant_id=ra.tenant_id and role.id=ra.role_id and role.is_active
-                    join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='support.case.read'
+                    join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id
+                      and rp.permission_code=case n.owner_module when 'support' then 'support.case.read' when 'expenses' then 'expenses.read' when 'projects' then 'projects.read' end
                     where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                       and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id)))))
             ))
@@ -269,11 +280,14 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
                     join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='purchasing.request.approve'
                     where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                       and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id)))))
-                or (n.owner_module='support' and n.owner_entity_type='support_case' and exists(select 1 from platform.membership eligible
+                or (n.owner_module in ('support','expenses','projects')
+                  and n.owner_entity_type=case n.owner_module when 'support' then 'support_case' when 'expenses' then 'expense' when 'projects' then 'project' end
+                  and exists(select 1 from platform.membership eligible
                   where eligible.tenant_id=n.tenant_id and eligible.id=r.membership_id and eligible.status='Active'
                     and exists(select 1 from platform.membership_role_assignment ra
                       join platform.role role on role.tenant_id=ra.tenant_id and role.id=ra.role_id and role.is_active
-                      join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='support.case.read'
+                      join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id
+                        and rp.permission_code=case n.owner_module when 'support' then 'support.case.read' when 'expenses' then 'expenses.read' when 'projects' then 'projects.read' end
                       where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                         and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id)))))
               )
@@ -319,11 +333,14 @@ public sealed class NpgsqlPlatformNotificationInboxCapability(NpgsqlDataSource d
                     join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='purchasing.request.approve'
                     where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                       and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id)))))
-                or (n.owner_module='support' and n.owner_entity_type='support_case' and exists(select 1 from platform.membership eligible
+                or (n.owner_module in ('support','expenses','projects')
+                  and n.owner_entity_type=case n.owner_module when 'support' then 'support_case' when 'expenses' then 'expense' when 'projects' then 'project' end
+                  and exists(select 1 from platform.membership eligible
                   where eligible.tenant_id=n.tenant_id and eligible.id=r.membership_id and eligible.status='Active'
                     and exists(select 1 from platform.membership_role_assignment ra
                       join platform.role role on role.tenant_id=ra.tenant_id and role.id=ra.role_id and role.is_active
-                      join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id and rp.permission_code='support.case.read'
+                      join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id
+                        and rp.permission_code=case n.owner_module when 'support' then 'support.case.read' when 'expenses' then 'expenses.read' when 'projects' then 'projects.read' end
                       where ra.tenant_id=eligible.tenant_id and ra.membership_id=eligible.id
                         and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=n.legal_entity_id)))))
               )

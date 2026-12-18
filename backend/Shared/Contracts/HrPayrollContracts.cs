@@ -11,6 +11,7 @@ public interface IHumanResourcesPayrollCapability
     Task<Guid?> GetSelfEmploymentAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, CancellationToken cancellationToken = default);
     Task<Guid?> GetSelfEmployeeAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, CancellationToken cancellationToken = default);
     Task<bool> EmployeeBelongsToLegalEntityAsync(TenantId tenantId, Guid employeeId, Guid legalEntityId, CancellationToken cancellationToken = default);
+    Task<Guid?> ResolveEmployeeIdentityAsync(TenantId tenantId, Guid employeeId, Guid legalEntityId, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<Guid, (string DisplayName, string EmploymentNumber)>> ResolveEmploymentIdentitiesAsync(TenantId tenantId, Guid legalEntityId, IReadOnlyList<Guid> employmentIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Guid>> SearchEmploymentIdsAsync(TenantId tenantId, Guid legalEntityId, string searchTerm, CancellationToken cancellationToken = default);
 }

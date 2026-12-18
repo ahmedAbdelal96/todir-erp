@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkResourceParity, findHardcodedCopy } from "./verify-localization.mjs";
+import { checkResourceParity, findHardcodedCopy, findHardcodedCopyInSource } from "./verify-localization.mjs";
 import { DEFAULT_LANGUAGE, directionForLanguage, intlLocaleFor, normalizeLanguage, readSavedLanguage, synchronizeDocumentLanguage } from "../../core/i18n/locale.ts";
 
 test("Arabic is the default and language determines document direction and number locale", () => {
@@ -43,4 +43,15 @@ test("every shared and module localization resource has complete Arabic and Engl
 
 test("governed application source contains no hardcoded user-facing copy", async () => {
   assert.deepEqual(await findHardcodedCopy(), []);
+});
+
+test("localization scanner ignores aria-labelledby ID references but scans visible and accessible copy", () => {
+  const issues = findHardcodedCopyInSource(`
+    const Example = () => <button aria-labelledby="save-control-label" aria-label="Confirm action" title="Review details" placeholder="Enter a reason">Save changes</button>;
+  `, "fixture.tsx");
+
+  assert.equal(issues.some((issue) => issue.includes('"save-control-label"')), false);
+  for (const copy of ["Confirm action", "Review details", "Enter a reason", "Save changes"]) {
+    assert.ok(issues.some((issue) => issue.includes(JSON.stringify(copy))), `expected ${copy} to be detected`);
+  }
 });

@@ -1,6 +1,19 @@
 export const expensesEn = {
   title: "Expenses & Reimbursements",
   subtitle: "Manage business spend, advances, corporate cards, and claim settlements",
+  notifications: {
+    expenseFinalizedTitle: "Expense completed",
+    expenseFinalizedSummary: "Your expense was finalized and recorded.",
+    reimbursementRequestedTitle: "Reimbursement requested",
+    reimbursementRequestedSummary: "Your expense is awaiting reimbursement processing.",
+    expenseApprovedTitle: "Expense approved",
+    expenseApprovedSummary: "A decision was recorded for your expense.",
+    expenseDecisionTitle: "Expense decision updated",
+    expenseDecisionSummary: "A decision was recorded for your expense.",
+    receiptDeclaredTitle: "Receipt status updated",
+    receiptDeclaredSummary: "The receipt status for your expense was updated.",
+    openExpenses: "Open expenses"
+  },
   activeEntity: "Active Legal Entity",
   badge: "Corporate Spend & Claims",
   defaultEntity: "Atlas Commercial Group",

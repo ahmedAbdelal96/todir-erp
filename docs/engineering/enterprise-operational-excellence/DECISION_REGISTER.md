@@ -1,4 +1,4 @@
-# EOE-P1-01 Decision Register — current decisions
+# EOE Decision Register — current decisions
 
 | ID | Decision | Status | Rationale / consequence |
 |---|---|---|---|
@@ -22,6 +22,7 @@
 | EOE-D18 | Purchasing command replay | Approved and implemented; acceptance in progress | An append-only `purchase_requisition_command` row stores actor, command, request/result versions, and idempotency key in the owner transaction. Replays return the original result; conflicting key use fails closed. |
 | EOE-D19 | An outbox route event remains actionable after source-transaction rebinding | Approved and implemented; API/Worker acceptance passed | The Worker validates current policy and resource version, then treats an already-current pending policy binding as successful idempotent delivery. It must not require its own update to have changed a row. |
 | EOE-D20 | Notification visibility follows current responsibility and permission | Approved and implemented; expiration/reassignment acceptance passed; full R12 acceptance remains open | Validate recipients at occurrence creation and recheck active identity, membership, current effective policy membership, and scoped approval permission on inbox count, page, and mark-read. Real API/Worker/browser evidence proves old-recipient denial after responsibility expiry/reassignment and preserves successor notification/read history. Permission-only revocation, suspended membership, concurrency/replay, and cross-tenant/entity isolation remain unverified. |
+| EOE-P3-D01 | A Purchasing receipt does not reduce a Projects open commitment; retain the open amount until invoiced, cancelled, or the PO is closed | Product Owner approved 2026-12-18; implemented and runtime-proven in EOE-P3 | `PurchaseOrderReceiptLinkedV1` contains PO/receipt identifiers but no project allocation amount. Projects must not estimate an amount from quantity or treat receipt as supplier actual. Finalized supplier invoices reduce the open commitment through the existing actual projection. Cancellation ends it as `Cancelled`; PO closure releases the remaining open amount as `Closed` while preserving recorded actuals. |
 
 ## Historical P0 prerequisites — superseded by EOE-P1-01 execution
 
@@ -30,3 +31,4 @@
 3. P1-01 explicitly adopts any-eligible-member pool semantics and does not introduce generic claims.
 
 P1-01 implementation is authorized by the current mission. Remaining gates are tracked in `ACCEPTANCE_AND_VERIFICATION_MATRIX.md` and `EXECUTION_CHECKPOINT.md`; this register does not mark the mission complete.
+

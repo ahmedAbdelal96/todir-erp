@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using DbMigrator;
 using DbMigrator.SeedData;
 using Npgsql;
 
@@ -284,20 +285,6 @@ await using (var runtimeLookup = new NpgsqlCommand("select checksum from platfor
     }
 }
 
-// A short-lived Inventory correction accidentally shipped a schema-byte change
-// before its forward migration. The known checksum transition below is a
-// governed compatibility path for databases that applied that intermediate
-// byteset; it preserves the original script identity and applied_at while
-// normalizing only the recorded checksum to the restored canonical baseline.
-// Arbitrary checksum changes remain fail-closed.
-var knownMigrationChecksumTransitions = new Dictionary<(string ModuleId, string ScriptName), HashSet<string>>
-{
-    [("inventory", "inventory-schema.sql")] = ["d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db"],
-    // This exact later byteset added a privilege for a table created by a separate forward-fix.
-    // Restore the applied baseline and establish that grant after all Expenses privilege revocations.
-    [("expenses", "expenses-forward-fix-runtime-audit-privileges.sql")] = ["625e725a3221abd51c9e5b967d97bc67453d5577019488d1a57ea50ddecd7550"]
-};
-
 // Migration identity is the module plus file name. Normalize previously stored
 // repository-relative keys once, preserving their checksum and applied time.
 foreach (var script in scripts)
@@ -312,8 +299,7 @@ foreach (var script in scripts)
     var appliedChecksum = (string?)await canonicalLookup.ExecuteScalarAsync();
     if (appliedChecksum is not null && !string.Equals(appliedChecksum, checksum, StringComparison.Ordinal))
     {
-        if (!knownMigrationChecksumTransitions.TryGetValue((moduleId, scriptName), out var knownChecksums)
-            || !knownChecksums.Contains(appliedChecksum))
+        if (!MigrationChecksumTransitions.IsApproved(moduleId, scriptName, appliedChecksum, checksum))
             throw new InvalidOperationException($"Migration checksum changed for {scriptName}; create a forward-fix migration instead.");
 
         await using var normalizeKnownChecksum = new NpgsqlCommand("update platform_migration.applied_script set checksum=$1 where module_id=$2 and script_name=$3", connection);

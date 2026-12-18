@@ -47,6 +47,7 @@ using Shared.Contracts.FinanceBase;
 using Shared.Contracts.Platform;
 using Shared.Contracts.Planning;
 using Shared.Contracts.Subledger;
+using Shared.Contracts.Hr;
 using Shared.Primitives.Identifiers;
 using WorkerAssembly::Worker;
 using Xunit;
@@ -58,6 +59,8 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
     private static readonly TenantId AtlasTenant = new(Guid.Parse("c9fea3c8-249d-f150-a53a-84f5a891c82b"));
     private static readonly Guid AtlasEntity = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
     private static readonly string[] FinalRequisitionApprovalStates = ["Approved", "Rejected"];
+    private static readonly string[] NotificationOwnerReadPermissions =
+        ["purchasing.request.read", "support.case.read", "expenses.read", "projects.read"];
 
     [Fact(DisplayName = "PJ46 real accepted Sales quotation creates one linked Customer Project and preserves commercial baseline")]
     public async Task RealAcceptedSalesQuotationCreatesOneLinkedProject()
@@ -133,7 +136,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             request with { IdempotencyKey = $"pj46-sales-project:{quotationId:D}:wrong-tenant" }, Guid.CreateVersion7(), CancellationToken.None));
     }
 
-    [Fact(DisplayName = "PJ45 real finalized Expense allocation reconciles one Project expense fact")]
+    [Fact(DisplayName = "PJ45 real finalized Expense reconciles Project cost and notifies its authorized employee")]
     public async Task RealExpenseFinalizationReconcilesProjectExpenseCost()
     {
         var connectionString = RequireConnection();
@@ -147,13 +150,37 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             financeBase: factory.Services.GetService<IFinanceBaseCapabilities>());
         var actorMembership = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
         var approverMembership = await FindApprovalActorMembershipAsync(connectionString, AtlasTenant, actorMembership.ActorId);
+        await using var recipientConnection = new NpgsqlConnection(connectionString);
+        await recipientConnection.OpenAsync();
+        await SetTenantAsync(recipientConnection, AtlasTenant);
+        await using var recipientCommand = new NpgsqlCommand("""
+            select e.id,i.id,m.id
+            from business_hr.employee e
+            join business_hr.employment em on em.tenant_id=e.tenant_id and em.employee_id=e.id
+            join platform.membership m on m.tenant_id=e.tenant_id and m.id=e.membership_id and m.status='Active'
+            join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id and i.status='Active'
+            join platform.membership_role_assignment ra on ra.tenant_id=m.tenant_id and ra.membership_id=m.id
+            join platform.role r on r.tenant_id=ra.tenant_id and r.id=ra.role_id and r.is_active
+            join platform.role_permission rp on rp.tenant_id=r.tenant_id and rp.role_id=r.id and rp.permission_code='expenses.read'
+            where e.tenant_id=$1 and e.status<>'Archived' and em.legal_entity_id=$2 and em.status in ('Active','Suspended','NoticePeriod')
+              and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=$2))
+            order by em.start_date desc,e.id limit 1
+            """, recipientConnection);
+        recipientCommand.Parameters.AddWithValue(AtlasTenant.Value);
+        recipientCommand.Parameters.AddWithValue(AtlasEntity);
+        await using var recipientReader = await recipientCommand.ExecuteReaderAsync();
+        Assert.True(await recipientReader.ReadAsync(), "A seeded active employee with scoped Expenses read permission is required.");
+        var employeeId = recipientReader.GetGuid(0);
+        var recipientIdentityId = recipientReader.GetGuid(1);
+        var recipientMembershipId = recipientReader.GetGuid(2);
+        await recipientReader.CloseAsync();
         var project = await projects.CreateAsync(AtlasTenant, actorMembership.ActorId, actorMembership.MembershipId,
             new(AtlasEntity, $"PJ45-EXPENSE-{Guid.NewGuid():N}", "InternalProject", null, null, DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
         var categoryVersion = (Guid)(await ScalarAsync(connectionString,
             "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
             AtlasTenant.Value, AtlasEntity))!;
         var expense = await expenses.CreateAsync(AtlasTenant,
-            new CreateExpenseRequest(AtlasEntity, null, "Project delivery expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 125m,
+            new CreateExpenseRequest(AtlasEntity, employeeId, "Project delivery expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 125m,
                 "EGP", "CompanyPaid", categoryVersion, "Project delivery", ProjectId: project.Id, CostCategory: "Expense"), CancellationToken.None);
         await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://projects/{expense.Id:D}"), CancellationToken.None);
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
@@ -171,8 +198,14 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         await using var provider = new ServiceCollection()
             .AddSingleton<IProjectSourceIntegrationCapabilities>(projects)
             .AddSingleton(evidence)
+            .AddSingleton(factory.Services.GetRequiredService<IPlatformNotificationOccurrenceWriter>())
+            .AddSingleton(factory.Services.GetRequiredService<IHumanResourcesPayrollCapability>())
             .AddSingleton<IInboxStore>(inbox)
-            .AddMassTransitTestHarness(config => config.AddConsumer<ProjectsSourceEventConsumer>())
+            .AddMassTransitTestHarness(config =>
+            {
+                config.AddConsumer<ProjectsSourceEventConsumer>();
+                config.AddConsumer<ExpensesNotificationConsumer>();
+            })
             .BuildServiceProvider(true);
         var harness = provider.GetRequiredService<ITestHarness>();
         await harness.Start();
@@ -186,6 +219,18 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(125m, Convert.ToDecimal(await ScalarAsync(connectionString,
                 "select base_amount from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3",
                 AtlasTenant.Value, project.Id, expense.Id.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            var occurrenceId = (Guid)(await ScalarAsync(connectionString,
+                "select id from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{message.MessageId:D}"))!;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient r join platform.membership m on m.tenant_id=r.tenant_id and m.id=r.membership_id where r.tenant_id=$1 and r.notification_id=$2 and m.id=$3 and m.identity_id=$4",
+                AtlasTenant.Value, occurrenceId, recipientMembershipId, recipientIdentityId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{message.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {
@@ -207,14 +252,15 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             financeBase: factory.Services.GetService<IFinanceBaseCapabilities>());
         var actorMembership = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
         var approverMembership = await FindApprovalActorMembershipAsync(connectionString, AtlasTenant, actorMembership.ActorId);
+        var employeeActor = await FindEmployeeActorWithPermissionAsync(connectionString, AtlasTenant, AtlasEntity, "hr-employee-self", "expenses.read");
         var project = await projects.CreateAsync(AtlasTenant, actorMembership.ActorId, actorMembership.MembershipId,
             new(AtlasEntity, $"PJ45-WORKER-{Guid.NewGuid():N}", "InternalProject", null, null, DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
         var categoryVersion = (Guid)(await ScalarAsync(connectionString,
             "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
             AtlasTenant.Value, AtlasEntity))!;
         var expense = await expenses.CreateAsync(AtlasTenant,
-            new CreateExpenseRequest(AtlasEntity, null, "Local Worker project expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 137m,
-                "EGP", "CompanyPaid", categoryVersion, "Local Worker acceptance", ProjectId: project.Id, CostCategory: "Expense"), CancellationToken.None);
+            new CreateExpenseRequest(AtlasEntity, employeeActor.EmployeeId, "Local Worker project expense", DateOnly.FromDateTime(DateTime.UtcNow.Date), 137m,
+                "EGP", "EmployeePaid", categoryVersion, "Local Worker acceptance", ProjectId: project.Id, CostCategory: "Expense"), CancellationToken.None);
         await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id, new("Receipt", $"file://projects/{expense.Id:D}"), CancellationToken.None);
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         await expenses.EvaluatePolicyAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
@@ -224,6 +270,14 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var finalized = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(decided.ResourceVersion + 1), "finalize", CancellationToken.None);
         Assert.Equal("Finalized", finalized.ExpenseState);
         var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseFinalizedV1", expense.Id);
+        var approvalDecisionMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseApprovalDecidedV1", expense.Id);
+        var reimbursementMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseReimbursementRequestedV1", expense.Id);
+        var receiptExpense = await expenses.CreateAsync(AtlasTenant,
+            new CreateExpenseRequest(AtlasEntity, employeeActor.EmployeeId, "Expense with pending receipt evidence", DateOnly.FromDateTime(DateTime.UtcNow.Date), 59m,
+                "EGP", "CompanyPaid", categoryVersion, "Receipt declaration worker acceptance"), CancellationToken.None);
+        await expenses.DeclareMissingReceiptAsync(AtlasTenant, actorMembership.ActorId, AtlasEntity, receiptExpense.Id,
+            new("Receipt unavailable; supplier copy requested"), CancellationToken.None);
+        var missingReceiptMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseMissingReceiptDeclaredV1", receiptExpense.Id);
 
         var inventory = factory.Services.GetRequiredService<InventoryService>();
         var catalog = factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>();
@@ -333,6 +387,15 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
                 "select status from platform.outbox_message where tenant_id=$1 and id=$2",
                 AtlasTenant.Value, stockMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, approvalDecisionMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, reimbursementMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from platform.outbox_message where tenant_id=$1 and id=$2",
+                AtlasTenant.Value, missingReceiptMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Published", StringComparison.Ordinal), TimeSpan.FromMinutes(2)));
 
             Assert.True(await EventuallyAsync(async () =>
                 Convert.ToInt64(await ScalarAsync(connectionString,
@@ -346,6 +409,66 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
                 Convert.ToInt64(await ScalarAsync(connectionString,
                     "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
                     AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{message.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture) == 1),
+                "The live Worker must route a finalized Expense notice through Platform for its linked, authorized employee.");
+            var notificationId = (Guid)(await ScalarAsync(connectionString,
+                "select id from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{message.MessageId:D}"))!;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2 and membership_id=$3",
+                AtlasTenant.Value, notificationId, employeeActor.MembershipId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3 and title_key='notifications.expenseApprovedTitle'",
+                AtlasTenant.Value, expense.Id, $"expense-event:{approvalDecisionMessage.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture) == 1),
+                "The live Worker must deliver the owner-authored approval decision notice.");
+            var decisionNotificationId = (Guid)(await ScalarAsync(connectionString,
+                "select id from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{approvalDecisionMessage.MessageId:D}"))!;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2 and membership_id=$3",
+                AtlasTenant.Value, decisionNotificationId, employeeActor.MembershipId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, approvalDecisionMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_expenses.expense_reimbursement_obligation where tenant_id=$1 and expense_id=$2 and employee_id=$3 and status='Pending'",
+                AtlasTenant.Value, expense.Id, employeeActor.EmployeeId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3 and title_key='notifications.reimbursementRequestedTitle'",
+                AtlasTenant.Value, expense.Id, $"expense-event:{reimbursementMessage.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture) == 1),
+                "The live Worker must deliver the committed employee reimbursement request notice.");
+            var reimbursementNotificationId = (Guid)(await ScalarAsync(connectionString,
+                "select id from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{reimbursementMessage.MessageId:D}"))!;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2 and membership_id=$3",
+                AtlasTenant.Value, reimbursementNotificationId, employeeActor.MembershipId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, reimbursementMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3 and title_key='notifications.receiptDeclaredTitle'",
+                AtlasTenant.Value, receiptExpense.Id, $"expense-event:{missingReceiptMessage.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture) == 1),
+                "The live Worker must deliver the owner's missing-receipt declaration notice.");
+            var receiptNotificationId = (Guid)(await ScalarAsync(connectionString,
+                "select id from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, receiptExpense.Id, $"expense-event:{missingReceiptMessage.MessageId:D}"))!;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2 and membership_id=$3",
+                AtlasTenant.Value, receiptNotificationId, employeeActor.MembershipId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null",
+                AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, missingReceiptMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            await bus.Publish(approvalDecisionMessage);
+            await Task.Delay(1500);
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='expenses' and owner_entity_type='expense' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, expense.Id, $"expense-event:{approvalDecisionMessage.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture));
 
             await bus.Publish(stockMessage);
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
@@ -449,6 +572,414 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
                 await bus.StopAsync();
             }
             if (worker is not null) await StopProjectsWorkerAsync(worker);
+        }
+    }
+
+    [Fact(DisplayName = "PJ47 Expenses notification recovers after live Worker crash with an active Inbox lease")]
+    public async Task ExpensesNotificationRecoversAfterWorkerCrashWithActiveInboxLease()
+    {
+        var connectionString = RequireConnection();
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the live Worker crash-recovery fixture.");
+        var factory = CreateFactory(connectionString);
+        Process? worker = null;
+        var crashSuffix = Guid.CreateVersion7().ToString("N");
+        var triggerName = $"eoe_expense_crash_{crashSuffix}";
+        var functionName = $"eoe_expense_crash_fn_{crashSuffix}";
+        await using var expenseDataSource = NpgsqlDataSource.Create(connectionString);
+        try
+        {
+            var expenses = new ExpenseRepository(expenseDataSource,
+                factory.Services.GetRequiredService<ITransactionCoordinator>(),
+                factory.Services.GetRequiredService<ITransactionalLedgerPostingCapability>(),
+                approvals: factory.Services.GetRequiredService<IPlatformApprovalCapability>(),
+                financeBase: factory.Services.GetService<IFinanceBaseCapabilities>());
+            var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+            var approver = await FindApprovalActorMembershipAsync(connectionString, AtlasTenant, actor.ActorId);
+            var employee = await FindEmployeeActorWithPermissionAsync(connectionString, AtlasTenant, AtlasEntity, "hr-employee-self", "expenses.read");
+            var categoryVersion = (Guid)(await ScalarAsync(connectionString, """
+                select v.id from business_expenses.expense_category_version v
+                join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id
+                where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published'
+                order by v.effective_from desc limit 1
+                """, AtlasTenant.Value, AtlasEntity))!;
+            var expense = await expenses.CreateAsync(AtlasTenant,
+                new CreateExpenseRequest(AtlasEntity, employee.EmployeeId, "Worker crash recovery acceptance",
+                    DateOnly.FromDateTime(DateTime.UtcNow.Date), 41m, "EGP", "EmployeePaid", categoryVersion,
+                    "Verify notification recovery after worker interruption"), CancellationToken.None);
+            await expenses.AddEvidenceAsync(AtlasTenant, AtlasEntity, expense.Id,
+                new("Receipt", $"file://eoe-worker-crash/{expense.Id:D}"), CancellationToken.None);
+            await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
+            await expenses.EvaluatePolicyAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
+            var approval = await expenses.RequestApprovalAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+                AtlasEntity, expense.Id, "Worker crash recovery acceptance", CancellationToken.None);
+            var decision = await expenses.DecideApprovalAsync(AtlasTenant, approver.ActorId, approver.MembershipId,
+                AtlasEntity, expense.Id, new(approval.RequestId, "Approved", "Worker crash recovery acceptance"), CancellationToken.None);
+            await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id,
+                new(decision.ResourceVersion + 1), "finalize", CancellationToken.None);
+            var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ExpenseFinalizedV1", expense.Id);
+
+            var brokerHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "localhost";
+            var brokerPort = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var port) ? port : 5672;
+            var brokerUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
+            var brokerPassword = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
+            var brokerVHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+            await ExecuteAdminAsync(adminConnectionString, $"""
+                create function public.{functionName}() returns trigger language plpgsql as $eoe$
+                begin
+                    if new.correlation_id = '{message.MessageId:D}' then perform pg_sleep(15); end if;
+                    return new;
+                end;
+                $eoe$;
+                create trigger {triggerName} before insert on platform.notification_occurrence
+                for each row execute function public.{functionName}();
+                """);
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            var claimAndBlockedWrite = await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1
+                    and consumer_endpoint=$2 and message_id=$3 and processed_at is null and lease_until > now())
+                and exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into platform.notification_occurrence%')
+                """, AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(90));
+            Assert.True(claimAndBlockedWrite, "The live Expenses consumer must commit its Inbox lease before blocking at the notification write.");
+
+            var recoveryLag = Stopwatch.StartNew();
+            await StopProjectsWorkerAsync(worker);
+            worker = null;
+            Assert.True(Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until > now())
+                """, AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture),
+                "The crash must preserve its committed active Inbox lease.");
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from platform.notification_occurrence where tenant_id=$1
+                    and owner_module='expenses' and owner_entity_id=$2 and semantic_key=$3
+                """, AtlasTenant.Value, expense.Id, $"expense-event:{message.MessageId:D}"), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => !Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into platform.notification_occurrence%')
+                """), System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(30)),
+                "The killed worker's in-flight notification transaction must roll back.");
+
+            await ExecuteAdminAsync(adminConnectionString, $"drop trigger if exists {triggerName} on platform.notification_occurrence; drop function if exists public.{functionName}();");
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until <= now())
+                """, AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromMinutes(6)),
+                "Recovery must wait for natural expiry of the committed Inbox lease.");
+
+            var rabbitFactory = new ConnectionFactory { HostName = brokerHost, Port = brokerPort, UserName = brokerUser,
+                Password = brokerPassword, VirtualHost = brokerVHost };
+            await using (var rabbit = await rabbitFactory.CreateConnectionAsync())
+            await using (var recoveryChannel = await rabbit.CreateChannelAsync())
+            {
+                BasicGetResult? redelivery = null;
+                var earlierDeliveries = new List<BasicGetResult>();
+                Assert.True(await EventuallyAsync(async () =>
+                {
+                    var delivery = await recoveryChannel.BasicGetAsync(ExpensesNotificationConsumer.EndpointName, autoAck: false);
+                    if (delivery is not null)
+                    {
+                        if (string.Equals(delivery.BasicProperties.MessageId, message.MessageId.ToString("D"), StringComparison.Ordinal))
+                            redelivery = delivery;
+                        else
+                            earlierDeliveries.Add(delivery);
+                    }
+                    return redelivery is not null;
+                }, TimeSpan.FromSeconds(30)), "RabbitMQ did not redeliver the crashed Expenses notification.");
+                Assert.True(redelivery!.Redelivered);
+                Assert.Equal(message.MessageId.ToString("D"), redelivery.BasicProperties.MessageId);
+                await recoveryChannel.BasicNackAsync(redelivery.DeliveryTag, multiple: false, requeue: true);
+            }
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is not null and attempts >= 2)
+                and (select count(*) from platform.notification_occurrence where tenant_id=$1
+                    and owner_module='expenses' and owner_entity_id=$4 and semantic_key=$5)=1
+                and (select count(*) from platform.notification_occurrence_recipient r
+                    join platform.notification_occurrence n on n.tenant_id=r.tenant_id and n.id=r.notification_id
+                    where n.tenant_id=$1 and n.owner_entity_id=$4 and n.semantic_key=$5 and r.membership_id=$6)=1
+                """, AtlasTenant.Value, ExpensesNotificationConsumer.EndpointName, message.MessageId,
+                expense.Id, $"expense-event:{message.MessageId:D}", employee.MembershipId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(45)),
+                "The redelivered Expenses message must commit one employee notification after lease expiry.");
+            recoveryLag.Stop();
+            Assert.True(recoveryLag.Elapsed >= TimeSpan.FromMinutes(4), "Recovery must follow the natural five-minute Inbox lease window.");
+            Console.WriteLine($"[eoe-p3-expenses-worker-crash] message={message.MessageId:D} recoveredLagMs={recoveryLag.ElapsedMilliseconds}");
+        }
+        finally
+        {
+            if (worker is not null) await StopProjectsWorkerAsync(worker);
+            try { await ExecuteAdminAsync(adminConnectionString, $"drop trigger if exists {triggerName} on platform.notification_occurrence; drop function if exists public.{functionName}();"); }
+            finally { factory.Dispose(); }
+        }
+    }
+
+    [Fact(DisplayName = "PJ48 Projects notification recovers after live Worker crash with an active Inbox lease")]
+    public async Task ProjectsNotificationRecoversAfterWorkerCrashWithActiveInboxLease()
+    {
+        var connectionString = RequireConnection();
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the live Worker crash-recovery fixture.");
+        using var factory = CreateFactory(connectionString);
+        Process? worker = null;
+        var crashSuffix = Guid.CreateVersion7().ToString("N");
+        var triggerName = $"eoe_project_crash_{crashSuffix}";
+        var functionName = $"eoe_project_crash_fn_{crashSuffix}";
+        try
+        {
+            await using (var adminPreflight = new NpgsqlConnection(adminConnectionString))
+                await adminPreflight.OpenAsync();
+            var projects = factory.Services.GetRequiredService<ProjectService>();
+            var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+            var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+                new(AtlasEntity, $"PJ48-CRASH-{Guid.NewGuid():N}", "InternalProject", null, null,
+                    DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
+            await projects.AddTeamMemberAsync(AtlasTenant, actor.ActorId, project.Id,
+                new(null, actor.ActorId, "ProjectManager", IsManager: true), CancellationToken.None);
+            var exception = await projects.AddCloseExceptionAsync(AtlasTenant, actor.ActorId, project.Id,
+                new("external_dependency", $"pj48-{Guid.CreateVersion7():N}", "Worker recovery acceptance"), CancellationToken.None);
+            var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ProjectCloseExceptionCreatedV1", exception.Id);
+            var semanticKey = $"project-close-exception:{exception.Id:D}:created";
+
+            var brokerHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "localhost";
+            var brokerPort = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var port) ? port : 5672;
+            var brokerUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
+            var brokerPassword = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
+            var brokerVHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+            await ExecuteAdminAsync(adminConnectionString, $"""
+                create function public.{functionName}() returns trigger language plpgsql as $eoe$
+                begin
+                    if new.correlation_id = '{message.MessageId:D}' then perform pg_sleep(15); end if;
+                    return new;
+                end;
+                $eoe$;
+                create trigger {triggerName} before insert on platform.notification_occurrence
+                for each row execute function public.{functionName}();
+                """);
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1
+                    and consumer_endpoint=$2 and message_id=$3 and processed_at is null and lease_until > now())
+                and exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into platform.notification_occurrence%')
+                """, AtlasTenant.Value, ProjectsNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(90)),
+                "The live Projects consumer must commit its Inbox lease before blocking at the notification write.");
+
+            var recoveryLag = Stopwatch.StartNew();
+            await StopProjectsWorkerAsync(worker);
+            worker = null;
+            Assert.True(Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until > now())
+                """, AtlasTenant.Value, ProjectsNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture),
+                "The crash must preserve its committed active Inbox lease.");
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from platform.notification_occurrence where tenant_id=$1
+                    and owner_module='projects' and owner_entity_id=$2 and semantic_key=$3
+                """, AtlasTenant.Value, project.Id, semanticKey), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => !Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into platform.notification_occurrence%')
+                """), System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(30)),
+                "The killed Worker transaction must roll back before recovery.");
+            await ExecuteAdminAsync(adminConnectionString, $"drop trigger if exists {triggerName} on platform.notification_occurrence; drop function if exists public.{functionName}();");
+
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until <= now())
+                """, AtlasTenant.Value, ProjectsNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromMinutes(6)),
+                "Recovery must wait for natural expiry of the committed Inbox lease.");
+
+            var rabbitFactory = new ConnectionFactory { HostName = brokerHost, Port = brokerPort, UserName = brokerUser,
+                Password = brokerPassword, VirtualHost = brokerVHost };
+            await using (var rabbit = await rabbitFactory.CreateConnectionAsync())
+            await using (var channel = await rabbit.CreateChannelAsync())
+            {
+                BasicGetResult? redelivery = null;
+                Assert.True(await EventuallyAsync(async () =>
+                {
+                    var delivery = await channel.BasicGetAsync(ProjectsNotificationConsumer.EndpointName, autoAck: false);
+                    if (delivery is not null && string.Equals(delivery.BasicProperties.MessageId,
+                            message.MessageId.ToString("D"), StringComparison.Ordinal)) redelivery = delivery;
+                    return redelivery is not null;
+                }, TimeSpan.FromSeconds(30)), "RabbitMQ did not redeliver the crashed Projects notification.");
+                Assert.True(redelivery!.Redelivered);
+                Assert.Equal(message.MessageId.ToString("D"), redelivery.BasicProperties.MessageId);
+                await channel.BasicNackAsync(redelivery.DeliveryTag, multiple: false, requeue: true);
+            }
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is not null and attempts >= 2)
+                and (select count(*) from platform.notification_occurrence where tenant_id=$1
+                    and owner_module='projects' and owner_entity_id=$4 and semantic_key=$5)=1
+                and (select count(*) from platform.notification_occurrence_recipient r
+                    join platform.notification_occurrence n on n.tenant_id=r.tenant_id and n.id=r.notification_id
+                    where n.tenant_id=$1 and n.owner_entity_id=$4 and n.semantic_key=$5 and r.membership_id=$6)=1
+                """, AtlasTenant.Value, ProjectsNotificationConsumer.EndpointName, message.MessageId,
+                project.Id, semanticKey, actor.MembershipId), System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(45)),
+                "The redelivered Projects message must commit one manager notification after lease expiry.");
+            recoveryLag.Stop();
+            Assert.True(recoveryLag.Elapsed >= TimeSpan.FromMinutes(4), "Recovery must follow natural expiry of the five-minute Inbox lease.");
+            Console.WriteLine($"[eoe-p3-projects-worker-crash] message={message.MessageId:D} recoveredLagMs={recoveryLag.ElapsedMilliseconds}");
+        }
+        finally
+        {
+            if (worker is not null) await StopProjectsWorkerAsync(worker);
+            await ExecuteAdminAsync(adminConnectionString, $"drop trigger if exists {triggerName} on platform.notification_occurrence; drop function if exists public.{functionName}();");
+        }
+    }
+
+    [Fact(DisplayName = "PJ51 Projects source integration recovers after Worker crash with an active Inbox lease")]
+    public async Task ProjectsSourceIntegrationRecoversAfterWorkerCrashWithActiveInboxLease()
+    {
+        var connectionString = RequireConnection();
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the live Projects Worker recovery fixture.");
+        using var factory = CreateFactory(connectionString);
+        Process? worker = null;
+        var crashSuffix = Guid.CreateVersion7().ToString("N");
+        var triggerName = $"eoe_project_source_crash_{crashSuffix}";
+        var functionName = $"eoe_project_source_crash_fn_{crashSuffix}";
+        try
+        {
+            await using (var adminPreflight = new NpgsqlConnection(adminConnectionString))
+                await adminPreflight.OpenAsync();
+
+            var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+            var projects = factory.Services.GetRequiredService<ProjectService>();
+            var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+                new(AtlasEntity, $"PJ51-SOURCE-CRASH-{crashSuffix}", "InternalProject", null, null,
+                    DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
+            var inventory = factory.Services.GetRequiredService<InventoryService>();
+            var warehouse = await ReadInventoryWarehouseAsync(connectionString, AtlasTenant, AtlasEntity);
+            var baseUomId = (Guid)(await ScalarAsync(connectionString,
+                "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and is_base and status='Active' order by effective_from desc limit 1",
+                AtlasTenant.Value))!;
+            var product = await factory.Services.GetRequiredService<Modules.Catalog.Services.ProductService>().CreateAsync(
+                AtlasTenant, actor.ActorId, actor.MembershipId,
+                new Modules.Catalog.DTOs.CreateProductRequest($"PJ51 source recovery {crashSuffix}",
+                    Modules.Catalog.Entities.ProductNature.Goods, $"PJ51-{crashSuffix}"[..24], "مادة اختبار", "Acceptance material",
+                    null, null, baseUomId), Guid.CreateVersion7(), null, CancellationToken.None);
+            await inventory.SaveProfileAsync(AtlasTenant, actor.ActorId, AtlasEntity,
+                new CreateInventoryProfileRequest(product.DefaultVariantId, InventoryState.StockTracked, TrackingMode.Quantity,
+                    ValuationMode.Perpetual, CostingMethod.MovingAverage, NegativeStockPolicy.Disallow, warehouse.WarehouseId,
+                    ReservationMode.Disabled), Guid.CreateVersion7(), CancellationToken.None);
+            var unitId = (Guid)(await ScalarAsync(connectionString,
+                "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+                AtlasTenant.Value, product.DefaultVariantId))!;
+            var effectiveDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+            await inventory.ReceiveAsync(AtlasTenant, actor.ActorId, AtlasEntity,
+                new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.WarehouseId, warehouse.LocationId,
+                    unitId, 2m, effectiveDate, effectiveDate, $"pj51-receipt:{crashSuffix}", "inventory", null,
+                    UnitCost: 100m, CurrencyCode: "EGP"), Guid.CreateVersion7(), null, CancellationToken.None);
+            var issue = await inventory.IssueAsync(AtlasTenant, actor.ActorId, AtlasEntity,
+                new ConfirmStockMovementRequest(product.DefaultVariantId, warehouse.WarehouseId, warehouse.LocationId,
+                    unitId, 1m, effectiveDate, effectiveDate, $"pj51-issue:{crashSuffix}", "projects", project.Id,
+                    ProjectId: project.Id, CostCategory: "Material"), Guid.CreateVersion7(), null, CancellationToken.None);
+            var message = await ReadOutboxAsync(connectionString, AtlasTenant, "StockIssuedV1", issue.OperationId);
+
+            var brokerHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "localhost";
+            var brokerPort = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var port) ? port : 5672;
+            var brokerUser = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
+            var brokerPassword = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? "todir-dev-only";
+            var brokerVHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+            await ExecuteAdminAsync(adminConnectionString, $"""
+                create function public.{functionName}() returns trigger language plpgsql as $eoe$
+                begin
+                    if new.message_id = '{message.MessageId:D}' then perform pg_sleep(15); end if;
+                    return new;
+                end;
+                $eoe$;
+                create trigger {triggerName} before insert on business_projects.project_integration_event
+                for each row execute function public.{functionName}();
+                """);
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until > now())
+                and exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into business_projects.project_integration_event%')
+                """, AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromMinutes(2)),
+                "The source consumer must hold an active Inbox lease while recording its integration result.");
+
+            var recoveryLag = Stopwatch.StartNew();
+            await StopProjectsWorkerAsync(worker);
+            worker = null;
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from business_projects.project_cost_fact
+                where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3
+                """, AtlasTenant.Value, project.Id, issue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2
+                """, AtlasTenant.Value, message.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(await EventuallyAsync(async () => !Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from pg_stat_activity where wait_event='PgSleep' and state='active'
+                    and query ilike '%insert into business_projects.project_integration_event%')
+                """), System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(30)),
+                "The killed Worker transaction must roll back the integration evidence write.");
+            await ExecuteAdminAsync(adminConnectionString,
+                $"drop trigger if exists {triggerName} on business_projects.project_integration_event; drop function if exists public.{functionName}();");
+
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is null and lease_until <= now())
+                """, AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromMinutes(6)),
+                "Recovery must wait for natural expiry of the committed Inbox lease.");
+
+            var rabbitFactory = new ConnectionFactory { HostName = brokerHost, Port = brokerPort, UserName = brokerUser,
+                Password = brokerPassword, VirtualHost = brokerVHost };
+            await using (var rabbit = await rabbitFactory.CreateConnectionAsync())
+            await using (var channel = await rabbit.CreateChannelAsync())
+            {
+                BasicGetResult? redelivery = null;
+                Assert.True(await EventuallyAsync(async () =>
+                {
+                    var delivery = await channel.BasicGetAsync(ProjectsSourceEventConsumer.EndpointName, autoAck: false);
+                    if (delivery is not null && string.Equals(delivery.BasicProperties.MessageId,
+                            message.MessageId.ToString("D"), StringComparison.Ordinal)) redelivery = delivery;
+                    return redelivery is not null;
+                }, TimeSpan.FromSeconds(30)), "RabbitMQ did not redeliver the crashed Projects source event.");
+                Assert.True(redelivery!.Redelivered);
+                Assert.Equal(message.MessageId.ToString("D"), redelivery.BasicProperties.MessageId);
+                await channel.BasicNackAsync(redelivery.DeliveryTag, multiple: false, requeue: true);
+            }
+
+            worker = await StartProjectsWorkerAsync(connectionString, brokerHost, brokerPort, brokerUser, brokerPassword, brokerVHost);
+            Assert.True(await EventuallyAsync(async () => Convert.ToBoolean(await ScalarAsync(connectionString, """
+                select exists(select 1 from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is not null and attempts >= 2)
+                and (select count(*) from business_projects.project_cost_fact where tenant_id=$1
+                    and project_id=$4 and source_module='inventory' and source_id=$5)=1
+                and (select count(*) from business_projects.project_integration_event where tenant_id=$1
+                    and message_id=$3 and status='Applied')=1
+                """, AtlasTenant.Value, ProjectsSourceEventConsumer.EndpointName, message.MessageId,
+                project.Id, issue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromSeconds(60)),
+                "The recovered source event must finish Inbox and preserve exactly one cost fact and integration record.");
+            recoveryLag.Stop();
+            Assert.True(recoveryLag.Elapsed >= TimeSpan.FromMinutes(4), "Recovery must follow natural expiry of the five-minute Inbox lease.");
+            Console.WriteLine($"[eoe-p3-project-source-crash] message={message.MessageId:D} recoveredLagMs={recoveryLag.ElapsedMilliseconds}");
+        }
+        finally
+        {
+            if (worker is not null) await StopProjectsWorkerAsync(worker);
+            await ExecuteAdminAsync(adminConnectionString,
+                $"drop trigger if exists {triggerName} on business_projects.project_integration_event; drop function if exists public.{functionName}();");
         }
     }
 
@@ -585,37 +1116,164 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var connectionString = RequireConnection();
         using var factory = CreateFactory(connectionString);
         var projects = factory.Services.GetRequiredService<ProjectService>();
-        var actor = Guid.CreateVersion7();
-        var project = await projects.CreateAsync(AtlasTenant, actor, actor,
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
             new(AtlasEntity, $"PJ35-NOTIFICATION-{Guid.NewGuid():N}", "InternalProject", null, null, new(2026, 3, 1), null), Guid.CreateVersion7(), CancellationToken.None);
-        await projects.AddTeamMemberAsync(AtlasTenant, actor, project.Id, new(null, actor, "ProjectManager", IsManager: true), CancellationToken.None);
-        var exception = await projects.AddCloseExceptionAsync(AtlasTenant, actor, project.Id,
+        await projects.AddTeamMemberAsync(AtlasTenant, actor.ActorId, project.Id, new(null, actor.ActorId, "ProjectManager", IsManager: true), CancellationToken.None);
+        var exception = await projects.AddCloseExceptionAsync(AtlasTenant, actor.ActorId, project.Id,
             new("external_dependency", "dependency-35", "Awaiting external handoff"), CancellationToken.None);
         var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ProjectCloseExceptionCreatedV1", exception.Id);
 
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
         var inbox = new NpgsqlInboxStore(dataSource);
         await using var provider = new ServiceCollection()
-            .AddSingleton<INotificationStore>(new NpgsqlNotificationStore(dataSource))
+            .AddSingleton(factory.Services.GetRequiredService<IPlatformNotificationOccurrenceWriter>())
             .AddSingleton<IInboxStore>(inbox)
             .AddMassTransitTestHarness(config => config.AddConsumer<ProjectsNotificationConsumer>())
-            .BuildServiceProvider(true);
+            .BuildServiceProvider();
         var harness = provider.GetRequiredService<ITestHarness>();
         await harness.Start();
         try
         {
             await harness.Bus.Publish(message);
+            await harness.Bus.Publish(message);
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
-                "select count(*) from platform.notification where tenant_id=$1 and template_key='projects.close_exception_created' and payload->>'exceptionId'=$2",
-                AtlasTenant.Value, exception.Id.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
-            Assert.Equal($"user:{actor:D}", await ScalarAsync(connectionString,
-                "select recipient_ref from platform.notification where tenant_id=$1 and template_key='projects.close_exception_created' and payload->>'exceptionId'=$2",
-                AtlasTenant.Value, exception.Id.ToString("D")));
+                "select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='projects' and owner_entity_type='project' and owner_entity_id=$2 and semantic_key=$3",
+                AtlasTenant.Value, project.Id, $"project-close-exception:{exception.Id:D}:created"), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from platform.notification_occurrence_recipient r join platform.notification_occurrence n on n.tenant_id=r.tenant_id and n.id=r.notification_id where n.tenant_id=$1 and n.owner_entity_id=$2 and n.semantic_key=$3 and r.membership_id=$4",
+                AtlasTenant.Value, project.Id, $"project-close-exception:{exception.Id:D}:created", actor.MembershipId), System.Globalization.CultureInfo.InvariantCulture));
+            var inboxCapability = factory.Services.GetRequiredService<IPlatformNotificationInboxCapability>();
+            var notificationPage = await inboxCapability.GetAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+                AtlasEntity, null, null, 50, cancellationToken: CancellationToken.None);
+            var notification = Assert.Single(notificationPage.Items, item => item.OwnerEntityId == project.Id &&
+                item.OwnerModule == "projects" && item.OwnerEntityType == "project");
+            await inboxCapability.MarkReadAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity,
+                notification.Id, CancellationToken.None);
         }
         finally
         {
             await harness.Stop();
         }
+    }
+
+    [Fact(DisplayName = "PJ49 Project close exception notification is suppressed for a manager without projects.read")]
+    public async Task ProjectCloseExceptionDoesNotRouteToManagerWithoutReadPermission()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var employee = await FindEmployeeActorWithPermissionAsync(connectionString, AtlasTenant, AtlasEntity,
+            "hr-employee-self", "expenses.read");
+        Assert.False(Convert.ToBoolean(await ScalarAsync(connectionString, """
+            select exists(select 1 from platform.membership_role_assignment ra
+                join platform.role role on role.tenant_id=ra.tenant_id and role.id=ra.role_id and role.is_active
+                join platform.role_permission rp on rp.tenant_id=role.tenant_id and rp.role_id=role.id
+                where ra.tenant_id=$1 and ra.membership_id=$2 and rp.permission_code='projects.read'
+                  and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=$3)))
+            """, AtlasTenant.Value, employee.MembershipId, AtlasEntity), System.Globalization.CultureInfo.InvariantCulture),
+            "The self-service employee fixture must not receive Projects read access.");
+
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, "مراجعة خطة تشغيل الموقع", "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null), Guid.CreateVersion7(), CancellationToken.None);
+        await projects.AddTeamMemberAsync(AtlasTenant, actor.ActorId, project.Id,
+            new(null, employee.IdentityId, "ProjectManager", IsManager: true), CancellationToken.None);
+        var exception = await projects.AddCloseExceptionAsync(AtlasTenant, actor.ActorId, project.Id,
+            new("external_dependency", $"pj49-{Guid.CreateVersion7():N}", "Awaiting authorized project review"), CancellationToken.None);
+        var message = await ReadOutboxAsync(connectionString, AtlasTenant, "ProjectCloseExceptionCreatedV1", exception.Id);
+
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var inbox = new NpgsqlInboxStore(dataSource);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(factory.Services.GetRequiredService<IPlatformNotificationOccurrenceWriter>())
+            .AddSingleton<IInboxStore>(inbox)
+            .AddMassTransitTestHarness(config => config.AddConsumer<ProjectsNotificationConsumer>())
+            .BuildServiceProvider();
+        var harness = provider.GetRequiredService<ITestHarness>();
+        await harness.Start();
+        try
+        {
+            await harness.Bus.Publish(message);
+            Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2
+                    and message_id=$3 and processed_at is not null
+                """, AtlasTenant.Value, ProjectsNotificationConsumer.EndpointName, message.MessageId),
+                System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(connectionString, """
+                select count(*) from platform.notification_occurrence where tenant_id=$1 and owner_module='projects'
+                    and owner_entity_type='project' and owner_entity_id=$2
+                    and semantic_key=$3
+                """, AtlasTenant.Value, project.Id, $"project-close-exception:{exception.Id:D}:created"),
+                System.Globalization.CultureInfo.InvariantCulture));
+
+            var notificationInbox = factory.Services.GetRequiredService<IPlatformNotificationInboxCapability>();
+            var page = await notificationInbox.GetAsync(AtlasTenant, employee.IdentityId, employee.MembershipId,
+                AtlasEntity, null, null, 50, cancellationToken: CancellationToken.None);
+            Assert.DoesNotContain(page.Items, item => item.OwnerEntityId == project.Id);
+        }
+        finally
+        {
+            await harness.Stop();
+        }
+    }
+
+    [Fact(DisplayName = "PJ50 notification inbox endpoints deny an authenticated membership without any owner read permission")]
+    public async Task NotificationInboxEndpointsDenyMembershipWithoutOwnerReadPermission()
+    {
+        var connectionString = RequireConnection();
+        var identity = await FindActorWithoutNotificationReadPermissionAsync(connectionString);
+        using var factory = CreateFactory(connectionString);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+        await ResetAndLoginAsync(connectionString, client, identity.Email);
+
+        using var list = await client.GetAsync($"/api/v1/notifications?legalEntityId={AtlasEntity:D}");
+        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+
+        using var singleRead = await PostWithCsrfAsync(client,
+            $"/api/v1/notifications/{Guid.CreateVersion7():D}/read?legalEntityId={AtlasEntity:D}", new { });
+        Assert.Equal(HttpStatusCode.Forbidden, singleRead.StatusCode);
+
+        using var bulkRead = await PostWithCsrfAsync(client,
+            $"/api/v1/notifications/read?legalEntityId={AtlasEntity:D}",
+            new { NotificationIds = Array.Empty<Guid>() });
+        Assert.Equal(HttpStatusCode.Forbidden, bulkRead.StatusCode);
+    }
+
+    private static async Task<(Guid IdentityId, Guid MembershipId, string Email)> FindActorWithoutNotificationReadPermissionAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, AtlasTenant);
+        await using var command = new NpgsqlCommand("""
+            select i.id, m.id, i.email
+            from platform.identity i
+            join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id
+            where i.tenant_id=$1 and i.status='Active' and m.status='Active'
+              and not exists (
+                  select 1
+                  from platform.membership_role_assignment a
+                  join platform.role r on r.tenant_id=a.tenant_id and r.id=a.role_id and r.is_active
+                  join platform.role_permission p on p.tenant_id=r.tenant_id and p.role_id=r.id
+                  where a.tenant_id=m.tenant_id and a.membership_id=m.id
+                    and p.permission_code = any($3)
+                    and (a.scope_type='Tenant' or (a.scope_type='LegalEntity' and a.scope_id=$2))
+              )
+            order by i.email
+            limit 1
+            """, connection);
+        command.Parameters.AddWithValue(AtlasTenant.Value);
+        command.Parameters.AddWithValue(AtlasEntity);
+        command.Parameters.AddWithValue(NotificationOwnerReadPermissions);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "An active Atlas membership without notification owner read permissions is required.");
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2));
     }
 
     [Fact(DisplayName = "PJ43 real Projects to Fixed Assets handoff delivers accept and reject results idempotently")]
@@ -851,10 +1509,34 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var projectService = factory.Services.GetRequiredService<ProjectService>();
         var invoicing = factory.Services.GetRequiredService<InvoicingService>();
         var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var inventory = factory.Services.GetRequiredService<InventoryService>();
+        var quality = factory.Services.GetRequiredService<Modules.Quality.Repositories.QualityRepository>();
         var actor = Guid.CreateVersion7();
+        var businessDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        var budgetPeriodStart = new DateOnly(businessDate.Year, businessDate.Month, 1);
         var customer = await FindPartyAsync(connectionString, AtlasTenant);
         var supplier = await FindPartyAsync(connectionString, AtlasTenant, "Supplier");
-        var project = await projectService.CreateAsync(AtlasTenant, actor, actor, new(AtlasEntity, $"PJ15-REAL-{Guid.NewGuid():N}", "CustomerProject", customer, null, new(2026, 1, 1), null, BillingModel: "CostPlus", CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var project = await projectService.CreateAsync(AtlasTenant, actor, actor, new(AtlasEntity, $"PJ15-REAL-{Guid.NewGuid():N}", "CustomerProject", customer, null, businessDate, null, BillingModel: "CostPlus", CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var warehouse = await ReadInventoryWarehouseAsync(connectionString, AtlasTenant, AtlasEntity);
+        await quality.SaveSupplierProfileAsync(AtlasTenant, actor,
+            new Modules.Quality.DTOs.CreateSupplierProfileRequest(AtlasEntity, supplier, ReceivingInspectionRequired: false), CancellationToken.None);
+        var productVariantId = Guid.Parse("4eb9a971-d48b-9659-9458-e144cd0d8a10");
+        var productUomId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active'",
+            AtlasTenant.Value, productVariantId))!;
+        var trackingMode = Convert.ToString(await ScalarAsync(connectionString,
+            "select tracking_mode from business_inventory.product_inventory_profile where tenant_id=$1 and legal_entity_id=$2 and product_variant_id=$3",
+            AtlasTenant.Value, AtlasEntity, productVariantId), System.Globalization.CultureInfo.InvariantCulture);
+        Guid? lotId = null;
+        Guid? serialId = null;
+        var traceabilityDate = businessDate;
+        if (trackingMode == "Lot")
+            lotId = (await inventory.CreateLotAsync(AtlasTenant, actor, AtlasEntity,
+                new CreateLotRequest(productVariantId, $"PJ15-{Guid.CreateVersion7():N}", traceabilityDate, null, "PJ15 supplier receipt"),
+                Guid.CreateVersion7(), CancellationToken.None)).Id;
+        if (trackingMode == "Serial")
+            serialId = (await inventory.CreateSerialAsync(AtlasTenant, actor, AtlasEntity,
+                new CreateSerialRequest(productVariantId, $"PJ15-{Guid.CreateVersion7():N}"), Guid.CreateVersion7(), CancellationToken.None)).Id;
         var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
             ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the PJ15 Planning fixture.");
         var planVersionId = (Guid)(await ScalarAsync(adminConnectionString,
@@ -863,16 +1545,16 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var bucketId = Guid.CreateVersion7();
         var policyName = $"PJ15 supplier actual {policyId:N}";
         await ExecuteAdminAsync(adminConnectionString,
-            "insert into business_planning.budget_control_policy(tenant_id,id,legal_entity_id,name,mode,basis,threshold_percent,active,control_horizon,carryforward_mode,negative_budget_allowed,shadow_mode,opening_reconciled,effective_from) values($1,$2,$3,$4,'Warn','ActualOpenCommitmentProposed',100,true,'Monthly','None',false,false,true,'2026-01-01')",
-            AtlasTenant.Value, policyId, AtlasEntity, policyName);
+            "insert into business_planning.budget_control_policy(tenant_id,id,legal_entity_id,name,mode,basis,threshold_percent,active,control_horizon,carryforward_mode,negative_budget_allowed,shadow_mode,opening_reconciled,effective_from) values($1,$2,$3,$4,'Warn','ActualOpenCommitmentProposed',100,true,'Monthly','None',false,false,true,$5)",
+            AtlasTenant.Value, policyId, AtlasEntity, policyName, budgetPeriodStart);
         await ExecuteAdminAsync(adminConnectionString,
-            "insert into business_planning.budget_control_bucket(tenant_id,id,policy_id,plan_version_id,legal_entity_id,period_start,metric_code,dimension_key,original_budget,currency_code) values($1,$2,$3,$4,$5,'2026-01-01','OPEX','{}'::jsonb,100000,'EGP')",
-            AtlasTenant.Value, bucketId, policyId, planVersionId, AtlasEntity);
+            "insert into business_planning.budget_control_bucket(tenant_id,id,policy_id,plan_version_id,legal_entity_id,period_start,metric_code,dimension_key,original_budget,currency_code) values($1,$2,$3,$4,$5,$6,'OPEX',jsonb_build_object('projectId',$7::text),100000,'EGP')",
+            AtlasTenant.Value, bucketId, policyId, planVersionId, AtlasEntity, budgetPeriodStart, project.Id);
         await ExecuteAdminAsync(adminConnectionString,
             "insert into business_planning.budget_control_owner_reconciliation(tenant_id,id,bucket_id,state,source_count,expected_actual,expected_commitment,expected_precommitment,discrepancy_amount,source_watermark,completed_at,requested_by) values($1,$2,$3,'Succeeded',0,0,0,0,0,$4,now(),$5)",
             AtlasTenant.Value, Guid.CreateVersion7(), bucketId, $"pj15-fixture:{bucketId:D}", actor);
-        var purchaseOrderId = await purchasing.CreateAsync(AtlasTenant, actor, new(AtlasEntity, null, supplier, "EGP", new(2026, 1, 15), null, false,
-            [new PurchaseOrderLineRequest(null, null, "EA", "Supplier project actual", 2m, 500m, "Approved project test price")], project.Id, null, "Supplier"), true, Guid.CreateVersion7(), CancellationToken.None);
+        var purchaseOrderId = await purchasing.CreateAsync(AtlasTenant, actor, new(AtlasEntity, null, supplier, "EGP", businessDate, null, false,
+            [new PurchaseOrderLineRequest(productVariantId, productUomId, "EA", "Supplier project actual", 2m, 500m, "Approved project test price")], project.Id, null, "Supplier", bucketId), true, Guid.CreateVersion7(), CancellationToken.None);
         var draftOrder = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
         Assert.NotNull(draftOrder);
         var approvalCorrelation = Guid.CreateVersion7();
@@ -880,8 +1562,20 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var approvedOrder = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
         Assert.NotNull(approvedOrder);
         var approvalMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "PurchaseOrderApprovedV1", approvalCorrelation);
+        var approvedLine = Assert.Single(approvedOrder!.Lines);
+        var receiptCorrelation = Guid.CreateVersion7();
+        // Catalog creates the base-unit interval at the current instant; use
+        // the next business date so Inventory's midnight conversion sees it.
+        var receiptDate = businessDate;
+        await purchasing.ReceiveAsync(AtlasTenant, actor, AtlasEntity, purchaseOrderId,
+            new ReceivePurchaseOrderRequest(AtlasEntity, approvedOrder.Version, $"pj15-receipt:{Guid.CreateVersion7():N}", receiptDate, receiptDate,
+                [new PurchaseReceiptLineRequest(approvedLine.Id, productVariantId, warehouse.WarehouseId, warehouse.LocationId,
+                    productUomId, 1m, lotId, serialId)]), receiptCorrelation, CancellationToken.None);
+        var receiptMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "PurchaseOrderReceiptLinkedV1", receiptCorrelation);
+        var receivedOrder = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
+        Assert.NotNull(receivedOrder);
         var invoiceId = await purchasing.CreateSupplierInvoiceAsync(AtlasTenant, actor, actor, AtlasEntity, purchaseOrderId,
-            new(approvedOrder!.Version, $"pj15-real-invoice:{Guid.NewGuid():N}", new(2026, 1, 15), new(2026, 1, 15), new(2026, 1, 15), $"SUP-PJ15-{Guid.NewGuid():N}", [new(approvedOrder.Lines.Single().Id, 1m)]), Guid.CreateVersion7(), CancellationToken.None);
+            new(receivedOrder!.Version, $"pj15-real-invoice:{Guid.NewGuid():N}", businessDate, businessDate, businessDate, $"SUP-PJ15-{Guid.NewGuid():N}", [new(approvedLine.Id, 1m)]), Guid.CreateVersion7(), CancellationToken.None);
         var draft = await invoicing.GetDraftAsync(AtlasTenant, AtlasEntity, invoiceId, CancellationToken.None);
         var finalized = await invoicing.FinalizeAsync(AtlasTenant, actor, actor, invoiceId, AtlasEntity, new(draft.Version, $"pj15-real-finalize:{Guid.NewGuid():N}"), Guid.CreateVersion7(), CancellationToken.None);
         var message = await ReadOutboxAsync(connectionString, AtlasTenant, "InvoiceFinalizedV1", invoiceId);
@@ -904,6 +1598,18 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         {
             await harness.Bus.Publish(approvalMessage);
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3", AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.Equal(1000m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select open_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            await harness.Bus.Publish(receiptMessage);
+            Assert.True(await harness.Consumed.Any<OutboxPublishedMessage>(x => x.Context.Message.MessageId == receiptMessage.MessageId),
+                "The Projects consumer must acknowledge the real receipt-link event without adjusting the open commitment.");
+            Assert.Equal(1000m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select open_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(0m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select actualized_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
             await harness.Bus.Publish(approvalMessage);
             await harness.Bus.Publish(message);
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='invoicing' and source_id=$3", AtlasTenant.Value, project.Id, finalized.InvoiceId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
@@ -916,7 +1622,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(1m, Convert.ToDecimal(await ScalarAsync(connectionString, "select invoiced_quantity from business_purchasing.purchase_order_line where tenant_id=$1 and purchase_order_id=$2", AtlasTenant.Value, purchaseOrderId), System.Globalization.CultureInfo.InvariantCulture));
 
             var correctionInvoiceId = await invoicing.CreateCreditNoteDraftAsync(AtlasTenant, actor, actor, new InvoiceCreditNoteRequest(finalized.InvoiceId, AtlasEntity,
-                new(2026, 1, 20), new(2026, 1, 20), new(2026, 1, 20), new(2026, 1, 20), "Supplier invoice quantity correction",
+                businessDate, businessDate, businessDate, businessDate, "Supplier invoice quantity correction",
                 $"pj15-real-correction:{Guid.NewGuid():N}", [new(draft.Lines.Single().Id, 0.4m)]), Guid.CreateVersion7(), CancellationToken.None);
             var correctionDraft = await invoicing.GetDraftAsync(AtlasTenant, AtlasEntity, correctionInvoiceId, CancellationToken.None);
             var correctionFinalized = await invoicing.FinalizeAsync(AtlasTenant, actor, actor, correctionInvoiceId, AtlasEntity,
@@ -933,6 +1639,55 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             await harness.Bus.Publish(correctionMessage);
             await Task.Delay(250);
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2", AtlasTenant.Value, correctionMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+
+            var closingOrder = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
+            Assert.NotNull(closingOrder);
+            var closeCorrelation = Guid.CreateVersion7();
+            await purchasing.CloseAsync(AtlasTenant, actor, AtlasEntity, purchaseOrderId,
+                new(closingOrder!.Version, $"pj15-close:{Guid.CreateVersion7():N}", "Project supplier order closed"), closeCorrelation, CancellationToken.None);
+            var closeMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "PurchaseOrderClosedV1", closeCorrelation);
+            await harness.Bus.Publish(closeMessage);
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select status from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
+                AtlasTenant.Value, closeMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture), "Applied", StringComparison.Ordinal)),
+                "The Projects integration event must record the Purchasing close as applied.");
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select state from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture), "Closed", StringComparison.Ordinal)));
+            Assert.Equal(0m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select open_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(actualAmount - correctionAmount, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select actualized_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, purchaseOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+
+            var cancellationOrderId = await purchasing.CreateAsync(AtlasTenant, actor,
+                new(AtlasEntity, null, supplier, "EGP", businessDate, null, false,
+                    [new PurchaseOrderLineRequest(null, null, "EA", "Project commitment cancellation", 1m, 300m, "Cancellation acceptance")],
+                    project.Id, null, "Supplier"), true, Guid.CreateVersion7(), CancellationToken.None);
+            var cancellationDraft = await purchasing.GetAsync(AtlasTenant, AtlasEntity, cancellationOrderId, true, CancellationToken.None);
+            Assert.NotNull(cancellationDraft);
+            var cancellationApprovalCorrelation = Guid.CreateVersion7();
+            await purchasing.ApproveAsync(AtlasTenant, actor, AtlasEntity, cancellationOrderId,
+                new(cancellationDraft!.Version, $"pj15-cancel-approve:{Guid.CreateVersion7():N}"), cancellationApprovalCorrelation, CancellationToken.None);
+            var cancellationApproval = await ReadOutboxAsync(connectionString, AtlasTenant, "PurchaseOrderApprovedV1", cancellationApprovalCorrelation);
+            await harness.Bus.Publish(cancellationApproval);
+            Assert.True(await EventuallyAsync(async () => Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select open_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, cancellationOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 300m));
+            var cancellationCurrent = await purchasing.GetAsync(AtlasTenant, AtlasEntity, cancellationOrderId, true, CancellationToken.None);
+            Assert.NotNull(cancellationCurrent);
+            var cancellationCorrelation = Guid.CreateVersion7();
+            await purchasing.CancelAsync(AtlasTenant, actor, AtlasEntity, cancellationOrderId,
+                new(cancellationCurrent!.Version, $"pj15-cancel:{Guid.CreateVersion7():N}", "Project purchase cancelled"), cancellationCorrelation, CancellationToken.None);
+            var cancellationMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "PurchaseOrderCancelledV1", cancellationCorrelation);
+            await harness.Bus.Publish(cancellationMessage);
+            Assert.True(await EventuallyAsync(async () => string.Equals(Convert.ToString(await ScalarAsync(connectionString,
+                "select state from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, cancellationOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture), "Cancelled", StringComparison.Ordinal)));
+            Assert.Equal(0m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select open_amount from business_projects.project_commitment where tenant_id=$1 and project_id=$2 and source_module='purchasing' and source_id=$3",
+                AtlasTenant.Value, project.Id, cancellationOrderId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {
@@ -1649,6 +2404,34 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync(), "The Atlas administrator membership is required for payment acceptance.");
         return (reader.GetGuid(0), reader.GetGuid(1));
+    }
+
+    private static async Task<(Guid IdentityId, Guid MembershipId, Guid EmployeeId)> FindEmployeeActorWithPermissionAsync(
+        string connectionString, TenantId tenant, Guid legalEntityId, string emailPrefix, string permission)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, tenant);
+        await using var command = new NpgsqlCommand("""
+            select i.id,m.id,e.id
+            from platform.identity i
+            join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id and m.status='Active'
+            join business_hr.employee e on e.tenant_id=m.tenant_id and e.membership_id=m.id and e.status<>'Archived'
+            join business_hr.employment em on em.tenant_id=e.tenant_id and em.employee_id=e.id and em.legal_entity_id=$2 and em.status in ('Active','Suspended','NoticePeriod')
+            join platform.membership_role_assignment ra on ra.tenant_id=m.tenant_id and ra.membership_id=m.id
+            join platform.role r on r.tenant_id=ra.tenant_id and r.id=ra.role_id and r.is_active
+            join platform.role_permission rp on rp.tenant_id=r.tenant_id and rp.role_id=r.id and rp.permission_code=$4
+            where i.tenant_id=$1 and i.status='Active' and i.email=$3
+              and (ra.scope_type='Tenant' or (ra.scope_type='LegalEntity' and ra.scope_id=$2))
+            order by em.start_date desc,e.id limit 1
+            """, connection);
+        command.Parameters.AddWithValue(tenant.Value);
+        command.Parameters.AddWithValue(legalEntityId);
+        command.Parameters.AddWithValue($"{emailPrefix}@atlas.com");
+        command.Parameters.AddWithValue(permission);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), $"A seeded linked employee with {permission} is required for live Worker acceptance.");
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2));
     }
 
     private static async Task<(Guid ActorId, Guid MembershipId)> FindApprovalActorMembershipAsync(string connectionString, TenantId tenant, Guid excludedActor)

@@ -20,7 +20,7 @@ const technicalJsxAttributes = new Set([
   "dir", "lang", "draggable", "spellCheck", "translate", "contentEditable", "width", "height", "min", "max",
   "step", "maxLength", "minLength", "rows", "cols", "size", "colSpan", "rowSpan", "variant", "color", "tone",
   "as", "align", "justify", "position", "placement", "animation", "orientation", "status", "state", "density",
-  "aria-live", "aria-hidden", "aria-current", "aria-pressed", "aria-expanded", "aria-describedby", "aria-controls", "aria-selected", "aria-invalid", "aria-required", "aria-busy", "aria-modal", "aria-haspopup"
+  "aria-live", "aria-hidden", "aria-current", "aria-pressed", "aria-expanded", "aria-labelledby", "aria-describedby", "aria-controls", "aria-selected", "aria-invalid", "aria-required", "aria-busy", "aria-modal", "aria-haspopup"
 ]);
 const copyAttributePattern = /^(?:aria-.*|.*(?:label|title|description|placeholder|message|hint|tooltip|empty|loading|error|success|warning|confirm|summary|caption|heading|subtitle|helper|announcement|statusText).*)$/i;
 const copyPropertyPattern = /^(?:label|title|description|placeholder|message|hint|tooltip|emptyMessage|loadingMessage|errorMessage|successMessage|warningMessage|confirmText|cancelText|summary|caption|heading|subtitle|helperText|accessibilityLabel|ariaLabel|emptyTitle|errorTitle|loadingText)$/i;
@@ -176,24 +176,28 @@ export async function findHardcodedCopy() {
   const roots = ["app", "core", "components", "modules"];
   for (const root of roots) {
     for (const file of await sourceFiles(path.join(frontendRoot, root))) {
-      const source = await readFile(file, "utf8");
-      let ast;
-      try {
-        ast = parse(source, { sourceType: "module", plugins: ["typescript", "jsx"] });
-      } catch (error) {
-        issues.push(`${path.relative(repositoryRoot, file)}: parse error: ${error.message}`);
-        continue;
-      }
-      walk(ast, (node, ancestors) => {
-        // This schema diagnostic is consumed by developer tooling only; no application surface renders it.
-        if (file.endsWith(`${path.sep}theme-definition.ts`) && node.type === "StringLiteral" && node.value === "Color must be a valid 3/6-digit hex string or oklch(...) format") return;
-        if (visibleLiteral(node, ancestors)) {
-          const value = node.type === "JSXText" ? node.value.trim() : node.type === "StringLiteral" ? node.value : node.quasis.map((part) => part.value.cooked).join("{{value}}").trim();
-          issues.push(`${path.relative(repositoryRoot, file)}:${node.loc?.start.line ?? 0}: ${JSON.stringify(value)}`);
-        }
-      });
+      issues.push(...findHardcodedCopyInSource(await readFile(file, "utf8"), path.relative(repositoryRoot, file)));
     }
   }
+  return issues;
+}
+
+export function findHardcodedCopyInSource(source, relativePath = "source.tsx") {
+  const issues = [];
+  const normalizedPath = relativePath.replaceAll("\\", "/");
+  let ast;
+  try {
+    ast = parse(source, { sourceType: "module", plugins: ["typescript", "jsx"] });
+  } catch (error) {
+    return [`${relativePath}: parse error: ${error.message}`];
+  }
+  walk(ast, (node, ancestors) => {
+    if (normalizedPath.endsWith("/theme-definition.ts") && node.type === "StringLiteral" && node.value === "Color must be a valid 3/6-digit hex string or oklch(...) format") return;
+    if (visibleLiteral(node, ancestors)) {
+      const value = node.type === "JSXText" ? node.value.trim() : node.type === "StringLiteral" ? node.value : node.quasis.map((part) => part.value.cooked).join("{{value}}").trim();
+      issues.push(`${relativePath}:${node.loc?.start.line ?? 0}: ${JSON.stringify(value)}`);
+    }
+  });
   return issues;
 }
 

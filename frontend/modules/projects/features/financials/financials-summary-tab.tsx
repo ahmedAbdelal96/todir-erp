@@ -43,7 +43,11 @@ export function FinancialsSummaryTab({
   const etc = summary?.etc ?? project.etc;
   const eac = summary?.eac ?? project.eac;
   const expectedMargin = summary?.expectedMargin ?? null;
-  const revenueBasis = summary?.revenueBasis && summary.revenueBasis !== "Unknown" ? summary.revenueBasis : null;
+  const revenueBasis = summary?.revenueBasis === "ContractValue"
+    ? t("kpis.revenueBasisOptions.contractValue")
+    : summary?.revenueBasis === "BillingEligiblePlusInvoiced"
+      ? t("kpis.revenueBasisOptions.eligibleAndInvoiced")
+      : null;
   const revenueBasisAmount = summary?.revenueBasisAmount ?? 0;
 
   // Margin tone

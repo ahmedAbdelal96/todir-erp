@@ -1,6 +1,11 @@
 export const ar = {
   title: "إدارة المشاريع والعمليات",
   subtitle: "متابعة تنفيذ المشاريع، التكاليف الفعلية، الالتزامات، الفوترة والربحية",
+  notifications: {
+    closeExceptionTitle: "يتطلب إقفال المشروع متابعة",
+    closeExceptionSummary: "سُجل استثناء أثناء إقفال المشروع. راجع حالة المشروع وتفاصيله.",
+    openProject: "فتح المشروع"
+  },
   actions: {
     newProject: "مشروع جديد",
     fromSalesSource: "إنشاء من عرض أسعار معتمد",
@@ -80,6 +85,10 @@ export const ar = {
     outstanding: "المتبقي قيد التحصيل",
     expectedMargin: "هامش الربح المتوقع",
     revenueBasis: "أساس احتساب الإيراد",
+    revenueBasisOptions: {
+      contractValue: "قيمة العقد",
+      eligibleAndInvoiced: "المبالغ المؤهلة والمفوترة"
+    },
     percentOfBudget: "{{percent}}% من الميزانية",
     percentCommitments: "{{percent}}% التزامات جارية",
     withinBudget: "ضمن حدود الميزانية",

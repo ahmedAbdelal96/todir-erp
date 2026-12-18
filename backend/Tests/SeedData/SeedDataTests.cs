@@ -1,4 +1,5 @@
 using DbMigrator.SeedData;
+using DbMigrator;
 using Core.Identity;
 using Npgsql;
 using System.Diagnostics;
@@ -423,6 +424,22 @@ public sealed class DevelopmentSeedTests
         Assert.DoesNotContain("password", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("secret", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("token", output.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("inventory", "inventory-schema.sql", "d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db", "027542a14f92232efa2ad23c9840340d88747d606899b88c7be2ef8de6244d01")]
+    [InlineData("expenses", "expenses-forward-fix-runtime-audit-privileges.sql", "625e725a3221abd51c9e5b967d97bc67453d5577019488d1a57ea50ddecd7550", "42e1e1e52ef545ac28d23883c945da663b95f6078f9335c582f93b74c96425c7")]
+    public void ExactHistoricalMigrationChecksumTransitionsAreAccepted(string moduleId, string scriptName, string previousChecksum, string targetChecksum)
+    {
+        Assert.True(MigrationChecksumTransitions.IsApproved(moduleId, scriptName, previousChecksum, targetChecksum));
+    }
+
+    [Fact]
+    public void HistoricalMigrationChecksumTransitionRejectsChangedIdentityOrTarget()
+    {
+        Assert.False(MigrationChecksumTransitions.IsApproved("expenses", "expenses-forward-fix-runtime-audit-privileges.sql", "625e725a3221abd51c9e5b967d97bc67453d5577019488d1a57ea50ddecd7550", new string('a', 64)));
+        Assert.False(MigrationChecksumTransitions.IsApproved("expenses", "expenses-forward-fix-runtime-audit-privileges.sql", new string('b', 64), "42e1e1e52ef545ac28d23883c945da663b95f6078f9335c582f93b74c96425c7"));
+        Assert.False(MigrationChecksumTransitions.IsApproved("inventory", "expenses-forward-fix-runtime-audit-privileges.sql", "625e725a3221abd51c9e5b967d97bc67453d5577019488d1a57ea50ddecd7550", "42e1e1e52ef545ac28d23883c945da663b95f6078f9335c582f93b74c96425c7"));
     }
 
     [Fact]

@@ -75,6 +75,10 @@ public sealed class ProjectsSourceEventConsumer(
             {
                 await projects.CancelCommitmentAsync(message.TenantId, projectId.Value, "purchasing", sourceId, context.CancellationToken);
             }
+            else if (message.MessageType == "PurchaseOrderClosedV1")
+            {
+                await projects.CloseCommitmentAsync(message.TenantId, projectId.Value, "purchasing", sourceId, context.CancellationToken);
+            }
             else if (message.MessageType.StartsWith("PurchaseOrder", StringComparison.Ordinal))
             {
                 var committed = DecimalValue(root, "committedAmount") ?? DecimalValue(root, "netTotal");

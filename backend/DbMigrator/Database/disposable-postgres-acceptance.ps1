@@ -59,7 +59,7 @@ $database = 'acceptance_' + $TestId.Replace('-', '_')
 $ownedBase = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'todir-erp-acceptance'))
 $storage = [IO.Path]::GetFullPath((Join-Path $ownedBase $TestId))
 $ownerMarker = Join-Path $storage '.acceptance-owner'
-$environmentKeys = @('TODIR_MIGRATOR_CONNECTION', 'TODIR_DATABASE_CONNECTION', 'TODIR_P04_ADMIN_CONNECTION', 'TODIR_P04_RUNTIME_CONNECTION', 'TODIR_ACCEPTANCE_DISPOSABLE', 'TODIR_ACCEPTANCE_CONTAINER', 'TODIR_ACCEPTANCE_TEST_CONTAINER', 'TODIR_ACCEPTANCE_DATABASE', 'TODIR_INVENTORY_OWNER_TEST_CONNECTION', 'TODIR_INVENTORY_TEST_CONNECTION', 'TODIR_INVENTORY_REBUILD_ADMIN_CONNECTION', 'TODIR_INVENTORY_REBUILD_TEST_ID', 'TODIR_LEDGER_TEST_CONNECTION', 'TODIR_LEDGER_WORKER_CONNECTION', 'TODIR_RUNTIME_PASSWORD', 'DOTNET_ENVIRONMENT', 'SEED_DEFAULT_PASSWORD')
+$environmentKeys = @('TODIR_MIGRATOR_CONNECTION', 'TODIR_DATABASE_CONNECTION', 'TODIR_P04_ADMIN_CONNECTION', 'TODIR_P04_RUNTIME_CONNECTION', 'TODIR_ACCEPTANCE_DISPOSABLE', 'TODIR_ACCEPTANCE_CONTAINER', 'TODIR_ACCEPTANCE_TEST_CONTAINER', 'TODIR_ACCEPTANCE_DATABASE', 'TODIR_INVENTORY_OWNER_TEST_CONNECTION', 'TODIR_INVENTORY_TEST_CONNECTION', 'TODIR_INVENTORY_REBUILD_ADMIN_CONNECTION', 'TODIR_INVENTORY_REBUILD_TEST_ID', 'TODIR_LEDGER_TEST_CONNECTION', 'TODIR_LEDGER_WORKER_CONNECTION', 'TODIR_RUNTIME_PASSWORD', 'TODIR_HR_TEST_DATABASE', 'DOTNET_ENVIRONMENT', 'SEED_DEFAULT_PASSWORD')
 $previousEnvironment = @{}
 foreach ($key in $environmentKeys) { $previousEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 $failure = $null
@@ -302,6 +302,7 @@ try {
     $env:TODIR_RUNTIME_PASSWORD = $runtimePassword
     $env:DOTNET_ENVIRONMENT = 'Development'
     $env:SEED_DEFAULT_PASSWORD = $seedPassword
+    if ($SeedDevelopment) { $env:TODIR_HR_TEST_DATABASE = '1' }
     if (-not $SkipMigration) {
         $migrationArgs = if ($SeedDevelopment) { @('--seed', 'development') } else { @('--no-seed') }
         & dotnet run --project (Join-Path $repositoryRoot 'backend/DbMigrator/DbMigrator.csproj') -c Release -- @migrationArgs

@@ -1,6 +1,11 @@
 export const en = {
   title: "Projects & Operations Management",
   subtitle: "Track project execution, actual costs, commitments, billing, and profitability",
+  notifications: {
+    closeExceptionTitle: "Project close needs attention",
+    closeExceptionSummary: "A project close exception was recorded. Review the project status and details.",
+    openProject: "Open project"
+  },
   actions: {
     newProject: "New Project",
     fromSalesSource: "Create from Accepted Quotation",
@@ -80,6 +85,10 @@ export const en = {
     outstanding: "Outstanding Receivables",
     expectedMargin: "Expected Profit Margin",
     revenueBasis: "Revenue Basis",
+    revenueBasisOptions: {
+      contractValue: "Contract value",
+      eligibleAndInvoiced: "Eligible and invoiced amounts"
+    },
     percentOfBudget: "{{percent}}% of Budget",
     percentCommitments: "{{percent}}% Open Commitments",
     withinBudget: "Within Budget Limits",

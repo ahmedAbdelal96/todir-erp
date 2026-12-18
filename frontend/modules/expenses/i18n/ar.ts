@@ -1,6 +1,19 @@
 export const expensesAr = {
   title: "المصروفات ومستحقات الموظفين",
   subtitle: "إدارة نفقات العمل، سلف الموظفين، بطاقات الشركات، وتسوية المطالبات المالية",
+  notifications: {
+    expenseFinalizedTitle: "اكتمل تسجيل المصروف",
+    expenseFinalizedSummary: "تم اعتماد المصروف وتسجيله.",
+    reimbursementRequestedTitle: "طُلب رد قيمة المصروف",
+    reimbursementRequestedSummary: "مصروفك بانتظار استكمال إجراءات الرد.",
+    expenseApprovedTitle: "تم اعتماد المصروف",
+    expenseApprovedSummary: "سُجل قرار بشأن المصروف.",
+    expenseDecisionTitle: "تم تحديث قرار المصروف",
+    expenseDecisionSummary: "سُجل قرار بشأن المصروف.",
+    receiptDeclaredTitle: "تم تحديث حالة الإيصال",
+    receiptDeclaredSummary: "تم تحديث حالة إيصال المصروف.",
+    openExpenses: "فتح المصروفات"
+  },
   activeEntity: "الكيان القانوني النشط",
   badge: "نفقات ومستحقات الأعمال",
   defaultEntity: "شركة الأفق للتجارة العامة ذ.م.م",

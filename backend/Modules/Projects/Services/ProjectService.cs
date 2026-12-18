@@ -143,6 +143,7 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
     }
 
     public Task CancelCommitmentAsync(TenantId tenant, Guid projectId, string sourceModule, string sourceId, CancellationToken cancellationToken = default) => repository.CancelCommitmentAsync(tenant, projectId, sourceModule, sourceId, cancellationToken);
+    public Task CloseCommitmentAsync(TenantId tenant, Guid projectId, string sourceModule, string sourceId, CancellationToken cancellationToken = default) => repository.CloseCommitmentAsync(tenant, projectId, sourceModule, sourceId, cancellationToken);
     public Task CompleteInvoiceAsync(TenantId tenant, Guid projectId, Guid invoiceRequestId, Guid invoiceId, decimal invoicedAmount, string currencyCode, CancellationToken cancellationToken = default) => repository.CompleteInvoiceAsync(tenant, projectId, invoiceRequestId, invoiceId, invoicedAmount, currencyCode, cancellationToken);
     public Task<bool> ApplyInvoiceCorrectionAsync(TenantId tenant, Guid projectId, Guid correctionInvoiceId, Guid originalInvoiceId, decimal amount, string currencyCode, CancellationToken cancellationToken = default) => repository.ApplyInvoiceCorrectionAsync(tenant, projectId, correctionInvoiceId, originalInvoiceId, amount, currencyCode, cancellationToken);
     public Task ApplyCapitalHandoffResultAsync(TenantId tenant, Guid handoffId, string state, string? externalReference, CancellationToken cancellationToken = default) => repository.ApplyCapitalHandoffResultAsync(tenant, handoffId, state, externalReference, cancellationToken);

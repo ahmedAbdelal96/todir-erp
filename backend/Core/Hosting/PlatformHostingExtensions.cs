@@ -41,6 +41,9 @@ namespace Core.Hosting;
 
 public static class PlatformHostingExtensions
 {
+    private static readonly string[] NotificationInboxPermissions =
+        ["purchasing.request.read", "support.case.read", "expenses.read", "projects.read"];
+
     public static IServiceCollection AddCore(this IServiceCollection services, IConfiguration configuration, Action<IBusRegistrationConfigurator>? configureConsumers = null)
     {
         var connectionString = configuration.GetRuntimeConnectionString();
@@ -336,7 +339,7 @@ public static class PlatformHostingExtensions
                 !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
                 !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
             if (legalEntityId is not { } entityId) return Results.BadRequest(new { code = "platform.notification_legal_entity_required" });
-            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
             try
             {
                 return Results.Ok(await inbox.GetAsync(new(tenantId), actorId, membershipId, entityId,
@@ -358,7 +361,7 @@ public static class PlatformHostingExtensions
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
                 !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
                 !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
-            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
             try
             {
                 await inbox.MarkReadAsync(new(tenantId), actorId, membershipId, entityId, notificationId, cancellationToken);
@@ -383,7 +386,7 @@ public static class PlatformHostingExtensions
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
                 !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
                 !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
-            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
             try
             {
                 await inbox.MarkReadAsync(new(tenantId), actorId, membershipId, entityId,
