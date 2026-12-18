@@ -28,7 +28,7 @@ import { planningRoutes } from "../../modules/planning/public.ts";
 import { supportRoutes } from "../../modules/support/public.ts";
 import type { ModuleNavigationRegistration, NavigationCategory } from "./route-contract.ts";
 import type { EffectiveAccess } from "../../core/runtime/effective-access.ts";
-import { isModulePermitted } from "./destination-registry.ts";
+import { isModulePermitted, WORKSPACE_DESTINATIONS } from "./destination-registry.ts";
 
 const MODULE_CATEGORIES: Record<string, NavigationCategory> = {
   home: "workspace",
@@ -67,7 +67,8 @@ const MODULE_CATEGORIES: Record<string, NavigationCategory> = {
 };
 
 const homeNavigation: ModuleNavigationRegistration = {
-  id: "home", moduleIds: ["home"], path: "/", navigationKey: "home", icon: "home", category: "workspace"
+  id: "home", moduleIds: ["home"], path: "/", navigationKey: "home", icon: "home", category: "workspace",
+  destinations: WORKSPACE_DESTINATIONS
 };
 const domainSettingsNavigation: ModuleNavigationRegistration = {
   id: "domain-settings", moduleIds: ["domain-settings", "tenancy"], path: "/domain-settings",

@@ -1,10 +1,32 @@
 # TODIR — Enterprise Operational Excellence
 ## Master development plan and responsibility-routing design
 
-**Revision:** 0.2 — EOE-P0-R1 reconciled closure register and implementation-readiness baseline.
-**Date:** 2026-12-09. **Repository:** ahmedAbdelal96/todir-erp. **Inspected dev SHA:** `7232f5688a14e103cc023b6eb3969eabe80de55a`.
+**Revision:** 0.7 — EOE-P1-01 and EOE-P2 closure recorded; approved accessibility deferral preserved.
+**Historical baseline:** 2026-12-09, source SHA `7232f5688a14e103cc023b6eb3969eabe80de55a`.
 **Product direction:** deepen existing ERP capabilities; pause new commercial modules for this program. Preserve existing module ownership and MVP decisions. Proposed home: `docs/engineering/ENTERPRISE_OPERATIONAL_EXCELLENCE_MASTER_PLAN.md` (reconcile with current repository docs before committing).
-**Scope:** planning, source inspection, EOE-P0-R1 reconciliation, decision closure, and the execution-ready first mission recorded below. Runtime and full-stack proof remain incomplete. P1–P7 functional implementation remains out of scope. Do not treat this plan as approval for full-project audit closure.
+**Scope:** EOE-P1-01 and EOE-P2 closure are historical and complete. P3–P7 and unrelated module work remain out of scope pending separate authorization.
+
+## Current execution status — 2026-12-17
+
+**EOE-P1-01: COMPLETE within the approved mission scope.** Work remains uncommitted on dev; unrelated Enterprise Analysis, Inventory, Construction, Real Estate Development, and platform changes are preserved. No module-completion, deployment, commit, or push claim is made.
+
+**EOE-P2: COMPLETE within the authorized scope.** Reused the accepted P1 Platform responsibility, notification, Inbox/Outbox, shell, localization, and acceptance foundation. Support remains the accountable owner of case assignment, queues, and case lifecycle. Team visibility uses current queue membership and scoped read permission; read access did not grant assignment or resolution authority. The approved comprehensive manual screen-reader deferral remains recorded separately below.
+
+P2 closure evidence (2026-12-17): current-schema seeded acceptance passed multi-role recipient deduplication and independent membership state, Support cancellation/reassignment/stale-action behavior, manager read/action separation, entity/tenant isolation and permission revocation, session expiry/context switching/cross-tab cache removal, and the populated Arabic team-work browser journey. The final corrected browser run is `artifacts/test-results/eoe-p101/eoe-p2-browser-closure-r2/20261217T213650532Z-537b4927/`; English/mobile captures wait for the actual work item and settled loading state. The focused team authorization/cleanup run is `artifacts/test-results/eoe-p101/eoe-p2-team-auth-cleanup/20261217T212821113Z-d8cc06ee/`. The 500-item Support report and route metrics, comparisons to existing P1 budgets, and screen-reader deferral are reconciled in `docs/engineering/enterprise-operational-excellence/ACCEPTANCE_AND_VERIFICATION_MATRIX.md`. Independent review's fixture-cleanup finding was corrected and reverified. The runner verified disposable database and RabbitMQ cleanup. No commit or push was made.
+
+Required backend, database, migration, security, worker/broker, authorization/recovery/concurrency, 500-item API performance, and browser evidence is reconciled in the EOE-P1-01 acceptance matrix and execution checkpoint. The final SPA route instrumentation passed 1/1 on the isolated seeded stack and records cold/warm readiness, document/resource transfer, API requests, dynamic chunks, and bundle costs. No completed backend or migration scenario was repeated in the final frontend batch.
+
+**Product Owner accessibility decision (2026-12-17):** the Product Owner reports personally hearing the screen reader. Comprehensive manual screen-reader acceptance is explicitly deferred to the final platform accessibility phase. Unexecuted navigation, notification, My Work, dialog, validation, and focus scenarios are not recorded as passing.
+
+R17 is closed within the approved P1 performance oracle: 500-item workload, 50 samples per endpoint, p50/p95/p99, declared latency budgets, HTTP error observations, database command counts and query plans, measured worker recovery lag, previously proven bounded fan-out/recovery, and frontend route/bundle evidence. All three API p95 budgets passed and 150/150 sampled API responses returned HTTP 200. No separate requests-per-second or provider fan-out-rate budget was set for P1; no such rate is claimed as measured or passed.
+
+Broader untested scenarios retain their explicit PARTIAL/DEFERRED status in the matrix. P2 closure applies only to its authorized scope and does not declare any module complete. Comprehensive manual screen-reader acceptance remains deferred to the final platform accessibility phase under the Product Owner's decision. P3–P7 work requires separate authorization.
+
+## Historical execution snapshot — 2026-12-16
+
+EOE-P1-01 is authorized and in progress on the live `dev` checkout at current HEAD `95805cc9175aef0a1e7e9a5b9f5a7795c6f0689b`; the local implementation is uncommitted and no push has been made. Enterprise Analysis, Inventory, Construction, Real Estate Development, and other concurrent work remain preserved. Original R01–R18 identities remain restored in `docs/engineering/enterprise-operational-excellence/ACCEPTANCE_AND_VERIFICATION_MATRIX.md`.
+
+Gate 0 transaction, owner-registry, authenticated Purchasing API, and Worker outbox dispatch evidence passed before responsibility-aware authorization was added; decision-path and event-recovery oracles must be rerun against current source. Gates 1–3 have source implementation for effective-dated Platform individual/pool responsibility, decision-time policy/permission checks and shared serialization, responsibility audit history, canonical individual/pool seed assignments, transactional Purchasing approval-request outbox, idempotent recipient-specific notification persistence and APIs, unread filtering/cross-tab invalidation, owner-derived bounded My Work, and Arabic/English notification/My Work/responsibility surfaces. Fresh source gates: Backend.sln Debug and Release builds PASS (0 warnings/errors), focused Core responsibility/owner tests PASS (21/21), and frontend TypeScript typecheck PASS. The full solution test command was stopped after repeated external dependency failures: ArchitectureTests 22/23 (the existing Construction/RealEstate persistence violation), IntegrationTests 8 passed / 264 failed / 32 skipped, and SeedData tests 5 passed / 4 failed; the failures reported unset RabbitMQ/PostgreSQL connection configuration or unavailable PostgreSQL at port 15432. The current Docker service is stopped. No running project Development database credentials were available; no unknown database was modified. Migration/seed/API/Worker acceptance, broker recovery, browser/RTL/mobile/accessibility, cross-tab runtime proof, upgrade compatibility, security negatives, and 500-item performance measurements remain open. EOE-P1-01 remains `NOT COMPLETE`; no module completion is claimed. See the in-place checkpoint and matrix.
 
 ## 1. Product objectives and non-goals
 
@@ -110,9 +132,9 @@ P0 is the next executable mission, not a license to implement P1–P7 blindly. I
 | R12 | Reassignment/delegation transfers active work correctly; current permission revoked between list and action or between enqueue and send => fail closed. |
 | R13 | Notification content and deeplink allowlist; no sensitive external payload, cross-tenant/entity/branch leaks, count leaks or permission enumeration. |
 | R14 | Polling/realtime not human activity; session expiry/sign-out/tenant switch clears state; read sync across tabs. |
-| R15 | Arabic RTL/LTR, mobile, accessibility, keyboard, empty/loading/error/no-access/stale, bounded paging, no mixed form/list, no fabricated data. |
+| R15 | Arabic RTL/LTR, mobile, accessibility, keyboard, empty/loading/error/no-access/stale, bounded paging, no mixed form/list, no fabricated data. | Executed Arabic/English responsive journeys, keyboard focus/return, required-reason validation, Axe, accessibility-tree and screenshot evidence are in the acceptance matrix. Comprehensive manual screen-reader acceptance is explicitly deferred by the Product Owner to the final platform accessibility phase; it is not passed in EOE-P1-01. |
 | R16 | Forward upgrade from prior deployed schema preserves history and legacy event compatibility; rollback/forward repair and reprocessing policy proven. |
-| R17 | Performance measured on disposable representative PostgreSQL; p50/p95/p99, throughput/errors, queue recovery lag and fan-out, query plans, no N+1; explicit budget chosen before implementation. |
+| R17 | P1-scoped performance evidence on disposable representative PostgreSQL: p50/p95/p99, declared API latency budgets, HTTP error observations, database command counts and query plans, worker recovery lag, bounded fan-out/recovery, and frontend cold/warm route costs. | Final13 500-item and final route evidence passes the approved P1 budgets. All 150 sampled API responses returned HTTP 200. No separate requests-per-second or provider fan-out-rate budget was approved for this mission; no such rate is claimed. |
 | R18 | Setup simple for small company; many warehouses and bulk assignment for larger company; explain why recipient got item; admin audit; no manual mapping per SKU required by default. |
 
 ## 9. Mandatory mission handoff and tracking
@@ -129,11 +151,11 @@ For every requirement row maintain `requirement → source/owner → current cod
 6. Establish baseline and target performance/user-effort measurements; benchmark competitor flows from official current documentation, not marketing feature counts.
 7. Reconcile existing docs and latest CI/operational checkpoints; commit versioned spec only after decisions and evidence are consistent.
 
-**Current delivery status: NOT COMPLETE (EOE-P0-R1 documentation and decision closure are delivered; full acceptance, authenticated browser proof, performance measurement, and P1 implementation remain open).** This file is a program baseline and responsibility-routing design; the current evidence, corrected assumptions, and first mission are recorded in the EOE-P0 directory. P1–P7 implementation was not started.
+**Historical P0 closure statement (2026-12-09): NOT COMPLETE.** Its claim that P1 implementation had not started was true at that date and is superseded by the current execution status above. Current mission evidence and remaining gates are in the EOE-P1 execution checkpoint and acceptance matrix.
 
 ## 12. EOE-P0-R1 closure register — 2026-12-09
 
-This register supersedes contradictory statements in the 2026-12-08 addendum. It does not authorize P1–P7 implementation.
+This register records the historical 2026-12-09 P0 disposition and supersedes contradictory statements in the 2026-12-08 addendum. The current mission authorization and implementation status are recorded at the top of this plan.
 
 | Closure item | R1 disposition | Evidence / remaining limit |
 |---|---|---|
@@ -142,7 +164,7 @@ This register supersedes contradictory statements in the 2026-12-08 addendum. It
 | Analysis/build baseline | Corrected for source readiness | Full backend build passes with `MSBuildEnableWorkloadResolver=false`; this is not runtime or production evidence. |
 | Runtime restoration | Partially proven | Disposable local stack is running; API `/health`, `/health/ready`, and `/health/live` on port 5089 return 200. Authenticated journeys and worker delivery remain unexecuted in R1. |
 | Responsibility ownership | Closed as a design decision | Owner modules remain authoritative; platform coordinates typed routing metadata/results. Assignment never grants permission. See the routing design. |
-| Approval routing | Closed for first slice, with a prerequisite | Purchasing owns requisition state and commands; platform approval coordinates. Unknown owner-module fallback to `expenses.approve` remains a fail-closed correction prerequisite before P1. |
+| Approval routing | Historical P0 disposition; prerequisite corrected in P1-01 | Purchasing owns requisition state and commands; Platform Approval coordinates. The unknown owner fallback is now fail-closed; P1-01 verifies transaction, responsibility, and action behavior. |
 | Replenishment | Explicitly deferred | No authoritative threshold/policy was found. The first mission does not invent low-stock semantics. |
 | Notifications and My Work | Closed for first-slice direction | Durable in-app state and bounded polling first; external channels and realtime are deferred. Work remains owner-derived, not a universal duplicate task table. |
 | Governance review | No new governance file required | Existing root/backend/frontend manuals and activated architecture skills already cover ownership, authorization, tenant isolation, bounded work, session safety, and evidence discipline. |
@@ -150,11 +172,11 @@ This register supersedes contradictory statements in the 2026-12-08 addendum. It
 
 ### R1 delivery boundary
 
-The first executable mission is now `Responsibility-aware Purchasing purchase-requisition approval + durable in-app Notification/My Work`. It is specified, not implemented. It owns the smallest reusable contract: Purchasing exposes the requisition lifecycle and current resource/policy version; Platform Approval preserves decision/delegation integrity; Platform Notification/My Work stores durable recipient state and a bounded owner-derived work view; the frontend presents Arabic-first, RTL-safe, high-contrast work and approval states. Inventory receipt/transfer remains an existing owner capability and concurrent mission, while replenishment remains deferred.
+P1-01 is the active implementation mission: `Responsibility-aware Purchasing purchase-requisition approval + durable in-app Notification/My Work`. Its source implementation is in progress and must not be confused with acceptance. It owns the smallest reusable contract: Purchasing exposes the requisition lifecycle and current resource/policy version; Platform Approval preserves decision/delegation integrity; Platform Notification/My Work stores durable recipient state and a bounded owner-derived work view; the frontend presents Arabic-first, RTL-safe, high-contrast work and approval states. Inventory receipt/transfer remains an existing owner capability and concurrent mission, while replenishment remains deferred.
 
 ### Evidence limits
 
-The current local API process was started with a disposable database and a runtime-only credential override because the development settings file contains a value that does not match the RabbitMQ container password. The settings file was not changed. A long-running concurrent Inventory test caused a separate testhost connection timeout; it was not terminated. Therefore the truthful program status remains `NOT COMPLETE`.
+This paragraph records the earlier 2026-12-16 attempt before the disposable acceptance runner was restored; at that snapshot no project runtime was started because credentials were unavailable and Docker was stopped. That evidence is superseded by the latest resumable real-stack acceptance: run `20261216T100115519Z-f7f60d76`, attempt `20261216T123549628Z-edff7953`, with 349 migrations, Development Seed, real PostgreSQL/RabbitMQ/API/Worker, and authenticated browser acceptance. See the execution checkpoint and R01–R18 matrix for exact outcomes and remaining gates. `PharmaCore.Api` on port 5080 remained untouched.
 
 ## 11. EOE-P0 historical execution addendum — 2026-12-08
 

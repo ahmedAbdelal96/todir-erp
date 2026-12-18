@@ -53,6 +53,8 @@ import type {
   SupportSlaRiskView,
   SupportStateHistoryView,
   SupportQueueView,
+  SupportWorkPage,
+  SupportWorkQueueView,
   TriageSupportCaseRequest
 } from "../types.ts";
 
@@ -80,6 +82,12 @@ function postJson<T>(url: string, body?: unknown, idempotencyKey?: string): Prom
 }
 
 export const supportApi = {
+  listMyWork: (legalEntityId: string, cursor?: string | null) =>
+    getJson<SupportWorkPage>(`/api/v1/support/work/mine${buildQuery({ legalEntityId, pageSize: 25, cursor })}`),
+  listMyWorkQueues: (legalEntityId: string) =>
+    getJson<SupportWorkQueueView[]>(`/api/v1/support/queues/mine${buildQuery({ legalEntityId })}`),
+  listQueueWork: (queueId: string, legalEntityId: string, cursor?: string | null) =>
+    getJson<SupportWorkPage>(`/api/v1/support/queues/${encodeURIComponent(queueId)}/work/read${buildQuery({ legalEntityId, pageSize: 25, cursor })}`),
   // Cases
   listCases: (status?: SupportCaseStatus, page = 1, pageSize = 25, customerPartyId?: string, search?: string, perspective?: string, agentId?: string) =>
     getJson<SupportCaseListView>(

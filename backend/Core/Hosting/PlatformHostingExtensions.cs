@@ -136,9 +136,16 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IPlatformFileUploadCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlPlatformFileUploadCapability(dataSource, provider.GetRequiredService<S3PlatformFileStorage>(), provider.GetRequiredService<IPlatformFileMalwareScanner>(), provider.GetRequiredService<TimeProvider>())
             : new NullPlatformFileUploadCapability());
-        services.AddSingleton<IPlatformApprovalCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+        services.AddSingleton<NpgsqlPlatformApprovalCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlPlatformApprovalCapability(dataSource, provider.GetRequiredService<TimeProvider>())
             : throw new InvalidOperationException("platform.approvals_requires_database"));
+        services.AddSingleton<IPlatformApprovalCapability>(provider => provider.GetRequiredService<NpgsqlPlatformApprovalCapability>());
+        services.AddSingleton<ITransactionalPlatformApprovalCapability>(provider => provider.GetRequiredService<NpgsqlPlatformApprovalCapability>());
+        services.AddSingleton<NpgsqlPlatformApprovalResponsibilityCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlPlatformApprovalResponsibilityCapability(dataSource, provider.GetRequiredService<TimeProvider>())
+            : throw new InvalidOperationException("platform.approval_responsibility_requires_database"));
+        services.AddSingleton<IPlatformApprovalResponsibilityCapability>(provider => provider.GetRequiredService<NpgsqlPlatformApprovalResponsibilityCapability>());
+        services.AddSingleton<IPlatformApprovalWorkEligibilityCapability>(provider => provider.GetRequiredService<NpgsqlPlatformApprovalResponsibilityCapability>());
         var cookieSecurePolicy = Enum.TryParse<CookieSecurePolicy>(configuration["TODIR_COOKIE_SECURE_POLICY"], ignoreCase: true, out var configuredCookieSecurePolicy)
             ? configuredCookieSecurePolicy
             : CookieSecurePolicy.Always;
@@ -252,6 +259,12 @@ public static class PlatformHostingExtensions
             ? new NpgsqlImportJobScheduler(provider.GetRequiredService<ITransactionCoordinator>())
             : new InMemoryImportJobScheduler());
         services.AddSingleton<INotificationStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlNotificationStore(dataSource) : new InMemoryNotificationStore());
+        if (!string.IsNullOrWhiteSpace(connectionString))
+        {
+            services.AddSingleton<NpgsqlPlatformNotificationInboxCapability>();
+            services.AddSingleton<IPlatformNotificationInboxCapability>(provider => provider.GetRequiredService<NpgsqlPlatformNotificationInboxCapability>());
+            services.AddSingleton<IPlatformNotificationOccurrenceWriter>(provider => provider.GetRequiredService<NpgsqlPlatformNotificationInboxCapability>());
+        }
         services.AddSingleton<NotificationDispatcher>();
         services.AddSingleton<ICommunicationProviderAdapter, MetaWhatsAppAdapter>();
         services.AddSingleton<ICommunicationProviderAdapter, TwilioWhatsAppAdapter>();
@@ -265,7 +278,7 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IAiToolLayer, DeterministicAiToolLayer>();
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<CommunicationInboundService>();
         if (!string.IsNullOrWhiteSpace(connectionString)) services.AddSingleton<ITransactionCoordinator, NpgsqlTransactionCoordinator>();
-        services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));
+        services.AddSingleton<IModuleManifestProvider>(new StaticModuleManifestProvider(new ModuleManifest("platform-kernel", "1.0.0", 1, "L0", "kernel", false, "tenant", new([], []), new("platform", ["tenant-context", "authorization", "transaction-coordination", "approval-workflow", "approval-responsibility-policy", "approval-responsibility-member", "approval-responsibility-history", "notification-occurrence", "notification-occurrence-recipient"]), ["platform.role.manage", "platform.module.view", "platform.module.activate", "platform.module.deactivate", "platform.settings.manage", "platform.settings.read", "platform.audit.view", "platform.support_access.request", "platform.support_access.approve", "platform.message.replay", "platform.organization.read", "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage"], new(["tenant-context", "authorization", "transaction-coordination", "approval-workflow"], []), new([], []), new(false, "never_disable"))));
         services.AddSingleton<IModuleRegistry>(provider => new ModuleRegistry(provider.GetRequiredService<IEnumerable<IModuleManifestProvider>>().Select(source => source.Manifest)));
         services.AddSingleton<NpgsqlIndustryProfileQueries>(provider => new NpgsqlIndustryProfileQueries(
             provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IModuleRegistry>(),
@@ -315,6 +328,77 @@ public static class PlatformHostingExtensions
             return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }).RequireRateLimiting("auth");
         var group = app.MapGroup("/api/v1").RequireRateLimiting("api");
+        group.MapGet("/notifications", async (Guid? legalEntityId, DateTimeOffset? before, Guid? beforeId, int? pageSize, bool? unreadOnly,
+            HttpContext context, IPlatformNotificationInboxCapability inbox, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (legalEntityId is not { } entityId) return Results.BadRequest(new { code = "platform.notification_legal_entity_required" });
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try
+            {
+                return Results.Ok(await inbox.GetAsync(new(tenantId), actorId, membershipId, entityId,
+                    before, beforeId, pageSize ?? 25, unreadOnly ?? false, cancellationToken));
+            }
+            catch (InvalidOperationException exception)
+            {
+                var status = exception.Message.EndsWith("denied", StringComparison.Ordinal) ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest;
+                return Results.Problem(statusCode: status, title: "Notifications could not be loaded",
+                    extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
+            }
+        }).RequireAuthorization();
+        group.MapPost("/notifications/{notificationId:guid}/read", async (Guid notificationId, Guid? legalEntityId, HttpContext context,
+            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IPlatformNotificationInboxCapability inbox,
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest(new { code = "security.csrf_invalid" });
+            if (legalEntityId is not { } entityId) return Results.BadRequest(new { code = "platform.notification_legal_entity_required" });
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try
+            {
+                await inbox.MarkReadAsync(new(tenantId), actorId, membershipId, entityId, notificationId, cancellationToken);
+                return Results.NoContent();
+            }
+            catch (InvalidOperationException exception)
+            {
+                var status = exception.Message.EndsWith("denied", StringComparison.Ordinal) ? StatusCodes.Status403Forbidden
+                    : exception.Message.EndsWith("not_found", StringComparison.Ordinal) ? StatusCodes.Status404NotFound
+                    : StatusCodes.Status400BadRequest;
+                return Results.Problem(statusCode: status, title: "Notification could not be updated",
+                    extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
+            }
+        }).RequireAuthorization();
+        group.MapPost("/notifications/read", async (MarkNotificationsReadRequest request, Guid? legalEntityId,
+            HttpContext context, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery,
+            IPlatformNotificationInboxCapability inbox, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest(new { code = "security.csrf_invalid" });
+            if (legalEntityId is not { } entityId) return Results.BadRequest(new { code = "platform.notification_legal_entity_required" });
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await HasAnyLegalEntityPermissionAsync(context, entityId, ["purchasing.request.read", "support.case.read"], subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try
+            {
+                await inbox.MarkReadAsync(new(tenantId), actorId, membershipId, entityId,
+                    request.NotificationIds, cancellationToken);
+                return Results.NoContent();
+            }
+            catch (InvalidOperationException exception)
+            {
+                var status = exception.Message.EndsWith("denied", StringComparison.Ordinal) ? StatusCodes.Status403Forbidden
+                    : exception.Message.EndsWith("not_found", StringComparison.Ordinal) ? StatusCodes.Status404NotFound
+                    : StatusCodes.Status400BadRequest;
+                return Results.Problem(statusCode: status, title: "Notifications could not be updated",
+                    extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
+            }
+        }).RequireAuthorization();
         group.MapGet("/auth/csrf", (Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, HttpContext context) =>
         {
             var tokens = antiforgery.GetAndStoreTokens(context);
@@ -438,7 +522,8 @@ public static class PlatformHostingExtensions
                 ? await context.RequestServices.GetRequiredService<ISessionService>().LoadAsync(sessionId, new(identityId), sessionTenant, cancellationToken)
                 : null;
             if (session is null) return Results.Unauthorized();
-            return Results.Ok(new { authenticated = true, tenantId, identityId, context = snapshot, session = new { session.IssuedAt, session.LastActivityAt, inactivityExpiresAt = session.ExpiresAt, session.ReauthenticationExpiresAt, session.MfaVerifiedAt } });
+            if (!Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
+            return Results.Ok(new { authenticated = true, tenantId, identityId, membershipId, context = snapshot, session = new { session.IssuedAt, session.LastActivityAt, inactivityExpiresAt = session.ExpiresAt, session.ReauthenticationExpiresAt, session.MfaVerifiedAt } });
         }).RequireAuthorization();
         group.MapGet("/authorization/check", async (string permission, HttpContext context, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
@@ -875,6 +960,28 @@ public static class PlatformHostingExtensions
         if (!Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) || !string.Equals(context.User.FindFirstValue("tenant_id"), tenant.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)) return false;
         var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
         return subject is not null && authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
+    }
+
+    private static async Task<bool> HasLegalEntityPermissionAsync(HttpContext context, Guid legalEntityId, string permission,
+        IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+            !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return false;
+        var tenant = new TenantId(tenantId);
+        var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
+        return subject is not null && authorizer.Authorize(subject, permission,
+            PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId)));
+    }
+
+    private static async Task<bool> HasAnyLegalEntityPermissionAsync(HttpContext context, Guid legalEntityId, IReadOnlyCollection<string> permissions,
+        IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+            !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return false;
+        var tenant = new TenantId(tenantId);
+        var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
+        return subject is not null && permissions.Any(permission => authorizer.Authorize(subject, permission,
+            PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId))));
     }
 
     private static async Task<IResult> RunModuleLifecycleCommandAsync(Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, bool goLive, CancellationToken cancellationToken)

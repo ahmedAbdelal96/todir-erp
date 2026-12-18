@@ -26,7 +26,7 @@
     "/api/v1/auth/mfa/enroll": { "post": { "responses": { "200": { "description": "MFA enrollment secret and one-time recovery codes" }, "401": { "description": "Unauthenticated" } } } },
     "/api/v1/auth/sessions/revoke": { "post": { "responses": { "204": { "description": "All current identity sessions revoked" }, "401": { "description": "Unauthenticated" } } } },
     "/api/v1/session": { "get": { "responses": { "200": { "description": "Current secure session" }, "401": { "description": "Unauthenticated" } } } },
-    "/api/v1/session/context": { "get": { "responses": { "200": { "description": "Current server-derived tenant, legal entities, and branches" }, "401": { "description": "Unauthenticated" }, "404": { "description": "Tenant context not found" } } } },
+    "/api/v1/session/context": { "get": { "responses": { "200": { "description": "Current authenticated identity, active tenant membership, server-derived tenant, legal entities, and branches", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionContextResponse" } } } }, "401": { "description": "Unauthenticated" }, "404": { "description": "Tenant context not found" } } } },
     "/api/v1/context/organization": {
       "post": {
         "requestBody": { "$ref": "#/components/requestBodies/OrganizationSelection" },
@@ -117,7 +117,10 @@
         "requestBody": { "$ref": "#/components/requestBodies/MessageReplayRequest" },
         "responses": { "204": { "description": "Message republished and error resolved" }, "403": { "description": "MFA or permission is required" }, "404": { "description": "Message not found" }, "409": { "description": "No unresolved error is available" } }
       }
-    }
+    },
+    "/api/v1/notifications": { "get": { "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "legalEntityId", "in": "query", "schema": { "type": "string", "format": "uuid" } }, { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50 } }, { "name": "before", "in": "query", "schema": { "type": "string", "format": "date-time" } }, { "name": "beforeId", "in": "query", "schema": { "type": "string", "format": "uuid" } }, { "name": "unreadOnly", "in": "query", "schema": { "type": "boolean", "default": false } }], "responses": { "200": { "description": "Bounded recipient-specific notification page and unread count." }, "401": { "description": "Unauthenticated." }, "403": { "description": "Recipient membership denied." } } } },
+    "/api/v1/notifications/{notificationId}/read": { "post": { "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "notificationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "legalEntityId", "in": "query", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "204": { "description": "Recipient read state recorded idempotently." }, "400": { "description": "Invalid anti-forgery token or missing legal entity." }, "403": { "description": "Legal-entity purchasing read permission is required." }, "404": { "description": "Notification not found for this recipient in this legal entity." } } } }
+    ,"/api/v1/notifications/read": { "post": { "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "legalEntityId", "in": "query", "required": true, "schema": { "type": "string", "format": "uuid" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["notificationIds"], "properties": { "notificationIds": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } }, "responses": { "204": { "description": "All recipient read states recorded atomically and idempotently." }, "400": { "description": "Invalid anti-forgery token, missing legal entity, or invalid batch." }, "403": { "description": "Legal-entity purchasing read permission or active recipient membership is required." }, "404": { "description": "At least one notification is not available to this recipient in this legal entity; no batch changes are committed." } } } }
   },
   "components": {
     "requestBodies": {
@@ -156,6 +159,19 @@
       "CatalogImportPreviewRequest": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CatalogImportPreviewRequest" } } } }
     },
     "schemas": {
+      "SessionContextResponse": {
+        "type": "object",
+        "required": ["authenticated", "tenantId", "identityId", "membershipId", "context", "session"],
+        "properties": {
+          "authenticated": { "type": "boolean", "const": true },
+          "tenantId": { "type": "string", "format": "uuid" },
+          "identityId": { "type": "string", "format": "uuid" },
+          "membershipId": { "type": "string", "format": "uuid", "description": "Active membership claim from the validated authenticated session." },
+          "context": { "type": "object", "description": "Server-derived tenant display, legal entities, and branches.", "additionalProperties": true },
+          "session": { "type": "object", "required": ["inactivityExpiresAt", "reauthenticationExpiresAt"], "properties": { "inactivityExpiresAt": { "type": "string", "format": "date-time" }, "reauthenticationExpiresAt": { "type": "string", "format": "date-time" }, "issuedAt": { "type": "string", "format": "date-time" }, "lastActivityAt": { "type": "string", "format": "date-time" }, "mfaVerifiedAt": { "type": ["string", "null"], "format": "date-time" } }, "additionalProperties": false }
+        },
+        "additionalProperties": false
+      },
       "LoginRequest": {
         "type": "object",
         "required": ["email", "password"],

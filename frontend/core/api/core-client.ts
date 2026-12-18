@@ -49,6 +49,8 @@ export const coreApiPaths = [
   "/api/v1/directory/parties/{partyId}/roles/{role}",
   "/api/v1/messaging/replay",
   "/api/v1/modules",
+  "/api/v1/notifications",
+  "/api/v1/notifications/{notificationId}/read",
   "/api/v1/sample/items",
   "/api/v1/session",
   "/api/v1/session/context",

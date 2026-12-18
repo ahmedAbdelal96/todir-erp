@@ -1,8 +1,9 @@
 export const en = {
   language: { arabic: "Arabic", english: "English", switchToArabic: "Switch to Arabic", switchToEnglish: "Switch to English" },
   shell: {
-    workspace: "Workspace", legalEntity: "Legal entity", branch: "Branch", contextSummary: "Workspace context", emptyWorkspace: "Choose a workspace to begin",
+    workspace: "Workspace", legalEntity: "Company", branch: "Branch", contextSummary: "Workspace context", emptyWorkspace: "Choose a workspace to begin",
     updatingContext: "Updating context", signOut: "Sign out", modules: "Modules & services", administrator: "System administrator",
+    userMenuLabel: "User menu: {{name}}",
     collapseSidebar: "Show sidebar icons only", expandSidebar: "Show sidebar labels",
     enterFullscreen: "Enter full screen", exitFullscreen: "Exit full screen",
     favorites: "Favorites", recentPages: "Recent pages", addFavorite: "Add {{name}} to favorites", removeFavorite: "Remove {{name}} from favorites",
@@ -12,6 +13,24 @@ export const en = {
     sessionWarningTitle: "Your session is about to expire", sessionWarningDescription: "For your security, the session will expire after a period of inactivity.",
     sessionWarningBody: "Continue working to keep this session active. A fresh sign-in may be required after the security deadline.",
     sessionContinue: "Continue session", sessionSignOut: "Sign out"
+  },
+  notifications: {
+    bellLabel: "Notifications ({{count}} unread)", unreadOverflow: "99+", refreshFailed: "Could not refresh notifications",
+    title: "Notifications", subtitle: "Updates sent to your account", empty: "You have no notifications.",
+    loadFailed: "Notifications could not be loaded.", markRead: "Mark as read", markReadFailed: "This notification could not be marked as read. Try again.", openWork: "Open in My Work",
+    differentEntity: "Switch to the related company to open this work.", myWork: "My Work",
+    unreadOnly: "Show unread only", noUnread: "You have no unread notifications."
+    ,markAllVisibleRead: "Mark visible unread as read", markAllReadFailed: "Some notifications could not be updated. Refresh and try again.", actionable: "Action needed", informational: "Information", completed: "Work completed"
+  },
+  workCenter: {
+    title: "My Work", subtitle: "Work assigned to you and queues you belong to.", mine: "Assigned to me", team: "My queues",
+    purchasing: "Purchasing", support: "Support", allSources: "All work", source: "Work type", queue: "Queue",
+    chooseQueue: "Choose a queue", status: "Status", priority: "Priority", due: "Due", noDue: "No due date set",
+    overdue: "Overdue", nextAction: "Next action", open: "Open work", empty: "No work is waiting for you here.",
+    noQueues: "You are not a member of an active support queue.", loadFailed: "Work could not be loaded.", retry: "Try again",
+    nextPage: "Load more", allActions: "All work", actionFilter: "Action", needsAction: "Needs attention", anyAction: "All actions",
+    purchasingApproval: "Purchase requisition approval", supportCase: "Support case", unauthorized: "Your session has expired. Sign in again to continue.",
+    statusNew: "New", statusOpen: "Open", pendingApproval: "Awaiting approval", sharedQueue: "Queue work", reason: "Reason", responsible: "Responsible", nextActionTriage: "Triage case", nextActionContinue: "Continue case", priorityUrgent: "Urgent", priorityHigh: "High", priorityNormal: "Normal", priorityLow: "Low"
   },
   preferences: {
     language: "Language", theme: "Theme", alternateTheme: "Dark", defaultTheme: "Default",

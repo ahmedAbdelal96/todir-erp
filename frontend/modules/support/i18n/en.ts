@@ -1,5 +1,6 @@
 export const en = {
   moduleName: "Helpdesk & Customer Support",
+  notifications: { caseAssigned: "Support case assignment update", caseAssignedSummary: "Open the case to check its current status and assignment." },
   tabs: {
     overview: "Support Overview",
     inbox: "Agent Inbox & Cases",

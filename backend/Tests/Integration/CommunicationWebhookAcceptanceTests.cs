@@ -51,16 +51,20 @@ public sealed class CommunicationWebhookAcceptanceTests
                 Assert.True(declared, "Worker failed to declare the Communication outbound queue within 20 seconds.");
             }
             var hostUri = new UriBuilder("rabbitmq", rabbitHost) { Port = rabbitPort, Path = $"/{Uri.EscapeDataString(rabbitVHost.StartsWith('/') ? rabbitVHost : "/" + rabbitVHost)}" }.Uri;
-            bus = Bus.Factory.CreateUsingRabbitMq(cfg => cfg.Host(hostUri, h => { h.Username(rabbitUser); h.Password(rabbitPassword); })); await bus.StartAsync();
             var message = new OutboxPublishedMessage(outbox.MessageId, "CommunicationOutboundRequestedV1", outbox.Payload, new TenantId(tenantId), outbox.OccurredAt, outbox.CorrelationId, outbox.CausationId, "communication", null);
-            await bus.Publish(message);
             var failed = false;
-            for (var attempt = 0; attempt < 30; attempt++)
+            for (var attempt = 0; attempt < 240; attempt++)
             {
-                if (await ReadStatusAsync(admin, tenantId, requested.OperationId) == "Failed" && await ReadInboxProcessedAsync(admin, tenantId, outbox.MessageId)) { failed = true; break; }
+                if (await ReadOutboxStatusAsync(admin, tenantId, outbox.MessageId) == "Published" &&
+                    await ReadStatusAsync(admin, tenantId, requested.OperationId) == "Failed" &&
+                    await ReadInboxProcessedAsync(admin, tenantId, outbox.MessageId)) { failed = true; break; }
                 await Task.Delay(500);
             }
-            Assert.True(failed, "Communication outbound event did not reach the Worker Inbox and business outcome.");
+            var finalOutboxStatus = await ReadOutboxStatusAsync(admin, tenantId, outbox.MessageId);
+            var finalBusinessStatus = await ReadStatusAsync(admin, tenantId, requested.OperationId);
+            var finalInboxProcessed = await ReadInboxProcessedAsync(admin, tenantId, outbox.MessageId);
+            Assert.True(failed, $"Worker did not publish the committed Outbox event and complete Inbox processing. outbox={finalOutboxStatus ?? "missing"}; business={finalBusinessStatus ?? "missing"}; inboxProcessed={finalInboxProcessed}.");
+            bus = Bus.Factory.CreateUsingRabbitMq(cfg => cfg.Host(hostUri, h => { h.Username(rabbitUser); h.Password(rabbitPassword); })); await bus.StartAsync();
             await bus.Publish(message);
             await Task.Delay(1000);
             Assert.Equal(1, await ReadInboxCountAsync(admin, tenantId, outbox.MessageId));
@@ -161,6 +165,11 @@ public sealed class CommunicationWebhookAcceptanceTests
     private static async Task<string?> ReadStatusAsync(NpgsqlConnection connection, Guid tenantId, Guid operationId)
     {
         await using var command = new NpgsqlCommand("select status from platform.communication_outbound_operation where tenant_id=$1 and id=$2", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(operationId); return await command.ExecuteScalarAsync() as string;
+    }
+
+    private static async Task<string?> ReadOutboxStatusAsync(NpgsqlConnection connection, Guid tenantId, Guid messageId)
+    {
+        await using var command = new NpgsqlCommand("select status from platform.outbox_message where tenant_id=$1 and id=$2", connection); command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(messageId); return await command.ExecuteScalarAsync() as string;
     }
 
     private static async Task<bool> ReadInboxProcessedAsync(NpgsqlConnection connection, Guid tenantId, Guid messageId)

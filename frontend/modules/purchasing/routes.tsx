@@ -12,6 +12,8 @@ const PurchasingReturnsPage = lazyNamed(() => import("./pages/purchasing-returns
 const PurchasingSuppliersPage = lazyNamed(() => import("./pages/purchasing-suppliers-page.tsx"), "PurchasingSuppliersPage");
 const PurchasingHistoryPage = lazyNamed(() => import("./pages/purchasing-history-page.tsx"), "PurchasingHistoryPage");
 const PurchasingSettingsPage = lazyNamed(() => import("./pages/purchasing-settings-page.tsx"), "PurchasingSettingsPage");
+const PurchasingMyWorkPage = lazyNamed(() => import("./pages/purchasing-my-work-page.tsx"), "PurchasingMyWorkPage");
+const PurchasingResponsibilityPage = lazyNamed(() => import("./pages/purchasing-responsibility-page.tsx"), "PurchasingResponsibilityPage");
 
 const purchasingModulePermissions: PermissionCondition = {
   anyOf: [
@@ -33,6 +35,9 @@ const purchasingModulePermissions: PermissionCondition = {
     "purchasing.match.override",
     "purchasing.supplier_profile.manage",
     "purchasing.settings.manage",
+    "purchasing.request.read",
+    "purchasing.request.create",
+    "purchasing.request.approve",
     "purchasing.history.read",
     "purchasing.audit.read",
     "purchasing.return.create",
@@ -118,6 +123,22 @@ export const purchasingRoutes: ModuleRouteRegistration = {
       element: (
         <PermissionGuard permission={PURCHASING_DESTINATIONS[7]?.permission} moduleId="purchasing" mode="mixed">
           <PurchasingSettingsPage />
+        </PermissionGuard>
+      )
+    },
+    {
+      path: "purchasing/my-work",
+      element: (
+        <PermissionGuard permission={PURCHASING_DESTINATIONS[8]?.permission} moduleId="purchasing" mode="mutation">
+          <PurchasingMyWorkPage />
+        </PermissionGuard>
+      )
+    },
+    {
+      path: "purchasing/settings/responsibility",
+      element: (
+        <PermissionGuard permission={PURCHASING_DESTINATIONS[9]?.permission} moduleId="purchasing" mode="mutation">
+          <PurchasingResponsibilityPage />
         </PermissionGuard>
       )
     }

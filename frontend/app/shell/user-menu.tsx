@@ -66,6 +66,7 @@ export function UserMenu({
         type="button"
         id="user-menu-trigger"
         className="user-menu-trigger"
+        aria-label={t("shell.userMenuLabel", { name: userName })}
         aria-haspopup="true"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}

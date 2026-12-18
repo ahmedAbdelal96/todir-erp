@@ -25,6 +25,34 @@ export const NAVIGATION_CATEGORIES: readonly NavigationCategoryGroup[] = [
   { id: "admin", labelKey: "categories.admin", fallbackLabel: "الإدارة والإعدادات", icon: "settings", order: 70 },
 ];
 
+export const WORKSPACE_DESTINATIONS: readonly NavDestination[] = [
+  {
+    id: "workspace-home",
+    category: "workspace",
+    moduleId: "home",
+    path: "/",
+    labelKey: "categories.workspace",
+    fallbackLabel: "الرئيسية",
+    icon: "home",
+    order: 10,
+    isPrimary: true,
+    mode: "read"
+  },
+  {
+    id: "workspace-my-work",
+    category: "workspace",
+    moduleId: "home",
+    path: "/my-work",
+    labelKey: "notifications.myWork",
+    fallbackLabel: "أعمالي",
+    icon: "checklist",
+    permission: { anyOf: ["purchasing.request.read", "support.case.read"] },
+    order: 20,
+    mode: "read",
+    keywords: ["أعمالي", "المهام", "طلبات الاعتماد", "قضايا الدعم", "my work", "approvals", "support cases"]
+  }
+];
+
 export const BANKING_DESTINATIONS: readonly NavDestination[] = [
   {
     id: "banking-overview",
@@ -758,6 +786,18 @@ export const PURCHASING_DESTINATIONS: readonly NavDestination[] = [
     order: 80,
     mode: "mutation",
     keywords: ["إعدادات شراء", "سياسات", "سماحيات", "purchasing settings"]
+  },
+  {
+    id: "purchasing-my-work", category: "purchasing", moduleId: "purchasing", path: "/purchasing/my-work",
+    labelKey: "tabs.myWork", fallbackLabel: "أعمالي", icon: "checklist",
+    permission: { allOf: ["purchasing.request.read", "purchasing.request.approve"] }, order: 90, mode: "mutation",
+    keywords: ["أعمالي", "طلبات الشراء الداخلية", "اعتماد", "my work", "approval"]
+  },
+  {
+    id: "purchasing-responsibility", category: "purchasing", moduleId: "purchasing", path: "/purchasing/settings/responsibility",
+    labelKey: "tabs.responsibilities", fallbackLabel: "مسؤوليات الاعتماد", icon: "settings",
+    permission: { anyOf: ["purchasing.settings.manage"] }, order: 100, mode: "mutation",
+    keywords: ["مسؤوليات", "مسؤول الاعتماد", "approver assignment", "responsibility"]
   }
 ];
 

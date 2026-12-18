@@ -34,6 +34,84 @@ export interface PurchaseOrderCommandRequest {
   reason?: string | null;
 }
 
+export interface PurchaseRequisitionWorkItem {
+  id: string;
+  requestedDate: string;
+  currencyCode: string;
+  totalAmount: number;
+  version: number;
+  state: string;
+  approvalRequestId: string;
+  summary: string;
+}
+export interface PurchaseRequisitionWorkPage {
+  items: PurchaseRequisitionWorkItem[];
+  nextBefore: string | null;
+  nextBeforeId: string | null;
+}
+export interface ApprovalResponsibilityMember {
+  membershipId: string;
+  displayName: string;
+  membershipActive: boolean;
+  hasApprovalPermission: boolean;
+  eligible: boolean;
+  ineligibleReason: string | null;
+}
+export interface ApprovalResponsibilityConfiguration {
+  legalEntityId: string;
+  ownerModule: string;
+  ownerEntityType: string;
+  routingStatus: "Missing" | "Scheduled" | "Configured" | "Ambiguous" | string;
+  assignmentMode: "Individual" | "Pool" | null;
+  policyVersionId: string | null;
+  version: number | null;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  members: ApprovalResponsibilityMember[];
+  unroutedPendingCount: number;
+}
+export interface ApprovalResponsibilityCandidatesPage {
+  items: ApprovalResponsibilityMember[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+export interface ApprovalResponsibilityHistoryItem {
+  action: "Created" | "Reassigned" | "Revoked" | "Superseded" | string;
+  actorDisplayName: string;
+  reason: string | null;
+  version: number | null;
+  occurredAt: string;
+}
+export interface ApprovalResponsibilityHistoryPage {
+  items: ApprovalResponsibilityHistoryItem[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+export interface LegacyPurchaseRequisitionRecoveryItem {
+  id: string;
+  requestedDate: string;
+  currencyCode: string;
+  totalAmount: number;
+  version: number;
+  lineCount: number;
+}
+export interface LegacyPurchaseRequisitionRecoveryPage {
+  items: LegacyPurchaseRequisitionRecoveryItem[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+export interface SaveApprovalResponsibilityRequest {
+  assignmentMode: "Individual" | "Pool";
+  membershipIds: string[];
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  expectedVersion: number | null;
+  reason: string;
+}
+
 export interface PurchaseInvoiceLineRequest {
   purchaseOrderLineId: string;
   quantity: number;

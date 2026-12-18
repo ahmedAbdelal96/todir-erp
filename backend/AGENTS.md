@@ -23,7 +23,7 @@ The approved backend technology is the existing ASP.NET Core/.NET modular monoli
 
 ## 0.1 Performance and scalability foundation
 
-Performance decisions are evidence-led and local-first. Use the checked-in `backend/Tests/Performance/platform-performance-benchmark.ps1` only with a disposable `todir_perf_*` database, and record commit, seed, endpoint, concurrency, p50/p95/p99, errors, pool settings, and service state. A benchmark is diagnostic evidence, not a production capacity promise.
+Performance decisions are evidence-led and local-first. Use the checked-in `backend/Tests/Performance/platform-performance-benchmark.ps1` against the verified canonical local Development database for ordinary diagnostic measurements, with deterministic fixtures and cleanup. Use an isolated database only for an explicitly required release-level workload that could destructively alter shared state. Record source, seed, endpoint, concurrency, p50/p95/p99, errors, pool settings, database profile, and service state. A benchmark is diagnostic evidence, not a production capacity promise.
 
 Critical list, report, and financial queries must be bounded, tenant/legal-entity scoped, server-paginated where applicable, and reviewed with `EXPLAIN (ANALYZE, BUFFERS)` on isolated representative data. Avoid N+1 authorization or database work, per-row permission queries, unbounded exports, and long transactions. Add indexes only with a query-plan reason and a migration/rollback consideration.
 
@@ -241,7 +241,7 @@ Use real infrastructure for infrastructure boundaries and deterministic isolated
 
 ## 16. Backend completion gate
 
-Before reporting `BACKEND COMPLETE` or `BACKEND COMPLETE + DEVELOPMENT SEED READY`, verify: ownership and non-ownership are correct; invariants and transitions are modeled; schema is normalized; relationships, nullability, types, constraints, and indexes are correct and justified; migrations pass on a fresh disposable PostgreSQL database; the canonical Development Seed produces every required scenario on that database; real PostgreSQL RLS and permissions pass; API/OpenAPI and stable errors pass; architecture passes; performance-sensitive queries are reviewed; integration/idempotency/retry behavior is covered; audit/observability is adequate; the documented workflows run through the real API; required backend gates are green; and no frontend code was added to a backend-only mission. Inspect the fresh-database and runtime results yourself. A known required failure remains backend work, not a completion report.
+Before reporting `BACKEND COMPLETE` or `BACKEND COMPLETE + DEVELOPMENT SEED READY`, verify: ownership and non-ownership are correct; invariants and transitions are modeled; schema is normalized; relationships, nullability, types, constraints, and indexes are correct and justified; forward migrations and the canonical Development Seed pass against the verified local Development database; real PostgreSQL RLS and permissions pass; API/OpenAPI and stable errors pass; architecture passes; performance-sensitive queries are reviewed; integration/idempotency/retry behavior is covered; audit/observability is adequate; the documented workflows run through the real API; required backend gates are green; and no frontend code was added to a backend-only mission. A fresh-install migration check uses an isolated database only when it is an explicitly required release-level scenario under root Section 12. Inspect the migration and runtime results yourself. A known required failure remains backend work, not a completion report.
 
 ### Final backend verification after the last change
 
@@ -259,19 +259,9 @@ Do not report a backend mission as complete when any authorized workflow, integr
 
 `Sample` is a small real runtime-verification module for module registration, API integration, Worker/MassTransit, schema/migrations, Outbox/Inbox, and integration behavior. It is not a business-domain template; do not copy its business semantics into real ERP modules.
 
-## 18. Fast execution mode (backend)
+## 18. Execution workflow
 
-Backend work must strictly adhere to Section 12 of the repository root `AGENTS.md`:
-1. **One-Pass Study:** Read the canonical Module Pack and directly relevant backend code once. Form a gap list and start implementation immediately. Do not explore unrelated modules.
-2. **Gap-Driven Execution:** Touch only missing, broken, or unverified backend scope. Do not redesign working persistence, schemas, or services.
-3. **Action-Oriented Analysis:** Translate findings into code, migrations, seed, or focused tests without long deliberation.
-4. **No Repeated Loops:** If a backend test fails twice, stop. Inspect logs and code, make a targeted fix, and rerun only the failing test.
-5. **Focused Tests During Dev:** Run only the specific module unit or integration test during development. Never run the full backend test suite on every code edit.
-6. **Full Gates Once at the End:** Execute the complete backend gate suite (build, migrations on fresh DB, seed, architecture, integration, API drift, security/RLS) only after the last backend change.
-7. **Environment Limits:** Use an existing clean database and established local tooling; do not debug machine or environment internals unless truly blocking.
-8. **No Performance Rabbit Holes:** Ensure indexes, pagination, bounded queries, and no N+1; do not build synthetic load tests or micro-benchmarks unless explicitly commissioned.
-9. **Pattern Reuse:** Reuse existing DbContext, entity configurations, repository, domain event, Outbox, and validation patterns.
-10. **Silent Execution:** Work silently without progress commentary; report only when complete or blocked by a genuine external decision.
+Backend missions follow the authoritative task profiles, Development database policy, test selection, runtime reuse, and evidence rules in root `AGENTS.md` Section 12. Backend-specific ownership, security, migration, persistence, and final verification gates in this manual remain mandatory. Apply ordinary forward migrations and focused integration tests to the verified canonical local Development database. Use an isolated database only for the release-level cases permitted by root policy. Do not create or reset databases automatically.
 
 ## 19. Data protection and recovery governance
 

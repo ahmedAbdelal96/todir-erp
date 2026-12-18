@@ -34,8 +34,16 @@ import { supportRoutes } from "@modules/support/public.ts";
 import { useTranslation } from "react-i18next";
 
 import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
+import { NotificationCenterPage } from "../notifications/notification-center-page.tsx";
 import { ModuleRootRoute } from "./module-root-route.tsx";
 import type { ModuleRouteRegistration } from "./route-contract.ts";
+
+const OperationalWorkPage = React.lazy(() => import("../work/operational-work-page.tsx").then(module => ({ default: module.OperationalWorkPage })));
+
+function OperationalWorkRoute(): React.JSX.Element {
+  const { t } = useTranslation("common");
+  return <React.Suspense fallback={<main role="status" style={{ padding: "1rem", color: "var(--color-content-muted)" }}>{t("states.loading")}</main>}><OperationalWorkPage /></React.Suspense>;
+}
 
 function protectModuleRoutes(registration: ModuleRouteRegistration): RouteObject[] {
   const moduleIds = registration.navigation.moduleIds && registration.navigation.moduleIds.length > 0
@@ -106,6 +114,8 @@ const workspaceRoutes: RouteObject = {
   errorElement: <RouteErrorView />,
   children: [
     { index: true, element: <WorkspaceHomePage /> },
+    { path: "my-work", element: <PermissionGuard permission={{ anyOf: ["purchasing.request.read", "support.case.read"] }} moduleId="home" mode="read"><OperationalWorkRoute /></PermissionGuard> },
+    { path: "notifications", element: <NotificationCenterPage /> },
     ...protectModuleRoutes(identityRoutes),
     ...protectModuleRoutes(directoryRoutes),
     ...protectModuleRoutes(catalogRoutes),

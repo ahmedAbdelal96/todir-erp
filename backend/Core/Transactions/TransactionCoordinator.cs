@@ -2,6 +2,7 @@ using Npgsql;
 using Shared.Contracts.Ledger;
 using Shared.Contracts.Banking;
 using Shared.Contracts.Subledger;
+using Shared.Contracts.Platform;
 using Shared.Primitives.Identifiers;
 
 namespace Core.Transactions;
@@ -75,6 +76,19 @@ public interface ITransactionalPlanningBudgetControlCapability
 public interface ITransactionCoordinator
 {
     Task<T> ExecuteAsync<T>(TenantId tenantId, Func<ITransactionContext, CancellationToken, Task<T>> action, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Platform Approval operations that enlist in an owner module's PostgreSQL transaction.</summary>
+public interface ITransactionalPlatformApprovalCapability
+{
+    Task<PlatformApprovalRequestResult> RequestAsync(ITransactionContext context, TenantId tenantId, Guid actorId, Guid membershipId,
+        Guid legalEntityId, string ownerModule, string ownerEntityType, Guid ownerEntityId, long resourceVersion,
+        Guid? policyVersionId, string? reason, string requesterPermission, CancellationToken cancellationToken = default);
+    Task<PlatformApprovalRequestResult> RecoverLegacyRequestAsync(ITransactionContext context, TenantId tenantId,
+        Guid actorId, Guid membershipId, Guid legalEntityId, Guid ownerEntityId, long resourceVersion,
+        Guid historicalRequesterId, string recoveryReason, CancellationToken cancellationToken = default);
+    Task<PlatformApprovalRequestResult> DecideAsync(ITransactionContext context, TenantId tenantId, Guid actorId, Guid membershipId,
+        Guid requestId, string decision, string? reason, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Banking owns the canonical treasury account and can enlist its write in a caller transaction.</summary>

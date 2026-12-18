@@ -6,10 +6,18 @@ public sealed record PurchaseOrderLineRequest(Guid? ProductVariantId, Guid? Unit
 public sealed record PurchaseRequisitionLineRequest(Guid? ProductVariantId, Guid? UnitOfMeasureId, string? UnitCode, string Description, decimal Quantity, decimal UnitPrice);
 public sealed record CreatePurchaseRequisitionRequest(Guid LegalEntityId, Guid SupplierPartyId, string CurrencyCode, DateOnly RequestedDate, bool? ApprovalRequired, IReadOnlyList<PurchaseRequisitionLineRequest> Lines);
 public sealed record PurchaseRequisitionCommandRequest(long Version, string IdempotencyKey, string? Reason = null);
+public sealed record LegacyPurchaseRequisitionRecoveryItem(Guid Id, DateOnly RequestedDate, string CurrencyCode,
+    decimal TotalAmount, long Version, int LineCount);
+public sealed record LegacyPurchaseRequisitionRecoveryPage(IReadOnlyList<LegacyPurchaseRequisitionRecoveryItem> Items,
+    int Page, int PageSize, int TotalCount);
 public sealed record PurchaseRequisitionConversionLineRequest(Guid RequisitionLineId, decimal Quantity);
 public sealed record ConvertPurchaseRequisitionRequest(long Version, string IdempotencyKey, DateOnly OrderDate, Guid? BranchId, IReadOnlyList<PurchaseRequisitionConversionLineRequest> Lines);
 public sealed record PurchaseRequisitionLineView(Guid Id, int Sequence, Guid? ProductVariantId, Guid? UnitOfMeasureId, string? UnitCode, string Description, decimal RequestedQuantity, decimal ConvertedQuantity, decimal CancelledQuantity, decimal UnitPrice);
 public sealed record PurchaseRequisitionView(Guid Id, Guid LegalEntityId, Guid SupplierPartyId, string CurrencyCode, DateOnly RequestedDate, string State, string ApprovalState, long Version, decimal TotalAmount, IReadOnlyList<PurchaseRequisitionLineView> Lines, Guid? ApprovalRequestId);
+public sealed record PurchaseRequisitionWorkItem(Guid Id, DateOnly RequestedDate, string CurrencyCode,
+    decimal TotalAmount, long Version, string State, Guid ApprovalRequestId, string Summary);
+public sealed record PurchaseRequisitionWorkPage(IReadOnlyList<PurchaseRequisitionWorkItem> Items,
+    DateTimeOffset? NextBefore, Guid? NextBeforeId);
 public sealed record CreatePurchaseOrderRequest(Guid LegalEntityId, Guid? BranchId, Guid SupplierPartyId, string CurrencyCode, DateOnly OrderDate, Guid? PriceListId, bool? ApprovalRequired, IReadOnlyList<PurchaseOrderLineRequest> Lines, Guid? ProjectId = null, Guid? TaskId = null, string? CostCategory = null, Guid? BudgetBucketId = null);
 public sealed record UpdatePurchaseOrderRequest(long Version, Guid SupplierPartyId, string CurrencyCode, DateOnly OrderDate, IReadOnlyList<PurchaseOrderLineRequest> Lines, Guid? ProjectId = null, Guid? TaskId = null, string? CostCategory = null, Guid? BudgetBucketId = null);
 public sealed record PurchaseOrderCommandRequest(long Version, string IdempotencyKey, string? Reason = null);

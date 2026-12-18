@@ -40,7 +40,7 @@ public static class PlatformSeed
                 foreach (var mod in purchasableModules)
                 {
                     var instanceId = SeedIds.Stable($"{tenant.Id:D}:platform:module-instance:{mod}");
-                    await context.ExecuteAsync("insert into platform.module_instance (id, tenant_id, module_id, scope_type, scope_id, status, manifest_version, version) values ($1, $2, $3, 'tenant', null, 'Active', '1.0.0', 1) on conflict (id) do update set status = 'Active'", cancellationToken, instanceId, tenant.Id, mod);
+                    await context.ExecuteAsync("insert into platform.module_instance (id, tenant_id, module_id, scope_type, scope_id, status, manifest_version, version) values ($1, $2, $3, 'tenant', null, 'Active', '1.0.0', 1) on conflict (tenant_id, module_id) where scope_type = 'tenant' do update set status = 'Active'", cancellationToken, instanceId, tenant.Id, mod);
                 }
 
                 await context.CommitAsync(cancellationToken);

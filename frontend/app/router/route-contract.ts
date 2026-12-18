@@ -61,4 +61,5 @@ export type WorkspaceOutletContext = Readonly<{
   effectiveAccess?: EffectiveAccess | undefined;
   tenantId?: string | undefined;
   userId?: string | undefined;
+  membershipId?: string | undefined;
 }>;

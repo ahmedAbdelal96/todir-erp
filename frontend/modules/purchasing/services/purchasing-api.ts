@@ -17,7 +17,13 @@ import type {
   PurchaseOrderView,
   PurchaseOrderPage,
   ApproveAndBillRequest,
-  ReceiveAndBillRequest
+  ReceiveAndBillRequest,
+  PurchaseRequisitionWorkPage,
+  ApprovalResponsibilityConfiguration,
+  ApprovalResponsibilityCandidatesPage,
+  ApprovalResponsibilityHistoryPage,
+  SaveApprovalResponsibilityRequest,
+  LegacyPurchaseRequisitionRecoveryPage
 } from "../types.ts";
 
 const BASE = "/api/v1/purchasing";
@@ -42,6 +48,52 @@ export const purchasingApi = {
 
   getPurchaseOrder: (entityId: string, id: string): Promise<PurchaseOrderView> =>
     httpClient<PurchaseOrderView>(entityPath(entityId, `/purchase-orders/${encodeURIComponent(id)}`)),
+
+  listMyWork: (entityId: string, before?: string | null, beforeId?: string | null): Promise<PurchaseRequisitionWorkPage> => {
+    const params = new URLSearchParams({ pageSize: "25" });
+    if (before && beforeId) { params.set("before", before); params.set("beforeId", beforeId); }
+    return httpClient<PurchaseRequisitionWorkPage>(entityPath(entityId, `/my-work?${params.toString()}`), { legalEntityId: entityId });
+  },
+
+  getMyWorkItem: (entityId: string, requisitionId: string): Promise<import("../types.ts").PurchaseRequisitionWorkItem> =>
+    httpClient(entityPath(entityId, `/my-work/${encodeURIComponent(requisitionId)}`), { legalEntityId: entityId }),
+
+  decideRequisition: (entityId: string, id: string, decision: "approve" | "reject", request: PurchaseOrderCommandRequest): Promise<number> =>
+    httpClient<number>(entityPath(entityId, `/purchase-requisitions/${encodeURIComponent(id)}/${decision}`), {
+      method: "POST", body: JSON.stringify(request), idempotencyKey: request.idempotencyKey, legalEntityId: entityId
+    }),
+
+  getApprovalResponsibility: (entityId: string): Promise<ApprovalResponsibilityConfiguration> =>
+    httpClient<ApprovalResponsibilityConfiguration>(entityPath(entityId, "/approval-responsibility"), { legalEntityId: entityId }),
+
+  getApprovalResponsibilityCandidates: (entityId: string, search = "", page = 1): Promise<ApprovalResponsibilityCandidatesPage> => {
+    const params = new URLSearchParams({ page: String(page), pageSize: "50" });
+    if (search.trim()) params.set("search", search.trim());
+    return httpClient<ApprovalResponsibilityCandidatesPage>(entityPath(entityId, `/approval-responsibility/candidates?${params.toString()}`), { legalEntityId: entityId });
+  },
+
+  getApprovalResponsibilityHistory: (entityId: string, page = 1): Promise<ApprovalResponsibilityHistoryPage> => {
+    const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+    return httpClient<ApprovalResponsibilityHistoryPage>(entityPath(entityId, `/approval-responsibility/history?${params.toString()}`), { legalEntityId: entityId });
+  },
+
+  getLegacyApprovalRecovery: (entityId: string, page = 1): Promise<LegacyPurchaseRequisitionRecoveryPage> =>
+    httpClient<LegacyPurchaseRequisitionRecoveryPage>(entityPath(entityId, `/approval-responsibility/legacy-pending?page=${page}&pageSize=10`), { legalEntityId: entityId }),
+
+  recoverLegacyApproval: (entityId: string, id: string, request: PurchaseOrderCommandRequest): Promise<number> =>
+    httpClient<number>(entityPath(entityId, `/approval-responsibility/legacy-pending/${encodeURIComponent(id)}/recover`), {
+      method: "POST", body: JSON.stringify(request), idempotencyKey: request.idempotencyKey, legalEntityId: entityId
+    }),
+
+  saveApprovalResponsibility: (entityId: string, request: SaveApprovalResponsibilityRequest): Promise<ApprovalResponsibilityConfiguration> =>
+    httpClient<ApprovalResponsibilityConfiguration>(entityPath(entityId, "/approval-responsibility"), {
+      method: "PUT", body: JSON.stringify(request), legalEntityId: entityId
+    }),
+
+  revokeApprovalResponsibility: (entityId: string, expectedVersion: number, reason: string): Promise<void> =>
+    httpClient<void>(entityPath(entityId, "/approval-responsibility/revoke"), {
+      method: "POST", body: JSON.stringify({ expectedVersion, reason }), legalEntityId: entityId
+    }),
 
   createPurchaseOrder: (entityId: string, request: CreatePurchaseOrderRequest): Promise<string> =>
     httpClient<string>(entityPath(entityId, "/purchase-orders"), {

@@ -30,6 +30,8 @@ using Modules.Payments.DTOs;
 using Modules.Payments.Entities;
 using Modules.Payments.Services;
 using Modules.Purchasing.DTOs;
+using Modules.Purchasing.Entities;
+using Modules.Purchasing.Repositories;
 using Modules.Purchasing.Services;
 using Modules.Projects.DTOs;
 using Modules.Projects.Entities;
@@ -51,10 +53,11 @@ using Xunit;
 
 namespace KernelIntegrationTests;
 
-public sealed class ProjectsCrossModuleAcceptanceTests
+public sealed partial class ProjectsCrossModuleAcceptanceTests
 {
     private static readonly TenantId AtlasTenant = new(Guid.Parse("c9fea3c8-249d-f150-a53a-84f5a891c82b"));
     private static readonly Guid AtlasEntity = Guid.Parse("aad8a34b-344c-9e5b-8d58-57f182fc6528");
+    private static readonly string[] FinalRequisitionApprovalStates = ["Approved", "Rejected"];
 
     [Fact(DisplayName = "PJ46 real accepted Sales quotation creates one linked Customer Project and preserves commercial baseline")]
     public async Task RealAcceptedSalesQuotationCreatesOneLinkedProject()
@@ -1262,8 +1265,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         using var factory = CreateFactory(connectionString);
         var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
         var expenseApprover = await FindApprovalActorMembershipAsync(connectionString, AtlasTenant, actor.ActorId);
-        await ExecuteAdminAsync(adminConnectionString, "insert into platform.role_permission(tenant_id,role_id,permission_code) select $1,id,'purchasing.request.approve' from platform.role where tenant_id=$1 and code='accountant' on conflict do nothing", AtlasTenant.Value);
-        var purchasingApprover = await FindPermissionActorMembershipAsync(connectionString, AtlasTenant, actor.ActorId, "purchasing.request.approve");
+        var purchasingApprover = await FindPermissionActorMembershipAsync(connectionString, AtlasTenant, actor.ActorId, AtlasEntity, "purchasing.request.approve");
         var supplier = await FindPartyAsync(connectionString, AtlasTenant, "Supplier");
         var planning = factory.Services.GetRequiredService<PlanningRepository>();
         var purchasing = factory.Services.GetRequiredService<PurchasingService>();
@@ -1324,12 +1326,25 @@ public sealed class ProjectsCrossModuleAcceptanceTests
                 [new PurchaseRequisitionLineRequest(null, null, "EA", "BC-T10 open precommitment", 1m, 20000m)]), CancellationToken.None);
         var requisition = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
         Assert.NotNull(requisition);
-        await purchasing.SubmitRequisitionAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, requisitionId,
-            new(requisition!.Version, $"bc-t10-pr-submit:{requisitionId:D}"), CancellationToken.None);
+        var submitKey = $"bc-t10-pr-submit:{requisitionId:D}";
+        var submittedVersion = await purchasing.SubmitRequisitionAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, requisitionId,
+            new(requisition!.Version, submitKey), CancellationToken.None);
+        Assert.Equal(submittedVersion, await purchasing.SubmitRequisitionAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            AtlasEntity, requisitionId, new(requisition.Version, submitKey), CancellationToken.None));
         var pending = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
         Assert.NotNull(pending);
+        Assert.Equal(submittedVersion, pending!.Version);
+        var staleDecision = await Assert.ThrowsAsync<PurchasingException>(() => purchasing.DecideRequisitionAsync(AtlasTenant,
+            purchasingApprover.ActorId, purchasingApprover.MembershipId, AtlasEntity, requisitionId,
+            new(pending!.Version - 1, $"bc-t10-pr-stale:{requisitionId:D}"), "Approved", CancellationToken.None));
+        Assert.Equal("purchasing.request_stale", staleDecision.Code);
+        Assert.Equal("Pending", (await factory.Services.GetRequiredService<IPlatformApprovalCapability>()
+            .GetAsync(AtlasTenant, pending!.ApprovalRequestId!.Value, CancellationToken.None))!.State);
         await purchasing.DecideRequisitionAsync(AtlasTenant, purchasingApprover.ActorId, purchasingApprover.MembershipId, AtlasEntity, requisitionId,
             new(pending!.Version, $"bc-t10-pr-approve:{requisitionId:D}"), "Approved", CancellationToken.None);
+        Assert.Equal(pending.Version + 1, await purchasing.DecideRequisitionAsync(AtlasTenant, purchasingApprover.ActorId,
+            purchasingApprover.MembershipId, AtlasEntity, requisitionId,
+            new(pending.Version, $"bc-t10-pr-approve:{requisitionId:D}"), "Approved", CancellationToken.None));
 
         var expense = await expenses.CreateAsync(AtlasTenant,
             new CreateExpenseRequest(AtlasEntity, null, "BC-T10 canonical actual", postingDate, 40000m, "EGP", "CompanyPaid", categoryVersion,
@@ -1390,6 +1405,118 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(20000m, availabilityAfter.Precommitment);
 
         await ExecuteAdminAsync(adminConnectionString, "update business_planning.budget_control_policy set mode='Warn',opening_reconciled=true,strict_activation_at=null where tenant_id=$1 and id=$2", AtlasTenant.Value, policyId);
+
+        var rollbackRequisitionId = await purchasing.CreateRequisitionAsync(AtlasTenant, actor.ActorId,
+            new(AtlasEntity, supplier, "EGP", postingDate, true,
+                [new PurchaseRequisitionLineRequest(null, null, "EA", "BC-T10 injected rollback", 1m, 10000m)]), CancellationToken.None);
+        var rollbackDraft = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, rollbackRequisitionId, CancellationToken.None);
+        Assert.NotNull(rollbackDraft);
+        var rollbackSubmitKey = $"bc-t10-rollback-submit:{rollbackRequisitionId:D}";
+        await purchasing.SubmitRequisitionAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, rollbackRequisitionId,
+            new(rollbackDraft!.Version, rollbackSubmitKey), CancellationToken.None);
+        var rollbackPending = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, rollbackRequisitionId, CancellationToken.None);
+        Assert.NotNull(rollbackPending);
+        var realTransactionalApproval = factory.Services.GetRequiredService<ITransactionalPlatformApprovalCapability>();
+        var faultingRepository = new PurchasingRepository(expenseDataSource, TimeProvider.System,
+            factory.Services.GetRequiredService<ITransactionalPlanningBudgetControlCapability>(),
+            new ThrowAfterPlatformDecisionCapability(realTransactionalApproval));
+        var injectedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => faultingRepository.DecideRequisitionAsync(
+            AtlasTenant, purchasingApprover.ActorId, purchasingApprover.MembershipId, AtlasEntity, rollbackRequisitionId,
+            new(rollbackPending!.Version, $"bc-t10-rollback-decision:{rollbackRequisitionId:D}"), "Approved", CancellationToken.None));
+        Assert.Equal("acceptance.injected_after_platform_decision", injectedFailure.Message);
+        var rollbackOwnerAfter = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, rollbackRequisitionId, CancellationToken.None);
+        Assert.NotNull(rollbackOwnerAfter);
+        Assert.Equal("PendingApproval", rollbackOwnerAfter!.State);
+        Assert.Equal(rollbackPending.Version, rollbackOwnerAfter.Version);
+        Assert.Equal("Pending", (await factory.Services.GetRequiredService<IPlatformApprovalCapability>()
+            .GetAsync(AtlasTenant, rollbackPending.ApprovalRequestId!.Value, CancellationToken.None))!.State);
+        Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(adminConnectionString,
+            "select count(*) from business_planning.budget_reservation where tenant_id=$1 and source_module='purchasing' and source_document_id=$2",
+            AtlasTenant.Value, rollbackRequisitionId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+
+        var concurrentRequisitionId = await purchasing.CreateRequisitionAsync(AtlasTenant, actor.ActorId,
+            new(AtlasEntity, supplier, "EGP", postingDate, true,
+                [new PurchaseRequisitionLineRequest(null, null, "EA", "BC-T10 concurrent decision", 1m, 1000m)]), CancellationToken.None);
+        var concurrentDraft = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, concurrentRequisitionId, CancellationToken.None);
+        Assert.NotNull(concurrentDraft);
+        var concurrentSubmitKey = $"bc-t10-concurrent-submit:{concurrentRequisitionId:D}";
+        await purchasing.SubmitRequisitionAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, concurrentRequisitionId,
+            new(concurrentDraft!.Version, concurrentSubmitKey), CancellationToken.None);
+        var concurrentPending = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, concurrentRequisitionId, CancellationToken.None);
+        Assert.NotNull(concurrentPending);
+        async Task<bool> AttemptDecisionAsync(string decision)
+        {
+            try
+            {
+                await purchasing.DecideRequisitionAsync(AtlasTenant, purchasingApprover.ActorId, purchasingApprover.MembershipId,
+                    AtlasEntity, concurrentRequisitionId,
+                    new(concurrentPending!.Version, $"bc-t10-concurrent-{decision}:{concurrentRequisitionId:D}"), decision,
+                    CancellationToken.None);
+                return true;
+            }
+            catch (PurchasingException) { return false; }
+        }
+        var concurrentResults = await Task.WhenAll(AttemptDecisionAsync("Approved"), AttemptDecisionAsync("Rejected"));
+        Assert.Single(concurrentResults, result => result);
+        var concurrentFinal = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, concurrentRequisitionId, CancellationToken.None);
+        Assert.NotNull(concurrentFinal);
+        Assert.Contains(concurrentFinal!.ApprovalState, FinalRequisitionApprovalStates);
+        var concurrentApproval = await factory.Services.GetRequiredService<IPlatformApprovalCapability>()
+            .GetAsync(AtlasTenant, concurrentPending!.ApprovalRequestId!.Value, CancellationToken.None);
+        Assert.NotNull(concurrentApproval);
+        Assert.Equal(concurrentFinal.ApprovalState, concurrentApproval!.State);
+        Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(adminConnectionString,
+            "select count(*) from business_purchasing.purchase_requisition_command where tenant_id=$1 and requisition_id=$2 and command_type like 'Decision:%'",
+            AtlasTenant.Value, concurrentRequisitionId), System.Globalization.CultureInfo.InvariantCulture));
+
+        var requisitionPath = $"/api/v1/purchasing/legal-entities/{AtlasEntity:D}/purchase-requisitions";
+        var apiApprovedCreate = await PostWithCsrfAsync(client, requisitionPath, new
+        {
+            LegalEntityId = AtlasEntity, SupplierPartyId = supplier, CurrencyCode = "EGP", RequestedDate = postingDate,
+            ApprovalRequired = true,
+            Lines = new[] { new { ProductVariantId = (Guid?)null, UnitOfMeasureId = (Guid?)null, UnitCode = "EA", Description = "BC-T10 authenticated approval", Quantity = 1m, UnitPrice = 250m } }
+        });
+        Assert.Equal(HttpStatusCode.Created, apiApprovedCreate.StatusCode);
+        var apiApprovedId = Guid.Parse((await ReadJsonAsync(apiApprovedCreate)).GetString()!);
+        using var apiApprovedDraftResponse = await client.GetAsync($"{requisitionPath}/{apiApprovedId:D}");
+        Assert.Equal(HttpStatusCode.OK, apiApprovedDraftResponse.StatusCode);
+        var apiApprovedVersion = (await ReadJsonAsync(apiApprovedDraftResponse)).GetProperty("version").GetInt64();
+        using var apiSubmit = await PostWithCsrfAsync(client, $"{requisitionPath}/{apiApprovedId:D}/submit",
+            new { Version = apiApprovedVersion, IdempotencyKey = $"bc-t10-api-submit:{apiApprovedId:D}" });
+        Assert.Equal(HttpStatusCode.OK, apiSubmit.StatusCode);
+        var apiPendingVersion = await apiSubmit.Content.ReadFromJsonAsync<long>();
+
+        using var approverClient = authenticatedFactory.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(adminConnectionString, approverClient, purchasingApprover.Email);
+        using var apiApprove = await PostWithCsrfAsync(approverClient, $"{requisitionPath}/{apiApprovedId:D}/approve",
+            new { Version = apiPendingVersion, IdempotencyKey = $"bc-t10-api-approve:{apiApprovedId:D}" });
+        Assert.Equal(HttpStatusCode.OK, apiApprove.StatusCode);
+        using var apiApprovedRead = await client.GetAsync($"{requisitionPath}/{apiApprovedId:D}");
+        Assert.Equal(HttpStatusCode.OK, apiApprovedRead.StatusCode);
+        Assert.Equal("Approved", (await ReadJsonAsync(apiApprovedRead)).GetProperty("state").GetString());
+
+        var apiRejectedCreate = await PostWithCsrfAsync(client, requisitionPath, new
+        {
+            LegalEntityId = AtlasEntity, SupplierPartyId = supplier, CurrencyCode = "EGP", RequestedDate = postingDate,
+            ApprovalRequired = true,
+            Lines = new[] { new { ProductVariantId = (Guid?)null, UnitOfMeasureId = (Guid?)null, UnitCode = "EA", Description = "BC-T10 authenticated rejection", Quantity = 1m, UnitPrice = 300m } }
+        });
+        Assert.Equal(HttpStatusCode.Created, apiRejectedCreate.StatusCode);
+        var apiRejectedId = Guid.Parse((await ReadJsonAsync(apiRejectedCreate)).GetString()!);
+        using var apiRejectedDraftResponse = await client.GetAsync($"{requisitionPath}/{apiRejectedId:D}");
+        Assert.Equal(HttpStatusCode.OK, apiRejectedDraftResponse.StatusCode);
+        var apiRejectedDraft = await ReadJsonAsync(apiRejectedDraftResponse);
+        using var apiRejectSubmit = await PostWithCsrfAsync(client, $"{requisitionPath}/{apiRejectedId:D}/submit",
+            new { Version = apiRejectedDraft.GetProperty("version").GetInt64(), IdempotencyKey = $"bc-t10-api-submit:{apiRejectedId:D}" });
+        Assert.Equal(HttpStatusCode.OK, apiRejectSubmit.StatusCode);
+        var apiRejectPendingVersion = await apiRejectSubmit.Content.ReadFromJsonAsync<long>();
+        using var apiReject = await PostWithCsrfAsync(approverClient, $"{requisitionPath}/{apiRejectedId:D}/reject",
+            new { Version = apiRejectPendingVersion, IdempotencyKey = $"bc-t10-api-reject:{apiRejectedId:D}" });
+        Assert.Equal(HttpStatusCode.OK, apiReject.StatusCode);
+        using var apiRejectedRead = await client.GetAsync($"{requisitionPath}/{apiRejectedId:D}");
+        Assert.Equal(HttpStatusCode.OK, apiRejectedRead.StatusCode);
+        Assert.Equal("Rejected", (await ReadJsonAsync(apiRejectedRead)).GetProperty("approvalState").GetString());
     }
 
     private static async Task AssertPlanningVectorAsync(string connectionString, Guid bucketId, decimal expectedActual, decimal expectedOpenCommitment, string expectedReservationState)
@@ -1433,7 +1560,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
 
     private static string RequireConnection() => Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION") ?? Environment.GetEnvironmentVariable("TODIR_PROJECTS_TEST_CONNECTION") ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION or TODIR_PROJECTS_TEST_CONNECTION.");
 
-    private static async Task<Process> StartProjectsWorkerAsync(string connectionString, string rabbitHost, int rabbitPort, string rabbitUser, string rabbitPassword, string rabbitVHost)
+    private static async Task<Process> StartProjectsWorkerAsync(string connectionString, string rabbitHost, int rabbitPort, string rabbitUser, string rabbitPassword, string rabbitVHost, Action<string>? outputObserver = null)
     {
         var repository = new DirectoryInfo(Environment.GetEnvironmentVariable("TODIR_REPOSITORY_ROOT") ?? AppContext.BaseDirectory);
         while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "backend", "DbMigrator", "DbMigrator.csproj"))) repository = repository.Parent;
@@ -1463,6 +1590,7 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         worker.OutputDataReceived += (_, args) =>
         {
             if (args.Data is null) return;
+            outputObserver?.Invoke(args.Data);
             Console.WriteLine($"[projects-worker] {args.Data}");
             if (args.Data.Contains("Application started.", StringComparison.Ordinal)) started.TrySetResult(true);
         };
@@ -1533,14 +1661,14 @@ public sealed class ProjectsCrossModuleAcceptanceTests
         return (reader.GetGuid(0), reader.GetGuid(1));
     }
 
-    private static async Task<(Guid ActorId, Guid MembershipId)> FindPermissionActorMembershipAsync(string connectionString, TenantId tenant, Guid excludedActor, string permission)
+    private static async Task<(Guid ActorId, Guid MembershipId, string Email)> FindPermissionActorMembershipAsync(string connectionString, TenantId tenant, Guid excludedActor, Guid legalEntityId, string permission)
     {
         await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync(); await SetTenantAsync(connection, tenant);
-        await using var command = new NpgsqlCommand("select i.id,m.id from platform.identity i join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id join platform.membership_role_assignment a on a.tenant_id=m.tenant_id and a.membership_id=m.id join platform.role r on r.tenant_id=a.tenant_id and r.id=a.role_id join platform.role_permission p on p.tenant_id=r.tenant_id and p.role_id=r.id where i.tenant_id=$1 and i.id<>$2 and i.status='Active' and m.status='Active' and p.permission_code=$3 order by i.email limit 1", connection);
-        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(excludedActor); command.Parameters.AddWithValue(permission);
+        await using var command = new NpgsqlCommand("select i.id,m.id,i.email from platform.identity i join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id join platform.membership_role_assignment a on a.tenant_id=m.tenant_id and a.membership_id=m.id join platform.role r on r.tenant_id=a.tenant_id and r.id=a.role_id join platform.role_permission p on p.tenant_id=r.tenant_id and p.role_id=r.id where i.tenant_id=$1 and i.id<>$2 and i.status='Active' and m.status='Active' and p.permission_code=$3 and (a.scope_type='Tenant' or (a.scope_type='LegalEntity' and a.scope_id=$4)) order by i.email limit 1", connection);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(excludedActor); command.Parameters.AddWithValue(permission); command.Parameters.AddWithValue(legalEntityId);
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync(), $"An active Atlas membership with {permission} is required.");
-        return (reader.GetGuid(0), reader.GetGuid(1));
+        return (reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2));
     }
 
     private static async Task ResetAndLoginAsync(string adminConnectionString, HttpClient client, string email)
@@ -1599,5 +1727,30 @@ public sealed class ProjectsCrossModuleAcceptanceTests
             await Task.Delay(100);
         } while (DateTimeOffset.UtcNow < deadline);
         return false;
+    }
+
+    private sealed class ThrowAfterPlatformDecisionCapability(ITransactionalPlatformApprovalCapability inner)
+        : ITransactionalPlatformApprovalCapability
+    {
+        public Task<PlatformApprovalRequestResult> RequestAsync(ITransactionContext context, TenantId tenantId, Guid actorId,
+            Guid membershipId, Guid legalEntityId, string ownerModule, string ownerEntityType, Guid ownerEntityId,
+            long resourceVersion, Guid? policyVersionId, string? reason, string requesterPermission,
+            CancellationToken cancellationToken = default) => inner.RequestAsync(context, tenantId, actorId, membershipId,
+                legalEntityId, ownerModule, ownerEntityType, ownerEntityId, resourceVersion, policyVersionId, reason,
+                requesterPermission, cancellationToken);
+
+        public Task<PlatformApprovalRequestResult> RecoverLegacyRequestAsync(ITransactionContext context, TenantId tenantId,
+            Guid actorId, Guid membershipId, Guid legalEntityId, Guid ownerEntityId, long resourceVersion,
+            Guid historicalRequesterId, string recoveryReason, CancellationToken cancellationToken = default) =>
+            inner.RecoverLegacyRequestAsync(context, tenantId, actorId, membershipId, legalEntityId, ownerEntityId,
+                resourceVersion, historicalRequesterId, recoveryReason, cancellationToken);
+
+        public async Task<PlatformApprovalRequestResult> DecideAsync(ITransactionContext context, TenantId tenantId,
+            Guid actorId, Guid membershipId, Guid requestId, string decision, string? reason,
+            CancellationToken cancellationToken = default)
+        {
+            await inner.DecideAsync(context, tenantId, actorId, membershipId, requestId, decision, reason, cancellationToken);
+            throw new InvalidOperationException("acceptance.injected_after_platform_decision");
+        }
     }
 }

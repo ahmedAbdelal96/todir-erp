@@ -352,6 +352,28 @@ public sealed class CrmPostgresIntegrationTests : DatabaseIntegrationTestBase
             await inboxStore.AbandonAsync("test-retry-endpoint", retryMsgId, tenant, default);
             var beganAfterAbandon = await inboxStore.TryBeginAsync("test-retry-endpoint", retryMsgId, tenant, default);
             Assert.True(beganAfterAbandon, "TryBeginAsync after AbandonAsync should succeed, enabling worker retry.");
+
+            var fencedMsgId = Guid.CreateVersion7();
+            var oldClaim = await inboxStore.TryBeginFencedAsync("test-fenced-endpoint", fencedMsgId, tenant, default);
+            Assert.NotNull(oldClaim);
+            await using (var expireConnection = await dataSource.OpenConnectionAsync())
+            {
+                await using var tenantScope = new NpgsqlCommand("select set_config('app.tenant_id',$1,false)", expireConnection);
+                tenantScope.Parameters.AddWithValue(tenant.Value.ToString("D"));
+                await tenantScope.ExecuteNonQueryAsync();
+                await using var expire = new NpgsqlCommand("update platform.inbox_message set lease_until=now()-interval '1 second' where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3", expireConnection);
+                expire.Parameters.AddWithValue(tenant.Value);
+                expire.Parameters.AddWithValue("test-fenced-endpoint");
+                expire.Parameters.AddWithValue(fencedMsgId);
+                Assert.Equal(1, await expire.ExecuteNonQueryAsync());
+            }
+            var replacementClaim = await inboxStore.TryBeginFencedAsync("test-fenced-endpoint", fencedMsgId, tenant, default);
+            Assert.NotNull(replacementClaim);
+            Assert.True(replacementClaim > oldClaim);
+            Assert.False(await inboxStore.MarkProcessedFencedAsync("test-fenced-endpoint", fencedMsgId, tenant, oldClaim!.Value, default));
+            Assert.False(await inboxStore.AbandonFencedAsync("test-fenced-endpoint", fencedMsgId, tenant, oldClaim.Value, default));
+            Assert.False(await inboxStore.TryBeginAsync("test-fenced-endpoint", fencedMsgId, tenant, default));
+            Assert.True(await inboxStore.MarkProcessedFencedAsync("test-fenced-endpoint", fencedMsgId, tenant, replacementClaim!.Value, default));
         }
         finally
         {
@@ -759,6 +781,8 @@ public sealed class CrmPostgresIntegrationTests : DatabaseIntegrationTestBase
                 CreateNoWindow = true
             }
         };
+        worker.OutputDataReceived += (_, args) => { if (args.Data is not null) Console.WriteLine($"[Worker stdout] {args.Data}"); };
+        worker.ErrorDataReceived += (_, args) => { if (args.Data is not null) Console.Error.WriteLine($"[Worker stderr] {args.Data}"); };
         worker.StartInfo.Environment["DOTNET_ENVIRONMENT"] = "Development";
         worker.StartInfo.Environment["TODIR_DATABASE_CONNECTION"] = connectionString;
         worker.StartInfo.Environment["TODIR_RABBITMQ_HOST"] = rabbitHost;
@@ -768,6 +792,8 @@ public sealed class CrmPostgresIntegrationTests : DatabaseIntegrationTestBase
         worker.StartInfo.Environment["TODIR_RABBITMQ_VHOST"] = rabbitVHost;
         worker.StartInfo.Environment["TODIR_RABBITMQ_CONSUMER"] = "true";
         worker.Start();
+        worker.BeginOutputReadLine();
+        worker.BeginErrorReadLine();
         return worker;
     }
 

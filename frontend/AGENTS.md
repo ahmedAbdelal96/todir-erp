@@ -137,7 +137,7 @@ Before implementing each frontend workflow, derive its critical user, permission
 
 Design for the employee doing the work and the manager reading the result. Make the common action obvious, remove safe-to-default fields and repeated entry, show trustworthy business state without requiring technical interpretation, and reveal advanced options only when useful. Use established ERP/SaaS patterns as evidence when they improve an underspecified decision, then choose the simplest workflow suitable for this Arabic-market product. Do not mirror DTOs, expose raw backend states, or make users supply internal identifiers.
 
-Run final user journeys against the real frontend, real API, real PostgreSQL, and canonical Development Seed; use a disposable database for mutating acceptance when appropriate. Mocks, fixtures, Storybook, and simulated Playwright states do not establish final Product/UX acceptance. Open every captured screenshot and check that it visibly proves the claimed populated state, completed operation, correct Arabic copy, RTL, responsive layout, and absence of technical leaks. Check the underlying response and resulting state where screenshots cannot prove them. A preview is not proof of a committed action; tenant denial is not proof of legal-entity scope. Fix frontend-owned defects and recapture evidence before returning. For a backend-owned gap, state the exact missing capability and affected scenario, continue independent frontend work, and do not fabricate a frontend workaround.
+Run final user journeys against the real frontend, real API, canonical local Development PostgreSQL database, and Development Seed. Keep test mutations deterministic and clean up their exact fixtures. Isolated databases are permitted only for the release-level cases in root Section 12. Mocks, fixtures, Storybook, and simulated Playwright states do not establish final Product/UX acceptance. Open every captured screenshot and check that it visibly proves the claimed populated state, completed operation, correct Arabic copy, RTL, responsive layout, and absence of technical leaks. Check the underlying response and resulting state where screenshots cannot prove them. A preview is not proof of a committed action; tenant denial is not proof of legal-entity scope. Fix frontend-owned defects and recapture evidence before returning. For a backend-owned gap, state the exact missing capability and affected scenario, continue independent frontend work, and do not fabricate a frontend workaround.
 
 ### Final visual self-acceptance gate
 
@@ -837,19 +837,9 @@ A passing build alone is NEVER completion. Gate 9 requires an empty backend diff
 
 ---
 
-## 11. Fast Execution Mode (Frontend)
+## 11. Execution workflow
 
-Frontend work must strictly adhere to Section 12 of the repository root `AGENTS.md`:
-1. **One-Pass Study:** Read the canonical Module Pack, UX requirements, and directly relevant screens/components once. Form a gap list and start implementation immediately. Do not explore unrelated modules.
-2. **Gap-Driven Execution:** Touch only missing, broken, or unverified frontend scope. Do not redesign working forms, grids, or archetypes.
-3. **Action-Oriented Analysis:** Translate UX needs into component code, queries, forms, or focused tests without prolonged deliberation.
-4. **No Repeated Loops:** If a Playwright spec or component test fails twice, stop. Inspect browser logs, DOM selectors, and code, make a targeted fix, and rerun only the failing test.
-5. **Focused Tests During Dev:** Run only the specific module unit test or targeted Playwright flow during development (e.g. `pnpm --filter frontend test:e2e tests/e2e/finbase-flow.spec.ts`). Never run all 33+ E2E tests on every code edit.
-6. **Full Gates Once at the End:** Execute the complete 9-gate frontend verification suite only after the last frontend change.
-7. **Environment Limits:** Use the running backend API and existing clean database; do not debug machine, browser, or server internals unless truly blocking.
-8. **No Premature Polish:** Ensure business data and workflow correctness before perfecting screenshot aesthetics.
-9. **Pattern Reuse:** Reuse design system primitives (`MoneyDisplay`, `StatusBadge`, `DataGrid`, `ListPage`, `RecordPage`, `Dialog`, `Select`). Never invent bespoke UI controls.
-10. **Silent Execution:** Work silently without progress commentary; report only when complete or blocked by a genuine external decision.
+Frontend missions follow root `AGENTS.md` Section 12 for task profiles, focused test selection, runtime reuse, and evidence validity. The mandatory frontend discovery, UX, localization, accessibility, browser, and Product/UX gates in this manual remain in force. Use the configured Development services and seeded company for ordinary browser acceptance. Isolated databases are limited to the release-level cases permitted by root policy.
 
 ## 12. Identity and session UX security
 

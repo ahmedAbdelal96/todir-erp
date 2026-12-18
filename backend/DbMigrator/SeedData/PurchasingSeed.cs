@@ -5,6 +5,15 @@ public static class PurchasingSeed
     public static async Task<SeedPurchasingSummary> SeedAsync(SeedContext context, CancellationToken ct)
     {
         await context.ExecuteAsync("insert into business_purchasing.purchase_settings(tenant_id,legal_entity_id,approval_required,approval_threshold,over_receipt_policy,over_receipt_tolerance,invoice_without_receipt,three_way_matching,buyer_approver_separation,updated_by,updated_at) values($1,$2,false,null,'Tolerance',0.05,true,false,true,$3,$4) on conflict(tenant_id,legal_entity_id) do update set approval_required=excluded.approval_required,over_receipt_policy=excluded.over_receipt_policy,over_receipt_tolerance=excluded.over_receipt_tolerance,updated_by=excluded.updated_by,updated_at=excluded.updated_at", ct, context.Tenant.Id, context.EntityId, context.AdministratorId, context.AsOf);
+        var assignmentMode = context.Tenant.Id == SeedIds.AtlasTenant ? "Pool" : "Individual";
+        var approverPrefixes = context.Tenant.Id == SeedIds.AtlasTenant
+            ? new[] { "purchasing-approver-a", "purchasing-approver-b" }
+            : new[] { "purchasing-approver-a" };
+        var responsibilityPolicyId = SeedIds.Child(context.Tenant.Id, "approval-responsibility-policy", 1);
+        await context.ExecuteAsync("insert into platform.approval_responsibility_policy(tenant_id,id,legal_entity_id,owner_module,owner_entity_type,assignment_mode,effective_from,status,version,created_by,changed_by,created_at,changed_at) values($1,$2,$3,'purchasing','purchase_requisition',$4,$5,'Active',1,$6,$6,$5,$5) on conflict(tenant_id,id) do update set assignment_mode=excluded.assignment_mode,effective_from=excluded.effective_from,effective_to=null,status='Active',version=1,changed_by=excluded.changed_by,changed_at=excluded.changed_at", ct, context.Tenant.Id, responsibilityPolicyId, context.EntityId, assignmentMode, context.AsOf, context.AdministratorId);
+        foreach (var prefix in approverPrefixes)
+            await context.ExecuteAsync("insert into platform.approval_responsibility_member(tenant_id,policy_id,membership_id) values($1,$2,$3) on conflict do nothing", ct, context.Tenant.Id, responsibilityPolicyId, SeedIds.Membership(context.Tenant.Id, prefix));
+        await context.ExecuteAsync("insert into platform.approval_responsibility_history(tenant_id,id,legal_entity_id,policy_id,actor_identity_id,actor_membership_id,action,after_state,reason,correlation_id,occurred_at) values($1,$2,$3,$4,$5,$6,'Created',jsonb_build_object('assignmentMode',$7::text,'membershipCount',$8::int,'seeded',true),'إعداد مسؤولية اعتماد طلبات الشراء',$9,$10) on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, SeedIds.Child(context.Tenant.Id, "approval-responsibility-history", 1), context.EntityId, responsibilityPolicyId, context.AdministratorId, SeedIds.Membership(context.Tenant.Id, "admin"), assignmentMode, approverPrefixes.Length, SeedIds.Child(context.Tenant.Id, "approval-responsibility-correlation", 1), context.AsOf);
         var count = context.Tenant.Id == SeedIds.AtlasTenant ? 12 : 8;
         for (var index = 1; index <= count; index++)
         {

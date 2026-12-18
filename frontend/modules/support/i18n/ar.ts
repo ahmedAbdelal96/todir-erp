@@ -1,5 +1,6 @@
 export const ar = {
   moduleName: "خدمة العملاء والدعم الفني",
+  notifications: { caseAssigned: "تحديث حول إسناد قضية دعم", caseAssignedSummary: "افتح القضية للتحقق من حالتها وإسنادها الحاليين." },
   tabs: {
     overview: "مركز الدعم الفني",
     inbox: "صندوق الحالات والعمل اليومي",

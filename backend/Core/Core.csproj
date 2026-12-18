@@ -4,6 +4,7 @@
     <RootNamespace>Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Core.Tests" />
     <PackageReference Include="AWSSDK.S3" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Npgsql" />

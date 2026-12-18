@@ -50,6 +50,7 @@ public sealed class PlatformApiFlowTests : DatabaseIntegrationTestBase
             Assert.Equal(HttpStatusCode.OK, contextResponse.StatusCode);
             var context = await contextResponse.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(administrator.Value, context.GetProperty("identityId").GetGuid());
+            Assert.Equal(administratorMembership.Value, context.GetProperty("membershipId").GetGuid());
             Assert.Equal(1, context.GetProperty("context").GetProperty("legalEntities").GetArrayLength());
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/tenants/{tenant.Value:D}/organization")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/tenants/{tenant.Value:D}/roles")).StatusCode);

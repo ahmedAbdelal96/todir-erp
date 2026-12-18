@@ -12,7 +12,7 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Purchasing.Repositories;
 
-public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvider clock, ITransactionalPlanningBudgetControlCapability? budgetControl = null, IPlatformApprovalCapability? approvals = null)
+public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvider clock, ITransactionalPlanningBudgetControlCapability? budgetControl = null, ITransactionalPlatformApprovalCapability? transactionalApprovals = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string ReceiptPayloadHash(ReceivePurchaseOrderRequest request) =>
@@ -81,54 +81,164 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
 
     public async Task<long> SubmitRequisitionAsync(TenantId tenant, Guid actor, Guid membershipId, Guid legalEntityId, Guid id, PurchaseRequisitionCommandRequest request, CancellationToken ct)
     {
-        if (approvals is null) throw new PurchasingException("purchasing.approvals_unavailable");
+        if (transactionalApprovals is null) throw new PurchasingException("purchasing.approvals_unavailable");
+        ValidateRequisitionIdempotencyKey(request.IdempotencyKey);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenant, ct);
+        var replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, id, request,
+            "Submit", actor, ct);
+        if (replayed is { } replayResult) { await transaction.CommitAsync(ct); return replayResult; }
         await using var command = new NpgsqlCommand("select row_version,state from business_purchasing.purchase_requisition where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", connection, transaction); Add(command, tenant.Value, legalEntityId, id);
         await using var reader = await command.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new PurchasingException("purchasing.request_not_found");
         var version = reader.GetInt64(0); var state = reader.GetString(1); await reader.CloseAsync();
+        replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, id, request,
+            "Submit", actor, ct);
+        if (replayed is { } concurrentReplay) { await transaction.CommitAsync(ct); return concurrentReplay; }
         if (version != request.Version || state != "Draft") throw new PurchasingException("purchasing.request_stale");
         await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_requisition set state='PendingApproval',approval_state='Pending',row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and row_version=$4", ct, tenant.Value, legalEntityId, id, request.Version);
         await AddRequisitionHistoryAsync(connection, transaction, tenant, legalEntityId, id, state, "PendingApproval", request.Reason ?? "Submitted", actor, ct);
+        await using var context = new ExistingTransactionContext(connection, transaction);
+        var approval = await transactionalApprovals.RequestAsync(context, tenant, actor, membershipId, legalEntityId, "purchasing", "purchase_requisition", id, version + 1, null, request.Reason, "purchasing.request.create", ct);
+        await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_requisition set approval_request_id=$4 where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='PendingApproval' and row_version=$5", ct, tenant.Value, legalEntityId, id, approval.Id, version + 1);
+        await AddOutboxAsync(connection, transaction, tenant, "PurchaseRequisitionApprovalRequestedV1",
+            new { purchaseRequisitionId = id, legalEntityId, approvalRequestId = approval.Id, resourceVersion = approval.ResourceVersion, policyVersionId = approval.PolicyVersionId },
+            approval.Id, ct);
+        await InsertRequisitionCommandAsync(connection, transaction, tenant, legalEntityId, id, request, "Submit", actor, version + 1, ct);
         await transaction.CommitAsync(ct);
+        return version + 1;
+    }
+
+    public async Task<LegacyPurchaseRequisitionRecoveryPage> ListLegacyApprovalRecoveryAsync(TenantId tenant,
+        Guid legalEntityId, int page, int pageSize, CancellationToken ct)
+    {
+        if (page < 1 || pageSize is < 1 or > 50) throw new PurchasingException("purchasing.request_paging_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await SetTenantAsync(connection, null, tenant, ct);
+        await using var countCommand = new NpgsqlCommand("""
+            select count(*) from business_purchasing.purchase_requisition
+            where tenant_id=$1 and legal_entity_id=$2 and state='PendingApproval'
+              and approval_state='Pending' and approval_request_id is null
+            """, connection);
+        Add(countCommand, tenant.Value, legalEntityId);
+        var total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+        const string sql = """
+            select r.id,r.requested_date,r.currency_code,r.total_amount,r.row_version,count(l.id)::int
+            from business_purchasing.purchase_requisition r
+            left join business_purchasing.purchase_requisition_line l
+              on l.tenant_id=r.tenant_id and l.legal_entity_id=r.legal_entity_id and l.requisition_id=r.id
+            where r.tenant_id=$1 and r.legal_entity_id=$2 and r.state='PendingApproval'
+              and r.approval_state='Pending' and r.approval_request_id is null
+            group by r.tenant_id,r.legal_entity_id,r.id
+            order by r.requested_date,r.id offset $3 limit $4
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        Add(command, tenant.Value, legalEntityId, (page - 1) * pageSize, pageSize);
+        var items = new List<LegacyPurchaseRequisitionRecoveryItem>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            items.Add(new(reader.GetGuid(0), reader.GetFieldValue<DateOnly>(1), reader.GetString(2).Trim(),
+                reader.GetDecimal(3), reader.GetInt64(4), reader.GetInt32(5)));
+        return new(items, page, pageSize, total);
+    }
+
+    public async Task<long> RecoverLegacyApprovalBindingAsync(TenantId tenant, Guid actor, Guid membershipId,
+        Guid legalEntityId, Guid id, PurchaseRequisitionCommandRequest request, CancellationToken ct)
+    {
+        if (transactionalApprovals is null) throw new PurchasingException("purchasing.approvals_unavailable");
+        ValidateRequisitionIdempotencyKey(request.IdempotencyKey);
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500)
+            throw new PurchasingException("purchasing.request_recovery_reason_required");
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+        const string commandType = "RecoverApprovalBinding";
+        var replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, id,
+            request, commandType, actor, ct);
+        if (replayed is { } replayResult)
+        {
+            await transaction.CommitAsync(ct);
+            return replayResult;
+        }
+
+        await using var header = new NpgsqlCommand("""
+            select row_version,state,approval_state,approval_request_id,created_by
+            from business_purchasing.purchase_requisition
+            where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update
+            """, connection, transaction);
+        Add(header, tenant.Value, legalEntityId, id);
+        await using var reader = await header.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new PurchasingException("purchasing.request_not_found");
+        var version = reader.GetInt64(0);
+        var state = reader.GetString(1);
+        var approvalState = reader.GetString(2);
+        var approvalId = reader.IsDBNull(3) ? (Guid?)null : reader.GetGuid(3);
+        var historicalRequesterId = reader.GetGuid(4);
+        await reader.CloseAsync();
+
+        replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, id,
+            request, commandType, actor, ct);
+        if (replayed is { } concurrentReplay)
+        {
+            await transaction.CommitAsync(ct);
+            return concurrentReplay;
+        }
+        if (version != request.Version) throw new PurchasingException("purchasing.request_stale");
+        if (state != "PendingApproval" || approvalState != "Pending")
+            throw new PurchasingException("purchasing.request_recovery_not_pending");
+        if (approvalId is not null) throw new PurchasingException("purchasing.request_recovery_already_bound");
+
+        await using var context = new ExistingTransactionContext(connection, transaction);
         PlatformApprovalRequestResult approval;
         try
         {
-            approval = await approvals.RequestAsync(tenant, actor, membershipId, legalEntityId, "purchasing", "purchase_requisition", id, version, null, request.Reason, "purchasing.request.create", ct);
+            approval = await transactionalApprovals.RecoverLegacyRequestAsync(context, tenant, actor, membershipId,
+                legalEntityId, id, version + 1, historicalRequesterId, request.Reason.Trim(), ct);
         }
-        catch
+        catch (InvalidOperationException ex) when (ex.Message.StartsWith("platform.approval_recovery_", StringComparison.Ordinal))
         {
-            await using var recoveryConnection = await dataSource.OpenConnectionAsync(ct);
-            await using var recoveryTransaction = await recoveryConnection.BeginTransactionAsync(ct);
-            await SetTenantAsync(recoveryConnection, recoveryTransaction, tenant, ct);
-            await ExecuteAsync(recoveryConnection, recoveryTransaction, "update business_purchasing.purchase_requisition set state='Draft',approval_state='Rejected',row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='PendingApproval' and approval_request_id is null", ct, tenant.Value, legalEntityId, id);
-            await recoveryTransaction.CommitAsync(ct);
-            throw;
+            throw new PurchasingException(ex.Message);
         }
-        await using var approvalConnection = await dataSource.OpenConnectionAsync(ct);
-        await using var approvalTransaction = await approvalConnection.BeginTransactionAsync(ct);
-        await SetTenantAsync(approvalConnection, approvalTransaction, tenant, ct);
-        await ExecuteAsync(approvalConnection, approvalTransaction, "update business_purchasing.purchase_requisition set approval_request_id=$4,row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='PendingApproval'", ct, tenant.Value, legalEntityId, id, approval.Id);
-        await approvalTransaction.CommitAsync(ct);
-        return version + 2;
+
+        await using (var link = new NpgsqlCommand("""
+            update business_purchasing.purchase_requisition
+            set approval_request_id=$4,row_version=row_version+1,updated_at=now()
+            where tenant_id=$1 and legal_entity_id=$2 and id=$3 and row_version=$5
+              and state='PendingApproval' and approval_state='Pending' and approval_request_id is null
+            """, connection, transaction))
+        {
+            Add(link, tenant.Value, legalEntityId, id, approval.Id, version);
+            if (await link.ExecuteNonQueryAsync(ct) != 1) throw new PurchasingException("purchasing.request_stale");
+        }
+        await AddRequisitionHistoryAsync(connection, transaction, tenant, legalEntityId, id, state, state,
+            $"Approval binding recovered: {request.Reason.Trim()}", actor, ct);
+        await AddOutboxAsync(connection, transaction, tenant, "PurchaseRequisitionApprovalRequestedV1",
+            new { purchaseRequisitionId = id, legalEntityId, approvalRequestId = approval.Id,
+                resourceVersion = approval.ResourceVersion, policyVersionId = approval.PolicyVersionId }, approval.Id, ct);
+        await InsertRequisitionCommandAsync(connection, transaction, tenant, legalEntityId, id, request,
+            commandType, actor, version + 1, ct);
+        await transaction.CommitAsync(ct);
+        return version + 1;
     }
 
     public async Task<long> DecideRequisitionAsync(TenantId tenant, Guid actor, Guid membershipId, Guid legalEntityId, Guid id, PurchaseRequisitionCommandRequest request, string decision, CancellationToken ct)
     {
-        if (approvals is null) throw new PurchasingException("purchasing.approvals_unavailable");
-        await using var lookupConnection = await dataSource.OpenConnectionAsync(ct);
-        await SetTenantAsync(lookupConnection, null, tenant, ct);
-        await using var lookup = new NpgsqlCommand("select approval_request_id from business_purchasing.purchase_requisition where tenant_id=$1 and legal_entity_id=$2 and id=$3", lookupConnection); Add(lookup, tenant.Value, legalEntityId, id);
-        var approvalId = await lookup.ExecuteScalarAsync(ct) as Guid? ?? throw new PurchasingException("purchasing.request_approval_not_found");
-        var approval = await approvals.DecideAsync(tenant, actor, membershipId, approvalId, decision, request.Reason, ct);
+        if (transactionalApprovals is null) throw new PurchasingException("purchasing.approvals_unavailable");
+        if (decision is not ("Approved" or "Rejected")) throw new PurchasingException("purchasing.request_decision_invalid");
+        ValidateRequisitionIdempotencyKey(request.IdempotencyKey);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenant, ct);
-        await using var header = new NpgsqlCommand("select row_version,state,supplier_party_id,currency_code,requested_date from business_purchasing.purchase_requisition where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", connection, transaction); Add(header, tenant.Value, legalEntityId, id);
+        await using var header = new NpgsqlCommand("select row_version,state,supplier_party_id,currency_code,requested_date,approval_request_id from business_purchasing.purchase_requisition where tenant_id=$1 and legal_entity_id=$2 and id=$3 for update", connection, transaction); Add(header, tenant.Value, legalEntityId, id);
         await using var headerReader = await header.ExecuteReaderAsync(ct); if (!await headerReader.ReadAsync(ct)) throw new PurchasingException("purchasing.request_not_found");
-        var version = headerReader.GetInt64(0); var state = headerReader.GetString(1); var currency = headerReader.GetString(3).Trim(); var period = headerReader.GetFieldValue<DateOnly>(4); await headerReader.CloseAsync();
-        if (state != "PendingApproval" || approval.State != decision) throw new PurchasingException("purchasing.request_stale");
+        var version = headerReader.GetInt64(0); var state = headerReader.GetString(1); var currency = headerReader.GetString(3).Trim(); var period = headerReader.GetFieldValue<DateOnly>(4); var approvalId = headerReader.IsDBNull(5) ? (Guid?)null : headerReader.GetGuid(5); await headerReader.CloseAsync();
+        var commandType = "Decision:" + decision;
+        var replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, id, request,
+            commandType, actor, ct);
+        if (replayed is { } replayResult) { await transaction.CommitAsync(ct); return replayResult; }
+        if (state != "PendingApproval" || version != request.Version) throw new PurchasingException("purchasing.request_stale");
+        if (approvalId is null) throw new PurchasingException("purchasing.request_approval_not_found");
         await ExecuteAsync(connection, transaction, "insert into business_purchasing.purchase_requisition_approval(tenant_id,legal_entity_id,requisition_id,id,decision,actor_id,reason,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing", ct, tenant.Value, legalEntityId, id, Uuid7.NewGuid(), decision, actor, request.Reason, request.IdempotencyKey);
         if (decision == "Approved")
         {
@@ -136,12 +246,12 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
             await using var lineReader = await lines.ExecuteReaderAsync(ct); var sourceLines = new List<(Guid Id, decimal Amount)>(); while (await lineReader.ReadAsync(ct)) sourceLines.Add((lineReader.GetGuid(0), lineReader.GetDecimal(1) * lineReader.GetDecimal(2))); await lineReader.CloseAsync();
             if (budgetControl is not null)
             {
-                await using var context = new ExistingTransactionContext(connection, transaction);
-                var bucket = await budgetControl.ResolveApplicableBucketAsync(context, tenant, new(legalEntityId, new(period.Year, period.Month, 1), "OPEX", "{}"), ct);
+                await using var budgetContext = new ExistingTransactionContext(connection, transaction);
+                var bucket = await budgetControl.ResolveApplicableBucketAsync(budgetContext, tenant, new(legalEntityId, new(period.Year, period.Month, 1), "OPEX", "{}"), ct);
                 if (bucket is { } bucketId)
                     foreach (var line in sourceLines)
                     {
-                        var control = await budgetControl.UpsertReservationAsync(context, tenant, actor, new(legalEntityId, bucketId, "purchasing", id.ToString("D"), line.Id.ToString("D"), $"approved:{version + 1}", line.Amount, currency, PlanningBudgetReservationKind.Precommitment, new(period.Year, period.Month, 1)), ct);
+                        var control = await budgetControl.UpsertReservationAsync(budgetContext, tenant, actor, new(legalEntityId, bucketId, "purchasing", id.ToString("D"), line.Id.ToString("D"), $"approved:{version + 1}", line.Amount, currency, PlanningBudgetReservationKind.Precommitment, new(period.Year, period.Month, 1)), ct);
                         if (control.Decision == "RequireApproval") throw new PlanningBudgetControlException("planning.budget_approval_required");
                     }
             }
@@ -153,14 +263,99 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
             await ExecuteAsync(connection, transaction, "update business_purchasing.purchase_requisition set state='Draft',approval_state='Rejected',row_version=row_version+1,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and state='PendingApproval'", ct, tenant.Value, legalEntityId, id);
             await AddRequisitionHistoryAsync(connection, transaction, tenant, legalEntityId, id, state, "Draft", request.Reason ?? "Rejected", actor, ct);
         }
+        await using var context = new ExistingTransactionContext(connection, transaction);
+        var approval = await transactionalApprovals.DecideAsync(context, tenant, actor, membershipId, approvalId.Value, decision, request.Reason, ct);
+        if (approval.State != decision || approval.ResourceVersion != version) throw new PurchasingException("purchasing.request_stale");
+        await InsertRequisitionCommandAsync(connection, transaction, tenant, legalEntityId, id, request, commandType, actor, version + 1, ct);
         await transaction.CommitAsync(ct);
         return version + 1;
+    }
+
+    private static void ValidateRequisitionIdempotencyKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Trim().Length > 200)
+            throw new PurchasingException("purchasing.request_idempotency_key_invalid");
+    }
+
+    private static async Task<long?> ReadRequisitionCommandReplayAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        TenantId tenant, Guid legalEntityId, Guid requisitionId, PurchaseRequisitionCommandRequest request, string commandType,
+        Guid actor, CancellationToken ct)
+    {
+        await using var replay = new NpgsqlCommand("select requisition_id,command_type,actor_id,request_version,result_version from business_purchasing.purchase_requisition_command where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", connection, transaction);
+        Add(replay, tenant.Value, legalEntityId, request.IdempotencyKey);
+        await using var reader = await replay.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var sameCommand = reader.GetGuid(0) == requisitionId && reader.GetString(1) == commandType &&
+            reader.GetGuid(2) == actor && reader.GetInt64(3) == request.Version;
+        var resultVersion = reader.GetInt64(4);
+        if (!sameCommand) throw new PurchasingException("purchasing.request_idempotency_conflict");
+        return resultVersion;
+    }
+
+    private static async Task InsertRequisitionCommandAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        TenantId tenant, Guid legalEntityId, Guid requisitionId, PurchaseRequisitionCommandRequest request, string commandType,
+        Guid actor, long resultVersion, CancellationToken ct)
+    {
+        await using var insert = new NpgsqlCommand("insert into business_purchasing.purchase_requisition_command(tenant_id,legal_entity_id,requisition_id,id,idempotency_key,command_type,actor_id,request_version,result_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing", connection, transaction);
+        Add(insert, tenant.Value, legalEntityId, requisitionId, Uuid7.NewGuid(), request.IdempotencyKey, commandType, actor,
+            request.Version, resultVersion);
+        if (await insert.ExecuteNonQueryAsync(ct) == 0)
+        {
+            var replayed = await ReadRequisitionCommandReplayAsync(connection, transaction, tenant, legalEntityId, requisitionId,
+                request, commandType, actor, ct);
+            if (replayed is null) throw new PurchasingException("purchasing.request_idempotency_conflict");
+        }
     }
 
     public async Task<PurchaseRequisitionView?> GetRequisitionAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await SetTenantAsync(connection, null, tenant, ct);
         return await ReadRequisitionAsync(connection, null, tenant, legalEntityId, id, ct);
+    }
+
+    public async Task<PurchaseRequisitionWorkPage> ListMyWorkAsync(TenantId tenant, Guid legalEntityId,
+        PlatformApprovalWorkPage eligibleApprovals, CancellationToken ct)
+    {
+        var references = eligibleApprovals.Items;
+        if (references.Count == 0) return new([], eligibleApprovals.NextBefore, eligibleApprovals.NextBeforeId);
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+        const string sql = """
+            with eligible as (
+                select * from unnest($3::uuid[],$4::uuid[],$5::bigint[])
+                    as item(approval_request_id,requisition_id,resource_version)
+            )
+            select r.id,r.requested_date,r.currency_code,r.total_amount,r.row_version,r.state,r.approval_request_id,
+                coalesce(first_line.description,'')
+            from eligible e
+            join business_purchasing.purchase_requisition r
+              on r.tenant_id=$1 and r.legal_entity_id=$2 and r.id=e.requisition_id
+             and r.approval_request_id=e.approval_request_id and r.row_version=e.resource_version
+            left join lateral (
+                select line.description
+                from business_purchasing.purchase_requisition_line line
+                where line.tenant_id=r.tenant_id and line.legal_entity_id=r.legal_entity_id
+                  and line.requisition_id=r.id
+                order by line.sequence
+                limit 1
+            ) first_line on true
+            where r.state='PendingApproval' and r.approval_state='Pending'
+            order by r.requested_date desc,r.id desc
+            """;
+        var result = new List<PurchaseRequisitionWorkItem>(references.Count);
+        await using (var command = new NpgsqlCommand(sql, connection, transaction))
+        {
+            Add(command, tenant.Value, legalEntityId, references.Select(reference => reference.ApprovalRequestId).ToArray(),
+                references.Select(reference => reference.OwnerEntityId).ToArray(),
+                references.Select(reference => reference.ResourceVersion).ToArray());
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                result.Add(new(reader.GetGuid(0), reader.GetFieldValue<DateOnly>(1), reader.GetString(2),
+                    reader.GetDecimal(3), reader.GetInt64(4), reader.GetString(5), reader.GetGuid(6), reader.GetString(7)));
+        }
+        await transaction.CommitAsync(ct);
+        return new(result, eligibleApprovals.NextBefore, eligibleApprovals.NextBeforeId);
     }
 
     public async Task<Guid> ConvertRequisitionAsync(TenantId tenant, Guid actor, Guid legalEntityId, Guid id, ConvertPurchaseRequisitionRequest request, CancellationToken ct)

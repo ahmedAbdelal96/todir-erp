@@ -12,6 +12,7 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
     ISupportHandoffCompletionInterceptor? completionInterceptor = null)
 {
     private static readonly JsonSerializerOptions HandoffJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions AssignmentEventJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ReferenceModules = new(StringComparer.OrdinalIgnoreCase) { "sales", "invoicing", "inventory", "service", "quality", "crm", "payments", "purchasing" };
     private static readonly HashSet<string> HandoffCapabilities = new(StringComparer.OrdinalIgnoreCase) { "service", "quality", "returns", "refunds", "crm" };
 
@@ -122,10 +123,93 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); await using var command = new NpgsqlCommand("select c.id,c.case_number,c.customer_party_id,c.subject,c.status,c.priority,c.severity,c.channel,c.assigned_agent_id,c.created_at,c.updated_at from business_support.support_case c join business_support.support_queue q on q.tenant_id=c.tenant_id and q.id=c.assigned_queue_id where c.tenant_id=$1 and c.assigned_queue_id=$2 and c.status in ('New','Open') order by case c.priority when 'Critical' then 0 when 'High' then 1 when 'Normal' then 2 else 3 end,c.updated_at,c.id limit 100", connection, transaction); Add(command, tenantId.Value, queueId); await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportCaseSummary>(); while (await reader.ReadAsync(ct)) result.Add(ReadSummary(reader)); await reader.CloseAsync(); await transaction.CommitAsync(ct); return result;
     }
 
+    public Task<SupportWorkPage> GetMyWorkAsync(TenantId tenantId, Guid actorId, Guid legalEntityId, int? pageSize, string? cursor, CancellationToken ct) =>
+        GetWorkPageAsync(tenantId, actorId, legalEntityId, null, pageSize, cursor, ct);
+
+    public Task<SupportWorkPage> GetQueueWorkPageAsync(TenantId tenantId, Guid actorId, Guid legalEntityId, Guid queueId, int? pageSize, string? cursor, CancellationToken ct) =>
+        GetWorkPageAsync(tenantId, actorId, legalEntityId, queueId, pageSize, cursor, ct);
+
+    public async Task<IReadOnlyCollection<SupportWorkQueueView>> ListMyWorkQueuesAsync(TenantId tenantId, Guid actorId, Guid legalEntityId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select q.id,q.name from business_support.support_queue_member m join business_support.support_queue q on q.tenant_id=m.tenant_id and q.id=m.queue_id where m.tenant_id=$1 and m.agent_id=$2 and q.status='Active' and exists(select 1 from business_support.support_case c where c.tenant_id=q.tenant_id and c.assigned_queue_id=q.id and c.legal_entity_id=$3 and c.status in ('New','Open')) order by q.name,q.id limit 100", connection, transaction);
+        Add(command, tenantId.Value, actorId, legalEntityId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var rows = new List<SupportWorkQueueView>();
+        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1)));
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return rows;
+    }
+
+    private async Task<SupportWorkPage> GetWorkPageAsync(TenantId tenantId, Guid actorId, Guid legalEntityId, Guid? queueId, int? requestedSize, string? cursor, CancellationToken ct)
+    {
+        var size = Math.Clamp(requestedSize ?? 25, 1, 100);
+        DateTimeOffset? before = null;
+        Guid? beforeId = null;
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            try { var parts = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(cursor)).Split('|'); before = DateTimeOffset.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture); beforeId = Guid.Parse(parts[1]); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException) { throw new SupportException("support.work_cursor_invalid"); }
+        }
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        if (queueId is not null)
+        {
+            await using var membership = new NpgsqlCommand("select 1 from business_support.support_queue_member m join business_support.support_queue q on q.tenant_id=m.tenant_id and q.id=m.queue_id where m.tenant_id=$1 and m.queue_id=$2 and m.agent_id=$3 and q.status='Active'", connection, transaction);
+            Add(membership, tenantId.Value, queueId.Value, actorId);
+            if (await membership.ExecuteScalarAsync(ct) is null) throw new SupportException("support.queue_access_denied");
+        }
+        var sql = """
+            select c.id,c.case_number,c.subject,c.status,c.priority,c.severity,c.assigned_queue_id,
+                   coalesce(s.next_response_due_at,s.resolution_due_at),assignment.reason,c.updated_at,q.name,assignee.display_name
+            from business_support.support_case c
+            left join business_support.support_case_sla s on s.tenant_id=c.tenant_id and s.case_id=c.id
+            left join business_support.support_queue q on q.tenant_id=c.tenant_id and q.id=c.assigned_queue_id
+            left join platform.membership assignee on assignee.tenant_id=c.tenant_id and assignee.identity_id=c.assigned_agent_id and assignee.status='Active'
+            left join lateral (select a.reason from business_support.support_case_assignment a where a.tenant_id=c.tenant_id and a.case_id=c.id order by a.assigned_at desc,a.id desc limit 1) assignment on true
+            where c.tenant_id=$1 and c.legal_entity_id=$2 and c.status in ('New','Open')
+              and (($3::uuid is null and c.assigned_agent_id=$4) or ($3::uuid is not null and c.assigned_queue_id=$3))
+              and ($5::timestamptz is null or (c.updated_at,c.id)<($5,$6))
+            order by c.updated_at desc,c.id desc limit $7
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        Add(command, tenantId.Value, legalEntityId, (object?)queueId ?? DBNull.Value, actorId, (object?)before ?? DBNull.Value, (object?)beforeId ?? DBNull.Value, size + 1);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var rows = new List<(SupportWorkItemView Item, DateTimeOffset Updated)>();
+        while (await reader.ReadAsync(ct))
+        {
+            var status = reader.GetString(3);
+            rows.Add((new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), status, reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetGuid(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.IsDBNull(8) ? null : reader.GetString(8), status == "New" ? "triage" : "continue", reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11)), reader.GetFieldValue<DateTimeOffset>(9)));
+        }
+        await reader.CloseAsync();
+        var hasMore = rows.Count > size;
+        if (hasMore) rows.RemoveAt(rows.Count - 1);
+        string? next = null;
+        if (hasMore && rows.Count > 0)
+        {
+            next = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{rows[^1].Updated.ToString("O", System.Globalization.CultureInfo.InvariantCulture)}|{rows[^1].Item.CaseId:D}"));
+        }
+        await transaction.CommitAsync(ct);
+        return new(rows.Select(x => x.Item).ToArray(), next);
+    }
+
     public async Task<SupportCaseSummary> AssignNextAsync(TenantId tenantId, Guid actorId, Guid queueId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct); var now = DateTimeOffset.UtcNow;
-        await using var update = new NpgsqlCommand("with candidate as (select c.id from business_support.support_case c where c.tenant_id=$1 and c.assigned_queue_id=$2 and c.assigned_agent_id is null and c.status in ('New','Open') order by case c.priority when 'Critical' then 0 when 'High' then 1 when 'Normal' then 2 else 3 end,c.updated_at,c.id for update skip locked limit 1) update business_support.support_case c set assigned_agent_id=$3,status=case when c.status='New' then 'Open' else c.status end,updated_at=$4 from candidate where c.tenant_id=$1 and c.id=candidate.id returning c.id,c.case_number,c.customer_party_id,c.subject,c.status,c.priority,c.severity,c.channel,c.assigned_agent_id,c.created_at,c.updated_at", connection, transaction); Add(update, tenantId.Value, queueId, actorId, now); await using var reader = await update.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.queue_empty"); var result = ReadSummary(reader); await reader.CloseAsync(); await using var history = new NpgsqlCommand("insert into business_support.support_case_assignment(tenant_id,id,case_id,agent_id,reason,assigned_by,assigned_at) values($1,$2,$3,$4,'queue_assign_next',$4,$5)", connection, transaction); Add(history, tenantId.Value, Guid.CreateVersion7(), result.Id, actorId, now); await history.ExecuteNonQueryAsync(ct); await using var stateHistory = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,'New','Open','queue_assign_next',$4,$5) on conflict do nothing", connection, transaction); Add(stateHistory, tenantId.Value, Guid.CreateVersion7(), result.Id, actorId, now); await stateHistory.ExecuteNonQueryAsync(ct); await transaction.CommitAsync(ct); return result;
+        await using var update = new NpgsqlCommand("with candidate as (select c.id from business_support.support_case c where c.tenant_id=$1 and c.assigned_queue_id=$2 and c.assigned_agent_id is null and c.status in ('New','Open') order by case c.priority when 'Critical' then 0 when 'High' then 1 when 'Normal' then 2 else 3 end,c.updated_at,c.id for update skip locked limit 1) update business_support.support_case c set assigned_agent_id=$3,status=case when c.status='New' then 'Open' else c.status end,updated_at=$4 from candidate where c.tenant_id=$1 and c.id=candidate.id returning c.id,c.case_number,c.customer_party_id,c.subject,c.status,c.priority,c.severity,c.channel,c.assigned_agent_id,c.created_at,c.updated_at,c.legal_entity_id", connection, transaction); Add(update, tenantId.Value, queueId, actorId, now); await using var reader = await update.ExecuteReaderAsync(ct); if (!await reader.ReadAsync(ct)) throw new SupportException("support.queue_empty"); var result = ReadSummary(reader); var legalEntityId = reader.GetGuid(11); await reader.CloseAsync(); var assignmentId = Guid.CreateVersion7(); await using var history = new NpgsqlCommand("insert into business_support.support_case_assignment(tenant_id,id,case_id,agent_id,reason,assigned_by,assigned_at) values($1,$2,$3,$4,'queue_assign_next',$4,$5)", connection, transaction); Add(history, tenantId.Value, assignmentId, result.Id, actorId, now); await history.ExecuteNonQueryAsync(ct); await using var stateHistory = new NpgsqlCommand("insert into business_support.support_case_state_history(tenant_id,id,case_id,from_status,to_status,reason,actor_id,occurred_at) values($1,$2,$3,'New','Open','queue_assign_next',$4,$5) on conflict do nothing", connection, transaction); Add(stateHistory, tenantId.Value, Guid.CreateVersion7(), result.Id, actorId, now); await stateHistory.ExecuteNonQueryAsync(ct); await EmitAssignmentEventAsync(connection, transaction, tenantId, assignmentId, result.Id, legalEntityId, actorId, now, ct); await transaction.CommitAsync(ct); return result;
+    }
+
+    private static async Task EmitAssignmentEventAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId,
+        Guid assignmentId, Guid caseId, Guid legalEntityId, Guid recipientIdentityId, DateTimeOffset assignedAt, CancellationToken ct)
+    {
+        var payload = JsonSerializer.Serialize(new { assignmentId, caseId, legalEntityId, recipientIdentityId, assignedActorIdentityId = recipientIdentityId, assignedAt }, AssignmentEventJsonOptions);
+        await using var command = new NpgsqlCommand("insert into platform.outbox_message(id,message_type,payload,tenant_id,occurred_at,correlation_id,causation_id,source_module,status,attempts) values($1,'SupportCaseAssignedV1',$2::jsonb,$3,$4,$5,$6,'support','Pending',0)", connection, transaction);
+        Add(command, Guid.CreateVersion7(), payload, tenantId.Value, assignedAt, assignmentId, assignmentId);
+        await command.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<SupportPresenceView> SetPresenceAsync(TenantId tenantId, Guid agentId, SetSupportPresenceRequest request, CancellationToken ct)

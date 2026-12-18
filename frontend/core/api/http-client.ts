@@ -122,6 +122,9 @@ export async function httpClient<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("erp:session-expired"));
+    }
     let problemDetails: ApiProblemDetails | undefined;
     let message = `API request failed with status ${response.status}`;
 

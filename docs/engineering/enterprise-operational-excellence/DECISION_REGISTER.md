@@ -1,4 +1,4 @@
-# EOE-P0-R1 Decision Register
+# EOE-P1-01 Decision Register — current decisions
 
 | ID | Decision | Status | Rationale / consequence |
 |---|---|---|---|
@@ -8,7 +8,7 @@
 | EOE-D04 | Notifications and actionable work are separate | Approved | Reading an alert cannot approve, post, close, or cancel a business resource. |
 | EOE-D05 | Existing notification storage is extended additively | Approved direction | Preserve delivery evidence while adding occurrence, recipient/read, lease, and reconciliation semantics. |
 | EOE-D06 | External channels stay behind Communication | Approved | First slice is durable in-app only; email/SMS/push are separately gated. |
-| EOE-D07 | First implementation slice is Purchasing requisition approval + in-app My Work | Closed for P1 planning | Purchasing already owns requisition lifecycle and current approval command; this proves routing without inventing a stock threshold. |
+| EOE-D07 | First implementation slice is Purchasing requisition approval + in-app My Work | P1-01 authorized; implementation in progress | Purchasing owns requisition lifecycle and decision commands; the first runtime slices correct transaction/authorization integrity before adding routing, notifications, and My Work. |
 | EOE-D08 | HR is optional for operational routing | Approved | Small companies use explicit setup; no fabricated manager hierarchy. |
 | EOE-D09 | Unknown/ambiguous routing is a durable exception | Approved safety rule | Never broadcast or fall back to an administrator. |
 | EOE-D10 | Analysis evidence must use current source truth | Closed as documentation correction | Stale P0 claims are superseded by current module/worker/source evidence. |
@@ -16,12 +16,17 @@
 | EOE-D12 | Low-stock/replenishment is deferred | Closed for R1 | No authoritative metric, threshold owner, UOM, recovery, or pending-supply policy exists in current source. Do not implement a guessed policy. |
 | EOE-D13 | First notification transport is durable in-app with bounded polling | Closed for R1 | It provides reliable user value without adding unmeasured realtime/session infrastructure. Polling never renews a session. |
 | EOE-D14 | No new warehouse ACL in first slice | Closed for R1 | Existing branch/legal-entity authorization remains the access boundary; responsibility is not access. |
-| EOE-D15 | Approval owner for first slice | Closed for R1 | Purchasing owns requisition state and `purchasing.request.approve` eligibility; Platform Approval coordinates request/delegation. No arbitrary assignee is invented. |
+| EOE-D15 | Approval owner for first slice | Approved | Purchasing owns requisition state and `purchasing.request.approve` eligibility; Platform Approval coordinates request/delegation. P1-01 adds explicit named or configured-pool responsibility; permission alone is not assignment. |
+| EOE-D16 | Purchasing and Platform Approval decision consistency | Approved and implemented; acceptance in progress | Both modules share the caller's PostgreSQL transaction through `ITransactionalPlatformApprovalCapability`; Purchasing locks and version-checks owner state before mutation, includes Planning reservation, and records stable command outcomes. Fault, stale, replay, and approve/reject race probes passed on disposable PostgreSQL. |
+| EOE-D17 | Approval pool semantics | Approved for P1-01 | Any currently eligible explicitly configured pool member may decide. No claim table is added; the owner row lock and versioned decision enforce a single winner. |
+| EOE-D18 | Purchasing command replay | Approved and implemented; acceptance in progress | An append-only `purchase_requisition_command` row stores actor, command, request/result versions, and idempotency key in the owner transaction. Replays return the original result; conflicting key use fails closed. |
+| EOE-D19 | An outbox route event remains actionable after source-transaction rebinding | Approved and implemented; API/Worker acceptance passed | The Worker validates current policy and resource version, then treats an already-current pending policy binding as successful idempotent delivery. It must not require its own update to have changed a row. |
+| EOE-D20 | Notification visibility follows current responsibility and permission | Approved and implemented; expiration/reassignment acceptance passed; full R12 acceptance remains open | Validate recipients at occurrence creation and recheck active identity, membership, current effective policy membership, and scoped approval permission on inbox count, page, and mark-read. Real API/Worker/browser evidence proves old-recipient denial after responsibility expiry/reassignment and preserves successor notification/read history. Permission-only revocation, suspended membership, concurrency/replay, and cross-tenant/entity isolation remain unverified. |
 
-## Prerequisites before P1 implementation
+## Historical P0 prerequisites — superseded by EOE-P1-01 execution
 
-1. Replace the platform approval unknown-owner `expenses.approve` default with a fail-closed registered-owner error.
-2. Confirm the retention/privacy policy for historical notification and delivery evidence as an implementation decision within the existing additive schema.
-3. Define an explicit Purchasing pool/claim policy only if product acceptance requires pooled work; current first slice may use eligible approvers without inventing a universal assignee table.
+1. The unknown-owner fallback has been replaced by a registered owner/entity permission map and focused positive/negative tests.
+2. Notification retention continues to follow existing platform audit/retention policy; the migration will preserve historical rows and add only owned semantics. Legal retention periods remain outside this platform-wide slice.
+3. P1-01 explicitly adopts any-eligible-member pool semantics and does not introduce generic claims.
 
-Ordinary implementation choices remain with the senior implementation owner. None of these prerequisites authorizes P1 implementation in this mission.
+P1-01 implementation is authorized by the current mission. Remaining gates are tracked in `ACCEPTANCE_AND_VERIFICATION_MATRIX.md` and `EXECUTION_CHECKPOINT.md`; this register does not mark the mission complete.

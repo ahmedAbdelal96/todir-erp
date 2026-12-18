@@ -46,12 +46,14 @@ import { useNavigationPreferences } from "./use-navigation-preferences.ts";
 import { Dialog } from "../../components/primitives/dialog.tsx";
 import { Tooltip, TooltipTrigger } from "../../components/primitives/tooltip.tsx";
 import { useSessionActivity, type SessionTiming } from "./use-session-activity.ts";
+import { NotificationBell } from "./notification-bell.tsx";
 
 type Screen = "loading" | "signed-out" | "authenticated" | "forbidden" | "error";
 type Session = {
   authenticated: boolean;
   tenantId: string;
   identityId: string;
+  membershipId?: string | undefined;
   memberships?: Array<{ id: string; tenantId: string; displayName: string }> | undefined;
   context: { displayName?: string; legalEntities: Array<{ id: string; code: string; name: string; timeZone: string; locale: string }>; branches: Array<{ id: string; legalEntityId: string; code: string; name: string }> };
   session?: { inactivityExpiresAt: string; reauthenticationExpiresAt: string } | undefined;
@@ -368,7 +370,7 @@ export function AppShell() {
       if (sequence !== loadSessionSequenceRef.current) return;
       setSessionTiming(session.session ? { inactivityExpiresAt: session.session.inactivityExpiresAt, reauthenticationExpiresAt: session.session.reauthenticationExpiresAt } : null);
       const identityId = session.identityId || session.memberships?.[0]?.id || "";
-      const membershipId = session.memberships?.[0]?.id || "";
+      const membershipId = session.membershipId || session.memberships?.[0]?.id || "";
       setActiveTenantId(session.tenantId);
       setActiveIdentityId(identityId);
       setActiveMembershipId(membershipId);
@@ -432,6 +434,12 @@ export function AppShell() {
   }
 
   useEffect(() => { void loadSession(); }, []);
+
+  useEffect(() => {
+    const handleSessionExpired = () => { void loadSession(); };
+    window.addEventListener("erp:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("erp:session-expired", handleSessionExpired);
+  }, []);
 
   async function switchOrganization(nextLegalEntity: string, nextBranch: string) {
     const currentSeq = ++orgSwitchSequenceCounter;
@@ -773,6 +781,12 @@ export function AppShell() {
           </button>
 
           {/* Consolidated User Menu */}
+          <NotificationBell tenantId={activeTenantId} membershipId={activeMembershipId} legalEntityId={legalEntity} />
+          {permissions.hasAnyPermission("purchasing.request.read", "support.case.read") ? (
+            <Link className="topbar-icon-btn" to="/my-work" aria-label={t("common:notifications.myWork")} title={t("common:notifications.myWork")}>
+              <span aria-hidden="true">✓</span>
+            </Link>
+          ) : null}
           <UserMenu
             userName={t("common:shell.administrator")}
             userEmail={userEmail}
@@ -1027,7 +1041,7 @@ export function AppShell() {
         <main className="content" aria-live="polite">
           {contextError ? <div className="error" role="alert">{contextError}</div> : null}
           <Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "var(--color-content-muted)" }}>{labels.loading}</div>}>
-            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntityTimeZone: activeLegalEntity?.timeZone, legalEntities, branches, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId } satisfies WorkspaceOutletContext} />
+            <Outlet context={{ density, legalEntityId: legalEntity, legalEntityCode: activeLegalEntity?.code, legalEntityName: activeLegalEntity?.name, legalEntityTimeZone: activeLegalEntity?.timeZone, legalEntities, branches, branchId: branch, permissions, effectiveAccess: effectiveAccess ?? undefined, tenantId: activeTenantId, userId: activeIdentityId, membershipId: activeMembershipId } satisfies WorkspaceOutletContext} />
           </Suspense>
         </main>
       </div>

@@ -204,7 +204,7 @@ All development and defect discovery happen locally. Use local builds, tests, Do
 
 Before changing anything, inspect the repository and current status, read the applicable scoped manual and canonical architecture/module/API/ADR documents, inspect implementation and tests, identify ownership/dependencies/boundaries, then plan. Implement only approved scope, verify it, self-review it, fix clear in-scope defects, and re-verify. Compilation alone is not completion. Never weaken a security or architecture test to make a gate pass.
 
-For a user-visible runtime journey, final acceptance uses the real frontend, real API, real PostgreSQL, and canonical Development Seed. Use the existing project Development database for ordinary non-destructive development and focused acceptance; do not create a database or container per test. Use one reusable disposable local database for a bounded acceptance batch only when clean-state, migration, destructive, or isolation proof genuinely requires it. Never reset or mutate shared development data destructively to satisfy a fixture. Mocks, Storybook, fixtures, and synthetic screenshots support development but cannot replace real-stack proof. Open and inspect every acceptance screenshot before reporting it. Check actual record counts and business states, Arabic copy, RTL, mobile overflow, empty/loading/error states, permissions, technical leaks, safe destructive actions, and consistency between screenshots and reported results. If evidence exposes a defect, correct it and recapture it. Do not claim a populated, completed, or isolated scenario from evidence that only shows a partial state.
+For a user-visible runtime journey, final acceptance uses the real frontend, real API, canonical local Development PostgreSQL database, and canonical Development Seed. Follow Section 12.4 for local database and service-use policy. Open and inspect every acceptance screenshot before reporting it. Check actual record counts and business states, Arabic copy, RTL, mobile overflow, empty/loading/error states, permissions, technical leaks, safe destructive actions, and consistency between screenshots and reported results. If evidence exposes a defect, correct it and recapture it. Do not claim a populated, completed, or isolated scenario from evidence that only shows a partial state.
 
 When a disposable PostgreSQL acceptance container is genuinely required, use `backend/DbMigrator/Database/disposable-postgres-acceptance.ps1` or an equally verified runner: verify that the owned storage path is writable, use `--rm` and an owned temporary bind mount at the image's data-volume path, never leave anonymous Docker volumes, and clean the exact test-ID-owned container and storage in `finally`, including on allocation or startup failure. Do not impose an arbitrary fixed free-space threshold. Before reusing a test ID, remove only its verified owned leftovers. Never remove the main `todir` database or shared volume. Verify a repeated disposable run leaves no owned containers, volumes, or data directories. A skill reminder alone is not evidence of cleanup.
 
@@ -241,100 +241,40 @@ Code comments are English and explain why: business invariants, security, perfor
 
 Before reporting, review scope, ownership, boundaries, data integrity, tenant/RLS security, permissions, API contracts, query/index behavior, performance, tests, documentation, warnings, stale code, and temporary artifacts. Confirm that every reported verification and evidence item follows the last relevant change. A module completion report must identify the canonical pack, business journeys, architecture decisions, database/migration and seed results, security and tenant isolation, API contracts, real browser/UX evidence, exact test totals, deferred scope, genuine external limitations, changed files, commit SHA, and remote status. Report exact PASS/FAIL results and decisions still needed. Never claim unmeasured coverage, a passing gate, or completion while an in-scope defect can reasonably be fixed in the current mission.
 
-# 12. Fast execution mode
+# 12. Authoritative execution workflow
 
-This instruction controls HOW every mission is executed across the entire repository. It does NOT reduce correctness, security, business completeness, or final verification. Its purpose is to prevent over-analysis, repeated reading, repeated test loops, benchmark rabbit holes, and unnecessary repository exploration.
+This section is the single execution workflow for the repository. It controls how work is performed without reducing correctness, security, business completeness, or required acceptance coverage.
 
-### 12.1 One-pass study
+### 12.1 Mission profile
 
-Read root `AGENTS.md`, the applicable scoped manual (`backend/AGENTS.md` or `frontend/AGENTS.md`), the canonical Module Pack under `docs/modules/`, and directly relevant existing code. ONE focused pass is enough. Do NOT repeatedly reread the full Pack or the same source files unless a concrete failing behavior requires it. Do NOT explore unrelated modules "for completeness". After the first pass, produce internally a short gap list and start implementation immediately.
+Classify the authorized task by its actual dependency and behavior impact. Use the narrowest profile that covers the change.
 
-### 12.2 Gap-driven execution
+- **Small isolated correction** — inspect the owning code and direct callers, run the focused unit or component test, then run relevant formatting, type, or build checks. Add a broader test only when the changed behavior crosses its boundary.
+- **Bounded feature or workflow** — establish the canonical requirement, reuse path, ownership, lifecycle and failure cases, API and UX expectations, and measurable acceptance scenarios before implementation. Verify the changed persistence/API/UI path and its security, business-state, and runtime effects.
+- **Shared platform or cross-module change** — map affected consumers and contracts, verify architecture and compatibility, then test representative consumers and security/isolation boundaries. Use one integrated runtime batch where required.
+- **Full module or release acceptance** — follow the full canonical Module Pack and mandatory release gates, including the complete capability chain, migrations, seed, security, integration, performance where required, and real user journeys.
 
-Before coding, identify only:
+A targeted pass is reported as targeted. It is never described as a full-suite, module, or release pass.
 
-- what already exists and is correct;
-- what is missing;
-- what is wrong;
-- what must be proven before completion.
+### 12.2 Focused discovery and pre-execution quality
 
-Work ONLY on those gaps. Do not rebuild working areas. Do not redesign already-approved architecture. Do not clean unrelated code. Do not refactor for taste.
+Read applicable manuals, canonical Module Pack, directly relevant architecture/API/ADR decisions, code, and tests in one focused pass. Establish what is correct, missing, wrong, and required for proof. Before substantial implementation, identify the canonical business requirement, capabilities to reuse, ownership and integration boundaries, lifecycle and failure scenarios, API and UX expectations, and acceptance tests with measurable outcomes. Resolve ordinary implementation choices independently. Stop only for a material locked product, legal, security, or architecture decision. Begin implementation or a focused test as soon as the gap is clear. Avoid unrelated exploration and repeated reads without a concrete new question.
 
-### 12.3 Analysis must end in action
+### 12.3 Test selection and execution
 
-Do not spend long periods studying without changing or verifying something. After understanding a requirement, immediately do one of: implement it, test it, or inspect the exact code path that blocks it. Avoid broad speculative analysis.
+Select tests from the actual changed dependencies and behavior. Run focused checks during implementation. Prepare related acceptance scenarios before starting runtime services. Reuse compatible configured local Development services and build outputs. Keep backend and browser stages independently selectable when the existing runner supports them. Batch related corrections, diagnose the first failure from its output and logs, and do not rerun an unchanged failing command. After a later fix, rerun every affected oracle. Run the broader final gate once after the last meaningful change whenever the task profile requires it.
 
-### 12.4 No repeated command loops
+### 12.4 Local Development database and runtime policy
 
-If the SAME test or command fails twice: STOP rerunning it unchanged. Instead: inspect the exact error, inspect the relevant log, inspect the exact implementation path, make one targeted fix, and rerun the focused test. Do not run the same failing Playwright/test command multiple times hoping behavior changes.
+The configured local TODIR Development database is canonical for ordinary development, forward migrations, seed updates, integration testing, and browser acceptance. Its data is disposable Development/Seed data. Verify the Development environment and exact local connection target before connecting. Reuse configured PostgreSQL, RabbitMQ, Redis, API, Worker, and frontend services. Existing configured project services may be started and reused when stopped. Do not automatically create replacement databases, containers, repository copies, worktrees, or parallel environments. Acceptance preflight must separate dependencies required by the selected stage, and a backend-only scenario must not require the frontend unless it calls for it. Do not fully migrate and reseed before every feature or test. Keep fixtures deterministic, scoped, and cleaned up without destructive resets. A temporary isolated database is allowed only for a specifically required fresh-install, historical-upgrade, destructive-recovery, or equivalent release-level verification. Any reset of the canonical database requires prior Product Owner confirmation and retains the canonical database name. Application security, RLS, authorization, migration integrity, financial integrity, and business correctness remain mandatory.
 
-### 12.5 Focused tests during development
+### 12.5 Runtime reuse, build validity, and evidence
 
-During implementation, run only tests relevant to the code being changed (e.g. changed FinBase component → FinBase unit test only; changed entity-context → entity-context + affected module tests; changed one E2E flow → that exact E2E flow). Do NOT run the full repository test suite after every edit.
+Reuse a running service only after checking that its configuration, schema, seed, source build, and test selection are compatible with the scenario. Reuse build output only when a source-derived fingerprint covers relevant inputs and the expected output exists. Resume a saved run only when its run identity, scenario selection, environment mode, and compatibility metadata match. Record stage timings, outcomes, and resource ownership where the runner supports durable evidence. Cleanup may touch only resources created by that run and must verify their removal. Evidence predating a change is reusable only when that change cannot affect the proven behavior. Inspect generated reports and screenshots before citing them.
 
-### 12.6 Full gates only once at the end
+### 12.6 Proportional quality and final reconciliation
 
-The full gate belongs strictly after the LAST meaningful change. Only then run the full suite: build, architecture, localization, typecheck, unit tests, API drift, integration/security where applicable, full Playwright, release gates, and git diff checks. If the final gate exposes a defect: fix the defect, rerun only affected checks, and then execute one fresh final gate.
-
-### 12.7 Environment debugging limit
-
-Do not spend hours investigating Windows, Docker, WSL, antivirus, Code Integrity, ports, SDK installation, or local machine internals unless the environment truly blocks the mission. First prefer: an already-working local service, an existing clean database, the repository's approved commands, and the simplest supported local path. If an environment issue is unrelated to product implementation, do not turn it into a subsystem investigation.
-
-### 12.8 No performance rabbit holes
-
-Do not create large-scale benchmarks, loaders, synthetic datasets, staging frameworks, or tuning experiments unless the Product Owner explicitly requests a Performance Hardening mission. Normal module implementation requires only: pagination, bounded queries, indexes, no obvious N+1, reasonable query plans, and normal responsive UI behavior. Large-scale certification is separate.
-
-### 12.9 No premature polish
-
-Order of work:
-
-```text
-business correctness
-→ persistence/API correctness
-→ integration
-→ core UX
-→ localization/responsiveness
-→ visual polish
-→ final verification
-```
-
-Do not spend long periods polishing screenshots before the workflow actually works.
-
-### 12.10 Reuse approved patterns
-
-When TODIR already has an approved implementation pattern, reuse it (repository/service structure, TanStack Query setup, dialogs, tables/cards, localization, error mapping, pagination, entity context, permissions). Do not research or invent a new pattern unless the existing pattern genuinely cannot satisfy the requirement.
-
-### 12.11 Do not implement future modules
-
-Stay inside the current module. If the Pack mentions future integrations, provide contracts/seams/tests only where required. Do not build future modules to prove readiness.
-
-### 12.12 Autonomous senior decisions
-
-For ordinary implementation choices, MAKE THE SENIOR DECISION YOURSELF. Do not stop to ask the Product Owner about normal naming, normal UI placement, obvious validation, ordinary component structure, standard API wiring, or routine test organization. Ask only when there is a genuine product/domain decision with multiple materially different business outcomes.
-
-### 12.13 Silent execution and truthful interruption reporting
-
-Do not send progress narration such as "I am now inspecting...", "I will next review...", "the test is still running...", or "I will verify when it completes...". Continue working silently. Return only with `COMPLETE`, `BLOCKED`, `INTERRUPTED`, or `NOT COMPLETE` as defined in Section 1.4. A technical session/tool limit is `INTERRUPTED`, never successful completion; persist or reference the latest checkpoint and the exact resumable next action. A genuine external blocker is reported only after independent authorized work is exhausted.
-
-### 12.14 Execution target
-
-The goal is NOT maximum analysis. The goal is:
-
-```text
-MINIMUM NECESSARY ANALYSIS + CORRECT IMPLEMENTATION + STRONG FINAL PROOF
-```
-
-Prefer completing a correct vertical slice over studying every possible future edge case.
-
-### 12.15 Anti-loop self-check
-
-Before any repeated read/test/tool action ask: _"Will this produce new information?"_ If NO, do not run it.
-Before creating any new abstraction/tool/test harness ask: _"Is this required to ship the current mission?"_ If NO, do not build it.
-Before touching an already-passed area ask: _"Do I have a concrete regression or requirement gap?"_ If NO, leave it alone.
-
-### 12.16 Final mission reconciliation
-
-Before the final response, reconcile the original authorized request against the internal coverage matrix and the actual diff. For every applicable requirement, confirm implementation, relevant automated tests, real integration/runtime evidence where required, security/authorization and isolation, persisted business outcomes, seed coverage, and post-change verification. Reuse earlier evidence only when the final changes cannot invalidate it. If a final gate exposes an in-scope defect, fix it, rerun the affected checks, and perform one fresh final gate before reporting. Report unrelated repository failures separately and never claim whole-repository release readiness while mandatory global gates are red.
+Preserve required business integrity, security, tenant/entity isolation, migration, architecture, performance, localization, accessibility, and release gates for the selected task profile. Do not create speculative refactors, benchmarks, datasets, infrastructure, or tests outside the authorized scope. Before delivery, compare the request, implementation diff, tests, and evidence. State exact targeted and full-gate results, genuine limitations, and unrelated baseline findings separately. If execution is interrupted, update the existing applicable checkpoint with completed work, remaining work, current blocker, last change, valid evidence, and the next executable action. Use delivery statuses from Section 1.4 accurately.
 
 ## 13. Permanent Product Simplicity and Market-Language Enforcement
 

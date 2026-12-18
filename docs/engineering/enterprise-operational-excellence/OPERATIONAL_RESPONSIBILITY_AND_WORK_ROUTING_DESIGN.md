@@ -31,6 +31,14 @@ P1 uses Purchasing requisition approval only. Purchasing owns requisition lifecy
 
 Inventory receipt/transfer remains an existing owner capability under the concurrent Inventory mission. Low-stock/replenishment is deferred because no authoritative threshold, metric, UOM, recovery, or pending-supply policy was found.
 
+### P1-01 implementation reconciliation — 2026-12-16
+
+The live source now persists effective-dated `Individual` and `Pool` assignment versions in Platform, with tenant/legal-entity ownership, active membership validation, candidate permission explanation, expected-version concurrency, append-only actor/reason history, and revoke/reassignment APIs. The Development Seed gives Atlas an eligible pool and Delta an individual assignee. Assignment still grants no permission. Purchasing settings authorization is required to configure; actual work and decisions independently require `purchasing.request.read` and `purchasing.request.approve` as appropriate.
+
+Submission snapshots the current policy version while holding the same scoped transaction lock used by responsibility mutations. Immediate reassignment rebinds pending Platform approval requests to the new current policy version and records the affected count in audit state. Decision-time checks fail closed for missing/ambiguous/corrupt cardinality, inactive identity/membership, missing permission, expired delegation, requester self-approval, and stale policy snapshot. My Work obtains eligible approval references through a Platform capability, then asks Purchasing to verify owner state and resource version; no Platform path reads Purchasing persistence.
+
+The code path currently supports tenant/legal-entity responsibility because Purchasing requisitions have no authoritative branch scope. Current API/PostgreSQL/RabbitMQ Worker acceptance proves a real requisition can recover after policy expiration: authorized settings show the pending-unrouted count, saving an eligible successor rebinds pending approvals and emits a route event, the former assignee loses notification access, and the successor receives work and can decide. The Worker accepts an already-committed matching policy binding as idempotent success. Future-effective activation boundaries, ambiguity, permission-only revocation, suspended membership, concurrent revoke/reassignment, upgrade, and real-browser acceptance remain unverified. The recovery view lists an authorized count and routes all affected work through the existing assignment configuration; it does not expose owner identifiers or create a generic task queue.
+
 ## Setup and UX specification
 
 ### Responsibility setup

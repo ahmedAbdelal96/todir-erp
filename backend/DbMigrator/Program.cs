@@ -292,7 +292,10 @@ await using (var runtimeLookup = new NpgsqlCommand("select checksum from platfor
 // Arbitrary checksum changes remain fail-closed.
 var knownMigrationChecksumTransitions = new Dictionary<(string ModuleId, string ScriptName), HashSet<string>>
 {
-    [("inventory", "inventory-schema.sql")] = ["d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db"]
+    [("inventory", "inventory-schema.sql")] = ["d8086b4387a76aed8697fc8179866024e8792a8f177e37729ccf123d354c98db"],
+    // This exact later byteset added a privilege for a table created by a separate forward-fix.
+    // Restore the applied baseline and establish that grant after all Expenses privilege revocations.
+    [("expenses", "expenses-forward-fix-runtime-audit-privileges.sql")] = ["625e725a3221abd51c9e5b967d97bc67453d5577019488d1a57ea50ddecd7550"]
 };
 
 // Migration identity is the module plus file name. Normalize previously stored
@@ -410,6 +413,9 @@ foreach (var script in scripts)
         "invoicing-forward-fix-zz-owner-source-contract.sql" => new[] { "business_invoicing.invoice", "business_invoicing.invoice_relationship" },
         "pos-forward-fix-zzz-analysis-source-marker-integrity.sql" => new[] { "business_pos.pos_sale", "business_pos.pos_return", "business_pos.pos_session", "business_pos.pos_register", "business_pos.source_change_marker" },
         "pos-forward-fix-exchanges-role-permissions.sql" => new[] { "platform.tenant", "platform.role", "platform.role_permission" },
+        // This owner migration moves existing inventory-analysis idempotency
+        // keys into a new table; relax FORCE RLS only for its transaction.
+        "analysis-forward-fix-zzzzz-inventory-run-intents.sql" => new[] { "business_analysis.analysis_run", "business_analysis.analysis_definition" },
         "expenses-forward-fix-typed-travel-facts.sql" => new[] { "business_expenses.expense", "business_expenses.mileage_expense_detail", "business_expenses.per_diem_expense_detail" },
         "expenses-forward-fix-deletion-attribution.sql" => new[] { "business_expenses.expense", "business_expenses.expense_deletion_history" },
         // Adding the composite restriction foreign key validates existing rows;
@@ -729,6 +735,7 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("expenses-forward-fix-runtime-grants.sql", StringComparison.Ordinal) => 17,
     _ when fileName.Equals("expenses-forward-fix-runtime-report-grants.sql", StringComparison.Ordinal) => 18,
     _ when fileName.Equals("expenses-forward-fix-deletion-attribution.sql", StringComparison.Ordinal) => 19,
+    _ when fileName.Equals("expenses-forward-fix-budget-reversal-runtime-privilege.sql", StringComparison.Ordinal) => 20,
     // The exchange table is introduced by this forward-fix and must exist before
     // its grants and seeded permission rows are applied on a fresh database.
     _ when fileName.Equals("pos-forward-fix-exchanges.sql", StringComparison.Ordinal) => 4,
@@ -755,6 +762,8 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("support-forward-fix-sla-routing.sql", StringComparison.Ordinal) => 4,
     _ when fileName.Equals("support-forward-fix-handoff-execution.sql", StringComparison.Ordinal) => 6,
     _ when fileName.Equals("support-forward-fix-sla-monitor.sql", StringComparison.Ordinal) => 6,
+    // The dispatcher grants depend on the SLA monitor function and its tables.
+    _ when fileName.Equals("support-forward-fix-z-sla-monitor-dispatcher-permissions.sql", StringComparison.Ordinal) => 7,
     _ => 5
 };
 

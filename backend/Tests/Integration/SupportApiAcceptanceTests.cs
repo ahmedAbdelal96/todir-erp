@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Net.Http.Json;
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -8,6 +9,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Shared.Contracts.Platform;
+using Shared.Primitives.Identifiers;
 using Xunit;
 
 namespace KernelIntegrationTests;
@@ -23,6 +26,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
             ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the support API acceptance gate.");
         var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        var ownsQueueMembership = await EnsureQueueMembershipAsync(adminConnectionString, tenant.TenantId, tenant.QueueId, tenant.AdminIdentityId);
         var idempotencyKey = $"support-api-acceptance-{Guid.CreateVersion7():N}";
         Guid? caseId = null;
         Guid? splitCaseId = null;
@@ -39,8 +43,8 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
         try
         {
-            await LoginAsync(adminClient, "admin@atlas.com", "TodirDev2026!");
-            await LoginAsync(officeClient, "office@atlas.com", "TodirDev2026!");
+            await LoginAsync(adminClient, "admin@atlas.com", SeedPassword());
+            await LoginAsync(officeClient, "office@atlas.com", SeedPassword());
             Assert.Equal(HttpStatusCode.Forbidden, (await officeClient.GetAsync("/api/v1/support/cases")).StatusCode);
 
             var initialListResponse = await adminClient.GetAsync("/api/v1/support/cases");
@@ -95,6 +99,28 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var queueWork = await adminClient.GetAsync($"/api/v1/support/queues/{tenant.QueueId}/work");
             Assert.Equal(HttpStatusCode.OK, queueWork.StatusCode);
             Assert.Contains((await queueWork.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray(), item => item.GetProperty("id").GetGuid() == caseId.Value);
+            var myQueuesResponse = await adminClient.GetAsync($"/api/v1/support/queues/mine?legalEntityId={tenant.LegalEntityId}");
+            Assert.Equal(HttpStatusCode.OK, myQueuesResponse.StatusCode);
+            Assert.Contains((await myQueuesResponse.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray(), queue => queue.GetProperty("id").GetGuid() == tenant.QueueId);
+            var teamWorkResponse = await adminClient.GetAsync($"/api/v1/support/queues/{tenant.QueueId}/work/read?legalEntityId={tenant.LegalEntityId}&pageSize=10");
+            Assert.Equal(HttpStatusCode.OK, teamWorkResponse.StatusCode);
+            Assert.Contains((await teamWorkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            var myWork = await adminClient.GetAsync($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId}&pageSize=10");
+            Assert.Equal(HttpStatusCode.OK, myWork.StatusCode);
+            var myWorkPage = await myWork.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(myWorkPage.TryGetProperty("items", out var myWorkItems));
+            Assert.True(myWorkPage.TryGetProperty("nextCursor", out _));
+            if (myWorkItems.GetArrayLength() > 0)
+            {
+                var fields = myWorkItems[0];
+                Assert.True(fields.TryGetProperty("caseId", out _));
+                Assert.True(fields.TryGetProperty("caseReference", out _));
+                Assert.True(fields.TryGetProperty("title", out _));
+                Assert.True(fields.TryGetProperty("nextAction", out _));
+                Assert.False(fields.TryGetProperty("messages", out _));
+            }
+            var forbiddenQueue = await adminClient.GetAsync($"/api/v1/support/queues/{Guid.CreateVersion7()}/work/read?legalEntityId={tenant.LegalEntityId}");
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenQueue.StatusCode);
             var presence = await SendAsync(adminClient, HttpMethod.Post, "/api/v1/support/agents/me/presence", new { Presence = "Available", CapacityOverride = 5 });
             Assert.Equal(HttpStatusCode.OK, presence.StatusCode);
 
@@ -179,6 +205,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             var assignment = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/assignment", new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Assigned for acceptance" });
             Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
             Assert.Equal("Open", (await assignment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+            Assert.Equal(1, await ReadSupportAssignmentEventCountAsync(adminConnectionString, tenant.TenantId, caseId.Value));
 
             var reply = await SendAsync(adminClient, HttpMethod.Post, $"/api/v1/support/cases/{caseId}/reply", new { Text = "Customer-facing progress update." }, ("Idempotency-Key", $"reply-{Guid.CreateVersion7():N}"));
             Assert.Equal(HttpStatusCode.Created, reply.StatusCode);
@@ -224,9 +251,406 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
             }
             if (caseId is { } createdCase)
                 await DeleteCaseAsync(adminConnectionString, tenant.TenantId, createdCase);
+            if (ownsQueueMembership)
+                await DeleteQueueMembershipAsync(adminConnectionString, tenant.TenantId, tenant.QueueId, tenant.AdminIdentityId);
             if (knowledgeArticleId is { } articleId)
                 await DeleteKnowledgeArticleAsync(adminConnectionString, tenant.TenantId, articleId);
             await DeleteOwnerHandoffObjectsAsync(adminConnectionString, tenant.TenantId, qualityIssueId, serviceRequestId);
+        }
+    }
+
+    [Fact]
+    public async Task SupportAssignmentNotificationFlowsThroughWorkerAndReadStateDoesNotCompleteWork()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Support notification acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for Support notification acceptance.");
+        var rabbitHost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST")
+            ?? throw new InvalidOperationException("A RabbitMQ host is required for Support notification acceptance.");
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        var worker = StartSupportAcceptanceWorker(runtimeConnectionString, rabbitHost);
+        Guid? caseId = null;
+        try
+        {
+            await LoginAsync(client, "admin@atlas.com", SeedPassword());
+            var created = await SendAsync(client, HttpMethod.Post, "/api/v1/support/cases", new
+            {
+                tenant.LegalEntityId,
+                CustomerPartyId = (Guid?)tenant.CustomerPartyId,
+                RequesterContactId = (Guid?)null,
+                Subject = "Assignment notification acceptance",
+                Description = "A current Support assignment must reach the recipient inbox.",
+                Channel = "Manual",
+                Priority = "High",
+                Severity = "Normal"
+            }, ("Idempotency-Key", $"support-notification-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid();
+
+            var assigned = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment",
+                new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Assigned for current owner notification" });
+            Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+
+            JsonElement notification = default;
+            var arrived = await EventuallyAsync(async () =>
+            {
+                using var response = await client.GetAsync($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true");
+                if (response.StatusCode != HttpStatusCode.OK) return false;
+                var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+                var match = page.GetProperty("items").EnumerateArray().FirstOrDefault(item =>
+                    item.GetProperty("ownerModule").GetString() == "support" &&
+                    item.GetProperty("ownerEntityType").GetString() == "support_case" &&
+                    item.GetProperty("ownerEntityId").GetGuid() == caseId.Value);
+                if (match.ValueKind == JsonValueKind.Undefined) return false;
+                notification = match;
+                return true;
+            }, TimeSpan.FromSeconds(90));
+            Assert.True(arrived, "The live Worker did not create a Support assignment notification from the owner outbox event.");
+            Assert.True(notification.GetProperty("policyVersionId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined);
+            Assert.Equal(JsonValueKind.Null, notification.GetProperty("readAt").ValueKind);
+
+            using (var workResponse = await client.GetAsync($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId:D}&pageSize=25"))
+            {
+                Assert.Equal(HttpStatusCode.OK, workResponse.StatusCode);
+                Assert.Contains((await workResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            }
+
+            var notificationId = notification.GetProperty("id").GetGuid();
+            var failedBatch = await SendAsync(client, HttpMethod.Post,
+                $"/api/v1/notifications/read?legalEntityId={tenant.LegalEntityId:D}",
+                new { NotificationIds = new[] { notificationId, Guid.CreateVersion7() } });
+            Assert.Equal(HttpStatusCode.NotFound, failedBatch.StatusCode);
+            using (var unchanged = await client.GetAsync($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true"))
+            {
+                var page = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Contains(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+            }
+
+            var marked = await SendAsync(client, HttpMethod.Post,
+                $"/api/v1/notifications/read?legalEntityId={tenant.LegalEntityId:D}", new { NotificationIds = new[] { notificationId } });
+            Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+            var replay = await SendAsync(client, HttpMethod.Post,
+                $"/api/v1/notifications/read?legalEntityId={tenant.LegalEntityId:D}", new { NotificationIds = new[] { notificationId } });
+            Assert.Equal(HttpStatusCode.NoContent, replay.StatusCode);
+
+            using (var workStillOpen = await client.GetAsync($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId:D}&pageSize=25"))
+            {
+                var page = await workStillOpen.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Contains(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            }
+
+            var resolved = await SendAsync(client, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/status", new
+            {
+                Status = "Resolved", Reason = "Closed in notification acceptance", ResolutionCode = "Answered",
+                ResolutionNotes = "The notification remains separate from the completed owner work.",
+                PublicResolution = "The case has been resolved."
+            });
+            Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+            using (var completedWork = await client.GetAsync($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId:D}&pageSize=25"))
+            {
+                var page = await completedWork.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.DoesNotContain(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            }
+            using (var retainedNotification = await client.GetAsync($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50"))
+            {
+                var page = await retainedNotification.Content.ReadFromJsonAsync<JsonElement>();
+                var retained = Assert.Single(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+                Assert.NotEqual(JsonValueKind.Null, retained.GetProperty("readAt").ValueKind);
+            }
+        }
+        finally
+        {
+            StopSupportAcceptanceWorker(worker);
+            if (caseId is { } cleanupCase) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, cleanupCase);
+        }
+    }
+
+    [Fact]
+    public async Task SupportQueueAcceptanceCreatesOwnedTeamFixtureAndBrowserContext()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for the support queue acceptance gate.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for the support queue acceptance gate.");
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        var ownsQueueMembership = false;
+        var queueId = Guid.Empty;
+        var reference = $"P2-{Guid.CreateVersion7():N}";
+        var subject = "P2 team work browser acceptance";
+        Guid? caseId = null;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString)
+            .UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var manager = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        try
+        {
+            await LoginAsync(manager, "admin@atlas.com", SeedPassword());
+            var create = await SendAsync(manager, HttpMethod.Post, "/api/v1/support/cases", new
+            {
+                tenant.LegalEntityId, CustomerPartyId = (Guid?)tenant.CustomerPartyId,
+                RequesterContactId = (Guid?)null, Subject = subject,
+                Description = "Acceptance-owned open team queue item.", Channel = "Manual",
+                Priority = "Normal", Severity = "Normal"
+            }, ("Idempotency-Key", $"support-p2-team-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            var body = await create.Content.ReadFromJsonAsync<JsonElement>();
+            caseId = body.GetProperty("case").GetProperty("id").GetGuid();
+            var routed = await SendAsync(manager, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/route", new { });
+            Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
+            queueId = (await routed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("queueId").GetGuid();
+            ownsQueueMembership = await EnsureQueueMembershipAsync(adminConnectionString, tenant.TenantId, queueId, tenant.AdminIdentityId);
+            var assigned = await SendAsync(manager, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment",
+                new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "P2 authorized queue fixture" });
+            Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+
+            using var workResponse = await manager.GetAsync($"/api/v1/support/queues/{queueId}/work/read?legalEntityId={tenant.LegalEntityId:D}&pageSize=25");
+            Assert.Equal(HttpStatusCode.OK, workResponse.StatusCode);
+            var page = await workResponse.Content.ReadFromJsonAsync<JsonElement>();
+            var item = Assert.Single(page.GetProperty("items").EnumerateArray(), row => row.GetProperty("caseId").GetGuid() == caseId.Value);
+            Assert.Equal("Open", item.GetProperty("status").GetString());
+
+            var contextPath = Environment.GetEnvironmentVariable("TODIR_EOE_BROWSER_CONTEXT_PATH");
+            if (!string.IsNullOrWhiteSpace(contextPath))
+            {
+                var browserContext = new
+                {
+                    queueId,
+                    teamCaseSubject = subject,
+                    teamCaseReference = item.GetProperty("caseReference").GetString(),
+                    expectedStatus = item.GetProperty("status").GetString(),
+                    assignedDisplayName = item.GetProperty("assignedAgentName").GetString(),
+                    legalEntityId = tenant.LegalEntityId
+                };
+                await File.WriteAllTextAsync(contextPath, JsonSerializer.Serialize(browserContext));
+            }
+        }
+        finally
+        {
+            // The browser phase follows this test in the same owned disposable database and consumes this exact fixture.
+            // The acceptance runner destroys that database after the browser phase, including on failure.
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TODIR_EOE_BROWSER_CONTEXT_PATH")))
+            {
+                if (caseId is { } cleanupCase) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, cleanupCase);
+                if (ownsQueueMembership) await DeleteQueueMembershipAsync(adminConnectionString, tenant.TenantId, queueId, tenant.AdminIdentityId);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TeamReadPermissionDoesNotAuthorizeSupportCommandsOrCrossScopeReads()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for team authorization acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for team authorization acceptance.");
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        var viewer = await ReadIdentityFactsAsync(adminConnectionString, tenant.TenantId, "support-manager");
+        var originalRoleAssignments = await ReadMembershipRoleAssignmentsAsync(adminConnectionString, tenant.TenantId, viewer.MembershipId);
+        var roleId = Guid.CreateVersion7();
+        var caseId = (Guid?)null;
+        var queueMembershipOwned = false;
+        var queueId = Guid.Empty;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development").UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString).UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var admin = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var manager = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        try
+        {
+            await using (var connection = new NpgsqlConnection(adminConnectionString))
+            {
+                await connection.OpenAsync();
+                await ExecuteSqlAsync(connection, "delete from platform.membership_role_assignment where tenant_id=$1 and membership_id=$2", tenant.TenantId, viewer.MembershipId);
+                await ExecuteSqlAsync(connection, "insert into platform.role(id,tenant_id,code,name,is_system_template,is_active,version) values($1,$2,$3,'Support team read only',false,true,1)", roleId, tenant.TenantId, $"p2-team-viewer-{roleId:N}");
+                await ExecuteSqlAsync(connection, "insert into platform.role_permission(tenant_id,role_id,permission_code) values($1,$2,'support.case.read')", tenant.TenantId, roleId);
+                await ExecuteSqlAsync(connection, "insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id) values($1,$2,$3,'LegalEntity',$4)", tenant.TenantId, viewer.MembershipId, roleId, tenant.LegalEntityId);
+            }
+            await LoginAsync(admin, "admin@atlas.com", SeedPassword());
+            await LoginAsync(manager, "support-manager@atlas.com", SeedPassword());
+            var created = await SendAsync(admin, HttpMethod.Post, "/api/v1/support/cases", new
+            {
+                tenant.LegalEntityId, CustomerPartyId = (Guid?)tenant.CustomerPartyId, RequesterContactId = (Guid?)null,
+                Subject = "Team read-only authorization acceptance", Description = "Manager visibility must not grant case commands.",
+                Channel = "Manual", Priority = "Normal", Severity = "Normal"
+            }, ("Idempotency-Key", $"p2-team-read-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid();
+            var routed = await SendAsync(admin, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/route", new { });
+            Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
+            queueId = (await routed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("queueId").GetGuid();
+            queueMembershipOwned = await EnsureQueueMembershipAsync(adminConnectionString, tenant.TenantId, queueId, viewer.IdentityId);
+            var assignment = await SendAsync(admin, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)tenant.AdminIdentityId, Reason = "Placed in team work for read-only acceptance" });
+            Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
+
+            using (var teamRead = await manager.GetAsync($"/api/v1/support/queues/{queueId}/work/read?legalEntityId={tenant.LegalEntityId:D}&pageSize=25"))
+            {
+                Assert.Equal(HttpStatusCode.OK, teamRead.StatusCode);
+                Assert.Contains((await teamRead.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            }
+            var otherEntityId = await ReadOtherEntityAsync(adminConnectionString, tenant.TenantId)
+                ?? throw new InvalidOperationException("Cross-entity Support acceptance requires a second seeded legal entity.");
+            Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync($"/api/v1/support/queues/{queueId}/work/read?legalEntityId={otherEntityId:D}&pageSize=25")).StatusCode);
+            var foreignEntity = await ReadForeignEntityAsync(adminConnectionString, tenant.TenantId);
+            var foreignRead = await manager.GetAsync($"/api/v1/support/queues/{queueId}/work/read?legalEntityId={foreignEntity:D}&pageSize=25");
+            Assert.True(foreignRead.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, $"Cross-tenant team work returned unexpected status {(int)foreignRead.StatusCode}.");
+            var commandDenied = await SendAsync(manager, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)viewer.IdentityId, Reason = "Must be denied for read-only team viewer" });
+            Assert.Equal(HttpStatusCode.Forbidden, commandDenied.StatusCode);
+            var resolveDenied = await SendAsync(manager, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/status", new
+            {
+                Status = "Resolved", Reason = "Must be denied for read-only team viewer", ResolutionCode = "Answered",
+                ResolutionNotes = "Not authorized", PublicResolution = "Not authorized"
+            });
+            Assert.Equal(HttpStatusCode.Forbidden, resolveDenied.StatusCode);
+            await using (var connection = new NpgsqlConnection(adminConnectionString))
+            {
+                await connection.OpenAsync();
+                await ExecuteSqlAsync(connection, "delete from platform.membership_role_assignment where tenant_id=$1 and membership_id=$2 and role_id=$3", tenant.TenantId, viewer.MembershipId, roleId);
+            }
+            Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync($"/api/v1/support/queues/{queueId}/work/read?legalEntityId={tenant.LegalEntityId:D}&pageSize=25")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(manager, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)viewer.IdentityId, Reason = "Permission was revoked while the session remained active" })).StatusCode);
+        }
+        finally
+        {
+            if (caseId is { } cleanupCase) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, cleanupCase);
+            await using var connection = new NpgsqlConnection(adminConnectionString);
+            await connection.OpenAsync();
+            await ExecuteSqlAsync(connection, "delete from platform.membership_role_assignment where tenant_id=$1 and membership_id=$2", tenant.TenantId, viewer.MembershipId);
+            foreach (var assignment in originalRoleAssignments)
+                await ExecuteSqlAsync(connection, "insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id) values($1,$2,$3,$4,$5)", tenant.TenantId, viewer.MembershipId, assignment.RoleId, assignment.ScopeType, (object?)assignment.ScopeId ?? DBNull.Value);
+            await ExecuteSqlAsync(connection, "delete from platform.role_permission where tenant_id=$1 and role_id=$2", tenant.TenantId, roleId);
+            await ExecuteSqlAsync(connection, "delete from platform.role where tenant_id=$1 and id=$2", tenant.TenantId, roleId);
+            if (queueMembershipOwned) await DeleteQueueMembershipAsync(adminConnectionString, tenant.TenantId, queueId, viewer.IdentityId);
+        }
+    }
+
+    [Fact]
+    public async Task CancellationWinsConcurrentReassignmentAndRejectsStaleOwnerCommands()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Support lifecycle race acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for Support lifecycle race acceptance.");
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development").UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString).UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var firstActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var secondActor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        var firstOwner = await ReadIdentityFactsAsync(adminConnectionString, tenant.TenantId, "support-agent");
+        var nextOwner = await ReadIdentityFactsAsync(adminConnectionString, tenant.TenantId, "support-supervisor");
+        using var firstOwnerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var nextOwnerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        Guid? caseId = null;
+        try
+        {
+            await LoginAsync(firstActor, "admin@atlas.com", SeedPassword());
+            await LoginAsync(secondActor, "support-manager@atlas.com", SeedPassword());
+            await LoginAsync(firstOwnerClient, "support-agent@atlas.com", SeedPassword());
+            await LoginAsync(nextOwnerClient, "support-supervisor@atlas.com", SeedPassword());
+            var created = await SendAsync(firstActor, HttpMethod.Post, "/api/v1/support/cases", new
+            {
+                tenant.LegalEntityId, CustomerPartyId = (Guid?)tenant.CustomerPartyId, RequesterContactId = (Guid?)null,
+                Subject = "Support cancellation race acceptance", Description = "Cancellation must fence stale assignments.",
+                Channel = "Manual", Priority = "Normal", Severity = "Normal"
+            }, ("Idempotency-Key", $"p2-cancel-race-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(firstActor, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)firstOwner.IdentityId, Reason = "Initial owner before cancellation race" })).StatusCode);
+
+            var reassignmentTask = SendAsync(firstActor, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)nextOwner.IdentityId, Reason = "Concurrent stale reassignment" });
+            var cancelTask = SendAsync(secondActor, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/status", new { Status = "Cancelled", Reason = "Customer withdrew the request during reassignment" });
+            using var reassignment = await reassignmentTask;
+            using var cancellation = await cancelTask;
+            Assert.Equal(HttpStatusCode.OK, cancellation.StatusCode);
+            Assert.True(reassignment.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict,
+                $"Concurrent reassignment returned unexpected status {(int)reassignment.StatusCode}: {await reassignment.Content.ReadAsStringAsync()}");
+
+            var staleAssignment = await SendAsync(firstActor, HttpMethod.Post, $"/api/v1/support/cases/{caseId:D}/assignment", new { AgentId = (Guid?)firstOwner.IdentityId, Reason = "Stale action after cancellation" });
+            Assert.Equal(HttpStatusCode.Conflict, staleAssignment.StatusCode);
+            var detail = await firstActor.GetFromJsonAsync<JsonElement>($"/api/v1/support/cases/{caseId:D}");
+            Assert.Equal("Cancelled", detail.GetProperty("case").GetProperty("status").GetString());
+            var firstOwnerWork = await firstOwnerClient.GetFromJsonAsync<JsonElement>($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId:D}&pageSize=50");
+            var nextOwnerWork = await nextOwnerClient.GetFromJsonAsync<JsonElement>($"/api/v1/support/work/mine?legalEntityId={tenant.LegalEntityId:D}&pageSize=50");
+            Assert.DoesNotContain(firstOwnerWork.GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+            Assert.DoesNotContain(nextOwnerWork.GetProperty("items").EnumerateArray(), item => item.GetProperty("caseId").GetGuid() == caseId.Value);
+        }
+        finally
+        {
+            if (caseId is { } cleanupCase) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, cleanupCase);
+        }
+    }
+
+    [Fact]
+    public async Task InformationalRecipientDeduplicationAndMembershipReadStatesAreIndependent()
+    {
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for Support recipient acceptance.");
+        var runtimeConnectionString = Environment.GetEnvironmentVariable("TODIR_DATABASE_CONNECTION")
+            ?? throw new InvalidOperationException("Set TODIR_DATABASE_CONNECTION for Support recipient acceptance.");
+        var tenant = await ReadTenantFactsAsync(adminConnectionString);
+        var firstRecipient = await ReadIdentityFactsAsync(adminConnectionString, tenant.TenantId, "support-agent");
+        var secondRecipient = await ReadIdentityFactsAsync(adminConnectionString, tenant.TenantId, "support-supervisor");
+        var roleId = Guid.CreateVersion7(); var notificationId = Guid.Empty; Guid? caseId = null;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development").UseSetting("TODIR_DATABASE_CONNECTION", runtimeConnectionString).UseSetting("TODIR_RABBITMQ_HOST", string.Empty));
+        using var firstClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        using var secondClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        try
+        {
+            await using (var connection = new NpgsqlConnection(adminConnectionString))
+            {
+                await connection.OpenAsync();
+                await ExecuteSqlAsync(connection, "insert into platform.role(id,tenant_id,code,name,is_system_template,is_active,version) values($1,$2,$3,'Additional Support reader role',false,true,1)", roleId, tenant.TenantId, $"p2-multirole-{roleId:N}");
+                await ExecuteSqlAsync(connection, "insert into platform.role_permission(tenant_id,role_id,permission_code) values($1,$2,'support.case.read')", tenant.TenantId, roleId);
+                await ExecuteSqlAsync(connection, "insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type) values($1,$2,$3,'Tenant')", tenant.TenantId, firstRecipient.MembershipId, roleId);
+            }
+            await LoginAsync(firstClient, "support-agent@atlas.com", SeedPassword());
+            await LoginAsync(secondClient, "support-supervisor@atlas.com", SeedPassword());
+            var created = await SendAsync(firstClient, HttpMethod.Post, "/api/v1/support/cases", new
+            {
+                tenant.LegalEntityId, CustomerPartyId = (Guid?)tenant.CustomerPartyId, RequesterContactId = (Guid?)null,
+                Subject = "Independent Support membership notification acceptance", Description = "Recipient dedupe and per-membership read state.",
+                Channel = "Manual", Priority = "Normal", Severity = "Normal"
+            }, ("Idempotency-Key", $"p2-membership-read-{Guid.CreateVersion7():N}"));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("case").GetProperty("id").GetGuid();
+
+            var semanticKey = $"membership-read:{Guid.CreateVersion7():D}";
+            var writer = factory.Services.GetRequiredService<IPlatformNotificationOccurrenceWriter>();
+            await writer.CreateInformationalAsync(new PlatformInformationalNotificationOccurrence(new TenantId(tenant.TenantId), tenant.LegalEntityId,
+                "support", "support_case", caseId.Value, 1, semanticKey, "notifications.caseAssigned", "notifications.caseAssignedSummary", DateTimeOffset.UtcNow),
+                [firstRecipient.IdentityId, firstRecipient.IdentityId, secondRecipient.IdentityId, firstRecipient.IdentityId]);
+            notificationId = await ReadNotificationIdAsync(adminConnectionString, tenant.TenantId, caseId.Value, semanticKey);
+            Assert.Equal(2, await ReadNotificationRecipientCountAsync(adminConnectionString, tenant.TenantId, notificationId));
+
+            var firstPage = await firstClient.GetFromJsonAsync<JsonElement>($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true");
+            var secondPage = await secondClient.GetFromJsonAsync<JsonElement>($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true");
+            Assert.Contains(firstPage.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+            Assert.Contains(secondPage.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+
+            Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(firstClient, HttpMethod.Post,
+                $"/api/v1/notifications/read?legalEntityId={tenant.LegalEntityId:D}", new { NotificationIds = new[] { notificationId } })).StatusCode);
+            var firstUnread = await firstClient.GetFromJsonAsync<JsonElement>($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true");
+            var secondStillUnread = await secondClient.GetFromJsonAsync<JsonElement>($"/api/v1/notifications?legalEntityId={tenant.LegalEntityId:D}&pageSize=50&unreadOnly=true");
+            Assert.DoesNotContain(firstUnread.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+            Assert.Contains(secondStillUnread.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == notificationId);
+            Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(secondClient, HttpMethod.Post,
+                $"/api/v1/notifications/read?legalEntityId={tenant.LegalEntityId:D}", new { NotificationIds = new[] { notificationId } })).StatusCode);
+        }
+        finally
+        {
+            if (caseId is { } cleanupCase) await DeleteCaseAsync(adminConnectionString, tenant.TenantId, cleanupCase);
+            if (notificationId != Guid.Empty) await DeleteNotificationFixtureAsync(adminConnectionString, tenant.TenantId, notificationId);
+            await using var connection = new NpgsqlConnection(adminConnectionString); await connection.OpenAsync();
+            await ExecuteSqlAsync(connection, "delete from platform.membership_role_assignment where tenant_id=$1 and role_id=$2", tenant.TenantId, roleId);
+            await ExecuteSqlAsync(connection, "delete from platform.role_permission where tenant_id=$1 and role_id=$2", tenant.TenantId, roleId);
+            await ExecuteSqlAsync(connection, "delete from platform.role where tenant_id=$1 and id=$2", tenant.TenantId, roleId);
         }
     }
 
@@ -283,7 +707,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
         try
         {
-            await LoginAsync(client, "admin@atlas.com", "TodirDev2026!");
+            await LoginAsync(client, "admin@atlas.com", SeedPassword());
             var preview = await SendAsync(client, HttpMethod.Post, "/api/v1/support/imports/legacy/preview", request);
             var previewResponseBody = await preview.Content.ReadAsStringAsync();
             Assert.True(preview.StatusCode == HttpStatusCode.OK, previewResponseBody);
@@ -354,7 +778,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
         try
         {
-            await LoginAsync(client, "admin@atlas.com", "TodirDev2026!");
+            await LoginAsync(client, "admin@atlas.com", SeedPassword());
             var list = await client.GetAsync("/api/v1/support/portal/cases");
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
             var listBody = await list.Content.ReadFromJsonAsync<JsonElement>();
@@ -432,7 +856,7 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
 
         var tenant = await ReadTenantFactsAsync(adminConnectionString);
         var portal = await ReadPortalFactsAsync(adminConnectionString, tenant.TenantId);
-        var password = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? "TodirDev2026!";
+        var password = SeedPassword();
         var scannerState = new ControlledPortalScannerState();
         Guid? caseAId = null;
         Guid? caseBId = null;
@@ -652,6 +1076,54 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 
+    private static string SeedPassword() => Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD")
+        ?? throw new InvalidOperationException("Set SEED_DEFAULT_PASSWORD for the canonical disposable development seed.");
+
+    private static Process StartSupportAcceptanceWorker(string connectionString, string rabbitHost)
+    {
+        var repository = new DirectoryInfo(Environment.GetEnvironmentVariable("TODIR_REPOSITORY_ROOT") ?? AppContext.BaseDirectory);
+        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "backend", "DbMigrator", "DbMigrator.csproj"))) repository = repository.Parent;
+        if (repository is null) throw new InvalidOperationException("The repository root could not be located for the Worker process.");
+        var port = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT") ?? throw new InvalidOperationException("RabbitMQ port is required.");
+        var worker = new Process
+        {
+            StartInfo = new ProcessStartInfo("dotnet", "run --project backend/Worker/Worker.csproj -c Release --no-build --no-restore --no-launch-profile")
+            {
+                WorkingDirectory = repository.FullName, UseShellExecute = false, RedirectStandardOutput = true,
+                RedirectStandardError = true, CreateNoWindow = true
+            }
+        };
+        worker.OutputDataReceived += (_, args) => { if (args.Data is not null) Console.WriteLine($"[Support Worker stdout] {args.Data}"); };
+        worker.ErrorDataReceived += (_, args) => { if (args.Data is not null) Console.Error.WriteLine($"[Support Worker stderr] {args.Data}"); };
+        worker.StartInfo.Environment["DOTNET_ENVIRONMENT"] = "Development";
+        worker.StartInfo.Environment["TODIR_DATABASE_CONNECTION"] = connectionString;
+        worker.StartInfo.Environment["TODIR_RABBITMQ_HOST"] = rabbitHost;
+        worker.StartInfo.Environment["TODIR_RABBITMQ_PORT"] = port;
+        worker.StartInfo.Environment["TODIR_RABBITMQ_USER"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "eoe_accept";
+        worker.StartInfo.Environment["TODIR_RABBITMQ_PASSWORD"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PASSWORD") ?? throw new InvalidOperationException("RabbitMQ password is required.");
+        worker.StartInfo.Environment["TODIR_RABBITMQ_VHOST"] = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+        worker.StartInfo.Environment["TODIR_RABBITMQ_CONSUMER"] = "true";
+        worker.Start(); worker.BeginOutputReadLine(); worker.BeginErrorReadLine();
+        return worker;
+    }
+
+    private static void StopSupportAcceptanceWorker(Process worker)
+    {
+        if (!worker.HasExited) { try { worker.Kill(true); } catch { } worker.WaitForExit(30_000); }
+        worker.Dispose();
+    }
+
+    private static async Task<bool> EventuallyAsync(Func<Task<bool>> condition, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (await condition()) return true;
+            await Task.Delay(TimeSpan.FromMilliseconds(400));
+        }
+        return await condition();
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object body, params (string Name, string Value)[] headers)
     {
         var csrfResponse = await client.GetAsync("/api/v1/auth/csrf");
@@ -671,6 +1143,75 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new InvalidOperationException("The Atlas development seed is missing the support acceptance facts.");
         return (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), reader.GetGuid(5));
+    }
+
+    private static async Task<(Guid IdentityId, Guid MembershipId)> ReadIdentityFactsAsync(string connectionString, Guid tenantId, string loginPrefix)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select i.id,m.id from platform.identity i join platform.membership m on m.tenant_id=i.tenant_id and m.identity_id=i.id and m.status='Active' where i.tenant_id=$1 and i.login_prefix=$2 and i.status='Active'", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(loginPrefix);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) throw new InvalidOperationException($"The seeded active identity {loginPrefix} is unavailable.");
+        return (reader.GetGuid(0), reader.GetGuid(1));
+    }
+
+    private static async Task<(Guid RoleId, string ScopeType, Guid? ScopeId)[]> ReadMembershipRoleAssignmentsAsync(string connectionString, Guid tenantId, Guid membershipId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select role_id,scope_type,scope_id from platform.membership_role_assignment where tenant_id=$1 and membership_id=$2", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(membershipId);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<(Guid RoleId, string ScopeType, Guid? ScopeId)>();
+        while (await reader.ReadAsync()) rows.Add((reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2)));
+        return rows.ToArray();
+    }
+
+    private static async Task<Guid?> ReadOtherEntityAsync(string connectionString, Guid tenantId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select id from platform.legal_entity where tenant_id=$1 and id<>(select id from platform.legal_entity where tenant_id=$1 order by id limit 1) order by id limit 1", connection);
+        command.Parameters.AddWithValue(tenantId); var value = await command.ExecuteScalarAsync(); return value is Guid id ? id : null;
+    }
+
+    private static async Task<Guid> ReadForeignEntityAsync(string connectionString, Guid tenantId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select id from platform.legal_entity where tenant_id<>$1 order by tenant_id,id limit 1", connection);
+        command.Parameters.AddWithValue(tenantId); var value = await command.ExecuteScalarAsync();
+        return value is Guid id ? id : throw new InvalidOperationException("A second tenant legal entity is required for cross-tenant authorization acceptance.");
+    }
+
+    private static async Task<Guid> ReadNotificationIdAsync(string connectionString, Guid tenantId, Guid caseId, string semanticKey)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select id from platform.notification_occurrence where tenant_id=$1 and owner_module='support' and owner_entity_type='support_case' and owner_entity_id=$2 and semantic_key=$3", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(caseId); command.Parameters.AddWithValue(semanticKey);
+        return (Guid)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("The Support informational notification occurrence was not persisted."));
+    }
+
+    private static async Task ExecuteSqlAsync(NpgsqlConnection connection, string sql, params object[] parameters)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var parameter in parameters) command.Parameters.AddWithValue(parameter);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<int> ReadNotificationRecipientCountAsync(string connectionString, Guid tenantId, Guid notificationId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select count(*) from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(notificationId); return Convert.ToInt32(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task DeleteNotificationFixtureAsync(string connectionString, Guid tenantId, Guid notificationId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var recipients = new NpgsqlCommand("delete from platform.notification_occurrence_recipient where tenant_id=$1 and notification_id=$2", connection, transaction))
+        { recipients.Parameters.AddWithValue(tenantId); recipients.Parameters.AddWithValue(notificationId); await recipients.ExecuteNonQueryAsync(); }
+        await using (var occurrence = new NpgsqlCommand("delete from platform.notification_occurrence where tenant_id=$1 and id=$2", connection, transaction))
+        { occurrence.Parameters.AddWithValue(tenantId); occurrence.Parameters.AddWithValue(notificationId); await occurrence.ExecuteNonQueryAsync(); }
+        await transaction.CommitAsync();
     }
 
     private static async Task<(Guid ExternalIdentityId, Guid PartyId, Guid SiteId, Guid SeededCaseId)> ReadPortalFactsAsync(string connectionString, Guid tenantId)
@@ -694,6 +1235,33 @@ public sealed class SupportApiAcceptanceTests : DatabaseIntegrationTestBase
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new InvalidOperationException("Support acceptance case was not persisted.");
         return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetString(4));
+    }
+
+    private static async Task<bool> EnsureQueueMembershipAsync(string connectionString, Guid tenantId, Guid queueId, Guid identityId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("insert into business_support.support_queue_member(tenant_id,queue_id,agent_id,capacity) values($1,$2,$3,5) on conflict do nothing returning 1", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(queueId); command.Parameters.AddWithValue(identityId);
+        return await command.ExecuteScalarAsync() is not null;
+    }
+
+    private static async Task DeleteQueueMembershipAsync(string connectionString, Guid tenantId, Guid queueId, Guid identityId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("delete from business_support.support_queue_member where tenant_id=$1 and queue_id=$2 and agent_id=$3", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(queueId); command.Parameters.AddWithValue(identityId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<int> ReadSupportAssignmentEventCountAsync(string connectionString, Guid tenantId, Guid caseId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select count(*) from platform.outbox_message where tenant_id=$1 and message_type='SupportCaseAssignedV1' and payload->>'caseId'=$2", connection);
+        command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(caseId.ToString("D"));
+        return Convert.ToInt32(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task DeleteCaseAsync(string connectionString, Guid tenantId, Guid caseId)

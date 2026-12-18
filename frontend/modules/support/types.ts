@@ -24,6 +24,31 @@ export interface SupportCaseListView {
   readonly total: number;
 }
 
+export interface SupportWorkItemView {
+  readonly caseId: string;
+  readonly caseReference: string;
+  readonly title: string;
+  readonly status: string;
+  readonly priority: string;
+  readonly severity: string;
+  readonly queueId?: string | null;
+  readonly dueAt?: string | null;
+  readonly reason?: string | null;
+  readonly nextAction: string;
+  readonly queueName?: string | null;
+  readonly assignedAgentName?: string | null;
+}
+
+export interface SupportWorkPage {
+  readonly items: readonly SupportWorkItemView[];
+  readonly nextCursor?: string | null;
+}
+
+export interface SupportWorkQueueView {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface SupportMessageView {
   readonly id: string;
   readonly visibility: SupportMessageVisibility;

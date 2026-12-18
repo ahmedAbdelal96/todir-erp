@@ -1,8 +1,9 @@
 export const ar = {
   language: { arabic: "العربية", english: "الإنجليزية", switchToArabic: "التبديل إلى العربية", switchToEnglish: "التبديل إلى الإنجليزية" },
   shell: {
-    workspace: "مساحة العمل", legalEntity: "الكيان القانوني", branch: "الفرع", contextSummary: "سياق مساحة العمل", emptyWorkspace: "اختر مساحة عمل للبدء",
+    workspace: "مساحة العمل", legalEntity: "الشركة", branch: "الفرع", contextSummary: "سياق مساحة العمل", emptyWorkspace: "اختر مساحة عمل للبدء",
     updatingContext: "جارٍ تحديث السياق", signOut: "تسجيل الخروج", modules: "الوحدات والخدمات", administrator: "مسؤول النظام",
+    userMenuLabel: "قائمة المستخدم: {{name}}",
     collapseSidebar: "عرض القائمة الجانبية كأيقونات فقط", expandSidebar: "إظهار أسماء الوحدات في القائمة الجانبية",
     enterFullscreen: "عرض النظام بملء الشاشة", exitFullscreen: "الخروج من وضع ملء الشاشة",
     favorites: "المفضلة", recentPages: "آخر الصفحات", addFavorite: "إضافة {{name}} إلى المفضلة", removeFavorite: "إزالة {{name}} من المفضلة",
@@ -12,6 +13,24 @@ export const ar = {
     sessionWarningTitle: "ستوشك الجلسة على الانتهاء", sessionWarningDescription: "ستنتهي الجلسة بعد فترة من عدم النشاط لحماية حسابك.",
     sessionWarningBody: "تابع العمل للإبقاء على الجلسة نشطة. قد يُطلب تسجيل الدخول مجددًا بعد انتهاء المهلة الأمنية.",
     sessionContinue: "متابعة الجلسة", sessionSignOut: "تسجيل الخروج"
+  },
+  notifications: {
+    bellLabel: "الإشعارات ({{count}} غير مقروء)", unreadOverflow: "٩٩+", refreshFailed: "تعذر تحديث الإشعارات",
+    title: "الإشعارات", subtitle: "التحديثات المرسلة إلى حسابك", empty: "لا توجد إشعارات.",
+    loadFailed: "تعذر تحميل الإشعارات.", markRead: "تحديد كمقروء", markReadFailed: "تعذر تحديد الإشعار كمقروء. حاول مرة أخرى.", openWork: "فتح في أعمالي",
+    differentEntity: "انتقل إلى الشركة المرتبطة لفتح هذا العمل.", myWork: "أعمالي",
+    unreadOnly: "عرض غير المقروء فقط", noUnread: "لا توجد إشعارات غير مقروءة."
+    ,markAllVisibleRead: "تمييز الإشعارات الظاهرة كمقروءة", markAllReadFailed: "تعذر تحديث بعض الإشعارات. حدّث الصفحة وحاول مرة أخرى.", actionable: "يتطلب إجراءً", informational: "معلومة", completed: "اكتمل العمل"
+  },
+  workCenter: {
+    title: "أعمالي", subtitle: "الأعمال المسندة إليك والصفوف التي تنتمي إليها.", mine: "المسند إليّ", team: "صفوفي",
+    purchasing: "المشتريات", support: "الدعم", allSources: "كل الأعمال", source: "نوع العمل", queue: "صف الدعم",
+    chooseQueue: "اختر صفًا", status: "الحالة", priority: "الأولوية", due: "موعد الاستحقاق", noDue: "لم يُحدد موعد استحقاق",
+    overdue: "متأخر", nextAction: "الإجراء التالي", open: "فتح العمل", empty: "لا توجد أعمال بانتظارك هنا.",
+    noQueues: "لست عضوًا في صف دعم نشط.", loadFailed: "تعذر تحميل الأعمال.", retry: "إعادة المحاولة",
+    nextPage: "تحميل المزيد", allActions: "كل الأعمال", actionFilter: "الإجراء", needsAction: "تتطلب إجراءً", anyAction: "كل الإجراءات",
+    purchasingApproval: "اعتماد طلب شراء", supportCase: "قضية دعم", unauthorized: "انتهت جلستك. سجّل الدخول للمتابعة.",
+    statusNew: "جديدة", statusOpen: "مفتوحة", pendingApproval: "بانتظار الاعتماد", sharedQueue: "عمل ضمن الصف", reason: "السبب", responsible: "المسؤول", nextActionTriage: "فرز القضية", nextActionContinue: "متابعة القضية", priorityUrgent: "عاجلة", priorityHigh: "عالية", priorityNormal: "عادية", priorityLow: "منخفضة"
   },
   preferences: {
     language: "اللغة", theme: "المظهر", alternateTheme: "داكن", defaultTheme: "الافتراضي",

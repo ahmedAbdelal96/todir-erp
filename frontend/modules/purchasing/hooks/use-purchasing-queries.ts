@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { purchasingApi } from "../services/purchasing-api.ts";
+import { notificationKeys } from "../../../core/api/use-notification-inbox.ts";
+import { generateKey } from "../../../core/api/http-client.ts";
 import type {
   CreatePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
@@ -22,6 +24,11 @@ export const purchasingKeys = {
   orderDetail: (entityId: string, id: string) => [...purchasingKeys.all, "order", entityId, id] as const,
   supplierProfile: (entityId: string, supplierId: string) => [...purchasingKeys.all, "supplier-profile", entityId, supplierId] as const,
   settings: (entityId: string) => [...purchasingKeys.all, "settings", entityId] as const,
+  myWork: (tenantId: string, membershipId: string, entityId: string, before?: string | null, beforeId?: string | null) => [...purchasingKeys.all, "my-work", tenantId, membershipId, entityId, before ?? "first", beforeId ?? ""] as const,
+  myWorkItem: (tenantId: string, membershipId: string, entityId: string, id: string) => [...purchasingKeys.all, "my-work-item", tenantId, membershipId, entityId, id] as const,
+  responsibility: (entityId: string) => [...purchasingKeys.all, "approval-responsibility", entityId] as const,
+  legacyApprovalRecovery: (entityId: string, page: number) => [...purchasingKeys.responsibility(entityId), "legacy-pending", page] as const,
+  responsibilityCandidates: (entityId: string, search: string) => [...purchasingKeys.all, "approval-responsibility-candidates", entityId, search] as const,
   returns: (entityId: string) => [...purchasingKeys.all, "returns", entityId] as const,
   returnDetail: (entityId: string, id: string) => [...purchasingKeys.all, "return", entityId, id] as const
 };
@@ -209,6 +216,111 @@ export function useSavePurchasingSettingsMutation(entityId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: purchasingKeys.settings(entityId) });
     }
+  });
+}
+
+export function usePurchasingMyWork(tenantId: string, membershipId: string, entityId: string, before?: string | null, beforeId?: string | null) {
+  return useQuery({
+    queryKey: purchasingKeys.myWork(tenantId, membershipId, entityId, before, beforeId),
+    queryFn: () => purchasingApi.listMyWork(entityId, before, beforeId),
+    enabled: Boolean(tenantId && membershipId && entityId),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true
+  });
+}
+
+export function usePurchasingMyWorkItem(tenantId: string, membershipId: string, entityId: string, id: string | null) {
+  return useQuery({
+    queryKey: purchasingKeys.myWorkItem(tenantId, membershipId, entityId, id ?? ""),
+    queryFn: () => purchasingApi.getMyWorkItem(entityId, id!),
+    enabled: Boolean(tenantId && membershipId && entityId && id),
+    staleTime: 10_000,
+    refetchOnWindowFocus: true
+  });
+}
+
+export function useDecideRequisitionMutation(tenantId: string, membershipId: string, entityId: string, id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: { decision: "approve" | "reject"; version: number; reason: string }) =>
+      purchasingApi.decideRequisition(entityId, id, request.decision, {
+        version: request.version,
+        reason: request.reason,
+        idempotencyKey: generateKey()
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [...purchasingKeys.all, "my-work", tenantId, membershipId, entityId] }),
+        client.invalidateQueries({ queryKey: notificationKeys.list(tenantId, membershipId, entityId) })
+      ]);
+    }
+  });
+}
+
+export function useApprovalResponsibility(entityId: string) {
+  return useQuery({
+    queryKey: purchasingKeys.responsibility(entityId),
+    queryFn: () => purchasingApi.getApprovalResponsibility(entityId),
+    enabled: Boolean(entityId),
+    refetchOnWindowFocus: true
+  });
+}
+
+export function useApprovalResponsibilityCandidates(entityId: string, search: string, page = 1) {
+  return useQuery({
+    queryKey: [...purchasingKeys.responsibilityCandidates(entityId, search), page],
+    queryFn: () => purchasingApi.getApprovalResponsibilityCandidates(entityId, search, page),
+    enabled: Boolean(entityId),
+    staleTime: 15_000
+  });
+}
+
+export function useApprovalResponsibilityHistory(entityId: string, page: number) {
+  return useQuery({
+    queryKey: [...purchasingKeys.responsibility(entityId), "history", page],
+    queryFn: () => purchasingApi.getApprovalResponsibilityHistory(entityId, page),
+    enabled: Boolean(entityId),
+    staleTime: 30_000
+  });
+}
+
+export function useLegacyApprovalRecovery(entityId: string, page = 1) {
+  return useQuery({
+    queryKey: purchasingKeys.legacyApprovalRecovery(entityId, page),
+    queryFn: () => purchasingApi.getLegacyApprovalRecovery(entityId, page),
+    enabled: Boolean(entityId),
+    refetchOnWindowFocus: true
+  });
+}
+
+export function useRecoverLegacyApproval(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: { id: string; command: PurchaseOrderCommandRequest }) =>
+      purchasingApi.recoverLegacyApproval(entityId, request.id, request.command),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: purchasingKeys.responsibility(entityId) }),
+        client.invalidateQueries({ queryKey: purchasingKeys.all }),
+        client.invalidateQueries({ queryKey: notificationKeys.all })
+      ]);
+    }
+  });
+}
+
+export function useSaveApprovalResponsibility(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: import("../types.ts").SaveApprovalResponsibilityRequest) => purchasingApi.saveApprovalResponsibility(entityId, request),
+    onSuccess: () => client.invalidateQueries({ queryKey: purchasingKeys.responsibility(entityId) })
+  });
+}
+
+export function useRevokeApprovalResponsibility(entityId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: { expectedVersion: number; reason: string }) => purchasingApi.revokeApprovalResponsibility(entityId, request.expectedVersion, request.reason),
+    onSuccess: () => client.invalidateQueries({ queryKey: purchasingKeys.responsibility(entityId) })
   });
 }
 

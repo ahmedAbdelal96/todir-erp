@@ -60,6 +60,9 @@ public sealed record SplitSupportCaseRequest(string Subject, string Description,
 public sealed record SupportCaseRelationView(Guid Id, Guid SourceCaseId, Guid TargetCaseId, string RelationType, string Reason, DateTimeOffset CreatedAt);
 public sealed record SupportRoutingDecisionView(Guid Id, Guid CaseId, Guid? QueueId, Guid? AgentId, string RoutingMethod, string Explanation, bool Committed);
 public sealed record SupportQueueView(Guid Id, string Name, Guid? TeamId, string Status, int OpenWorkCount);
+public sealed record SupportWorkItemView(Guid CaseId, string CaseReference, string Title, string Status, string Priority, string Severity, Guid? QueueId, DateTimeOffset? DueAt, string? Reason, string NextAction, string? QueueName = null, string? AssignedAgentName = null);
+public sealed record SupportWorkPage(IReadOnlyCollection<SupportWorkItemView> Items, string? NextCursor);
+public sealed record SupportWorkQueueView(Guid Id, string Name);
 public sealed record SetSupportPresenceRequest(string Presence, int? CapacityOverride);
 public sealed record SupportPresenceView(Guid AgentId, string Presence, int? CapacityOverride, DateTimeOffset ChangedAt);
 public sealed record SupportCaseSlaView(Guid Id, Guid CaseId, Guid PolicyVersionId, DateTimeOffset? FirstResponseDueAt, DateTimeOffset? NextResponseDueAt, DateTimeOffset ResolutionDueAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolutionAt, bool FirstResponseBreached, bool ResolutionBreached, long PausedSeconds);
