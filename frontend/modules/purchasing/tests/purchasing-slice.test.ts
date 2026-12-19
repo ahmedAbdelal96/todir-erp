@@ -33,9 +33,10 @@ describe("Purchasing Domain Invariants & Frontend Slice Contracts", () => {
     assert.notEqual(key1, key2);
   });
 
-  it("formats human-friendly PO numbers consistently from ids", () => {
-    const poNum = formatPoNumber("po-uuid-12345");
-    assert.equal(poNum.startsWith("PO-"), true);
+  it("shows only the authoritative PO number and keeps historical unnumbered orders truthful", () => {
+    assert.equal(formatPoNumber("PO-000123"), "PO-000123");
+    assert.equal(formatPoNumber(null), "Unnumbered purchase order");
+    assert.equal(formatPoNumber(null, "أمر شراء بلا رقم"), "أمر شراء بلا رقم");
   });
 
   it("maps RFC-7807 purchasing domain errors to localized translation keys", () => {

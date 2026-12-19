@@ -730,6 +730,15 @@ test.describe('Invoicing Financial Document Experience & Product Acceptance', ()
     // Billed To should say "العميل" (NOT "المورد")
     await expect(page.locator('#invoice-printable-area').locator('text=العميل')).toBeVisible();
 
+    await page.emulateMedia({ media: 'print' });
+    const printIsolation = await page.evaluate(() => ({
+      invoiceVisible: getComputedStyle(document.querySelector('#invoice-printable-area')!).visibility,
+      pageHeadingVisible: getComputedStyle(document.querySelector('h1')!).visibility,
+      printActionDisplay: getComputedStyle(document.querySelector('.invoice-print-actions')!).display
+    }));
+    expect(printIsolation).toEqual({ invoiceVisible: 'visible', pageHeadingVisible: 'hidden', printActionDisplay: 'none' });
+    await page.emulateMedia({ media: 'screen' });
+
     // Capture Customer Print Preview screenshot
     await page.screenshot({
       path: 'artifacts/test-results/invoicing/08-customer-render-preview.png'

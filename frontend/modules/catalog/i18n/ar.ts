@@ -38,8 +38,6 @@ export const ar = {
     importAction: "استيراد كتالوج",
     exportAction: "تصدير البيانات (CSV)",
     exportBatch: "تصدير المحدد (CSV)",
-    toggleBatch: "تغيير الحالة",
-    batchUpdated: "تم تحديث حالة المنتجات المحددة بنجاح",
     quickPeekAction: "معاينة سريعة",
     quickPeekTitle: "معاينة بيانات الصنف",
     quickPeekSku: "رمز التخزين:",

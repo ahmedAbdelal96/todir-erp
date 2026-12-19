@@ -1,0 +1,91 @@
+@media print {
+  html,
+  body {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+
+  #root { display: none !important; }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .ui-modal-overlay:not(:has(#invoice-printable-area)) {
+    display: none !important;
+  }
+
+  .ui-modal-overlay:has(#invoice-printable-area),
+  .ui-modal-overlay:has(#invoice-printable-area) .ui-modal,
+  .ui-modal-overlay:has(#invoice-printable-area) .ui-dialog {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  #invoice-printable-area,
+  #invoice-printable-area * {
+    visibility: visible !important;
+  }
+
+  #invoice-printable-area {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+    background: #fff !important;
+    direction: inherit;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #invoice-printable-area table {
+    min-width: 0 !important;
+    page-break-inside: auto;
+  }
+
+  #invoice-printable-area thead {
+    display: table-header-group;
+  }
+
+  #invoice-printable-area tfoot {
+    display: table-footer-group;
+  }
+
+  #invoice-printable-area .invoice-print-totals {
+    justify-content: flex-start !important;
+  }
+
+  #invoice-printable-area tr,
+  #invoice-printable-area th,
+  #invoice-printable-area td {
+    page-break-inside: avoid;
+  }
+
+  .invoice-print-actions {
+    display: none !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+}

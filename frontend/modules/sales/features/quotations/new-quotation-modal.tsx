@@ -85,7 +85,7 @@ export function NewQuotationModal({
         productVariantId: null,
         description: "",
         quantity: 1,
-        unitPrice: 100,
+        unitPrice: 0,
         discountAmount: 0,
         uomCode: "EA"
       }
@@ -162,6 +162,7 @@ export function NewQuotationModal({
       isOpen={isOpen}
       onOpenChange={(open) => { if (!open) onClose(); }}
       title={t("quotations.newQuotation")}
+      size="large"
       isDismissable
     >
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem", width: "100%", maxWidth: "850px", boxSizing: "border-box", maxHeight: "82vh", overflowY: "auto", padding: "0.25rem" }}>

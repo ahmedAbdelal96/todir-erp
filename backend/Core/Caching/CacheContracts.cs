@@ -98,7 +98,11 @@ public static class PlatformCachePolicies
     }
 }
 
-public sealed record CacheScope(TenantId TenantId, Guid? LegalEntityId, Guid? BranchId, Guid? MembershipId, int PermissionVersion);
+public sealed record CacheScope(TenantId TenantId, Guid? LegalEntityId, Guid? BranchId, Guid? MembershipId, string PermissionVersion)
+{
+    public CacheScope(TenantId tenantId, Guid? legalEntityId, Guid? branchId, Guid? membershipId, int permissionVersion)
+        : this(tenantId, legalEntityId, branchId, membershipId, permissionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)) { }
+}
 public sealed record CacheInvalidation(TenantId TenantId, string Dependency, Guid? LegalEntityId, Guid? BranchId, long Revision);
 public enum CacheInvalidationResult { Applied, Disabled, Unavailable }
 

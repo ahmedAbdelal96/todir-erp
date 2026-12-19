@@ -27,13 +27,8 @@ export function generateIdempotencyKey(prefix = "purchasing"): string {
   return `${prefix}-${ts}-${rnd}`;
 }
 
-export function formatPoNumber(id: string, sequenceNumber?: number): string {
-  if (sequenceNumber != null) {
-    return `PO-2026-${String(sequenceNumber).padStart(4, "0")}`;
-  }
-  const cleanId = id.replace(/-/g, "").toUpperCase();
-  const shortCode = cleanId.substring(cleanId.length - 4);
-  return `PO-2026-${shortCode}`;
+export function formatPoNumber(documentNumber?: string | null, unnumberedLabel = "Unnumbered purchase order"): string {
+  return documentNumber?.trim() || unnumberedLabel;
 }
 
 export function addDaysToIsoDate(isoDate: string, days: number): string {

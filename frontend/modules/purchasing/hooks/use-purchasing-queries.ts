@@ -95,6 +95,17 @@ export function useApprovePurchaseOrderMutation(entityId: string, id: string) {
   });
 }
 
+export function useIssuePurchaseOrderMutation(entityId: string, id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: PurchaseOrderCommandRequest) => purchasingApi.issuePurchaseOrder(entityId, id, request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: purchasingKeys.orders(entityId) });
+      queryClient.invalidateQueries({ queryKey: purchasingKeys.orderDetail(entityId, id) });
+    }
+  });
+}
+
 export function useRejectPurchaseOrderMutation(entityId: string, id: string) {
   const queryClient = useQueryClient();
   return useMutation({

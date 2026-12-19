@@ -243,6 +243,9 @@ public static class PlatformHostingExtensions
         var fileSigningSecret = configuration["TODIR_FILE_SIGNING_SECRET"];
         if (!string.IsNullOrWhiteSpace(fileSigningSecret)) services.AddSingleton<IFileAccessSigner>(_ => new HmacFileAccessSigner(fileSigningSecret));
         services.AddSingleton<IAuditWriter>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlAuditWriter(dataSource) : new InMemoryAuditWriter());
+        services.AddSingleton<IRolePermissionAdministration>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlRolePermissionAdministration(dataSource, provider.GetRequiredService<TimeProvider>())
+            : throw new InvalidOperationException("platform.role_admin_database_required"));
         services.AddSingleton<ISequenceAllocator>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlSequenceAllocator(dataSource) : new InMemorySequenceAllocator());
         services.AddSingleton<ITransactionalSequenceAllocator>(provider => (ITransactionalSequenceAllocator)provider.GetRequiredService<ISequenceAllocator>());
         services.AddSingleton<IMessageRetryPolicy, ExponentialMessageRetryPolicy>();
@@ -779,6 +782,37 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await surfaceStore.ListRolesAsync(new(tenantId), offset ?? 0, limit ?? 100, cancellationToken)); }
             catch (ArgumentOutOfRangeException exception) { return Problem(StatusCodes.Status400BadRequest, "platform.pagination_invalid", exception.Message); }
         }).RequireAuthorization();
+        group.MapGet("/tenants/{tenantId:guid}/permission-catalog", async (Guid tenantId, HttpContext context, IEnumerable<IModuleManifestProvider> modules, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!await HasTenantPermissionAsync(context, new(tenantId), "platform.role.manage", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
+            return Results.Ok(modules.SelectMany(module => module.Manifest.Permissions.Select(permission => new { module = module.Manifest.Id, code = permission }))
+                .DistinctBy(permission => permission.code, StringComparer.Ordinal).OrderBy(permission => permission.module, StringComparer.Ordinal).ThenBy(permission => permission.code, StringComparer.Ordinal).ToArray());
+        }).RequireAuthorization();
+        group.MapPut("/tenants/{tenantId:guid}/roles/{roleId:guid}/permissions", async (Guid tenantId, Guid roleId, RolePermissionsRequest request, HttpContext context, IRolePermissionAdministration roles, IEnumerable<IModuleManifestProvider> modules, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            var tenant = new TenantId(tenantId);
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !await HasTenantPermissionAsync(context, tenant, "platform.role.manage", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
+                return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var catalog = modules.SelectMany(module => module.Manifest.Permissions).ToHashSet(StringComparer.Ordinal);
+            var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
+            if (subject is null) return Results.Forbid();
+            var grantablePermissions = catalog.Where(permission => authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant))).ToHashSet(StringComparer.Ordinal);
+            try
+            {
+                return Results.Ok(await roles.ReplacePermissionsAsync(tenant, roleId, request.ExpectedVersion, request.PermissionCodes ?? [], catalog, grantablePermissions, actorId, membershipId, cancellationToken));
+            }
+            catch (RolePermissionMutationException exception) when (exception.Code is "platform.role_permissions_invalid" or "platform.permission_unknown")
+            { return Problem(StatusCodes.Status400BadRequest, exception.Code, "The role permissions are invalid"); }
+            catch (RolePermissionMutationException exception) when (exception.Code == "platform.permission_grant_forbidden")
+            { return Results.Forbid(); }
+            catch (RolePermissionMutationException exception) when (exception.Code == "platform.role_not_found")
+            { return Results.NotFound(); }
+            catch (RolePermissionMutationException exception)
+            { return Problem(StatusCodes.Status409Conflict, exception.Code, "The role permissions could not be changed"); }
+        }).RequireAuthorization();
         group.MapGet("/tenants/{tenantId:guid}/modules", async (Guid tenantId, int? offset, int? limit, HttpContext context, IPlatformAdminSurfaceStore surfaceStore, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             if (!await HasTenantPermissionAsync(context, new(tenantId), "platform.module.view", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
@@ -852,6 +886,7 @@ public static class PlatformHostingExtensions
     private sealed record InitialPasswordChangeRequest(string ChallengeToken, string NewPassword);
     private sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
     private sealed record CreateUserRequest(string Name, string EmailPrefix, Guid[]? RoleIds);
+    private sealed record RolePermissionsRequest(long ExpectedVersion, string[]? PermissionCodes);
     private sealed record LoginDomainRequest(string LoginDomain);
     private sealed record MessageReplayRequest(string MessageId, string TenantId, string ConsumerEndpoint, string Reason);
     private sealed record StagingReplayRequest(string TenantId, string OperatorId, string Reason);

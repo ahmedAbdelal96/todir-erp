@@ -145,6 +145,7 @@ export const ar = {
   orders: {
     title: "أوامر البيع",
     detailTitle: "تفاصيل أمر البيع",
+    printOrder: "طباعة أمر البيع",
     number: "رقم الأمر",
     customer: "العميل",
     orderDate: "تاريخ الأمر",

@@ -212,6 +212,10 @@ Analysis routes render the latest authorized, persisted compatible result on vis
 
 When changing authenticated shell behavior, treat the PostgreSQL-backed server session as the sole authority. Meaningful activity may be sent through a throttled, coalesced endpoint, but render/query polling must not extend a session. Build warning and expiry states with i18n and accessible governed primitives; never persist bearer credentials, refresh tokens, tenant identifiers, or MFA proofs in browser storage. Native mobile authentication is a backend-owned system-browser Authorization Code + PKCE flow and must not be recreated with Password Grant, Implicit Grant, WebViews, or client-side token issuance.
 
+For a route-owned tenant query, read the selected `tenantId` from its `WorkspaceOutletContext`; an optional runtime provider can be absent and its generic fallback tenant must never reach a live owner request. Keep one route-level effective-access guard as the UI authorization boundary and let owner APIs enforce access; a second stale permission snapshot inside the page can incorrectly deny an authorized user. In Playwright, React Aria `Select` is exposed as a button with listbox options, not as a native `<select>`.
+
+For routes inside the authenticated application shell, read selected-scope permissions from the `WorkspaceOutletContext`; do not use the optional `RuntimeProvider` hooks unless that provider is actually mounted. For print dialogs opened above a record dialog, print styles must remove unrelated modal overlays from layout flow and normalize only the overlay containing the printable document. Hide the application root from print layout and set the printable surface's `dir` explicitly from the active locale; inherited page direction is not reliable for isolated document output. Verify PDF page count and inspect every populated page so hidden application/dialog content cannot append blank pages.
+
 ## Permanent product-governance gate
 
 The Discovery Gate and Pre-Code Card must explicitly classify session context, workspace scope, selected-record scope, master data, derived output, policy configuration, and user decisions. Apply “Know Once, Ask Never”: inherit trusted legal-entity and branch context, suppress single-option selectors, remove redundant fields and technical implementation choices, and expose only meaningful authorized decisions.
@@ -223,6 +227,8 @@ The final review has seven blocking gates: Product Simplicity, Context Inheritan
 ## Effective dates and filtered selections
 
 When editing effective-dated records, initialize from the saved date and preserve it unless changed. Selection state must survive candidate search/pagination and remain visibly reviewable/removable. Disable candidates who are not currently eligible, explain why, and show a recoverable error if eligibility changes before save.
+
+For React Aria ComboBox options, keep `textValue` equal to the selected business label. Put explanatory descriptions in the rendered option and include them in the explicit search filter, rather than concatenating them into the selected input value. A combined text value can be emitted by `onInputChange` after selection and clear the owner ID in pickers that validate against the business label. Verify the persisted owner ID and completed save through a real browser journey.
 
 ## Accessibility acceptance evidence
 

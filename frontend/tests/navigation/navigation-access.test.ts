@@ -34,7 +34,7 @@ import {
   resolveModuleLandingPath
 } from "../../app/router/destination-registry.ts";
 import type { ModuleNavigationRegistration } from "../../app/router/route-contract.ts";
-import { buildCommandPaletteItems } from "../../app/shell/command-palette-registry.ts";
+import { buildCommandPaletteItems, getAuthorizedRecordSearchModules, getRecordSearchAuthorizationKey } from "../../app/shell/command-palette-registry.ts";
 
 describe("Permission-Driven Effective Access & Destination Architecture", () => {
   const activeModuleStatuses: Readonly<Record<string, string>> = Object.fromEntries([
@@ -292,6 +292,27 @@ describe("Permission-Driven Effective Access & Destination Architecture", () => 
     });
     const invoiceItemIds = invoicePalette.map(item => item.id);
     assert.ok(invoiceItemIds.includes("action-new-customer-invoice"), "Invoicing clerk should see new customer invoice action");
+  });
+
+  it("only dispatches business-record search to operational modules with the record-read permission", () => {
+    const registrations: ModuleNavigationRegistration[] = [
+      { id: "directory", moduleIds: ["directory"], path: "/directory", navigationKey: "directory", icon: "directory", recordSearch: { permissions: ["directory.party.read"], search: async () => [] } },
+      { id: "catalog", moduleIds: ["catalog"], path: "/catalog", navigationKey: "catalog", icon: "catalog", recordSearch: { permissions: ["catalog.product.read"], search: async () => [] } }
+    ];
+    const access: EffectiveAccess = { ...emptyAccess, entitledModules: ["directory", "catalog"], moduleStatuses: { ...activeModuleStatuses, directory: "Active" }, permissions: ["directory.party.read"] };
+    assert.deepEqual(getAuthorizedRecordSearchModules(registrations, access).map((module) => module.id), ["directory"]);
+    assert.deepEqual(getAuthorizedRecordSearchModules(registrations, undefined), []);
+    const superWithoutOwnerGrant: EffectiveAccess = { ...emptyAccess, isSuper: true, permissions: ["admin"], entitledModules: ["directory"], moduleStatuses: { ...activeModuleStatuses, directory: "Active" } };
+    assert.deepEqual(getAuthorizedRecordSearchModules(registrations, superWithoutOwnerGrant), [], "platform super/global admin status must not dispatch an owner query without its declared read grant");
+
+    const authorized = { ...access, tenantId: "tenant-a", membershipId: "member-a", legalEntityId: "entity-a" };
+    const initialKey = getRecordSearchAuthorizationKey(registrations, authorized);
+    const revoked = { ...authorized, permissions: [] };
+    const otherTenant = { ...authorized, tenantId: "tenant-b", membershipId: "member-b" };
+    const inactiveModule = { ...authorized, moduleStatuses: { ...authorized.moduleStatuses, directory: "Disabled" } };
+    assert.notEqual(getRecordSearchAuthorizationKey(registrations, revoked), initialKey, "owner permission revocation must invalidate visible record results");
+    assert.notEqual(getRecordSearchAuthorizationKey(registrations, otherTenant), initialKey, "tenant and membership transitions must invalidate visible record results");
+    assert.notEqual(getRecordSearchAuthorizationKey(registrations, inactiveModule), initialKey, "module lifecycle changes must invalidate visible record results");
   });
 
   it("handles multi-module Accounting vs Ledger entitlements: non-purchasable core Ledger destinations remain accessible", () => {

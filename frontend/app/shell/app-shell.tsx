@@ -1,4 +1,4 @@
-import { Component, Suspense, type ErrorInfo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Component, Suspense, type ErrorInfo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,10 +29,10 @@ import {
   SearchIcon,
   WrenchIcon
 } from "../../components/primitives/icons.tsx";
-import { CommandPalette } from "../../components/primitives/command-palette.tsx";
+import { CommandPalette, type CommandItem } from "../../components/primitives/command-palette.tsx";
 import { NetworkStatusBanner } from "../../components/primitives/network-status-banner.tsx";
 import { UndoToastProvider } from "../../components/primitives/toast-undo.tsx";
-import { buildCommandPaletteItems } from "./command-palette-registry.ts";
+import { buildCommandPaletteItems, getAuthorizedRecordSearchModules, getRecordSearchAuthorizationKey } from "./command-palette-registry.ts";
 import { AuthView } from "../auth/index.ts";
 import { requestCsrf, clearCsrfToken, logoutUser } from "../../core/api/auth-service.ts";
 import { clearSessionFormDrafts } from "../../components/forms/draft-storage.ts";
@@ -211,6 +211,9 @@ export function AppShell() {
   const [operation, setOperation] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [commandRecordItems, setCommandRecordItems] = useState<CommandItem[]>([]);
+  const [isSearchingRecords, setIsSearchingRecords] = useState(false);
+  const [recordSearchUnavailable, setRecordSearchUnavailable] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [sessionTiming, setSessionTiming] = useState<SessionTiming | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
@@ -220,6 +223,7 @@ export function AppShell() {
   const recentTriggerRef = useRef<HTMLButtonElement>(null);
   const quickPopoverRef = useRef<HTMLDivElement>(null);
   const permCacheRef = useRef<Record<string, boolean>>({});
+  const commandSearchSequenceRef = useRef(0);
   const loadSessionSequenceRef = useRef(0);
   const navigationPreferences = useNavigationPreferences(activeTenantId, activeIdentityId, screen === "authenticated");
   const displayPreferences = useUserDisplayPreferences(activeTenantId, activeIdentityId, screen === "authenticated");
@@ -229,6 +233,17 @@ export function AppShell() {
   const activeNavigationItem = modules
     .filter(item => item.path === "/" ? location.pathname === "/" : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
     .sort((left, right) => right.path.length - left.path.length)[0];
+
+  useLayoutEffect(() => {
+    const revealActiveMobileNavigation = () => {
+      if (!window.matchMedia("(max-width: 768px)").matches) return;
+      // The mobile navigation rail scrolls horizontally; keep the current destination fully visible after route or viewport changes.
+      document.querySelector<HTMLElement>(".sidebar a[aria-current='page']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    revealActiveMobileNavigation();
+    window.addEventListener("resize", revealActiveMobileNavigation);
+    return () => window.removeEventListener("resize", revealActiveMobileNavigation);
+  }, [activeNavigationItem?.id]);
 
   const allPermittedDestinations = modules.flatMap(m => m.destinations ? getPermittedDestinationsForModule(m, effectiveAccess) : []);
 
@@ -341,6 +356,64 @@ export function AppShell() {
     navigate,
     t
   });
+
+  const recordSearchAuthorizationKey = getRecordSearchAuthorizationKey(modules, effectiveAccess ?? undefined);
+  const recordSearchAuthorizationKeyRef = useRef(recordSearchAuthorizationKey);
+
+  const searchOperationalRecords = useCallback((rawQuery: string) => {
+    const requestSequence = ++commandSearchSequenceRef.current;
+    const authorizationKey = recordSearchAuthorizationKey;
+    setCommandRecordItems([]);
+    setRecordSearchUnavailable(false);
+    const query = rawQuery.trim();
+    const access = effectiveAccess;
+    if (
+      query.length < 2 || screen !== "authenticated" || !access ||
+      access.tenantId !== activeTenantId || access.membershipId !== activeMembershipId ||
+      (access.legalEntityId ?? "") !== legalEntity
+    ) {
+      setIsSearchingRecords(false);
+      return;
+    }
+
+    const eligible = getAuthorizedRecordSearchModules(modules, access);
+    if (!eligible.length) {
+      setIsSearchingRecords(false);
+      return;
+    }
+
+    setIsSearchingRecords(true);
+    const context = {
+      tenantId: activeTenantId,
+      ...(legalEntity ? { legalEntityId: legalEntity } : {}),
+      permissions: access.permissions
+    };
+    void Promise.allSettled(eligible.map(async (module) => {
+      const results = await module.recordSearch!.search(query, context);
+      return results.map((record): CommandItem => ({
+        id: `record-${module.id}-${record.id}`,
+        title: record.title,
+        subtitle: [t(`common:commandPalette.recordTypes.${record.type}`), record.subtitle].filter(Boolean).join(" · "),
+        category: "records",
+        keywords: record.keywords,
+        onSelect: () => navigate(record.path)
+      }));
+    })).then((settled) => {
+      if (requestSequence !== commandSearchSequenceRef.current || recordSearchAuthorizationKeyRef.current !== authorizationKey) return;
+      const fulfilled = settled.filter((item): item is PromiseFulfilledResult<CommandItem[]> => item.status === "fulfilled");
+      setCommandRecordItems(fulfilled.flatMap((item) => item.value));
+      setRecordSearchUnavailable(settled.some((item) => item.status === "rejected"));
+      setIsSearchingRecords(false);
+    });
+  }, [activeMembershipId, activeTenantId, effectiveAccess, legalEntity, modules, navigate, recordSearchAuthorizationKey, screen, t]);
+
+  useLayoutEffect(() => {
+    recordSearchAuthorizationKeyRef.current = recordSearchAuthorizationKey;
+    commandSearchSequenceRef.current++;
+    setCommandRecordItems([]);
+    setIsSearchingRecords(false);
+    setRecordSearchUnavailable(false);
+  }, [recordSearchAuthorizationKey]);
 
   const labels = {
     title: t("common:shell.workspace"),
@@ -1050,6 +1123,10 @@ export function AppShell() {
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
         items={commandItems}
+        recordItems={commandRecordItems}
+        onSearchQueryChange={searchOperationalRecords}
+        isSearchingRecords={isSearchingRecords}
+        recordSearchUnavailable={recordSearchUnavailable}
       />
       <Dialog
         isOpen={isShortcutsOpen}

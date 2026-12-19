@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
 import { StatusBadge } from "../../../components/fields/status-badge.tsx";
@@ -12,6 +12,7 @@ import { InvoiceTotalsCard } from "../components/invoice-totals-card.tsx";
 import { InvoiceScheduleTable } from "../components/invoice-schedule-table.tsx";
 import { InvoiceCorrectionDialog } from "../features/invoice-correction-dialog.tsx";
 import { RenderDocumentModal } from "../components/render-document-modal.tsx";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import {
   useInvoicingScope,
   useInvoicingPermissions,
@@ -22,7 +23,7 @@ import {
   useCreateCustomerCorrectionMutation,
   useCreateSupplierCorrectionMutation
 } from "../hooks/invoice-queries.ts";
-import type { InvoiceCorrectionRequest, InvoiceRelatedDocument, InvoiceDocumentType } from "../types.ts";
+import type { InvoiceCorrectionRequest } from "../types.ts";
 
 export interface InvoiceDetailPageProps {
   readonly direction: "customer" | "supplier";
@@ -31,6 +32,7 @@ export interface InvoiceDetailPageProps {
 export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.JSX.Element {
   const { t } = useTranslation("invoicing");
   const navigate = useNavigate();
+  const outletContext = useOutletContext<WorkspaceOutletContext | undefined>();
   const { id = "" } = useParams<{ id: string }>();
   const isCustomer = direction === "customer";
 
@@ -53,7 +55,6 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
   const [correctionType, setCorrectionType] = useState<"CreditNote" | "DebitNote">("CreditNote");
   const [isRenderModalOpen, setIsRenderModalOpen] = useState(false);
   const [renderData, setRenderData] = useState<any>(null);
-  const [createdCorrections, setCreatedCorrections] = useState<InvoiceRelatedDocument[]>([]);
 
   const handleOpenPrint = async () => {
     if (isCustomer) {
@@ -77,41 +78,15 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
   };
 
   const handleCorrectionSubmit = async (request: InvoiceCorrectionRequest) => {
-    let result: any;
     if (isCustomer) {
-      result = await createCustomerCorrection.mutateAsync({ id, legalEntityId, request });
+      await createCustomerCorrection.mutateAsync({ id, legalEntityId, request });
       await customerDetailQuery.refetch();
     } else {
-      result = await createSupplierCorrection.mutateAsync({ id, legalEntityId, request });
+      await createSupplierCorrection.mutateAsync({ id, legalEntityId, request });
       await supplierDetailQuery.refetch();
     }
 
-    if (result) {
-      const docType = (result.documentType || request.documentType) as InvoiceDocumentType;
-      const docNum = result.documentNumber || (docType === "CreditNote" ? (isCustomer ? "CN-2026-0001" : "PINV-CN-001") : (isCustomer ? "DN-2026-0001" : "PINV-DN-001"));
-      const newRel: InvoiceRelatedDocument = {
-        id: result.id || `corr-${Date.now()}`,
-        documentNumber: docNum,
-        documentType: docType,
-        lifecycle: "Finalized",
-        amount: detail?.totals?.grossAmount ?? "0.00",
-        date: new Date().toISOString().slice(0, 10),
-        relationship: docType === "CreditNote" ? t("detail.creditNoteBadge") : t("detail.debitNoteBadge")
-      };
-      setCreatedCorrections((prev) => [...prev, newRel]);
-    }
   };
-
-  const allRelatedDocuments = useMemo(() => {
-    const fromApi = detail?.relatedDocuments ?? [];
-    const combined = [...fromApi];
-    for (const created of createdCorrections) {
-      if (!combined.some((c) => c.id === created.id || c.documentNumber === created.documentNumber)) {
-        combined.push(created);
-      }
-    }
-    return combined;
-  }, [detail?.relatedDocuments, createdCorrections]);
 
   if (isLoading || !legalEntityId) {
     return (
@@ -135,6 +110,13 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
   const isCredit = detail.documentType === "CreditNote";
   const isDebit = detail.documentType === "DebitNote";
   const isFinalized = detail.lifecycle === "Finalized";
+  const relatedDocuments = detail.relatedDocuments ?? [];
+  const purchasingSource = !isCustomer && detail.source?.module.toLowerCase() === "purchasing"
+    ? detail.source
+    : null;
+  const canOpenSourcePurchaseOrder = Boolean(
+    purchasingSource && outletContext?.permissions?.hasPermission("purchasing.po.read")
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", padding: "1.25rem", maxWidth: "1280px", margin: "0 auto" }}>
@@ -438,10 +420,45 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
       )}
 
       {/* 6. Linked Corrections & Document History Surface */}
+      {canOpenSourcePurchaseOrder && purchasingSource && (
+        <Surface title={t("detail.sourceDocumentTitle")}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+            <span>{t("detail.sourcePurchaseOrderDescription")}</span>
+            <Button
+              variant="secondary"
+              onPress={() => navigate(`/purchasing/orders?open=${encodeURIComponent(purchasingSource.documentId)}`)}
+            >
+              {t("detail.viewSourcePurchaseOrder")}
+            </Button>
+          </div>
+        </Surface>
+      )}
       <Surface title={t("detail.correctionsTitle")}>
-        {allRelatedDocuments.length > 0 ? (
+        {relatedDocuments.length > 0 ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-            {allRelatedDocuments.map((rel) => (
+            {relatedDocuments.map((rel) => {
+              const documentLabel = rel.documentType === "CreditNote"
+                ? t("detail.relatedCredit")
+                : rel.documentType === "DebitNote"
+                  ? t("detail.relatedDebit")
+                  : rel.documentType === "Invoice"
+                    ? t("detail.relatedInvoice")
+                    : t("detail.relatedUnknownType");
+              const lifecycleLabel = rel.lifecycle === "Draft"
+                ? t("detail.relatedDraftStatus")
+                : rel.lifecycle === "Finalized"
+                  ? t("detail.relatedFinalizedStatus")
+                  : rel.lifecycle === "Cancelled"
+                    ? t("detail.relatedCancelledStatus")
+                    : t("detail.relatedUnknownStatus");
+              const relationshipLabel: Record<string, string> = {
+                Corrects: t("detail.relationshipCorrects"),
+                Credits: t("detail.relationshipCredits"),
+                Debits: t("detail.relationshipDebits"),
+                Replaces: t("detail.relationshipReplaces"),
+                OriginatesFrom: t("detail.relationshipOriginatesFrom")
+              };
+              return (
               <div
                 key={rel.id}
                 style={{
@@ -455,13 +472,25 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span style={{ fontWeight: 700, color: "var(--color-brand-primary, #102a43)" }}>{rel.documentNumber}</span>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    onPress={() => navigate(`${isCustomer ? "/invoicing/customer-invoices" : "/invoicing/supplier-invoices"}/${encodeURIComponent(rel.id)}`)}
+                  >
+                    {rel.documentNumber ? <bdi>{rel.documentNumber}</bdi> : t("detail.relatedDraft")}
+                  </Button>
                   <StatusBadge
                     intent={rel.documentType === "CreditNote" ? "warning" : "info"}
-                    label={rel.documentType === "CreditNote" ? t("detail.creditNoteBadge") : t("detail.debitNoteBadge")}
+                    label={documentLabel}
+                  />
+                  <StatusBadge
+                    intent={rel.lifecycle === "Finalized" ? "success" : rel.lifecycle === "Cancelled" ? "neutral" : "warning"}
+                    label={lifecycleLabel}
                   />
                   {rel.relationship && (
-                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>({rel.relationship})</span>
+                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                      ({relationshipLabel[rel.relationship] ?? t("detail.relatedCorrection")})
+                    </span>
                   )}
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -473,7 +502,8 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div style={{ color: "#64748b", fontSize: "0.875rem" }}>

@@ -8,7 +8,7 @@ export const ar = {
     hr: "الموارد البشرية",
     admin: "الإدارة والإعدادات"
   },
-  home: "الرئيسية", users: "المستخدمون", loginDomain: "إعدادات تسجيل الدخول", directory: "دليل الأطراف",
+  home: "الرئيسية", users: "المستخدمون", loginDomain: "إعدادات تسجيل الدخول", roleManagement: "صلاحيات الأدوار", directory: "دليل الأطراف",
   catalog: "الكتالوج", invoicing: "الفواتير والمستندات", payments: "المدفوعات", accounting: "المحاسبة العامة",
   inventoryAnalysis: "تحليل المخزون",
   import: "معالج الاستيراد", financeBase: "الأساس المالي", pricing: "الأسعار والتسعير", subledger: "دفتر الأستاذ المساعد", tax: "الضرائب", inventory: "المخزون المستودعي", sales: "المبيعات وعروض الأسعار", purchasing: "المشتريات والتوريد", hr: "الموارد البشرية", payroll: "الرواتب والأجور", crm: "إدارة علاقات العملاء (CRM)", pos: "نقاط البيع (POS)", expenses: "المصروفات والنفقات", fixedAssets: "الأصول الثابتة", projects: "المشاريع والعمليات", service: "الخدمة والصيانة", banking: "البنوك والنقدية", manufacturing: "التصنيع وتخطيط الإنتاج (MRP)", quality: "إدارة الجودة الشاملة", planning: "الموازنات والتخطيط المالي (FP&A)", support: "خدمة العملاء والدعم الفني", preview: "معاينة النظام", settings: "الإعدادات",

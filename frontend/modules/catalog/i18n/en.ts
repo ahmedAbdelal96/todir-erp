@@ -38,8 +38,6 @@ export const en = {
     importAction: "Import catalog",
     exportAction: "Export CSV",
     exportBatch: "Export Selected (CSV)",
-    toggleBatch: "Change Status",
-    batchUpdated: "Selected products status updated successfully",
     quickPeekAction: "Quick Peek",
     quickPeekTitle: "Product Quick Peek",
     quickPeekSku: "SKU:",

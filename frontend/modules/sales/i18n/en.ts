@@ -145,6 +145,7 @@ export const en = {
   orders: {
     title: "Sales Orders",
     detailTitle: "Sales Order Details",
+    printOrder: "Print sales order",
     number: "Order Number",
     customer: "Customer",
     orderDate: "Order Date",

@@ -1,9 +1,10 @@
 import React from "react";
-import type { ModuleRouteRegistration, PermissionCondition } from "../../app/router/route-contract.ts";
+import type { ModuleRouteRegistration, OperationalRecordSearchContext, PermissionCondition } from "../../app/router/route-contract.ts";
 import { lazyNamed } from "../../app/router/lazy-route-component.ts";
 import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
 import { ModuleRootRoute } from "../../app/router/module-root-route.tsx";
 import { PURCHASING_DESTINATIONS } from "../../app/router/destination-registry.ts";
+import { purchasingApi } from "./services/purchasing-api.ts";
 const PurchasingOverviewPage = lazyNamed(() => import("./pages/purchasing-overview-page.tsx"), "PurchasingOverviewPage");
 const PurchaseOrdersPage = lazyNamed(() => import("./pages/purchase-orders-page.tsx"), "PurchaseOrdersPage");
 const PurchasingReceiptsPage = lazyNamed(() => import("./pages/purchasing-receipts-page.tsx"), "PurchasingReceiptsPage");
@@ -53,6 +54,20 @@ const purchasingNavigation = {
   navigationKey: "purchasing" as const,
   category: "purchasing" as const,
   destinations: PURCHASING_DESTINATIONS,
+  recordSearch: {
+    permissions: ["purchasing.po.read"],
+    search: async (query: string, context: OperationalRecordSearchContext) => {
+      if (!context.legalEntityId) return [];
+      const page = await purchasingApi.listPurchaseOrders(context.legalEntityId, { search: query, page: 1, pageSize: 5 });
+      const search = new URLSearchParams({ search: query });
+      return page.items.filter((order) => Boolean(order.documentNumber)).map((order) => ({
+        id: order.id,
+        title: order.documentNumber!,
+        type: "purchaseOrder" as const,
+        path: `/purchasing/orders?${search.toString()}&open=${encodeURIComponent(order.id)}`
+      }));
+    }
+  },
   permissions: purchasingModulePermissions,
   icon: "catalog"
 };

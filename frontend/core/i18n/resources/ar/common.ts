@@ -1,5 +1,6 @@
 export const ar = {
   language: { arabic: "العربية", english: "الإنجليزية", switchToArabic: "التبديل إلى العربية", switchToEnglish: "التبديل إلى الإنجليزية" },
+  documentPrint: { previewTitle: "معاينة المستند", unnumbered: "مستند تاريخي بلا رقم", date: "التاريخ", status: "الحالة", issuer: "صادر عن", description: "البيان", quantity: "الكمية", unitPrice: "سعر الوحدة", amount: "القيمة", totals: "الإجماليات", close: "إغلاق", print: "طباعة" },
   shell: {
     workspace: "مساحة العمل", legalEntity: "الشركة", branch: "الفرع", contextSummary: "سياق مساحة العمل", emptyWorkspace: "اختر مساحة عمل للبدء",
     updatingContext: "جارٍ تحديث السياق", signOut: "تسجيل الخروج", modules: "الوحدات والخدمات", administrator: "مسؤول النظام",
@@ -103,6 +104,9 @@ export const ar = {
     title: "لوحة الأوامر والتنقل السريع",
     placeholder: "البحث في الشاشات، العمليات السريعة، أو الاختصارات... (Ctrl + K)",
     noResults: "لا توجد نتائج مطابقة لبحثك",
+    searchingRecords: "جارٍ البحث في السجلات المصرح بها…",
+    recordsUnavailable: "تعذر البحث في بعض السجلات الآن.",
+    recordTypes: { party: "عميل أو مورد", product: "منتج", customerInvoice: "فاتورة مبيعات", supplierInvoice: "فاتورة مشتريات", quotation: "عرض أسعار", salesOrder: "أمر بيع", purchaseOrder: "أمر شراء" },
     openAria: "البحث السريع والأوامر",
     triggerPlaceholder: "البحث في النظام والأوامر...",
     categoryActions: "إجراءات سريعة",

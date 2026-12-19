@@ -1,4 +1,6 @@
 using Npgsql;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Shared.BuildingBlocks.Observability;
 using Shared.Primitives.Identifiers;
@@ -83,8 +85,13 @@ public sealed class NpgsqlAuthorizationSubjectStore : IAuthorizationSubjectStore
         }
         await reader.DisposeAsync();
         await transaction.CommitAsync(cancellationToken);
-        var version = roles.Values.Select(role => role.Version).DefaultIfEmpty().Max();
-        var subject = new AuthorizationSubject(tenantId, membershipId, assignments, roles.Values.ToArray(), permissions.ToArray(), checked((int)Math.Min(version, int.MaxValue)));
+        var roleVersions = string.Join(';', roles.Values.OrderBy(role => role.Id).Select(role => $"{role.Id:D}:{role.Version}:{role.IsActive}"));
+        var assignmentSet = string.Join(';', assignments.OrderBy(assignment => assignment.RoleId).ThenBy(assignment => assignment.Scope.Type).ThenBy(assignment => assignment.Scope.LegalEntityId?.Value).ThenBy(assignment => assignment.Scope.BranchId?.Value)
+            .Select(assignment => $"{assignment.RoleId:D}:{assignment.Scope.Type}:{assignment.Scope.LegalEntityId?.Value:D}:{assignment.Scope.BranchId?.Value:D}"));
+        var permissionSet = string.Join(';', permissions.OrderBy(permission => permission.RoleId).ThenBy(permission => permission.PermissionCode, StringComparer.Ordinal)
+            .Select(permission => $"{permission.RoleId:D}:{permission.PermissionCode}"));
+        var version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{roleVersions}|{assignmentSet}|{permissionSet}"))).ToLowerInvariant();
+        var subject = new AuthorizationSubject(tenantId, membershipId, assignments, roles.Values.ToArray(), permissions.ToArray(), version);
         if (cacheOptions.Enabled && httpContext is not null) httpContext.Items[RequestCacheKey] = new CachedSubject(tenantId, membershipId, subject);
         return subject;
     }

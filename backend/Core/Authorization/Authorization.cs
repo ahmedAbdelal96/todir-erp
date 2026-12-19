@@ -20,7 +20,11 @@ public readonly record struct PermissionScope(PermissionScopeType Type, TenantId
 public sealed record Role(Guid Id, TenantId TenantId, string Code, string Name, bool IsSystemTemplate, bool IsActive, long Version);
 public sealed record RolePermissionEntry(TenantId TenantId, Guid RoleId, string PermissionCode);
 public sealed record MembershipRoleAssignment(TenantId TenantId, Guid MembershipId, Guid RoleId, PermissionScope Scope);
-public sealed record AuthorizationSubject(TenantId TenantId, Guid MembershipId, IReadOnlyCollection<MembershipRoleAssignment> Assignments, IReadOnlyCollection<Role> Roles, IReadOnlyCollection<RolePermissionEntry> Permissions, int Version);
+public sealed record AuthorizationSubject(TenantId TenantId, Guid MembershipId, IReadOnlyCollection<MembershipRoleAssignment> Assignments, IReadOnlyCollection<Role> Roles, IReadOnlyCollection<RolePermissionEntry> Permissions, string Version)
+{
+    public AuthorizationSubject(TenantId tenantId, Guid membershipId, IReadOnlyCollection<MembershipRoleAssignment> assignments, IReadOnlyCollection<Role> roles, IReadOnlyCollection<RolePermissionEntry> permissions, int version)
+        : this(tenantId, membershipId, assignments, roles, permissions, version.ToString(System.Globalization.CultureInfo.InvariantCulture)) { }
+}
 
 public interface IPermissionAuthorizer
 {

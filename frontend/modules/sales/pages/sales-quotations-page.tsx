@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useOutletContext, useNavigate } from "react-router-dom";
+import { useOutletContext, useNavigate, useSearchParams } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { useLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
 import { useSalesQuotations } from "../hooks/use-sales-queries.ts";
@@ -11,6 +11,7 @@ import { QuotationDetailModal } from "../features/quotations/quotation-detail-mo
 export function SalesQuotationsPage(): React.JSX.Element {
   const { t } = useTranslation("sales");
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
 
   let contextEntityId: string | undefined;
@@ -23,7 +24,7 @@ export function SalesQuotationsPage(): React.JSX.Element {
   const legalEntityId = outletCtx?.legalEntityId ?? contextEntityId ?? "";
 
   const [page, setPage] = useState(1);
-  const [quotationSearch, setQuotationSearch] = useState("");
+  const [quotationSearch, setQuotationSearch] = useState(() => searchParams.get("search") ?? "");
   const [stateFilter, setStateFilter] = useState<string | null>(null);
 
   const [isNewQuotationOpen, setIsNewQuotationOpen] = useState(false);
@@ -38,6 +39,15 @@ export function SalesQuotationsPage(): React.JSX.Element {
 
   const quotations = quotesPage?.items ?? [];
   const totalQuotationsCount = quotesPage?.totalCount ?? quotations.length;
+
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (!openId || !quotations.some((quotation) => quotation.id === openId)) return;
+    setSelectedQuotationId(openId);
+    const next = new URLSearchParams(searchParams);
+    next.delete("open");
+    setSearchParams(next, { replace: true });
+  }, [quotations, searchParams, setSearchParams]);
 
   if (!legalEntityId) {
     return (

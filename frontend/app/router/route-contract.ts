@@ -13,6 +13,26 @@ export type NavigationCategory =
   | "hr"
   | "admin";
 
+export type OperationalRecordSearchContext = Readonly<{
+  tenantId: string;
+  legalEntityId?: string | undefined;
+  permissions: readonly string[];
+}>;
+
+export type OperationalRecordSearchResult = Readonly<{
+  id: string;
+  title: string;
+  type: "party" | "product" | "customerInvoice" | "supplierInvoice" | "quotation" | "salesOrder" | "purchaseOrder";
+  subtitle?: string | undefined;
+  path: string;
+  keywords?: readonly string[] | undefined;
+}>;
+
+export type OperationalRecordSearchRegistration = Readonly<{
+  permissions: readonly string[];
+  search: (query: string, context: OperationalRecordSearchContext) => Promise<readonly OperationalRecordSearchResult[]>;
+}>;
+
 export type DestinationMode = "read" | "mutation" | "mixed";
 
 export type NavDestination = Readonly<{
@@ -39,6 +59,7 @@ export type ModuleNavigationRegistration = Readonly<{
   permissions?: PermissionCondition | undefined;
   category?: NavigationCategory | undefined;
   destinations?: readonly NavDestination[] | undefined;
+  recordSearch?: OperationalRecordSearchRegistration | undefined;
   icon: string;
 }>;
 

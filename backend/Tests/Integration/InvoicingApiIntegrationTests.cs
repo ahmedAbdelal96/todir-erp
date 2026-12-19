@@ -30,7 +30,8 @@ public sealed class InvoicingApiIntegrationTests : DatabaseIntegrationTestBase
     {
         var adminConnection = Required("TODIR_P04_ADMIN_CONNECTION");
         var runtimeConnection = Required("TODIR_DATABASE_CONNECTION");
-        Assert.StartsWith("todir_invoice_", new NpgsqlConnectionStringBuilder(runtimeConnection).Database, StringComparison.Ordinal);
+        var runtimeDatabase = new NpgsqlConnectionStringBuilder(runtimeConnection).Database;
+        Assert.True(runtimeDatabase == "todir" || runtimeDatabase?.StartsWith("todir_invoice_", StringComparison.Ordinal) == true, "Invoice acceptance may use the canonical Development database or an explicitly isolated invoice database.");
         var password = Required("SEED_DEFAULT_PASSWORD");
         var seed = await ReadInvoiceSeedAsync(adminConnection, "Receivable", requireTaxClassifiedProduct: true);
         seed = seed with { LegalEntityId = await ReadSecondaryEntityIdAsync(adminConnection, seed.TenantId) };
@@ -143,6 +144,23 @@ public sealed class InvoicingApiIntegrationTests : DatabaseIntegrationTestBase
             new { version = 1, idempotencyKey = correctionFinalizeKey });
         Assert.Equal(correctionFinalizeBody.GetProperty("journalEntryId").GetGuid(),
             (await correctionFinalizeReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("journalEntryId").GetGuid());
+
+        var originalDetailResponse = await client.GetAsync($"/api/v1/invoicing/customer-invoices/{invoiceId:D}/detail?legalEntityId={seed.LegalEntityId:D}");
+        Assert.Equal(HttpStatusCode.OK, originalDetailResponse.StatusCode);
+        var originalRelated = (await originalDetailResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("relatedDocuments").EnumerateArray().Single();
+        Assert.Equal(correctionId, originalRelated.GetProperty("id").GetGuid());
+        Assert.Equal("CreditNote", originalRelated.GetProperty("documentType").GetString());
+        Assert.Equal("Credits", originalRelated.GetProperty("relationship").GetString());
+        Assert.Equal("Finalized", originalRelated.GetProperty("lifecycle").GetString());
+
+        var correctionDetailResponse = await client.GetAsync($"/api/v1/invoicing/customer-invoices/{correctionId:D}/detail?legalEntityId={seed.LegalEntityId:D}");
+        Assert.Equal(HttpStatusCode.OK, correctionDetailResponse.StatusCode);
+        var correctionRelated = (await correctionDetailResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("relatedDocuments").EnumerateArray().Single();
+        Assert.Equal(invoiceId, correctionRelated.GetProperty("id").GetGuid());
+        Assert.Equal("Invoice", correctionRelated.GetProperty("documentType").GetString());
+        Assert.Equal("Credits", correctionRelated.GetProperty("relationship").GetString());
 
         await using var connection = new NpgsqlConnection(adminConnection);
         await connection.OpenAsync();

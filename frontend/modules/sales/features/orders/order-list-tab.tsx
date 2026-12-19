@@ -1,5 +1,7 @@
 import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useOutletContext } from "react-router-dom";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { SearchField } from "../../../../components/primitives/search-field.tsx";
 import { Pagination } from "../../../../components/primitives/pagination.tsx";
@@ -9,6 +11,10 @@ import { LocalDateDisplay } from "../../../../components/fields/local-date-displ
 import { SalesStatusBadge } from "../../components/sales-status-badge.tsx";
 import { SalesCustomerDisplay } from "../../components/sales-customer-display.tsx";
 import { SalesProductDisplay } from "../../components/sales-product-display.tsx";
+import { BusinessDocumentPrintDialog } from "../../../../components/printing/business-document-print-dialog.tsx";
+import { multiplyDecimalStrings } from "../../../../components/formatting/decimal-parser.ts";
+import { usePartyRecord } from "../../../directory/public.ts";
+import type { WorkspaceOutletContext } from "../../../../app/router/route-contract.ts";
 import {
   useCancelOrderRemainingMutation,
   useConfirmOrderMutation,
@@ -28,12 +34,14 @@ export interface OrderListTabProps {
 
 export function OrderListTab({ legalEntityId }: OrderListTabProps): React.JSX.Element {
   const { t } = useTranslation("sales");
-  const [page, setPage] = useState(1);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [page, setPage] = useState(() => Math.max(1, Number(searchParams.get("page")) || 1));
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") ?? "");
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => searchParams.get("open"));
 
   const { data: ordersPage, isLoading } = useSalesOrders(legalEntityId, { page, pageSize: 50, search: searchQuery || null });
   const orders = ordersPage?.items ?? [];
+  const selectedOrderTotal = orders.find((item) => item.id === selectedOrderId)?.orderedTotal;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -143,7 +151,13 @@ export function OrderListTab({ legalEntityId }: OrderListTabProps): React.JSX.El
         <OrderDetailModal
           legalEntityId={legalEntityId}
           orderId={selectedOrderId}
-          onClose={() => setSelectedOrderId(null)}
+          orderedTotal={selectedOrderTotal == null ? null : String(selectedOrderTotal)}
+          onClose={() => {
+            setSelectedOrderId(null);
+            const next = new URLSearchParams(searchParams);
+            next.delete("open");
+            setSearchParams(next, { replace: true });
+          }}
         />
       )}
     </div>
@@ -153,12 +167,16 @@ export function OrderListTab({ legalEntityId }: OrderListTabProps): React.JSX.El
 interface OrderDetailModalProps {
   readonly legalEntityId: string;
   readonly orderId: string;
+  readonly orderedTotal: string | null;
   readonly onClose: () => void;
 }
 
-function OrderDetailModal({ legalEntityId, orderId, onClose }: OrderDetailModalProps): React.JSX.Element {
-  const { t } = useTranslation("sales");
+function OrderDetailModal({ legalEntityId, orderId, orderedTotal, onClose }: OrderDetailModalProps): React.JSX.Element {
+  const { t, i18n } = useTranslation("sales");
   const { data: order, isLoading } = useSalesOrder(legalEntityId, orderId);
+  const { tenantId, legalEntityName } = useOutletContext<WorkspaceOutletContext>();
+  const partyQuery = usePartyRecord(order?.partyId ?? "", { tenantId, entityId: legalEntityId });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const confirmMutation = useConfirmOrderMutation(legalEntityId, orderId);
   const releaseResMutation = useReleaseReservationMutation(legalEntityId, orderId);
@@ -372,6 +390,7 @@ function OrderDetailModal({ legalEntityId, orderId, onClose }: OrderDetailModalP
                 borderRadius: "var(--radius-md)"
               }}
             >
+              {order && <Button variant="secondary" onPress={() => setPrintOpen(true)} type="button">{t("orders.printOrder", { defaultValue: "Print order" })}</Button>}
               {order.commercialState === "Draft" && (
                 <Button
                   variant="primary"
@@ -523,6 +542,21 @@ function OrderDetailModal({ legalEntityId, orderId, onClose }: OrderDetailModalP
           </Button>
         </div>
       </div>
+      {order && <BusinessDocumentPrintDialog
+        isOpen={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title={t("orders.detailTitle")}
+        documentNumber={order.number}
+        date={order.orderDate}
+        status={t(`status.${order.commercialState.toLowerCase()}`, { defaultValue: order.commercialState })}
+        issuerName={legalEntityName}
+        partyLabel={t("orders.customer")}
+        partyName={partyQuery.data?.displayName ?? "—"}
+        currencyCode={order.currencyCode}
+        lines={order.lines.map((line) => ({ id: line.id, description: line.description, quantity: line.orderedQuantity, unitCode: "", unitPrice: String(line.unitPrice), amount: multiplyDecimalStrings(String(line.orderedQuantity), String(line.unitPrice)) }))}
+        totals={[{ label: t("orders.orderedTotal"), amount: orderedTotal }]}
+        language={i18n.resolvedLanguage?.startsWith("ar") ? "ar" : "en"}
+      />}
     </Dialog>
   );
 }

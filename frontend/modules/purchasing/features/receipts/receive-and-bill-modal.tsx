@@ -28,9 +28,7 @@ export function ReceiveAndBillModal({
   const today = new Date().toISOString().split("T")[0] || "2026-10-29";
 
   const [operationalDate, setOperationalDate] = useState(today);
-  const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState(
-    `INV-SUP-2026-${Math.floor(1000 + Math.random() * 9000)}`
-  );
+  const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [workflowStatus, setWorkflowStatus] = useState<"idle" | "success" | "pendingRecovery">("idle");
   const [resultInvoiceId, setResultInvoiceId] = useState<string | null>(null);

@@ -699,6 +699,7 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("inventory-forward-fix-opening-legacy-reference.sql", StringComparison.Ordinal) => 18,
     _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy.sql", StringComparison.Ordinal) => 16,
     _ when fileName.Equals("purchasing-forward-fix-over-receipt-policy-compat.sql", StringComparison.Ordinal) => 17,
+    _ when fileName.Equals("purchasing-forward-fix-document-number.sql", StringComparison.Ordinal) => 19,
     // Calculation evidence adds columns to the statutory settings table; keep the
     // settings table migration ahead of it for fresh database bootstrap.
     _ when fileName.Equals("payroll-forward-fix-statutory-settings.sql", StringComparison.Ordinal) => 4,

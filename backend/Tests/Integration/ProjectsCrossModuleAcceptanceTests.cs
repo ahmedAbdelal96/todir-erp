@@ -2173,6 +2173,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.NotNull(rollbackPending);
         var realTransactionalApproval = factory.Services.GetRequiredService<ITransactionalPlatformApprovalCapability>();
         var faultingRepository = new PurchasingRepository(expenseDataSource, TimeProvider.System,
+            factory.Services.GetRequiredService<ITransactionalSequenceAllocator>(),
             factory.Services.GetRequiredService<ITransactionalPlanningBudgetControlCapability>(),
             new ThrowAfterPlatformDecisionCapability(realTransactionalApproval));
         var injectedFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => faultingRepository.DecideRequisitionAsync(
@@ -2380,6 +2381,127 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync(); await SetTenantAsync(connection, tenant);
         await using var command = new NpgsqlCommand("select id,message_type,payload::text,tenant_id,occurred_at,correlation_id,causation_id,source_module,trace_parent,attempts from platform.outbox_message where tenant_id=$1 and message_type=$2 and causation_id=$3 order by occurred_at desc limit 1", connection); command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(messageType); command.Parameters.AddWithValue(causationId);
         await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync(), $"Outbox message {messageType} was not persisted."); return new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), new TenantId(reader.GetGuid(3)), reader.GetFieldValue<DateTimeOffset>(4), reader.GetGuid(5), reader.GetGuid(6), reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetInt32(9));
+    }
+
+    [Fact(DisplayName = "EOE-P4 requisition project and budget scope survive approval, conversion and replay exactly once")]
+    public async Task RequisitionFinancialScopeSurvivesApprovedConversion()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var requester = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var scoped = await ReadExistingScopedProjectBudgetAsync(connectionString);
+        var approver = await FindScopedRequisitionApproverAsync(connectionString, requester.ActorId);
+        foreach (var staleFixture in await FindPendingScopedAcceptanceRequisitionsAsync(connectionString))
+            await purchasing.DecideRequisitionAsync(AtlasTenant, approver.ActorId, approver.MembershipId,
+                AtlasEntity, staleFixture.Id,
+                new(staleFixture.Version, $"eoe-p4-scoped-stale-cleanup:{staleFixture.Id:D}", "Close prior failed acceptance fixture"),
+                "Rejected", CancellationToken.None);
+        var supplier = await FindPartyAsync(connectionString, AtlasTenant, "Supplier");
+        var requisitionId = await purchasing.CreateRequisitionAsync(AtlasTenant, requester.ActorId,
+            new(AtlasEntity, supplier, "EGP", scoped.PeriodStart, true,
+                [new PurchaseRequisitionLineRequest(null, null, "EA", "P4 scoped conversion acceptance", 1m, 0.01m)],
+                scoped.ProjectId, scoped.BudgetBucketId), CancellationToken.None);
+        Guid? purchaseOrderId = null;
+        try
+        {
+            var draft = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
+            Assert.NotNull(draft);
+            Assert.Equal(scoped.ProjectId, draft!.ProjectId);
+            Assert.Equal(scoped.BudgetBucketId, draft.BudgetBucketId);
+            var submit = new PurchaseRequisitionCommandRequest(draft.Version, $"eoe-p4-scoped-submit:{requisitionId:D}", "P4 scope acceptance");
+            var submittedVersion = await purchasing.SubmitRequisitionAsync(AtlasTenant, requester.ActorId,
+                requester.MembershipId, AtlasEntity, requisitionId, submit, CancellationToken.None);
+            var pending = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
+            Assert.NotNull(pending);
+            await purchasing.DecideRequisitionAsync(AtlasTenant, approver.ActorId, approver.MembershipId,
+                AtlasEntity, requisitionId,
+                new(pending!.Version, $"eoe-p4-scoped-approve:{requisitionId:D}", "Authorized scope approval"),
+                "Approved", CancellationToken.None);
+            var approved = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
+            Assert.NotNull(approved);
+            Assert.Equal(submittedVersion + 1, approved!.Version);
+            var line = Assert.Single(approved.Lines);
+            var conversion = new ConvertPurchaseRequisitionRequest(approved.Version,
+                $"eoe-p4-scoped-convert:{requisitionId:D}", scoped.PeriodStart,
+                null, [new PurchaseRequisitionConversionLineRequest(line.Id, 1m)]);
+            purchaseOrderId = await purchasing.ConvertRequisitionAsync(AtlasTenant, requester.ActorId,
+                AtlasEntity, requisitionId, conversion, CancellationToken.None);
+            var replay = await purchasing.ConvertRequisitionAsync(AtlasTenant, requester.ActorId,
+                AtlasEntity, requisitionId, conversion, CancellationToken.None);
+            Assert.Equal(purchaseOrderId, replay);
+            var conflictingPayload = await Assert.ThrowsAsync<PurchasingException>(() => purchasing.ConvertRequisitionAsync(
+                AtlasTenant, requester.ActorId, AtlasEntity, requisitionId,
+                conversion with { OrderDate = scoped.PeriodStart.AddDays(1) }, CancellationToken.None));
+            Assert.Equal("purchasing.idempotency_conflict", conflictingPayload.Code);
+
+            var order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId.Value, true, CancellationToken.None);
+            Assert.NotNull(order);
+            Assert.Equal(scoped.ProjectId, order!.ProjectId);
+            Assert.Equal(scoped.BudgetBucketId, order.BudgetBucketId);
+            Assert.Equal("Draft", order.State);
+            Assert.Equal("NotRequired", order.ApprovalState);
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and id=$3", AtlasTenant.Value, AtlasEntity, purchaseOrderId.Value), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_purchasing.purchase_requisition_conversion where tenant_id=$1 and legal_entity_id=$2 and requisition_id=$3 and idempotency_key=$4", AtlasTenant.Value, AtlasEntity, requisitionId, conversion.IdempotencyKey), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_planning.budget_reservation where tenant_id=$1 and bucket_id=$2 and source_module='purchasing' and source_document_id=$3 and source_line_id='order' and state='Reserved'", AtlasTenant.Value, scoped.BudgetBucketId, purchaseOrderId.Value.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(connectionString, "select count(*) from business_planning.budget_reservation where tenant_id=$1 and bucket_id=$2 and source_module='purchasing' and source_document_id=$3 and state='Reserved' and source_line_id='order'", AtlasTenant.Value, scoped.BudgetBucketId, requisitionId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            if (purchaseOrderId is { } poId)
+            {
+                var order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, poId, true, CancellationToken.None);
+                if (order is not null && order.State is not ("Cancelled" or "Closed"))
+                    await purchasing.CancelAsync(AtlasTenant, requester.ActorId, AtlasEntity, poId,
+                        new(order.Version, $"eoe-p4-scoped-cleanup:{requisitionId:D}", "P4 acceptance fixture cleanup"), Guid.CreateVersion7(), CancellationToken.None);
+            }
+            else
+            {
+                var unfinished = await purchasing.GetRequisitionAsync(AtlasTenant, AtlasEntity, requisitionId, CancellationToken.None);
+                if (unfinished?.State == "PendingApproval")
+                    await purchasing.DecideRequisitionAsync(AtlasTenant, approver.ActorId, approver.MembershipId,
+                        AtlasEntity, requisitionId,
+                        new(unfinished.Version, $"eoe-p4-scoped-failed-cleanup:{requisitionId:D}", "Close failed acceptance fixture"),
+                        "Rejected", CancellationToken.None);
+            }
+        }
+    }
+
+    private static async Task<IReadOnlyList<(Guid Id, long Version)>> FindPendingScopedAcceptanceRequisitionsAsync(string connectionString)
+    {
+        var result = new List<(Guid Id, long Version)>();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, AtlasTenant);
+        await using var command = new NpgsqlCommand("select distinct r.id,r.row_version from business_purchasing.purchase_requisition r join business_purchasing.purchase_requisition_line l on l.tenant_id=r.tenant_id and l.legal_entity_id=r.legal_entity_id and l.requisition_id=r.id where r.tenant_id=$1 and r.legal_entity_id=$2 and r.state='PendingApproval' and l.description='P4 scoped conversion acceptance'", connection);
+        command.Parameters.AddWithValue(AtlasTenant.Value); command.Parameters.AddWithValue(AtlasEntity);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync()) result.Add((reader.GetGuid(0), reader.GetInt64(1)));
+        return result;
+    }
+
+    private static async Task<(Guid ProjectId, Guid BudgetBucketId, DateOnly PeriodStart)> ReadExistingScopedProjectBudgetAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, AtlasTenant);
+        await using var command = new NpgsqlCommand("select b.id,(b.dimension_key->>'projectId')::uuid,b.period_start from business_planning.budget_control_bucket b join business_planning.budget_control_policy p on p.tenant_id=b.tenant_id and p.id=b.policy_id where b.tenant_id=$1 and b.legal_entity_id=$2 and b.metric_code='OPEX' and b.dimension_key ? 'projectId' and p.active order by b.period_start desc limit 1", connection);
+        command.Parameters.AddWithValue(AtlasTenant.Value); command.Parameters.AddWithValue(AtlasEntity);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "A current active project-scoped OPEX bucket is required for this owner-contract acceptance.");
+        return (reader.GetGuid(1), reader.GetGuid(0), reader.GetFieldValue<DateOnly>(2));
+    }
+
+    private static async Task<(Guid ActorId, Guid MembershipId)> FindScopedRequisitionApproverAsync(string connectionString, Guid requesterId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await SetTenantAsync(connection, AtlasTenant);
+        await using var command = new NpgsqlCommand("select i.id,m.id from platform.approval_responsibility_policy p join platform.approval_responsibility_member rm on rm.tenant_id=p.tenant_id and rm.policy_id=p.id join platform.membership m on m.tenant_id=rm.tenant_id and m.id=rm.membership_id and m.status='Active' join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id and i.status='Active' join platform.membership_role_assignment a on a.tenant_id=m.tenant_id and a.membership_id=m.id join platform.role r on r.tenant_id=a.tenant_id and r.id=a.role_id and r.is_active join platform.role_permission rp on rp.tenant_id=r.tenant_id and rp.role_id=r.id and rp.permission_code='purchasing.request.approve' where p.tenant_id=$1 and p.legal_entity_id=$2 and p.owner_module='purchasing' and p.owner_entity_type='purchase_requisition' and p.status='Active' and i.id<>$3 and (a.scope_type='Tenant' or (a.scope_type='LegalEntity' and a.scope_id=$2)) order by i.email limit 1", connection);
+        command.Parameters.AddWithValue(AtlasTenant.Value); command.Parameters.AddWithValue(AtlasEntity); command.Parameters.AddWithValue(requesterId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "A distinct currently eligible member of the live requisition responsibility pool is required.");
+        return (reader.GetGuid(0), reader.GetGuid(1));
     }
 
     private static async Task<Guid> FindPartyAsync(string connectionString, TenantId tenant, string roleCode = "Customer")

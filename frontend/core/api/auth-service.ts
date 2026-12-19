@@ -106,6 +106,16 @@ export async function verifyMfa(
   return httpClient<AuthLoginResponse>("/api/v1/auth/mfa/verify", options);
 }
 
+/** Confirms a recent MFA step-up for a privileged administrative action. */
+export async function verifyMfaStepUp(code: string): Promise<void> {
+  const csrf = await requestCsrf();
+  await httpClient<void>("/api/v1/auth/mfa/step-up", {
+    method: "POST",
+    headers: csrf ? { "X-CSRF-TOKEN": csrf } : {},
+    body: JSON.stringify({ code })
+  });
+}
+
 /**
  * Signs out the current user session and clears CSRF cache.
  */

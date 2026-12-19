@@ -82,7 +82,7 @@ public sealed class HrService(HrRepository repository, HrImportRepository import
     public Task<HrGoLiveConfigurationView> SaveGoLiveConfigurationAsync(TenantId tenant, Guid actor, Guid membershipId, Guid legalEntityId, HrGoLiveConfigurationRequest request, Guid correlationId, CancellationToken ct) =>
         goLiveConfigurations.SaveAsync(tenant, actor, membershipId, legalEntityId, request, correlationId, ct);
 
-    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, Guid membershipId, int permissionVersion, CancellationToken ct) =>
+    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, Guid membershipId, string permissionVersion, CancellationToken ct) =>
         repository.ListEmployeesAsync(tenant, request, membershipId, permissionVersion, ct);
 
     public Task<EmployeeDirectoryFreshness> GetEmployeeDirectoryFreshnessAsync(TenantId tenant, Guid? legalEntityId, Guid? branchId, CancellationToken ct) =>
@@ -130,7 +130,7 @@ public sealed class HrService(HrRepository repository, HrImportRepository import
     public Task<IReadOnlyList<EmployeeDuplicateSuggestion>> FindPossibleDuplicatesAsync(TenantId tenant, string arabicName, string? englishName, CancellationToken ct) =>
         repository.FindPossibleDuplicatesAsync(tenant, arabicName, englishName, ct);
 
-    public Task<EmployeeProfile?> GetEmployeeAsync(TenantId tenant, Guid employeeId, Guid? legalEntityId, Guid membershipId, int permissionVersion, CancellationToken ct) =>
+    public Task<EmployeeProfile?> GetEmployeeAsync(TenantId tenant, Guid employeeId, Guid? legalEntityId, Guid membershipId, string permissionVersion, CancellationToken ct) =>
         repository.GetEmployeeAsync(tenant, employeeId, legalEntityId, membershipId, permissionVersion, ct);
 
     public Task<EmployeeProfile?> GetMyEmployeeAsync(TenantId tenant, Guid membershipId, Guid legalEntityId, CancellationToken ct) =>

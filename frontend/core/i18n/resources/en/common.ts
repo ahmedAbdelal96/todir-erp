@@ -1,5 +1,6 @@
 export const en = {
   language: { arabic: "Arabic", english: "English", switchToArabic: "Switch to Arabic", switchToEnglish: "Switch to English" },
+  documentPrint: { previewTitle: "Document preview", unnumbered: "Historical document without a number", date: "Date", status: "Status", issuer: "Issued by", description: "Description", quantity: "Quantity", unitPrice: "Unit price", amount: "Amount", totals: "Totals", close: "Close", print: "Print" },
   shell: {
     workspace: "Workspace", legalEntity: "Company", branch: "Branch", contextSummary: "Workspace context", emptyWorkspace: "Choose a workspace to begin",
     updatingContext: "Updating context", signOut: "Sign out", modules: "Modules & services", administrator: "System administrator",
@@ -103,6 +104,9 @@ export const en = {
     title: "Command Palette & Quick Navigation",
     placeholder: "Search screens, quick actions, or shortcuts... (Ctrl + K)",
     noResults: "No matching results found",
+    searchingRecords: "Searching authorized records…",
+    recordsUnavailable: "Some records could not be searched right now.",
+    recordTypes: { party: "Customer or supplier", product: "Product", customerInvoice: "Sales invoice", supplierInvoice: "Supplier invoice", quotation: "Quotation", salesOrder: "Sales order", purchaseOrder: "Purchase order" },
     openAria: "Quick Search & Commands",
     triggerPlaceholder: "Search workspace & actions...",
     categoryActions: "Quick Actions",

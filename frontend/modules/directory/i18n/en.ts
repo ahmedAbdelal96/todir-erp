@@ -22,6 +22,7 @@ export const en = {
     createSuccessTitle: "Party added", createSuccessDescription: "{{name}} was saved in the directory.",
     createErrorTitle: "Could not save the party", createErrorDescription: "An error occurred while connecting to the server.",
     primaryEmail: "Primary email", primaryPhone: "Primary phone"
+    ,savedFilters: "Saved filters", chooseSavedFilter: "Choose a saved filter", filterName: "Filter name", saveFilter: "Save filter", renameFilter: "Rename and update", deleteFilter: "Delete saved filter", resetFilters: "Reset filters"
   }
   ,partyPicker: {
     label: "Party", placeholder: "Search by name, code, or tax number...", searching: "Searching...",

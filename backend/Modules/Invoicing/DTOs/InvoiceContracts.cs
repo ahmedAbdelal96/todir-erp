@@ -44,13 +44,14 @@ public sealed record InvoicePreview(Guid InvoiceId, long Version, IReadOnlyList<
 public sealed record InvoiceFinalizationRequest(long Version, string IdempotencyKey);
 public sealed record InvoiceFinalizedResult(Guid InvoiceId, string DocumentNumber, string Lifecycle, InvoiceTotals Totals,
     IReadOnlyList<InvoiceScheduleLine> PaymentSchedule, Guid JournalEntryId, IReadOnlyList<Guid> OpenItemIds, string RegulatoryNextAction);
+public sealed record InvoiceRelatedDocument(Guid Id, string? DocumentNumber, string DocumentType, string Lifecycle, string Amount, DateOnly Date, string Relationship);
 public sealed record InvoiceDetail(Guid Id, Guid LegalEntityId, Guid? BranchId, string Direction, string DocumentType, string? DocumentNumber,
     Guid PartyId, string PartyDisplayName, string? PartyLegalName, string? PartyTradeName, string CurrencyCode, DateOnly DocumentDate,
     DateOnly PostingDate, DateOnly TaxDate, DateOnly? SupplyDate, Guid? PaymentTermId, string? SupplierInvoiceNumber, string Lifecycle,
     long Version, InvoiceTotals? Totals, IReadOnlyList<InvoiceLineResult> Lines, IReadOnlyList<InvoiceScheduleLine> PaymentSchedule,
     string SettlementSummary, string RegulatorySummary, Guid? JournalEntryId, string DocumentDiscountAmount = "0",
     IReadOnlyList<InvoiceChargeDetail>? Charges = null, IReadOnlyList<InvoiceDiscountAllocationDetail>? DiscountAllocations = null, string PriceMode = "Exclusive",
-    string? AddressEvidenceJson = null, InvoiceSourceTrace? Source = null);
+    string? AddressEvidenceJson = null, InvoiceSourceTrace? Source = null, IReadOnlyList<InvoiceRelatedDocument>? RelatedDocuments = null);
 public sealed record InvoiceRenderModel(Guid Id, string DocumentNumber, string Direction, string DocumentType, string PartyDisplayName,
     string? PartyLegalName, string? PartyTradeName, string? AddressEvidenceJson, DateOnly DocumentDate, DateOnly PostingDate, DateOnly TaxDate,
     DateOnly? SupplyDate, string CurrencyCode, string PriceMode, InvoiceTotals Totals, IReadOnlyList<InvoiceLineResult> Lines,

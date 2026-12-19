@@ -524,10 +524,17 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
             await using var reader = await discountCommand.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct)) discounts.Add(new(reader.GetGuid(0), reader.GetString(1), D(reader.GetDecimal(2)), D(reader.GetDecimal(3))));
         }
+        var relatedDocuments = new List<InvoiceRelatedDocument>();
+        await using (var relatedCommand = new NpgsqlCommand("select related.id,related.document_number,related.document_type,related.lifecycle_state,case when relation.related_invoice_id=$3 then coalesce(relation.amount,related.gross_total) else related.gross_total end,related.document_date,relation.relationship_type from business_invoicing.invoice_relationship relation join business_invoicing.invoice related on related.tenant_id=relation.tenant_id and related.legal_entity_id=relation.legal_entity_id and related.id=case when relation.invoice_id=$3 then relation.related_invoice_id else relation.invoice_id end where relation.tenant_id=$1 and relation.legal_entity_id=$2 and (relation.invoice_id=$3 or relation.related_invoice_id=$3) order by related.document_date desc,related.id", connection, transaction))
+        {
+            Add(relatedCommand, tenant.Value, legalEntityId, invoiceId);
+            await using var reader = await relatedCommand.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) relatedDocuments.Add(new(reader.GetGuid(0), NText(reader, 1), reader.GetString(2), reader.GetString(3), D(reader.GetDecimal(4)), reader.GetFieldValue<DateOnly>(5), reader.GetString(6)));
+        }
         await transaction.CommitAsync(ct);
         return new(invoiceId, legalEntityId, branchId, direction, documentType, documentNumber, partyId, partyName, legalName, tradeName, currency, documentDate,
             postingDate, taxDate, supplyDate, termId, supplierNumber, lifecycle, version, totals, lines, schedules, settlement, regulatory, journalId,
-            D(documentDiscount), charges, discounts, priceMode, addressEvidence, source);
+            D(documentDiscount), charges, discounts, priceMode, addressEvidence, source, relatedDocuments);
     }
 
     public async Task<InvoicePage> ListAsync(TenantId tenant, InvoiceListQuery query, string direction, CancellationToken ct)

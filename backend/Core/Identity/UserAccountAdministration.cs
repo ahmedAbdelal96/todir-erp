@@ -112,8 +112,8 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
             }
             if (roleIds.Count > 0)
             {
-                await using var roles = new NpgsqlCommand("insert into platform.membership_role_assignment (tenant_id, membership_id, role_id, scope_type) select $1, $2, role.id, 'Tenant' from platform.role role where role.tenant_id = $1 and role.id = any($3) and role.is_active", connection, transaction);
-                roles.Parameters.AddWithValue(tenantId.Value); roles.Parameters.AddWithValue(membershipId.Value); roles.Parameters.AddWithValue("role_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, roleIds.ToArray());
+                await using var roles = new NpgsqlCommand("insert into platform.membership_role_assignment (tenant_id, membership_id, role_id, scope_type) select @tenant_id, @membership_id, role.id, 'Tenant' from platform.role role where role.tenant_id = @tenant_id and role.id = any(@role_ids) and role.is_active", connection, transaction);
+                roles.Parameters.AddWithValue("tenant_id", tenantId.Value); roles.Parameters.AddWithValue("membership_id", membershipId.Value); roles.Parameters.AddWithValue("role_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, roleIds.ToArray());
                 if (await roles.ExecuteNonQueryAsync(cancellationToken) != roleIds.Count) throw new InvalidOperationException("identity.role_assignment_invalid");
             }
             await transaction.CommitAsync(cancellationToken);

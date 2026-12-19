@@ -6,6 +6,40 @@ import type { EffectiveAccess } from "../../core/runtime/effective-access.ts";
 import { hasPermissionInAccess, isModuleOperational } from "../../core/runtime/effective-access.ts";
 import { isDestinationPermitted, isModulePermitted } from "../router/destination-registry.ts";
 
+export function getAuthorizedRecordSearchModules(
+  modules: readonly ModuleNavigationRegistration[],
+  access: EffectiveAccess | undefined
+): ModuleNavigationRegistration[] {
+  if (!access) return [];
+  const hasOwnerReadGrant = (permission: string) => {
+    const namespace = permission.split(".")[0];
+    // Search queries disclose business records, so a platform-super or global
+    // admin flag cannot substitute for the owner API's declared read grant.
+    return access.permissions.includes(permission) || (namespace ? access.permissions.includes(`${namespace}.*`) : false);
+  };
+  return modules.filter((module) => {
+    const search = module.recordSearch;
+    return Boolean(search && isModuleOperational(access, module.id, false) &&
+      search.permissions.some(hasOwnerReadGrant));
+  });
+}
+
+export function getRecordSearchAuthorizationKey(
+  modules: readonly ModuleNavigationRegistration[],
+  access: EffectiveAccess | undefined
+): string {
+  if (!access) return "unauthenticated";
+  return JSON.stringify({
+    tenantId: access.tenantId,
+    membershipId: access.membershipId,
+    legalEntityId: access.legalEntityId ?? "",
+    permissions: [...access.permissions].sort(),
+    entitledModules: [...access.entitledModules].sort(),
+    moduleStatuses: Object.entries(access.moduleStatuses).sort(([left], [right]) => left.localeCompare(right)),
+    recordSearchModules: getAuthorizedRecordSearchModules(modules, access).map((module) => module.id).sort()
+  });
+}
+
 export interface BuildCommandPaletteOptions {
   readonly modules: readonly ModuleNavigationRegistration[];
   readonly effectiveAccess?: EffectiveAccess | undefined;

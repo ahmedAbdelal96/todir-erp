@@ -226,7 +226,7 @@ export interface InvoiceSourceTrace {
 
 export interface InvoiceRelatedDocument {
   readonly id: string;
-  readonly documentNumber: string;
+  readonly documentNumber?: string | null | undefined;
   readonly documentType: InvoiceDocumentType;
   readonly lifecycle: InvoiceLifecycle;
   readonly amount: DecimalString;

@@ -6,6 +6,7 @@ import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { LocalDateDisplay } from "../../../components/fields/local-date-display.tsx";
 import { FileTextIcon } from "../../../components/primitives/icons.tsx";
 import type { InvoiceRenderModel } from "../types.ts";
+import "./render-document-modal.css";
 
 export interface RenderDocumentModalProps {
   readonly isOpen: boolean;
@@ -18,7 +19,7 @@ export function RenderDocumentModal({
   onClose,
   renderModel
 }: RenderDocumentModalProps): React.JSX.Element {
-  const { t } = useTranslation("invoicing");
+  const { t, i18n } = useTranslation("invoicing");
 
   if (!renderModel) return <></>;
 
@@ -44,10 +45,12 @@ export function RenderDocumentModal({
       title={t("renderModel.title")}
       size="large"
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", padding: "1rem 0" }}>
+      <div className="invoice-print-layout" style={{ display: "flex", flexDirection: "column", gap: "1.25rem", padding: "1rem 0" }}>
         {/* Printable Paper Area */}
         <div
           id="invoice-printable-area"
+          className="invoice-printable-area"
+          dir={i18n.dir()}
           style={{
             backgroundColor: "#ffffff",
             padding: "2rem",
@@ -87,11 +90,11 @@ export function RenderDocumentModal({
                 {isCustomer ? t("renderModel.billedTo") : t("renderModel.billedFrom")}
               </span>
               <h3 style={{ margin: "0.25rem 0", fontSize: "1.125rem", fontWeight: 700 }}>
-                {renderModel.partyDisplayName}
+                <bdi dir="auto">{renderModel.partyDisplayName}</bdi>
               </h3>
               {renderModel.partyLegalName && (
                 <p style={{ margin: "0.125rem 0", fontSize: "0.8125rem", color: "#475569" }}>
-                  {renderModel.partyLegalName}
+                  <bdi dir="auto">{renderModel.partyLegalName}</bdi>
                 </p>
               )}
             </div>
@@ -115,7 +118,7 @@ export function RenderDocumentModal({
               {renderModel.lines.map((l, i) => (
                 <tr key={l.id || i} style={{ borderBottom: "1px solid #e2e8f0" }}>
                   <td style={{ padding: "0.625rem 0.75rem" }}>{i + 1}</td>
-                  <td style={{ padding: "0.625rem 0.75rem", fontWeight: 600 }}>{l.description}</td>
+                  <td style={{ padding: "0.625rem 0.75rem", fontWeight: 600 }}><bdi dir="auto">{l.description}</bdi></td>
                   <td style={{ padding: "0.625rem 0.75rem", textAlign: "center" }}>{l.quantity} {l.unitCode}</td>
                   <td style={{ padding: "0.625rem 0.75rem", textAlign: "end" }}>
                     <MoneyDisplay value={{ amount: l.finalUnitPrice, currency: renderModel.currencyCode }} />
@@ -136,7 +139,7 @@ export function RenderDocumentModal({
           </div>
 
           {/* Totals Box */}
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "1rem" }}>
+          <div className="invoice-print-totals" style={{ display: "flex", justifyContent: "flex-start", marginTop: "1rem" }}>
             <div style={{ width: "320px", display: "flex", flexDirection: "column", gap: "0.5rem", fontSize: "0.875rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span>{t("renderModel.subtotal")}:</span>
@@ -155,7 +158,7 @@ export function RenderDocumentModal({
         </div>
 
         {/* Modal Actions */}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+        <div className="invoice-print-actions" style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
           <Button variant="secondary" onPress={onClose}>
             {t("renderModel.close")}
           </Button>

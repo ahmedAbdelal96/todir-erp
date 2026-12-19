@@ -172,7 +172,7 @@ public sealed class HrRepository(ITransactionCoordinator transactions, NpgsqlDat
             return new(employeeId, request.MembershipId is not null, version);
         }, ct);
 
-    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, Guid membershipId, int permissionVersion, CancellationToken ct)
+    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, Guid membershipId, string permissionVersion, CancellationToken ct)
     {
         if (!cacheOptions.HrDirectoryEnabled)
             return ListEmployeesUncachedAsync(tenant, request, ct);
@@ -180,7 +180,7 @@ public sealed class HrRepository(ITransactionCoordinator transactions, NpgsqlDat
         return platformCache.GetOrCreateAsync(new CacheScope(tenant, request.LegalEntityId, null, membershipId, permissionVersion), PlatformCachePolicies.HrEmployeeDirectory, fingerprint, TimeSpan.FromSeconds(30), token => ListEmployeesUncachedAsync(tenant, request, token), ct);
     }
 
-    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, CancellationToken ct) => ListEmployeesAsync(tenant, request, Guid.Empty, 0, ct);
+    public Task<EmployeePage> ListEmployeesAsync(TenantId tenant, EmployeePageRequest request, CancellationToken ct) => ListEmployeesAsync(tenant, request, Guid.Empty, "0", ct);
 
     public async Task<EmployeeDirectoryFreshness> GetEmployeeDirectoryFreshnessAsync(TenantId tenant, Guid? legalEntityId, Guid? branchId, CancellationToken ct)
     {
@@ -753,7 +753,7 @@ public sealed class HrRepository(ITransactionCoordinator transactions, NpgsqlDat
         };
     }
 
-    public Task<EmployeeProfile?> GetEmployeeAsync(TenantId tenant, Guid employeeId, Guid? legalEntityId, Guid membershipId, int permissionVersion, CancellationToken ct)
+    public Task<EmployeeProfile?> GetEmployeeAsync(TenantId tenant, Guid employeeId, Guid? legalEntityId, Guid membershipId, string permissionVersion, CancellationToken ct)
     {
         if (!cacheOptions.HrDirectoryEnabled)
             return GetEmployeeUncachedAsync(tenant, employeeId, legalEntityId, ct);

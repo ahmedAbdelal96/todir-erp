@@ -372,7 +372,6 @@ public sealed class QualityBackendAcceptanceTests
             factory.Services.GetRequiredService<Shared.Contracts.Directory.IDirectoryPartyRoleCapabilities>(),
             factory.Services.GetRequiredService<Shared.Contracts.Pricing.IPricingCapabilities>(),
             factory.Services.GetRequiredService<Shared.Contracts.Invoicing.IInvoicingSourceCapabilities>(),
-            factory.Services.GetRequiredService<Shared.Contracts.Tax.ITaxCapabilities>(),
             factory.Services.GetRequiredService<Shared.Contracts.Invoicing.IInvoiceComplianceSnapshotCapability>(),
             factory.Services.GetRequiredService<TimeProvider>(),
             new StaleAfterInventoryReceiptCapability(inventory, connection, order.Id),

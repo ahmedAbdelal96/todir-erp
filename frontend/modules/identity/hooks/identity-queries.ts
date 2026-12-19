@@ -6,6 +6,7 @@ import type {
   CreatedUserAccount,
   ResetPasswordResult,
   RoleSummary,
+  PermissionCatalogEntry,
   LoginDomainInfo,
   CreateUserPayload,
   ChangeLoginDomainPayload,
@@ -60,6 +61,29 @@ export function useRolesList(
     queryKey: queryKeyFactory.list(tenantId, entityId, "identity", "roles", {}),
     queryFn: () => identityApi.fetchRoles(tenantId),
     staleTime: 300_000
+  });
+}
+
+export function usePermissionCatalog(context: UseIdentityContext = {}) {
+  const tenantId = context.tenantId || DEFAULT_TENANT;
+  const entityId = context.entityId || DEFAULT_ENTITY;
+  return useQuery<PermissionCatalogEntry[]>({
+    queryKey: queryKeyFactory.list(tenantId, entityId, "identity", "permission-catalog", {}),
+    queryFn: () => identityApi.fetchPermissionCatalog(tenantId),
+    staleTime: 300_000
+  });
+}
+
+export function useReplaceRolePermissions(context: UseIdentityContext = {}) {
+  const queryClient = useQueryClient();
+  const tenantId = context.tenantId || DEFAULT_TENANT;
+  const entityId = context.entityId || DEFAULT_ENTITY;
+  return useMutation<RoleSummary, Error, { roleId: string; expectedVersion: number; permissionCodes: readonly string[] }>({
+    mutationFn: ({ roleId, expectedVersion, permissionCodes }) => identityApi.replaceRolePermissions(tenantId, roleId, expectedVersion, permissionCodes),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeyFactory.list(tenantId, entityId, "identity", "roles", {}) });
+      void queryClient.invalidateQueries({ queryKey: queryKeyFactory.list(tenantId, entityId, "identity", "permission-catalog", {}) });
+    }
   });
 }
 

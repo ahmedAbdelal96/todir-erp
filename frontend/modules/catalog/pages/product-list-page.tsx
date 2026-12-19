@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useLayoutEffect, useState, useEffect } from "react";
+import { useOutletContext } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ListPage } from "../../../components/pages/list-page.tsx";
 import { DataGrid, type DataGridColumn } from "../../../components/grid/index.ts";
@@ -13,7 +14,6 @@ import { Pagination } from "../../../components/primitives/pagination.tsx";
 import { CatalogIcon, RefreshIcon, FileTextIcon } from "../../../components/primitives/icons.tsx";
 import { FloatingBatchBar } from "../../../components/pages/floating-batch-bar.tsx";
 import { QuickPeekDrawer } from "../../../components/primitives/quick-peek-drawer.tsx";
-import { useUndoToast } from "../../../components/primitives/toast-undo.tsx";
 import {
   useCatalogBrands,
   useCatalogCategories,
@@ -23,6 +23,8 @@ import { catalogApi } from "../services/catalog-api.ts";
 import { QuickCreateProductDialog } from "../features/quick-create-product-dialog.tsx";
 import { CatalogImportDialog } from "../features/catalog-import-dialog.tsx";
 import type { CatalogStatus, ProductDetails, ProductNature, ProductSummary } from "../types.ts";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
+import { buildSelectedProductsCsv } from "../csv-export.ts";
 
 export interface ProductListPageProps {
   readonly onSelectProduct?: ((product: ProductSummary) => void) | undefined;
@@ -45,6 +47,7 @@ function useIsMobile(breakpoint = 768): boolean {
 
 export function ProductListPage({ onSelectProduct }: ProductListPageProps): React.JSX.Element {
   const { t } = useTranslation("catalog");
+  const { tenantId, legalEntityId } = useOutletContext<WorkspaceOutletContext>();
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [nature, setNature] = useState<ProductNature | "">("");
@@ -58,7 +61,6 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedProducts, setSelectedProducts] = useState<readonly ProductSummary[]>([]);
   const [peekingProduct, setPeekingProduct] = useState<ProductSummary | null>(null);
-  const { showUndoToast } = useUndoToast();
 
   const { data, isLoading, error, refetch } = useProductList({
     search: search || undefined,
@@ -77,6 +79,10 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
   const totalCount = data?.totalCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
+  useLayoutEffect(() => {
+    setSelectedProducts([]);
+  }, [tenantId, legalEntityId, page, search, nature, status, categoryId, brandId]);
+
   const handleExportCsv = async () => {
     try {
       const csvText = await catalogApi.exportCsv();
@@ -94,9 +100,7 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
   };
 
   const handleBatchExport = () => {
-    const csvHeader = "ID,Name,SKU,Nature,Category,Brand,Unit,Status\n";
-    const csvRows = selectedProducts.map(p => `"${p.id}","${p.displayName}","${p.sku || ""}","${p.nature}","${p.categoryName || ""}","${p.brandName || ""}","${p.baseUomCode || ""}","${p.status}"`).join("\n");
-    const blob = new Blob([csvHeader + csvRows], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob([buildSelectedProductsCsv(selectedProducts)], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -104,17 +108,6 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
-
-  const handleBatchToggleStatus = () => {
-    const previous = [...selectedProducts];
-    setSelectedProducts([]);
-    showUndoToast({
-      message: t("productList.batchUpdated"),
-      onUndo: () => {
-        setSelectedProducts(previous);
-      }
-    });
   };
 
   const columns: DataGridColumn<ProductSummary>[] = [
@@ -525,12 +518,6 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
             label: t("productList.exportBatch"),
             variant: "primary",
             onExecute: handleBatchExport
-          },
-          {
-            id: "toggle-status",
-            label: t("productList.toggleBatch"),
-            variant: "secondary",
-            onExecute: handleBatchToggleStatus
           }
         ]}
       />

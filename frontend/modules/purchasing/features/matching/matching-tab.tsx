@@ -83,7 +83,7 @@ export function MatchingTab({
               <TableRow key={order.id}>
                 <TableCell>
                   <span style={{ fontFamily: "monospace", fontWeight: 600, color: "var(--color-brand-primary)" }}>
-                    {order.poNumber || formatPoNumber(order.id)}
+                    {formatPoNumber(order.documentNumber ?? order.poNumber, t("orders.unnumbered"))}
                   </span>
                 </TableCell>
                 <TableCell>

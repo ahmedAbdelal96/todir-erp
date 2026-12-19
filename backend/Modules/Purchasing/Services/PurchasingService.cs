@@ -8,7 +8,6 @@ using Modules.Purchasing.Repositories;
 using Shared.Contracts.Directory;
 using Shared.Contracts.Invoicing;
 using Shared.Contracts.Pricing;
-using Shared.Contracts.Tax;
 using Shared.Contracts.Inventory;
 using Shared.Primitives.Identifiers;
 
@@ -19,7 +18,6 @@ public sealed class PurchasingService(
     IDirectoryPartyRoleCapabilities partyRoles,
     IPricingCapabilities pricing,
     IInvoicingSourceCapabilities invoicing,
-    ITaxCapabilities tax,
     IInvoiceComplianceSnapshotCapability invoiceSnapshots,
     TimeProvider clock,
     IInventoryPurchasingCapabilities? inventory = null,
@@ -45,7 +43,7 @@ public sealed class PurchasingService(
         return await repository.UpdateAsync(tenant, actor, legalEntityId, id, request with { CurrencyCode = request.CurrencyCode.Trim().ToUpperInvariant() }, lines, correlation, ct, amendment, reason);
     }
 
-    public Task<PurchaseOrderView?> GetAsync(TenantId tenant, Guid entity, Guid id, bool includePrice, CancellationToken ct) => repository.GetAsync(tenant, entity, id, includePrice, ct);
+    public Task<PurchaseOrderView?> GetAsync(TenantId tenant, Guid entity, Guid id, bool includePrice, CancellationToken ct, bool includeLinkedInvoiceIds = false) => repository.GetAsync(tenant, entity, id, includePrice, ct, includeLinkedInvoiceIds);
     public Task<PurchaseOrderPage> ListAsync(TenantId tenant, Guid entity, string? state, string? search, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, entity, state, search, page, pageSize, ct);
     public Task<Guid> CreateRequisitionAsync(TenantId tenant, Guid actor, CreatePurchaseRequisitionRequest request, CancellationToken ct) => repository.CreateRequisitionAsync(tenant, actor, request, ct);
     public Task<long> SubmitRequisitionAsync(TenantId tenant, Guid actor, Guid membership, Guid entity, Guid id, PurchaseRequisitionCommandRequest request, CancellationToken ct) => repository.SubmitRequisitionAsync(tenant, actor, membership, entity, id, request, ct);
@@ -53,6 +51,7 @@ public sealed class PurchasingService(
     public Task<PurchaseRequisitionView?> GetRequisitionAsync(TenantId tenant, Guid entity, Guid id, CancellationToken ct) => repository.GetRequisitionAsync(tenant, entity, id, ct);
     public Task<Guid> ConvertRequisitionAsync(TenantId tenant, Guid actor, Guid entity, Guid id, ConvertPurchaseRequisitionRequest request, CancellationToken ct) => repository.ConvertRequisitionAsync(tenant, actor, entity, id, request, ct);
     public Task<long> ApproveAsync(TenantId tenant, Guid actor, Guid entity, Guid id, PurchaseOrderCommandRequest request, Guid correlation, CancellationToken ct) => repository.ApproveAsync(tenant, actor, entity, id, request, correlation, ct);
+    public Task<long> IssueAsync(TenantId tenant, Guid actor, Guid entity, Guid id, PurchaseOrderCommandRequest request, Guid correlation, CancellationToken ct) => repository.IssueAsync(tenant, actor, entity, id, request, correlation, ct);
     public Task<long> RejectAsync(TenantId tenant, Guid actor, Guid entity, Guid id, PurchaseOrderCommandRequest request, Guid correlation, CancellationToken ct) => repository.RejectAsync(tenant, actor, entity, id, request, correlation, ct);
     public Task<long> CancelAsync(TenantId tenant, Guid actor, Guid entity, Guid id, PurchaseOrderCommandRequest request, Guid correlation, CancellationToken ct) => repository.CancelAsync(tenant, actor, entity, id, request, correlation, ct);
     public Task<long> CloseAsync(TenantId tenant, Guid actor, Guid entity, Guid id, PurchaseOrderCommandRequest request, Guid correlation, CancellationToken ct) => repository.CloseAsync(tenant, actor, entity, id, request, correlation, ct);
@@ -305,7 +304,6 @@ public sealed class PurchasingService(
                 if (snapshot is not null && decimal.TryParse(snapshot.FinalUnitPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var price)) resolvedPrices[pricingInputs[index].index] = (price, JsonSerializer.Serialize(snapshot));
             }
         }
-        var taxContexts = new List<TaxContextContract>();
         for (var lineIndex = 0; lineIndex < request.Lines.Count; lineIndex++)
         {
             var line = request.Lines[lineIndex];
@@ -324,14 +322,10 @@ public sealed class PurchasingService(
                 unitPrice = resolved.Price; evidence = resolved.Evidence;
             }
             else throw new PurchasingException("purchasing.buy_price_required");
-            taxContexts.Add(new(tenant, new(request.LegalEntityId), "Purchase", "PurchaseOrder", "Purchase", request.OrderDate, request.OrderDate, null, request.OrderDate, request.SupplierPartyId, "EG", "EG", null, line.ProductTemplateId, line.ProductVariantId, line.Quantity, line.UnitOfMeasureId, "TaxExclusive", (line.Quantity * unitPrice).ToString(CultureInfo.InvariantCulture), "0", "0", request.CurrencyCode.Trim().ToUpperInvariant(), request.CurrencyCode.Trim().ToUpperInvariant(), null, DocumentSemantics: "PurchaseOrder"));
             result.Add(new(line.ProductVariantId, line.UnitOfMeasureId, line.UnitCode, line.Description.Trim(), line.Quantity, unitPrice, evidence, line.PriceOverrideReason));
         }
-        if (taxContexts.Count > 0)
-        {
-            var taxes = await tax.CalculateBatchAsync(taxContexts, ct);
-            for (var index = 0; index < result.Count && index < taxes.Count; index++) result[index] = result[index] with { TaxEvidence = JsonSerializer.Serialize(taxes[index]) };
-        }
+        // Purchase-order tax is an optional preview. Supplier-invoice finalization
+        // owns authoritative tax and requires its own complete place-of-supply context.
         return result;
     }
 

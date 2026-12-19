@@ -119,6 +119,12 @@ export const purchasingApi = {
       body: JSON.stringify(request)
     }),
 
+  issuePurchaseOrder: (entityId: string, id: string, request: PurchaseOrderCommandRequest): Promise<number> =>
+    httpClient<number>(entityPath(entityId, `/purchase-orders/${encodeURIComponent(id)}/issue`), {
+      method: "POST",
+      body: JSON.stringify(request)
+    }),
+
   rejectPurchaseOrder: (entityId: string, id: string, request: PurchaseOrderCommandRequest): Promise<number> =>
     httpClient<number>(entityPath(entityId, `/purchase-orders/${encodeURIComponent(id)}/reject`), {
       method: "POST",

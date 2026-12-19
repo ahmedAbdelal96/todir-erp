@@ -80,6 +80,28 @@ export function parseDecimalInput(input: string): DecimalString | null {
   return normalized;
 }
 
+export function multiplyDecimalStrings(left: DecimalString, right: DecimalString): DecimalString {
+  const decimalPattern = /^(-?)(\d+)(?:\.(\d+))?$/;
+  const leftParts = decimalPattern.exec(left);
+  const rightParts = decimalPattern.exec(right);
+  if (!leftParts || !rightParts) throw new TypeError("Decimal multiplication requires canonical decimal strings.");
+
+  const leftScale = leftParts[3]?.length ?? 0;
+  const rightScale = rightParts[3]?.length ?? 0;
+  const scale = leftScale + rightScale;
+  const leftInteger = BigInt(`${leftParts[1]}${leftParts[2]}${leftParts[3] ?? ""}`);
+  const rightInteger = BigInt(`${rightParts[1]}${rightParts[2]}${rightParts[3] ?? ""}`);
+  const product = leftInteger * rightInteger;
+  const negative = product < 0n;
+  let digits = (negative ? -product : product).toString();
+
+  if (scale === 0) return `${negative ? "-" : ""}${digits}`;
+  digits = digits.padStart(scale + 1, "0");
+  const integer = digits.slice(0, -scale);
+  const fraction = digits.slice(-scale).replace(/0+$/, "");
+  return `${negative ? "-" : ""}${integer}${fraction ? `.${fraction}` : ""}`;
+}
+
 /**
  * Formats a canonical DecimalString with thousands grouping and exact decimal places.
  */

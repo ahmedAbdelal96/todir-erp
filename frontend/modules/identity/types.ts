@@ -30,6 +30,11 @@ export interface RoleSummary {
   readonly permissions: readonly string[];
 }
 
+export interface PermissionCatalogEntry {
+  readonly module: string;
+  readonly code: string;
+}
+
 export interface LoginDomainInfo {
   readonly loginDomain: string;
 }

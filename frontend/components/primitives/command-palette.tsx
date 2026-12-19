@@ -19,6 +19,10 @@ export interface CommandPaletteProps {
   readonly items: readonly CommandItem[];
   readonly placeholder?: string | undefined;
   readonly noResultsMessage?: string | undefined;
+  readonly recordItems?: readonly CommandItem[] | undefined;
+  readonly onSearchQueryChange?: ((query: string) => void) | undefined;
+  readonly isSearchingRecords?: boolean | undefined;
+  readonly recordSearchUnavailable?: boolean | undefined;
 }
 
 const STORAGE_KEY = "erp.command_palette.recents";
@@ -47,7 +51,11 @@ export function CommandPalette({
   onClose,
   items,
   placeholder,
-  noResultsMessage
+  noResultsMessage,
+  recordItems = [],
+  onSearchQueryChange,
+  isSearchingRecords = false,
+  recordSearchUnavailable = false
 }: CommandPaletteProps): React.JSX.Element | null {
   const { t } = useTranslation("common");
   const [query, setQuery] = useState("");
@@ -67,6 +75,11 @@ export function CommandPalette({
       return () => clearTimeout(timer);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => onSearchQueryChange?.(isOpen ? query : ""), 220);
+    return () => clearTimeout(timer);
+  }, [isOpen, onSearchQueryChange, query]);
 
   // Global escape key handler while open
   useEffect(() => {
@@ -89,7 +102,7 @@ export function CommandPalette({
   const cleanQuery = query.trim().toLowerCase();
   const recentIds = getStoredRecentCommandIds();
 
-  const filteredItems = items
+  const filteredItems = [...items, ...recordItems]
     .filter((item) => {
       if (!cleanQuery) return true;
       const matchesTitle = item.title.toLowerCase().includes(cleanQuery);
@@ -257,6 +270,8 @@ export function CommandPalette({
 
         {/* Results List */}
         <div style={{ maxHeight: "380px", overflowY: "auto", padding: "0.5rem" }}>
+          {isSearchingRecords ? <div role="status" style={{ padding: "0.5rem 0.875rem", color: "#64748b", fontSize: "0.8125rem" }}>{t("commandPalette.searchingRecords", "جاري البحث في السجلات…")}</div> : null}
+          {recordSearchUnavailable ? <div role="status" style={{ padding: "0.5rem 0.875rem", color: "#92400e", fontSize: "0.8125rem" }}>{t("commandPalette.recordsUnavailable", "تعذر البحث في بعض السجلات الآن")}</div> : null}
           {filteredItems.length === 0 ? (
             <div style={{ padding: "2.5rem 1rem", textAlign: "center", color: "#64748b" }}>
               <p style={{ margin: 0, fontSize: "0.9375rem" }}>

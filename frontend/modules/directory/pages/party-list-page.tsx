@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useOutletContext } from "react-router-dom";
 import type { Party, PartyRoleCode } from "../types.ts";
 import { usePartyList, useCreateParty } from "../hooks/party-queries.ts";
 import { partyApi } from "../services/party-api.ts";
@@ -22,6 +23,8 @@ import { QuickCreatePartyDialog } from "../features/quick-create-party-dialog.ts
 import { DirectoryImportDialog } from "../features/directory-import-dialog.tsx";
 import type { PartyFormData } from "../validation/party-schema.ts";
 import { useToast } from "../../../components/primitives/toast.tsx";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
+import { normalizePartyFilter, partyFilterStorageKey, readSavedPartyFilters, writeSavedPartyFilters, type SavedPartyFilter } from "../saved-party-filters.ts";
 
 export interface PartyListPageProps {
   readonly onSelectParty?: ((party: Party) => void) | undefined;
@@ -67,6 +70,7 @@ function toCreate(data: PartyFormData, primaryEmailLabel: string, primaryPhoneLa
 
 export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.Element {
   const { t } = useTranslation("directory");
+  const { userId = "", tenantId = "" } = useOutletContext<WorkspaceOutletContext>();
   const [search, setSearch] = useState("");
   const [partyType, setPartyType] = useState("");
   const [role, setRole] = useState("");
@@ -77,6 +81,43 @@ export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.
   const [isFullCreateOpen, setIsFullCreateOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [savedFilters, setSavedFilters] = useState<SavedPartyFilter[]>([]);
+  const [selectedSavedFilter, setSelectedSavedFilter] = useState("");
+  const [filterName, setFilterName] = useState("");
+  const storageKey = partyFilterStorageKey(userId, tenantId);
+
+  useEffect(() => {
+    setSavedFilters(storageKey && typeof window !== "undefined" ? readSavedPartyFilters(window.localStorage, storageKey) : []);
+    setSelectedSavedFilter("");
+  }, [storageKey]);
+
+  const persistFilters = (next: SavedPartyFilter[]) => {
+    if (!storageKey || typeof window === "undefined") return;
+    writeSavedPartyFilters(window.localStorage, storageKey, next);
+    setSavedFilters(next);
+  };
+
+  const currentCriteria = normalizePartyFilter({ search, partyType, role, status })!;
+  const selectedFilter = savedFilters.find((item) => item.id === selectedSavedFilter);
+  const applySavedFilter = (id: string) => {
+    setSelectedSavedFilter(id);
+    const criteria = savedFilters.find((item) => item.id === id)?.criteria;
+    if (!criteria) return;
+    setSearch(criteria.search); setPartyType(criteria.partyType); setRole(criteria.role); setStatus(criteria.status); setPage(1);
+  };
+  const saveCurrentFilter = () => {
+    const name = filterName.trim();
+    if (!storageKey || !name || name.length > 80) return;
+    const existing = savedFilters.find((item) => item.id === selectedSavedFilter);
+    const next = existing
+      ? savedFilters.map((item) => item.id === existing.id ? { ...item, name, criteria: currentCriteria } : item)
+      : [...savedFilters, { id: globalThis.crypto.randomUUID(), name, criteria: currentCriteria }];
+    persistFilters(next.slice(-30)); setSelectedSavedFilter(existing?.id ?? next.at(-1)?.id ?? ""); setFilterName("");
+  };
+  const deleteSelectedFilter = () => {
+    if (!selectedSavedFilter) return;
+    persistFilters(savedFilters.filter((item) => item.id !== selectedSavedFilter)); setSelectedSavedFilter(""); setFilterName("");
+  };
 
   const { showToast } = useToast();
 
@@ -284,6 +325,22 @@ export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.
             setPage(1);
           }}
         >
+          <div style={{ display: "flex", gap: "0.375rem", alignItems: "end", flexWrap: "wrap", width: "100%" }}>
+            <label style={{ display: "grid", gap: "0.25rem", minWidth: "180px" }}>
+              <span>{t("partyList.savedFilters")}</span>
+              <select aria-label={t("partyList.savedFilters")} value={selectedSavedFilter} onChange={(event) => applySavedFilter(event.target.value)}>
+                <option value="">{t("partyList.chooseSavedFilter")}</option>
+                {savedFilters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label style={{ display: "grid", gap: "0.25rem", minWidth: "160px" }}>
+              <span>{t("partyList.filterName")}</span>
+              <input aria-label={t("partyList.filterName")} maxLength={80} value={filterName} onChange={(event) => setFilterName(event.target.value)} />
+            </label>
+            <Button variant="secondary" size="compact" onPress={saveCurrentFilter} isDisabled={!filterName.trim()}>{selectedFilter ? t("partyList.renameFilter") : t("partyList.saveFilter")}</Button>
+            <Button variant="secondary" size="compact" onPress={() => { setSearch(""); setPartyType(""); setRole(""); setStatus(""); setPage(1); setSelectedSavedFilter(""); }}>{t("partyList.resetFilters")}</Button>
+            <Button variant="secondary" size="compact" onPress={deleteSelectedFilter} isDisabled={!selectedSavedFilter}>{t("partyList.deleteFilter")}</Button>
+          </div>
           <div style={{ minWidth: "150px" }}>
             <Select
               label={t("partyList.entityNature")}

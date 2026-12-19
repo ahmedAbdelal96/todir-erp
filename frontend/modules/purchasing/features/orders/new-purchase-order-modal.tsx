@@ -106,10 +106,10 @@ export function NewPurchaseOrderModal({
       {
         id: `line-${Date.now()}`,
         productVariantId: null,
-        description: t("orders.serviceItemDefault"),
+        description: "",
         quantity: 1,
         unitCode: "EA",
-        unitPrice: 50.0,
+        unitPrice: 0,
         isStocked: false
       }
     ]);
@@ -178,7 +178,7 @@ export function NewPurchaseOrderModal({
             documentDate: orderDate,
             postingDate: orderDate,
             taxDate: orderDate,
-            supplierInvoiceNumber: `INV-SUP-${Math.floor(1000 + Math.random() * 9000)}`
+            supplierInvoiceNumber: null
           }
         });
         onClose();

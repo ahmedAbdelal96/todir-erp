@@ -44,6 +44,19 @@ export interface PurchaseRequisitionWorkItem {
   approvalRequestId: string;
   summary: string;
 }
+export interface PurchaseRequisitionView {
+  id: string;
+  legalEntityId: string;
+  supplierPartyId: string;
+  currencyCode: string;
+  requestedDate: string;
+  state: string;
+  approvalState: string;
+  version: number;
+  totalAmount: number;
+  projectId?: string | null;
+  budgetBucketId?: string | null;
+}
 export interface PurchaseRequisitionWorkPage {
   items: PurchaseRequisitionWorkItem[];
   nextBefore: string | null;
@@ -313,6 +326,12 @@ export interface PurchaseOrderView {
   lines: PurchaseOrderLineView[];
   createdAt: string;
   updatedAt: string;
+  documentNumber?: string | null;
+  linkedSupplierInvoiceIds?: string[] | null;
+  projectId?: string | null;
+  taskId?: string | null;
+  costCategory?: string | null;
+  budgetBucketId?: string | null;
 }
 
 export interface PurchaseOrderListItem {
@@ -329,6 +348,7 @@ export interface PurchaseOrderListItem {
   approvalState?: string;
   matchingState?: string;
   poNumber?: string;
+  documentNumber?: string | null;
   lines?: PurchaseOrderLineView[] | undefined;
 }
 

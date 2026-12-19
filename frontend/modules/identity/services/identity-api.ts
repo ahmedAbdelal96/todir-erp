@@ -5,6 +5,7 @@ import type {
   CreatedUserAccount,
   ResetPasswordResult,
   RoleSummary,
+  PermissionCatalogEntry,
   LoginDomainInfo,
   CreateUserPayload,
   ChangeLoginDomainPayload,
@@ -116,5 +117,19 @@ export async function fetchRoles(
   const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   return httpClient<RoleSummary[]>(`/api/v1/tenants/${tenantId}/roles?${query.toString()}`, {
     tenantId
+  });
+}
+
+export async function fetchPermissionCatalog(tenantId: string): Promise<PermissionCatalogEntry[]> {
+  return httpClient<PermissionCatalogEntry[]>(`/api/v1/tenants/${tenantId}/permission-catalog`, { tenantId });
+}
+
+export async function replaceRolePermissions(tenantId: string, roleId: string, expectedVersion: number, permissionCodes: readonly string[]): Promise<RoleSummary> {
+  const csrf = await requestCsrf();
+  return httpClient<RoleSummary>(`/api/v1/tenants/${tenantId}/roles/${roleId}/permissions`, {
+    method: "PUT",
+    tenantId,
+    headers: csrf ? { "X-CSRF-TOKEN": csrf } : {},
+    body: JSON.stringify({ expectedVersion, permissionCodes })
   });
 }

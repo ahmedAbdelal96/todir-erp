@@ -111,10 +111,14 @@ export function DataGrid<TRow extends object>({
         onGridSizeChanged={(event) => {
           event.api.sizeColumnsToFit();
         }}
-        {...(selectable !== "none" ? { rowSelection: selectable === "multi" ? "multiple" : "single" } : {})}
+        {...(selectable === "multi" ? {
+          rowSelection: { mode: "multiRow", checkboxes: true, headerCheckbox: false }
+        } : selectable === "single" ? {
+          rowSelection: { mode: "singleRow", checkboxes: false, enableClickSelection: true }
+        } : {})}
         loading={loading}
         onRowClicked={(event) => {
-          if (event.data && onSelectionChange) {
+          if (selectable === "single" && event.data && onSelectionChange) {
             onSelectionChange([event.data]);
           }
         }}

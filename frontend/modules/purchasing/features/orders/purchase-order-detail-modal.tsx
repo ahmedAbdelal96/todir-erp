@@ -1,5 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/primitives/table.tsx";
@@ -8,10 +11,12 @@ import { LocalDateDisplay } from "../../../../components/fields/local-date-displ
 import { PurchasingStatusBadge } from "../../components/purchasing-status-badge.tsx";
 import { PurchasingSupplierDisplay } from "../../components/purchasing-supplier-display.tsx";
 import { PurchasingProductDisplay } from "../../components/purchasing-product-display.tsx";
+import { catalogApi } from "../../../catalog/public.ts";
 import { formatPoNumber, toMoneyVal, generateIdempotencyKey, isReceiptEligibleLine } from "../../utils.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import {
   useApprovePurchaseOrderMutation,
+  useIssuePurchaseOrderMutation,
   useRejectPurchaseOrderMutation,
   useCancelRemainingPurchaseOrderMutation,
   useCreateSupplierInvoiceMutation,
@@ -20,7 +25,11 @@ import {
 import { AmendPurchaseOrderModal } from "./amend-purchase-order-modal.tsx";
 import { CancelRemainingModal } from "./cancel-remaining-modal.tsx";
 import { CloseShortModal } from "./close-short-modal.tsx";
+import { BusinessDocumentPrintDialog } from "../../../../components/printing/business-document-print-dialog.tsx";
+import { multiplyDecimalStrings } from "../../../../components/formatting/decimal-parser.ts";
+import { usePartyRecord } from "../../../directory/public.ts";
 import type { PurchaseOrderView } from "../../types.ts";
+import type { WorkspaceOutletContext } from "../../../../app/router/route-contract.ts";
 
 const DEFAULT_UOM = "EA";
 
@@ -59,17 +68,42 @@ export function PurchaseOrderDetailModal({
   onOpenReturn,
   createdInvoiceRef
 }: PurchaseOrderDetailModalProps): React.JSX.Element {
-  const { t } = useTranslation("purchasing");
+  const { t, i18n } = useTranslation("purchasing");
+  const navigate = useNavigate();
+  const workspace = useOutletContext<WorkspaceOutletContext>();
+  const { tenantId, legalEntityName } = workspace;
+  const partyQuery = usePartyRecord(order?.supplierPartyId ?? "", { tenantId, entityId: order?.legalEntityId });
+  const variantIds = useMemo(
+    () => [...new Set((order?.lines ?? []).flatMap((line) => line.productVariantId ? [line.productVariantId] : []))].sort(),
+    [order?.lines]
+  );
+  const { data: catalogIdentities = [] } = useQuery({
+    queryKey: ["purchasing", "catalog-identities", order?.legalEntityId, variantIds],
+    queryFn: () => catalogApi.resolveBatch(variantIds, order?.legalEntityId),
+    enabled: Boolean(order?.legalEntityId && variantIds.length > 0),
+    staleTime: 5 * 60_000,
+    retry: false
+  });
+  const catalogIdentityByVariant = useMemo(
+    () => new Map(catalogIdentities.map((identity) => [identity.variantId, identity])),
+    [catalogIdentities]
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   // Sub-modal states
   const [isAmendOpen, setIsAmendOpen] = useState(false);
   const [isCancelRemainingOpen, setIsCancelRemainingOpen] = useState(false);
   const [isCloseShortOpen, setIsCloseShortOpen] = useState(false);
-  const [localInvoiceNumber, setLocalInvoiceNumber] = useState<string | null>(createdInvoiceRef ?? null);
+  const linkedSupplierInvoiceId = workspace.permissions?.hasPermission("purchasing.invoice.view_link")
+    ? createdInvoiceRef ?? order?.linkedSupplierInvoiceIds?.[0] ?? null
+    : null;
+  const [localInvoiceId, setLocalInvoiceId] = useState<string | null>(linkedSupplierInvoiceId);
+  useEffect(() => setLocalInvoiceId(linkedSupplierInvoiceId), [linkedSupplierInvoiceId]);
   const [localApproved, setLocalApproved] = useState(false);
 
   const approveMutation = useApprovePurchaseOrderMutation(order?.legalEntityId ?? "", order?.id ?? "");
+  const issueMutation = useIssuePurchaseOrderMutation(order?.legalEntityId ?? "", order?.id ?? "");
   const rejectMutation = useRejectPurchaseOrderMutation(order?.legalEntityId ?? "", order?.id ?? "");
   const createInvoiceMutation = useCreateSupplierInvoiceMutation(order?.legalEntityId ?? "", order?.id ?? "");
   const approveAndBillMutation = useApproveAndBillMutation(order?.legalEntityId ?? "", order?.id ?? "");
@@ -86,10 +120,14 @@ export function PurchaseOrderDetailModal({
 
   if (!order) return <></>;
 
-  const poNumber = formatPoNumber(order.id);
+  const poNumber = formatPoNumber(order.documentNumber, t("orders.unnumbered"));
   const isDraft = !localApproved && (order.state === "Draft" || order.state === "PendingApproval");
+  const isAwaitingApproval = order.state === "PendingApproval" && order.approvalState === "Pending";
+  const isIssuableDraft = order.state === "Draft" && order.approvalState === "NotRequired";
+  const canApprove = workspace.permissions?.hasPermission("purchasing.po.approve") ?? false;
+  const canIssue = workspace.permissions?.hasPermission("purchasing.po.create") ?? false;
   const isApproved = localApproved || order.state === "Approved" || order.state === "Open" || order.state === "PartiallyCompleted";
-  const isFullyInvoiced = order.invoicingState === "Invoiced" || localInvoiceNumber != null;
+  const isFullyInvoiced = order.invoicingState === "Invoiced";
   const isFullyReceived = order.receiptState === "Received";
   const hasPhysicalLines = order.lines.some(isReceiptEligibleLine);
 
@@ -102,6 +140,20 @@ export function PurchaseOrderDetailModal({
       });
       setLocalApproved(true);
       if (onUpdated) onUpdated();
+    } catch (err) {
+      const mapped = mapPurchasingError(err);
+      setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
+    }
+  };
+
+  const handleIssue = async () => {
+    try {
+      await issueMutation.mutateAsync({
+        version: order.version,
+        idempotencyKey: generateIdempotencyKey("issue"),
+        reason: "Issued by authorized purchasing user"
+      });
+      onUpdated?.();
     } catch (err) {
       const mapped = mapPurchasingError(err);
       setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
@@ -124,16 +176,15 @@ export function PurchaseOrderDetailModal({
 
   const handleCreateSupplierInvoice = async () => {
     try {
-      const generatedInvoiceNumber = `INV-SUP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      await createInvoiceMutation.mutateAsync({
+      const invoiceId = await createInvoiceMutation.mutateAsync({
         version: order.version,
         idempotencyKey: generateIdempotencyKey("inv"),
         documentDate: order.orderDate,
         postingDate: order.orderDate,
         taxDate: order.orderDate,
-        supplierInvoiceNumber: generatedInvoiceNumber
+        supplierInvoiceNumber: null
       });
-      setLocalInvoiceNumber(generatedInvoiceNumber);
+      setLocalInvoiceId(invoiceId);
       if (onUpdated) onUpdated();
     } catch (err) {
       const mapped = mapPurchasingError(err);
@@ -143,9 +194,8 @@ export function PurchaseOrderDetailModal({
 
   const handleApproveAndBill = async () => {
     try {
-      const generatedInvoiceNumber = `INV-SUP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const idempotencyKey = generateIdempotencyKey("app-bill");
-      await approveAndBillMutation.mutateAsync({
+      const invoiceId = await approveAndBillMutation.mutateAsync({
         approval: {
           version: order.version,
           idempotencyKey,
@@ -157,10 +207,10 @@ export function PurchaseOrderDetailModal({
           documentDate: order.orderDate,
           postingDate: order.orderDate,
           taxDate: order.orderDate,
-          supplierInvoiceNumber: generatedInvoiceNumber
+          supplierInvoiceNumber: null
         }
       });
-      setLocalInvoiceNumber(generatedInvoiceNumber);
+      setLocalInvoiceId(invoiceId);
       if (onUpdated) onUpdated();
     } catch (err) {
       const mapped = mapPurchasingError(err);
@@ -168,11 +218,9 @@ export function PurchaseOrderDetailModal({
     }
   };
 
-  const invoiceNumberToShow = typeof localInvoiceNumber === "string" ? localInvoiceNumber : (order.invoicingState === "Invoiced" ? "INV-SUP-2026-0001" : null);
-
   return (
-    <Dialog isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} title={`${t("orders.detailTitle")} — ${poNumber}`}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: "56rem", width: "100%" }}>
+    <Dialog isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} title={`${t("orders.detailTitle")} — ${poNumber}`} size="wide">
+      <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: "100%", width: "100%" }}>
         {errorMessage && (
           <div
             role="alert"
@@ -253,7 +301,7 @@ export function PurchaseOrderDetailModal({
               <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-content-muted)" }}>
                 {t("orders.invoicingState")}:
               </span>
-              <PurchasingStatusBadge state={invoiceNumberToShow ? "Invoiced" : order.invoicingState} kind="invoicing" />
+              <PurchasingStatusBadge state={order.invoicingState} kind="invoicing" />
             </div>
 
             {isMatchingCapabilityActive && order.matchingState && (
@@ -269,9 +317,15 @@ export function PurchaseOrderDetailModal({
 
         {/* Action Toolbar */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-          {isDraft && (
+          {hasPriceReadPermission && <Button variant="secondary" onPress={() => setPrintOpen(true)} type="button">{t("orders.printOrder", { defaultValue: "Print purchase order" })}</Button>}
+          {isIssuableDraft && canIssue && (
+            <Button variant="primary" onPress={handleIssue} type="button" disabled={issueMutation.isPending}>
+              {t("orders.issue")}
+            </Button>
+          )}
+          {isAwaitingApproval && canApprove && (
             <>
-              <Button variant="primary" onPress={handleApprove} type="button">
+              <Button variant="primary" onPress={handleApprove} type="button" disabled={approveMutation.isPending}>
                 {t("orders.approve")}
               </Button>
               <Button variant="primary" onPress={handleApproveAndBill} type="button">
@@ -333,6 +387,35 @@ export function PurchaseOrderDetailModal({
           )}
         </div>
 
+        {localInvoiceId && (
+          <div
+            data-testid="linked-supplier-invoice"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0.875rem 1.25rem",
+              backgroundColor: "var(--color-brand-primary-light, #eff6ff)",
+              border: "1px solid var(--color-brand-primary, #1d4ed8)",
+              borderRadius: "var(--radius-md)",
+              flexWrap: "wrap",
+              gap: "0.75rem"
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-brand-primary)" }}>
+                {t("orders.linkedSupplierInvoice")}
+              </span>
+              <span style={{ fontSize: "0.9375rem", fontWeight: 700, color: "var(--color-content-primary)", fontFamily: "monospace" }}>
+                {order.linkedSupplierInvoiceIds?.includes(localInvoiceId) ? t("orders.linkedInvoiceExistingNote") : t("orders.linkedInvoiceCreatedNote")}
+              </span>
+            </div>
+            <Button variant="primary" onPress={() => navigate(`/invoicing/supplier-invoices/${encodeURIComponent(localInvoiceId)}`)} type="button">
+              {t("orders.viewSupplierInvoice")}
+            </Button>
+          </div>
+        )}
+
         {/* Lines Table */}
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "var(--color-content-primary)" }}>
@@ -340,7 +423,7 @@ export function PurchaseOrderDetailModal({
           </h3>
 
           <div style={{ overflowX: "auto", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)" }}>
-            <Table aria-label={t("orders.lines")}>
+            <Table aria-label={t("orders.lines")} style={{ minWidth: "1100px" }}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("orders.sequence")}</TableHead>
@@ -356,15 +439,20 @@ export function PurchaseOrderDetailModal({
               <TableBody>
                 {order.lines.map((line, idx) => {
                   const lineUom = line.unitCode || DEFAULT_UOM;
-                  const invoicedQty = invoiceNumberToShow ? line.orderedQuantity : line.invoicedQuantity;
+                  const invoicedQty = line.invoicedQuantity;
                   const remaining = Math.max(0, line.orderedQuantity - line.receivedQuantity - line.cancelledQuantity - line.closedShortQuantity);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>{idx + 1}</TableCell>
-                      <TableCell>
-                        <PurchasingProductDisplay variantId={line.productVariantId} description={line.description} />
+                      <TableCell style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                        <PurchasingProductDisplay
+                          variantId={line.productVariantId}
+                          description={line.description}
+                          authoritativeSku={catalogIdentityByVariant.get(line.productVariantId ?? "")?.sku ?? null}
+                          authoritativeUom={lineUom}
+                        />
                       </TableCell>
-                      <TableCell>
+                      <TableCell style={{ width: "280px", minWidth: "280px" }}>
                         <strong>{line.orderedQuantity}</strong> {lineUom}
                       </TableCell>
                       <TableCell>
@@ -398,37 +486,8 @@ export function PurchaseOrderDetailModal({
           </div>
         </div>
 
-        {/* Linked Target Invoice Card */}
-        {invoiceNumberToShow && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "0.875rem 1.25rem",
-              backgroundColor: "var(--color-brand-primary-light, #eff6ff)",
-              border: "1px solid var(--color-brand-primary, #1d4ed8)",
-              borderRadius: "var(--radius-md)",
-              flexWrap: "wrap",
-              gap: "0.75rem"
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
-              <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-brand-primary)" }}>
-                {t("orders.linkedSupplierInvoice")}
-              </span>
-              <span style={{ fontSize: "0.9375rem", fontWeight: 700, color: "var(--color-content-primary)", fontFamily: "monospace" }}>
-                {invoiceNumberToShow}
-              </span>
-            </div>
-            <Button variant="primary" onPress={() => {}} type="button">
-              {t("orders.viewSupplierInvoice")}
-            </Button>
-          </div>
-        )}
-
         {/* Linked Goods Receipts History */}
-        {isInventoryCapabilityActive && order.lines.some((l) => l.receivedQuantity > 0) && (
+        {order.lines.some((l) => l.receivedQuantity > 0) && (
           <div
             style={{
               display: "flex",
@@ -445,7 +504,6 @@ export function PurchaseOrderDetailModal({
             </span>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", fontSize: "0.8125rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", padding: "0.375rem 0.5rem", backgroundColor: "var(--color-surface-card)", borderRadius: "0.25rem" }}>
-                <span>{t("orders.receiptDocument")}: <strong style={{ fontFamily: "monospace" }}>{formatPoNumber(order.id).replace("PO-", "RCV-")}</strong></span>
                 <span>{t("orders.receivedQuantity")}: <strong>{order.lines.reduce((s, l) => s + l.receivedQuantity, 0)}</strong></span>
               </div>
             </div>
@@ -517,6 +575,21 @@ export function PurchaseOrderDetailModal({
           if (onUpdated) onUpdated();
         }}
       />
+      {hasPriceReadPermission && <BusinessDocumentPrintDialog
+        isOpen={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title={t("orders.detailTitle")}
+        documentNumber={order.documentNumber}
+        date={order.orderDate}
+        status={t(`status.${order.state}`, { defaultValue: order.state })}
+        issuerName={legalEntityName}
+        partyLabel={t("orders.supplier")}
+        partyName={partyQuery.data?.displayName ?? "—"}
+        currencyCode={order.currencyCode}
+        lines={order.lines.map((line) => ({ id: line.id, description: line.description, quantity: line.orderedQuantity, unitCode: line.unitCode || DEFAULT_UOM, unitPrice: String(line.unitPrice), amount: multiplyDecimalStrings(String(line.orderedQuantity), String(line.unitPrice)) }))}
+        totals={[{ label: t("orders.commercialCommitment"), amount: String(order.netTotal) }]}
+        language={i18n.resolvedLanguage?.startsWith("ar") ? "ar" : "en"}
+      />}
     </Dialog>
   );
 }

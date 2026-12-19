@@ -8,7 +8,7 @@ The roadmap is dependency-driven. P0-R1 is this audit, decision closure, and exe
 | P1 | Responsibility-aware Purchasing requisition approval + durable in-app Notification/My Work | Real PostgreSQL/API/browser proof for owner-derived work, approval/version integrity, notification/read semantics, retry, authorization, and seed scenarios |
 | P2 | Unified My Work and notification foundation expansion | Cross-module adapters, read/ack, claim/lease, dedupe, Unknown reconciliation, shell integration |
 | P3 | Business policies, delegation, and operational exceptions | Effective-dated policies, substitutes, missing-owner cockpit, audit timeline |
-| P4 | Global search, documents, printing, sharing, productivity | Permission-aware bounded search and traceable document/share workflows |
+| P4 | Operational productivity in existing modules | Owner-authorized bounded record search, truthful related-document navigation, verified print output, scoped saved filters, safe existing actions, and measured browser acceptance. P4 is authorized and in progress; P5–P7 remain out of scope. |
 | P5 | Role workspaces, reporting, Analysis reconciliation, go-live cockpit | Role/responsibility workspace acceptance and evidence-backed intelligence |
 | P6 | External channels, mobile-responsive workflows, integrations | Communication boundary, mobile/browser acceptance, provider failure proofs |
 | P7 | Production hardening and enterprise acceptance | Full gates, performance/security evidence, all required acceptance scenarios, Product Owner acceptance |

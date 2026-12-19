@@ -4,7 +4,8 @@ import {
   normalizeDecimalInput,
   isValidDecimal,
   parseDecimalInput,
-  formatDecimalNumber
+  formatDecimalNumber,
+  multiplyDecimalStrings
 } from "./decimal-parser.ts";
 import { formatMoney } from "./money-formatter.ts";
 import { formatQuantity, formatPercentage } from "./quantity-formatter.ts";
@@ -55,6 +56,13 @@ describe("Formatting & Domain Value Contracts", () => {
       maxFractionDigits: 2
     });
     assert.equal(formatted, "999,999,999,999.99");
+  });
+
+  it("multiplies decimal strings exactly without binary floating-point artifacts", () => {
+    assert.equal(multiplyDecimalStrings("0.1", "0.2"), "0.02");
+    assert.equal(multiplyDecimalStrings("12.345", "0.006"), "0.07407");
+    assert.equal(multiplyDecimalStrings("-999999999999.99", "1.01"), "-1009999999999.9899");
+    assert.equal(multiplyDecimalStrings("2.500", "4"), "10");
   });
 
   it("formats money values with exact precision rules and negative amounts", () => {

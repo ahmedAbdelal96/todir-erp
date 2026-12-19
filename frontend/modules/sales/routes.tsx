@@ -1,9 +1,10 @@
 import React from "react";
-import type { ModuleRouteRegistration, PermissionCondition } from "../../app/router/route-contract.ts";
+import type { ModuleRouteRegistration, OperationalRecordSearchContext, PermissionCondition } from "../../app/router/route-contract.ts";
 import { lazyNamed } from "../../app/router/lazy-route-component.ts";
 import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
 import { ModuleRootRoute } from "../../app/router/module-root-route.tsx";
 import { SALES_DESTINATIONS } from "../../app/router/destination-registry.ts";
+import { salesApi } from "./services/sales-api.ts";
 const SalesOverviewPage = lazyNamed(() => import("./pages/sales-overview-page.tsx"), "SalesOverviewPage");
 const SalesQuotationsPage = lazyNamed(() => import("./pages/sales-quotations-page.tsx"), "SalesQuotationsPage");
 const SalesOrdersPage = lazyNamed(() => import("./pages/sales-orders-page.tsx"), "SalesOrdersPage");
@@ -50,6 +51,20 @@ const salesNavigation = {
   navigationKey: "sales" as const,
   category: "sales" as const,
   destinations: SALES_DESTINATIONS,
+  recordSearch: {
+    permissions: ["sales.order.read"],
+    search: async (query: string, context: OperationalRecordSearchContext) => {
+      if (!context.legalEntityId) return [];
+      const page = await salesApi.listOrders(context.legalEntityId, { search: query, page: 1, pageSize: 5 });
+      const search = new URLSearchParams({ search: query });
+      return page.items.map((order) => ({
+        id: order.id,
+        title: order.number,
+        type: "salesOrder" as const,
+        path: `/sales/orders?${search.toString()}&open=${encodeURIComponent(order.id)}`
+      }));
+    }
+  },
   permissions: salesModulePermissions,
   icon: "sales"
 };

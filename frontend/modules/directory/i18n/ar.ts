@@ -22,6 +22,7 @@ export const ar = {
     createSuccessTitle: "تمت إضافة الطرف التجاري بنجاح", createSuccessDescription: "تم حفظ {{name}} في الدليل.",
     createErrorTitle: "تعذر حفظ الطرف التجاري", createErrorDescription: "حدث خطأ أثناء الاتصال بالخادم.",
     primaryEmail: "البريد الرئيسي", primaryPhone: "الهاتف الرئيسي"
+    ,savedFilters: "عوامل التصفية المحفوظة", chooseSavedFilter: "اختر عامل تصفية محفوظًا", filterName: "اسم عامل التصفية", saveFilter: "حفظ عامل التصفية", renameFilter: "إعادة التسمية والتحديث", deleteFilter: "حذف عامل التصفية", resetFilters: "إعادة ضبط عوامل التصفية"
   }
   ,partyPicker: {
     label: "الطرف التجاري", placeholder: "ابحث عن الطرف بالاسم أو الرمز أو الرقم الضريبي...", searching: "جارٍ البحث...",

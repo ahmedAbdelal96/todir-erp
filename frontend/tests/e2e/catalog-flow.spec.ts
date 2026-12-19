@@ -165,8 +165,10 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
       body: JSON.stringify({
         authenticated: true,
         tenantId: 'tenant-demo',
+        identityId: 'identity-demo',
+        membershipId: 'm1',
         memberships: [{ id: 'm1', tenantId: 'tenant-demo', displayName: 'شركة الأفق للتجارة' }],
-        context: { legalEntities: [{ id: 'le-1', name: 'الشركة الرئيسية' }], branches: [] }
+        context: { legalEntities: [{ id: 'le-1', code: 'MAIN', name: 'الشركة الرئيسية', timeZone: 'Africa/Cairo', locale: 'ar-EG' }], branches: [] }
       })
     }));
 
@@ -180,6 +182,16 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ allowed: true })
+    }));
+
+    await page.route('**/api/v1/authorization/effective-access*', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tenantId: 'tenant-demo', membershipId: 'm1', legalEntityId: 'le-1', branchId: null,
+        isSuper: false, permissions: ['catalog.product.read', 'catalog.product.create', 'catalog.product.edit'],
+        entitledModules: ['home', 'catalog'], moduleStatuses: { home: 'Active', catalog: 'Active' }, version: 'catalog-e2e'
+      })
     }));
 
     // Master definitions
@@ -348,6 +360,13 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     });
   });
 
+  test('Catalog does not expose a nonfunctional status action', async ({ page }) => {
+    await page.goto('/catalog');
+    await page.waitForLoadState('domcontentloaded');
+    await expect(page.getByRole('heading', { name: 'كتالوج المنتجات والخدمات' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /تغيير الحالة|Change Status/ })).toHaveCount(0);
+  });
+
   test('executes complete Catalog user journeys and captures visual acceptance evidence', async ({ page }) => {
     test.setTimeout(60_000);
 
@@ -358,7 +377,7 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // SCENARIO 1: Product List — RTL Arabic & LTR English Parity
     // ----------------------------------------------------
     await page.goto('/catalog');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.getByRole('heading', { name: 'كتالوج المنتجات والخدمات' })).toBeVisible();
@@ -432,7 +451,7 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // SCENARIO 4: Product Workspace — Overview & Identity
     // ----------------------------------------------------
     await page.getByRole('button', { name: 'مياه معدنية 500 مل' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await expect(page.getByRole('heading', { name: 'مياه معدنية 500 مل' })).toBeVisible();
     await expect(page.getByText('WAT-500').first()).toBeVisible();
@@ -461,10 +480,10 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // SCENARIO 6: Fashion Product with Variants Matrix
     // ----------------------------------------------------
     await page.getByRole('button', { name: 'رجوع' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await page.getByRole('button', { name: 'قميص قطني كلاسيكي' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await page.getByRole('tab', { name: 'المتغيرات والألوان والمقاسات' }).click();
     await expect(page.getByRole('heading', { name: 'إدارة الموديلات والمتغيرات' })).toBeVisible();
@@ -484,10 +503,10 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // SCENARIO 7: External References (Customer / Supplier)
     // ----------------------------------------------------
     await page.getByRole('button', { name: 'رجوع' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await page.getByRole('button', { name: 'مياه معدنية 500 مل' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await page.getByRole('tab', { name: 'أكواد العملاء والموردين' }).click();
     await expect(page.getByRole('heading', { name: 'أكواد الربط مع العملاء والموردين' })).toBeVisible();
@@ -509,7 +528,7 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // SCENARIO 9: Catalog CSV Import Wizard
     // ----------------------------------------------------
     await page.getByRole('button', { name: 'رجوع' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await page.getByRole('button', { name: 'استيراد كتالوج' }).click();
     await expect(page.getByRole('heading', { name: 'استيراد كتالوج المنتجات والخدمات (Excel / CSV)' })).toBeVisible();
@@ -539,13 +558,13 @@ test.describe('Catalog Canonical Acceptance & Visual Journey Suite', () => {
     // ----------------------------------------------------
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/catalog');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await expect(page.getByRole('heading', { name: 'كتالوج المنتجات والخدمات' })).toBeVisible();
     await page.screenshot({ path: 'artifacts/test-results/visual-acceptance/catalog-list-mobile-390.png', fullPage: true });
 
     await page.getByRole('button', { name: 'مياه معدنية 500 مل' }).click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
 
     await expect(page.getByRole('heading', { name: 'مياه معدنية 500 مل' })).toBeVisible();
     await page.screenshot({ path: 'artifacts/test-results/visual-acceptance/catalog-record-mobile-390.png', fullPage: true });
@@ -568,16 +587,16 @@ test.describe('Catalog Real-Stack Canonical Seed Acceptance (No Route Intercepti
       await emailInput.fill('admin@atlas.com');
       await page.locator('#login-password').fill(process.env.SEED_DEFAULT_PASSWORD ?? 'TodirDev2026!');
       await page.getByRole('button', { name: /تسجيل الدخول|Sign in/i }).click();
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('domcontentloaded');
     }
 
     // Ensure on /catalog with real live session
     if (!page.url().includes('/catalog')) {
       await page.goto('/catalog');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('domcontentloaded');
     }
 
-    await expect(page.getByRole('heading', { name: 'كتالوج المنتجات والخدمات' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /كتالوج المنتجات والخدمات|Products and services catalog/ })).toBeVisible({ timeout: 15000 });
 
     // Wait for the real product rows and total count to appear from the database
     await expect(page.getByRole('grid')).toBeVisible({ timeout: 15000 });
@@ -585,6 +604,10 @@ test.describe('Catalog Real-Stack Canonical Seed Acceptance (No Route Intercepti
     await expect(totalCount).toHaveText(/^\d+$/, { timeout: 15000 });
     expect(Number(await totalCount.innerText())).toBeGreaterThan(0);
     await expect(page.getByRole('row').nth(1)).toBeVisible({ timeout: 15000 });
+    const seededProductRow = page.getByRole('row').nth(1);
+    await expect(seededProductRow).toBeVisible();
+    await seededProductRow.click();
+    await expect(page.getByRole('toolbar').getByRole('button', { name: /تغيير الحالة|Change Status/ })).toHaveCount(0);
 
     // Capture unfiltered real desktop list screenshot
     await page.screenshot({
