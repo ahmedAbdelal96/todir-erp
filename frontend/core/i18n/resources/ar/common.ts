@@ -21,7 +21,13 @@ export const ar = {
     loadFailed: "تعذر تحميل الإشعارات.", markRead: "تحديد كمقروء", markReadFailed: "تعذر تحديد الإشعار كمقروء. حاول مرة أخرى.", openWork: "فتح في أعمالي",
     differentEntity: "انتقل إلى الشركة المرتبطة لفتح هذا العمل.", myWork: "أعمالي",
     unreadOnly: "عرض غير المقروء فقط", noUnread: "لا توجد إشعارات غير مقروءة."
-    ,markAllVisibleRead: "تمييز الإشعارات الظاهرة كمقروءة", markAllReadFailed: "تعذر تحديث بعض الإشعارات. حدّث الصفحة وحاول مرة أخرى.", actionable: "يتطلب إجراءً", informational: "معلومة", completed: "اكتمل العمل"
+    ,markAllVisibleRead: "تمييز الإشعارات الظاهرة كمقروءة", markAllReadFailed: "تعذر تحديث بعض الإشعارات. حدّث الصفحة وحاول مرة أخرى.", actionable: "يتطلب إجراءً", informational: "معلومة", completed: "اكتمل العمل",
+    channelPreferencesTitle: "تفضيلات الإشعارات", channelPreferencesDescription: "اختر القنوات الخارجية التي يمكن استخدامها لإشعارات هذه الشركة. تظل الإشعارات داخل النظام متاحة.",
+    emailChannel: "البريد الإلكتروني", whatsAppChannel: "واتساب", channelUnavailable: "غير مهيأة لهذه الشركة", preferencesSaveFailed: "تعذر تحميل تفضيلات الإشعارات أو حفظها. حاول مرة أخرى.",
+    deliveryStatusLabel: "حالة الإرسال عبر القنوات الخارجية", deliveryStatusUnavailable: "حالة الإرسال الخارجي غير متاحة حاليًا.",
+    channelEmail: "البريد الإلكتروني", channelWhatsApp: "واتساب", channelSms: "الرسائل النصية",
+    deliveryPending: "{{channel}}: بانتظار الإرسال", deliverySent: "{{channel}}: استلمه مزود الخدمة", deliveryDelivered: "{{channel}}: تم التسليم",
+    deliveryRead: "{{channel}}: تمت القراءة", deliveryFailed: "{{channel}}: تعذر التسليم", deliveryUnknown: "{{channel}}: النتيجة غير مؤكدة"
   },
   workCenter: {
     title: "أعمالي", subtitle: "الأعمال المسندة إليك والصفوف التي تنتمي إليها.", mine: "المسند إليّ", team: "صفوفي",

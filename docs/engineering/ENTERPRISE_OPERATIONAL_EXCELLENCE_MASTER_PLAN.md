@@ -1,10 +1,10 @@
 # TODIR — Enterprise Operational Excellence
 ## Master development plan and responsibility-routing design
 
-**Revision:** 1.0 — EOE-P1-01 through EOE-P5 complete within their approved scopes; approved accessibility deferral preserved.
+**Revision:** 1.0 — EOE-P1-01 through EOE-P6 complete within their approved engineering scopes; approved accessibility deferral preserved.
 **Historical baseline:** 2026-12-09, source SHA `7232f5688a14e103cc023b6eb3969eabe80de55a`.
 **Product direction:** deepen existing ERP capabilities; pause new commercial modules for this program. Preserve existing module ownership and MVP decisions. Proposed home: `docs/engineering/ENTERPRISE_OPERATIONAL_EXCELLENCE_MASTER_PLAN.md` (reconcile with current repository docs before committing).
-**Scope:** EOE-P1-01 through EOE-P5 are complete within their approved scopes. P6–P7 have not started.
+**Scope:** EOE-P1-01 through EOE-P6 are complete within their approved scopes. P7 has not started.
 
 ## EOE-P4 execution update — 2026-12-19
 
@@ -256,3 +256,19 @@ Still open: requisition conversion and numbering pending the unanswered Project/
 ## EOE-P5 execution update — 2026-12-20
 
 EOE-P5 is **COMPLETE within the approved scope**. The final Development browser run reconciled 11 Support cases and 52 Inventory positions against complete owner reads, verified populated manager/team work and pending approval, and proved delayed-response isolation during legal-entity switching. Fifty-sample aggregate latency and the 20-sample warm-route distribution passed the registered targets. Final evidence and scoped regression are recorded in `enterprise-operational-excellence/ACCEPTANCE_AND_VERIFICATION_MATRIX.md` and `enterprise-operational-excellence/EXECUTION_CHECKPOINT.md`. P1–P4 remain frozen; the manual screen-reader deferral remains deferred and not PASS. P6/P7 have not started.
+
+## Current execution status — EOE-P6
+
+EOE-P1-01 through P5 remain accepted and frozen. P6 is authorized from commit `652fd98edfc30d12306182112cf3a2c7f8d52274` on `dev`. The P6 register is in the existing execution checkpoint and acceptance matrix. P21 and the Communication ADR remain authoritative: Notifications owns intent/recipients/preferences/in-app state; Communication owns external provider operations/delivery evidence. Live vendor activation and physical-device delivery require separate operational evidence. The Product Owner's screen-reader deferral remains deferred and is not PASS. P7 has not started.
+
+The current partial implementation adds a configured Email HTTP relay adapter, payload-sensitive communication idempotency, safe transient/uncertain outcome handling, fenced communication Inbox claims, and authenticated encrypted notification-device registration with session/offboarding revocation. Focused Core tests pass 6/6 and the current IntegrationTests project builds. The canonical PostgreSQL and RabbitMQ services are reused; RabbitMQ health ping passes. P6 remains **NOT COMPLETE**: the forward migrations have not been applied because the available Development runtime login lacks schema creation and the local DbMigrator/admin credential is unavailable; end-to-end notification preference and owner-eligible channel routing, entity/usage binding, settings UX, cross-scope security, Worker crash/recovery, browser journeys and measured performance remain unproven or unfinished. No P6 commit or push has occurred.
+
+### EOE-P6 final closure update — 2026-12-20 (supersedes the preceding active-status snapshot)
+
+EOE-P6 is **COMPLETE within the approved engineering scope** from accepted P5 baseline `652fd98edfc30d12306182112cf3a2c7f8d52274`. Platform Kernel P21 and the approved Communication ADR remain authoritative: Notifications owns intent, recipients, preferences and in-app lifecycle; Communication owns provider operations and delivery evidence.
+
+The canonical `todir` database and existing PostgreSQL named volume were retained. The Development migration runner securely preflighted the configured loopback database; the second no-seed run verified 359 ordered scripts from 31 manifests as already applied and reran governed finalization idempotently. The 362 history rows reconcile to the current script set plus two preserved legacy project-allocation rows (Expenses and Purchasing); their checksums matched and history was not edited. Controlled Email/WhatsApp contracts, durable recipient/channel deduplication, conflict rejection, bounded retry and real RabbitMQ/Worker crash-redelivery recovery passed. HTTP webhooks passed signature, scope, size, deduplication and monotonic-state checks. The real PKCE mobile API journey passed device registration, rotation, self-removal and session revocation; membership isolation and encrypted token storage also passed. Arabic RTL, English LTR and mobile notification UX showed channel availability and owner-scoped external delivery status. P6-01 through P6-09 are reconciled as PASS in the acceptance matrix; the latest affected integration suite passed 10/10, Core adapter suite 6/6, API and IntegrationTests builds passed with 0 warnings/errors, frontend typecheck passed, and the final seeded browser journey passed 1/1 with inspected screenshots.
+
+The 50-operation controlled dispatch sample recorded 0 errors, 86.31 operations/second, p50/p95/p99 514.30/545.50/547.98 ms, and 749 database commands (14.98/operation). No P6 outbound-dispatch latency threshold is registered; no new target was created. Temporary Development fixture identities, role/grants, accounts, preference rows, notification/status fixture, devices and mobile sessions were removed and verified absent.
+
+P6-10 live provider activation and physical-device delivery remain operational prerequisites, not engineering passes. Comprehensive manual screen-reader acceptance remains explicitly deferred to the final platform accessibility phase and is not a PASS. No production certification is claimed; P7 has not started.

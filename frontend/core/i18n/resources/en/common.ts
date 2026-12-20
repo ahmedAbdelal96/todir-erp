@@ -21,7 +21,13 @@ export const en = {
     loadFailed: "Notifications could not be loaded.", markRead: "Mark as read", markReadFailed: "This notification could not be marked as read. Try again.", openWork: "Open in My Work",
     differentEntity: "Switch to the related company to open this work.", myWork: "My Work",
     unreadOnly: "Show unread only", noUnread: "You have no unread notifications."
-    ,markAllVisibleRead: "Mark visible unread as read", markAllReadFailed: "Some notifications could not be updated. Refresh and try again.", actionable: "Action needed", informational: "Information", completed: "Work completed"
+    ,markAllVisibleRead: "Mark visible unread as read", markAllReadFailed: "Some notifications could not be updated. Refresh and try again.", actionable: "Action needed", informational: "Information", completed: "Work completed",
+    channelPreferencesTitle: "Delivery preferences", channelPreferencesDescription: "Choose which external channels may be used for notifications for this company. In-app notifications remain available.",
+    emailChannel: "Email", whatsAppChannel: "WhatsApp", channelUnavailable: "Not configured for this company", preferencesSaveFailed: "Notification preferences could not be loaded or saved. Try again.",
+    deliveryStatusLabel: "External delivery status", deliveryStatusUnavailable: "External delivery status is currently unavailable.",
+    channelEmail: "Email", channelWhatsApp: "WhatsApp", channelSms: "SMS",
+    deliveryPending: "{{channel}}: waiting to send", deliverySent: "{{channel}}: accepted by provider", deliveryDelivered: "{{channel}}: delivered",
+    deliveryRead: "{{channel}}: read", deliveryFailed: "{{channel}}: delivery failed", deliveryUnknown: "{{channel}}: outcome unknown"
   },
   workCenter: {
     title: "My Work", subtitle: "Work assigned to you and queues you belong to.", mine: "Assigned to me", team: "My queues",

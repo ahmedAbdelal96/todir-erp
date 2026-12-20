@@ -22,6 +22,18 @@ public sealed record CommunicationDeliveryAcceptance(CommunicationOperationStatu
 
 public sealed class CommunicationInboundService(NpgsqlDataSource dataSource)
 {
+    public async Task<bool> IsWebhookAccountAuthorizedAsync(TenantId tenantId, Guid accountId, CommunicationProvider provider, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using var command = new NpgsqlCommand("select exists(select 1 from platform.communication_account where tenant_id=$1 and id=$2 and provider=$3 and enabled=true)", connection, transaction);
+        Add(command, tenantId.Value, accountId, provider.ToString());
+        var authorized = (bool)(await command.ExecuteScalarAsync(ct) ?? false);
+        await transaction.CommitAsync(ct);
+        return authorized;
+    }
+
     public async Task<CommunicationInboundAcceptance> AcceptAsync(TenantId tenantId, Guid accountId, NormalizedInboundCommunication inbound, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(inbound.ProviderEventReference)) throw new CommunicationException("communication.inbound_event_reference_required");

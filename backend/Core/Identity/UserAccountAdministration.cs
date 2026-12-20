@@ -66,6 +66,10 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
                 return false;
             }
             identityId = (Guid)identity;
+            await using (var devices = new NpgsqlCommand("update platform.notification_device set revoked_at=coalesce(revoked_at,now()),updated_at=now() where tenant_id=$1 and membership_id=$2 and revoked_at is null", connection, transaction))
+            {
+                devices.Parameters.AddWithValue(tenantId.Value); devices.Parameters.AddWithValue(membershipId); await devices.ExecuteNonQueryAsync(cancellationToken);
+            }
             await using (var invalidate = new NpgsqlCommand("update platform.identity set security_stamp=$1,version=version+1 where tenant_id=$2 and id=$3 and status='Active'", connection, transaction))
             {
                 invalidate.Parameters.AddWithValue(Guid.CreateVersion7()); invalidate.Parameters.AddWithValue(tenantId.Value); invalidate.Parameters.AddWithValue(identityId);
@@ -186,7 +190,12 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken); await using var transaction = await connection.BeginTransactionAsync(cancellationToken); await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
         await using var command = new NpgsqlCommand("update platform.identity set status = $1, security_stamp = $2, version = version + 1 where tenant_id = $3 and id = $4 and status <> 'Revoked'", connection, transaction); command.Parameters.AddWithValue(active ? "Active" : "Suspended"); command.Parameters.AddWithValue(Guid.CreateVersion7()); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(identityId.Value); var changed = await command.ExecuteNonQueryAsync(cancellationToken) == 1;
-        if (!active) { await using var invalidate = new NpgsqlCommand("delete from platform.auth_challenge where identity_id = $1", connection, transaction); invalidate.Parameters.AddWithValue(identityId.Value); await invalidate.ExecuteNonQueryAsync(cancellationToken); }
+        if (!active)
+        {
+            await using var invalidate = new NpgsqlCommand("delete from platform.auth_challenge where identity_id = $1", connection, transaction); invalidate.Parameters.AddWithValue(identityId.Value); await invalidate.ExecuteNonQueryAsync(cancellationToken);
+            await using var devices = new NpgsqlCommand("update platform.notification_device set revoked_at=coalesce(revoked_at,now()),updated_at=now() where tenant_id=$1 and identity_id=$2 and revoked_at is null", connection, transaction);
+            devices.Parameters.AddWithValue(tenantId.Value); devices.Parameters.AddWithValue(identityId.Value); await devices.ExecuteNonQueryAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken); if (changed) await WriteAuditAsync(tenantId, identityId.Value, active ? "user_reactivated" : "user_deactivated", cancellationToken); return changed;
     }
 

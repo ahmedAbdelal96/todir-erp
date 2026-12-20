@@ -59,6 +59,7 @@ public static class PlatformHostingExtensions
             client.BaseAddress = new Uri(configuration["TODIR_TWILIO_BASE_URL"] ?? "https://api.twilio.com");
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+        services.AddHttpClient("communication-email-relay", client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddRabbitMq(configuration, configureConsumers);
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
@@ -270,6 +271,14 @@ public static class PlatformHostingExtensions
             services.AddSingleton<NpgsqlPlatformNotificationInboxCapability>();
             services.AddSingleton<IPlatformNotificationInboxCapability>(provider => provider.GetRequiredService<NpgsqlPlatformNotificationInboxCapability>());
             services.AddSingleton<IPlatformNotificationOccurrenceWriter>(provider => provider.GetRequiredService<NpgsqlPlatformNotificationInboxCapability>());
+            services.AddSingleton<IPlatformNotificationDeviceRegistry>(provider => new NpgsqlPlatformNotificationDeviceRegistry(
+                provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IDataProtectionProvider>()));
+            services.AddSingleton<IPlatformNotificationPreferenceStore>(provider => new NpgsqlPlatformNotificationPreferenceStore(provider.GetRequiredService<NpgsqlDataSource>()));
+        }
+        else
+        {
+            services.AddSingleton<IPlatformNotificationDeviceRegistry, UnavailablePlatformNotificationDeviceRegistry>();
+            services.AddSingleton<IPlatformNotificationPreferenceStore, UnavailablePlatformNotificationPreferenceStore>();
         }
         services.AddSingleton<NotificationDispatcher>();
         services.AddSingleton<ICommunicationProviderAdapter, MetaWhatsAppAdapter>();
@@ -355,6 +364,16 @@ public static class PlatformHostingExtensions
                     extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
             }
         }).RequireAuthorization();
+        group.MapGet("/notifications/delivery-statuses", async (Guid legalEntityId, Guid[]? notificationIds, HttpContext context,
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, ICommunicationGateway communication,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
+            if (!await HasAnyLegalEntityPermissionAsync(context, legalEntityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (notificationIds is null || notificationIds.Length > 25) return Results.BadRequest(new { code = "platform.notification_delivery_ids_invalid" });
+            return Results.Ok(await communication.ListNotificationDeliveryStatusesAsync(new(tenantId), membershipId, legalEntityId, notificationIds, cancellationToken));
+        }).RequireAuthorization();
         group.MapPost("/notifications/{notificationId:guid}/read", async (Guid notificationId, Guid? legalEntityId, HttpContext context,
             Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IPlatformNotificationInboxCapability inbox,
             IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
@@ -404,6 +423,71 @@ public static class PlatformHostingExtensions
                 return Results.Problem(statusCode: status, title: "Notifications could not be updated",
                     extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
             }
+        }).RequireAuthorization();
+        group.MapGet("/notifications/preferences", async (Guid legalEntityId, HttpContext context,
+            IPlatformNotificationPreferenceStore preferences, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, ICommunicationGateway communication,
+            ICommunicationCredentialResolver credentials, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await HasAnyLegalEntityPermissionAsync(context, legalEntityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try
+            {
+                var saved = await preferences.GetAsync(new(tenantId), membershipId, legalEntityId, cancellationToken);
+                var availability = await GetNotificationChannelAvailabilityAsync(new TenantId(tenantId), legalEntityId, communication, credentials, cancellationToken);
+                return Results.Ok(saved with { EmailAvailable = availability.Email, WhatsAppAvailable = availability.WhatsApp });
+            }
+            catch (InvalidOperationException exception) { return Results.Problem(statusCode: 403, title: "Notification preferences are unavailable", extensions: new Dictionary<string, object?> { ["code"] = exception.Message }); }
+        }).RequireAuthorization();
+        group.MapPut("/notifications/preferences", async (NotificationChannelPreferences request, Guid legalEntityId, HttpContext context,
+            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IPlatformNotificationPreferenceStore preferences,
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, ICommunicationGateway communication,
+            ICommunicationCredentialResolver credentials, CancellationToken cancellationToken) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest(new { code = "security.csrf_invalid" });
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
+            if (!await HasAnyLegalEntityPermissionAsync(context, legalEntityId, NotificationInboxPermissions, subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try
+            {
+                var availability = await GetNotificationChannelAvailabilityAsync(new TenantId(tenantId), legalEntityId, communication, credentials, cancellationToken);
+                if (request.EmailEnabled && !availability.Email || request.WhatsAppEnabled && !availability.WhatsApp)
+                    return Results.Conflict(new { code = "platform.notification_channel_unavailable" });
+                var saved = await preferences.SaveAsync(new(tenantId), membershipId, legalEntityId, request, cancellationToken);
+                return Results.Ok(saved with { EmailAvailable = availability.Email, WhatsAppAvailable = availability.WhatsApp });
+            }
+            catch (InvalidOperationException exception) { return Results.Problem(statusCode: 403, title: "Notification preferences could not be saved", extensions: new Dictionary<string, object?> { ["code"] = exception.Message }); }
+        }).RequireAuthorization();
+        group.MapPost("/notifications/devices", async (NotificationDeviceRegistration registration, HttpContext context,
+            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IPlatformNotificationDeviceRegistry devices, CancellationToken cancellationToken) =>
+        {
+            if (context.Request.Headers.Authorization.Count == 0 && !await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest(new { code = "security.csrf_invalid" });
+            var identityClaim = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue(OpenIddictConstants.Claims.Subject);
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(context.User.FindFirstValue("mobile_session_id"), out var mobileSessionId) ||
+                !Guid.TryParse(identityClaim, out var identityId)) return Results.Unauthorized();
+            try { return Results.Ok(await devices.RegisterAsync(new(tenantId), identityId, membershipId, mobileSessionId, registration, cancellationToken)); }
+            catch (InvalidOperationException exception)
+            {
+                var status = exception.Message.EndsWith("session_invalid", StringComparison.Ordinal) ? StatusCodes.Status401Unauthorized
+                    : exception.Message.EndsWith("token_in_use", StringComparison.Ordinal) ? StatusCodes.Status409Conflict
+                    : StatusCodes.Status400BadRequest;
+                return Results.Problem(statusCode: status, title: "Device registration could not be saved", extensions: new Dictionary<string, object?> { ["code"] = exception.Message });
+            }
+        }).RequireAuthorization();
+        group.MapDelete("/notifications/devices/{deviceId:guid}", async (Guid deviceId, HttpContext context,
+            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IPlatformNotificationDeviceRegistry devices, CancellationToken cancellationToken) =>
+        {
+            if (context.Request.Headers.Authorization.Count == 0 && !await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest(new { code = "security.csrf_invalid" });
+            var identityClaim = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue(OpenIddictConstants.Claims.Subject);
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) ||
+                !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId) ||
+                !Guid.TryParse(identityClaim, out var identityId)) return Results.Unauthorized();
+            var removed = await devices.RemoveAsync(new(tenantId), identityId, membershipId, deviceId, cancellationToken);
+            return removed ? Results.NoContent() : Results.NotFound();
         }).RequireAuthorization();
         group.MapGet("/auth/csrf", (Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, HttpContext context) =>
         {
@@ -455,18 +539,26 @@ public static class PlatformHostingExtensions
             if (!marked) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_failed", "Multi-factor verification could not be completed");
             return Results.NoContent();
         }).RequireAuthorization();
-        group.MapPost("/auth/logout", async (HttpContext context, ISessionService sessions, IMobileSessionService mobileSessions, CancellationToken cancellationToken) =>
+        group.MapPost("/auth/logout", async (HttpContext context, ISessionService sessions, IMobileSessionService mobileSessions,
+            IPlatformNotificationDeviceRegistry devices, CancellationToken cancellationToken) =>
         {
-            if (TryGetCurrentSessionScope(context, out var sessionId, out var tenantId, out var mobile)) { if (mobile) await mobileSessions.RevokeAsync(sessionId, tenantId, cancellationToken); else await sessions.RevokeAsync(sessionId, tenantId, cancellationToken); }
+            if (TryGetCurrentSessionScope(context, out var sessionId, out var tenantId, out var mobile))
+            {
+                if (mobile) { await devices.RevokeSessionAsync(tenantId.Value, sessionId, cancellationToken); await mobileSessions.RevokeAsync(sessionId, tenantId, cancellationToken); }
+                else await sessions.RevokeAsync(sessionId, tenantId, cancellationToken);
+            }
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.NoContent();
         }).RequireAuthorization();
-        group.MapPost("/auth/sessions/revoke", async (HttpContext context, IIdentityStore store, IMobileSessionService mobileSessions, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        group.MapPost("/auth/sessions/revoke", async (HttpContext context, IIdentityStore store, IMobileSessionService mobileSessions,
+            IPlatformNotificationDeviceRegistry devices, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var identityId)) return Results.Unauthorized();
             if (!await HasFreshMfaAsync(context, new(identityId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
             await store.RevokeSessionsAsync(new(identityId), cancellationToken);
             await mobileSessions.RevokeAsync(new(identityId), cancellationToken);
+            if (Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var deviceTenantId))
+                await devices.RevokeIdentityAsync(deviceTenantId, identityId, cancellationToken);
             if (TryGetSessionScope(context, out var sessionId, out var tenantId)) await context.RequestServices.GetRequiredService<ISessionService>().RevokeAsync(sessionId, tenantId, cancellationToken);
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.NoContent();
@@ -1020,6 +1112,31 @@ public static class PlatformHostingExtensions
         var subject = await subjectStore.LoadAsync(tenant, membershipId, cancellationToken);
         return subject is not null && permissions.Any(permission => authorizer.Authorize(subject, permission,
             PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId))));
+    }
+
+    private static async Task<(bool Email, bool WhatsApp)> GetNotificationChannelAvailabilityAsync(TenantId tenantId, Guid legalEntityId,
+        ICommunicationGateway communication, ICommunicationCredentialResolver credentials, CancellationToken cancellationToken)
+    {
+        var definitions = communication.GetProviderDefinitions().Where(provider => provider.Available).Select(provider => provider.Provider).ToHashSet();
+        var accounts = await communication.ListAccountsAsync(tenantId, cancellationToken);
+        var eligible = accounts.Where(account => account.Enabled && account.LegalEntityId == legalEntityId && definitions.Contains(account.Provider));
+        var emailAvailable = false;
+        var whatsAppAvailable = false;
+        foreach (var account in eligible)
+        {
+            var configured = credentials.Resolve(account.CredentialReference, account.Provider);
+            var credentialReady = account.Provider switch
+            {
+                CommunicationProvider.MetaWhatsApp => !string.IsNullOrWhiteSpace(configured?.AccessToken),
+                CommunicationProvider.TwilioWhatsApp => !string.IsNullOrWhiteSpace(configured?.AccountSid) && !string.IsNullOrWhiteSpace(configured.AuthToken),
+                CommunicationProvider.Email => !string.IsNullOrWhiteSpace(configured?.AccessToken),
+                _ => false
+            };
+            if (!credentialReady) continue;
+            if (account.Channel == CommunicationChannel.Email) emailAvailable = true;
+            if (account.Channel == CommunicationChannel.WhatsApp) whatsAppAvailable = true;
+        }
+        return (emailAvailable, whatsAppAvailable);
     }
 
     private static async Task<IResult> RunModuleLifecycleCommandAsync(Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, bool goLive, CancellationToken cancellationToken)

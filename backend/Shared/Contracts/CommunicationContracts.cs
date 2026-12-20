@@ -35,7 +35,10 @@ public sealed record CommunicationAccount(
     string CredentialReference,
     CommunicationCapabilities Capabilities,
     bool Enabled,
-    DateTimeOffset? LastVerifiedAt);
+    DateTimeOffset? LastVerifiedAt,
+    Guid? LegalEntityId = null,
+    string? UsageModule = null,
+    string? UsageKey = null);
 
 public sealed record SendCommunicationRequest(
     TenantId TenantId,
@@ -46,7 +49,12 @@ public sealed record SendCommunicationRequest(
     string? MediaUrl,
     string IdempotencyKey,
     Guid? CorrelationId = null,
-    string? TemplateLanguage = null);
+    string? TemplateLanguage = null,
+    Guid? LegalEntityId = null,
+    string? UsageModule = null,
+    string? UsageKey = null,
+    Guid? NotificationId = null,
+    Guid? RecipientMembershipId = null);
 
 public sealed record SendCommunicationResult(
     Guid OperationId,
@@ -54,6 +62,12 @@ public sealed record SendCommunicationResult(
     string? ProviderReference,
     string? ErrorCode,
     bool AlreadyProcessed);
+
+public sealed record CommunicationNotificationDeliveryStatus(
+    Guid NotificationId,
+    CommunicationChannel Channel,
+    CommunicationOperationStatus Status,
+    DateTimeOffset UpdatedAt);
 
 public sealed record CommunicationOutboundRequested(Guid OperationId);
 
@@ -72,6 +86,9 @@ public interface ICommunicationGateway
 {
     IReadOnlyCollection<CommunicationProviderDefinition> GetProviderDefinitions();
     Task<IReadOnlyCollection<CommunicationAccount>> ListAccountsAsync(TenantId tenantId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyCollection<CommunicationNotificationDeliveryStatus>> ListNotificationDeliveryStatusesAsync(
+        TenantId tenantId, Guid membershipId, Guid legalEntityId, IReadOnlyCollection<Guid> notificationIds,
+        CancellationToken cancellationToken = default);
     Task<CommunicationAccount> UpsertAccountAsync(CommunicationAccount account, CancellationToken cancellationToken = default);
     Task<SendCommunicationResult> SendAsync(SendCommunicationRequest request, CancellationToken cancellationToken = default);
     Task<SendCommunicationResult> ProcessPendingAsync(TenantId tenantId, Guid operationId, CancellationToken cancellationToken = default);

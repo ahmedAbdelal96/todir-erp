@@ -196,7 +196,8 @@ app.Use(async (context, next) =>
 });
 app.Use(async (context, next) =>
 {
-    var providerWebhook = context.Request.Path.StartsWithSegments("/api/v1/payments/webhooks/reference");
+    var providerWebhook = context.Request.Path.StartsWithSegments("/api/v1/payments/webhooks/reference")
+        || context.Request.Path.StartsWithSegments("/api/v1/platform/communication/webhooks");
     var oauthProtocolEndpoint = context.Request.Path.StartsWithSegments("/connect");
     var mutative = HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) || HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method);
     var cookieAuthentication = mutative ? await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme) : null;

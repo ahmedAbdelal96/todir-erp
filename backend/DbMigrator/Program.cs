@@ -5,6 +5,7 @@ using DbMigrator.SeedData;
 using Npgsql;
 
 var seedDevelopment = args.Length == 2 && string.Equals(args[0], "--seed", StringComparison.OrdinalIgnoreCase) && string.Equals(args[1], "development", StringComparison.OrdinalIgnoreCase);
+var developmentPreflight = args.Length == 1 && string.Equals(args[0], "--preflight-development", StringComparison.OrdinalIgnoreCase);
 var rebuildTenantId = Guid.Empty;
 var rebuildEntityId = Guid.Empty;
 var rebuildInventoryBalances = args.Length == 3 && string.Equals(args[0], "--rebuild-inventory-balances", StringComparison.OrdinalIgnoreCase)
@@ -91,6 +92,20 @@ if (connection is null)
 }
 
 await using var ownedConnection = connection;
+if (developmentPreflight)
+{
+    var loopbackHost = connection.Host is "localhost" or "127.0.0.1" or "::1";
+    await using var preflight = new NpgsqlCommand("select current_database(), current_user", connection);
+    await using var reader = await preflight.ExecuteReaderAsync();
+    if (!await reader.ReadAsync() || !loopbackHost || !string.Equals(reader.GetString(0), "todir", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("Development migration preflight rejected the target. Expected local PostgreSQL database todir; no migration was attempted.");
+        return 2;
+    }
+    Console.WriteLine($"Development migration preflight passed for local PostgreSQL database {reader.GetString(0)} using database role {reader.GetString(1)}.");
+    return 0;
+}
+
 // DbMigrator is an ordered database-wide operation. Serialize invocations for
 // the target database so two deployment runners cannot race on extensions,
 // roles, schema objects, or the check-then-insert migration history path.
@@ -364,6 +379,7 @@ foreach (var script in scripts)
     var maintenanceTables = Path.GetFileName(script) switch
     {
         "platform-kernel-forward-fix-module-instance-scope-identity.sql" => new[] { "platform.module_instance" },
+        "platform-kernel-forward-fix-communication-scope-preferences.sql" => new[] { "platform.communication_account", "platform.communication_outbound_operation", "platform.legal_entity" },
         "catalog-forward-fix-product-template-code.sql" => new[] { "foundation_catalog.product_template" },
         "finbase-forward-fix-canonical-ratio-due-rules.sql" => new[] { "foundation_finbase.payment_term_rule" },
         "finbase-forward-fix-rounding-contexts.sql" => new[] { "foundation_finbase.financial_rounding_policy" },

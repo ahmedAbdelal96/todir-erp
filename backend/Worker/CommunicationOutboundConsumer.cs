@@ -14,17 +14,22 @@ public sealed class CommunicationOutboundConsumer(IInboxStore inboxStore, ICommu
     {
         var message = context.Message;
         if (!string.Equals(message.MessageType, "CommunicationOutboundRequestedV1", StringComparison.Ordinal)) return;
-        if (!await inboxStore.TryBeginAsync(EndpointName, message.MessageId, message.TenantId, context.CancellationToken)) return;
+        var claim = await inboxStore.TryClaimFencedAsync(EndpointName, message.MessageId, message.TenantId, context.CancellationToken);
+        if (claim.Status == InboxClaimStatus.AlreadyProcessed) return;
+        if (claim.Status == InboxClaimStatus.LeaseHeld) throw new InboxLeaseHeldException(EndpointName, message.MessageId);
+        var generation = claim.Generation ?? throw new InvalidOperationException("worker.inbox_claim_generation_missing");
         try
         {
             var requested = JsonSerializer.Deserialize<CommunicationOutboundRequested>(message.Payload, JsonOptions)
                 ?? throw new InvalidDataException("communication.outbound_event_payload_invalid");
             await gateway.ProcessPendingAsync(message.TenantId, requested.OperationId, context.CancellationToken);
-            await inboxStore.MarkProcessedAsync(EndpointName, message.MessageId, message.TenantId, context.CancellationToken);
+            if (!await inboxStore.MarkProcessedFencedAsync(EndpointName, message.MessageId, message.TenantId,
+                    generation, context.CancellationToken))
+                throw new InvalidOperationException("worker.inbox_claim_lost");
         }
         catch
         {
-            await inboxStore.AbandonAsync(EndpointName, message.MessageId, message.TenantId, CancellationToken.None);
+            await inboxStore.AbandonFencedAsync(EndpointName, message.MessageId, message.TenantId, generation, CancellationToken.None);
             throw;
         }
     }
@@ -35,5 +40,5 @@ public sealed class CommunicationOutboundConsumerDefinition : ConsumerDefinition
     public CommunicationOutboundConsumerDefinition() => EndpointName = CommunicationOutboundConsumer.EndpointName;
 
     protected override void ConfigureConsumer(IReceiveEndpointConfigurator endpointConfigurator, IConsumerConfigurator<CommunicationOutboundConsumer> consumerConfigurator, IRegistrationContext context)
-        => endpointConfigurator.UseMessageRetry(retry => retry.Exponential(3, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(250)));
+        => endpointConfigurator.UseMessageRetry(retry => retry.Exponential(6, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(6), TimeSpan.FromSeconds(30)));
 }

@@ -53,6 +53,26 @@ public sealed record PlatformNotificationItem(Guid Id, Guid LegalEntityId, strin
 public sealed record PlatformNotificationPage(IReadOnlyList<PlatformNotificationItem> Items,
     DateTimeOffset? NextBefore, Guid? NextBeforeId, long UnreadCount);
 public sealed record MarkNotificationsReadRequest(IReadOnlyList<Guid> NotificationIds);
+public sealed record NotificationDeviceRegistration(Guid DeviceId, string Platform, string PushToken, string Language);
+public sealed record NotificationDeviceReceipt(Guid DeviceId, string Platform, string Language, DateTimeOffset UpdatedAt);
+public sealed record NotificationChannelPreferences(Guid LegalEntityId, bool EmailEnabled, bool WhatsAppEnabled,
+    bool EmailAvailable = false, bool WhatsAppAvailable = false);
+public interface IPlatformNotificationPreferenceStore
+{
+    Task<NotificationChannelPreferences> GetAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId, CancellationToken cancellationToken = default);
+    Task<NotificationChannelPreferences> SaveAsync(TenantId tenantId, Guid membershipId, Guid legalEntityId,
+        NotificationChannelPreferences preferences, CancellationToken cancellationToken = default);
+}
+public sealed record PushNotificationEnvelope(Guid NotificationId, string TitleKey, string SummaryKey, string Language);
+public interface IPlatformNotificationDeviceRegistry
+{
+    Task<NotificationDeviceReceipt> RegisterAsync(TenantId tenantId, Guid identityId, Guid membershipId,
+        Guid mobileSessionId, NotificationDeviceRegistration registration, CancellationToken cancellationToken = default);
+    Task<bool> RemoveAsync(TenantId tenantId, Guid identityId, Guid membershipId, Guid deviceId,
+        CancellationToken cancellationToken = default);
+    Task RevokeSessionAsync(Guid tenantId, Guid sessionId, CancellationToken cancellationToken = default);
+    Task RevokeIdentityAsync(Guid tenantId, Guid identityId, CancellationToken cancellationToken = default);
+}
 public interface IPlatformNotificationInboxCapability
 {
     Task<PlatformNotificationPage> GetAsync(TenantId tenantId, Guid actorId, Guid membershipId,

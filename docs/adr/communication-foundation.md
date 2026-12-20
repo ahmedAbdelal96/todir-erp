@@ -23,6 +23,12 @@ Platform Notifications remains the authority for notification intent, recipients
 - Live Meta/Twilio activation remains an operational prerequisite and is not claimed by local contract tests.
 - Webhook endpoint hardening, secure credential resolution, usage bindings, and Outbox/Inbox dispatch are required before production activation.
 
+## EOE-P6 implementation clarifications
+
+- The Email provider is a Platform HTTP relay adapter. Its endpoint is supplied through `TODIR_COMMUNICATION_EMAIL_ENDPOINT`; production use requires HTTPS, and plain HTTP is limited to loopback Development contract tests. Account records keep only a credential reference; the bearer credential is resolved from protected local configuration and is never returned by the API. The relay receives sender, recipient, text, and optional template identifiers. HTTP success means provider acceptance (`Sent`), not delivery. A definite 429 rejection is retryable within the bounded worker attempt count; a server error or transport timeout is `Unknown` and must not be resent without provider reconciliation. Live endpoint configuration remains an operational prerequisite.
+- Outbound operation idempotency is scoped to tenant, account and idempotency key. Reusing a key with a different payload is a conflict. A dispatch lease distinguishes an unstarted worker claim from an attempted provider call: expired pre-call leases can recover; an expired lease after the provider boundary becomes `Unknown` and is not replayed. Duplicate concurrent dispatches must result in at most one provider request.
+- Device registration is a Platform Notifications contract bound to the authenticated mobile session and active membership. Device tokens are encrypted at rest and never included in responses. Logout, membership deactivation and identity deactivation revoke relevant registrations. P6 defines no push vendor and no native client. A push envelope contains only a notification ID and localized message keys; clients must retrieve the notification through the authorized inbox and then open the owning route, whose API rechecks current authorization.
+
 ## Rejected alternatives
 
 - Putting WhatsApp inside Support would make future CRM/Sales/Finance consumers depend on a business module.

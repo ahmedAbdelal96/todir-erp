@@ -58,3 +58,7 @@ For active Inbox-lease crash acceptance, stop the owning live consumer after its
 Acceptance fixtures that create or join dynamically routed resources must retain the actual IDs returned by those operations and use them for both assertions and ownership-scoped cleanup. Never clean up through a seeded default ID when the test mutated a different resource; verify temporary membership, role, and owner facts are restored or removed before reporting the run.
 
 Development fixtures for immutable owner ledgers must include their required provenance and reconcile against the owning read contract. Inventory positions require confirmed operations and movement entries; reverse them through the owner contract during cleanup and retain immutable history. Never synthesize a stock balance without movement provenance or delete protected movement history to restore a benchmark baseline. Scope fixture cleanup to exact captured IDs.
+
+## Mobile bearer and CSRF acceptance
+
+Mobile bearer mutations do not carry a browser antiforgery cookie. Keep the existing host policy authoritative: validated bearer-only calls bypass cookie CSRF checks, while cookie-authenticated calls remain protected by the global antiforgery middleware. Do not add unconditional endpoint-level antiforgery checks to bearer-capable device routes. Verify through the real Authorization Code + PKCE flow and a separate HTTP client without browser cookies, then assert that revoking the mobile session denies subsequent device calls.
