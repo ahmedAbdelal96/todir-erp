@@ -1,10 +1,10 @@
 # TODIR — Enterprise Operational Excellence
 ## Master development plan and responsibility-routing design
 
-**Revision:** 1.0 — EOE-P1-01, EOE-P2, EOE-P3, and EOE-P4 complete within their approved scopes; approved accessibility deferral preserved.
+**Revision:** 1.0 — EOE-P1-01 through EOE-P5 complete within their approved scopes; approved accessibility deferral preserved.
 **Historical baseline:** 2026-12-09, source SHA `7232f5688a14e103cc023b6eb3969eabe80de55a`.
 **Product direction:** deepen existing ERP capabilities; pause new commercial modules for this program. Preserve existing module ownership and MVP decisions. Proposed home: `docs/engineering/ENTERPRISE_OPERATIONAL_EXCELLENCE_MASTER_PLAN.md` (reconcile with current repository docs before committing).
-**Scope:** EOE-P1-01, EOE-P2, EOE-P3 Existing Modules Operational Integration, and EOE-P4 Operational Productivity are complete within their approved scopes. P5–P7 remain out of scope.
+**Scope:** EOE-P1-01 through EOE-P5 are complete within their approved scopes. P6–P7 have not started.
 
 ## EOE-P4 execution update — 2026-12-19
 
@@ -252,3 +252,7 @@ The existing Development owner data now supplies a no-write 500+ item measuremen
 After the latest source changes: API Debug build passed with 0 warnings/errors; Core tests 127/127, Purchasing tests 11/11 and HR tests 17/17 passed; frontend typecheck passed; frontend tests passed 347/347; architecture boundaries/fixtures and localization passed; 9 OpenAPI contracts validated (69/5/22/20/25/70/23/33/92 paths); generated Platform API drift passed (69 paths); production Vite build passed (2,428 modules) with the existing >500 kB warning (`index` 2,074.67 kB, `grid` 1,160.46 kB). Real-stack Playwright passed the related-record/history/responsive group 3/3 and the 500+ item measurement 1/1. The PO-linked-invoice and honest-history screenshots were inspected. The query-count instrumentation API used the existing Development API/database and was restarted without migration, reseed or container changes.
 
 Still open: requisition conversion and numbering pending the unanswered Project/budget-scope decision; no-approval, durable concurrent response and replay semantics, tenant/entity sequence scope; independent authorization denial for linked invoice IDs and the remaining cross-owner families/seeded Sales mismatch; 500 distinct PO search/pagination population; long-description print; timed human repeated-entry effort and broader keyboard/responsive acceptance; and one consolidated independent review. The manual screen-reader deferral remains authorized and is not PASS. P1–P3 remain accepted; P5–P7 were not started. No P4 commit or push was made.
+
+## EOE-P5 execution update — 2026-12-20
+
+EOE-P5 is **COMPLETE within the approved scope**. The final Development browser run reconciled 11 Support cases and 52 Inventory positions against complete owner reads, verified populated manager/team work and pending approval, and proved delayed-response isolation during legal-entity switching. Fifty-sample aggregate latency and the 20-sample warm-route distribution passed the registered targets. Final evidence and scoped regression are recorded in `enterprise-operational-excellence/ACCEPTANCE_AND_VERIFICATION_MATRIX.md` and `enterprise-operational-excellence/EXECUTION_CHECKPOINT.md`. P1–P4 remain frozen; the manual screen-reader deferral remains deferred and not PASS. P6/P7 have not started.

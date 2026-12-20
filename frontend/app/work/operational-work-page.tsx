@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type JSX } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/primitives/button.tsx";
@@ -27,17 +27,18 @@ const card: CSSProperties = {
 
 export function OperationalWorkPage(): JSX.Element {
   const { t, i18n } = useTranslation(["common", "support"]);
+  const [searchParams] = useSearchParams();
   const { tenantId = "", membershipId = "", legalEntityId = "", permissions } = useOutletContext<WorkspaceOutletContext>();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const canPurchasing = permissions?.hasPermission("purchasing.request.read") ?? false;
   const canSupport = permissions?.hasPermission("support.case.read") ?? false;
-  const [mode, setMode] = useState<ViewMode>("mine");
+  const [mode, setMode] = useState<ViewMode>(() => searchParams.get("mode") === "team" ? "team" : "mine");
   const [source, setSource] = useState<SourceFilter>("all");
   const [actionOnly, setActionOnly] = useState(false);
   const [purchasingPage, setPurchasingPage] = useState<{ before: string; id: string } | null>(null);
   const [supportCursor, setSupportCursor] = useState<string | null>(null);
   const [teamCursor, setTeamCursor] = useState<string | null>(null);
-  const [queueId, setQueueId] = useState("");
+  const [queueId, setQueueId] = useState(() => searchParams.get("queue") ?? "");
 
   const purchasing = useQuery({
     queryKey: ["operational-work", tenantId, membershipId, legalEntityId, "purchasing", purchasingPage?.before ?? "first", purchasingPage?.id ?? ""],

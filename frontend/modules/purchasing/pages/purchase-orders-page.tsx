@@ -42,7 +42,7 @@ export function PurchaseOrdersPage(): React.JSX.Element {
 
   const [page, setPage] = useState(1);
   const [orderSearch, setOrderSearch] = useState(() => searchParams.get("search") ?? "");
-  const [stateFilter, setStateFilter] = useState<string | null>(null);
+  const [stateFilter, setStateFilter] = useState<string | null>(() => searchParams.get("state"));
 
   const [isNewOrderOpen, setIsNewOrderOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -56,7 +56,8 @@ export function PurchaseOrdersPage(): React.JSX.Element {
     page,
     pageSize: 50,
     state: stateFilter,
-    search: orderSearch || null
+    search: orderSearch || null,
+    branchId: outletCtx?.branchId
   });
 
   const { data: selectedOrderDetail } = usePurchaseOrderDetail(legalEntityId, selectedOrderId ?? "");

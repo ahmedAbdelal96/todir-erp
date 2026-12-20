@@ -28,6 +28,9 @@ public sealed record QuotationDetail(Guid Id, Guid LegalEntityId, Guid? BranchId
 public sealed record QuotationAcceptanceView(int RevisionNumber, DateTimeOffset AcceptedAt, string AcceptanceMethod, Guid RecordedBy, string? EvidenceReference, string? Note);
 public sealed record SalesHistoryView(string EventType, int? RevisionNumber, string? FromState, string? ToState, DateTimeOffset OccurredAt, Guid ActorId, string? Reason);
 public sealed record SalesPage<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize);
+public sealed record QuotationStateSummary(string State, int Count);
+public sealed record QuotationValueSummary(string CurrencyCode, string State, string GrossValue);
+public sealed record QuotationManagementSummary(DateOnly From, DateOnly To, int DistinctCustomers, IReadOnlyList<QuotationStateSummary> States, IReadOnlyList<QuotationValueSummary> Values);
 public sealed record ConversionResult(Guid QuotationId, int RevisionNumber, Guid InvoiceId, string InvoiceLifecycle, IReadOnlyList<string> Warnings);
 public sealed record SalesOrderListItem(Guid Id, Guid LegalEntityId, Guid? BranchId, string Number, Guid PartyId, string CommercialState, string FulfillmentState, string InvoicingState, long Version, decimal OrderedTotal);
 public sealed record SalesOrderLineView(Guid Id, int Sequence, Guid? ProductVariantId, Guid? UnitOfMeasureId, string Description, decimal OrderedQuantity, decimal FulfilledQuantity, decimal CancelledQuantity, decimal InvoicedQuantity, decimal RemainingQuantity, decimal UnitPrice)

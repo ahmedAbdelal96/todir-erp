@@ -17,7 +17,7 @@ import {
   AuthoritativeMatchModal,
   AuthoritativeReturnModal
 } from "../features/orders/authoritative-action-modals.tsx";
-import { usePurchaseOrders, usePurchaseOrderDetail } from "../hooks/use-purchasing-queries.ts";
+import { usePurchaseOrders, usePurchaseOrderDetail, usePurchaseOrderManagementSummary } from "../hooks/use-purchasing-queries.ts";
 import { useLegalEntityContext, useOptionalPermissions, useOptionalCapabilities } from "../../../core/runtime/runtime-provider.tsx";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
@@ -108,7 +108,8 @@ export function PurchasingPage(): React.JSX.Element {
     page,
     pageSize: 50,
     state: stateFilter,
-    search: orderSearch || null
+    search: orderSearch || null,
+    branchId: outletCtx?.branchId
   });
 
   const { data: selectedOrderDetail } = usePurchaseOrderDetail(legalEntityId, selectedOrderId ?? "");
@@ -133,6 +134,7 @@ export function PurchasingPage(): React.JSX.Element {
     (!isReturnsCapabilityActive && activeTab === "returns")
       ? "overview"
       : activeTab;
+  const summaryQuery = usePurchaseOrderManagementSummary(legalEntityId, outletCtx?.branchId, effectiveActiveTab === "overview");
 
   if (!legalEntityId) {
     return (
@@ -178,7 +180,12 @@ export function PurchasingPage(): React.JSX.Element {
           <PurchasingOverviewTab
             orders={orders}
             isLoading={isLoading}
+            summary={summaryQuery.data}
+            summaryLoading={summaryQuery.isLoading || summaryQuery.isError}
+            summaryError={summaryQuery.isError}
+            onRetrySummary={() => void summaryQuery.refetch()}
             onSelectOrder={(id) => setSelectedOrderId(id)}
+            onViewState={(state) => { setStateFilter(state); setPage(1); handleTabChange("orders"); }}
             onNewOrder={() => setIsNewOrderOpen(true)}
             hasPriceReadPermission={hasPriceReadPermission}
             isAdvanced={isInventoryCapabilityActive}

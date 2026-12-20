@@ -232,4 +232,8 @@ For React Aria ComboBox options, keep `textValue` equal to the selected business
 
 ## Accessibility acceptance evidence
 
+Overview KPIs must consume an owner aggregate with the same filters and authorization scope as their drill-down. Preserve currency groups and make period/denominator visible; do not reconstruct population totals from a list page. A failed or forbidden aggregate must remain an error/no-access state, not zero or stale prior-scope data. For browser performance, clear resource timing entries before each navigation and record that route's readiness and resources separately; one cold and one warm sample are observations, not a p95 distribution.
+
 Automated axe checks and browser accessibility-tree assertions verify different parts of accessibility; neither proves that a screen reader announces the intended name, state, and action sequence. Use descriptive localized accessible names for icon-only identity controls, scope destructive or decision actions to the intended record, and keep assistive-technology runtime evidence distinct from automated results.
+
+For integrated real-stack acceptance, prepare deterministic fixtures with the owning module's complete business provenance and retain each created ID for cleanup. Make fixture cleanup fail the acceptance run when owner compensation cannot complete; do not swallow cleanup errors or use broad prefixes that could match another run. When SQL fixture payloads are large on Windows, stream them through stdin instead of relying on command-line argument length.

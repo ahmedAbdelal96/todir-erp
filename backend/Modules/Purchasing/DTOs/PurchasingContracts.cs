@@ -39,4 +39,7 @@ public sealed record PurchaseOrderLineView(Guid Id, int Sequence, Guid? ProductV
 public sealed record PurchaseOrderView(Guid Id, Guid LegalEntityId, Guid? BranchId, Guid SupplierPartyId, string CurrencyCode, DateOnly OrderDate, string State, string ApprovalState, string ReceiptState, string InvoicingState, long Version, decimal NetTotal, IReadOnlyList<PurchaseOrderLineView> Lines, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? ProjectId = null, Guid? TaskId = null, string? CostCategory = null, string? DocumentNumber = null, IReadOnlyList<Guid>? LinkedSupplierInvoiceIds = null, Guid? BudgetBucketId = null);
 public sealed record PurchaseOrderListItem(Guid Id, Guid SupplierPartyId, DateOnly OrderDate, string State, string CurrencyCode, decimal NetTotal, long Version, DateTimeOffset UpdatedAt, string? DocumentNumber, string ReceiptState, string InvoicingState);
 public sealed record PurchaseOrderPage(IReadOnlyList<PurchaseOrderListItem> Items, int Page, int PageSize, bool HasMore, int TotalCount = 0);
+public sealed record PurchaseOrderStateSummary(string State, int Count);
+public sealed record PurchaseOrderCommitmentSummary(string CurrencyCode, string OpenNetCommitment);
+public sealed record PurchaseOrderManagementSummary(IReadOnlyList<PurchaseOrderStateSummary> States, IReadOnlyList<PurchaseOrderCommitmentSummary> OpenCommitmentsByCurrency);
 public sealed record PurchaseInvoiceLinkView(Guid InvoiceId, string Purpose, string IdempotencyKey, DateTimeOffset CreatedAt);

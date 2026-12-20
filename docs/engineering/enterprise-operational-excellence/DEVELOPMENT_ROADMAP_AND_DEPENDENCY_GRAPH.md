@@ -8,8 +8,8 @@ The roadmap is dependency-driven. P0-R1 is this audit, decision closure, and exe
 | P1 | Responsibility-aware Purchasing requisition approval + durable in-app Notification/My Work | Real PostgreSQL/API/browser proof for owner-derived work, approval/version integrity, notification/read semantics, retry, authorization, and seed scenarios |
 | P2 | Unified My Work and notification foundation expansion | Cross-module adapters, read/ack, claim/lease, dedupe, Unknown reconciliation, shell integration |
 | P3 | Business policies, delegation, and operational exceptions | Effective-dated policies, substitutes, missing-owner cockpit, audit timeline |
-| P4 | Operational productivity in existing modules | Owner-authorized bounded record search, truthful related-document navigation, verified print output, scoped saved filters, safe existing actions, and measured browser acceptance. P4 is authorized and in progress; P5–P7 remain out of scope. |
-| P5 | Role workspaces, reporting, Analysis reconciliation, go-live cockpit | Role/responsibility workspace acceptance and evidence-backed intelligence |
+| P4 | Operational productivity in existing modules | Owner-authorized bounded record search, truthful related-document navigation, verified print output, scoped saved filters, safe existing actions, and measured browser acceptance. P4 is COMPLETE within its approved scope. |
+| P5 | Role workspaces, reporting, Analysis reconciliation, go-live cockpit | ACTIVE. Owner aggregates, role-aware Home and scoped browser evidence are implemented; population and populated-work acceptance gaps remain in the latest acceptance matrix/checkpoint. |
 | P6 | External channels, mobile-responsive workflows, integrations | Communication boundary, mobile/browser acceptance, provider failure proofs |
 | P7 | Production hardening and enterprise acceptance | Full gates, performance/security evidence, all required acceptance scenarios, Product Owner acceptance |
 
@@ -42,4 +42,6 @@ P1–P6 fresh evidence ─> P7
 - P1 uses durable in-app state and bounded polling. External channels, realtime transport, native push, and universal workflow configuration are P2/P6 concerns.
 
 The graph intentionally keeps future modules out of the implementation path. Packs 30–32 remain deferred and are not dependencies for enterprise operational excellence.
+
+EOE-P5 is not closed. Do not begin P6/P7 until the P5 acceptance matrix's remaining gates are reconciled with fresh evidence.
 

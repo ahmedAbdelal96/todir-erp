@@ -38,8 +38,15 @@ public static class PurchasingModuleExtensions
     public static WebApplication MapPurchasingModule(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/purchasing").WithTags("Purchasing").RequireAuthorization().RequireRateLimiting("api").AddModuleLifecycleEnforcement();
-        group.MapGet("/legal-entities/{entityId:guid}/purchase-orders", async (Guid entityId, string? state, string? search, int? page, int? pageSize, HttpContext http, PurchasingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
-            await Execute(http, await AccessAsync(http, subjects, authorizer, "purchasing.po.read", entityId, ct), () => service.ListAsync(Tenant(http), entityId, state, search, page ?? 1, pageSize ?? 50, ct))).RequireModuleRead("purchasing");
+        group.MapGet("/legal-entities/{entityId:guid}/purchase-orders", async (Guid entityId, Guid? branchId, string? state, string? search, int? page, int? pageSize, HttpContext http, PurchasingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            await Execute(http, await AccessScopedAsync(http, subjects, authorizer, "purchasing.po.read", entityId, branchId, ct), () => service.ListAsync(Tenant(http), entityId, branchId, state, search, page ?? 1, pageSize ?? 50, ct))).RequireModuleRead("purchasing");
+        group.MapGet("/legal-entities/{entityId:guid}/purchase-orders/management-summary", async (Guid entityId, Guid? branchId, HttpContext http, PurchasingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AccessScopedAsync(http, subjects, authorizer, "purchasing.po.read", entityId, branchId, ct);
+            var canReadFinancial = await AccessScopedAsync(http, subjects, authorizer, "purchasing.price.read", entityId, branchId, ct);
+            return await Execute(http, access, () => service.GetManagementSummaryAsync(Tenant(http), entityId, branchId,
+                canReadFinancial?.Allowed == true, ct));
+        }).RequireModuleRead("purchasing");
         group.MapPost("/legal-entities/{entityId:guid}/purchase-requisitions", async (Guid entityId, CreatePurchaseRequisitionRequest request, HttpContext http, PurchasingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
             if (request.LegalEntityId != entityId) return Results.BadRequest(new { code = "purchasing.entity_mismatch" });
@@ -186,6 +193,14 @@ public static class PurchasingModuleExtensions
     }
     private static async Task<Access?> AccessAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, Guid entity, CancellationToken ct)
     { if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenant) || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membership) || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return null; var subject = await subjects.LoadAsync(new TenantId(tenant), membership, ct); return subject is null ? null : new(new TenantId(tenant), actor, membership, authorizer.Authorize(subject, permission, PermissionScope.ForLegalEntity(new TenantId(tenant), new LegalEntityId(entity)))); }
+    private static async Task<Access?> AccessScopedAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, Guid entity, Guid? branch, CancellationToken ct)
+    {
+        if (branch is null) return await AccessAsync(http, subjects, authorizer, permission, entity, ct);
+        if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenant) || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membership) || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return null;
+        if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var bound) && bound != entity) return new(new TenantId(tenant), actor, membership, false);
+        var subject = await subjects.LoadAsync(new TenantId(tenant), membership, ct);
+        return subject is null ? null : new(new TenantId(tenant), actor, membership, authorizer.Authorize(subject, permission, PermissionScope.ForBranch(new TenantId(tenant), new LegalEntityId(entity), new Shared.Primitives.Identifiers.BranchId(branch.Value))));
+    }
     private static async Task<bool> HasPermissionAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, string permission, Guid entity, CancellationToken ct) => (await AccessAsync(http, subjects, authorizer, permission, entity, ct))?.Allowed == true;
     private static async Task<Access?> WarehouseReceiptAccessAsync(HttpContext http, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouseScopes, ReceivePurchaseOrderRequest request, Guid entity, CancellationToken ct)
     {

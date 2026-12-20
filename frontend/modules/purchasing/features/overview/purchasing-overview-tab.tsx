@@ -8,12 +8,17 @@ import { MoneyDisplay } from "../../../../components/fields/money-display.tsx";
 import { LocalDateDisplay } from "../../../../components/fields/local-date-display.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/primitives/table.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
-import type { PurchaseOrderListItem } from "../../types.ts";
+import type { PurchaseOrderListItem, PurchaseOrderManagementSummary } from "../../types.ts";
 
 export interface PurchasingOverviewTabProps {
   readonly orders: PurchaseOrderListItem[];
+  readonly summary: PurchaseOrderManagementSummary | undefined;
+  readonly summaryLoading: boolean;
+  readonly summaryError: boolean;
+  readonly onRetrySummary: () => void;
   readonly isLoading: boolean;
   readonly onSelectOrder: (id: string) => void;
+  readonly onViewState: (state: string) => void;
   readonly onNewOrder: () => void;
   readonly hasPriceReadPermission?: boolean | undefined;
   readonly isAdvanced?: boolean | undefined;
@@ -21,70 +26,39 @@ export interface PurchasingOverviewTabProps {
 
 export function PurchasingOverviewTab({
   orders,
+  summary,
+  summaryLoading,
+  summaryError,
+  onRetrySummary,
   isLoading,
   onSelectOrder,
+  onViewState,
   onNewOrder,
   hasPriceReadPermission = true,
   isAdvanced = false
 }: PurchasingOverviewTabProps): React.JSX.Element {
   const { t } = useTranslation("purchasing");
-
-  const draftCount = orders.filter((o) => o.state === "Draft").length;
-  const openCount = orders.filter((o) => o.state === "Approved" || o.state === "Open" || o.state === "PartiallyCompleted").length;
-  const recentInvoicedCount = orders.filter((o) => o.invoicingState === "Invoiced" || o.invoicingState === "PartiallyInvoiced").length;
-  const partialReceiptCount = orders.filter((o) => o.receiptState === "PartiallyReceived").length;
-  const varianceCount = orders.filter((o) => o.matchingState === "Variance").length;
-
-  const totalCommitment = orders.reduce((sum, o) => sum + (o.netTotal || 0), 0);
+  const stateCount = (states: readonly { state: string; count: number }[] | undefined, keys: readonly string[]) =>
+    states ? states.filter((item) => keys.includes(item.state)).reduce((total, item) => total + item.count, 0) : undefined;
+  const draftCount = stateCount(summary?.states, ["Draft"]);
+  const openStates = ["Approved", "Sent", "Open", "PartiallyCompleted", "Completed"] as const;
+  const openCount = stateCount(summary?.states, openStates);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Primary KPI Row */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem" }}>
-        <PurchasingKpiCard
-          title={t("overview.draftOrders")}
-          value={draftCount}
-          subtitle={t("overview.draftOrdersDesc")}
-          tone="default"
-        />
-        <PurchasingKpiCard
-          title={t("overview.openOrders")}
-          value={openCount}
-          subtitle={t("overview.openOrdersDesc")}
-          tone="primary"
-        />
-        {hasPriceReadPermission && (
-          <PurchasingKpiCard
-            title={t("overview.commercialCommitment")}
-            value={`${toMoneyVal(totalCommitment).amount} ${toMoneyVal(totalCommitment).currency}`}
-            subtitle={t("overview.commercialCommitmentDesc")}
-            tone="success"
-          />
-        )}
-        <PurchasingKpiCard
-          title={t("overview.recentlyInvoiced")}
-          value={recentInvoicedCount}
-          subtitle={t("overview.recentlyInvoicedDesc")}
-          tone="default"
-        />
-        {isAdvanced && (
-          <>
-            <PurchasingKpiCard
-              title={t("overview.partialReceipts")}
-              value={partialReceiptCount}
-              subtitle={t("overview.partialReceiptsDesc")}
-              tone="warning"
-            />
-            <PurchasingKpiCard
-              title={t("overview.matchingExceptions")}
-              value={varianceCount}
-              subtitle={t("overview.matchingExceptionsDesc")}
-              tone={varianceCount > 0 ? "danger" : "default"}
-            />
-          </>
-        )}
+        <PurchasingKpiCard title={t("overview.draftOrders")} value={summaryLoading ? "—" : draftCount ?? "—"} subtitle={t("overview.draftOrdersDesc")} tone="default" />
+        <PurchasingKpiCard title={t("overview.openOrders")} value={summaryLoading ? "—" : openCount ?? "—"} subtitle={t("overview.openOrdersDesc")} tone="primary" />
+        {hasPriceReadPermission ? (summary?.openCommitmentsByCurrency.map((item) => (
+          <PurchasingKpiCard key={item.currencyCode} title={`${t("overview.commercialCommitment")} · ${item.currencyCode}`} value={<MoneyDisplay value={toMoneyVal(item.openNetCommitment, item.currencyCode)} />} subtitle={t("overview.commercialCommitmentDesc")} tone="success" />
+        )) ?? <PurchasingKpiCard title={t("overview.commercialCommitment")} value="—" subtitle={t("overview.commercialCommitmentDesc")} tone="default" />) : null}
       </div>
-
+      <p style={{ margin: "-.75rem 0 0", color: "var(--color-content-muted)", fontSize: ".8125rem" }}>{t("overview.summaryScopeAllOrders")}</p>
+      {summaryError ? <div role="alert" style={{ color: "var(--color-status-danger)", display: "flex", gap: ".75rem", alignItems: "center", flexWrap: "wrap" }}><span>{t("overview.summaryUnavailable")}</span><Button variant="secondary" onPress={onRetrySummary}>{t("actions.retry", { ns: "common" })}</Button></div> : null}
+      {summary ? <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+        <Button variant="secondary" onPress={() => onViewState(openStates.join(","))}>{t("overview.openOrders")}</Button>
+        <Button variant="secondary" onPress={() => onViewState("Draft")}>{t("overview.draftOrders")}</Button>
+      </div> : null}
       {/* Quick Action & Recent Orders Card */}
       <div
         style={{

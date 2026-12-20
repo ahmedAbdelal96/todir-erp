@@ -56,17 +56,13 @@ export function OverviewTab({
   const [search, setSearch] = useState("");
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
-  const itemsWithStockCount = balanceSummary?.stockedVariantCount ?? new Set(balances.filter(b => b.onHandBaseQuantity > 0).map(b => b.productVariantId)).size;
-  const itemsWithReservationsCount = balanceSummary?.reservedVariantCount ?? new Set(balances.filter(b => b.reservedBaseQuantity > 0).map(b => b.productVariantId)).size;
-  const lowOrCriticalCount = balanceSummary?.lowOrCriticalVariantCount ?? new Set(
-    balances.filter(b => b.stockStatus === "Damaged" || b.stockStatus === "Quarantine" || b.availableBaseQuantity <= 0).map(b => b.productVariantId)
-  ).size;
-  const inTransitCount = balanceSummary?.inTransitVariantCount ?? new Set(
-    balances.filter(b => b.stockStatus === "InTransit").map(b => b.productVariantId)
-  ).size;
+  const itemsWithStockCount = balanceSummary?.stockedVariantCount;
+  const itemsWithReservationsCount = balanceSummary?.reservedVariantCount;
+  const lowOrCriticalCount = balanceSummary?.lowOrCriticalVariantCount;
+  const inTransitCount = balanceSummary?.inTransitVariantCount;
 
   const activeNegatives = negativeConditions.filter(n => n.status === "Active");
-  const activeNegativeCount = balanceSummary?.activeNegativeConditionCount ?? activeNegatives.length;
+  const activeNegativeCount = balanceSummary?.activeNegativeConditionCount;
 
   const filteredBalances = balances.filter(b => {
     if (!search) return true;
@@ -87,29 +83,29 @@ export function OverviewTab({
       <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem" }}>
         <InventoryKpiCard
           title={t("kpis.activeStockItems")}
-          value={itemsWithStockCount}
+          value={itemsWithStockCount ?? "—"}
           tone="default"
         />
         <InventoryKpiCard
           title={t("kpis.itemsWithReservations")}
-          value={itemsWithReservationsCount}
+          value={itemsWithReservationsCount ?? "—"}
           tone="warning"
         />
         <InventoryKpiCard
           title={t("kpis.lowOrCriticalItems")}
-          value={lowOrCriticalCount}
+          value={lowOrCriticalCount ?? "—"}
           tone="danger"
         />
         <InventoryKpiCard
           title={t("kpis.inTransitTransfers")}
-          value={inTransitCount}
+          value={inTransitCount ?? "—"}
           tone="info"
         />
         <InventoryKpiCard
           title={t("kpis.attentionNeeded")}
-          value={activeNegativeCount}
-          subtitle={activeNegativeCount > 0 ? t("kpis.negativeConditions") : t("kpis.noAttention")}
-          tone={activeNegativeCount > 0 ? "danger" : "default"}
+          value={activeNegativeCount ?? "—"}
+          {...(activeNegativeCount === undefined ? {} : { subtitle: activeNegativeCount > 0 ? t("kpis.negativeConditions") : t("kpis.noAttention") })}
+          tone={activeNegativeCount !== undefined && activeNegativeCount > 0 ? "danger" : "default"}
         />
       </div>
 

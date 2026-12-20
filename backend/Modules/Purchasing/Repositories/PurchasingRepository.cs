@@ -594,21 +594,50 @@ public sealed class PurchasingRepository(NpgsqlDataSource dataSource, TimeProvid
         return new(header.Id, header.EntityId, header.BranchId, header.SupplierPartyId, header.Currency, header.OrderDate, header.State, header.Approval, header.Receipt, header.Invoicing, header.Version, header.Total, lines, header.CreatedAt, header.UpdatedAt, header.ProjectId, header.TaskId, header.CostCategory, header.DocumentNumber, linkedSupplierInvoiceIds, header.BudgetBucketId);
     }
 
-    public async Task<PurchaseOrderPage> ListAsync(TenantId tenant, Guid legalEntityId, string? state, string? search, int page, int pageSize, CancellationToken ct)
+    public async Task<PurchaseOrderPage> ListAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, string? state, string? search, int page, int pageSize, CancellationToken ct)
     {
         page = Math.Clamp(page, 1, 100000); pageSize = Math.Clamp(pageSize, 1, 100);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await SetTenantAsync(connection, null, tenant, ct);
         var offset = (page - 1) * pageSize;
-        await using var countCommand = new NpgsqlCommand("select count(*) from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and ($3 is null or state=$3) and ($4 is null or coalesce(document_number,'') ilike '%' || $4 || '%' or id::text ilike '%' || $4 || '%' or supplier_party_id::text ilike '%' || $4 || '%')", connection);
-        countCommand.Parameters.AddWithValue(tenant.Value); countCommand.Parameters.AddWithValue(legalEntityId); countCommand.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)state ?? DBNull.Value); countCommand.Parameters.AddWithValue(NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+        await using var countCommand = new NpgsqlCommand("select count(*) from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or branch_id=$3) and ($4 is null or state=any(string_to_array($4,','))) and ($5 is null or coalesce(document_number,'') ilike '%' || $5 || '%' or id::text ilike '%' || $5 || '%' or supplier_party_id::text ilike '%' || $5 || '%')", connection);
+        countCommand.Parameters.AddWithValue(tenant.Value); countCommand.Parameters.AddWithValue(legalEntityId); countCommand.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)branchId ?? DBNull.Value); countCommand.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)state ?? DBNull.Value); countCommand.Parameters.AddWithValue(NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
         var total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
-        await using var command = new NpgsqlCommand("select id,supplier_party_id,order_date,state,currency_code,net_total,row_version,updated_at,document_number,receipt_state,invoicing_state from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and ($3 is null or state=$3) and ($4 is null or coalesce(document_number,'') ilike '%' || $4 || '%' or id::text ilike '%' || $4 || '%' or supplier_party_id::text ilike '%' || $4 || '%') order by order_date desc,id desc offset $5 limit $6", connection);
-        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(legalEntityId); command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)state ?? DBNull.Value); command.Parameters.AddWithValue(NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim()); command.Parameters.AddWithValue(offset); command.Parameters.AddWithValue(pageSize);
+        await using var command = new NpgsqlCommand("select id,supplier_party_id,order_date,state,currency_code,net_total,row_version,updated_at,document_number,receipt_state,invoicing_state from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or branch_id=$3) and ($4 is null or state=any(string_to_array($4,','))) and ($5 is null or coalesce(document_number,'') ilike '%' || $5 || '%' or id::text ilike '%' || $5 || '%' or supplier_party_id::text ilike '%' || $5 || '%') order by order_date desc,id desc offset $6 limit $7", connection);
+        command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(legalEntityId); command.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)branchId ?? DBNull.Value); command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)state ?? DBNull.Value); command.Parameters.AddWithValue(NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim()); command.Parameters.AddWithValue(offset); command.Parameters.AddWithValue(pageSize);
         var items = new List<PurchaseOrderListItem>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetFieldValue<DateOnly>(2), reader.GetString(3), reader.GetString(4), reader.GetDecimal(5), reader.GetInt64(6), reader.GetFieldValue<DateTimeOffset>(7), reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetString(9), reader.GetString(10)));
         return new(items, page, pageSize, (page * pageSize) < total, total);
+    }
+
+    public async Task<PurchaseOrderManagementSummary> GetManagementSummaryAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, bool includeFinancial, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await SetTenantAsync(connection, null, tenant, ct);
+        var states = new List<PurchaseOrderStateSummary>();
+        await using (var command = new NpgsqlCommand("select state,count(*)::int from business_purchasing.purchase_order where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or branch_id=$3) group by state order by state", connection))
+        {
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(legalEntityId);
+            command.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)branchId ?? DBNull.Value);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) states.Add(new(reader.GetString(0), reader.GetInt32(1)));
+        }
+
+        var commitments = new List<PurchaseOrderCommitmentSummary>();
+        if (includeFinancial)
+        {
+            const string sql = "select po.currency_code,coalesce(sum(greatest(l.ordered_quantity-l.invoiced_quantity-l.cancelled_quantity-l.closed_short_quantity,0)*l.unit_price),0)::numeric(24,6) from business_purchasing.purchase_order po join business_purchasing.purchase_order_line l on l.tenant_id=po.tenant_id and l.legal_entity_id=po.legal_entity_id and l.purchase_order_id=po.id where po.tenant_id=$1 and po.legal_entity_id=$2 and ($3::uuid is null or po.branch_id=$3) and po.state in ('Approved','Sent','Open','PartiallyCompleted','Completed') group by po.currency_code order by po.currency_code";
+            await using var command = new NpgsqlCommand(sql, connection);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(legalEntityId);
+            command.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)branchId ?? DBNull.Value);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) commitments.Add(new(reader.GetString(0).Trim(), reader.GetDecimal(1).ToString("0.000000", CultureInfo.InvariantCulture)));
+        }
+
+        return new(states, commitments);
     }
 
     public Task<bool> IsApprovedAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct) => StateAsync(tenant, legalEntityId, id, "Approved", ct);

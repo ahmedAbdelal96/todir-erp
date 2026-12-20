@@ -2,7 +2,7 @@ import React from "react";
 
 export interface SalesKpiCardProps {
   readonly title: string;
-  readonly value: string | number;
+  readonly value: React.ReactNode;
   readonly subtitle?: string;
   readonly trend?: string;
   readonly tone?: "default" | "success" | "warning" | "danger" | "primary";

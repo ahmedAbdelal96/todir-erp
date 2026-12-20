@@ -23,7 +23,8 @@ import type {
   ApprovalResponsibilityCandidatesPage,
   ApprovalResponsibilityHistoryPage,
   SaveApprovalResponsibilityRequest,
-  LegacyPurchaseRequisitionRecoveryPage
+  LegacyPurchaseRequisitionRecoveryPage,
+  PurchaseOrderManagementSummary
 } from "../types.ts";
 
 const BASE = "/api/v1/purchasing";
@@ -35,15 +36,23 @@ function entityPath(entityId: string, path: string): string {
 export const purchasingApi = {
   listPurchaseOrders: (
     entityId: string,
-    params?: { state?: string | null; search?: string | null; page?: number | null; pageSize?: number | null }
+    params?: { state?: string | null | undefined; search?: string | null | undefined; page?: number | null | undefined; pageSize?: number | null | undefined; branchId?: string | null | undefined }
   ): Promise<PurchaseOrderPage> => {
     const searchParams = new URLSearchParams();
     if (params?.state) searchParams.set("state", params.state);
+    if (params?.branchId) searchParams.set("branchId", params.branchId);
     if (params?.search) searchParams.set("search", params.search);
     if (params?.page != null) searchParams.set("page", String(params.page));
     if (params?.pageSize != null) searchParams.set("pageSize", String(params.pageSize));
     const query = searchParams.toString();
     return httpClient<PurchaseOrderPage>(entityPath(entityId, `/purchase-orders${query ? `?${query}` : ""}`));
+  },
+
+  getManagementSummary: (entityId: string, branchId?: string): Promise<PurchaseOrderManagementSummary> => {
+    const params = new URLSearchParams();
+    if (branchId) params.set("branchId", branchId);
+    const query = params.toString();
+    return httpClient<PurchaseOrderManagementSummary>(entityPath(entityId, `/purchase-orders/management-summary${query ? `?${query}` : ""}`));
   },
 
   getPurchaseOrder: (entityId: string, id: string): Promise<PurchaseOrderView> =>

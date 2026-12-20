@@ -12,7 +12,7 @@ import {
   AuthoritativeMatchModal,
   AuthoritativeReturnModal
 } from "../features/orders/authoritative-action-modals.tsx";
-import { usePurchaseOrders, usePurchaseOrderDetail } from "../hooks/use-purchasing-queries.ts";
+import { usePurchaseOrders, usePurchaseOrderDetail, usePurchaseOrderManagementSummary } from "../hooks/use-purchasing-queries.ts";
 
 export function PurchasingOverviewPage(): React.JSX.Element {
   const { t } = useTranslation("purchasing");
@@ -49,8 +49,10 @@ export function PurchasingOverviewPage(): React.JSX.Element {
 
   const { data: ordersPage, isLoading } = usePurchaseOrders(legalEntityId, {
     page: 1,
-    pageSize: 50
+    pageSize: 50,
+    branchId: outletCtx?.branchId
   });
+  const summaryQuery = usePurchaseOrderManagementSummary(legalEntityId, outletCtx?.branchId);
 
   const { data: selectedOrderDetail } = usePurchaseOrderDetail(legalEntityId, selectedOrderId ?? "");
   const orders = ordersPage?.items ?? [];
@@ -89,7 +91,12 @@ export function PurchasingOverviewPage(): React.JSX.Element {
       <PurchasingOverviewTab
         orders={orders}
         isLoading={isLoading}
+        summary={summaryQuery.data}
+        summaryLoading={summaryQuery.isLoading || summaryQuery.isError}
+        summaryError={summaryQuery.isError}
+        onRetrySummary={() => void summaryQuery.refetch()}
         onSelectOrder={(id) => setSelectedOrderId(id)}
+        onViewState={(state) => navigate(`/purchasing/orders?state=${encodeURIComponent(state)}`)}
         onNewOrder={() => setIsNewOrderOpen(true)}
         hasPriceReadPermission={hasPriceReadPermission}
         isAdvanced={isInventoryCapabilityActive}

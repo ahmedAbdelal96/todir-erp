@@ -1,34 +1,43 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { SalesKpiCard } from "../../components/sales-kpi-card.tsx";
 import { SalesDataTable } from "../../components/sales-data-table.tsx";
+import { SalesKpiCard } from "../../components/sales-kpi-card.tsx";
+import { MoneyDisplay } from "../../../../components/fields/money-display.tsx";
+import { toMoneyVal } from "../../utils.ts";
 import { LocalDateDisplay } from "../../../../components/fields/local-date-display.tsx";
 import { SalesStatusBadge } from "../../components/sales-status-badge.tsx";
 import { SalesCustomerDisplay } from "../../components/sales-customer-display.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
-import type { QuotationListItem } from "../../types.ts";
+import type { QuotationListItem, QuotationManagementSummary } from "../../types.ts";
 
 export interface SalesOverviewTabProps {
   readonly quotations: readonly QuotationListItem[];
+  readonly periodStart: string;
+  readonly periodEnd: string;
+  readonly summary: QuotationManagementSummary | undefined;
+  readonly summaryLoading: boolean;
+  readonly summaryError: boolean;
+  readonly onRetrySummary: () => void;
   readonly isLoading: boolean;
   readonly onSelectQuotation: (id: string) => void;
+  readonly onViewState: (state: string) => void;
   readonly onNewQuotation: () => void;
 }
 
 export function SalesOverviewTab({
   quotations,
+  periodStart,
+  periodEnd,
+  summary,
+  summaryLoading,
+  summaryError,
+  onRetrySummary,
   isLoading,
   onSelectQuotation,
+  onViewState,
   onNewQuotation
 }: SalesOverviewTabProps): React.JSX.Element {
   const { t } = useTranslation("sales");
-
-  const openQuotes = quotations.filter((q) => q.state === "Open");
-  const acceptedQuotes = quotations.filter((q) => q.state === "Accepted");
-  const convertedQuotes = quotations.filter((q) => q.state === "Converted");
-  const uniqueCustomersCount = new Set(quotations.map((q) => q.partyId)).size;
-
-  const totalAcceptedValue = acceptedQuotes.reduce((acc, q) => acc + q.grossTotal, 0);
 
   const recentQuotations = quotations.slice(0, 8);
 
@@ -54,33 +63,25 @@ export function SalesOverviewTab({
         </Button>
       </div>
 
-      {/* KPI Cards Strip */}
       <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-        <SalesKpiCard
-          title={t("overview.awaitingDecision")}
-          value={openQuotes.length}
-          subtitle={t("overview.awaitingDecisionSubtitle")}
-          tone="primary"
-        />
-        <SalesKpiCard
-          title={t("overview.acceptedThisPeriod")}
-          value={totalAcceptedValue > 0 ? `${totalAcceptedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quotations[0]?.currencyCode || "EGP"}` : String(acceptedQuotes.length)}
-          subtitle={t("overview.acceptedThisPeriodSubtitle", { count: acceptedQuotes.length })}
-          tone="success"
-        />
-        <SalesKpiCard
-          title={t("overview.convertedToInvoices")}
-          value={convertedQuotes.length}
-          subtitle={t("overview.convertedToInvoicesSubtitle")}
-          tone="default"
-        />
-        <SalesKpiCard
-          title={t("overview.activeCustomers")}
-          value={uniqueCustomersCount}
-          subtitle={t("overview.activeCustomersSubtitle")}
-          tone="default"
-        />
+        <SalesKpiCard title={t("overview.awaitingDecision")} value={summary ? summary.states.find((x) => x.state === "Open")?.count ?? 0 : "—"} subtitle={t("overview.awaitingDecisionSubtitle")} tone="primary" />
+        <SalesKpiCard title={t("overview.acceptedThisPeriod")} value={summary ? summary.states.find((x) => x.state === "Accepted")?.count ?? 0 : "—"} subtitle={t("overview.acceptedPeriodBasis")} tone="success" />
+        <SalesKpiCard title={t("overview.convertedToInvoices")} value={summary ? summary.states.find((x) => x.state === "Converted")?.count ?? 0 : "—"} subtitle={t("overview.convertedToInvoicesSubtitle")} />
+        <SalesKpiCard title={t("overview.activeCustomers")} value={summary?.distinctCustomers ?? "—"} subtitle={t("overview.activeCustomersSubtitle")} />
+        {summary?.values.filter((x) => x.state === "Accepted" || x.state === "Converted").map((item) => (
+          <SalesKpiCard key={`${item.state}-${item.currencyCode}`} title={`${t(item.state === "Accepted" ? "overview.acceptedThisPeriod" : "overview.convertedToInvoices")} · ${item.currencyCode}`} value={<MoneyDisplay value={toMoneyVal(item.grossValue, item.currencyCode)} />} subtitle={t("overview.acceptedPeriodBasis")} tone="success" />
+        ))}
       </div>
+      <p style={{ margin: "-.75rem 0 0", color: "var(--color-content-muted)", fontSize: ".8125rem" }}>
+        <strong>{t("overview.summaryPeriod")}</strong> <LocalDateDisplay value={periodStart} /> – <LocalDateDisplay value={periodEnd} />. {t("overview.recentAcrossDates")}
+      </p>
+      {summaryLoading ? <div role="status" aria-live="polite" style={{ color: "var(--color-content-muted)" }}>{t("overview.summaryLoading")}</div> : null}
+      {summaryError ? <div role="alert" style={{ color: "var(--color-status-danger)", display: "flex", gap: ".75rem", alignItems: "center", flexWrap: "wrap" }}><span>{t("overview.summaryUnavailable")}</span><Button variant="secondary" onPress={onRetrySummary}>{t("actions.retry", { ns: "common" })}</Button></div> : null}
+      {summary ? <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+        <Button variant="secondary" onPress={() => onViewState("Open")}>{t("overview.awaitingDecision")}</Button>
+        <Button variant="secondary" onPress={() => onViewState("Accepted")}>{t("overview.acceptedThisPeriod")}</Button>
+        <Button variant="secondary" onPress={() => onViewState("Converted")}>{t("overview.convertedToInvoices")}</Button>
+      </div> : null}
 
       {/* Recent Activity Table Card */}
       <div

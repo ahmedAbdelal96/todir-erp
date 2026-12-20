@@ -20,6 +20,7 @@ import { usePlanningScope } from "../hooks/use-planning-scope.ts";
 import { usePlanningAccess } from "../hooks/use-planning-access.ts";
 import {
   usePlanVersions,
+  usePlanningCycles,
   useCfoOverview,
   useActualBasis,
   useRefreshActuals
@@ -34,10 +35,11 @@ export function PlanningOverviewPage(): React.JSX.Element {
   const { canManageCycles, canEditVersions, canRefreshActuals, canReadVariance } = usePlanningAccess();
 
   const { data: versions = [], isLoading: versionsLoading, error: versionsError, refetch: refetchVersions } = usePlanVersions(isReady);
+  const { data: cycles = [], isLoading: cyclesLoading, isError: cyclesError, refetch: refetchCycles } = usePlanningCycles(legalEntityId, isReady);
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [selectedReportingEntityIds, setSelectedReportingEntityIds] = useState<string[]>([]);
-  const [fromPeriod, setFromPeriod] = useState("2027-01-01");
-  const [toPeriod, setToPeriod] = useState("2027-12-01");
+  const [fromPeriod, setFromPeriod] = useState("");
+  const [toPeriod, setToPeriod] = useState("");
   const [isSimpleModalOpen, setIsSimpleModalOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
@@ -58,6 +60,13 @@ export function PlanningOverviewPage(): React.JSX.Element {
   }, [legalEntities, legalEntityId]);
 
   const activeVersion = versions.find((v) => v.id === selectedVersionId);
+  const activeCycle = cycles.find((cycle) => cycle.id === activeVersion?.cycleId);
+
+  useEffect(() => {
+    if (!activeCycle) return;
+    setFromPeriod(activeCycle.startPeriod);
+    setToPeriod(activeCycle.endPeriod);
+  }, [activeCycle?.id, activeCycle?.startPeriod, activeCycle?.endPeriod]);
 
   const cfoQuery = useCfoOverview(
     {
@@ -67,7 +76,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
       to: toPeriod,
       reportingCurrencyCode: currencyCode
     },
-    isReady && Boolean(selectedVersionId) && selectedReportingEntityIds.length > 0
+    isReady && Boolean(selectedVersionId && fromPeriod && toPeriod) && selectedReportingEntityIds.length > 0
   );
 
   const actualBasisQuery = useActualBasis(selectedVersionId, isReady && Boolean(selectedVersionId));
@@ -127,7 +136,7 @@ export function PlanningOverviewPage(): React.JSX.Element {
             : undefined
         }
         secondaryActions={
-          canRefreshActuals && selectedVersionId ? (
+            canRefreshActuals && selectedVersionId && toPeriod ? (
             <Button
               variant="secondary"
               isDisabled={refreshActualsMutation.isPending}
@@ -168,8 +177,10 @@ export function PlanningOverviewPage(): React.JSX.Element {
         />
       </div>
 
-      {versionsLoading || cfoQuery.isLoading ? (
+      {versionsLoading || cyclesLoading || (Boolean(selectedVersionId && !fromPeriod) && !cyclesError) || cfoQuery.isLoading ? (
         <LoadingState message={t("messages.loading")} />
+      ) : cyclesError ? (
+        <ErrorState title={t("errors.generic")} onRetry={() => void refetchCycles()} />
       ) : cfoQuery.isError ? (
         <ErrorState title={t("errors.generic")} onRetry={() => void cfoQuery.refetch()} />
       ) : versionsError ? (

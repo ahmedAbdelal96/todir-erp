@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { useLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
-import { useSalesQuotations } from "../hooks/use-sales-queries.ts";
+import { useSalesQuotations, useQuotationManagementSummary } from "../hooks/use-sales-queries.ts";
 import { SalesOverviewTab } from "../features/overview/sales-overview-tab.tsx";
 import { NewQuotationModal } from "../features/quotations/new-quotation-modal.tsx";
 import { QuotationDetailModal } from "../features/quotations/quotation-detail-modal.tsx";
@@ -27,10 +27,14 @@ export function SalesOverviewPage(): React.JSX.Element {
 
   const { data: quotesPage, isLoading } = useSalesQuotations(legalEntityId, {
     page: 1,
-    pageSize: 50
+    pageSize: 50,
+    branchId: outletCtx?.branchId
   });
 
   const quotations = quotesPage?.items ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  const periodStart = `${today.slice(0, 7)}-01`;
+  const summaryQuery = useQuotationManagementSummary(legalEntityId, periodStart, today, outletCtx?.branchId);
 
   if (!legalEntityId) {
     return (
@@ -54,8 +58,15 @@ export function SalesOverviewPage(): React.JSX.Element {
     >
       <SalesOverviewTab
         quotations={quotations}
+        periodStart={periodStart}
+        periodEnd={today}
+        summary={summaryQuery.data}
+        summaryLoading={summaryQuery.isLoading}
+        summaryError={summaryQuery.isError}
+        onRetrySummary={() => void summaryQuery.refetch()}
         isLoading={isLoading}
         onSelectQuotation={(id) => setSelectedQuotationId(id)}
+        onViewState={(state) => navigate(`/sales/quotations?state=${encodeURIComponent(state)}&from=${periodStart}&to=${today}`)}
         onNewQuotation={() => setIsNewQuotationOpen(true)}
       />
 

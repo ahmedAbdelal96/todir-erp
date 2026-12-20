@@ -25,7 +25,9 @@ export function SalesQuotationsPage(): React.JSX.Element {
 
   const [page, setPage] = useState(1);
   const [quotationSearch, setQuotationSearch] = useState(() => searchParams.get("search") ?? "");
-  const [stateFilter, setStateFilter] = useState<string | null>(null);
+  const [stateFilter, setStateFilter] = useState<string | null>(() => searchParams.get("state"));
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
 
   const [isNewQuotationOpen, setIsNewQuotationOpen] = useState(false);
   const [selectedQuotationId, setSelectedQuotationId] = useState<string | null>(null);
@@ -34,7 +36,10 @@ export function SalesQuotationsPage(): React.JSX.Element {
     page,
     pageSize: 50,
     state: stateFilter,
-    search: quotationSearch || null
+    search: quotationSearch || null,
+    branchId: outletCtx?.branchId,
+    from,
+    to
   });
 
   const quotations = quotesPage?.items ?? [];

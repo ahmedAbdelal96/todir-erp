@@ -90,22 +90,58 @@ public sealed partial class SalesRepository(NpgsqlDataSource dataSource, ITransa
                 line.Quantity, line.UnitPrice, line.DiscountAmount, line.UomCode)).ToArray());
     }
 
-    public async Task<SalesPage<QuotationListItem>> ListQuotationsAsync(TenantId tenant, Guid legalEntityId, string? state, Guid? partyId, int page, int pageSize, CancellationToken ct, string? search = null)
+    public async Task<SalesPage<QuotationListItem>> ListQuotationsAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, DateOnly? from, DateOnly? to, string? state, Guid? partyId, int page, int pageSize, CancellationToken ct, string? search = null)
     {
+        if (from.HasValue != to.HasValue || (from.HasValue && from > to)) throw new SalesException("sales.invalid_report_period");
         page = Math.Clamp(page, 1, 100000); pageSize = Math.Clamp(pageSize, 1, 200);
         await using var connection = await OpenAsync(tenant, ct);
-        var countSql = "select count(*) from business_sales.quotation q join business_sales.quotation_revision r on r.tenant_id=q.tenant_id and r.quotation_id=q.id and r.revision_number=q.current_revision_number where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3 is null or q.state=$3) and ($4::uuid is null or q.party_id=$4) and ($5 is null or q.number ilike '%' || $5 || '%' or q.party_id::text ilike '%' || $5 || '%')";
+        var countSql = "select count(*) from business_sales.quotation q join business_sales.quotation_revision r on r.tenant_id=q.tenant_id and r.legal_entity_id=q.legal_entity_id and r.quotation_id=q.id and r.revision_number=q.current_revision_number where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3::uuid is null or q.branch_id=$3) and ($4::date is null or q.quote_date >= $4) and ($5::date is null or q.quote_date <= $5) and ($6 is null or q.state=$6) and ($7::uuid is null or q.party_id=$7) and ($8 is null or q.number ilike '%' || $8 || '%' or q.party_id::text ilike '%' || $8 || '%')";
         await using var countCommand = new NpgsqlCommand(countSql, connection);
-        Add(countCommand, tenant.Value, legalEntityId, Text(state), partyId ?? (object)DBNull.Value, Text(search));
+        Add(countCommand, tenant.Value, legalEntityId, branchId ?? (object)DBNull.Value, from ?? (object)DBNull.Value, to ?? (object)DBNull.Value, Text(state), partyId ?? (object)DBNull.Value, Text(search));
         var total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
 
-        var sql = "select q.id,q.branch_id,q.number,q.party_id,q.quote_date,q.valid_until,q.state,q.current_revision_number,q.currency_code,q.version,r.gross_total from business_sales.quotation q join business_sales.quotation_revision r on r.tenant_id=q.tenant_id and r.quotation_id=q.id and r.revision_number=q.current_revision_number where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3 is null or q.state=$3) and ($4::uuid is null or q.party_id=$4) and ($5 is null or q.number ilike '%' || $5 || '%' or q.party_id::text ilike '%' || $5 || '%') order by q.updated_at desc,q.id limit $6 offset $7";
+        var sql = "select q.id,q.branch_id,q.number,q.party_id,q.quote_date,q.valid_until,q.state,q.current_revision_number,q.currency_code,q.version,r.gross_total from business_sales.quotation q join business_sales.quotation_revision r on r.tenant_id=q.tenant_id and r.legal_entity_id=q.legal_entity_id and r.quotation_id=q.id and r.revision_number=q.current_revision_number where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3::uuid is null or q.branch_id=$3) and ($4::date is null or q.quote_date >= $4) and ($5::date is null or q.quote_date <= $5) and ($6 is null or q.state=$6) and ($7::uuid is null or q.party_id=$7) and ($8 is null or q.number ilike '%' || $8 || '%' or q.party_id::text ilike '%' || $8 || '%') order by q.updated_at desc,q.id limit $9 offset $10";
         await using var command = new NpgsqlCommand(sql, connection);
-        Add(command, tenant.Value, legalEntityId, Text(state), partyId ?? (object)DBNull.Value, Text(search), pageSize, (page - 1) * pageSize);
+        Add(command, tenant.Value, legalEntityId, branchId ?? (object)DBNull.Value, from ?? (object)DBNull.Value, to ?? (object)DBNull.Value, Text(state), partyId ?? (object)DBNull.Value, Text(search), pageSize, (page - 1) * pageSize);
         var items = new List<QuotationListItem>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) items.Add(new(reader.GetGuid(0), legalEntityId, reader.IsDBNull(1) ? null : reader.GetGuid(1), reader.GetString(2), reader.GetGuid(3), reader.GetFieldValue<DateOnly>(4), reader.IsDBNull(5) ? null : reader.GetFieldValue<DateOnly>(5), reader.GetString(6), reader.GetInt32(7), reader.GetDecimal(10), reader.GetString(8), reader.GetInt64(9)));
         return new(items, total, page, pageSize);
+    }
+
+    public async Task<QuotationManagementSummary> GetManagementSummaryAsync(TenantId tenant, Guid legalEntityId, Guid? branchId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        if (from > to) throw new SalesException("sales.invalid_report_period");
+        await using var connection = await OpenAsync(tenant, ct);
+        var states = new List<QuotationStateSummary>();
+        var distinctCustomers = 0;
+        const string stateSql = "select q.state,count(*)::int from business_sales.quotation q where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3::uuid is null or q.branch_id=$3) and q.quote_date between $4 and $5 group by q.state order by q.state";
+        await using (var command = new NpgsqlCommand(stateSql, connection))
+        {
+            Add(command, tenant.Value, legalEntityId, branchId ?? (object)DBNull.Value, from, to);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                states.Add(new(reader.GetString(0), reader.GetInt32(1)));
+            }
+        }
+
+        await using (var command = new NpgsqlCommand("select count(distinct party_id)::int from business_sales.quotation where tenant_id=$1 and legal_entity_id=$2 and ($3::uuid is null or branch_id=$3) and quote_date between $4 and $5", connection))
+        {
+            Add(command, tenant.Value, legalEntityId, branchId ?? (object)DBNull.Value, from, to);
+            distinctCustomers = Convert.ToInt32(await command.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+        }
+
+        const string valuesSql = "select q.currency_code,q.state,coalesce(sum(r.gross_total),0)::numeric(24,6) from business_sales.quotation q join business_sales.quotation_revision r on r.tenant_id=q.tenant_id and r.legal_entity_id=q.legal_entity_id and r.quotation_id=q.id and r.revision_number=q.current_revision_number where q.tenant_id=$1 and q.legal_entity_id=$2 and ($3::uuid is null or q.branch_id=$3) and q.quote_date between $4 and $5 and q.state in ('Accepted','Converted') group by q.currency_code,q.state order by q.currency_code,q.state";
+        var values = new List<QuotationValueSummary>();
+        await using (var command = new NpgsqlCommand(valuesSql, connection))
+        {
+            Add(command, tenant.Value, legalEntityId, branchId ?? (object)DBNull.Value, from, to);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) values.Add(new(reader.GetString(0).Trim(), reader.GetString(1), reader.GetDecimal(2).ToString("0.000000", CultureInfo.InvariantCulture)));
+        }
+
+        return new(from, to, distinctCustomers, states, values);
     }
 
     public async Task<long> UpdateQuotationAsync(TenantId tenant, Guid actor, Guid legalEntityId, Guid id, UpdateQuotationRequest request, IReadOnlyList<QuotationLineRequest> lines, string taxEvidence, CancellationToken ct)

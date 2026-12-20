@@ -9,7 +9,7 @@ import { OrderListTab } from "../features/orders/order-list-tab.tsx";
 import { ReturnsTab } from "../features/returns/returns-tab.tsx";
 import { SalesHistoryTab } from "../features/history/sales-history-tab.tsx";
 import { SalesSettingsTab } from "../features/settings/sales-settings-tab.tsx";
-import { useSalesQuotations } from "../hooks/use-sales-queries.ts";
+import { useSalesQuotations, useQuotationManagementSummary } from "../hooks/use-sales-queries.ts";
 import { useLegalEntityContext, useOptionalPermissions, useOptionalCapabilities } from "../../../core/runtime/runtime-provider.tsx";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
@@ -78,10 +78,15 @@ export function SalesPage(): React.JSX.Element {
     page,
     pageSize: 50,
     state: stateFilter,
-    search: quotationSearch || null
+    search: quotationSearch || null,
+    branchId: outletCtx?.branchId,
+    from: `${new Date().toISOString().slice(0, 7)}-01`,
+    to: new Date().toISOString().slice(0, 10)
   });
 
   const quotations = quotesPage?.items ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  const summaryQuery = useQuotationManagementSummary(legalEntityId, `${today.slice(0, 7)}-01`, today, outletCtx?.branchId, effectiveActiveTab === "overview");
   const totalQuotationsCount = quotesPage?.totalCount ?? quotations.length;
 
   // Build Tab List based on simple vs advanced mode
@@ -131,8 +136,15 @@ export function SalesPage(): React.JSX.Element {
         {effectiveActiveTab === "overview" && (
           <SalesOverviewTab
             quotations={quotations}
+            periodStart={`${today.slice(0, 7)}-01`}
+            periodEnd={today}
+            summary={summaryQuery.data}
+            summaryLoading={summaryQuery.isLoading}
+            summaryError={summaryQuery.isError}
+            onRetrySummary={() => void summaryQuery.refetch()}
             isLoading={isQuotesLoading}
             onSelectQuotation={(id) => setSelectedQuotationId(id)}
+            onViewState={(state) => { setStateFilter(state); setPage(1); handleTabChange("quotations"); }}
             onNewQuotation={() => setIsNewQuotationOpen(true)}
           />
         )}

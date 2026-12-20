@@ -44,12 +44,10 @@ export function SupportOverviewPage(): React.JSX.Element {
 
   const cases = casesQuery.data?.items ?? [];
   const queues = queuesQuery.data ?? [];
-  const atRisk = atRiskQuery.data ?? [];
+  const atRisk = atRiskQuery.data;
   const knownIssues = knownIssuesQuery.data ?? [];
 
-  const openCount =
-    reportsQuery.data?.metrics.find((m) => m.code === "openBacklog")?.value ??
-    cases.filter((c) => c.status === "New" || c.status === "Open").length;
+  const openCount = reportsQuery.data?.metrics.find((m) => m.code === "openBacklog")?.value;
   const csatAvg = reportsQuery.data?.metrics.find((m) => m.code === "csatAverage")?.value;
 
   return (
@@ -82,13 +80,13 @@ export function SupportOverviewPage(): React.JSX.Element {
       >
         <StatCard
           label={t("overview.kpiOpenBacklog")}
-          value={<BidiText>{String(openCount)}</BidiText>}
+          value={openCount === undefined ? "—" : <BidiText>{String(openCount)}</BidiText>}
           intent="info"
         />
         <StatCard
           label={t("overview.kpiAtRisk")}
-          value={<BidiText>{String(atRisk.length)}</BidiText>}
-          intent={atRisk.length > 0 ? "danger" : "success"}
+          value={atRisk === undefined ? "—" : <BidiText>{String(atRisk.length)}</BidiText>}
+          intent={atRisk && atRisk.length > 0 ? "danger" : "info"}
         />
         <StatCard
           label={t("overview.kpiCsat")}

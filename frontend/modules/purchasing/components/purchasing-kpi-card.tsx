@@ -2,7 +2,7 @@ import React from "react";
 
 export interface PurchasingKpiCardProps {
   readonly title: string;
-  readonly value: string | number;
+  readonly value: React.ReactNode;
   readonly subtitle?: string | undefined;
   readonly trend?: string | undefined;
   readonly tone?: "default" | "success" | "warning" | "danger" | "primary" | undefined;

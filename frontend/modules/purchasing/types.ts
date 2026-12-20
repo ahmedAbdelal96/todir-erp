@@ -360,6 +360,11 @@ export interface PurchaseOrderPage {
   totalCount?: number;
 }
 
+export interface PurchaseOrderManagementSummary {
+  readonly states: readonly { readonly state: string; readonly count: number }[];
+  readonly openCommitmentsByCurrency: readonly { readonly currencyCode: string; readonly openNetCommitment: string }[];
+}
+
 export interface PurchaseInvoiceLinkView {
   invoiceId: string;
   purpose: string;

@@ -21,7 +21,8 @@ import type {
   SalesReturnView,
   TransitionQuotationRequest,
   UpdateOrderRequest,
-  UpdateQuotationRequest
+  UpdateQuotationRequest,
+  QuotationManagementSummary
 } from "../types.ts";
 
 const BASE = "/api/v1/sales";
@@ -34,16 +35,25 @@ export const salesApi = {
   // Quotations
   listQuotations: (
     entityId: string,
-    params?: { state?: string | null; partyId?: string | null; search?: string | null; page?: number | null; pageSize?: number | null }
+    params?: { state?: string | null | undefined; partyId?: string | null | undefined; search?: string | null | undefined; page?: number | null | undefined; pageSize?: number | null | undefined; branchId?: string | null | undefined; from?: string | null | undefined; to?: string | null | undefined }
   ): Promise<SalesPagedResult<QuotationListItem>> => {
     const searchParams = new URLSearchParams();
     if (params?.state) searchParams.set("state", params.state);
+    if (params?.branchId) searchParams.set("branchId", params.branchId);
+    if (params?.from) searchParams.set("from", params.from);
+    if (params?.to) searchParams.set("to", params.to);
     if (params?.partyId) searchParams.set("partyId", params.partyId);
     if (params?.search) searchParams.set("search", params.search);
     if (params?.page != null) searchParams.set("page", String(params.page));
     if (params?.pageSize != null) searchParams.set("pageSize", String(params.pageSize));
     const query = searchParams.toString();
     return httpClient<SalesPagedResult<QuotationListItem>>(entityPath(entityId, `/quotations${query ? `?${query}` : ""}`));
+  },
+
+  getManagementSummary: (entityId: string, from: string, to: string, branchId?: string): Promise<QuotationManagementSummary> => {
+    const params = new URLSearchParams({ from, to });
+    if (branchId) params.set("branchId", branchId);
+    return httpClient<QuotationManagementSummary>(entityPath(entityId, `/quotations/management-summary?${params.toString()}`));
   },
 
   getQuotation: (entityId: string, id: string): Promise<QuotationDetail> =>

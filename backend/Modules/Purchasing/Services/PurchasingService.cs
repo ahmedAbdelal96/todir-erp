@@ -44,7 +44,8 @@ public sealed class PurchasingService(
     }
 
     public Task<PurchaseOrderView?> GetAsync(TenantId tenant, Guid entity, Guid id, bool includePrice, CancellationToken ct, bool includeLinkedInvoiceIds = false) => repository.GetAsync(tenant, entity, id, includePrice, ct, includeLinkedInvoiceIds);
-    public Task<PurchaseOrderPage> ListAsync(TenantId tenant, Guid entity, string? state, string? search, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, entity, state, search, page, pageSize, ct);
+    public Task<PurchaseOrderPage> ListAsync(TenantId tenant, Guid entity, Guid? branchId, string? state, string? search, int page, int pageSize, CancellationToken ct) => repository.ListAsync(tenant, entity, branchId, state, search, page, pageSize, ct);
+    public Task<PurchaseOrderManagementSummary> GetManagementSummaryAsync(TenantId tenant, Guid entity, Guid? branchId, bool includeFinancial, CancellationToken ct) => repository.GetManagementSummaryAsync(tenant, entity, branchId, includeFinancial, ct);
     public Task<Guid> CreateRequisitionAsync(TenantId tenant, Guid actor, CreatePurchaseRequisitionRequest request, CancellationToken ct) => repository.CreateRequisitionAsync(tenant, actor, request, ct);
     public Task<long> SubmitRequisitionAsync(TenantId tenant, Guid actor, Guid membership, Guid entity, Guid id, PurchaseRequisitionCommandRequest request, CancellationToken ct) => repository.SubmitRequisitionAsync(tenant, actor, membership, entity, id, request, ct);
     public Task<long> DecideRequisitionAsync(TenantId tenant, Guid actor, Guid membership, Guid entity, Guid id, PurchaseRequisitionCommandRequest request, string decision, CancellationToken ct) => repository.DecideRequisitionAsync(tenant, actor, membership, entity, id, request, decision, ct);

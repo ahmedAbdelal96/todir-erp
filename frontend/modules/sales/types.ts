@@ -179,6 +179,14 @@ export interface QuotationListItem {
   readonly version: number;
 }
 
+export interface QuotationManagementSummary {
+  readonly from: string;
+  readonly to: string;
+  readonly distinctCustomers: number;
+  readonly states: readonly { readonly state: string; readonly count: number }[];
+  readonly values: readonly { readonly currencyCode: string; readonly state: string; readonly grossValue: string }[];
+}
+
 export interface QuotationLineView {
   readonly id: string;
   readonly sequence: number;

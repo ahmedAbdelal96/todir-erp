@@ -19,8 +19,9 @@ import type {
 export const purchasingKeys = {
   all: ["purchasing"] as const,
   orders: (entityId: string) => [...purchasingKeys.all, "orders", entityId] as const,
-  orderList: (entityId: string, params?: { state?: string | null; search?: string | null; page?: number | null; pageSize?: number | null }) =>
+  orderList: (entityId: string, params?: { state?: string | null | undefined; search?: string | null | undefined; page?: number | null | undefined; pageSize?: number | null | undefined; branchId?: string | null | undefined }) =>
     [...purchasingKeys.orders(entityId), params] as const,
+  managementSummary: (entityId: string, branchId?: string) => [...purchasingKeys.orders(entityId), "management-summary", branchId ?? "all-branches"] as const,
   orderDetail: (entityId: string, id: string) => [...purchasingKeys.all, "order", entityId, id] as const,
   supplierProfile: (entityId: string, supplierId: string) => [...purchasingKeys.all, "supplier-profile", entityId, supplierId] as const,
   settings: (entityId: string) => [...purchasingKeys.all, "settings", entityId] as const,
@@ -35,12 +36,20 @@ export const purchasingKeys = {
 
 export function usePurchaseOrders(
   entityId: string,
-  params?: { state?: string | null; search?: string | null; page?: number | null; pageSize?: number | null }
+  params?: { state?: string | null | undefined; search?: string | null | undefined; page?: number | null | undefined; pageSize?: number | null | undefined; branchId?: string | null | undefined }
 ) {
   return useQuery({
     queryKey: purchasingKeys.orderList(entityId, params),
     queryFn: () => purchasingApi.listPurchaseOrders(entityId, params),
     enabled: Boolean(entityId)
+  });
+}
+
+export function usePurchaseOrderManagementSummary(entityId: string, branchId?: string, enabled = true) {
+  return useQuery({
+    queryKey: purchasingKeys.managementSummary(entityId, branchId),
+    queryFn: () => purchasingApi.getManagementSummary(entityId, branchId),
+    enabled: Boolean(entityId && enabled)
   });
 }
 
