@@ -658,22 +658,38 @@ public sealed class SubledgerPostgresIntegrationTests
         var configId = await ReadCurrentLedgerConfigurationAsync(dataSource);
         var configurationReference = $"configuration:{configId:D}";
         var accounts = await ledger.ListAccountsAsync(Tenant, Entity, default);
+        var openingDate = new DateOnly(2026, 10, 25);
         var receivableAccount = (await ledger.GetControlBalanceAsync(Tenant, Entity, "Receivable", configId, new(2026, 10, 25))).AccountId;
         var payableAccount = (await ledger.GetControlBalanceAsync(Tenant, Entity, "Payable", configId, new(2026, 10, 25))).AccountId;
         var cashAccount = accounts.Single(account => account.Code == "110000").Id;
-        var beforeAr = await ledger.GetControlBalanceAsync(Tenant, Entity, "Receivable", configId, new(2026, 10, 25));
-        var beforeAp = await ledger.GetControlBalanceAsync(Tenant, Entity, "Payable", configId, new(2026, 10, 25));
-        // Start with valid positive party-control balances even when a shared development
-        // database already contains unrelated journals from earlier integration runs.
+        var repository = new SubledgerRepository(dataSource, coordinator, TimeProvider.System);
+        var membership = Guid.CreateVersion7();
+        var service = new SubledgerService(repository, new ActivePartyDirectory(), new InstallmentFinanceBase(), new FixedEntityCurrency(),
+            new AllPermissionSubjectStore(Tenant, membership), new PermissionAuthorizer(), TimeProvider.System, ledger);
+        var partyId = await FindActivePartyAsync(dataSource);
+        var actorId = Guid.CreateVersion7();
+        var beforeSource = await service.ReconcileControlBalancesAsync(Tenant, membership, new(Entity, openingDate), actorId, Guid.CreateVersion7(), default);
+        var existingAr = beforeSource.Details.Where(detail => detail.Direction == SubledgerDirectionContract.Receivable)
+            .Sum(detail => decimal.Parse(detail.SubledgerBaseBalance, System.Globalization.CultureInfo.InvariantCulture));
+        var existingAp = beforeSource.Details.Where(detail => detail.Direction == SubledgerDirectionContract.Payable)
+            .Sum(detail => decimal.Parse(detail.SubledgerBaseBalance, System.Globalization.CultureInfo.InvariantCulture));
+        var beforeAr = await ledger.GetControlBalanceAsync(Tenant, Entity, "Receivable", configId, openingDate);
+        var beforeAp = await ledger.GetControlBalanceAsync(Tenant, Entity, "Payable", configId, openingDate);
         var targetAr = Math.Max(beforeAr.SignedBaseBalance + 100m, 100m);
         var targetAp = Math.Max(beforeAp.SignedBaseBalance + 50m, 50m);
         var deltaAr = targetAr - beforeAr.SignedBaseBalance;
         var deltaAp = targetAp - beforeAp.SignedBaseBalance;
+        // This shared Development database already has legacy Subledger balances. The
+        // controlled test must add only the same increments posted to Ledger, not copy
+        // the Ledger's absolute target balance into Subledger a second time.
+        var openingArAdjustment = deltaAr;
+        var openingApAdjustment = deltaAp;
+        Assert.True(openingArAdjustment > 20m, "The controlled opening fixture requires enough AR delta for its debit/credit test lines.");
+        Assert.True(openingApAdjustment > 0m, "The controlled opening fixture requires a positive AP delta.");
         var lines = new List<OpeningBalanceLineRequest>();
         AddSignedLine(lines, receivableAccount, deltaAr, "EGP");
         AddSignedLine(lines, payableAccount, -deltaAp, "EGP");
         AddSignedLine(lines, cashAccount, -deltaAr + deltaAp, "EGP");
-        var openingDate = new DateOnly(2026, 10, 25);
         var ledgerBatch = await ledgerOperations.CreateOpeningBatchAsync(Tenant, Entity,
             new($"SUBLEDGER-GL-OPEN-{Guid.NewGuid():N}", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray())).ToLowerInvariant(), "MigrationTest", openingDate, lines),
             Guid.CreateVersion7(), default);
@@ -681,21 +697,15 @@ public sealed class SubledgerPostgresIntegrationTests
         Assert.Equal(targetAr, (await ledger.GetControlBalanceAsync(Tenant, Entity, "Receivable", configId, openingDate)).SignedBaseBalance);
         Assert.Equal(targetAp, (await ledger.GetControlBalanceAsync(Tenant, Entity, "Payable", configId, openingDate)).SignedBaseBalance);
 
-        var repository = new SubledgerRepository(dataSource, coordinator, TimeProvider.System);
-        var membership = Guid.CreateVersion7();
-        var service = new SubledgerService(repository, new ActivePartyDirectory(), new InstallmentFinanceBase(), new FixedEntityCurrency(),
-            new AllPermissionSubjectStore(Tenant, membership), new PermissionAuthorizer(), TimeProvider.System, ledger);
-        var partyId = await FindActivePartyAsync(dataSource);
-        var actorId = Guid.CreateVersion7();
         var command = new CreateOpeningSubledgerBatchCommand(Entity, $"SUBLEDGER-OPEN-{Guid.NewGuid():N}", openingDate, "EGP", configurationReference,
             $"opening-batch-{Guid.NewGuid():N}", actorId, Guid.CreateVersion7());
         var batchId = await service.CreateOpeningSubledgerBatchAsync(Tenant, membership, command, default);
         var openingLines = new OpeningSubledgerLineCommand[]
         {
-            new("a-ar-invoice", partyId, SubledgerDirectionContract.Receivable, SubledgerPolarityContract.Debit, "legacy-ar-100", openingDate, openingDate.AddDays(30), "EGP", (targetAr - 20m).ToString(System.Globalization.CultureInfo.InvariantCulture), "EGP", (targetAr - 20m).ToString(System.Globalization.CultureInfo.InvariantCulture), "Receivable", "role:Receivable", configurationReference),
+            new("a-ar-invoice", partyId, SubledgerDirectionContract.Receivable, SubledgerPolarityContract.Debit, "legacy-ar-100", openingDate, openingDate.AddDays(30), "EGP", (openingArAdjustment - 20m).ToString(System.Globalization.CultureInfo.InvariantCulture), "EGP", (openingArAdjustment - 20m).ToString(System.Globalization.CultureInfo.InvariantCulture), "Receivable", "role:Receivable", configurationReference),
             new("b-ar-foreign", partyId, SubledgerDirectionContract.Receivable, SubledgerPolarityContract.Debit, "legacy-ar-usd", openingDate, openingDate.AddDays(45), "USD", "0.6", "EGP", "30", "Receivable", "role:Receivable", configurationReference, "{\"rate\":50,\"from\":\"USD\",\"to\":\"EGP\"}"),
             new("c-ar-advance", partyId, SubledgerDirectionContract.Receivable, SubledgerPolarityContract.Credit, "legacy-ar-credit", openingDate, openingDate, "EGP", "10", "EGP", "10", "Receivable", "role:Receivable", configurationReference),
-            new("d-ap-bill", partyId, SubledgerDirectionContract.Payable, SubledgerPolarityContract.Credit, "legacy-ap-60", openingDate, openingDate.AddDays(30), "EGP", (targetAp + 10m).ToString(System.Globalization.CultureInfo.InvariantCulture), "EGP", (targetAp + 10m).ToString(System.Globalization.CultureInfo.InvariantCulture), "Payable", "role:Payable", configurationReference),
+            new("d-ap-bill", partyId, SubledgerDirectionContract.Payable, SubledgerPolarityContract.Credit, "legacy-ap-60", openingDate, openingDate.AddDays(30), "EGP", (openingApAdjustment + 10m).ToString(System.Globalization.CultureInfo.InvariantCulture), "EGP", (openingApAdjustment + 10m).ToString(System.Globalization.CultureInfo.InvariantCulture), "Payable", "role:Payable", configurationReference),
             new("e-ap-advance", partyId, SubledgerDirectionContract.Payable, SubledgerPolarityContract.Debit, "legacy-ap-credit", openingDate, openingDate, "EGP", "10", "EGP", "10", "Payable", "role:Payable", configurationReference)
         };
         await service.AddOpeningSubledgerLinesAsync(Tenant, membership, Entity, batchId, openingLines, Guid.CreateVersion7(), Guid.CreateVersion7(), default);
@@ -710,8 +720,10 @@ public sealed class SubledgerPostgresIntegrationTests
         var replay = await service.FinalizeOpeningSubledgerBatchAsync(Tenant, membership, Entity, batchId, actorId, Guid.CreateVersion7(), default);
         Assert.True(replay.AlreadyCompleted);
         Assert.Equal(finalized.OpenItemIds.Order(), replay.OpenItemIds.Order());
-        Assert.Equal(targetAr, await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Receivable));
-        Assert.Equal(targetAp, await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Payable));
+        Assert.Equal(openingArAdjustment, await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Receivable));
+        Assert.Equal(openingApAdjustment, await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Payable));
+        Assert.Equal(existingAr + deltaAr, existingAr + await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Receivable));
+        Assert.Equal(existingAp + deltaAp, existingAp + await SumOpeningSubledgerBalancesAsync(dataSource, batchId, partyId, SubledgerDirectionContract.Payable));
 
         var failingBatch = await service.CreateOpeningSubledgerBatchAsync(Tenant, membership, command with
         {

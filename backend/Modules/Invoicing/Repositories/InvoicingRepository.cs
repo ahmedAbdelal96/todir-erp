@@ -757,6 +757,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         var expectedFinalizationRows = 1 + (data.AddressEvidenceJson is null ? 0 : 1) + data.LineAmounts.Count + expectedSnapshotRows;
         if (finalizationRows != expectedFinalizationRows)
             throw new InvoiceException("invoicing.invoice_not_found", "An invoice line disappeared during finalization.");
+        Guid? correctionSourceInvoiceId = null;
         if (documentType is "CreditNote" or "DebitNote")
         {
             await using var relationship = new NpgsqlCommand("update business_invoicing.invoice_relationship set amount=$4 where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and relationship_type=$5", context.Connection, context.Transaction);
@@ -775,18 +776,17 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         if (documentType is "CreditNote" or "DebitNote")
         {
             var relationshipType = documentType == "CreditNote" ? "Credits" : "Debits";
-            Guid? originalInvoiceId;
             await using (var relationship = new NpgsqlCommand("select related_invoice_id from business_invoicing.invoice_relationship where tenant_id=$1 and legal_entity_id=$2 and invoice_id=$3 and relationship_type=$4", context.Connection, context.Transaction))
             {
                 Add(relationship, tenant.Value, legalEntityId, invoiceId, relationshipType);
-                originalInvoiceId = await relationship.ExecuteScalarAsync(ct) is Guid relatedId ? relatedId : null;
+                correctionSourceInvoiceId = await relationship.ExecuteScalarAsync(ct) is Guid relatedId ? relatedId : null;
             }
-            if (originalInvoiceId is null) throw new InvoiceException("invoicing.correction_link_missing", "The original document relationship is unavailable.");
+            if (correctionSourceInvoiceId is null) throw new InvoiceException("invoicing.correction_link_missing", "The original document relationship is unavailable.");
             context.AddOutbox(new(Guid.CreateVersion7(), "InvoiceCorrectedV1", JsonSerializer.Serialize(new
-            { invoiceId, originalInvoiceId, legalEntityId, direction, documentType, documentNumber, amount = ParseRequired(data.Totals.GrossAmount), currencyCode = data.Totals.CurrencyCode, sourceModule, sourceDocumentId, sourcePurpose }, JsonOptions),
+            { invoiceId, originalInvoiceId = correctionSourceInvoiceId, legalEntityId, direction, documentType, documentNumber, amount = ParseRequired(data.Totals.GrossAmount), currencyCode = data.Totals.CurrencyCode, sourceModule, sourceDocumentId, sourcePurpose }, JsonOptions),
                 tenant, now, correlationId, invoiceId, "invoicing"));
         }
-        var complianceSnapshot = BuildComplianceSnapshot(draft, direction, documentType, documentNumber, data);
+        var complianceSnapshot = BuildComplianceSnapshot(draft, direction, documentType, documentNumber, data, correctionSourceInvoiceId);
         var snapshotJson = new NpgsqlParameter { Value = JsonSerializer.Serialize(complianceSnapshot, JsonOptions), NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Jsonb };
         // The immutable child snapshots must be written before the lifecycle changes to
         // Finalized. The lifecycle update and post-finalization artifacts can then share
@@ -876,7 +876,7 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private static InvoiceComplianceSnapshotContract BuildComplianceSnapshot(InvoiceAggregate draft, string direction, string documentType, string documentNumber, InvoiceFinalizationData data)
+    private static InvoiceComplianceSnapshotContract BuildComplianceSnapshot(InvoiceAggregate draft, string direction, string documentType, string documentNumber, InvoiceFinalizationData data, Guid? correctionSourceInvoiceId)
     {
         var units = data.Units.ToDictionary(item => item.LineId);
         var lineFacts = draft.Lines.Select(line =>
@@ -898,11 +898,11 @@ public sealed class InvoicingRepository(NpgsqlDataSource dataSource, ITransactio
         var charges = data.Charges.Select(charge => new InvoiceFrozenChargeContract(charge.Code, charge.Description, charge.Amount, charge.TaxTreatment,
             data.ChargeAllocations.Where(item => item.ChargeId == charge.Id).Select(item => new InvoiceFrozenChargeAllocationContract(item.LineId, item.Amount)).ToArray())).ToArray();
         var addressEvidence = data.AddressEvidenceJson;
-        return new(2, draft.Id, draft.LegalEntityId, direction, documentType, documentNumber, draft.DocumentDate, draft.PostingDate, draft.TaxDate, draft.SupplyDate,
+        return new(3, draft.Id, draft.LegalEntityId, direction, documentType, documentNumber, draft.DocumentDate, draft.PostingDate, draft.TaxDate, draft.SupplyDate,
             draft.CurrencyCode, draft.PriceMode, data.PartyEvidenceJson, addressEvidence, data.PaymentTermEvidenceJson, data.Totals.NetAmount, data.Totals.TaxableAmount,
             data.Totals.DiscountAmount, data.Totals.ChargeAmount, data.Totals.TaxAmount, data.Totals.GrossAmount, linesContract, charges,
             data.Schedule.Select(item => new InvoiceScheduleContract(item.Sequence, item.DueDate, item.Amount, item.CurrencyCode)).ToArray(),
-            ToFrozenFinancialContext(data.FinancialContext));
+            ToFrozenFinancialContext(data.FinancialContext), correctionSourceInvoiceId);
     }
 
     private static InvoiceFrozenFinancialContextContract? ToFrozenFinancialContext(Shared.Contracts.FinanceBase.FinancialCalculationContextSnapshotContract? context)

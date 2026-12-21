@@ -11,6 +11,7 @@ import { InvoiceStatusGroup, getSettlementStatus, getRegulatoryStatus } from "..
 import { InvoiceTotalsCard } from "../components/invoice-totals-card.tsx";
 import { InvoiceScheduleTable } from "../components/invoice-schedule-table.tsx";
 import { InvoiceCorrectionDialog } from "../features/invoice-correction-dialog.tsx";
+import { ComplianceCancellationDialog } from "../features/compliance-cancellation-dialog.tsx";
 import { RenderDocumentModal } from "../components/render-document-modal.tsx";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import {
@@ -18,6 +19,9 @@ import {
   useInvoicingPermissions,
   useCustomerInvoiceDetail,
   useSupplierInvoiceDetail,
+  useComplianceSubmission,
+  useReconcileComplianceMutation,
+  useCancelComplianceMutation,
   useCustomerRenderModel,
   useSupplierRenderModel,
   useCreateCustomerCorrectionMutation,
@@ -42,6 +46,7 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
   const customerDetailQuery = useCustomerInvoiceDetail(id, legalEntityId, isCustomer && Boolean(id));
   const supplierDetailQuery = useSupplierInvoiceDetail(id, legalEntityId, !isCustomer && Boolean(id));
   const detail = isCustomer ? customerDetailQuery.data : supplierDetailQuery.data;
+  const complianceQuery = useComplianceSubmission(id, legalEntityId, isCustomer && Boolean(detail && detail.lifecycle === "Finalized" && perms.canViewRegulatory && perms.canReadCompliance));
   const isLoading = isCustomer ? customerDetailQuery.isLoading : supplierDetailQuery.isLoading;
   const isError = isCustomer ? customerDetailQuery.isError : supplierDetailQuery.isError;
 
@@ -50,10 +55,13 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
 
   const createCustomerCorrection = useCreateCustomerCorrectionMutation();
   const createSupplierCorrection = useCreateSupplierCorrectionMutation();
+  const reconcileCompliance = useReconcileComplianceMutation();
+  const cancelCompliance = useCancelComplianceMutation();
 
   const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
   const [correctionType, setCorrectionType] = useState<"CreditNote" | "DebitNote">("CreditNote");
   const [isRenderModalOpen, setIsRenderModalOpen] = useState(false);
+  const [isComplianceCancelOpen, setIsComplianceCancelOpen] = useState(false);
   const [renderData, setRenderData] = useState<any>(null);
 
   const handleOpenPrint = async () => {
@@ -413,8 +421,27 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", fontSize: "0.875rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ color: "#64748b" }}>{t("detail.regulatoryStateLabel")}:</span>
-              <span style={{ fontWeight: 700 }}>{getRegulatoryStatus(detail.regulatorySummary, t)}</span>
+              <span style={{ fontWeight: 700 }}>{complianceQuery.isLoading
+                ? t("detail.regulatoryLoading")
+                : complianceQuery.isError
+                  ? t("detail.regulatoryUnavailable")
+                  : complianceQuery.data
+                    ? t(`detail.complianceStates.${complianceQuery.data.state}`, { defaultValue: t("detail.regulatoryUnavailable") })
+                    : getRegulatoryStatus(detail.regulatorySummary, t)}</span>
             </div>
+            {complianceQuery.data?.safeErrorMessage && <p style={{ margin: 0, color: "#9a3412" }}>{complianceQuery.data.safeErrorMessage}</p>}
+            {complianceQuery.data && ["Submitted", "PendingValidation", "Valid", "Invalid", "Rejected", "CancelPending", "Cancelled", "Unknown"].includes(complianceQuery.data.state) && perms.canReconcileCompliance && (
+              <Button variant="secondary" size="compact" isLoading={reconcileCompliance.isPending} isDisabled={reconcileCompliance.isPending}
+                onPress={() => { reconcileCompliance.mutate({ invoiceId: id, legalEntityId }); }}>
+                {t("detail.complianceReconcileAction")}
+              </Button>
+            )}
+            {complianceQuery.data && ["Submitted", "PendingValidation", "Valid"].includes(complianceQuery.data.state) && complianceQuery.data.externalDocumentId && perms.canCancelCompliance && (
+              <Button variant="danger" size="compact" onPress={() => setIsComplianceCancelOpen(true)}>
+                {t("detail.complianceCancelAction")}
+              </Button>
+            )}
+            {(reconcileCompliance.isError || cancelCompliance.isError) && <p role="alert" style={{ margin: 0, color: "#b91c1c" }}>{t("detail.complianceActionUnavailable")}</p>}
           </div>
         </Surface>
       )}
@@ -520,6 +547,13 @@ export function InvoiceDetailPage({ direction }: InvoiceDetailPageProps): React.
         documentType={correctionType}
         onSubmit={handleCorrectionSubmit}
         isSubmitting={createCustomerCorrection.isPending || createSupplierCorrection.isPending}
+      />
+
+      <ComplianceCancellationDialog
+        isOpen={isComplianceCancelOpen}
+        onClose={() => setIsComplianceCancelOpen(false)}
+        isCancelling={cancelCompliance.isPending}
+        onConfirm={async (reason) => { await cancelCompliance.mutateAsync({ invoiceId: id, legalEntityId, reason }); }}
       />
 
       {/* Print / Render Model Modal */}

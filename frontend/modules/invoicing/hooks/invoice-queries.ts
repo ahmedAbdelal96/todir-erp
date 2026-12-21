@@ -42,12 +42,17 @@ export function useInvoicingPermissions() {
     canOverridePaymentTerm: perms ? perms.hasPermission("invoicing.payment_term_override") : true,
     canOverrideDate: perms ? perms.hasPermission("invoicing.date_override") : true,
     canPreviewAccounting: perms ? perms.hasPermission("invoicing.accounting_preview") : true,
-    canViewRegulatory: perms ? perms.hasPermission("invoicing.regulatory_details") : true
+    canViewRegulatory: perms ? perms.hasPermission("invoicing.regulatory_details") : true,
+    canReadCompliance: perms ? (perms.hasPermission("compliance.read") || perms.hasPermission("invoicing.regulatory_details")) : true,
+    canSubmitCompliance: perms ? perms.hasPermission("compliance.submit") : true,
+    canReconcileCompliance: perms ? perms.hasPermission("compliance.reconcile") : true,
+    canCancelCompliance: perms ? perms.hasPermission("compliance.cancel") : true
   };
 }
 
 export function useInvoicingScope(explicit?: InvoicingContextScope): {
   tenantId: string;
+  membershipId: string;
   legalEntityId: string;
   branchId: string;
 } {
@@ -109,7 +114,7 @@ export function useInvoicingScope(explicit?: InvoicingContextScope): {
     branchId = window.sessionStorage.getItem("erp.current.branchId") || "";
   }
 
-  return { tenantId, legalEntityId, branchId };
+  return { tenantId, membershipId: sessionQuery.data?.membershipId ?? "", legalEntityId, branchId };
 }
 
 export const invoicingKeys = {
@@ -130,13 +135,47 @@ export const invoicingKeys = {
     [...invoicingKeys.all, "customer-render", legalEntityId, id] as const,
   supplierRender: (legalEntityId: string, id: string) =>
     [...invoicingKeys.all, "supplier-render", legalEntityId, id] as const,
-  customerCompliance: (legalEntityId: string, id: string) =>
-    [...invoicingKeys.all, "customer-compliance", legalEntityId, id] as const,
-  supplierCompliance: (legalEntityId: string, id: string) =>
-    [...invoicingKeys.all, "supplier-compliance", legalEntityId, id] as const,
+  customerCompliance: (tenantId: string, membershipId: string, legalEntityId: string, id: string) =>
+    [...invoicingKeys.all, "customer-compliance", tenantId, membershipId, legalEntityId, id] as const,
+  customerComplianceSnapshot: (legalEntityId: string, id: string) =>
+    [...invoicingKeys.all, "customer-compliance-snapshot", legalEntityId, id] as const,
+  supplierCompliance: (tenantId: string, membershipId: string, legalEntityId: string, id: string) =>
+    [...invoicingKeys.all, "supplier-compliance", tenantId, membershipId, legalEntityId, id] as const,
   legacy: (id: string) =>
     ["invoices", id] as const
 };
+
+export function useComplianceSubmission(invoiceId: string, legalEntityId: string, enabled = true) {
+  const scope = useInvoicingScope({ legalEntityId });
+  return useQuery({
+    queryKey: invoicingKeys.customerCompliance(scope.tenantId, scope.membershipId, legalEntityId, invoiceId),
+    queryFn: () => invoiceApi.getComplianceStatus(invoiceId, legalEntityId),
+    enabled: Boolean(invoiceId && legalEntityId && scope.tenantId && scope.membershipId && enabled),
+    staleTime: 15_000
+  });
+}
+
+export function useReconcileComplianceMutation() {
+  const queryClient = useQueryClient();
+  const scope = useInvoicingScope();
+  return useMutation({
+    mutationFn: ({ invoiceId, legalEntityId }: { invoiceId: string; legalEntityId: string }) => invoiceApi.reconcileCompliance(invoiceId, legalEntityId),
+    onSuccess: (_result, variables) => queryClient.invalidateQueries({
+      queryKey: invoicingKeys.customerCompliance(scope.tenantId, scope.membershipId, variables.legalEntityId, variables.invoiceId)
+    })
+  });
+}
+
+export function useCancelComplianceMutation() {
+  const queryClient = useQueryClient();
+  const scope = useInvoicingScope();
+  return useMutation({
+    mutationFn: ({ invoiceId, legalEntityId, reason }: { invoiceId: string; legalEntityId: string; reason: string }) => invoiceApi.cancelCompliance(invoiceId, legalEntityId, reason),
+    onSuccess: (_result, variables) => queryClient.invalidateQueries({
+      queryKey: invoicingKeys.customerCompliance(scope.tenantId, scope.membershipId, variables.legalEntityId, variables.invoiceId)
+    })
+  });
+}
 
 // 1. Customer Invoices Queries
 export function useCustomerInvoices(query: InvoiceListQuery, enabled = true) {
@@ -177,7 +216,7 @@ export function useCustomerRenderModel(id: string, legalEntityId: string, enable
 
 export function useCustomerComplianceSnapshot(id: string, legalEntityId: string, enabled = true) {
   return useQuery({
-    queryKey: invoicingKeys.customerCompliance(legalEntityId, id),
+    queryKey: invoicingKeys.customerComplianceSnapshot(legalEntityId, id),
     queryFn: () => invoiceApi.getCustomerComplianceSnapshot(id, legalEntityId),
     enabled: Boolean(id && legalEntityId && enabled),
     staleTime: 60_000
@@ -222,8 +261,9 @@ export function useSupplierRenderModel(id: string, legalEntityId: string, enable
 }
 
 export function useSupplierComplianceSnapshot(id: string, legalEntityId: string, enabled = true) {
+  const scope = useInvoicingScope({ legalEntityId });
   return useQuery({
-    queryKey: invoicingKeys.supplierCompliance(legalEntityId, id),
+    queryKey: invoicingKeys.supplierCompliance(scope.tenantId, scope.membershipId, legalEntityId, id),
     queryFn: () => invoiceApi.getSupplierComplianceSnapshot(id, legalEntityId),
     enabled: Boolean(id && legalEntityId && enabled),
     staleTime: 60_000

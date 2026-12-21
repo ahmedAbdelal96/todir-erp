@@ -8716,4 +8716,12 @@ A beautiful bank dashboard with ambiguous balances, duplicated account masters o
 
 ---
 
+## REL-1 Development reconciliation evidence note — 2026-12-21
+
+The read-only Banking owner query returned external-only seed positions (EGP bank 250,000 EGP, USD bank 12,500 USD, cash 55,000 EGP, provider settlement without an external balance); every book balance is null and each basis is `DevelopmentSeed.ExternalEvidenceOnly`. This does not establish book-to-Ledger equality. The available persisted GL opening batch has not been proven to belong to the corresponding treasury account, so it was not reused as an invented cash opening link. Cash/bank reconciliation acceptance remains open pending a correctly linked supported owner workflow.
+
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+For the isolated REL1 scope, the Ledger treasury-book read contract tied opening bank EGP 300 and cash EGP 200 to posted Ledger lines tagged with the existing Treasury account IDs. After receipt, supplier payment, and an exactly reversing EGP 10 supplier-payment reversal, bank book ended EGP 350 and cash remained EGP 200. This is a book-to-Ledger proof, not external statement or bank-provider acceptance. See commercial release master plan section 19.
+
 **END OF FILE — 25_ERP_SAAS_BANKING_CASH_MANAGEMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

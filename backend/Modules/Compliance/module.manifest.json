@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../docs/platform/module-manifest-schema.json",
+  "id": "compliance",
+  "version": "1.0.0",
+  "contractsVersion": 1,
+  "layer": "L4",
+  "type": "business-module",
+  "purchasable": false,
+  "scope": "tenant",
+  "dependencies": { "hard": ["platform-kernel", "invoicing", "tax"], "optionalCapabilities": ["platform.files"] },
+  "owns": { "schema": "business_compliance", "entities": ["provider_configuration", "document_submission", "submission_attempt", "regulatory_state_history"] },
+  "permissions": ["compliance.read", "compliance.configure", "compliance.submit", "compliance.reconcile", "compliance.cancel", "compliance.audit.view"],
+  "capabilities": { "provides": ["compliance.invoice-submission", "compliance.regulatory-state", "compliance.country-provider"], "consumes": ["invoicing.compliance-snapshot", "tax.country-pack", "platform.audit", "platform.outbox", "platform.inbox"] },
+  "messaging": { "publishes": ["ComplianceStateChangedV1"], "consumes": ["InvoiceComplianceRequestedV1"] },
+  "lifecycle": { "supportsGoLive": false, "deactivationPolicy": "blocked_if_dependents" }
+}

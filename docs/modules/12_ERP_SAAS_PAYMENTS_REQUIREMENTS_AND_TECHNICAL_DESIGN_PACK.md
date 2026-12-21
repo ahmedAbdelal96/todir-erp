@@ -5684,4 +5684,8 @@ The Inventory pack should lock:
 
 ---
 
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+The prepared REL1 scope posted an EGP 100 customer receipt and EGP 50 supplier payment, applied each amount to its matching finalized invoice/bill through the Payments-to-Subledger owner contract, and verified exact Ledger/control effects. A separate EGP 10 unapplied supplier payment was reversed through Payments; the original became Reversed, its reversal payment completed, and the inverse journal restored AP and bank to their pre-reversal values. Stable idempotency keys allowed the acceptance to rerun without duplicate posts. IDs and exact journal rows are in commercial release master plan section 19.
+
 **END OF FILE — 12_ERP_SAAS_PAYMENTS_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

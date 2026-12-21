@@ -74,3 +74,5 @@ Analysis APIs remain the authority for completeness, source coverage, attributio
 - Use progressive disclosure for source coverage, limitations, technical metadata, evidence, and history while keeping material incompleteness visible beside affected facts.
 - Presentation navigation and filters reuse the immutable saved result and never trigger analysis. Evidence/detail pages are loaded on demand under existing permissions.
 - Populated Arabic RTL, English LTR, desktop, and mobile viewport screenshots must be captured from the real application after the final relevant change and visually inspected before UX acceptance.
+
+For financial reconciliation evidence, compare balances only within an identical tenant, legal entity, transaction currency, accounting cutoff, and immutable control configuration. Sum all signed Subledger source contexts while counting each resolved Ledger role/configuration snapshot once; retain source-specific control references and surface malformed historical references as diagnostics. A test-only tax capability is financial fixture evidence, never statutory acceptance.

@@ -6172,4 +6172,8 @@ The FinBase foundation is implemented locally under `backend/Modules/FinanceBase
 
 The implementation intentionally does not create Chart of Accounts, fiscal-year or fiscal-period tables. The Accounting requirements pack assigns canonical CoA and Fiscal Period ownership to Ledger; FinBase provides the currency, conversion and payment-term contracts those later modules consume.
 
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+The isolated REL1 acceptance entity used the Finance Base owner services to enable its EGP base currency and attach an active 2-decimal rounding policy only after baseline reads proved these prerequisites absent. This made the dated EGP calculation context available for Ledger, Subledger, Invoicing, and Payments at the common 2026-12-21 cutoff. The local test Tax capability was process-only and did not change Finance Base or statutory configuration. Exact results and persistent IDs are recorded in commercial release master plan section 19.
+
 **END OF FILE — 06_ERP_SAAS_FINBASE_CURRENCY_PAYMENT_TERMS_MONEY_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

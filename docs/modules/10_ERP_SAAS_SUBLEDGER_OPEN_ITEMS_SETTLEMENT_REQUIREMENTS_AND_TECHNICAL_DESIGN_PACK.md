@@ -5579,4 +5579,12 @@ The pack should lock:
 
 ---
 
+## REL-1 controlled opening evidence note — 2026-12-21
+
+The canonical Development fixture `01a298be-3685-70b2-97aa-eab7e2785245` has five finalized opening rows totaling AR EGP 716,815 and AP EGP 568,165, while its paired posted journal `01a298be-35b3-7871-89e9-e5345c7c2844` posts incremental AR +100, AP +50 and cash −50. The row set therefore represents absolute balances and does not reconcile to that incremental journal. The persisted facts are retained unchanged. The Subledger integration fixture was corrected to base assertions on existing source totals and post matching deltas; project build passed, while the database-writing test was not repeated against canonical Development. This note is diagnostic evidence, not acceptance of opening reconciliation.
+
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+The REL1 opening owner batch created customer AR EGP 1,000 debit and supplier AP EGP 650 credit under one entity, currency, cutoff and Ledger configuration. Owner payment applications settled a customer invoice for 100 and supplier bill for 50; a 50 customer credit note preserved the source invoice facts. At final cutoff, signed open AR 1,055 and AP 702.50 equaled their Ledger controls after local test-only tax. Opening and later documents retain separate control-account references while sharing the same role/configuration context; total source balances are summed once against each Ledger role/configuration snapshot. See master plan section 19.
+
 **END OF FILE — 10_ERP_SAAS_SUBLEDGER_OPEN_ITEMS_SETTLEMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

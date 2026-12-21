@@ -65,9 +65,10 @@ public sealed class AccountingService(
             var result = await subledger.ReconcileControlBalancesAsync(tenant, membershipId, new(new(entity), asOf), actor, correlation, ct);
             var details = result.Details.Where(detail => detail.Direction == direction).ToArray();
             var sourceBalance = details.Sum(detail => decimal.Parse(detail.SubledgerBaseBalance, System.Globalization.CultureInfo.InvariantCulture));
-            var ledgerBalance = details.Sum(detail => decimal.Parse(detail.LedgerBaseBalance, System.Globalization.CultureInfo.InvariantCulture));
-            var diagnostics = details.Where(detail => !detail.ContextResolved || decimal.Parse(detail.Variance, System.Globalization.CultureInfo.InvariantCulture) != 0m)
-                .Select(detail => !detail.ContextResolved ? "control_context_missing" : "control_balance_difference").Distinct().ToArray();
+            var ledgerBalance = details.Where(detail => detail.ContextResolved)
+                .GroupBy(detail => (detail.ControlRole, detail.ControlConfigurationReference))
+                .Sum(group => decimal.Parse(group.First().LedgerBaseBalance, System.Globalization.CultureInfo.InvariantCulture));
+            var diagnostics = details.Where(detail => !detail.ContextResolved).Select(_ => "control_context_missing").Distinct().ToList();
             if (details.Length == 0)
             {
                 var configuration = await ledgerPosting.GetActiveConfigurationVersionIdAsync(tenant, new(entity), ct);
@@ -76,6 +77,7 @@ public sealed class AccountingService(
                 if (ledgerBalance != 0m) diagnostics = ["ledger_control_without_source_context"];
             }
             var difference = sourceBalance - ledgerBalance;
+            if (difference != 0m) diagnostics.Add("control_balance_difference");
             var saved = await repository.SaveReconciliationAsync(tenant, entity, type, asOf, sourceBalance, ledgerBalance, difference, result.BaseCurrencyCode, difference == 0m && details.All(detail => detail.ContextResolved) ? "Reconciled" : "Difference", diagnostics, actor, correlation, ct);
             await WriteAuditAsync(tenant, entity, actor, "reconciliation.completed", "AccountingReconciliation", saved.Id, null, JsonSerializer.Serialize(saved), null, ct);
             return saved;
@@ -379,6 +381,7 @@ public sealed class AccountingService(
         var sourceBalance = selected.Sum(source => source.SubledgerBaseBalance);
         var ledgerBalance = 0m;
         var diagnostics = new List<string>();
+        var readLedgerContexts = new HashSet<(string ControlRole, Guid ConfigurationId)>();
         if (selected.Length == 0)
         {
             try
@@ -396,6 +399,9 @@ public sealed class AccountingService(
             var configurationId = Guid.Empty;
             var resolved = source.ControlRole == source.Direction.ToString() && source.ControlConfigurationReference.StartsWith("configuration:", StringComparison.Ordinal) && Guid.TryParse(source.ControlConfigurationReference["configuration:".Length..], out configurationId);
             if (!resolved) { diagnostics.Add("control_context_missing"); continue; }
+            // Subledger can return multiple source contexts for the same Ledger control account.
+            // Ledger exposes one balance per role/configuration, so reading it per source context double counts it.
+            if (!readLedgerContexts.Add((source.ControlRole, configurationId))) continue;
             try
             {
                 var snapshot = await ledgerControlBalances.GetControlBalanceAsync(tenant, new(entity), source.ControlRole, configurationId, asOf, ct);

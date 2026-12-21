@@ -100,5 +100,5 @@ public sealed record InvoiceComplianceSnapshotContract(int SchemaVersion, Guid I
     string NetAmount, string TaxableAmount, string DiscountAmount, string ChargeAmount, string TaxAmount, string GrossAmount,
     IReadOnlyList<InvoiceFrozenLineContract> Lines, IReadOnlyList<InvoiceFrozenChargeContract> Charges,
     IReadOnlyList<InvoiceScheduleContract> PaymentSchedule,
-    InvoiceFrozenFinancialContextContract? FinancialContext = null);
+    InvoiceFrozenFinancialContextContract? FinancialContext = null, Guid? CorrectionSourceInvoiceId = null);
 public sealed record InvoiceScheduleContract(int Sequence, DateOnly DueDate, string Amount, string CurrencyCode);

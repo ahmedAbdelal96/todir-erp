@@ -5570,4 +5570,8 @@ The next pack will lock:
 
 ---
 
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+The isolated REL1 opening batch posted EGP 1,500 debit and credit on 2026-12-21: AR 1,000, AP 650 credit, bank 300, cash 200, equity 850 credit. The Banking Treasury IDs were carried on the two cash-control lines and verified with `ILedgerTreasuryBalanceRead` (bank 300, cash 200). Subsequent controlled owner journals reconciled signed AR 1,055 and AP 702.50 to signed Subledger totals; tax accounts 220000/221000 posted credit 5/debit 2.50. See master plan section 19 for persisted identifiers and exact totals.
+
 **END OF FILE — 09_ERP_SAAS_LEDGER_POSTING_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

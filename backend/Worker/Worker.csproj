@@ -38,5 +38,6 @@
     <ProjectReference Include="../Modules/Manufacturing/Manufacturing.csproj" />
     <ProjectReference Include="../Modules/Quality/Quality.csproj" />
     <ProjectReference Include="../Modules/Support/Support.csproj" />
+    <ProjectReference Include="../Modules/Compliance/Compliance.csproj" />
   </ItemGroup>
 </Project>

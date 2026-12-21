@@ -5351,6 +5351,12 @@ If every module can truthfully make those statements, the platform foundation is
 
 # 150. Final Definition of Success
 
+## Compliance adapter integration boundary
+
+Compliance is a business module that uses Platform identity, authorization, tenant context, audit, Outbox/Inbox, observability, and host-provided protected secret resolution. It owns one `business_compliance` schema. Country adapters register capabilities by country and version, with the ETA B2B implementation owned by the Compliance module. Network calls occur outside financial transactions and are protected by durable idempotency and fencing. Provider outcome uncertainty is durable state and cannot trigger blind external replay. Credentials and tokens remain outside ordinary API responses and Compliance database rows. The canonical owner scope and acceptance contract is `docs/modules/35_ERP_SAAS_COMPLIANCE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`.
+
+R1-07 local transport evidence publishes one selected persisted Compliance Outbox envelope through the configured RabbitMQ topology to the real Worker consumer and verifies durable Inbox plus Compliance state. This is separate from direct consumer invocation, shared-backlog draining, and official provider acceptance. Exact correlation IDs and idempotent replay outcome are registered in commercial release master plan section 20.
+
 The Platform Kernel & Module System Technical Design Pack is successfully implemented when an independent engineer or AI agent can create a new Sample/Foundation module using only platform conventions and obtain automatically:
 
 - correct tenant isolation;

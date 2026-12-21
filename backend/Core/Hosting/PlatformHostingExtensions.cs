@@ -213,6 +213,7 @@ public static class PlatformHostingExtensions
             : new MobileSessionService(provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<SessionPolicy>()));
         services.AddSingleton<IMfaService, MfaService>();
         services.AddDataProtection();
+        services.AddSingleton<IPlatformProtectedValueResolver, PlatformProtectedValueResolver>();
         services.AddSingleton<IMfaCredentialStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlMfaCredentialStore(dataSource) : new InMemoryMfaCredentialStore());
         services.AddSingleton<IMfaEnrollmentStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlMfaEnrollmentStore(dataSource) : new InMemoryMfaEnrollmentStore(provider.GetRequiredService<IMfaCredentialStore>()));
         services.AddSingleton<MfaCredentialManager>();

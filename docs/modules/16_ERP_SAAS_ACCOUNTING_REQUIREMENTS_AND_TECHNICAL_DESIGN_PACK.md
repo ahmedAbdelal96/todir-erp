@@ -488,6 +488,8 @@ automatic suspense
 "ignore difference" without audit
 ```
 
+When Subledger returns multiple source contexts that resolve to the same Ledger control role and immutable configuration version, Accounting sums all source balances but reads and counts that Ledger control snapshot once per `(control role, configuration version)`. Distinct roles/configurations remain separate control balances. A malformed or unresolved historical context remains visible as a blocking diagnostic; it must not be repaired by changing posted financial facts or by suppressing the variance.
+
 ---
 
 # 25. Ledger Core Invariants Reused
@@ -8666,5 +8668,9 @@ Do not split accounting into further packs.
 Do not rewrite Ledger/Subledger foundations in later modules.
 
 ---
+
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+The previously accepted duplicate-control aggregation correction remains valid and was reused. The new same-scope REL1 evidence sums all Subledger source balances while counting each `(control role, immutable configuration version)` Ledger balance once: AR EGP 1,055 and AP EGP 702.50 at the 2026-12-21 EGP cutoff. Existing historical Atlas discrepancies remain separate and were not altered. Detailed source IDs are in commercial release master plan section 19.
 
 **END OF FILE — 16_ERP_SAAS_ACCOUNTING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

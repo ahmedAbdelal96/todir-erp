@@ -5411,6 +5411,10 @@ What correction changed the economic result?
 
 # 564. Final Engineering Verdict
 
+## Compliance module owner contract
+
+The bounded provider-neutral owner contract, state lifecycle, ETA adapter boundary, persistence, authorization, and acceptance scenarios are defined by `docs/modules/35_ERP_SAAS_COMPLIANCE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`. Invoicing continues to own finalized immutable financial documents and correction lineage. It publishes the existing compliance Outbox event and serves the immutable snapshot through `IInvoiceComplianceSnapshotCapability`. Compliance owns external submission state and must never update invoice facts or use cross-module storage access. An authority HTTP 202 means receipt for asynchronous validation, not legal validity.
+
 Invoicing is approved only when:
 
 ```text
@@ -5459,5 +5463,11 @@ The next pack should lock:
 - future bank reconciliation boundary.
 
 ---
+
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+Owner-source customer and supplier invoices posted EGP 100 and 50; a 50% credit note posted EGP 50 and left the original finalized customer snapshot byte-identical. Separate local test-only invoices froze EGP 5 and 2.50 tax on EGP 100 and 50 net. These fixtures validate local contract behavior only and do not support a statutory or ETA acceptance claim. Persistent IDs are recorded in commercial release master plan section 19.
+
+R1-07 final local acceptance reused finalized invoice `01a29983-0a38-7953-92e4-3b505443ffa0` and its persisted `InvoiceComplianceRequestedV1` Outbox message `01a29983-0bdf-7465-ae87-d4cd8817293b`. The actual RabbitMQ-to-Worker/Inbox correlation and replay result are recorded in commercial release master plan section 20. No new invoice or journal was created for broker, authorization, or browser acceptance.
 
 **END OF FILE — 11_ERP_SAAS_INVOICING_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { formatMoney, formatQuantity, formatPercentage } from "../../../components/formatting/index.ts";
 import type { LegacyInvoice, InvoiceTotals, InvoicePreview, InvoiceCorrectionLineInput } from "../types.ts";
 import type { DocumentStatusGroup } from "../../../components/pages/document-page.tsx";
+import { ar } from "../i18n/ar.ts";
+import { en } from "../i18n/en.ts";
 
 describe("F18 — Invoicing Vertical Slice & Contract Validation", () => {
   it("preserves exact multi-axis status model without collapsing independent dimensions", () => {
@@ -60,6 +62,17 @@ describe("F18 — Invoicing Vertical Slice & Contract Validation", () => {
     assert.equal(statusGroup.accounting, "Posted");
     assert.equal(statusGroup.isLocked, true);
     assert.match(statusGroup.lockedReason ?? "", /مرحل ومقيد/);
+  });
+
+  it("provides distinct Arabic and English labels for every ETA lifecycle state", () => {
+    const states = ["NotConfigured", "NotSubmitted", "Ready", "Submitting", "Submitted", "PendingValidation", "Valid", "Invalid", "Rejected", "CancelPending", "Cancelled", "Unknown", "FailedRetryable"] as const;
+    for (const state of states) {
+      assert.equal(typeof en.detail.complianceStates[state], "string");
+      assert.equal(typeof ar.detail.complianceStates[state], "string");
+      assert.notEqual(en.detail.complianceStates[state], ar.detail.complianceStates[state]);
+      assert.ok(en.detail.complianceStates[state].length > 0);
+      assert.ok(ar.detail.complianceStates[state].length > 0);
+    }
   });
 
   it("proves settlement transitions do not alter or overwrite document lifecycle state", () => {

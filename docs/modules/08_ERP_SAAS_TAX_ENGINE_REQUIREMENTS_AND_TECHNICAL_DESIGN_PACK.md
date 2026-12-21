@@ -913,6 +913,12 @@ The generic engine asks the active Country Pack.
 
 ---
 
+## Compliance ownership contract
+
+Tax remains the sole owner of tax registration, approved statutory content, tax rules, calculation, validation of tax facts, and immutable tax evidence consumed by Invoicing. Compliance owns authority-specific document transformation, signing orchestration, submission, external identifiers, and regulatory status. Compliance consumes finalized Invoicing snapshots through owner contracts and cannot recalculate or overwrite tax facts. The Egypt ETA B2B adapter is specified in `docs/modules/35_ERP_SAAS_COMPLIANCE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`. Enabling an adapter requires an approved, versioned statutory content pack and specialist acceptance. Provider integration code alone does not authorize tax rates or legal claims.
+
+---
+
 # 52. Tax Category
 
 Tax Category describes treatment/classification context, not necessarily a rate.
@@ -5390,5 +5396,9 @@ This pack will lock:
 - immutable posted entries.
 
 ---
+
+## REL-1 controlled acceptance evidence — 2026-12-21
+
+A process-local `Rel1NonStatutoryTaxFixture` exercised frozen tax snapshots and Ledger tax posting with test-only 5% amounts: EGP 5 output tax on EGP 100 net and EGP 2.50 input tax on EGP 50 net. Its identifiers and jurisdiction explicitly say `TestOnly`; it is not an approved Egyptian rule, registration, Country Pack, or ETA acceptance. Persisted invoice/journal IDs and account comparisons are in commercial release master plan section 19.
 
 **END OF FILE — 08_ERP_SAAS_TAX_ENGINE_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

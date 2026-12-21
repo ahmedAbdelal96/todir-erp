@@ -28,6 +28,18 @@ function buildQueryString(params: Record<string, unknown>): string {
 }
 
 export const invoiceApi = {
+  async getComplianceStatus(invoiceId: string, legalEntityId: string): Promise<ComplianceSubmissionView> {
+    return httpClient<ComplianceSubmissionView>(`/api/v1/compliance/invoices/${encodeURIComponent(invoiceId)}?legalEntityId=${encodeURIComponent(legalEntityId)}`);
+  },
+  async reconcileCompliance(invoiceId: string, legalEntityId: string): Promise<ComplianceSubmissionView> {
+    return httpClient<ComplianceSubmissionView>(`/api/v1/compliance/invoices/${encodeURIComponent(invoiceId)}/reconcile?legalEntityId=${encodeURIComponent(legalEntityId)}`, { method: "POST" });
+  },
+  async cancelCompliance(invoiceId: string, legalEntityId: string, reason: string): Promise<ComplianceSubmissionView> {
+    return httpClient<ComplianceSubmissionView>(`/api/v1/compliance/invoices/${encodeURIComponent(invoiceId)}/cancel?legalEntityId=${encodeURIComponent(legalEntityId)}`, {
+      method: "POST",
+      body: JSON.stringify({ reason })
+    });
+  },
   // 1. Customer Invoices (Receivable)
   async listCustomerInvoices(query: InvoiceListQuery): Promise<InvoicePage> {
     const qs = buildQueryString({
@@ -209,3 +221,16 @@ export const invoiceApi = {
     return httpClient<LegacyInvoice>(`/api/v1/invoices/${encodeURIComponent(id)}`);
   }
 };
+
+export interface ComplianceSubmissionView {
+  readonly invoiceId: string;
+  readonly legalEntityId: string;
+  readonly providerCode: string;
+  readonly documentType: string;
+  readonly state: "NotConfigured" | "NotSubmitted" | "Ready" | "Submitting" | "Submitted" | "PendingValidation" | "Valid" | "Invalid" | "Rejected" | "CancelPending" | "Cancelled" | "Unknown" | "FailedRetryable";
+  readonly externalSubmissionId: string | null;
+  readonly externalDocumentId: string | null;
+  readonly safeErrorCode: string | null;
+  readonly safeErrorMessage: string | null;
+  readonly updatedAt: string;
+}
