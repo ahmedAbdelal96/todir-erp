@@ -173,6 +173,7 @@ export const en = {
     }
   },
   operations: {
+    projectContextNotice: "This stock movement will be attributed to the selected project.",
     title: "Direct Warehouse Operations",
     receiveTitle: "Receive Stock",
     issueTitle: "Issue Stock",

@@ -24,7 +24,8 @@ export function PurchasingReceiptsPage(): React.JSX.Element {
   }
   const legalEntityId = outletCtx?.legalEntityId ?? contextEntityId ?? "";
 
-  const permissions = useOptionalPermissions();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletCtx?.permissions ?? runtimePermissions;
   const hasPriceReadPermission = Boolean(permissions?.hasPermission("purchasing.price.read"));
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);

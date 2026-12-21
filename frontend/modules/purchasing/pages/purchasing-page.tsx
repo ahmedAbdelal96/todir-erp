@@ -52,6 +52,7 @@ export function PurchasingPage(): React.JSX.Element {
 
   // Capabilities & Permissions
   const inventoryParam = searchParams.get("inventory");
+  const initialProjectId = searchParams.get("projectId") || undefined;
   const isInventoryExplicitlyOff = inventoryParam === "false" ||
     (typeof window !== "undefined" && window.sessionStorage?.getItem("erp.capability.inventory") === "false");
 
@@ -64,7 +65,8 @@ export function PurchasingPage(): React.JSX.Element {
     (typeof window !== "undefined" && window.sessionStorage?.getItem("erp.permission.purchasing.price.read") === "false");
 
   const capabilities = useOptionalCapabilities();
-  const permissions = useOptionalPermissions();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletCtx?.permissions ?? runtimePermissions;
 
   const isInventoryCapabilityActive = capabilities
     ? capabilities.isActivated("inventory.receipts") && !isInventoryExplicitlyOff
@@ -250,6 +252,7 @@ export function PurchasingPage(): React.JSX.Element {
         isOpen={isNewOrderOpen}
         onClose={() => setIsNewOrderOpen(false)}
         legalEntityId={legalEntityId}
+        {...(initialProjectId ? { initialProjectId } : {})}
         onCreated={(id, invId) => {
           setSelectedOrderId(id);
           if (invId) setCreatedInvoiceRef(invId);
@@ -308,6 +311,8 @@ export function PurchasingPage(): React.JSX.Element {
         onClose={() => setReturnOrderId(null)}
         legalEntityId={legalEntityId}
         orderId={returnOrderId}
+      canApprove={permissions?.hasPermission("purchasing.return.approve") ?? false}
+      canExecute={permissions?.hasPermission("purchasing.return.execute") ?? false}
       />
     </div>
   );

@@ -231,22 +231,22 @@ export function useSupplierReturnDetail(entityId: string, id: string) {
   });
 }
 
-export function useApproveSupplierReturnMutation(entityId: string, id: string) {
+export function useApproveSupplierReturnMutation(entityId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (request: PurchaseOrderCommandRequest) => purchasingApi.approveReturn(entityId, id, request),
-    onSuccess: () => {
+    mutationFn: ({ id, request }: { id: string; request: PurchaseOrderCommandRequest }) => purchasingApi.approveReturn(entityId, id, request),
+    onSuccess: (_result, { id }) => {
       queryClient.invalidateQueries({ queryKey: purchasingKeys.returns(entityId) });
       queryClient.invalidateQueries({ queryKey: purchasingKeys.returnDetail(entityId, id) });
     }
   });
 }
 
-export function useExecuteSupplierReturnMutation(entityId: string, id: string) {
+export function useExecuteSupplierReturnMutation(entityId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => purchasingApi.executeReturn(entityId, id),
-    onSuccess: () => {
+    mutationFn: (id: string) => purchasingApi.executeReturn(entityId, id),
+    onSuccess: (_result, id) => {
       queryClient.invalidateQueries({ queryKey: purchasingKeys.returns(entityId) });
       queryClient.invalidateQueries({ queryKey: purchasingKeys.returnDetail(entityId, id) });
     }

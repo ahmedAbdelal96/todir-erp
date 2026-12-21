@@ -235,6 +235,7 @@ export interface ReceiveStockModalProps {
   readonly canManageProfile?: boolean;
   readonly initialProductVariantId?: string;
   readonly initialWarehouseId?: string;
+  readonly initialProjectId?: string;
 }
 
 export function ReceiveStockModal({
@@ -245,7 +246,8 @@ export function ReceiveStockModal({
   canManageValuation = false,
   canManageProfile = false,
   initialProductVariantId,
-  initialWarehouseId
+  initialWarehouseId,
+  initialProjectId
 }: ReceiveStockModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
   const today = useInventoryScope().today;
@@ -329,6 +331,7 @@ export function ReceiveStockModal({
             idempotencyKey: `receipt-batch:${documentId}:${line.id}`,
             sourceModule: "inventory",
             sourceDocumentId: documentId,
+            ...(initialProjectId ? { projectId: initialProjectId } : {}),
             status: "Available",
             unitCost: canManageValuation && line.unitCost.trim() ? Number(line.unitCost) : null,
             currencyCode: canManageValuation && line.unitCost.trim() ? currency.trim().toUpperCase() : null,
@@ -382,6 +385,7 @@ export function ReceiveStockModal({
       {recoverySubmitted && !isCommitted && <p role="status">{t("operations.receiptRecoveryPending")}</p>}
 
       {!isCommitted && <form onSubmit={handleSubmit} style={{ display: "grid", gap: "1rem" }}>
+        {initialProjectId ? <p role="status" style={{ margin: 0 }}>{t("operations.projectContextNotice")}</p> : null}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
           <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.8125rem", fontWeight: 600 }}>
             {t("operations.warehouse")}

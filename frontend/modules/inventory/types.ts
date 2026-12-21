@@ -620,6 +620,7 @@ export interface ConfirmStockMovementRequest {
   readonly unitCost?: number | null;
   readonly currencyCode?: string | null;
   readonly expectedConversionFactorSnapshot?: number | null;
+  readonly projectId?: string | null;
 }
 
 export interface ChangeStockStatusRequest {

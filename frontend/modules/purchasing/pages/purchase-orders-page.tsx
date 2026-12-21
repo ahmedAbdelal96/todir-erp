@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { useLegalEntityContext, useOptionalPermissions, useOptionalCapabilities } from "../../../core/runtime/runtime-provider.tsx";
 import { OrderListTab } from "../features/orders/order-list-tab.tsx";
@@ -17,6 +17,8 @@ import { usePurchaseOrders, usePurchaseOrderDetail } from "../hooks/use-purchasi
 export function PurchaseOrdersPage(): React.JSX.Element {
   const { t } = useTranslation("purchasing");
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
+  const [searchParams] = useSearchParams();
+  const initialProjectId = searchParams.get("projectId") || undefined;
 
   let contextEntityId: string | undefined;
   try {
@@ -28,7 +30,8 @@ export function PurchaseOrdersPage(): React.JSX.Element {
   const legalEntityId = outletCtx?.legalEntityId ?? contextEntityId ?? "";
 
   const capabilities = useOptionalCapabilities();
-  const permissions = useOptionalPermissions();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletCtx?.permissions ?? runtimePermissions;
 
   const isInventoryCapabilityActive = Boolean(capabilities?.isActivated("inventory.receipts"));
   const isMatchingCapabilityActive = Boolean(capabilities?.isActivated("purchasing.matching"));
@@ -111,6 +114,7 @@ export function PurchaseOrdersPage(): React.JSX.Element {
         isOpen={isNewOrderOpen}
         onClose={() => setIsNewOrderOpen(false)}
         legalEntityId={legalEntityId}
+        {...(initialProjectId ? { initialProjectId } : {})}
         onCreated={(id, invId) => {
           setSelectedOrderId(id);
           if (invId) setCreatedInvoiceRef(invId);

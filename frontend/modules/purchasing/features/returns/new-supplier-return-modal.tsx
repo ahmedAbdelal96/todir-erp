@@ -4,9 +4,11 @@ import { Dialog } from "../../../../components/primitives/dialog.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
 import { PurchasingProductDisplay } from "../../components/purchasing-product-display.tsx";
 import { PurchasingStatusBadge } from "../../components/purchasing-status-badge.tsx";
-import { useCreateSupplierReturnMutation, useExecuteSupplierReturnMutation } from "../../hooks/use-purchasing-queries.ts";
+import { useCreateSupplierReturnMutation, useApproveSupplierReturnMutation, useExecuteSupplierReturnMutation } from "../../hooks/use-purchasing-queries.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
+import { useWarehouses } from "../../../inventory/public.ts";
 import type { PurchaseOrderView } from "../../types.ts";
+import { generateIdempotencyKey } from "../../utils.ts";
 
 const DEFAULT_UOM = "EA";
 
@@ -15,19 +17,27 @@ export interface NewSupplierReturnModalProps {
   readonly onClose: () => void;
   readonly order: PurchaseOrderView;
   readonly onCreated?: (() => void) | undefined;
+  readonly canApprove?: boolean;
+  readonly canExecute?: boolean;
 }
 
 export function NewSupplierReturnModal({
   isOpen,
   onClose,
   order,
-  onCreated
+  onCreated,
+  canApprove = false,
+  canExecute = false
 }: NewSupplierReturnModalProps): React.JSX.Element {
   const { t } = useTranslation("purchasing");
-  const [resolution, setResolution] = useState<"PhysicalReturn" | "SupplierCredit" | "ServiceCredit">("PhysicalReturn");
+  const resolution = "PhysicalReturn" as const;
   const [reason, setReason] = useState("");
+  const [warehouseId, setWarehouseId] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [executedLinks, setExecutedLinks] = useState<{ inventoryOp?: string; creditNote?: string } | null>(null);
+  const [returnId, setReturnId] = useState<string | null>(null);
+  const [returnState, setReturnState] = useState<"Draft" | "Approved" | "Executed">("Draft");
+  const [returnVersion, setReturnVersion] = useState(1);
+  const { data: warehouses = [] } = useWarehouses(order.legalEntityId);
 
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
@@ -39,7 +49,8 @@ export function NewSupplierReturnModal({
   });
 
   const createReturnMutation = useCreateSupplierReturnMutation(order.legalEntityId, order.id);
-  const executeReturnMutation = useExecuteSupplierReturnMutation(order.legalEntityId, "temp");
+  const approveReturnMutation = useApproveSupplierReturnMutation(order.legalEntityId);
+  const executeReturnMutation = useExecuteSupplierReturnMutation(order.legalEntityId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,38 +61,73 @@ export function NewSupplierReturnModal({
       return;
     }
 
-    const linesToReturn = order.lines
-      .filter((l) => (returnQuantities[l.id] ?? 0) > 0)
+    const returnableLines = order.lines.filter((line) => line.receivedQuantity > 0 && line.productVariantId && line.unitOfMeasureId && line.isInventoryTracked !== false);
+    if (!warehouses.some((warehouse) => warehouse.id === warehouseId && warehouse.status === "Active")) {
+      setErrorMessage(t("errors.returnWarehouseRequired"));
+      return;
+    }
+    const linesToReturn = returnableLines
+      .filter((line) => (returnQuantities[line.id] ?? 0) > 0)
       .map((l) => ({
         purchaseOrderLineId: l.id,
         quantity: returnQuantities[l.id] ?? 0,
         productVariantId: l.productVariantId ?? null,
         unitOfMeasureId: l.unitOfMeasureId ?? null,
-        warehouseId: "00000000-0000-0000-0000-000000000001"
+        warehouseId
       }));
 
     if (linesToReturn.length === 0) {
       setErrorMessage(t("errors.returnLinesRequired"));
       return;
     }
+    if (linesToReturn.some((line) => line.quantity > (returnableLines.find((candidate) => candidate.id === line.purchaseOrderLineId)?.receivedQuantity ?? 0))) {
+      setErrorMessage(t("errors.returnQuantityExceeded"));
+      return;
+    }
 
     try {
-      const returnId = await createReturnMutation.mutateAsync({
+      const createdId = await createReturnMutation.mutateAsync({
         version: order.version,
         resolution,
         reason: reason.trim(),
         lines: linesToReturn,
-        originalInvoiceId: "00000000-0000-0000-0000-000000000001"
+        originalInvoiceId: null,
+        idempotencyKey: generateIdempotencyKey("supplier-return")
       });
 
-      // Execute return and link downstream operations
-      const executed = await executeReturnMutation.mutateAsync();
-      setExecutedLinks({
-        ...(resolution === "PhysicalReturn" ? { inventoryOp: "INV-RET-2026-0009" } : {}),
-        ...(resolution !== "PhysicalReturn" ? { creditNote: "CR-NOTE-2026-0004" } : {})
-      });
+      setReturnId(createdId);
+      setReturnVersion(1);
+      setReturnState("Draft");
 
       if (onCreated) onCreated();
+    } catch (err) {
+      const mapped = mapPurchasingError(err);
+      setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
+    }
+  };
+
+  const approveReturn = async () => {
+    if (!returnId || returnState !== "Draft" || !canApprove) return;
+    try {
+      const version = await approveReturnMutation.mutateAsync({ id: returnId, request: {
+        version: returnVersion,
+        idempotencyKey: generateIdempotencyKey("supplier-return-approve"),
+        reason: reason.trim()
+      } });
+      setReturnVersion(version);
+      setReturnState("Approved");
+    } catch (err) {
+      const mapped = mapPurchasingError(err);
+      setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
+    }
+  };
+
+  const executeReturn = async () => {
+    if (!returnId || returnState !== "Approved" || !canExecute) return;
+    try {
+      const result = await executeReturnMutation.mutateAsync(returnId);
+      setReturnVersion(result.version);
+      setReturnState("Executed");
     } catch (err) {
       const mapped = mapPurchasingError(err);
       setErrorMessage(t(mapped.messageKey, { defaultValue: mapped.code }));
@@ -97,7 +143,7 @@ export function NewSupplierReturnModal({
           </div>
         )}
 
-        {executedLinks ? (
+        {returnId ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             <div
               style={{
@@ -111,28 +157,25 @@ export function NewSupplierReturnModal({
               }}
             >
               <h4 style={{ margin: 0, fontSize: "1.125rem", fontWeight: 700, color: "var(--color-status-success)" }}>
-                ✓ {t("returns.executedSuccessTitle")}
+                ✓ {t(returnState === "Executed" ? "returns.executedSuccessTitle" : "returns.createdSuccessTitle")}
               </h4>
               <p style={{ margin: 0, fontSize: "0.875rem" }}>
-                {t("returns.executedSuccessDesc")}
+                {t(returnState === "Executed" ? "returns.executedSuccessDesc" : "returns.createdSuccessDesc")}
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", fontSize: "0.875rem", marginTop: "0.5rem" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <span>{t("returns.status")}:</span>
-                  <PurchasingStatusBadge state="Executed" kind="return" />
+                  <PurchasingStatusBadge state={returnState} kind="return" />
                 </div>
-                {executedLinks.inventoryOp && (
-                  <div>
-                    {t("returns.inventoryReturnOperation")}: <strong style={{ fontFamily: "monospace" }}>{executedLinks.inventoryOp}</strong>
-                  </div>
-                )}
-                {executedLinks.creditNote && (
-                  <div>
-                    {t("returns.supplierCreditNote")}: <strong style={{ fontFamily: "monospace" }}>{executedLinks.creditNote}</strong>
-                  </div>
-                )}
               </div>
             </div>
+
+            {returnState === "Draft" && canApprove && <Button variant="primary" onPress={() => void approveReturn()} isDisabled={approveReturnMutation.isPending}>
+              {t("returns.approveRequest")}
+            </Button>}
+            {returnState === "Approved" && canExecute && <Button variant="primary" onPress={() => void executeReturn()} isDisabled={executeReturnMutation.isPending}>
+              {t("returns.executeReturn")}
+            </Button>}
 
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <Button variant="primary" onPress={onClose} type="button">
@@ -142,27 +185,7 @@ export function NewSupplierReturnModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-                  {t("returns.resolution")} *
-                </label>
-                <select
-                  value={resolution}
-                  onChange={(e) => setResolution(e.target.value as any)}
-                  style={{
-                    width: "100%",
-                    padding: "0.5rem",
-                    borderRadius: "var(--radius-sm)",
-                    border: "1px solid var(--color-border-default)",
-                    backgroundColor: "var(--color-surface-card)"
-                  }}
-                >
-                  <option value="PhysicalReturn">{t("returns.PhysicalReturn")}</option>
-                  <option value="SupplierCredit">{t("returns.SupplierCredit")}</option>
-                  <option value="ServiceCredit">{t("returns.ServiceCredit")}</option>
-                </select>
-              </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "1rem" }}>
 
               <div>
                 <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
@@ -184,11 +207,10 @@ export function NewSupplierReturnModal({
                 />
               </div>
             </div>
-
             {/* Lines */}
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <span style={{ fontSize: "0.875rem", fontWeight: 700 }}>{t("returns.itemsToReturn")}:</span>
-              {order.lines.map((line) => {
+              {order.lines.filter((line) => line.receivedQuantity > 0 && line.productVariantId && line.unitOfMeasureId && line.isInventoryTracked !== false).map((line) => {
                 const lineUom = line.unitCode || DEFAULT_UOM;
                 const eligible = Math.max(0, line.receivedQuantity);
                 return (
@@ -234,6 +256,15 @@ export function NewSupplierReturnModal({
                 );
               })}
             </div>
+
+            {resolution === "PhysicalReturn" && <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>
+              {t("returns.returnWarehouse")} *
+              <select aria-label={t("returns.returnWarehouse")} value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} required>
+                <option value="">{t("common.select")}</option>
+                {warehouses.filter((warehouse) => warehouse.status === "Active").map((warehouse) =>
+                  <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
+              </select>
+            </label>}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", borderTop: "1px solid var(--color-border-default)", paddingTop: "1rem" }}>
               <Button variant="secondary" onPress={onClose} type="button">

@@ -110,9 +110,13 @@ export function AuthoritativeReturnModal({
   onClose,
   legalEntityId,
   orderId,
-  onCreated
+  onCreated,
+  canApprove = false,
+  canExecute = false
 }: AuthoritativeModalBaseProps & {
   readonly onCreated?: () => void;
+  readonly canApprove?: boolean;
+  readonly canExecute?: boolean;
 }): React.JSX.Element | null {
   const { t } = useTranslation("purchasing");
   const { data: order, isLoading } = usePurchaseOrderDetail(legalEntityId, orderId ?? "");
@@ -129,5 +133,5 @@ export function AuthoritativeReturnModal({
     );
   }
 
-  return <NewSupplierReturnModal isOpen={isOpen} onClose={onClose} order={order} onCreated={onCreated} />;
+  return <NewSupplierReturnModal isOpen={isOpen} onClose={onClose} order={order} onCreated={onCreated} canApprove={canApprove} canExecute={canExecute} />;
 }

@@ -173,6 +173,7 @@ export const ar = {
     }
   },
   operations: {
+    projectContextNotice: "ستُنسب حركة المخزون إلى المشروع المحدد.",
     title: "العمليات المخزنية المباشرة",
     receiveTitle: "إذن استلام بضاعة جديد",
     issueTitle: "صرف مخزني جديد",

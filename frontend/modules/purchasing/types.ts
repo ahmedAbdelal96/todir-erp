@@ -17,6 +17,7 @@ export interface CreatePurchaseOrderRequest {
   orderDate: string;
   priceListId?: string | null;
   approvalRequired?: boolean | null;
+  projectId?: string | null;
   lines: PurchaseOrderLineRequest[];
 }
 
@@ -174,6 +175,7 @@ export interface SupplierReturnLineRequest {
 
 export interface CreateSupplierReturnRequest {
   version: number;
+  idempotencyKey?: string | null;
   resolution: "PhysicalReturn" | "SupplierCredit" | "ServiceCredit" | string;
   reason: string;
   lines: SupplierReturnLineRequest[];
@@ -189,7 +191,6 @@ export interface SupplierReturnView {
   reason: string;
   version: number;
   creditNoteId?: string | null;
-  inventoryOperations?: string[];
 }
 
 export interface PurchaseOrderLineView {

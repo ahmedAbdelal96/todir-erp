@@ -4,7 +4,7 @@ import { ProductPicker } from "../../catalog/public.ts";
 
 export interface PurchasingProductPickerProps {
   readonly value?: string | null | undefined;
-  readonly onChange: (variantId: string, product: { name: string; sku: string; uom: string; defaultBuyPrice: number; isStocked: boolean }) => void;
+  readonly onChange: (variantId: string, product: { templateId: string; name: string; sku: string; uom: string; isStocked: boolean }) => void;
   readonly isRequired?: boolean | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -26,11 +26,10 @@ export function PurchasingProductPicker({
       value={value ?? undefined}
       onChange={(selection) => {
         onChange(selection.variantId, {
+          templateId: selection.templateId,
           name: selection.displayName,
           sku: selection.sku ?? "",
           uom: selection.baseUomCode ?? "",
-          // Catalog does not own purchasing prices; keep the line's existing price.
-          defaultBuyPrice: 0,
           isStocked: selection.isStocked ?? true
         });
       }}

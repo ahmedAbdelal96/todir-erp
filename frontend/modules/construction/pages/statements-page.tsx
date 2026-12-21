@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../components/primitives/button.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
 import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
@@ -11,11 +12,16 @@ import { ReferencePicker } from "../components/reference-picker.tsx";
 import { ReferenceLabel } from "../components/reference-label.tsx";
 import { ConstructionFrame, QueryState, useConstructionScope, useConstructionText } from "../components/workspace.tsx";
 import { constructionApi } from "../services/construction-api.ts";
+import type { ConstructionStatement } from "../types.ts";
 import styles from "../construction.module.css";
 
-const kinds = ["ActivityCount", "ContractValue", "ClaimedGross", "RemainingQuantity", "CertifiedGross", "CertifiedNet", "Retention", "RetentionRelease", "AdvanceRecovery", "Deduction", "Addition", "ManagedSpend", "AllocatedFunding", "ActualCost", "OpenCommitment", "Forecast", "OpenReceivable", "OpenPayable", "Invoice", "Settlement"];
-const categories = ["Measurement", "Labor", "Equipment", "Material", "Note", "Customer", "Subcontract", "Receipt", "Advance", "ManagedSpend", "Observation"];
-const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "BillingRestricted", "SettlementRestricted", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded", "ExpenseSourceIncomplete"];
+const kinds = ["ActivityCount", "ContractValue", "ClaimedGross", "RemainingQuantity", "CertifiedGross", "CertifiedNet", "Retention", "RetentionRelease", "AdvanceRecovery", "Deduction", "Addition", "ManagedSpend", "AllocatedFunding", "ActualCost", "OpenCommitment", "Forecast", "ForecastEtc", "ForecastEac", "OpenReceivable", "OpenPayable", "Invoice", "Settlement"];
+const categories = ["Measurement", "Labor", "Equipment", "Material", "Note", "Customer", "Subcontract", "Receipt", "Advance", "ManagedSpend", "Observation", "Inclusive", "Additional", "EAC", "DirectCost", "Other"];
+const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "ForecastCommitmentConflict", "BillingRestricted", "SettlementRestricted", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded", "ExpenseSourceIncomplete"];
+const sourceKinds = ["ActualCost", "OpenCommitment", "ForecastEtc", "ForecastEac"];
+const sourceModules = ["projects", "expenses", "purchasing", "inventory", "fixed-assets", "construction", "Other"];
+const sourceTypes = ["CostFact", "Commitment", "ApprovedForecast", "Other"];
+const sourceStates = ["Finalized", "Reversed", "Corrected", "Open", "PartiallyActualized", "Actualized", "Cancelled", "Approved", "Other"];
 
 export function ConstructionStatementsPage() {
   const { entityId, scopeKey } = useConstructionScope();
@@ -24,12 +30,22 @@ export function ConstructionStatementsPage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("projectId") ?? "";
   const [projectId, setProjectId] = useState(selected);
+  const [sourceSelection, setSourceSelection] = useState<ConstructionStatement["values"][number] | null>(null);
+  const [sourcePage, setSourcePage] = useState(1);
   const cache = useQueryClient();
   const key = ["construction", scopeKey, "statements", selected];
   const query = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => constructionApi.statements(entityId, { projectId: selected }, signal),
     enabled: Boolean(entityId && selected)
+  });
+  const sourceQuery = useQuery({
+    queryKey: ["construction", scopeKey, "statement-sources", selected, sourceSelection?.kind, sourceSelection?.category, sourceSelection?.currencyCode, sourcePage],
+    queryFn: ({ signal }) => constructionApi.statementSources(entityId, {
+      projectId: selected, kind: sourceSelection!.kind, category: sourceSelection!.category,
+      currencyCode: sourceSelection!.currencyCode!, page: sourcePage, pageSize: 25
+    }, signal),
+    enabled: Boolean(entityId && selected && sourceSelection?.currencyCode)
   });
   const refresh = useMutation({
     mutationFn: () => constructionApi.statements(entityId, { projectId: selected, refresh: "true" }),
@@ -60,7 +76,7 @@ export function ConstructionStatementsPage() {
           </div>}
           {query.data.contracts?.length ? <section className={styles.stack} aria-label={text("tasks.contracts")}>
             <h2>{text("tasks.contracts")}</h2>
-            <Table density="compact" aria-label={text("tasks.contracts")}>
+            <Table density="compact" className={styles.statementTable} aria-label={text("tasks.contracts")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
               <TableHeader><TableRow>
                 <TableHead>{text("fields.contract")}</TableHead><TableHead>{text("fields.direction")}</TableHead>
                 <TableHead>{text("fields.party")}</TableHead><TableHead>{text("fields.contractValue")}</TableHead>
@@ -78,7 +94,7 @@ export function ConstructionStatementsPage() {
           </section> : null}
           {query.data.siteExpenses?.length ? <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
-            <Table density="compact" aria-label={text("fields.siteExpenses")}>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.siteExpenses")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
               <TableHeader><TableRow><TableHead>{text("fields.site")}</TableHead><TableHead>{text("fields.merchant")}</TableHead>
                 <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
               <TableBody>{query.data.siteExpenses.map(item => <TableRow key={item.linkId}>
@@ -91,7 +107,7 @@ export function ConstructionStatementsPage() {
           </section> : null}
           {query.data.siteAdvances?.length ? <section className={styles.stack} aria-label={text("fields.siteAdvances")}>
             <h2>{text("fields.siteAdvances")}</h2>
-            <Table density="compact" aria-label={text("fields.siteAdvances")}>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.siteAdvances")} style={{ width: "100%", minWidth: "900px", tableLayout: "auto" }}>
               <TableHeader><TableRow><TableHead>{text("fields.site")}</TableHead><TableHead>{text("fields.purpose")}</TableHead>
                 <TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.issuedAmount")}</TableHead>
                 <TableHead>{text("fields.appliedAmount")}</TableHead><TableHead>{text("fields.returnedAmount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
@@ -106,10 +122,10 @@ export function ConstructionStatementsPage() {
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}
-          {query.data.values.length ? <Table density="compact" aria-label={text("tasks.statements")}>
+          {query.data.values.length ? <Table density="compact" className={styles.statementTable} aria-label={text("tasks.statements")} style={{ width: "100%", minWidth: "900px", tableLayout: "auto" }}>
             <TableHeader><TableRow>
               <TableHead>{text("fields.kind")}</TableHead><TableHead>{text("fields.category")}</TableHead><TableHead>{text("messages.source")}</TableHead><TableHead>{text("fields.amount")}</TableHead>
-              <TableHead>{text("fields.sourceCount")}</TableHead><TableHead>{text("fields.sourceUpdatedAt")}</TableHead>
+              <TableHead>{text("fields.sourceCount")}</TableHead><TableHead>{text("fields.sourceUpdatedAt")}</TableHead><TableHead>{text("fields.sourceDetails")}</TableHead>
             </TableRow></TableHeader>
             <TableBody>{query.data.values.map((item, index) => <TableRow key={item.kind + "|" + item.category + "|" + item.currencyCode + "|" + index}>
               <TableCell>{translate("statementKinds." + (kinds.includes(item.kind) ? item.kind : "Other"))}</TableCell>
@@ -119,8 +135,40 @@ export function ConstructionStatementsPage() {
                 <MoneyDisplay value={item.amount != null && item.currencyCode ? { amount: String(item.amount), currency: item.currencyCode } : null} />}</TableCell>
               <TableCell><bdi>{item.sourceCount}</bdi></TableCell>
               <TableCell><bdi>{formatDateTime(item.sourceUpdatedAt, { locale: currentIntlLocale() })}</bdi></TableCell>
+              <TableCell>{sourceKinds.includes(item.kind) && item.sourceCount > 0 && item.currencyCode ?
+                <Button variant="secondary" size="compact" onPress={() => { setSourceSelection(item); setSourcePage(1); }}>
+                  {text("actions.viewSources")}
+                </Button> : <span>{text("messages.noValue")}</span>}</TableCell>
             </TableRow>)}</TableBody>
           </Table> : <p className={styles.empty}>{text("messages.statementEmpty")}</p>}
+          <Dialog isOpen={Boolean(sourceSelection)} onOpenChange={open => { if (!open) setSourceSelection(null); }}
+            title={text("tasks.statementSources")} size="large">
+            <div className={styles.stack}>
+              {sourceSelection && <p>{translate("statementKinds." + (kinds.includes(sourceSelection.kind) ? sourceSelection.kind : "Other"))} · {sourceSelection.currencyCode}</p>}
+              {sourceQuery.isPending ? <QueryState loading error={false} retry={() => void sourceQuery.refetch()} /> : sourceQuery.isError ?
+                <QueryState loading={false} error retry={() => void sourceQuery.refetch()} /> : sourceQuery.data?.items.length ? <>
+                  <div style={{ overflowX: "auto" }}><Table density="compact" aria-label={text("tasks.statementSources")}>
+                    <TableHeader><TableRow>
+                      <TableHead>{text("fields.source")}</TableHead><TableHead>{text("fields.category")}</TableHead>
+                      <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>{sourceQuery.data.items.map(fact => <TableRow key={fact.id}>
+                      <TableCell>{text("sources." + (sourceModules.includes(fact.sourceModule) ? fact.sourceModule : sourceModules.at(-1)!))} · {text("sourceTypes." + (sourceTypes.includes(fact.sourceType) ? fact.sourceType : sourceTypes.at(-1)!))}
+                        {fact.versionNumber != null && <> · <bdi>{fact.versionNumber}</bdi></>}</TableCell>
+                      <TableCell>{translate("statementCategories." + (categories.includes(fact.category) ? fact.category : categories.at(-1)!))}</TableCell>
+                      <TableCell><bdi>{formatDateTime(fact.effectiveDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                      <TableCell><MoneyDisplay value={{ amount: String(fact.amount), currency: fact.currencyCode }} /></TableCell>
+                      <TableCell>{text("states." + (sourceStates.includes(fact.state) ? fact.state : sourceStates.at(-1)!))}</TableCell>
+                    </TableRow>)}</TableBody>
+                  </Table></div>
+                  <div className={styles.toolbar}>
+                    <Button variant="secondary" isDisabled={sourcePage <= 1} onPress={() => setSourcePage(page => Math.max(1, page - 1))}>{text("actions.previousPage")}</Button>
+                    <span>{text("fields.page")} <bdi>{sourcePage}</bdi></span>
+                    <Button variant="secondary" isDisabled={!sourceQuery.data.hasMore} onPress={() => setSourcePage(page => page + 1)}>{text("actions.nextPage")}</Button>
+                  </div>
+                </> : <p className={styles.empty}>{text("messages.noStatementSources")}</p>}
+            </div>
+          </Dialog>
         </>}
       </div>
     </Surface>

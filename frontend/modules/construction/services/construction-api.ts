@@ -1,5 +1,5 @@
 import { httpClient } from "../../../core/api/http-client.ts";
-import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionSiteAdvanceLink, ConstructionSiteExpenseLink, ConstructionStatement, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
+import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionSiteAdvanceLink, ConstructionSiteExpenseLink, ConstructionSiteOwnerSourceLink, ConstructionStatement, ConstructionStatementSourcePage, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
 
 function base(entityId: string): string {
   return "/api/v1/construction/legal-entities/" + encodeURIComponent(entityId);
@@ -63,6 +63,12 @@ export const constructionApi = {
   siteAdvanceLinks(entityId: string, siteId: string, signal?: AbortSignal): Promise<ConstructionSiteAdvanceLink[]> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/advance-links", { ...(signal ? { signal } : {}) });
   },
+  siteOwnerSourceLinks(entityId: string, siteId: string, signal?: AbortSignal): Promise<ConstructionSiteOwnerSourceLink[]> {
+    return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/owner-source-links", { ...(signal ? { signal } : {}) });
+  },
+  linkSiteOwnerSource(entityId: string, siteId: string, body: { sourceModule: "purchasing" | "inventory"; sourceType: "purchase-order" | "supplier-invoice" | "inventory-operation"; sourceId: string; idempotencyKey: string }): Promise<ConstructionSiteOwnerSourceLink> {
+    return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/owner-source-links", { ...commandOptions(body.idempotencyKey), body: JSON.stringify(body) });
+  },
   create(entityId: string, collection: ConstructionCollection, body: ConstructionCommand | { projectId: string; siteCode: string; displayName: string }, key: string): Promise<ConstructionDocument | ConstructionSite> {
     return httpClient(base(entityId) + "/" + collection, { ...commandOptions(key), body: JSON.stringify(body) });
   },
@@ -85,7 +91,7 @@ export const constructionApi = {
       "/handover-evidence/uploads/" + encodeURIComponent(intent.fileRef) + "/complete", { method: "POST", body: "{}" });
     return intent.fileRef;
   },
-  async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
+  async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined; productVariantId?: string | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
     if (kind === "sites") {
       const sites = await httpClient<ConstructionSite[]>(base(entityId) + "/sites", { ...(signal ? { signal } : {}) });
       return sites.filter(site => (!filters.projectId || site.projectId === filters.projectId) &&
@@ -96,5 +102,8 @@ export const constructionApi = {
   },
   statements(entityId: string, filters: Record<string, string | undefined>, signal?: AbortSignal): Promise<ConstructionStatement> {
     return httpClient(base(entityId) + "/statements" + queryString(filters), { ...(signal ? { signal } : {}) });
+  },
+  statementSources(entityId: string, filters: { projectId: string; kind: string; category: string; currencyCode: string; page: number; pageSize: number }, signal?: AbortSignal): Promise<ConstructionStatementSourcePage> {
+    return httpClient(base(entityId) + "/statement-sources" + queryString(filters), { ...(signal ? { signal } : {}) });
   }
 };

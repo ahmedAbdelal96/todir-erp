@@ -288,7 +288,7 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             var order=await purchaseSources.FindApprovedOrderAsync(tenant,entity,sourceId,ct);
             if(order is null) throw new ConstructionException("construction.purchase_order_not_found");
             if(order.ProjectId!=site.ProjectId) throw new ConstructionException("construction.purchase_order_scope_invalid");
-            displayName=$"{order.Lines.Count} lines · {order.CurrencyCode}";
+            displayName=$"{(order.Lines.Count > 0 ? order.Lines[0].Description : "Purchase order")} · {order.CurrencyCode}";
             state="Approved";
         }
         else if(module=="purchasing" && type=="supplier-invoice" && purchaseSources is not null)
@@ -389,7 +389,8 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             var order=await purchaseSources.FindApprovedOrderAsync(tenant,entity,sourceId,ct);
             if(order is null) return new(linkId,siteId,projectId,module,type,sourceId,"Purchase order unavailable","NeedsResolution",linkedAt);
             if(order.ProjectId!=projectId) return new(linkId,siteId,projectId,module,type,sourceId,"Purchase order project changed","ProjectChanged",linkedAt);
-            return new(linkId,siteId,projectId,module,type,sourceId,$"{order.Lines.Count} lines · {order.CurrencyCode}","Approved",linkedAt);
+            return new(linkId,siteId,projectId,module,type,sourceId,
+                $"{(order.Lines.Count > 0 ? order.Lines[0].Description : "Purchase order")} · {order.CurrencyCode}","Approved",linkedAt);
         }
         if(module=="purchasing" && type=="supplier-invoice" && purchaseSources is not null)
         {

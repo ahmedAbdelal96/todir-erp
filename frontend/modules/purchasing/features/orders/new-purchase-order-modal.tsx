@@ -6,6 +6,7 @@ import { LocalDateField } from "../../../../components/fields/local-date-field.t
 import { MoneyDisplay } from "../../../../components/fields/money-display.tsx";
 import { PurchasingSupplierPicker } from "../../components/purchasing-supplier-picker.tsx";
 import { PurchasingProductPicker } from "../../components/purchasing-product-picker.tsx";
+import { catalogApi } from "../../../catalog/public.ts";
 import { toMoneyVal, generateIdempotencyKey, addDaysToIsoDate, resolveConfiguredLeadTimeDays } from "../../utils.ts";
 import { mapPurchasingError } from "../../services/purchasing-error-map.ts";
 import {
@@ -20,6 +21,7 @@ export interface NewPurchaseOrderModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly legalEntityId: string;
+  readonly initialProjectId?: string;
   readonly onCreated?: ((orderId: string, invoiceId?: string) => void) | undefined;
   readonly hasPriceOverridePermission?: boolean | undefined;
 }
@@ -27,10 +29,12 @@ export interface NewPurchaseOrderModalProps {
 interface DraftLine {
   id: string;
   productVariantId?: string | null;
+  productTemplateId?: string | null;
+  unitOfMeasureId?: string | null;
   description: string;
   quantity: number;
   unitCode: string;
-  unitPrice: number;
+  unitPrice: number | null;
   priceOverrideReason?: string;
   isStocked?: boolean;
 }
@@ -39,6 +43,7 @@ export function NewPurchaseOrderModal({
   isOpen,
   onClose,
   legalEntityId,
+  initialProjectId,
   onCreated,
   hasPriceOverridePermission = true
 }: NewPurchaseOrderModalProps): React.JSX.Element {
@@ -89,10 +94,12 @@ export function NewPurchaseOrderModal({
     {
       id: "line-1",
       productVariantId: null,
+      productTemplateId: null,
+      unitOfMeasureId: null,
       description: "",
       quantity: 1,
       unitCode: "EA",
-      unitPrice: 0,
+      unitPrice: hasPriceOverridePermission ? 0 : null,
       isStocked: false
     }
   ]);
@@ -106,10 +113,12 @@ export function NewPurchaseOrderModal({
       {
         id: `line-${Date.now()}`,
         productVariantId: null,
-        description: t("orders.serviceItemDefault"),
+        productTemplateId: null,
+        unitOfMeasureId: null,
+        description: "",
         quantity: 1,
         unitCode: "EA",
-        unitPrice: 50.0,
+        unitPrice: hasPriceOverridePermission ? 0 : null,
         isStocked: false
       }
     ]);
@@ -124,8 +133,30 @@ export function NewPurchaseOrderModal({
     setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...updates } : l)));
   };
 
-  const subtotal = lines.reduce((sum, l) => sum + (l.quantity * (l.unitPrice || 0)), 0);
-  const total = subtotal;
+  const subtotal = lines.every(line => line.unitPrice !== null)
+    ? lines.reduce((sum, line) => sum + line.quantity * (line.unitPrice ?? 0), 0)
+    : null;
+  const handleProductSelect = async (lineId: string, variantId: string, product: { templateId: string; name: string; sku: string; uom: string; isStocked: boolean }) => {
+    setErrorMessage(null);
+    try {
+      const productUoms = await catalogApi.listUoms(variantId, legalEntityId);
+      const baseUom = productUoms.find(uom => uom.isBase && uom.status === "Active");
+      if (!baseUom) {
+        setErrorMessage(t("errors.productUnitUnavailable"));
+        return;
+      }
+      handleLineChange(lineId, {
+        productVariantId: variantId,
+        productTemplateId: product.templateId,
+        unitOfMeasureId: baseUom.uomId,
+        description: product.name,
+        unitCode: baseUom.uomCode,
+        isStocked: product.isStocked
+      });
+    } catch {
+      setErrorMessage(t("errors.productUnitUnavailable"));
+    }
+  };
 
   const handleSubmit = async (action: "draft" | "approve" | "approveAndBill") => {
     setErrorMessage(null);
@@ -140,19 +171,26 @@ export function NewPurchaseOrderModal({
       return;
     }
 
-    if (lines.length === 0 || lines.some((l) => l.quantity <= 0 || !l.description.trim())) {
+    if (lines.length === 0 || lines.some((l) => l.quantity <= 0 || !l.description.trim() ||
+      (!hasPriceOverridePermission && (!l.productVariantId || !l.productTemplateId || !l.unitOfMeasureId)))) {
       setErrorMessage(t("errors.linesInvalid"));
+      return;
+    }
+    if (hasPriceOverridePermission && lines.some(line => line.unitPrice === null || !line.priceOverrideReason?.trim())) {
+      setErrorMessage(t("errors.priceOverrideReasonRequired"));
       return;
     }
 
     try {
       const orderLines: PurchaseOrderLineRequest[] = lines.map((l) => ({
         productVariantId: l.productVariantId || null,
+        productTemplateId: l.productTemplateId || null,
+        unitOfMeasureId: l.unitOfMeasureId || null,
         description: l.description.trim(),
         quantity: l.quantity,
         unitCode: l.unitCode || "EA",
-        unitPrice: l.unitPrice,
-        priceOverrideReason: l.priceOverrideReason || "Agreed Commercial Price"
+        unitPrice: hasPriceOverridePermission ? l.unitPrice : null,
+        priceOverrideReason: hasPriceOverridePermission ? l.priceOverrideReason?.trim() ?? null : null
       }));
 
       const createdId = await createMutation.mutateAsync({
@@ -160,7 +198,9 @@ export function NewPurchaseOrderModal({
         supplierPartyId,
         currencyCode: currencyCode.trim().toUpperCase(),
         orderDate,
+        ...(supplierProfile?.defaultPriceListId ? { priceListId: supplierProfile.defaultPriceListId } : {}),
         approvalRequired: action !== "draft",
+        ...(initialProjectId ? { projectId: initialProjectId } : {}),
         lines: orderLines
       });
 
@@ -200,6 +240,7 @@ export function NewPurchaseOrderModal({
       title={t("orders.newOrderTitle")}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: "48rem", width: "100%" }}>
+        {initialProjectId ? <p role="status" style={{ margin: 0, color: "var(--color-content-secondary)" }}>{t("orders.projectContextNotice")}</p> : null}
         {errorMessage && (
           <div
             role="alert"
@@ -325,15 +366,7 @@ export function NewPurchaseOrderModal({
                   <div>
                     <PurchasingProductPicker
                       value={line.productVariantId}
-                      onChange={(variantId, product) => {
-                        handleLineChange(line.id, {
-                          productVariantId: variantId,
-                          description: product.name,
-                          unitCode: product.uom,
-                          unitPrice: product.defaultBuyPrice > 0 ? product.defaultBuyPrice : line.unitPrice,
-                          isStocked: product.isStocked
-                        });
-                      }}
+                      onChange={(variantId, product) => { void handleProductSelect(line.id, variantId, product); }}
                     />
                   </div>
 
@@ -382,33 +415,37 @@ export function NewPurchaseOrderModal({
 
                   <div>
                     <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-muted)" }}>
-                      {t("orders.buyPrice")} ({currencyCode}) *
+                      {t("orders.buyPrice")} ({currencyCode}){hasPriceOverridePermission ? " *" : ""}
                     </label>
-                    <input
+                    {hasPriceOverridePermission ? <input
                       type="number"
                       min="0"
                       step="0.01"
-                      disabled={!hasPriceOverridePermission}
-                      value={line.unitPrice}
-                      onChange={(e) => handleLineChange(line.id, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                      style={{
-                        width: "100%",
-                        padding: "0.4375rem 0.625rem",
-                        border: "1px solid var(--color-border-default)",
-                        borderRadius: "var(--radius-sm)",
-                        fontSize: "0.875rem",
-                        backgroundColor: hasPriceOverridePermission ? "var(--color-surface-card)" : "var(--color-surface-subtle)",
-                        color: "var(--color-content-primary)"
-                      }}
-                    />
+                      value={line.unitPrice ?? ""}
+                      onChange={(e) => handleLineChange(line.id, { unitPrice: e.target.value === "" ? null : Math.max(0, parseFloat(e.target.value) || 0) })}
+                      style={{ width: "100%", padding: "0.4375rem 0.625rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}
+                    /> : <p role="status" style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-content-secondary)" }}>{t("orders.priceResolvedOnSave")}</p>}
                   </div>
+
+                  {hasPriceOverridePermission && <div>
+                    <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, marginBottom: "0.25rem", color: "var(--color-content-muted)" }}>
+                      {t("orders.priceOverrideReason")} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={line.priceOverrideReason ?? ""}
+                      onChange={e => handleLineChange(line.id, { priceOverrideReason: e.target.value })}
+                      style={{ width: "100%", padding: "0.4375rem 0.625rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", backgroundColor: "var(--color-surface-card)", color: "var(--color-content-primary)" }}
+                    />
+                  </div>}
 
                   <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
                     <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)", marginBottom: "0.25rem" }}>
                       {t("orders.lineTotal")}
                     </span>
                     <span style={{ fontSize: "0.9375rem", fontWeight: 700, color: "var(--color-brand-primary)" }}>
-                      <MoneyDisplay value={toMoneyVal(line.quantity * line.unitPrice, currencyCode)} />
+                      <MoneyDisplay value={line.unitPrice === null ? null : toMoneyVal(line.quantity * line.unitPrice, currencyCode)} />
                     </span>
                   </div>
                 </div>
@@ -441,7 +478,7 @@ export function NewPurchaseOrderModal({
           </div>
           <div style={{ textAlign: "right" }}>
             <span style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--color-content-primary)" }}>
-              <MoneyDisplay value={toMoneyVal(total, currencyCode)} />
+              <MoneyDisplay value={subtotal === null ? null : toMoneyVal(subtotal, currencyCode)} />
             </span>
           </div>
         </div>

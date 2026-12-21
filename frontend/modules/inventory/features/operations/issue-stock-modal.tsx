@@ -198,9 +198,10 @@ export interface IssueStockModalProps {
   readonly canReadTraceability?: boolean;
   readonly initialProductVariantId?: string;
   readonly initialWarehouseId?: string;
+  readonly initialProjectId?: string;
 }
 
-export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, canOverrideNegative = false, canReadStock = true, canReadTraceability = true, initialProductVariantId, initialWarehouseId }: IssueStockModalProps): React.JSX.Element | null {
+export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, canOverrideNegative = false, canReadStock = true, canReadTraceability = true, initialProductVariantId, initialWarehouseId, initialProjectId }: IssueStockModalProps): React.JSX.Element | null {
   const { t } = useTranslation("inventory");
   const today = useInventoryScope().today;
   const [initialRecovery] = useState(() => readIssueRecovery(legalEntityId));
@@ -308,6 +309,7 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
             idempotencyKey: `issue-batch:${documentId}:${line.id}`,
             sourceModule: "inventory",
             sourceDocumentId: documentId,
+            ...(initialProjectId ? { projectId: initialProjectId } : {}),
             status: "Available",
             lotId: line.lotId || null,
             serialId: line.serialId || null
@@ -336,6 +338,7 @@ export function IssueStockModal({ isOpen, onClose, legalEntityId, warehouses, ca
   return (
     <Dialog isOpen={isOpen} onOpenChange={(open) => !open && closeDialog()} title={t("operations.issueTitle")} size="large">
       <form onSubmit={handleSubmit} style={{ display: "grid", gap: "1rem" }}>
+        {initialProjectId ? <p role="status" style={{ margin: 0 }}>{t("operations.projectContextNotice")}</p> : null}
         {errorMessage && <Alert variant="danger" title={t("errors.stockDataLoadFailed")}>{errorMessage}</Alert>}
         {recoverySubmitted && !isCommitted && <p role="status">{t("operations.issueRecoveryPending")}</p>}
         {successInfo && <div role="status" style={{ padding: "0.75rem", border: "1px solid var(--color-status-success)", borderRadius: "var(--radius-sm)", color: "var(--color-status-success)" }}>

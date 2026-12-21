@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOutletContext } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
-import { useLegalEntityContext } from "../../../core/runtime/runtime-provider.tsx";
+import { useLegalEntityContext, useOptionalPermissions } from "../../../core/runtime/runtime-provider.tsx";
 import { ReturnsTab } from "../features/returns/returns-tab.tsx";
 import { AuthoritativeReturnModal } from "../features/orders/authoritative-action-modals.tsx";
 import { usePurchaseOrders } from "../hooks/use-purchasing-queries.ts";
@@ -10,6 +10,8 @@ import { usePurchaseOrders } from "../hooks/use-purchasing-queries.ts";
 export function PurchasingReturnsPage(): React.JSX.Element {
   const { t } = useTranslation("purchasing");
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletCtx?.permissions ?? runtimePermissions;
 
   let contextEntityId: string | undefined;
   try {
@@ -60,6 +62,8 @@ export function PurchasingReturnsPage(): React.JSX.Element {
         onClose={() => setReturnOrderId(null)}
         legalEntityId={legalEntityId}
         orderId={returnOrderId}
+        canApprove={permissions?.hasPermission("purchasing.return.approve") ?? false}
+        canExecute={permissions?.hasPermission("purchasing.return.execute") ?? false}
       />
     </div>
   );

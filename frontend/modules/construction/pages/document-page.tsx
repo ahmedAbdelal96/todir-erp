@@ -24,6 +24,8 @@ import { ReferenceLabel } from "../components/reference-label.tsx";
 import { ReferencePicker } from "../components/reference-picker.tsx";
 import { DecimalField } from "../components/decimal-field.tsx";
 import { isNonnegativeDecimal } from "../boq-import.ts";
+import { ProductPicker } from "../../catalog/public.ts";
+import type { ProductPickerSelection } from "../../catalog/public.ts";
 import type { ConstructionCollection, ConstructionDetails, ConstructionDocument, ConstructionSiteExpenseLink, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
 import styles from "../construction.module.css";
 
@@ -123,6 +125,10 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
   const [handoverFiles, setHandoverFiles] = useState<File[]>([]);
   const [expenseCorrection, setExpenseCorrection] = useState<ConstructionSiteExpenseLink | null>(null);
   const [targetExpenseSiteId, setTargetExpenseSiteId] = useState("");
+  const [ownerSourceDialogOpen, setOwnerSourceDialogOpen] = useState(false);
+  const [ownerSourceKind, setOwnerSourceKind] = useState<"purchase-order" | "supplier-invoice" | "inventory-operation">("purchase-order");
+  const [ownerSourceProduct, setOwnerSourceProduct] = useState<ProductPickerSelection | null>(null);
+  const [ownerSourceId, setOwnerSourceId] = useState("");
   const [expenseCorrectionReason, setExpenseCorrectionReason] = useState("");
   const key = useRef(generateKey());
   const query = useQuery({
@@ -139,6 +145,25 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
     queryKey: ["construction", scopeKey, "site-advance-links", id],
     queryFn: ({ signal }) => constructionApi.siteAdvanceLinks(entityId, id, signal),
     enabled: collection === "sites" && Boolean(entityId && id)
+  });
+  const siteOwnerSourceLinks = useQuery({
+    queryKey: ["construction", scopeKey, "site-owner-source-links", id],
+    queryFn: ({ signal }) => constructionApi.siteOwnerSourceLinks(entityId, id, signal),
+    enabled: collection === "sites" && Boolean(entityId && id)
+  });
+  const linkOwnerSourceMutation = useMutation({
+    mutationFn: () => {
+      const module = ownerSourceKind === "inventory-operation" ? "inventory" as const : "purchasing" as const;
+      const type = ownerSourceKind;
+      if (!ownerSourceId) throw new Error("construction.owner_source_required");
+      return constructionApi.linkSiteOwnerSource(entityId, id, {
+        sourceModule: module, sourceType: type, sourceId: ownerSourceId, idempotencyKey: generateKey()
+      });
+    },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ["construction", scopeKey, "site-owner-source-links", id] });
+      setOwnerSourceDialogOpen(false); setOwnerSourceId(""); setOwnerSourceProduct(null);
+    }
   });
   const correctExpenseLinkMutation = useMutation({
     mutationFn: () => {
@@ -302,6 +327,10 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
             </Link>)}
           </div>}
           {collection === "sites" && record.projectId && (record.state === "Draft" || record.state === "Active") && <div className={styles.actions}>
+            {can("construction.site.create") && (can("purchasing.po.read") || can("invoicing.supplier_invoice.read") || can("inventory.history.read")) &&
+              <Button variant="secondary" onPress={() => { setOwnerSourceId(""); setOwnerSourceProduct(null); setOwnerSourceDialogOpen(true); }}>
+                {text("actions.linkOwnerSource")}
+              </Button>}
             {can("construction.site.create") && EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
               const context = record.name;
               const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionSiteId: record.id, constructionContext: context });
@@ -324,6 +353,14 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               </Link>;
             })}
           </div>}
+          {collection === "sites" && record.projectId && <section className={styles.stack} aria-label={text("fields.siteOperations")}>
+            <h2>{text("fields.siteOperations")}</h2>
+            <div className={styles.actions}>
+              {can("purchasing.po.create") && <Link to={`/purchasing/orders?tab=orders&projectId=${encodeURIComponent(record.projectId)}&siteId=${encodeURIComponent(record.id)}`} style={{ display: "inline-flex", alignItems: "center", minHeight: "2.5rem", padding: "0.5rem 0.875rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "var(--color-surface-card)", color: "var(--color-content-primary)", textDecoration: "none" }}>{text("actions.newPurchaseOrder")}</Link>}
+              {can("inventory.receipt.confirm") && <Link to={`/inventory?operation=receipt&projectId=${encodeURIComponent(record.projectId)}&siteId=${encodeURIComponent(record.id)}`} style={{ display: "inline-flex", alignItems: "center", minHeight: "2.5rem", padding: "0.5rem 0.875rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "var(--color-surface-card)", color: "var(--color-content-primary)", textDecoration: "none" }}>{text("actions.receiveSiteMaterial")}</Link>}
+              {can("inventory.issue.confirm") && <Link to={`/inventory?operation=issue&projectId=${encodeURIComponent(record.projectId)}&siteId=${encodeURIComponent(record.id)}`} style={{ display: "inline-flex", alignItems: "center", minHeight: "2.5rem", padding: "0.5rem 0.875rem", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", background: "var(--color-surface-card)", color: "var(--color-content-primary)", textDecoration: "none" }}>{text("actions.issueSiteMaterial")}</Link>}
+            </div>
+          </section>}
           {collection === "sites" && <section className={styles.stack} aria-label={text("fields.siteAdvances")}>
             <h2>{text("fields.siteAdvances")}</h2>
             <QueryState loading={siteAdvanceLinks.isPending} error={siteAdvanceLinks.isError} retry={() => void siteAdvanceLinks.refetch()} />
@@ -335,6 +372,18 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
                 <TableCell><Money value={item.returnedAmount} currency={item.currencyCode} /></TableCell><TableCell><ConstructionState state={item.state} /></TableCell>
               </TableRow>)}</TableBody>
             </Table> : siteAdvanceLinks.isSuccess ? <p>{text("messages.noSiteAdvances")}</p> : null}
+          </section>}
+          {collection === "sites" && <section className={styles.stack} aria-label={text("fields.ownerSources")}>
+            <h2>{text("fields.ownerSources")}</h2>
+            <QueryState loading={siteOwnerSourceLinks.isPending} error={siteOwnerSourceLinks.isError} retry={() => void siteOwnerSourceLinks.refetch()} />
+            {siteOwnerSourceLinks.data?.length ? <Table density="compact" aria-label={text("fields.ownerSources")}>
+              <TableHeader><TableRow><TableHead>{text("fields.sourceType")}</TableHead><TableHead>{text("fields.sourceRecord")}</TableHead><TableHead>{text("fields.state")}</TableHead><TableHead>{text("fields.linkedAt")}</TableHead></TableRow></TableHeader>
+              <TableBody>{siteOwnerSourceLinks.data.map(item => <TableRow key={item.id}>
+                <TableCell>{text(item.sourceType === "purchase-order" ? "choices.PurchaseOrder" : item.sourceType === "supplier-invoice" ? "choices.SupplierInvoice" : "choices.InventoryOperation")}</TableCell>
+                <TableCell>{item.displayName}</TableCell><TableCell><ConstructionState state={item.state} /></TableCell>
+                <TableCell><bdi>{formatDate(item.linkedAt, { locale: currentIntlLocale() })}</bdi></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : siteOwnerSourceLinks.isSuccess ? <p>{text("messages.noOwnerSources")}</p> : null}
           </section>}
           {collection === "sites" && <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
@@ -454,6 +503,33 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
           <ReferencePicker kind="sites" label={text("fields.targetSite") as string} value={targetExpenseSiteId} onChange={setTargetExpenseSiteId} {...(expenseCorrection?.currentProjectId ? { projectId: expenseCorrection.currentProjectId } : {})} required />
           <TextArea label={text("fields.correctionReason")} value={expenseCorrectionReason} onChange={setExpenseCorrectionReason} isRequired />
           {correctExpenseLinkMutation.isError ? <p role="alert">{text("messages.expenseCorrectionFailed")}</p> : null}
+        </div>
+      </Dialog>
+      <Dialog isOpen={ownerSourceDialogOpen} onClose={() => { setOwnerSourceDialogOpen(false); setOwnerSourceId(""); setOwnerSourceProduct(null); }}
+        title={text("actions.linkOwnerSource")} description={text("messages.ownerSourceHelp")} size="medium"
+        footer={<><Button variant="secondary" onPress={() => setOwnerSourceDialogOpen(false)} isDisabled={linkOwnerSourceMutation.isPending}>{text("actions.cancel")}</Button>
+          <Button variant="primary" isDisabled={!ownerSourceId || linkOwnerSourceMutation.isPending} onPress={() => linkOwnerSourceMutation.mutate()}>
+            {linkOwnerSourceMutation.isPending ? text("actions.save") : text("actions.linkOwnerSource")}</Button></>}>
+        <div className={styles.stack}>
+          <Select label={text("fields.sourceType")} selectedKey={ownerSourceKind} onSelectionChange={key => {
+            setOwnerSourceKind(String(key) as "purchase-order" | "supplier-invoice" | "inventory-operation"); setOwnerSourceId(""); setOwnerSourceProduct(null);
+          }} options={[
+            ...(can("purchasing.po.read") ? [{ id: "purchase-order", label: text("choices.PurchaseOrder") }] : []),
+            ...(can("invoicing.supplier_invoice.read") ? [{ id: "supplier-invoice", label: text("choices.SupplierInvoice") }] : []),
+            ...(can("inventory.history.read") ? [{ id: "inventory-operation", label: text("choices.InventoryOperation") }] : [])
+          ]} />
+          {ownerSourceKind === "purchase-order" && record?.projectId ? <ReferencePicker kind="purchase-orders" label={text("fields.sourceRecord")} value={ownerSourceId}
+            onChange={setOwnerSourceId} projectId={record.projectId} required /> : null}
+          {ownerSourceKind === "supplier-invoice" && record?.projectId ? <ReferencePicker kind="supplier-invoices" label={text("fields.sourceRecord")} value={ownerSourceId}
+            onChange={setOwnerSourceId} projectId={record.projectId} required /> : null}
+          {ownerSourceKind === "inventory-operation" && record?.projectId ? <>
+            <ProductPicker label={text("fields.materialProduct")} value={ownerSourceProduct?.variantId} onChange={selection => {
+              setOwnerSourceProduct(selection); setOwnerSourceId("");
+            }} isRequired />
+            <ReferencePicker kind="inventory-operations" label={text("fields.sourceRecord")} value={ownerSourceId} onChange={setOwnerSourceId}
+              projectId={record.projectId} {...(ownerSourceProduct ? { productVariantId: ownerSourceProduct.variantId } : {})} required />
+          </> : null}
+          {linkOwnerSourceMutation.isError ? <p role="alert" className={styles.notice}>{text("messages.ownerSourceLinkFailed")}</p> : null}
         </div>
       </Dialog>
     </ConstructionFrame>

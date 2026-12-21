@@ -173,6 +173,26 @@ export interface ConstructionStatement {
   siteAdvances?: ConstructionSiteAdvanceStatementSource[] | null;
 }
 
+export interface ConstructionStatementSourceFact {
+  id: string;
+  kind: string;
+  category: string;
+  currencyCode: string;
+  amount: Decimal;
+  effectiveDate: string;
+  state: string;
+  sourceModule: string;
+  sourceType: string;
+  versionNumber?: number | null;
+}
+
+export interface ConstructionStatementSourcePage {
+  items: ConstructionStatementSourceFact[];
+  hasMore: boolean;
+  page: number;
+  pageSize: number;
+}
+
 export interface ConstructionSiteExpenseStatementSource {
   linkId: string;
   siteId: string;
@@ -216,6 +236,18 @@ export interface ConstructionSiteAdvanceLink {
   state: string;
   version: number;
   issuancePaymentId?: string | null;
+  linkedAt: string;
+}
+
+export interface ConstructionSiteOwnerSourceLink {
+  id: string;
+  siteId: string;
+  projectId: string;
+  sourceModule: "purchasing" | "inventory";
+  sourceType: "purchase-order" | "supplier-invoice" | "inventory-operation";
+  sourceId: string;
+  displayName: string;
+  state: string;
   linkedAt: string;
 }
 

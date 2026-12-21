@@ -47,7 +47,7 @@ export function ConstructionFrame({ title, children, actions }: { title: string;
 
 export function ConstructionState({ state }: { state: string }) {
   const text = useConstructionText();
-  const known = ["Draft", "Issued", "Awarded", "Active", "Recorded", "Certified", "Disputed", "Corrected", "Completed", "Terminated", "Closed", "Cancelled", "Validated", "Applied", "Pending", "Linked", "NeedsResolution"];
+  const known = ["Draft", "Issued", "Awarded", "Active", "Recorded", "Certified", "Disputed", "Corrected", "Completed", "Terminated", "Closed", "Cancelled", "Validated", "Applied", "Pending", "Approved", "Linked", "Confirmed", "Reversed", "ProjectChanged", "NeedsResolution"];
   return <span className={styles.state}>{known.includes(state) ? text("states." + state) : text("messages.noValue")}</span>;
 }
 

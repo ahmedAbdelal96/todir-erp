@@ -29,7 +29,8 @@ export function PurchasingOverviewPage(): React.JSX.Element {
   const legalEntityId = outletCtx?.legalEntityId ?? contextEntityId ?? "";
 
   const capabilities = useOptionalCapabilities();
-  const permissions = useOptionalPermissions();
+  const runtimePermissions = useOptionalPermissions();
+  const permissions = outletCtx?.permissions ?? runtimePermissions;
 
   const isInventoryCapabilityActive = Boolean(capabilities?.isActivated("inventory.receipts"));
   const isMatchingCapabilityActive = Boolean(capabilities?.isActivated("purchasing.matching"));

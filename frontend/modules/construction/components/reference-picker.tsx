@@ -6,13 +6,13 @@ import { constructionApi } from "../services/construction-api.ts";
 import type { ConstructionReference } from "../types.ts";
 import { useConstructionScope, useConstructionText } from "./workspace.tsx";
 
-export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines";
+export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations";
 
 export function ReferencePicker({
-  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, required = false
+  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, required = false
 }: {
   kind: ReferenceKind; label: string; value: string; onChange: (value: string) => void;
-  role?: "Customer" | "Supplier"; projectId?: string; siteId?: string; contractId?: string; purchaseOrderId?: string; required?: boolean;
+  role?: "Customer" | "Supplier"; projectId?: string; siteId?: string; contractId?: string; purchaseOrderId?: string; productVariantId?: string; required?: boolean;
 }) {
   const { entityId, scopeKey } = useConstructionScope();
   const text = useConstructionText();
@@ -23,13 +23,30 @@ export function ReferencePicker({
     const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const enabled = Boolean(entityId) && (kind !== "contract-lines" || Boolean(contractId)) && (kind !== "purchase-order-lines" || Boolean(purchaseOrderId));
+  const enabled = Boolean(entityId) && (kind !== "contract-lines" || Boolean(contractId)) &&
+    (kind !== "purchase-order-lines" || Boolean(purchaseOrderId)) &&
+    (kind !== "supplier-invoices" || Boolean(projectId)) &&
+    (kind !== "inventory-operations" || Boolean(productVariantId && projectId));
   const query = useQuery({
-    queryKey: ["construction", scopeKey, "references", kind, role, projectId, siteId, contractId, purchaseOrderId, debouncedSearch],
-    queryFn: ({ signal }) => constructionApi.references(entityId, kind, debouncedSearch, { role, projectId, siteId, contractId, purchaseOrderId }, signal),
+    queryKey: ["construction", scopeKey, "references", kind, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, debouncedSearch],
+    queryFn: ({ signal }) => constructionApi.references(entityId, kind, debouncedSearch, { role, projectId, siteId, contractId, purchaseOrderId, productVariantId }, signal),
     enabled
   });
   const options = [...(query.data ?? [])];
+  useEffect(() => {
+    if (!value) {
+      if (selected) {
+        setSelected(undefined);
+        setSearch("");
+      }
+      return;
+    }
+    const current = options.find(option => option.id === value);
+    if (current && selected?.id !== value) {
+      setSelected(current);
+      setSearch(current.name);
+    }
+  }, [value, options, selected?.id]);
   if (selected && selected.id === value && !options.some(option => option.id === value)) options.unshift(selected);
   const displayOptions = options.map(option => ({ id: option.id, label: option.name, description: option.code }));
   return (

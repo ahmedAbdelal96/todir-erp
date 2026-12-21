@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
 import { useQueryTab } from "../../../core/routing/use-query-tab.ts";
 import { InventoryTabNav } from "../components/inventory-tab-nav.tsx";
@@ -47,6 +47,7 @@ type InventoryTabId = typeof inventoryTabIds[number];
 
 export function InventoryPage(): React.JSX.Element {
   const { t } = useTranslation("inventory");
+  const [searchParams] = useSearchParams();
   const outletCtx = useOutletContext<WorkspaceOutletContext | undefined>();
   const { legalEntityId } = useInventoryScope({ legalEntityId: outletCtx?.legalEntityId });
   const permissions = useInventoryPermissions();
@@ -57,8 +58,9 @@ export function InventoryPage(): React.JSX.Element {
   });
 
   // Operational modal triggers
-  const [isReceiveOpen, setIsReceiveOpen] = useState(false);
-  const [isIssueOpen, setIsIssueOpen] = useState(false);
+  const initialProjectId = searchParams.get("projectId") || undefined;
+  const [isReceiveOpen, setIsReceiveOpen] = useState(() => searchParams.get("operation") === "receipt");
+  const [isIssueOpen, setIsIssueOpen] = useState(() => searchParams.get("operation") === "issue");
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [isCountOpen, setIsCountOpen] = useState(false);
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
@@ -343,6 +345,7 @@ export function InventoryPage(): React.JSX.Element {
         <ReceiveStockModal
           isOpen={isReceiveOpen}
           onClose={() => setIsReceiveOpen(false)}
+          {...(initialProjectId ? { initialProjectId } : {})}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
           canManageValuation={permissions.canManageValuation}
@@ -354,6 +357,7 @@ export function InventoryPage(): React.JSX.Element {
         <IssueStockModal
           isOpen={isIssueOpen}
           onClose={() => setIsIssueOpen(false)}
+          {...(initialProjectId ? { initialProjectId } : {})}
           legalEntityId={legalEntityId}
           warehouses={warehouses}
           canOverrideNegative={permissions.canOverrideNegative}
