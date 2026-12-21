@@ -75,10 +75,10 @@ select (select count(*) from business_purchasing.purchase_requisition where id='
        (select count(*) from platform_migration.applied_script);
 "@
     $verification = ((Invoke-DatabaseSql $verificationSql) -join '').Trim()
-    if ($verification -ne '1|1|0|351') { throw "Historical upgrade preservation mismatch: expected 1|1|0|351; found '$verification'." }
+    if ($verification -ne '1|1|0|360') { throw "Historical upgrade preservation mismatch: expected 1|1|0|360; found '$verification'." }
     $result = [ordered]@{
         result = 'PASS'; baselineCommit = $BaselineCommit; baselineHistoryCount = $baselineHistory
-        currentOrderedMigrationCount = 350; finalHistoryCount = 351; repeatedCurrentMigrator = 'PASS'
+        currentOrderedMigrationCount = 359; finalHistoryCount = 360; repeatedCurrentMigrator = 'PASS'
         legacyRequisitionId = $fixtureId; legacyRequester = 'admin@atlas.com (actual seeded identity)'; verification = $verification
     }
     $resultPath = Join-Path $evidenceDirectory 'upgrade-result.json'

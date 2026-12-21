@@ -706,8 +706,13 @@ static int MigrationPriority(string fileName) => fileName switch
     // the remaining Purchasing continuation fixes during a fresh bootstrap.
     _ when fileName.Equals("purchasing-forward-fix-budget-control-bc01-requisition.sql", StringComparison.Ordinal) => 9,
     _ when fileName.Equals("purchasing-forward-fix-bc01-requisition-history.sql", StringComparison.Ordinal) => 10,
+    // These requisition contract extensions alter the conversion table created by
+    // the budget-control foundation, so they must follow it during fresh bootstrap.
+    _ when fileName.Equals("purchasing-forward-fix-requisition-command-idempotency.sql", StringComparison.Ordinal) => 10,
+    _ when fileName.Equals("purchasing-forward-fix-requisition-financial-scope.sql", StringComparison.Ordinal) => 11,
     _ when fileName.Equals("purchasing-forward-fix-closure.sql", StringComparison.Ordinal) => 11,
     _ when fileName.Equals("purchasing-forward-fix-runtime-permissions.sql", StringComparison.Ordinal) => 12,
+    _ when fileName.Equals("purchasing-forward-fix-z-legacy-approval-recovery.sql", StringComparison.Ordinal) => 12,
     _ when fileName.Equals("purchasing-forward-fix-quality-return-idempotency.sql", StringComparison.Ordinal) => 13,
     _ when fileName.Equals("purchasing-forward-fix-receipt-payload-hash.sql", StringComparison.Ordinal) => 14,
     _ when fileName.Equals("inventory-forward-fix-transfer-receipt-request-hash.sql", StringComparison.Ordinal) => 15,

@@ -59,6 +59,12 @@ Acceptance fixtures that create or join dynamically routed resources must retain
 
 Development fixtures for immutable owner ledgers must include their required provenance and reconcile against the owning read contract. Inventory positions require confirmed operations and movement entries; reverse them through the owner contract during cleanup and retain immutable history. Never synthesize a stock balance without movement provenance or delete protected movement history to restore a benchmark baseline. Scope fixture cleanup to exact captured IDs.
 
+## Migration dependency and restore acceptance
+
+When forward-fix SQL references a table, function, role, or constraint created by another migration, assign and document explicit `MigrationPriority` ordering; lexical filename order and the default priority are not a dependency contract. Verify the complete current chain both from a template0 fresh-install path and from a genuine older schema, then run the current migrator again without seed. Keep historical SQL and checksums immutable; correct only the current ordering or add a governed forward fix.
+
+For an encrypted database restore, validate the source and disposable target as different systems. Preserve database object ACLs in the archive; provision cluster roles and runtime credentials separately, with least privilege and `NOBYPASSRLS`. Permit a protected Development source only through explicit opt-in and a target that independently proves disposable ownership and isolated storage. Beyond record counts and FORCE-RLS coverage, authenticate as the restored runtime role, verify a tenant-scoped owner read under RLS, start the application against the restored database and require readiness, then verify exact target, process and artifact cleanup. Database restoration alone is not application recovery evidence.
+
 ## Mobile bearer and CSRF acceptance
 
 Mobile bearer mutations do not carry a browser antiforgery cookie. Keep the existing host policy authoritative: validated bearer-only calls bypass cookie CSRF checks, while cookie-authenticated calls remain protected by the global antiforgery middleware. Do not add unconditional endpoint-level antiforgery checks to bearer-capable device routes. Verify through the real Authorization Code + PKCE flow and a separate HTTP client without browser cookies, then assert that revoking the mobile session denies subsequent device calls.

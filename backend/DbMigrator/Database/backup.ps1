@@ -56,7 +56,9 @@ if ($null -eq $key -and $environmentName -notin @("Development", "Test", "Testin
 try {
     New-Item -ItemType Directory -Force -Path $stagingDirectory | Out-Null
     $version = (Invoke-DockerChecked @("exec", $Container, "pg_dump", "--version")) -join " "
-    Invoke-DockerChecked @("exec", $Container, "pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--no-privileges", "--file=$remotePath", $Database) | Out-Null
+    # Preserve database object ACLs; cluster roles and credentials remain
+    # provisioned separately by the restore environment.
+    Invoke-DockerChecked @("exec", $Container, "pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--file=$remotePath", $Database) | Out-Null
     $restoreList = Invoke-DockerChecked @("exec", $Container, "pg_restore", "--list", $remotePath)
     if ($restoreList.Count -lt 1) { throw "pg_restore produced an empty backup catalog." }
     Invoke-DockerChecked @("cp", "${Container}:$remotePath", $stagingPath) | Out-Null
