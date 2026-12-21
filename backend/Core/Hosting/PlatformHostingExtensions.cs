@@ -225,10 +225,15 @@ public static class PlatformHostingExtensions
             ? new NpgsqlSupportAccessWorkflow(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>())
             : new InMemorySupportAccessWorkflow(provider.GetRequiredService<SupportAccessService>()));
         services.AddSingleton<IImportCheckpointStore, InMemoryImportCheckpointStore>();
-        var entitlementKey = configuration["TODIR_ENTITLEMENT_HMAC_KEY"];
+        var entitlementKey = configuration["TODIR_ENTITLEMENT_HMAC_KEY"]?.Trim();
         var isDevelopment = string.Equals(configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["DOTNET_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(entitlementKey) && isDevelopment) entitlementKey = DevelopmentEntitlementSigning.SigningKey;
-        services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(string.IsNullOrWhiteSpace(entitlementKey) ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { ["current"] = Encoding.UTF8.GetBytes(entitlementKey) }));
+        if (!isDevelopment && (entitlementKey is null || entitlementKey.Length != 64 || entitlementKey.Any(character => !Uri.IsHexDigit(character))))
+            throw new InvalidOperationException("platform.entitlement_hmac_key_invalid");
+        var entitlementKeyBytes = string.IsNullOrWhiteSpace(entitlementKey)
+            ? null
+            : isDevelopment ? Encoding.UTF8.GetBytes(entitlementKey) : Convert.FromHexString(entitlementKey);
+        services.AddSingleton<IEntitlementVerifier>(_ => new HmacEntitlementVerifier(entitlementKeyBytes is null ? new Dictionary<string, byte[]>() : new Dictionary<string, byte[]> { ["current"] = entitlementKeyBytes }));
         services.AddSingleton<IEntitlementGuard, EntitlementGuard>();
         services.AddSingleton<IEntitlementSnapshotStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlEntitlementSnapshotStore(dataSource)

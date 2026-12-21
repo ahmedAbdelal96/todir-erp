@@ -26,6 +26,13 @@ backend/appsettings.Development.json
 # Test, coverage, logs, and generated local workspace output
 artifacts/
 backend/logs/
+
+# OpenTofu provider cache, local state, plans, and uncommitted remote backend target.
+ops/terraform/.terraform/
+ops/terraform/*.tfstate
+ops/terraform/*.tfstate.*
+ops/terraform/*.tfplan
+ops/terraform/*.s3.tfbackend
 TestResults/
 test-results/
 playwright-report/

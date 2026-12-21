@@ -247,3 +247,11 @@ For regulatory submission UI, render only the Compliance owner read contract. Di
 Keep Arabic and English lifecycle translation parity for every Compliance state. Translation-key tests establish copy coverage only; they do not replace real API-backed browser evidence for the persisted lifecycle states, authorization visibility, or final RTL/LTR presentation.
 
 For authenticated lifecycle screenshots, assert the session tenant and membership plus the owner record's legal entity before rendering. Wait for the actual language control after route navigation, then verify the rendered direction, state copy, authorized actions, and safe error in both locales. Reuse deterministic owner records instead of depending on unused historical documents; inspect every final screenshot after the last UI change.
+
+For production-like staging authentication evidence, use a real HTTPS origin and a browser that trusts the staging CA. Inspect Secure/HttpOnly/SameSite cookie attributes, CSRF rejection, exact CORS origins, and security headers on the live boundary. `ignoreHTTPSErrors` may help a local exploratory test but cannot support an HTTPS/session acceptance claim.
+
+For Platform Files signed browser uploads and downloads, keep the CSP and exact bucket CORS origin aligned with the API-issued signed endpoint. Inspect the final signed authority, TLS trust, upload completion state, safe scanner errors, and browser-visible download behavior; never rewrite a private/internal object URL in frontend code or bypass quarantine when storage/scanning is unavailable.
+
+## Commercial release phase policy
+
+For the TODIR commercial release, separate locally executable frontend/API contract work from deployment-environment and statutory/legal/commercial/provider acceptance. Finish local verification in the authorized phase without claiming real HTTPS, cookie, network, Files/scanner, or browser staging acceptance that was not observed. Keep those gates in the canonical plan's single deferred deployment acceptance register. Preserve REL-2-A → REL-2-B → REL-2-C → REL-3 → REL-4 ordering, require a separate mission per phase, and never auto-start the next phase. When staging is available, run one consolidated campaign against the final candidate and reuse unchanged valid browser evidence.

@@ -14,7 +14,7 @@ public sealed class SampleModuleTests
     public void SampleManifestIsRegisteredWithoutMakingTheKernelDependOnItsImplementation()
     {
         var services = new ServiceCollection();
-        services.AddCore(new ConfigurationBuilder().Build());
+        services.AddCore(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ASPNETCORE_ENVIRONMENT"] = "Development" }).Build());
         services.AddSampleModule();
         using var provider = services.BuildServiceProvider();
 

@@ -122,7 +122,11 @@ variable "object_storage_root_password" {
 variable "entitlement_hmac_key" {
   type        = string
   sensitive   = true
-  description = "Ephemeral HMAC key used to verify staging entitlement snapshots."
+  description = "Ephemeral 32-byte random HMAC key encoded as 64 hexadecimal characters for staging entitlement verification."
+  validation {
+    condition     = can(regex("^[A-Fa-f0-9]{64}$", var.entitlement_hmac_key))
+    error_message = "A staging entitlement HMAC key must be 32 random bytes encoded as 64 hexadecimal characters."
+  }
 }
 
 variable "data_protection_certificate_base64" {
@@ -133,6 +137,10 @@ variable "data_protection_certificate_base64" {
 variable "data_protection_certificate_password" {
   type      = string
   sensitive = true
+  validation {
+    condition     = length(var.data_protection_certificate_password) >= 16
+    error_message = "The staging Data Protection certificate password must be at least 16 characters."
+  }
 }
 
 variable "rabbit_tls_directory" {
@@ -142,12 +150,20 @@ variable "rabbit_tls_directory" {
 
 variable "web_tls_directory" {
   type        = string
-  description = "Runner-local directory containing the short-lived staging web certificate and private key."
+  description = "Runner-local directory containing server.crt, server.key, and the staging CA certificate ca.crt."
+  validation {
+    condition     = fileexists(abspath("${var.web_tls_directory}/server.crt")) && fileexists(abspath("${var.web_tls_directory}/server.key")) && fileexists(abspath("${var.web_tls_directory}/ca.crt"))
+    error_message = "web_tls_directory must contain the staging server certificate, key, and trusted CA certificate."
+  }
 }
 
 variable "web_port" {
   type    = number
-  default = 18081
+  default = 18443
+  validation {
+    condition     = var.web_port == 18443
+    error_message = "web_port must remain 18443 so the browser and API use the same signed MinIO endpoint authority."
+  }
 }
 
 variable "web_bind_ip" {
@@ -163,6 +179,50 @@ variable "web_bind_ip" {
 variable "environment_name" {
   type    = string
   default = "staging"
+  validation {
+    condition     = lower(var.environment_name) == "staging"
+    error_message = "This OpenTofu stack is scoped to isolated staging and cannot target Development or Production."
+  }
+}
+
+variable "oauth_signing_certificate_base64" {
+  type        = string
+  sensitive   = true
+  description = "Short-lived staging-only OAuth signing certificate PFX, base64 encoded."
+  validation {
+    condition     = length(var.oauth_signing_certificate_base64) > 0
+    error_message = "A staging OAuth signing certificate is mandatory."
+  }
+}
+
+variable "oauth_signing_certificate_password" {
+  type        = string
+  sensitive   = true
+  description = "Password for the short-lived staging OAuth signing certificate."
+  validation {
+    condition     = length(var.oauth_signing_certificate_password) >= 16
+    error_message = "The staging OAuth signing certificate password must be at least 16 characters."
+  }
+}
+
+variable "oauth_encryption_certificate_base64" {
+  type        = string
+  sensitive   = true
+  description = "Short-lived staging-only OAuth encryption certificate PFX, base64 encoded."
+  validation {
+    condition     = length(var.oauth_encryption_certificate_base64) > 0
+    error_message = "A staging OAuth encryption certificate is mandatory."
+  }
+}
+
+variable "oauth_encryption_certificate_password" {
+  type        = string
+  sensitive   = true
+  description = "Password for the short-lived staging OAuth encryption certificate."
+  validation {
+    condition     = length(var.oauth_encryption_certificate_password) >= 16
+    error_message = "The staging OAuth encryption certificate password must be at least 16 characters."
+  }
 }
 
 variable "failure_injection" {
@@ -183,5 +243,15 @@ variable "image_tag" {
   validation {
     condition     = can(regex("^[0-9a-f]{40}$", var.image_tag))
     error_message = "Staging image_tag must be a full 40-character immutable commit SHA."
+  }
+}
+
+variable "staging_project_name" {
+  type        = string
+  default     = "todir-release-staging"
+  description = "Stable isolated Docker resource prefix reused when staging images advance to another commit."
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,40}$", var.staging_project_name))
+    error_message = "staging_project_name must be a lowercase Docker-safe identifier."
   }
 }

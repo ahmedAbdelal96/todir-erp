@@ -1,9 +1,17 @@
 locals {
-  project = "kernel-${var.image_tag}"
+  project = var.staging_project_name
 }
 
 resource "docker_volume" "data_protection" {
   name = "${local.project}-data-protection"
+}
+
+resource "docker_volume" "object_storage" {
+  name = "${local.project}-object-storage"
+}
+
+resource "docker_volume" "clamav_database" {
+  name = "${local.project}-clamav-database"
 }
 
 resource "docker_network" "private" {
@@ -27,6 +35,8 @@ resource "docker_container" "postgres" {
     timeout  = "5s"
     retries  = 12
   }
+  wait         = true
+  wait_timeout = 120
   networks_advanced {
     name = docker_network.private.name
   }
@@ -49,6 +59,8 @@ resource "docker_container" "rabbitmq" {
     timeout  = "5s"
     retries  = 12
   }
+  wait         = true
+  wait_timeout = 120
   volumes {
     host_path      = var.rabbit_tls_directory
     container_path = "/etc/rabbitmq/tls"
@@ -75,8 +87,13 @@ resource "docker_container" "minio" {
     "MINIO_ROOT_USER=minio-admin",
     "MINIO_ROOT_PASSWORD=${var.object_storage_root_password}",
   ]
+  volumes {
+    volume_name    = docker_volume.object_storage.name
+    container_path = "/data"
+  }
   networks_advanced {
-    name = docker_network.private.name
+    name    = docker_network.private.name
+    aliases = ["minio"]
   }
 }
 
@@ -105,12 +122,43 @@ resource "docker_container" "minio_init" {
     container_path = "/opt/bootstrap/minio-bootstrap.sh"
     read_only      = true
   }
+  volumes {
+    host_path      = abspath("${path.root}/../containers/minio-private-files-cors.xml")
+    container_path = "/tmp/private-files-cors.xml"
+    read_only      = true
+  }
   must_run = false
+  attach   = true
+}
+
+resource "docker_container" "clamav" {
+  name    = "${local.project}-clamav"
+  image   = "clamav/clamav:1.5.4_base-debian13-slim@sha256:c811c2c86ab39282ce0a2edadbe935b837c6792a76f745b08a2bb2246ac03baf"
+  restart = "unless-stopped"
+  healthcheck {
+    test         = ["CMD-SHELL", "clamdscan --ping 2"]
+    interval     = "30s"
+    timeout      = "10s"
+    retries      = 5
+    start_period = "3m"
+  }
+  wait         = true
+  wait_timeout = 600
+  volumes {
+    volume_name    = docker_volume.clamav_database.name
+    container_path = "/var/lib/clamav"
+  }
+  networks_advanced {
+    name    = docker_network.private.name
+    aliases = ["clamav"]
+  }
 }
 
 resource "docker_container" "migrator" {
-  name  = "${local.project}-migrator"
-  image = var.migrator_image
+  name     = "${local.project}-migrator"
+  image    = var.migrator_image
+  must_run = false
+  attach   = true
   env = [
     "TODIR_MIGRATOR_CONNECTION=Host=${docker_container.postgres.name};Database=${var.database_name};Username=postgres;Password=${var.database_admin_password}",
     "TODIR_RUNTIME_PASSWORD=${var.database_runtime_password}",
@@ -132,10 +180,25 @@ resource "docker_container" "api" {
     "TODIR_DATA_PROTECTION_KEYS=/app/keys",
     "TODIR_DATA_PROTECTION_CERTIFICATE_BASE64=${var.data_protection_certificate_base64}",
     "TODIR_DATA_PROTECTION_CERTIFICATE_PASSWORD=${var.data_protection_certificate_password}",
+    "TODIR_OAUTH_SIGNING_CERTIFICATE_BASE64=${var.oauth_signing_certificate_base64}",
+    "TODIR_OAUTH_SIGNING_CERTIFICATE_PASSWORD=${var.oauth_signing_certificate_password}",
+    "TODIR_OAUTH_ENCRYPTION_CERTIFICATE_BASE64=${var.oauth_encryption_certificate_base64}",
+    "TODIR_OAUTH_ENCRYPTION_CERTIFICATE_PASSWORD=${var.oauth_encryption_certificate_password}",
+    "SSL_CERT_FILE=/etc/ssl/certs/staging-web-ca.crt",
+    "SSL_CERT_DIR=/etc/ssl/certs",
     "TODIR_DB_COMMAND_TIMEOUT_SECONDS=15",
     "TODIR_DB_MAX_POOL_SIZE=20",
     "TODIR_ENTITLEMENT_HMAC_KEY=${var.entitlement_hmac_key}",
     "TODIR_DATABASE_CONNECTION=Host=${docker_container.postgres.name};Database=${var.database_name};Username=erp_app;Password=${var.database_runtime_password}",
+    "TODIR_REDIS_ENABLED=false",
+    "TODIR_FILES_BUCKET=private-files",
+    "TODIR_FILES_PUBLIC_ENDPOINT=https://files.localhost:${var.web_port}",
+    "TODIR_FILES_REGION=us-east-1",
+    "TODIR_FILES_ACCESS_KEY=${var.object_storage_access_key}",
+    "TODIR_FILES_SECRET_KEY=${var.object_storage_password}",
+    "TODIR_FILES_SCANNER_HOST=clamav",
+    "TODIR_FILES_SCANNER_PORT=3310",
+    "TODIR_FILES_SCANNER_TIMEOUT_SECONDS=30",
     "TODIR_RABBITMQ_HOST=${docker_container.rabbitmq.name}",
     "TODIR_RABBITMQ_PORT=5671",
     "TODIR_RABBITMQ_VHOST=/erp-staging",
@@ -158,11 +221,16 @@ resource "docker_container" "api" {
     container_path = "/etc/rabbitmq/tls/ca.crt"
     read_only      = true
   }
+  volumes {
+    host_path      = abspath("${var.web_tls_directory}/ca.crt")
+    container_path = "/etc/ssl/certs/staging-web-ca.crt"
+    read_only      = true
+  }
   networks_advanced {
     name    = docker_network.private.name
     aliases = ["api"]
   }
-  depends_on = [docker_container.migrator, docker_container.rabbitmq]
+  depends_on = [docker_container.migrator, docker_container.rabbitmq, docker_container.minio_init, docker_container.clamav]
 }
 
 resource "docker_container" "worker" {
@@ -174,6 +242,7 @@ resource "docker_container" "worker" {
     "TODIR_DB_COMMAND_TIMEOUT_SECONDS=15",
     "TODIR_DB_MAX_POOL_SIZE=20",
     "TODIR_DATABASE_CONNECTION=Host=${docker_container.postgres.name};Database=${var.database_name};Username=erp_app;Password=${var.database_runtime_password}",
+    "TODIR_REDIS_ENABLED=false",
     "TODIR_RABBITMQ_HOST=${docker_container.rabbitmq.name}",
     "TODIR_RABBITMQ_PORT=5671",
     "TODIR_RABBITMQ_VHOST=/erp-staging",
@@ -208,6 +277,7 @@ resource "docker_container" "worker_secondary" {
     "TODIR_DB_COMMAND_TIMEOUT_SECONDS=15",
     "TODIR_DB_MAX_POOL_SIZE=20",
     "TODIR_DATABASE_CONNECTION=Host=${docker_container.postgres.name};Database=${var.database_name};Username=erp_app;Password=${var.database_runtime_password}",
+    "TODIR_REDIS_ENABLED=false",
     "TODIR_RABBITMQ_HOST=${docker_container.rabbitmq.name}",
     "TODIR_RABBITMQ_PORT=5671",
     "TODIR_RABBITMQ_VHOST=/erp-staging",
@@ -218,7 +288,7 @@ resource "docker_container" "worker_secondary" {
     "TODIR_RABBITMQ_CA_CERTIFICATE_PATH=/etc/rabbitmq/tls/ca.crt",
     "TODIR_RABBITMQ_CONSUMER=true",
     "TODIR_MAINTENANCE_INTERVAL_SECONDS=2",
-    "TODIR_FAILURE_INJECTION=poison-message",
+    "TODIR_FAILURE_INJECTION=${var.failure_injection}",
     "TODIR_FAILURE_INJECTION_POISON_MARKER=/tmp/poison-message",
   ]
   volumes {
@@ -239,7 +309,7 @@ resource "docker_container" "web" {
   must_run = false
   ports {
     ip       = var.web_bind_ip
-    internal = 8443
+    internal = 18443
     external = var.web_port
   }
   volumes {
@@ -255,6 +325,7 @@ resource "docker_container" "web" {
   networks_advanced {
     name         = docker_network.private.name
     ipv4_address = var.reverse_proxy_ip
+    aliases      = ["files.localhost"]
   }
   depends_on = [docker_container.api]
 }

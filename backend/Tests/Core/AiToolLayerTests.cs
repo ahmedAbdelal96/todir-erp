@@ -133,7 +133,7 @@ public sealed class AiToolLayerTests
     public void PlatformRegistrationExposesOnlyTheSharedToolCapability()
     {
         var services = new ServiceCollection();
-        services.AddCore(new ConfigurationBuilder().Build());
+        services.AddCore(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ASPNETCORE_ENVIRONMENT"] = "Development" }).Build());
         using var provider = services.BuildServiceProvider();
 
         Assert.IsType<DeterministicAiToolLayer>(provider.GetRequiredService<IAiToolLayer>());
