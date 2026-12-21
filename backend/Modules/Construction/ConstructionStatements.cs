@@ -67,6 +67,33 @@ public static class ConstructionStatementsExtensions
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireModuleRead("construction", "construction.statement.read");
+        group.MapGet("/statement-sources", async (
+            Guid legalEntityId, Guid projectId, string kind, string category, string currencyCode, int? page, int? pageSize,
+            HttpContext http, IProjectStatementReader projects, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            if (kind is not ("ActualCost" or "OpenCommitment" or "ForecastEtc" or "ForecastEac")
+                || string.IsNullOrWhiteSpace(category) || category.Length > 100
+                || currencyCode.Length != 3 || currencyCode.Any(c => !char.IsAsciiLetter(c))) return Results.BadRequest();
+            if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantValue)
+                || !Guid.TryParse(http.User.FindFirstValue("membership_id"), out var membership)
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.Unauthorized();
+            if (Guid.TryParse(http.User.FindFirstValue("legal_entity_id"), out var selectedEntity) && selectedEntity != legalEntityId)
+                return Results.Forbid();
+            var tenant = new TenantId(tenantValue);
+            var subject = await subjects.LoadAsync(tenant, membership, ct);
+            if (subject is null) return Results.Unauthorized();
+            bool Allowed(string permission) => authorizer.Authorize(subject, permission,
+                PermissionScope.ForLegalEntity(tenant, new LegalEntityId(legalEntityId)))
+                || authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
+            if (!Allowed("construction.statement.read") || !Allowed("projects.read") || !Allowed("construction.finance.read"))
+                return Results.Forbid();
+            var sourcePermission = kind is "ActualCost" or "OpenCommitment" ? "projects.cost.read" : "projects.forecast.read";
+            if (!Allowed(sourcePermission)) return Results.Forbid();
+            var sources = await projects.ReadStatementSourcesAsync(tenant, legalEntityId, projectId, actor, membership,
+                kind, category, currencyCode, page ?? 1, pageSize ?? 25, ct);
+            return sources is null ? Results.NotFound() : Results.Ok(sources);
+        }).RequireModuleRead("construction", "construction.statement.read");
         group.MapGet("/portfolio", async (Guid legalEntityId, string? search, HttpContext http,
             ConstructionStatements statements, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

@@ -160,6 +160,30 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             actor.MembershipId, permissions, true, CancellationToken.None);
         Assert.NotNull(inconsistentStatement);
         Assert.Contains("ForecastCommitmentConflict", inconsistentStatement.Issues);
+
+        var sourceReader = factory.Services.GetRequiredService<IProjectStatementReader>();
+        var costSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None);
+        Assert.NotNull(costSources);
+        var costSource = Assert.Single(costSources.Items);
+        Assert.Equal(100_000m, costSource.Amount);
+        Assert.Equal("construction", costSource.SourceModule);
+        Assert.Equal("AcceptanceActual", costSource.SourceType);
+
+        var commitmentSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "OpenCommitment", "Commitment", "EGP", 1, 25, CancellationToken.None);
+        Assert.NotNull(commitmentSources);
+        Assert.Equal(120_000m, Assert.Single(commitmentSources.Items).Amount);
+
+        var forecastSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "ForecastEac", "EAC", "EGP", 1, 25, CancellationToken.None);
+        Assert.NotNull(forecastSources);
+        var forecastSource = Assert.Single(forecastSources.Items);
+        Assert.Equal(170_000m, forecastSource.Amount);
+        Assert.Equal(inconsistent.VersionNo, forecastSource.VersionNumber);
+
+        Assert.Null(await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None));
     }
 
     [Fact(DisplayName = "Construction customer certificate billing binds source, partial amount and replay")]
