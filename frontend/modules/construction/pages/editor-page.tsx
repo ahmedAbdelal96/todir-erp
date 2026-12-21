@@ -209,8 +209,10 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
     <TextField key={key} label={text("fields." + key)} value={String(details[key] ?? "")} {...(type ? { type } : {})} isRequired={required}
       onChange={value => change(key, value as never)} />;
   const decimal = (key: "quantity" | "amount", required = false) => <DecimalField label={text("fields." + key)} value={details[key]} required={required} onChange={value => change(key, value)} />;
-  const ref = (kind: ReferenceKind, label: string, value: string, onChange: (value: string) => void, required = false, role?: "Customer" | "Supplier", purchaseOrderId?: string) =>
+  const ref = (kind: ReferenceKind, label: string, value: string, onChange: (value: string) => void, required = false,
+    role?: "Customer" | "Supplier", purchaseOrderId?: string, validateRequiredInForm = false) =>
     <ReferencePicker kind={kind} label={text("fields." + label)} value={value} onChange={onChange} required={required}
+      {...(validateRequiredInForm ? { validationBehavior: "aria" as const } : {})}
       {...(role ? { role } : {})} {...(projectId && kind !== "projects" ? { projectId } : {})} {...(siteId ? { siteId } : {})}
       {...(contractId && kind === "contract-lines" ? { contractId } : {})} {...(purchaseOrderId ? { purchaseOrderId } : {})} />;
   const renderLine = (line: Line, index: number) => {
@@ -264,7 +266,9 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
           <TextField label={text("fields.name")} value={name} isRequired isDisabled={Boolean(record)} onChange={value => { setDirty(true); setName(value); }} />
           {collection === "sites" && <TextField label={text("fields.siteCode")} value={siteCode} isRequired onChange={value => { setDirty(true); setSiteCode(value); }} />}
           {collection !== "opening-batches" && ref("projects", "project", projectId, setHeaderProject, collection !== "estimates")}
-          {collection !== "sites" && collection !== "opening-batches" && (collection !== "estimates" || projectId) && ref("sites", "site", siteId, value => { setDirty(true); setSiteId(value); }, collection === "activities" || collection === "work-packages")}
+          {collection !== "sites" && collection !== "opening-batches" && (collection !== "estimates" || projectId) &&
+            ref("sites", "site", siteId, value => { setDirty(true); setSiteId(value); }, collection === "activities" || collection === "work-packages", undefined, undefined,
+              collection === "activities" || collection === "work-packages")}
           {collection === "estimates" && ref("parties", "party", details.customerPartyId ?? "", value => change("customerPartyId", value), true, "Customer")}
           {(collection === "work-packages" || collection === "certificates" || collection === "activities" || collection === "opening-batches") &&
             ref("contracts", "contract", contractId, setHeaderContract, collection === "work-packages" || collection === "certificates")}

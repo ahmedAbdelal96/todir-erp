@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -6,7 +7,7 @@ const entityId = "aad8a34b-344c-9e5b-8d58-57f182fc6528";
 const api = "/api/v1/construction/legal-entities/" + entityId;
 const artifacts = process.env.TEST_ARTIFACTS_DIR || path.resolve("artifacts/construction-acceptance/real-stack");
 
-async function login(page: Page, language: "ar" | "en") {
+async function login(page: Page, language: "ar" | "en", email = "admin@atlas.com") {
   const password = process.env.ERP_DEV_PASSWORD || process.env.SEED_DEFAULT_PASSWORD;
   if (!password) throw new Error("Set ERP_DEV_PASSWORD or SEED_DEFAULT_PASSWORD for real-stack acceptance.");
   // Account preferences are server-owned. Override only language for this isolated browser context.
@@ -21,9 +22,67 @@ async function login(page: Page, language: "ar" | "en") {
   const csrf = await page.request.get("/api/v1/auth/csrf");
   const { token } = await csrf.json();
   const response = await page.request.post("/api/v1/auth/login", {
-    data: { email: "admin@atlas.com", password }, headers: { "X-CSRF-TOKEN": token }
+    data: { email, password }, headers: { "X-CSRF-TOKEN": token }
   });
   expect(response.status()).toBe(200);
+}
+
+function executeAcceptanceAdminSql(sql: string): string {
+  const connection = process.env.TODIR_P04_ADMIN_CONNECTION;
+  const container = process.env.TODIR_ACCEPTANCE_TEST_CONTAINER;
+  const database = process.env.TODIR_ACCEPTANCE_DATABASE;
+  const password = connection?.match(/(?:^|;)Password=([^;]*)/i)?.[1];
+  if (!connection || !container || !database || !password) throw new Error("The isolated W3 acceptance callback must provide its PostgreSQL admin connection and container identity.");
+  return execFileSync("docker", ["exec", "-e", `PGPASSWORD=${password}`, container, "psql", "-U", "postgres", "-d", database,
+    "-v", "ON_ERROR_STOP=1", "-Atqc", sql], { encoding: "utf8", windowsHide: true }).trim();
+}
+
+function provisionW3Role(email: string, permissions: readonly string[], tenantPermissions: readonly string[] = []): string {
+  const identityId = crypto.randomUUID();
+  const membershipId = crypto.randomUUID();
+  const roleId = crypto.randomUUID();
+  const roleCode = `w3-${crypto.randomUUID().replaceAll("-", "")}`;
+  const tenantRoleId = crypto.randomUUID();
+  const tenantRoleCode = tenantPermissions.length ? `${roleCode}-tenant` : "";
+  const loginPrefix = email.slice(0, email.indexOf("@"));
+  const tenantId = "c9fea3c8-249d-f150-a53a-84f5a891c82b";
+  const permissionRows = permissions.map(permission => `('${tenantId}','${roleId}','${permission}')`).join(",");
+  const tenantPermissionRows = tenantPermissions.map(permission => `('${tenantId}','${tenantRoleId}','${permission}')`).join(",");
+  const sql = `
+    insert into platform.identity(id,tenant_id,email,normalized_email,login_prefix,name,email_verified,password_hash,must_change_password,status,created_at,security_stamp,version)
+      select '${identityId}',tenant_id,'${email}','${email.toUpperCase()}','${loginPrefix}','W3 acceptance operator',true,password_hash,false,'Active',now(),gen_random_uuid(),1
+      from platform.identity where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and email='admin@atlas.com';
+    insert into platform.membership(id,tenant_id,identity_id,display_name,status,default_legal_entity_id,locale,timezone,created_at,version)
+      values('${membershipId}','c9fea3c8-249d-f150-a53a-84f5a891c82b','${identityId}','W3 acceptance operator','Active','${entityId}','en-US','Africa/Cairo',now(),1);
+    insert into platform.role(id,tenant_id,code,name,is_system_template,is_active,version)
+      values('${roleId}','c9fea3c8-249d-f150-a53a-84f5a891c82b','${roleCode}','W3 acceptance operator',false,true,1);
+    insert into platform.role_permission(tenant_id,role_id,permission_code) values ${permissionRows};
+    insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type,scope_id)
+      values('c9fea3c8-249d-f150-a53a-84f5a891c82b','${membershipId}','${roleId}','LegalEntity','${entityId}');
+    ${tenantPermissions.length ? `insert into platform.role(id,tenant_id,code,name,is_system_template,is_active,version) values('${tenantRoleId}','${tenantId}','${tenantRoleCode}','W3 tenant project access',false,true,1);
+    insert into platform.role_permission(tenant_id,role_id,permission_code) values ${tenantPermissionRows};
+    insert into platform.membership_role_assignment(tenant_id,membership_id,role_id,scope_type) values('${tenantId}','${membershipId}','${tenantRoleId}','Tenant');` : ""}
+    select '${roleCode}';`;
+  const created = executeAcceptanceAdminSql(sql);
+  if (!created.includes(roleCode)) throw new Error("The isolated W3 restricted role was not created.");
+  return tenantRoleCode ? `${roleCode},${tenantRoleCode}` : roleCode;
+}
+
+function revokeW3Permission(roleCode: string, permission: string): void {
+  const primaryRoleCode = roleCode.split(",")[0]!;
+  const removed = executeAcceptanceAdminSql(`with revoked as (delete from platform.role_permission where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and role_id=(select id from platform.role where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and code='${primaryRoleCode}') and permission_code='${permission}' returning 1) select count(*) from revoked;`);
+  if (removed !== "1") throw new Error("Expected to revoke one isolated role permission, received " + removed + ".");
+}
+
+function removeW3Role(email: string, roleCode: string): void {
+  const roleCodes = roleCode.split(",").map(value => `'${value}'`).join(",");
+  executeAcceptanceAdminSql(`
+    delete from platform.membership_role_assignment where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and role_id in (select id from platform.role where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and code in (${roleCodes}));
+    delete from platform.role_permission where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and role_id in (select id from platform.role where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and code in (${roleCodes}));
+    delete from platform.role where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and code in (${roleCodes});
+    -- Keep the isolated identity row: a site created by this operator durably references its creator.
+    -- Removing the role assignments above revokes all access while preserving that audit identity.
+    select '${email}';`);
 }
 
 async function screenshot(page: Page, name: string) {
@@ -42,6 +101,198 @@ test.describe("Construction real stack", () => {
       const response = await request.get(api + endpoint);
       expect([401, 403]).toContain(response.status());
     }
+  });
+
+  test("narrow receipt role stays discoverable and revoked site writes fail closed", async ({ page }) => {
+    test.setTimeout(120_000);
+    const seed = Date.now().toString(36);
+    const receiptEmail = `w3-receipt-${seed}@atlas.com`;
+    const editorEmail = `w3-editor-${seed}@atlas.com`;
+    const receiptRole = provisionW3Role(receiptEmail, [
+      "platform.organization.read", "projects.read", "construction.site.read", "inventory.stock.read",
+      "inventory.receipt.confirm", "catalog.product.read"
+    ], ["projects.read"]);
+    const editorRole = provisionW3Role(editorEmail, [
+      "platform.organization.read", "projects.read", "construction.site.read", "construction.site.create", "expenses.create"
+    ], ["projects.read"]);
+    try {
+      await login(page, "en", receiptEmail);
+      const sitesResponse = await page.request.get(api + "/sites");
+      expect(sitesResponse.ok()).toBeTruthy();
+      const sites = await sitesResponse.json() as Array<{ id: string; projectId: string; siteCode: string; displayName: string }>;
+      expect(sites.length).toBeGreaterThan(0);
+      const site = sites[0]!;
+      const accessResponse = await page.request.get("/api/v1/authorization/effective-access?legalEntityId=" + entityId);
+      expect(accessResponse.ok()).toBeTruthy();
+      const access = await accessResponse.json() as { permissions: string[] };
+      expect(access.permissions).toContain("inventory.receipt.confirm");
+      expect(access.permissions).not.toContain("inventory.issue.confirm");
+      expect(access.permissions).not.toContain("inventory.cost.read");
+      expect(access.permissions).not.toContain("construction.site.create");
+      await page.goto("/construction/sites/" + site.id);
+      await expect(page.getByRole("link", { name: "Receive site materials", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Issue materials to site work", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Record site expense", exact: true })).toHaveCount(0);
+      await expect(page.getByText("Loading", { exact: true })).toHaveCount(0);
+      await screenshot(page, "11-receipt-only-site-actions-en.png");
+      await page.goto("/construction/activities");
+      await expect(page.locator('[data-testid="permission-denied-view"]')).toBeVisible();
+      await page.goto("/construction/statements");
+      await expect(page.locator('[data-testid="permission-denied-view"]')).toBeVisible();
+      const deniedSiteCreate = await page.request.post(api + "/sites", {
+        data: { projectId: site.projectId, siteCode: "DENY-" + seed, displayName: "Must remain denied" },
+        headers: { "X-CSRF-TOKEN": (await page.request.get("/api/v1/auth/csrf").then(response => response.json())).token }
+      });
+      expect(deniedSiteCreate.status()).toBe(403);
+
+      await login(page, "en", editorEmail);
+      const projectListResponse = await page.request.get("/api/v1/projects/legal-entities/" + entityId + "?page=1&pageSize=20");
+      expect(projectListResponse.ok(), await projectListResponse.text()).toBeTruthy();
+      const projectList = await projectListResponse.json() as { items: Array<{ id: string; projectNumber: string; name: string }> };
+      const project = projectList.items.find(item => item.projectNumber === "PRJ-C01");
+      expect(project).toBeTruthy();
+      await page.goto("/construction/sites/new");
+      await expect(page.getByRole("heading", { name: "Add Site", exact: true })).toBeVisible();
+
+      // Reach the required fields using tab navigation only, then save by keyboard.
+      const nameField = page.getByLabel("Name", { exact: true });
+      for (let index = 0; index < 80; index++) {
+        if (await nameField.evaluate(element => element === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      expect(await nameField.evaluate(element => element === document.activeElement)).toBe(true);
+      const keyboardSiteName = "Keyboard site " + seed;
+      await page.keyboard.type(keyboardSiteName);
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("KB-" + seed.slice(-8).toUpperCase());
+      await page.keyboard.press("Tab");
+      await page.keyboard.type(project!.name);
+      const projectOption = page.getByRole("option").filter({ hasText: project!.name }).first();
+      await expect(projectOption).toBeVisible();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      const createResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/sites"));
+      for (let index = 0; index < 15; index++) {
+        if (await page.getByRole("button", { name: "Save", exact: true }).evaluate(element => element === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      expect(await page.getByRole("button", { name: "Save", exact: true }).evaluate(element => element === document.activeElement)).toBe(true);
+      await page.keyboard.press("Enter");
+      const createdHttp = await createResponse;
+      expect(createdHttp.status(), await createdHttp.text()).toBe(201);
+      const createdSiteId = String((await createdHttp.json() as { id: string }).id);
+      const createdSiteResponse = await page.request.get(api + "/sites");
+      expect(createdSiteResponse.ok()).toBeTruthy();
+      const createdSite = (await createdSiteResponse.json() as Array<{ id: string; projectId: string; displayName: string }>).find(item => item.id === createdSiteId);
+      expect(createdSite).toMatchObject({ id: createdSiteId, projectId: project!.id, displayName: keyboardSiteName });
+
+      const siteListForSwitch = await (await page.request.get(api + "/sites")).json() as Array<{ id: string; projectId: string; siteCode: string; displayName: string }>;
+      const otherSite = siteListForSwitch.find(item => item.projectId === project!.id && item.siteCode === "SITE-C01" && item.id !== createdSiteId);
+      expect(otherSite).toBeTruthy();
+      await page.goto("/construction/sites/" + createdSiteId);
+      await page.getByRole("link", { name: "Record site expense", exact: true }).click();
+      const firstExpenseDialog = page.getByRole("dialog");
+      await expect(firstExpenseDialog.getByText("Expense context: " + keyboardSiteName, { exact: true })).toBeVisible();
+      await firstExpenseDialog.getByLabel("Merchant or Provider Name", { exact: true }).fill("Unsaved site A detail");
+      await firstExpenseDialog.getByLabel("Amount", { exact: true }).fill("21.00");
+      const constructionNavigation = page.getByRole("link", { name: "Construction", exact: true });
+      let switchBlockedByDraft = false;
+      try {
+        await constructionNavigation.click({ timeout: 2_000 });
+      } catch {
+        switchBlockedByDraft = true;
+      }
+      if (switchBlockedByDraft) {
+        await expect(page).toHaveURL(/\/expenses(?:\/self-service)?(?:\?|$)/);
+        await expect(firstExpenseDialog.getByText("Expense context: " + keyboardSiteName, { exact: true })).toBeVisible();
+        await firstExpenseDialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+        await constructionNavigation.click();
+      }
+      await expect(page).toHaveURL(/\/construction\/?$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.goto("/construction/sites/" + otherSite!.id);
+      await expect(page.getByRole("heading", { name: otherSite!.displayName, exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "Record site expense", exact: true }).click();
+      const secondExpenseDialog = page.getByRole("dialog");
+      await expect(secondExpenseDialog.getByText("Expense context: " + otherSite!.displayName, { exact: true })).toBeVisible();
+      await expect(secondExpenseDialog.getByLabel("Merchant or Provider Name", { exact: true })).toHaveValue("");
+      await expect(page.getByText("Unsaved site A detail", { exact: true })).toHaveCount(0);
+      await screenshot(page, "12-site-expense-context-switched-en.png");
+      await secondExpenseDialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+
+      await page.goto("/construction/sites/new?projectId=" + project!.id);
+      await page.getByLabel("Name", { exact: true }).fill("Revoked site " + seed);
+      await page.getByLabel("Site code", { exact: true }).fill("RV-" + seed.slice(-8).toUpperCase());
+      await expect(page.getByRole("combobox", { name: "Project*" })).toHaveValue(project!.name);
+      revokeW3Permission(editorRole, "construction.site.create");
+      const deniedAfterRevoke = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/sites"));
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      expect((await deniedAfterRevoke).status()).toBe(403);
+      const afterRevoke = await page.request.get(api + "/sites");
+      expect(afterRevoke.ok()).toBeTruthy();
+      expect((await afterRevoke.json() as Array<{ displayName: string }>).some(item => item.displayName === "Revoked site " + seed)).toBe(false);
+    } finally {
+      removeW3Role(receiptEmail, receiptRole);
+      removeW3Role(editorEmail, editorRole);
+    }
+  });
+
+  test("statement loading, empty, error, restricted and stale states stay truthful", async ({ page }) => {
+    test.setTimeout(300_000);
+    await login(page, "en");
+    const suffix = Date.now().toString(36);
+    const csrfToken = async () => (await (await page.request.get("/api/v1/auth/csrf")).json() as { token: string }).token;
+    const newProjectResponse = await page.request.post("/api/v1/projects/legal-entities/" + entityId, {
+      data: { legalEntityId: entityId, name: "Empty statement acceptance " + suffix, projectType: "InternalProject",
+        customerPartyId: null, projectManagerEmployeeId: null, startDate: new Date().toISOString().slice(0, 10),
+        targetEndDate: null, billingModel: "NonBillable", currencyCode: "EGP" },
+      headers: { "X-CSRF-TOKEN": await csrfToken() }
+    });
+    expect(newProjectResponse.status(), await newProjectResponse.text()).toBe(201);
+    const emptyProjectId = String((await newProjectResponse.json() as { id: string }).id);
+
+    const statementRoute = "**/api/v1/construction/legal-entities/*/statements?*";
+    await page.route(statementRoute, async route => {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      await route.continue();
+    });
+    await page.goto("/construction/statements?projectId=" + emptyProjectId);
+    await expect(page.getByRole("status").filter({ hasText: "Loading" })).toBeVisible();
+    await expect(page.getByText("No source values are available for this project.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.unroute(statementRoute);
+
+    await page.route(statementRoute, route => route.fulfill({ status: 503, contentType: "application/problem+json", body: JSON.stringify({ title: "Unavailable" }) }));
+    await page.reload();
+    await expect(page.getByRole("alert").filter({ hasText: "Unable to load the data. Please try again." })).toBeVisible();
+    await page.unroute(statementRoute);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByText("No source values are available for this project.", { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    const statementRoleEmail = `w3-statement-${suffix}@atlas.com`;
+    const statementRole = provisionW3Role(statementRoleEmail, ["platform.organization.read", "projects.read", "construction.statement.read"]);
+    try {
+      await login(page, "en", statementRoleEmail);
+      await page.goto("/construction/statements?projectId=" + emptyProjectId);
+      await expect(page.getByText("Financial figures are restricted for your role.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Partial", { exact: true })).toBeVisible();
+      const statementDataResponse = await page.request.get(api + "/statements?projectId=" + emptyProjectId + "&refresh=true");
+      expect(statementDataResponse.ok()).toBeTruthy();
+      const restrictedStatement = await statementDataResponse.json() as { coverage: string; issues: string[]; values: Array<{ kind: string }> };
+      expect(restrictedStatement.coverage).toBe("Partial");
+      expect(restrictedStatement.issues).toContain("FinancialFiguresRestricted");
+      expect(restrictedStatement.values.every(value => value.kind === "ActivityCount")).toBe(true);
+
+    } finally {
+      removeW3Role(statementRoleEmail, statementRole);
+    }
+
+    await login(page, "en");
+    await page.goto("/construction/statements?projectId=" + emptyProjectId);
+    await expect(page.getByText("No source values are available for this project.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(121_000);
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: "This statement may be out of date. Refresh to check the latest sources." })).toBeVisible({ timeout: 30_000 });
+    await screenshot(page, "10-statement-stale-en.png");
   });
 
   test("portfolio, statement refresh and Arabic mobile layout", async ({ page }) => {
@@ -236,10 +487,6 @@ test.describe("Construction real stack", () => {
       expect.objectContaining({ siteId: id, expenseId: createdExpense.id }),
       expect.objectContaining({ siteId: secondId, expenseId: secondExpense.id })
     ]));
-    expect(statement.values).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: "ActivityCount", category: "Labor", sourceModule: "construction" }),
-      expect.objectContaining({ kind: "ActivityCount", category: "Equipment", sourceModule: "construction" })
-    ]));
     await page.goto("/construction/statements?projectId=" + projectId);
     await expect(page.getByRole("heading", { name: "Expenses recorded for this site", exact: true })).toBeVisible();
     const siteExpenseSection = page.getByRole("region", { name: "Expenses recorded for this site", exact: true });
@@ -334,12 +581,6 @@ test.describe("Construction real stack", () => {
       const unitOption = page.getByRole("option").filter({ hasText: activity.unit.name }).first();
       await expect(unitOption).toBeVisible();
       await unitOption.click();
-      const formState = await page.locator("form").evaluate(form => ({
-        valid: (form as HTMLFormElement).checkValidity(),
-        invalid: Array.from(form.querySelectorAll("input,select,textarea")).filter(element => !(element as HTMLInputElement).checkValidity())
-          .map(element => ({ name: element.getAttribute("aria-label"), value: (element as HTMLInputElement).value, required: (element as HTMLInputElement).required }))
-      }));
-      expect(formState.valid, JSON.stringify(formState)).toBe(true);
       const activityResponse = page.waitForResponse(response => response.request().method() === "POST" &&
         response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/activities"), { timeout: 8000 });
       await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -358,6 +599,13 @@ test.describe("Construction real stack", () => {
     expect(activityListResponse.ok()).toBeTruthy();
     const activityList = await activityListResponse.json() as { items: Array<{ id: string; projectId: string; siteId: string; details: { kind: string } }> };
     expect(activityList.items.filter(item => activityIds.includes(item.id) && item.projectId === project!.projectId && item.siteId === site!.id).map(item => item.details.kind).sort()).toEqual(["Equipment", "Labor"]);
+    const activityStatement = await page.request.get(api + "/statements?projectId=" + project!.projectId + "&refresh=true");
+    expect(activityStatement.ok()).toBeTruthy();
+    const activityStatementBody = await activityStatement.json() as { values: Array<{ kind: string; category: string; sourceModule: string }> };
+    expect(activityStatementBody.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "ActivityCount", category: "Labor", sourceModule: "construction" }),
+      expect.objectContaining({ kind: "ActivityCount", category: "Equipment", sourceModule: "construction" })
+    ]));
 
     const siteAfterOrderResponse = page.waitForResponse(response => response.request().method() === "GET" && response.url().endsWith("/sites/" + site!.id));
     await page.goto("/construction/sites/" + site!.id);

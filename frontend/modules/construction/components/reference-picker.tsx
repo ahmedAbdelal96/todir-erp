@@ -9,10 +9,11 @@ import { useConstructionScope, useConstructionText } from "./workspace.tsx";
 export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations";
 
 export function ReferencePicker({
-  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, required = false
+  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, required = false, validationBehavior
 }: {
   kind: ReferenceKind; label: string; value: string; onChange: (value: string) => void;
   role?: "Customer" | "Supplier"; projectId?: string; siteId?: string; contractId?: string; purchaseOrderId?: string; productVariantId?: string; required?: boolean;
+  validationBehavior?: "native" | "aria";
 }) {
   const { entityId, scopeKey } = useConstructionScope();
   const text = useConstructionText();
@@ -53,6 +54,7 @@ export function ReferencePicker({
     <div>
       <ComboBox
         label={label} selectedKey={value || null} options={displayOptions} isRequired={required} inputValue={search} showSearchHeader={false}
+        {...(validationBehavior ? { validationBehavior } : {})}
         isDisabled={!enabled} isLoading={query.isFetching} onInputChange={next => {
           setSearch(next);
           const current = selected ?? options.find(option => option.id === value);
