@@ -40,6 +40,57 @@ Use the recovery sequence below only on an approved isolated recovery target. Do
 
 Any checksum mismatch, wrong legal-entity reference, unexpected missing/extra object, foreign object, untrusted key, failed RLS/readiness, migration drift, or unresolved external outcome is a hard stop. No direct SQL balancing, attachment re-keying, blind message replay or cleanup of unowned resources is permitted. Actual combined recovery remains unaccepted until this sequence is executed on an approved isolated environment.
 
+### Executable Platform Files verification
+
+Existing database backup entrypoints remain `backend/DbMigrator/Database/backup.ps1`, `restore-verify.ps1`, and `pitr-recovery-drill.ps1`. They do not back up private object bytes. Platform Files previously had owner reference checks and S3 upload/read/delete, but no object inventory or recovery comparison command. `backend/DbMigrator/Database/verify-file-recovery.ps1` now supplies a read-only tenant-scoped verification boundary: it reads Platform `file_record` metadata through PostgreSQL `erp_app` with RLS context, lists the matching S3 tenant prefix, streams each object through SHA-256 without writing plaintext to disk, and compares keys, sizes, hashes, tenant ownership and upload lifecycle state. `file-recovery-verification.helpers.ps1` contains the pure validation and source/isolated-target reconciliation used by the script.
+
+Prepare a source manifest only after writes are fenced and after the approved provider has established an immutable object backup/version boundary. Required PostgreSQL environment: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER=erp_app`, `PGPASSFILE`, and `PGSSLMODE=verify-full` for remote hosts. Required S3 environment: an approved credential provider, `AWS_REGION`, and optional HTTPS `AWS_ENDPOINT_URL_S3`. Credentials must not be placed on command lines or in manifests. Example source capture:
+
+```powershell
+$tenantId = [Guid]$env:TODIR_REL3_TENANT_ID
+$sourceBucket = $env:TODIR_REL3_SOURCE_BUCKET
+$sourceDatabase = $env:PGDATABASE
+$runId = [Guid]::NewGuid().ToString('N')
+pwsh -NoProfile -File backend/DbMigrator/Database/verify-file-recovery.ps1 `
+  -Mode Capture -TenantId $tenantId -Bucket $sourceBucket `
+  -SourceDatabase $sourceDatabase -MaximumObjects 1000 `
+  -OutputPath "artifacts/recovery/$runId-source-files.json"
+```
+
+After the approved provider restores object bytes into a different private target bucket and the database has been restored to a unique `recovery_verify_<8-40-hex>` database, set `PGDATABASE` to that target and compare:
+
+```powershell
+$env:PGDATABASE = $env:TODIR_REL3_TARGET_DATABASE
+if ([string]::IsNullOrWhiteSpace($env:PGDATABASE)) { throw 'Set TODIR_REL3_TARGET_DATABASE to the isolated recovery_verify_<hex> database.' }
+$targetBucket = $env:TODIR_REL3_TARGET_BUCKET
+pwsh -NoProfile -File backend/DbMigrator/Database/verify-file-recovery.ps1 `
+  -Mode Compare -TenantId $tenantId -Bucket $targetBucket `
+  -SourceDatabase $sourceDatabase -ExpectedManifestPath "artifacts/recovery/$runId-source-files.json" `
+  -IsolatedRecoveryTarget -MaximumObjects 1000 `
+  -OutputPath "artifacts/recovery/$runId-target-files.json"
+```
+
+The command refuses a shared Development database as its recovery target, a shared source/target database or bucket, cross-tenant object keys, missing/extra objects, size/hash drift, duplicate references and non-terminal file records. It never copies, deletes or restores objects. It validates Platform file-record-to-object references only; each business owner must separately verify its record-to-file ownership through the existing owner capability. Provider-native backup, version IDs, point-in-time coordination and restore remain deployment/provider acceptance. Raise `-MaximumObjects` only after measuring a justified tenant scope and available resources.
+
+### Authenticated mixed-owner workload preparation
+
+The existing platform performance benchmark is a local Development-database benchmark with a disposable database clone. It is useful inherited evidence but is not a staging workload: it lacks a complete Sales/Purchasing/Inventory/Invoicing/Payments scenario with scoped read/write, idempotent replay, owner read-back, cleanup and cross-scope denial. `backend/Tests/Performance/mixed-owner-workload.ps1` now runs that configurable contract against one exact HTTPS staging origin. The protected scenario JSON must identify at least three existing test-owned scoped identities across two tenants, including two separately authorized legal entities in one tenant, one bounded read and one owner-created/write-readback-cleanup operation for each required owner, and both tenant and legal-entity denial probes. Its idempotency replay can use the existing Inventory opening-batch contract: `POST /api/v1/inventory/legal-entities/{entityId}/opening-stock/batches` with a stable `CreateOpeningStockBatchRequest.IdempotencyKey`, followed by concurrent same-key/same-body requests and the existing `GET .../batches/by-idempotency-key?key=...` owner readback. Use a deterministic test-owned scope and stable body/key so reruns recover the same batch instead of creating an exhaustible sequence. Other writes require explicit owner cleanup routes. The manifest stores password environment-variable names only; passwords remain in the protected process environment. Each replay must return the original persisted ID.
+
+The manifest operation records use: `owner` (`Sales`, `Purchasing`, `Inventory`, `Invoicing`, `Payments`), `name`, `kind` (`read`/`write`), `method`, `path`, `tenantId`, `legalEntityId`, `identity`, and for writes `body`, `responseIdPath`, `readBackPath`, `readBackIdPath`, plus either a documented `idempotencyReplay`/`stableIdempotencyKey`/`idempotencyKey` contract or an owner `cleanupMethod`/`cleanupPath`. `{{legalEntityId}}`, `{{recordId}}`, and `{{runId}}` are the only supported placeholders. The manifest needs at least three scoped identities: two tenants, plus two separately authorized legal entities within one tenant. Each isolation probe declares `scope` (`tenant` or `legalEntity`), authenticated `identity`, target tenant/entity, internal API `path`, and denial-only expected HTTP statuses (`401`, `403`, or `404`). Tenant probes target a second fixture tenant; legal-entity probes target a second entity in the same tenant that is outside the authenticated identity. Both isolation probe types are required. The runner validates both tenant and entity membership after login, bounds read concurrency, runs a write once, replays only the explicitly declared idempotent write concurrently, verifies owner read-back, applies owner cleanup, and records denial results without persisting response bodies.
+
+After the environment owner has supplied an isolated staging API and the scenario fixture manifest, set `TODIR_REL3_API_ORIGIN` and the password variables named by that manifest through the approved secret channel. The exact bounded command is:
+
+```powershell
+$runId = [Guid]::NewGuid().ToString('N')
+pwsh -NoProfile -File backend/Tests/Performance/mixed-owner-workload.ps1 `
+  -ApiBaseUrl $env:TODIR_REL3_API_ORIGIN `
+  -ScenarioManifestPath artifacts/performance/rel3-mixed-owner-scenario.json `
+  -Concurrency '1,2,4' -RequestsPerReadOperation 2 -DurationSeconds 120 `
+  -OutputPath "artifacts/performance/rel3-mixed-owner-$runId.json"
+```
+
+This runner enforces at least 4 GiB Windows commit headroom, an HTTPS origin matching the Staging manifest, tenant/legal-entity session scope, bounded concurrency and request counts, same-key concurrent replay, owner read-back, owner cleanup and tenant/legal-entity denial. Its JSON contains sanitized status, latency, error and reconciliation outcomes. It is not a load/stress benchmark and does not set approved capacity targets. No staging scenario fixture or runtime execution is claimed by the local harness preparation.
+
 ## Incident triage and recovery order
 
 1. Record UTC start, reporter, affected release SHA, symptom, tenant-safe correlation ID and current dependency health. Do not place invoice IDs, credentials, tokens, signed URLs, payloads or customer data in alert labels or public incident channels.
