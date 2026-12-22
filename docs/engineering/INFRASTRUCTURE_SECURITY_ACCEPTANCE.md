@@ -46,6 +46,12 @@ Status: local hardening scope accepted only after the final local gates below. T
 
 ## REL-2-A staging execution checkpoint
 
+## REL-2-B source-security checkpoint — acceptance pending
+
+Platform protected-value lookup now requires tenant and legal-entity IDs and uses both in its configuration lookup key. Compliance propagates the authenticated/request owner scope through configuration validation, provider-secret resolution, and certificate signing. Resolver behavior was verified (2 passed); focused Compliance contract tests passed (11 passed). This closes the identified cross-scope reference-binding defect only.
+
+The source review noted that protected plaintext values remain within server-side Platform/Compliance boundaries; Compliance persistence and API contracts retain opaque references, and resolver failures are converted to safe compliance error codes. Release-wide error/log disclosure and technical privacy review remain pending. pnpm advisory output was zero after dependency updates. The complete .NET solution audit did not return a result, and frontend typecheck failed with Windows `VirtualAlloc` errno 1455 while commit headroom was about 0.84 GiB. Do not claim those gates passed. Exact follow-up commands and resource evidence are recorded in section 21 of the commercial release master plan. Gitleaks/history scan, SAST, container scan, SBOM, and staging acceptance remain deferred. This checkpoint is not REL-2-B completion.
+
 **Product Owner execution policy:** local engineering proceeds without purchasing or provisioning staging/production infrastructure. The latest REL-2-A disposition is `REL-2-A LOCAL ENGINEERING VERIFIED — DEPLOYMENT ACCEPTANCE PENDING`. Toolchain, remote state, capacity, topology, Files/scanner, HTTPS/session, and migration/repeatability acceptance remain separate pending rows in section 21 of the commercial release master plan. This is not deployment evidence.
 
 At baseline `a11ba3e5c5a7264ee4775ace8326872c5eb6d9bc`, the Development PostgreSQL and RabbitMQ containers remained the only running TODIR services. The isolated OpenTofu topology was reviewed but not applied. This mission corrected staging configuration gaps by wiring mandatory OAuth signing/encryption certificates, restricting the stack environment to Staging, requiring a 32-byte hex entitlement HMAC key and explicit Development failure-injection opt-in, adding persistent MinIO data volume, and explicitly disabling optional Redis in API/Worker. A Core regression guard now rejects absent/weak/non-hex entitlement keys outside Development.

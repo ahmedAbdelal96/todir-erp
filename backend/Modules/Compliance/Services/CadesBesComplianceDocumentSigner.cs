@@ -4,6 +4,7 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using Core.Services;
 using Modules.Compliance.Contracts;
+using Shared.Primitives.Identifiers;
 
 namespace Modules.Compliance.Services;
 
@@ -12,9 +13,10 @@ public sealed class CadesBesComplianceDocumentSigner(IPlatformProtectedValueReso
     private const string SigningCertificateV2Oid = "1.2.840.113549.1.9.16.2.47";
     public bool IsAvailable => true;
 
-    public async Task<byte[]> SignCadesBesAsync(ReadOnlyMemory<byte> canonicalDocument, string certificateReference, CancellationToken cancellationToken)
+    public async Task<byte[]> SignCadesBesAsync(TenantId tenantId, LegalEntityId legalEntityId, ReadOnlyMemory<byte> canonicalDocument,
+        string certificateReference, CancellationToken cancellationToken)
     {
-        var protectedCertificate = await protectedValues.ResolveAsync(certificateReference, cancellationToken);
+        var protectedCertificate = await protectedValues.ResolveAsync(tenantId, legalEntityId, certificateReference, cancellationToken);
         if (string.IsNullOrWhiteSpace(protectedCertificate))
             throw new ComplianceException("compliance.certificate_unavailable", "The protected signing certificate is unavailable.");
 

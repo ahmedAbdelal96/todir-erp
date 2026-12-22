@@ -24,8 +24,9 @@ public sealed class ComplianceService(NpgsqlDataSource dataSource, IInvoiceCompl
         if (request.Enabled)
         {
             if (!signer.IsAvailable) throw new ComplianceException("compliance.signer_not_configured", "The approved ETA signing provider is not configured.");
-            _ = await secrets.ResolveAsync(request.ClientSecretReference, cancellationToken);
-            _ = await secrets.ResolveAsync(request.SigningCertificateReference, cancellationToken);
+            var legalEntity = new LegalEntityId(request.LegalEntityId);
+            _ = await secrets.ResolveAsync(tenantId, legalEntity, request.ClientSecretReference, cancellationToken);
+            _ = await secrets.ResolveAsync(tenantId, legalEntity, request.SigningCertificateReference, cancellationToken);
         }
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -81,7 +82,8 @@ public sealed class ComplianceService(NpgsqlDataSource dataSource, IInvoiceCompl
         }
 
         var credentials = await GetProviderCredentialsAsync(tenantId, legalEntityId, cancellationToken);
-        var signature = await signer.SignCadesBesAsync(Encoding.UTF8.GetBytes(document.CanonicalContent), credentials.SigningCertificateReference, cancellationToken);
+        var signature = await signer.SignCadesBesAsync(tenantId, new LegalEntityId(legalEntityId), Encoding.UTF8.GetBytes(document.CanonicalContent),
+            credentials.SigningCertificateReference, cancellationToken);
         var id = existing?.Id ?? Guid.CreateVersion7();
         var lease = Guid.CreateVersion7();
         var correlationId = Guid.CreateVersion7();
@@ -332,7 +334,7 @@ public sealed class ComplianceService(NpgsqlDataSource dataSource, IInvoiceCompl
         var clientId = reader.GetString(0); var secretReference = reader.GetString(1); var certificateReference = reader.GetString(2); var environment = reader.GetString(3);
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
-        var clientSecret = await secrets.ResolveAsync(secretReference, ct);
+        var clientSecret = await secrets.ResolveAsync(tenant, new LegalEntityId(entity), secretReference, ct);
         return new(clientId, clientSecret, certificateReference, environment);
     }
 

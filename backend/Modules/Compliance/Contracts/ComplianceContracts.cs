@@ -32,7 +32,8 @@ public interface IEtaDocumentMappingProfile
 public interface IComplianceDocumentSigner
 {
     bool IsAvailable { get; }
-    Task<byte[]> SignCadesBesAsync(ReadOnlyMemory<byte> canonicalDocument, string certificateReference, CancellationToken cancellationToken);
+    Task<byte[]> SignCadesBesAsync(TenantId tenantId, LegalEntityId legalEntityId, ReadOnlyMemory<byte> canonicalDocument,
+        string certificateReference, CancellationToken cancellationToken);
 }
 
 public interface IComplianceCertificateResolver
@@ -61,7 +62,7 @@ public interface IEtaAccessTokenProvider
 
 public interface IComplianceSecretResolver
 {
-    ValueTask<string> ResolveAsync(string reference, CancellationToken cancellationToken);
+    ValueTask<string> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken);
 }
 
 public sealed class ComplianceException(string code, string message) : Exception(message)

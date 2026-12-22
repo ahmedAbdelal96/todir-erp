@@ -9,6 +9,7 @@ using Modules.Compliance.Adapters;
 using Modules.Compliance.Contracts;
 using Modules.Compliance.Services;
 using Shared.Contracts.Invoicing;
+using Shared.Primitives.Identifiers;
 using Xunit;
 
 namespace Tests.Modules.Compliance;
@@ -162,9 +163,11 @@ public sealed class EgyptEtaAdapterTests
         const string password = "test-only-password";
         var encodedCertificate = Convert.ToBase64String(certificate.Export(X509ContentType.Pfx, password));
         var secretValue = JsonSerializer.Serialize(new { PfxBase64 = encodedCertificate, Password = password });
-        var signer = new CadesBesComplianceDocumentSigner(new StubProtectedValues(reference, secretValue));
+        var tenantId = new TenantId(Guid.NewGuid());
+        var legalEntityId = new LegalEntityId(Guid.NewGuid());
+        var signer = new CadesBesComplianceDocumentSigner(new StubProtectedValues(tenantId, legalEntityId, reference, secretValue));
 
-        var encoded = await signer.SignCadesBesAsync(Encoding.UTF8.GetBytes("ETA canonical test bytes"), reference, CancellationToken.None);
+        var encoded = await signer.SignCadesBesAsync(tenantId, legalEntityId, Encoding.UTF8.GetBytes("ETA canonical test bytes"), reference, CancellationToken.None);
         var cms = new SignedCms();
         cms.Decode(encoded);
         cms.CheckSignature(verifySignatureOnly: true);
@@ -182,10 +185,12 @@ public sealed class EgyptEtaAdapterTests
             "EGP", "TaxExclusive", "{\"customer\":true}", null, null, "100.00", "100.00", "0.00", "0.00", "15.00", "115.00", [line], [], []);
     }
     private sealed class StubTokens : IEtaAccessTokenProvider { public Task<string> GetAccessTokenAsync(EtaProviderCredentials credentials, CancellationToken cancellationToken) => Task.FromResult("fake-token"); }
-    private sealed class StubProtectedValues(string expectedReference, string value) : IPlatformProtectedValueResolver
+    private sealed class StubProtectedValues(TenantId expectedTenantId, LegalEntityId expectedLegalEntityId, string expectedReference, string value) : IPlatformProtectedValueResolver
     {
-        public ValueTask<string?> ResolveAsync(string reference, CancellationToken cancellationToken = default) =>
-            reference == expectedReference ? ValueTask.FromResult<string?>(value) : ValueTask.FromResult<string?>(null);
+        public ValueTask<string?> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken = default) =>
+            tenantId == expectedTenantId && legalEntityId == expectedLegalEntityId && reference == expectedReference
+                ? ValueTask.FromResult<string?>(value)
+                : ValueTask.FromResult<string?>(null);
     }
     private sealed class SyntheticEtaMappingProfile : IEtaDocumentMappingProfile
     {

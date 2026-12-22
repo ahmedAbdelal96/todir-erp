@@ -113,11 +113,11 @@ public static class ComplianceModuleExtensions
 
 public sealed class PlatformComplianceSecretResolver(IPlatformProtectedValueResolver protectedValues) : IComplianceSecretResolver
 {
-    public async ValueTask<string> ResolveAsync(string reference, CancellationToken cancellationToken)
+    public async ValueTask<string> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken)
     {
         try
         {
-            var value = await protectedValues.ResolveAsync(reference, cancellationToken);
+            var value = await protectedValues.ResolveAsync(tenantId, legalEntityId, reference, cancellationToken);
             return !string.IsNullOrWhiteSpace(value) ? value : throw new ComplianceException("compliance.secret_unavailable", "A protected provider credential is unavailable.");
         }
         catch (InvalidOperationException)
