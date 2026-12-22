@@ -185,7 +185,7 @@ public sealed class Rel1ComplianceAuthorizationTests(ITestOutputHelper output)
 
     private sealed class LocalAcceptanceSecretResolver : IComplianceSecretResolver
     {
-        public ValueTask<string> ResolveAsync(string reference, CancellationToken cancellationToken) =>
+        public ValueTask<string> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken) =>
             reference is "platform-secret://rel1-r107-auth-only" or "platform-certificate://rel1-r107-auth-only"
                 ? ValueTask.FromResult("development-test-only")
                 : ValueTask.FromException<string>(new ComplianceException("test.protected_reference_unknown", "Unknown local acceptance reference."));
@@ -194,7 +194,8 @@ public sealed class Rel1ComplianceAuthorizationTests(ITestOutputHelper output)
     private sealed class LocalAcceptanceSigner : IComplianceDocumentSigner
     {
         public bool IsAvailable => true;
-        public Task<byte[]> SignCadesBesAsync(ReadOnlyMemory<byte> canonicalDocument, string certificateReference, CancellationToken cancellationToken) =>
+        public Task<byte[]> SignCadesBesAsync(TenantId tenantId, LegalEntityId legalEntityId, ReadOnlyMemory<byte> canonicalDocument,
+            string certificateReference, CancellationToken cancellationToken) =>
             Task.FromResult(new byte[] { 0x01 });
     }
 

@@ -267,13 +267,13 @@ public sealed class ComplianceOutboxLifecycleIntegrationTests
     private sealed class TestProtectedValues(string secretReference, string certificateReference, string secret, string certificate)
         : IPlatformProtectedValueResolver
     {
-        public ValueTask<string?> ResolveAsync(string reference, CancellationToken cancellationToken = default) =>
+        public ValueTask<string?> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>(reference == secretReference ? secret : reference == certificateReference ? certificate : null);
     }
 
     private sealed class TestSecretResolver(string clientSecretReference, string certificateReference, string secret, string certificate) : IComplianceSecretResolver
     {
-        public ValueTask<string> ResolveAsync(string reference, CancellationToken cancellationToken) =>
+        public ValueTask<string> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken) =>
             reference == clientSecretReference ? ValueTask.FromResult(secret) :
             reference == certificateReference ? ValueTask.FromResult(certificate) :
             ValueTask.FromException<string>(new ComplianceException("test.secret_reference_invalid", "Test protected reference was not registered."));

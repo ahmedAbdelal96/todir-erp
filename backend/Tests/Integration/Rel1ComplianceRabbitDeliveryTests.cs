@@ -216,7 +216,7 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
 
     private sealed class TestSecrets(string certificate) : IComplianceSecretResolver
     {
-        public ValueTask<string> ResolveAsync(string reference, CancellationToken cancellationToken) => reference switch
+        public ValueTask<string> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken) => reference switch
         {
             ClientSecretReference => ValueTask.FromResult("rel1-r107-simulated-secret"),
             CertificateReference => ValueTask.FromResult(certificate),
@@ -227,7 +227,7 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
 
     private sealed class TestProtectedValues(string certificate) : IPlatformProtectedValueResolver
     {
-        public ValueTask<string?> ResolveAsync(string reference, CancellationToken cancellationToken = default) =>
+        public ValueTask<string?> ResolveAsync(TenantId tenantId, LegalEntityId legalEntityId, string reference, CancellationToken cancellationToken = default) =>
             reference == CertificateReference ? ValueTask.FromResult<string?>(certificate) :
             reference == ClientSecretReference ? ValueTask.FromResult<string?>("rel1-r107-simulated-secret") :
             ValueTask.FromResult<string?>(null);
