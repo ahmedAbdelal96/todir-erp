@@ -56,3 +56,5 @@ Backup success means an artifact was created; verified recovery means the local 
 ## Production dependencies
 
 Production still requires an approved notification destination, secret/TLS distribution, trace and log retention, resource limits, multi-instance scrape discovery, provider-specific backup/WAL exporters, and authenticated access to Prometheus/Alertmanager/Jaeger. This local stack is operational evidence, not production monitoring certification.
+
+Thresholds in `ops/monitoring/alerts.yml` are local starter rules, not owner-approved service objectives. Review coverage for API errors, Worker readiness/progress, broker/database dependencies, Outbox age and data-protection telemetry before deployment. Alert delivery, recipient ownership, escalation windows and response commitments must be approved for the actual environment. Missing data-protection telemetry is `UNKNOWN`; do not synthesize a healthy backup value. Use [reliability operations](reliability-operations.md) for incident evidence, capacity escalation and coordinated recovery.

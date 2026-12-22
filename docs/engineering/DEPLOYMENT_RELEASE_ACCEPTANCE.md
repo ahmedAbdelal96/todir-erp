@@ -40,3 +40,13 @@ The release boundary owns immutable API, Worker, Migrator, and Web artifacts; mi
 - Real Version A → Version B upgrade, controlled bad-release detection, compatible application-only rollback, incompatible migration rollback refusal/forward-fix, Worker/RabbitMQ recovery, RLS/authorization smoke, and evidence retention.
 
 Until these gates run successfully on isolated infrastructure, the exact final declaration is intentionally withheld.
+
+## REL-3 reliability acceptance boundary
+
+Local operational engineering uses [reliability operations](../runbooks/reliability-operations.md), the existing [database restore](../runbooks/database-restore.md), [observability](../runbooks/observability.md), Worker, RabbitMQ, Outbox and object-storage procedures. The runbook records an operational profile with three separate fields: proposed, Product Owner approved, and measured. No row is an SLA/SLO/RPO/RTO promise until the owner-approved value and matching staging evidence are present.
+
+The accepted P7 database-only recovery is inherited without rerunning its campaign. It does not prove combined private attachment recovery. A later isolated recovery campaign must restore database and private object bytes to a compatible boundary, reconcile checksums, owners and references through owner contracts, validate RLS/migrations/readiness and durable external-effect state, then measure actual recovery and data loss against approved targets. Off-host scheduled backups, object versioning/replication and key escrow need an approved destination and remain deployment gates.
+
+Existing local Prometheus rules and alert delivery remain implementation evidence; thresholds are starter values, not approved service objectives. Deployment acceptance must connect approved recipients, protected observability access, real data-protection telemetry and escalation ownership. Local functional workload smoke is bounded and uses test-owned records and owner APIs. High-volume staging performance, accepted capacity, query/resource budgets and service commitments require the approved final topology.
+
+The Docker Desktop Linux engine named pipe was absent during REL-3 execution. No new container-backed restore, stack startup, outage drill, monitoring-rule execution or deployment measurement was run. This does not invalidate previous evidence for unchanged inputs and is not reported as a pass for missing combined/runtime gates.

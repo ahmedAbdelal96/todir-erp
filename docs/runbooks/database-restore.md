@@ -42,6 +42,8 @@ Run the controlled `DbMigrator` against the isolated target, then verify role ow
 
 Before resuming Workers, reconcile pending Outbox/Inbox messages and every external-effect idempotency identity. Resume consumers in a bounded window and monitor duplicate/retry outcomes. Record target timestamp, measured RPO/RTO, WAL lag, backup ID, key reference, evidence paths, and approval before traffic cutover.
 
+When private attachments are in scope, follow the coordinated database/object recovery sequence in [reliability operations](reliability-operations.md). The database and object bytes must be restored to a compatible boundary and reconciled through owner contracts before traffic or consumers resume. A database-only PITR pass does not prove combined attachment recovery.
+
 ## Failure handling
 
 Wrong key, checksum mismatch, incompatible major version, missing/corrupt WAL, wrong target, interrupted restore, unavailable repository, or failed readiness is a hard failure. Keep the source untouched, preserve operator-visible logs/evidence, clean only resources owned by the drill, and retry into a new isolated target after the cause is corrected.

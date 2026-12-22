@@ -65,6 +65,10 @@ Analysis APIs remain the authority for completeness, source coverage, attributio
 
 ## Analytical Product UX Standards
 
+### REL-3 operational profile and performance boundary
+
+For release reliability profiles, distinguish proposed workload assumptions, Product Owner approved targets, and measured results. Record authenticated concurrency, operation mix, record/attachment volume, resource sources, query counts, latency percentiles and errors with release identity. Reuse unchanged accepted performance evidence and do not rerun large collections or high-volume workloads locally to satisfy a staging gate. Investigate only measured bottlenecks; preserve owner truth, tenant/entity query scope and cache isolation. Local smoke is not a service commitment.
+
 - An analytical workspace is a decision-support product, not a raw metric DTO renderer. A long, undifferentiated metric dump is not an accepted presentation.
 - The first viewport communicates business scope, saved-result freshness and completeness, and the highest-priority actionable outcomes.
 - Headline KPIs are semantic, distinct, and limited to three. A metric count or bounded sample does not establish unique entities or total population. Do not aggregate incompatible units, scopes, or currencies.
