@@ -65,11 +65,13 @@ public sealed class ControlPlaneProvisioningTests
         var collections = new NpgsqlControlPlaneCollections(dataSource, TimeProvider.System);
 
         var planError = await Assert.ThrowsAsync<ControlPlaneCommercialException>(() => commercial.SavePlanAsync(Guid.Empty, null, new("?bad", "Bad", "Public", true, 0m, "EGP", "Month", 1, [new("Module", "sales")], 0)));
+        var planFilterError = await Assert.ThrowsAsync<ControlPlaneCommercialException>(() => commercial.ListAdminPlansAsync(null, "InvalidVisibility", null, null, 1, 20));
         var trialError = await Assert.ThrowsAsync<ControlPlaneCommercialException>(() => commercial.IssueTrialAsync(Guid.Empty, new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(-1), null, "trial-key-123")));
         var scheduleError = await Assert.ThrowsAsync<ControlPlaneCollectionException>(() => collections.CreateScheduleAsync(Guid.Empty, Guid.NewGuid(), [new(DateTimeOffset.UtcNow, 10m)]));
         var receiptError = await Assert.ThrowsAsync<ControlPlaneCollectionException>(() => collections.RecordReceiptAsync(Guid.Empty, Guid.NewGuid(), new(0m, "EGP", DateTimeOffset.UtcNow, "Cash", null, null, [], "receipt-key-123")));
 
         Assert.Equal("control_plane.plan_request_invalid", planError.Code);
+        Assert.Equal("control_plane.plan_filter_invalid", planFilterError.Code);
         Assert.Equal("control_plane.contract_request_invalid", trialError.Code);
         Assert.Equal("control_plane.installment_schedule_invalid", scheduleError.Code);
         Assert.Equal("control_plane.receipt_invalid", receiptError.Code);

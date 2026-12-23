@@ -19,7 +19,8 @@ public sealed record ControlPlaneProvisioningRequest(
     string BranchCode,
     string BranchName,
     string AdministratorName,
-    string AdministratorEmailPrefix);
+    string AdministratorEmailPrefix,
+    Guid? CustomerId = null);
 
 public sealed record ControlPlaneProvisioningOperation(
     Guid Id,
@@ -30,7 +31,8 @@ public sealed record ControlPlaneProvisioningOperation(
     string? FailureCode,
     long Version,
     string? TemporaryPassword = null,
-    IReadOnlyList<ControlPlaneProvisioningStep>? Steps = null);
+    IReadOnlyList<ControlPlaneProvisioningStep>? Steps = null,
+    Guid? CustomerId = null);
 public sealed record ControlPlaneProvisioningStep(string Key, string Status, int Attempts, DateTimeOffset? CompletedAt, string? FailureCode);
 
 public interface IControlPlaneProvisioning
@@ -62,6 +64,8 @@ public sealed class ControlPlaneProvisioningService(
         if (actorId == Guid.Empty || string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Trim().Length is < 8 or > 160)
             throw new ControlPlaneProvisioningException("control_plane.provisioning_request_invalid");
         Validate(request);
+        if (request.CustomerId == Guid.Empty)
+            throw new ControlPlaneProvisioningException("control_plane.provisioning_request_invalid");
         var payload = JsonSerializer.Serialize(request, JsonOptions);
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
         var id = Guid.CreateVersion7();
@@ -70,19 +74,47 @@ public sealed class ControlPlaneProvisioningService(
         var branch = Guid.CreateVersion7();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (request.CustomerId is { } customerId)
+        {
+            await using (var lockCustomer = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
+            {
+                lockCustomer.Parameters.AddWithValue($"prov-customer:{customerId:D}");
+                await lockCustomer.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await using (var existsCustomer = new NpgsqlCommand("select exists(select 1 from platform.control_plane_customer where id=$1)", connection, transaction))
+            {
+                existsCustomer.Parameters.AddWithValue(customerId);
+                if (!(bool)(await existsCustomer.ExecuteScalarAsync(cancellationToken) ?? false))
+                    throw new ControlPlaneProvisioningException("control_plane.customer_not_found");
+            }
+            await using (var existingForCustomer = new NpgsqlCommand("select id,idempotency_key,request_sha256 from platform.control_plane_provisioning where customer_id=$1 for update", connection, transaction))
+            {
+                existingForCustomer.Parameters.AddWithValue(customerId);
+                await using var existingReader = await existingForCustomer.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
+                if (await existingReader.ReadAsync(cancellationToken))
+                {
+                    var priorKey = existingReader.GetString(1);
+                    var priorDigest = existingReader.GetString(2);
+                    if (!string.Equals(priorKey, idempotencyKey.Trim(), StringComparison.Ordinal) || !string.Equals(priorDigest, digest, StringComparison.Ordinal))
+                        throw new ControlPlaneProvisioningException("control_plane.customer_provisioning_exists", true);
+                }
+            }
+        }
         var isNew = false;
-        await using (var create = new NpgsqlCommand("insert into platform.control_plane_provisioning(id,idempotency_key,request_sha256,request_json,tenant_id,legal_entity_id,branch_id,status,created_by) values($1,$2,$3,$4::jsonb,$5,$6,$7,'Requested',$8) on conflict (created_by,idempotency_key) do nothing", connection, transaction))
+        await using (var create = new NpgsqlCommand("insert into platform.control_plane_provisioning(id,idempotency_key,request_sha256,request_json,tenant_id,legal_entity_id,branch_id,status,created_by,customer_id) values($1,$2,$3,$4::jsonb,$5,$6,$7,'Requested',$8,$9) on conflict (created_by,idempotency_key) do nothing", connection, transaction))
         {
             create.Parameters.AddWithValue(id); create.Parameters.AddWithValue(idempotencyKey.Trim()); create.Parameters.AddWithValue(digest); create.Parameters.AddWithValue(payload);
             create.Parameters.AddWithValue(tenant); create.Parameters.AddWithValue(entity); create.Parameters.AddWithValue(branch); create.Parameters.AddWithValue(actorId);
+            create.Parameters.AddWithValue((object?)request.CustomerId ?? DBNull.Value);
             isNew = await create.ExecuteNonQueryAsync(cancellationToken) == 1;
         }
-        await using var lookup = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,request_sha256,status,failure_code,version from platform.control_plane_provisioning where created_by=$1 and idempotency_key=$2 for update", connection, transaction);
+        await using var lookup = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,request_sha256,status,failure_code,version,customer_id from platform.control_plane_provisioning where created_by=$1 and idempotency_key=$2 for update", connection, transaction);
         lookup.Parameters.AddWithValue(actorId); lookup.Parameters.AddWithValue(idempotencyKey.Trim());
         await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) throw new ControlPlaneProvisioningException("control_plane.provisioning_unavailable");
         var existingId = reader.GetGuid(0); var existingTenant = reader.GetGuid(1); var existingEntity = reader.GetGuid(2); var existingBranch = reader.GetGuid(3);
         var existingDigest = reader.GetString(4); var status = reader.GetString(5); var failure = reader.IsDBNull(6) ? null : reader.GetString(6); var version = reader.GetInt64(7);
+        Guid? existingCustomerId = reader.IsDBNull(8) ? null : reader.GetGuid(8);
         await reader.DisposeAsync();
         if (!string.Equals(existingDigest, digest, StringComparison.Ordinal)) throw new ControlPlaneProvisioningException("control_plane.idempotency_conflict", true);
         if (isNew)
@@ -91,7 +123,7 @@ public sealed class ControlPlaneProvisioningService(
             audit.Parameters.AddWithValue(Guid.CreateVersion7()); audit.Parameters.AddWithValue(existingId); audit.Parameters.AddWithValue(actorId); audit.Parameters.AddWithValue(request.TenantName.Trim()); audit.Parameters.AddWithValue(request.TenantSlug.Trim().ToLowerInvariant());
             await audit.ExecuteNonQueryAsync(cancellationToken);
         }
-        if (status is "Ready" or "Provisioning") { await transaction.CommitAsync(cancellationToken); return new(existingId, existingTenant, existingEntity, existingBranch, status, failure, version); }
+        if (status is "Ready" or "Provisioning") { await transaction.CommitAsync(cancellationToken); return new(existingId, existingTenant, existingEntity, existingBranch, status, failure, version, CustomerId: existingCustomerId); }
         await using (var reset = new NpgsqlCommand("update platform.control_plane_provisioning set status='Provisioning',failure_code=null,updated_at=$2,version=version+1 where id=$1", connection, transaction))
         {
             reset.Parameters.AddWithValue(existingId); reset.Parameters.AddWithValue(clock.GetUtcNow()); await reset.ExecuteNonQueryAsync(cancellationToken);
@@ -101,7 +133,7 @@ public sealed class ControlPlaneProvisioningService(
             step.Parameters.AddWithValue(existingId); await step.ExecuteNonQueryAsync(cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
-        return new(existingId, existingTenant, existingEntity, existingBranch, "Provisioning", null, version + 1);
+        return new(existingId, existingTenant, existingEntity, existingBranch, "Provisioning", null, version + 1, CustomerId: existingCustomerId);
     }
 
     public async Task<ControlPlaneProvisioningOperation> ExecuteAsync(Guid actorId, Guid operationId, ControlPlaneProvisioningRequest request, CancellationToken cancellationToken = default)
@@ -229,11 +261,11 @@ public sealed class ControlPlaneProvisioningService(
     public async Task<ControlPlaneProvisioningOperation?> LoadAsync(Guid operationId, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,status,failure_code,version from platform.control_plane_provisioning where id=$1", connection);
+        await using var command = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,status,failure_code,version,customer_id from platform.control_plane_provisioning where id=$1", connection);
         command.Parameters.AddWithValue(operationId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return null;
-        var result = new ControlPlaneProvisioningOperation(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetInt64(6));
+        var result = new ControlPlaneProvisioningOperation(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetInt64(6), CustomerId: reader.IsDBNull(7) ? null : reader.GetGuid(7));
         await reader.DisposeAsync();
         await using var stepsCommand = new NpgsqlCommand("select step_key,status,attempts,completed_at,failure_code from platform.control_plane_provisioning_step where provisioning_id=$1 order by step_key", connection);
         stepsCommand.Parameters.AddWithValue(operationId);

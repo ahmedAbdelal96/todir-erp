@@ -776,6 +776,7 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("platform-kernel-forward-fix-control-plane-subscription-grant-amendment.sql", StringComparison.Ordinal) => 108,
     _ when fileName.Equals("platform-kernel-forward-fix-tenant-module-entitlement-mode.sql", StringComparison.Ordinal) => 109,
     _ when fileName.Equals("platform-kernel-forward-fix-tenant-data-export.sql", StringComparison.Ordinal) => 110,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-customer-provisioning.sql", StringComparison.Ordinal) => 111,
     // OAuth scope data depends on the OpenIddict store tables during a fresh
     // bootstrap; keep the table foundation ahead of its data correction.
     _ when fileName.Equals("platform-kernel-forward-fix-openiddict.sql", StringComparison.Ordinal) => 4,

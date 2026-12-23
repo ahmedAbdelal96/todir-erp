@@ -791,6 +791,8 @@ public static class PlatformHostingExtensions
                 var completed = await provisioning.ExecuteAsync(actorId, operation.Id, request, cancellationToken);
                 return Results.Ok(completed);
             }
+            catch (ControlPlaneProvisioningException exception) when (exception.Code == "control_plane.customer_not_found")
+            { return Problem(StatusCodes.Status404NotFound, exception.Code, "Customer was not found"); }
             catch (ControlPlaneProvisioningException exception) when (exception.Conflict)
             { return Results.Conflict(new { code = exception.Code, operationId = (Guid?)null }); }
             catch (ControlPlaneProvisioningException exception) when (exception.Code is "control_plane.provisioning_request_invalid" or "control_plane.timezone_invalid" or "control_plane.locale_invalid" or "control_plane.administrator_email_invalid")
@@ -838,11 +840,18 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await inquiries.ListAsync(search, requestType, stage, assignedOperatorId, page ?? 1, pageSize ?? 25, cancellationToken)); }
             catch (ControlPlaneInquiryException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Inquiry filters are invalid"); }
         }).RequireAuthorization();
-        adminGroup.MapGet("/plans", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        adminGroup.MapGet("/plans", async (bool? active, string? visibility, bool? publishedOnly, string? search, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
             if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.read", cancellationToken)) return Results.Forbid();
-            return Results.Ok(await commercial.ListPlansAsync(true, cancellationToken));
+            try { return Results.Ok(await commercial.ListAdminPlansAsync(active, visibility, publishedOnly, search, page ?? 1, pageSize ?? 100, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Plan filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/plans/{planId:guid}", async (Guid planId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.read", cancellationToken)) return Results.Forbid();
+            return await commercial.LoadPlanAsync(planId, cancellationToken) is { } plan ? Results.Ok(plan) : Results.NotFound();
         }).RequireAuthorization();
         adminGroup.MapGet("/plans/{planId:guid}/versions/{version:int}", async (Guid planId, int version, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
         {

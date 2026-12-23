@@ -10,7 +10,7 @@ namespace Core.ControlPlane;
 
 public sealed record ControlPlaneGrant(string Type, string Key, long? Limit = null);
 public sealed record ControlPlanePlanVersion(Guid PlanId, int Version, string Name, string Visibility, decimal Price, string CurrencyCode, string PeriodUnit, int PeriodCount, string Status, IReadOnlyList<ControlPlaneGrant> Grants, DateTimeOffset CreatedAt, Guid CreatedBy, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0);
-public sealed record ControlPlanePlan(Guid Id, string Code, string Name, string Visibility, bool Active, int? PublishedVersion, decimal? Price, string? CurrencyCode, string? PeriodUnit, int? PeriodCount, long Version, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0);
+public sealed record ControlPlanePlan(Guid Id, string Code, string Name, string Visibility, bool Active, int? PublishedVersion, decimal? Price, string? CurrencyCode, string? PeriodUnit, int? PeriodCount, long Version, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0, IReadOnlyList<ControlPlaneGrant>? Grants = null);
 public sealed record SaveControlPlanePlanRequest(string Code, string Name, string Visibility, bool Active, decimal Price, string CurrencyCode, string PeriodUnit, int PeriodCount, IReadOnlyList<ControlPlaneGrant> Grants, long ExpectedVersion, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0);
 public sealed record ControlPlaneTrial(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, string Status, long Version);
 public sealed record ControlPlaneTrialSettings(int DefaultDurationDays, long Version, Guid ChangedBy, DateTimeOffset ChangedAt);
@@ -30,6 +30,8 @@ public sealed class ControlPlaneCommercialException(string code, bool conflict =
 public interface IControlPlaneCommercialService
 {
     Task<IReadOnlyList<ControlPlanePlan>> ListPlansAsync(bool includePrivate, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ControlPlanePlan>> ListAdminPlansAsync(bool? active, string? visibility, bool? publishedOnly, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<ControlPlanePlan?> LoadPlanAsync(Guid planId, CancellationToken cancellationToken = default);
     Task<ControlPlanePlanVersion?> LoadPlanVersionAsync(Guid planId, int version, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ControlPlaneTrial>> ListTrialsAsync(string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<ControlPlaneTrialSettings?> LoadTrialSettingsAsync(CancellationToken cancellationToken = default);
@@ -63,6 +65,49 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var result = new List<ControlPlanePlan>();
         while (await reader.ReadAsync(cancellationToken)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetDecimal(6), reader.IsDBNull(7) ? null : reader.GetString(7).Trim(), reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetInt32(9), reader.GetInt64(10), reader.IsDBNull(11) ? null : reader.GetString(11), reader.IsDBNull(12) ? null : reader.GetString(12), reader.IsDBNull(13) ? null : reader.GetString(13), reader.GetInt32(14)));
         return result;
+    }
+
+    public async Task<IReadOnlyList<ControlPlanePlan>> ListAdminPlansAsync(bool? active, string? visibility, bool? publishedOnly, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (page < 1 || page > 100_000 || pageSize is < 1 or > 100 || visibility is not null and not ("Public" or "Private"))
+            throw new ControlPlaneCommercialException("control_plane.plan_filter_invalid");
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (term?.Length > 160)
+            throw new ControlPlaneCommercialException("control_plane.plan_filter_invalid");
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        const string sql = "select id,code,name,visibility,active,published_version,draft_price,draft_currency_code,draft_period_unit,draft_period_count,version,name_ar,description_en,description_ar,display_order from platform.control_plane_plan where ($1::boolean is null or active=$1) and ($2::text is null or visibility=$2) and ($3::boolean is null or ($3 and published_version is not null) or (not $3 and published_version is null)) and ($4::text is null or code ilike '%'||$4||'%' or name ilike '%'||$4||'%' or coalesce(name_ar,'') ilike '%'||$4||'%') order by display_order,name,id limit $5 offset $6";
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue((object?)active ?? DBNull.Value);
+        command.Parameters.AddWithValue((object?)visibility ?? DBNull.Value);
+        command.Parameters.AddWithValue((object?)publishedOnly ?? DBNull.Value);
+        command.Parameters.AddWithValue((object?)term ?? DBNull.Value);
+        command.Parameters.AddWithValue(pageSize);
+        command.Parameters.AddWithValue((page - 1) * pageSize);
+        var rows = new List<ControlPlanePlan>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.GetDecimal(6), reader.GetString(7).Trim(), reader.GetString(8), reader.GetInt32(9), reader.GetInt64(10), reader.IsDBNull(11) ? null : reader.GetString(11), reader.IsDBNull(12) ? null : reader.GetString(12), reader.IsDBNull(13) ? null : reader.GetString(13), reader.GetInt32(14)));
+        }
+        if (rows.Count == 0) return rows;
+        var grantsByPlan = await LoadBatchPlanGrantsAsync(connection, rows.Select(r => r.Id).ToArray(), cancellationToken);
+        return rows.Select(row => row with { Grants = grantsByPlan.GetValueOrDefault(row.Id, []) }).ToArray();
+    }
+
+    public async Task<ControlPlanePlan?> LoadPlanAsync(Guid planId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("select id,code,name,visibility,active,published_version,draft_price,draft_currency_code,draft_period_unit,draft_period_count,version,name_ar,description_en,description_ar,display_order from platform.control_plane_plan where id=$1", connection);
+        command.Parameters.AddWithValue(planId);
+        ControlPlanePlan? plan = null;
+        await using (var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken))
+        {
+            if (await reader.ReadAsync(cancellationToken))
+                plan = new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.GetDecimal(6), reader.GetString(7).Trim(), reader.GetString(8), reader.GetInt32(9), reader.GetInt64(10), reader.IsDBNull(11) ? null : reader.GetString(11), reader.IsDBNull(12) ? null : reader.GetString(12), reader.IsDBNull(13) ? null : reader.GetString(13), reader.GetInt32(14));
+        }
+        if (plan is null) return null;
+        var grantsByPlan = await LoadBatchPlanGrantsAsync(connection, [planId], cancellationToken);
+        return plan with { Grants = grantsByPlan.GetValueOrDefault(planId, []) };
     }
 
     public async Task<ControlPlaneTenantCommercialSummary?> LoadTenantSummaryAsync(Guid tenantId, CancellationToken cancellationToken = default)
@@ -216,6 +261,8 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var code = request.Code.Trim().ToLowerInvariant(); var name = request.Name.Trim(); var visibility = request.Visibility; var currency = request.CurrencyCode.Trim().ToUpperInvariant();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        int? publishedVersion = null;
+        long nextVersion = 1;
         if (planId is null)
         {
             if (request.ExpectedVersion != 0) throw new ControlPlaneCommercialException("control_plane.plan_version_conflict", true);
@@ -225,19 +272,23 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         }
         else
         {
-            await using var update = new NpgsqlCommand("update platform.control_plane_plan set code=$3,name=$4,visibility=$5,active=$6,draft_price=$7,draft_currency_code=$8,draft_period_unit=$9,draft_period_count=$10,name_ar=$11,description_en=$12,description_ar=$13,display_order=$14,updated_at=now(),version=version+1 where id=$1 and version=$2 returning version", connection, transaction);
+            await using var update = new NpgsqlCommand("update platform.control_plane_plan set code=$3,name=$4,visibility=$5,active=$6,draft_price=$7,draft_currency_code=$8,draft_period_unit=$9,draft_period_count=$10,name_ar=$11,description_en=$12,description_ar=$13,display_order=$14,updated_at=now(),version=version+1 where id=$1 and version=$2 returning version,published_version", connection, transaction);
             update.Parameters.AddWithValue(id); update.Parameters.AddWithValue(request.ExpectedVersion); update.Parameters.AddWithValue(code); update.Parameters.AddWithValue(name); update.Parameters.AddWithValue(visibility); update.Parameters.AddWithValue(request.Active); update.Parameters.AddWithValue(request.Price); update.Parameters.AddWithValue(currency); update.Parameters.AddWithValue(request.PeriodUnit); update.Parameters.AddWithValue(request.PeriodCount); update.Parameters.AddWithValue((object?)request.NameAr?.Trim() ?? DBNull.Value); update.Parameters.AddWithValue((object?)request.DescriptionEn?.Trim() ?? DBNull.Value); update.Parameters.AddWithValue((object?)request.DescriptionAr?.Trim() ?? DBNull.Value); update.Parameters.AddWithValue(request.DisplayOrder);
-            if (await update.ExecuteScalarAsync(cancellationToken) is null) throw new ControlPlaneCommercialException("control_plane.plan_version_conflict", true);
+            await using var updateReader = await update.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
+            if (!await updateReader.ReadAsync(cancellationToken)) throw new ControlPlaneCommercialException("control_plane.plan_version_conflict", true);
+            nextVersion = updateReader.GetInt64(0);
+            publishedVersion = updateReader.IsDBNull(1) ? null : updateReader.GetInt32(1);
         }
         await using (var clearGrants = new NpgsqlCommand("delete from platform.control_plane_plan_grant where plan_id=$1", connection, transaction))
         { clearGrants.Parameters.AddWithValue(id); await clearGrants.ExecuteNonQueryAsync(cancellationToken); }
-        foreach (var grant in ValidateGrants(request.Grants))
+        var validatedGrants = ValidateGrants(request.Grants);
+        foreach (var grant in validatedGrants)
         {
             await using var addGrant = new NpgsqlCommand("insert into platform.control_plane_plan_grant(plan_id,grant_type,grant_key,limit_value) values($1,$2,$3,$4)", connection, transaction);
             addGrant.Parameters.AddWithValue(id); addGrant.Parameters.AddWithValue(grant.Type); addGrant.Parameters.AddWithValue(grant.Key); addGrant.Parameters.AddWithValue((object?)grant.Limit ?? DBNull.Value); await addGrant.ExecuteNonQueryAsync(cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
-        return new(id, code, name, visibility, request.Active, null, request.Price, currency, request.PeriodUnit, request.PeriodCount, planId is null ? 1 : request.ExpectedVersion + 1, request.NameAr?.Trim(), request.DescriptionEn?.Trim(), request.DescriptionAr?.Trim(), request.DisplayOrder);
+        return new(id, code, name, visibility, request.Active, publishedVersion, request.Price, currency, request.PeriodUnit, request.PeriodCount, nextVersion, request.NameAr?.Trim(), request.DescriptionEn?.Trim(), request.DescriptionAr?.Trim(), request.DisplayOrder, validatedGrants);
     }
 
     public async Task<ControlPlanePlanVersion> PublishPlanAsync(Guid actorId, Guid planId, long expectedVersion, CancellationToken cancellationToken = default)
@@ -451,6 +502,21 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var grants = await LoadPlanVersionGrantsAsync(connection, transaction, planId, version, cancellationToken); await transaction.CommitAsync(cancellationToken); return grants;
     }
 
+    private static async Task<Dictionary<Guid, IReadOnlyList<ControlPlaneGrant>>> LoadBatchPlanGrantsAsync(NpgsqlConnection connection, Guid[] planIds, CancellationToken cancellationToken)
+    {
+        var map = new Dictionary<Guid, List<ControlPlaneGrant>>();
+        await using var command = new NpgsqlCommand("select plan_id,grant_type,grant_key,limit_value from platform.control_plane_plan_grant where plan_id=any($1::uuid[]) order by plan_id,grant_type,grant_key", connection);
+        command.Parameters.AddWithValue(planIds);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var id = reader.GetGuid(0);
+            if (!map.TryGetValue(id, out var list)) { list = []; map[id] = list; }
+            list.Add(new(reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetInt64(3)));
+        }
+        return map.ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<ControlPlaneGrant>)kvp.Value);
+    }
+
     private static async Task<List<ControlPlaneGrant>> LoadPlanGrantsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid planId, CancellationToken cancellationToken) => await LoadGrantsAsync(connection, transaction, "select grant_type,grant_key,limit_value from platform.control_plane_plan_grant where plan_id=$1 order by grant_type,grant_key", planId, null, cancellationToken);
     private static async Task<List<ControlPlaneGrant>> LoadTrialGrantsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid trialId, CancellationToken cancellationToken)
     { await using var command = new NpgsqlCommand("select grant_type,grant_key,limit_value from platform.control_plane_trial_grant where trial_id=$1 order by grant_type,grant_key", connection, transaction); command.Parameters.AddWithValue(trialId); await using var reader = await command.ExecuteReaderAsync(cancellationToken); var result = new List<ControlPlaneGrant>(); while (await reader.ReadAsync(cancellationToken)) result.Add(new(reader.GetString(0),reader.GetString(1),reader.IsDBNull(2) ? null : reader.GetInt64(2))); return result; }
@@ -528,6 +594,8 @@ public sealed class UnavailableControlPlaneCommercialService : IControlPlaneComm
 {
     private static ControlPlaneCommercialException Error() => new("control_plane.commercial_unavailable");
     public Task<IReadOnlyList<ControlPlanePlan>> ListPlansAsync(bool includePrivate, CancellationToken cancellationToken = default) => throw Error();
+    public Task<IReadOnlyList<ControlPlanePlan>> ListAdminPlansAsync(bool? active, string? visibility, bool? publishedOnly, string? search, int page, int pageSize, CancellationToken cancellationToken = default) => throw Error();
+    public Task<ControlPlanePlan?> LoadPlanAsync(Guid planId, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlanePlanVersion?> LoadPlanVersionAsync(Guid planId, int version, CancellationToken cancellationToken = default) => throw Error();
     public Task<IReadOnlyList<ControlPlaneTrial>> ListTrialsAsync(string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlaneTrialSettings?> LoadTrialSettingsAsync(CancellationToken cancellationToken = default) => throw Error();

@@ -5,7 +5,8 @@ namespace Core.ControlPlane;
 public sealed record ControlPlaneCustomerSummary(Guid Id, string ContactName, string? CompanyName, string? Email, string? Phone, string AcquisitionSource, string Stage, string Status, Guid? AssignedOperatorId, DateTimeOffset UpdatedAt, long Version);
 public sealed record ControlPlaneCustomerPage(IReadOnlyList<ControlPlaneCustomerSummary> Items, int TotalCount, int Page, int PageSize);
 public sealed record ControlPlaneCustomerActivity(Guid Id, Guid ActorIdentityId, string Type, string? Note, DateTimeOffset? FollowUpAt, string? FromValue, string? ToValue, DateTimeOffset CreatedAt);
-public sealed record ControlPlaneCustomerProfile(ControlPlaneCustomerSummary Customer, IReadOnlyList<ControlPlaneCustomerActivity> Activities, int InquiryCount, IReadOnlyList<ControlPlaneTrial> Trials, IReadOnlyList<ControlPlaneSubscription> Subscriptions);
+public sealed record ControlPlaneCustomerProvisioningSummary(Guid OperationId, Guid TenantId, Guid LegalEntityId, Guid BranchId, string Status, string? FailureCode, long Version, DateTimeOffset UpdatedAt);
+public sealed record ControlPlaneCustomerProfile(ControlPlaneCustomerSummary Customer, IReadOnlyList<ControlPlaneCustomerActivity> Activities, int InquiryCount, IReadOnlyList<ControlPlaneTrial> Trials, IReadOnlyList<ControlPlaneSubscription> Subscriptions, ControlPlaneCustomerProvisioningSummary? Provisioning = null);
 public sealed record CreateControlPlaneCustomerRequest(string ContactName, string? CompanyName, string? Email, string? Phone, string AcquisitionSource, string? Note);
 public sealed record UpdateControlPlaneTenantContactRequest(long ExpectedVersion, string ContactName, string? Email, string? Phone);
 public sealed record ControlPlaneCustomerOffboardingRequest(long ExpectedVersion, Guid TenantId, string Reason);
@@ -74,8 +75,16 @@ public sealed class NpgsqlControlPlaneCustomerService(NpgsqlDataSource dataSourc
         var subscriptions = new List<ControlPlaneSubscription>();
         await using (var subscriptionQuery = new NpgsqlCommand("select id,customer_id,tenant_id,plan_id,plan_version,starts_at,valid_until,agreed_amount,currency_code,status,version from platform.control_plane_subscription where customer_id=$1 order by created_at desc,id desc limit 100", connection, transaction))
         { subscriptionQuery.Parameters.AddWithValue(id); await using var subscriptionReader = await subscriptionQuery.ExecuteReaderAsync(cancellationToken); while (await subscriptionReader.ReadAsync(cancellationToken)) subscriptions.Add(new(subscriptionReader.GetGuid(0),subscriptionReader.GetGuid(1),subscriptionReader.GetGuid(2),subscriptionReader.GetGuid(3),subscriptionReader.GetInt32(4),subscriptionReader.GetFieldValue<DateTimeOffset>(5),subscriptionReader.GetFieldValue<DateTimeOffset>(6),subscriptionReader.GetDecimal(7),subscriptionReader.GetString(8).Trim(),subscriptionReader.GetString(9),subscriptionReader.GetInt64(10))); }
+        ControlPlaneCustomerProvisioningSummary? provisioning = null;
+        await using (var provQuery = new NpgsqlCommand("select id,tenant_id,legal_entity_id,branch_id,status,failure_code,version,updated_at from platform.control_plane_provisioning where customer_id=$1 order by created_at desc,id desc limit 1", connection, transaction))
+        {
+            provQuery.Parameters.AddWithValue(id);
+            await using var provReader = await provQuery.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
+            if (await provReader.ReadAsync(cancellationToken))
+                provisioning = new(provReader.GetGuid(0), provReader.GetGuid(1), provReader.GetGuid(2), provReader.GetGuid(3), provReader.GetString(4), provReader.IsDBNull(5) ? null : provReader.GetString(5), provReader.GetInt64(6), provReader.GetFieldValue<DateTimeOffset>(7));
+        }
         await transaction.CommitAsync(cancellationToken);
-        return new(customer, activities, inquiries, trials, subscriptions);
+        return new(customer, activities, inquiries, trials, subscriptions, provisioning);
     }
 
     public async Task<ControlPlaneCustomerSummary> LoadTenantContactAsync(Guid tenantId, CancellationToken cancellationToken = default)
