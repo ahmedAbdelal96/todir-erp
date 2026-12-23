@@ -98,6 +98,7 @@ public sealed class FinanceBaseContractConsumerTests
 
     private sealed class ContractProvider : IFinanceBaseCapabilities
     {
+        public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, LegalEntityId legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(new Shared.Contracts.SetupReadiness.OwnerSetupReadiness("finbase", "financial-context", legalEntityId.Value, true, 2, []));
         public Task<FinancialCalculationContextSnapshotContract?> ResolveCalculationContextAsync(TenantId tenantId, LegalEntityId legalEntityId, string transactionCurrencyCode, FinancialCalculationPurpose purpose, DateOnly businessDate, CancellationToken cancellationToken = default)
         {
             var rate = transactionCurrencyCode == "EGP" ? null : new ExchangeRateSnapshotContract(tenantId.Value, legalEntityId.Value, Guid.Parse("60000000-0000-7000-8000-000000000001"), transactionCurrencyCode, "EGP", "50", purpose, businessDate, "approved-test-rate", 2, false, DateTimeOffset.Parse("2026-10-20T09:00:00Z", CultureInfo.InvariantCulture));

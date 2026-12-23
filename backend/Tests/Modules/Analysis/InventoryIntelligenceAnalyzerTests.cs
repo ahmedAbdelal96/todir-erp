@@ -628,6 +628,7 @@ public sealed class InventoryIntelligenceAnalyzerTests
         IReadOnlyDictionary<Guid, CatalogVariantIdentity>? identities = null,
         IReadOnlyDictionary<Guid, string>? baseUnits = null) : ICatalogCapabilities
     {
+        public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(new Shared.Contracts.SetupReadiness.OwnerSetupReadiness("catalog", "products-and-units", legalEntityId, true, 1, []));
         private CatalogVariantIdentity IdentityFor(Guid productId) => identities?.GetValueOrDefault(productId)
             ?? new(productId, Guid.NewGuid(), "Item", "ITEM-1", "Stock", "Active", categoryId, categoryName);
         public Task<CatalogProductSummary?> GetProductSummaryAsync(TenantId tenantId, Guid productTemplateId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<CatalogProductSummary?>(null);

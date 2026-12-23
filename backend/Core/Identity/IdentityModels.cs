@@ -98,6 +98,7 @@ public interface ISessionService
     Task<bool> MarkMfaVerifiedAsync(Guid sessionId, IdentityId identityId, TenantId tenantId, DateTimeOffset verifiedAt, CancellationToken cancellationToken = default);
     Task<bool> RevokeAsync(Guid sessionId, TenantId tenantId, CancellationToken cancellationToken = default);
     Task RevokeAsync(IdentityId identityId, CancellationToken cancellationToken = default);
+    Task<int> RevokeTenantAsync(TenantId tenantId, string reason, CancellationToken cancellationToken = default);
     bool IsValid(SessionContext session, DateTimeOffset now);
 }
 
@@ -109,6 +110,7 @@ public interface IMobileSessionService
     Task<bool> MarkMfaVerifiedAsync(Guid sessionId, IdentityId identityId, TenantId tenantId, DateTimeOffset verifiedAt, CancellationToken cancellationToken = default);
     Task<bool> RevokeAsync(Guid sessionId, TenantId tenantId, CancellationToken cancellationToken = default);
     Task RevokeAsync(IdentityId identityId, CancellationToken cancellationToken = default);
+    Task<int> RevokeTenantAsync(TenantId tenantId, string reason, CancellationToken cancellationToken = default);
 }
 
 public static class IdentityConventions
@@ -237,6 +239,18 @@ public sealed class SessionService(TimeProvider clock, TimeSpan? lifetime = null
             foreach (var sessionId in sessions.Where(item => item.Value.IdentityId == identityId).Select(item => item.Key).ToArray()) sessions.Remove(sessionId);
         }
         return Task.CompletedTask;
+    }
+
+    public Task<int> RevokeTenantAsync(TenantId tenantId, string reason, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("identity.session_revoke_reason_required", nameof(reason));
+        lock (gate)
+        {
+            var ids = sessions.Where(item => item.Value.TenantId == tenantId).Select(item => item.Key).ToArray();
+            foreach (var id in ids) sessions.Remove(id);
+            return Task.FromResult(ids.Length);
+        }
     }
 
     public bool IsValid(SessionContext session, DateTimeOffset now)

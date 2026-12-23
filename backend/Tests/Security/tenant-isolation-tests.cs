@@ -102,7 +102,7 @@ public sealed class TenantIsolationTests
             await using var transaction = await app.BeginTransactionAsync();
             await ExecuteAsync(app, $"SET LOCAL app.tenant_id = '{tenantA}';", transaction);
             Assert.Equal(1L, (long)(await ScalarAsync(app, "SELECT count(*) FROM platform.tenant", transaction))!);
-            Assert.Equal(0, await ExecuteAsync(app, $"UPDATE platform.tenant SET display_name = 'blocked' WHERE id = '{tenantB}';", transaction));
+            Assert.Equal(0, await ExecuteAsync(app, $"UPDATE platform.tenant SET status = 'Disabled' WHERE id = '{tenantB}';", transaction));
             await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(app, $"INSERT INTO platform.tenant (id, slug, display_name, status, login_domain, normalized_login_domain, created_at, version) VALUES ('{Guid.CreateVersion7()}', 'forbidden', 'Forbidden', 'Active', 'forbidden.local', 'forbidden.local', now(), 1);", transaction));
             await transaction.RollbackAsync();
 

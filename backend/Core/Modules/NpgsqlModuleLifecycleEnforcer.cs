@@ -41,13 +41,20 @@ public sealed class NpgsqlModuleLifecycleEnforcer(
             return new ModuleAccessDecision(false, false, "Disabled", "module.registry_unavailable");
         }
 
+        var isLegacyTenant = false;
         if (manifest.Purchasable)
         {
             var snapshot = entitlementStore is null
                 ? null
                 : await entitlementStore.LoadLatestAsync(tenantId, cancellationToken);
-            if (snapshot is null || entitlementVerifier?.Verify(snapshot) != true ||
-                !snapshot.Modules.Contains(normalizedModuleId, StringComparer.OrdinalIgnoreCase))
+            if (snapshot is null)
+            {
+                isLegacyTenant = await HasLegacyModuleGrantAsync(tenantId, normalizedModuleId, cancellationToken);
+                if (!isLegacyTenant)
+                    return new ModuleAccessDecision(false, false, "Disabled", "module.unentitled");
+            }
+            else if (entitlementVerifier?.Verify(snapshot) != true ||
+                     !snapshot.Modules.Contains(normalizedModuleId, StringComparer.OrdinalIgnoreCase))
             {
                 return new ModuleAccessDecision(false, false, "Disabled", "module.unentitled");
             }
@@ -102,7 +109,26 @@ public sealed class NpgsqlModuleLifecycleEnforcer(
             return new ModuleAccessDecision(false, false, "Disabled", "module.instance_ambiguous");
 
         var rawStatus = exact.Length == 1 ? exact[0].Status : tenant.Length == 1 ? tenant[0].Status : null;
-        return EvaluateStatus(rawStatus, manifest.Purchasable, isMutation);
+        return EvaluateStatus(rawStatus, manifest.Purchasable && !isLegacyTenant, isMutation);
+    }
+
+    private async Task<bool> HasLegacyModuleGrantAsync(TenantId tenantId, string moduleId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var context = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
+        {
+            context.Parameters.AddWithValue(tenantId.Value.ToString("D"));
+            await context.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        const string sql = "select module_entitlement_mode='LegacyGrandfathered' and exists(select 1 from jsonb_array_elements_text(legacy_module_ids) as module_entry(module_id) where lower(module_entry.module_id)=lower($2)) from platform.tenant where id=$1";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value);
+        command.Parameters.AddWithValue(moduleId);
+        var eligible = (bool?)await command.ExecuteScalarAsync(cancellationToken) ?? false;
+        await transaction.CommitAsync(cancellationToken);
+        return eligible;
     }
 
     public static ModuleAccessDecision EvaluateStatus(string? rawStatus, bool isPurchasable, bool isMutation)

@@ -98,6 +98,8 @@ public sealed record CommercialPriceConversionContract(string SourceAmount, stri
 /// <summary>Public in-process boundary for resolved financial context and immutable term snapshots.</summary>
 public interface IFinanceBaseCapabilities
 {
+    Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, LegalEntityId legalEntityId, CancellationToken cancellationToken = default);
+
     Task<FinancialCalculationContextSnapshotContract?> ResolveCalculationContextAsync(
         TenantId tenantId,
         LegalEntityId legalEntityId,

@@ -213,6 +213,25 @@ public sealed class DirectoryAdvancedRepository(
         return builder.ToString();
     }
 
+    public async Task<long> WriteTenantExportCsvAsync(TenantId tenantId, Stream output, CancellationToken ct)
+    {
+        await using var writer = new StreamWriter(output, new UTF8Encoding(false), 64 * 1024, leaveOpen: true);
+        await writer.WriteLineAsync("Id,PartyType,Status,DisplayName,LegalName,Roles");
+        long count = 0;
+        for (var pageNumber = 1; ; pageNumber++)
+        {
+            var page = await ListVisibleAsync(tenantId, null, null, null, null, null, pageNumber, 100, ct);
+            foreach (var item in page.Items)
+            {
+                await writer.WriteLineAsync(string.Join(',', Quote(item.Id), Quote(item.PartyType.ToString()), Quote(item.Status.ToString()), Quote(item.DisplayName), Quote(item.LegalName), Quote(string.Join('|', item.Roles.Select(x => x.Code)))));
+                count++;
+            }
+            if (page.Items.Count == 0 || pageNumber * 100 >= page.TotalCount) break;
+        }
+        await writer.FlushAsync(ct);
+        return count;
+    }
+
     public async Task<DirectoryImportResult> ImportAsync(TenantId tenantId, Guid actorId, Guid membershipId, DirectoryImportRequest request, string idempotencyKey, Guid correlationId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new DirectoryException("directory.import_idempotency_required", "Import requires an Idempotency-Key.");

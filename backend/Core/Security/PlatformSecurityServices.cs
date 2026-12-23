@@ -46,7 +46,8 @@ public sealed class SupportAccessService(TimeProvider timeProvider)
     public SupportAccessGrant Request(TenantId tenantId, Guid supportActorId, string reason, DateTimeOffset expiresAt)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("support.reason_required", nameof(reason));
-        if (expiresAt <= timeProvider.GetUtcNow()) throw new InvalidOperationException("support.expiry_required");
+        var now = timeProvider.GetUtcNow();
+        if (expiresAt <= now || expiresAt > now.AddHours(4)) throw new InvalidOperationException("support.expiry_invalid");
         var grant = new SupportAccessGrant(Guid.NewGuid(), tenantId, supportActorId, reason.Trim(), null, expiresAt, SupportAccessStatus.Requested, timeProvider.GetUtcNow());
         grants[grant.Id] = grant;
         return grant;
@@ -58,6 +59,7 @@ public sealed class SupportAccessService(TimeProvider timeProvider)
     {
         if (!grants.TryGetValue(grantId, out var grant)) throw new KeyNotFoundException("support.grant_not_found");
         if (tenantId is { } selectedTenant && grant.TenantId != selectedTenant) throw new KeyNotFoundException("support.grant_not_found");
+        if (grant.SupportActorId == approvedBy) throw new InvalidOperationException("support.self_approval_denied");
         if (grant.ExpiresAt <= timeProvider.GetUtcNow()) throw new InvalidOperationException("support.grant_expired");
         var approved = grant with { ApprovedBy = approvedBy, Status = SupportAccessStatus.Approved };
         grants[grantId] = approved;
@@ -86,6 +88,14 @@ public sealed class SupportAccessService(TimeProvider timeProvider)
         if (!grants.TryGetValue(grantId, out var grant) || tenantId is { } selectedTenant && grant.TenantId != selectedTenant) return false;
         grants[grantId] = grant with { Status = SupportAccessStatus.Revoked };
         return true;
+    }
+
+    public IReadOnlyList<SupportAccessGrant> List(TenantId tenantId, int page, int pageSize)
+    {
+        if (page < 1 || pageSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(page));
+        return grants.Values.Where(grant => grant.TenantId == tenantId)
+            .OrderByDescending(grant => grant.CreatedAt).ThenBy(grant => grant.Id)
+            .Skip(checked((page - 1) * pageSize)).Take(pageSize).ToArray();
     }
 
     public int ExpireDueGrants()

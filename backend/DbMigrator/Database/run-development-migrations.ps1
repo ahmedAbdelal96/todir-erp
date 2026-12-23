@@ -1,3 +1,4 @@
+param([switch]$SeedControlPlaneOnly)
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
@@ -19,7 +20,16 @@ if ([string]::IsNullOrWhiteSpace($volumeName) -or [string]::IsNullOrWhiteSpace($
     throw 'Set TODIR_DEV_POSTGRES_VOLUME and TODIR_DEV_POSTGRES_ADMIN_PASSWORD in ignored .env.'
 }
 
-$containerName = 'compose-postgres-1'
+$containerNames = @(docker ps -a --filter 'label=com.docker.compose.service=postgres' --format '{{.Names}}')
+if ($LASTEXITCODE -ne 0) { throw 'Could not inventory existing Compose PostgreSQL services.' }
+$ownedContainers = @($containerNames | Where-Object {
+    $candidateMounts = @(docker inspect $_ --format '{{json .Mounts}}' | ConvertFrom-Json)
+    @($candidateMounts | Where-Object { $_.Destination -eq '/var/lib/postgresql' -and $_.Type -eq 'volume' -and $_.Name -eq $volumeName }).Count -eq 1
+})
+$runningOwnedContainers = @($ownedContainers | Where-Object { (docker inspect $_ --format '{{.State.Status}}').Trim() -eq 'running' })
+if ($runningOwnedContainers.Count -eq 1) { $containerName = $runningOwnedContainers[0] }
+elseif ($runningOwnedContainers.Count -eq 0 -and $ownedContainers.Count -eq 1) { $containerName = $ownedContainers[0] }
+else { throw 'An unambiguous existing Compose PostgreSQL service must own the configured Development volume; no replacement was created.' }
 $mountJson = & docker inspect $containerName --format '{{json .Mounts}}'
 if ($LASTEXITCODE -ne 0) { throw 'The existing TODIR PostgreSQL container was not found; no replacement was created.' }
 $mounts = @($mountJson | ConvertFrom-Json)
@@ -61,4 +71,9 @@ $project = Join-Path $repositoryRoot 'backend/DbMigrator/DbMigrator.csproj'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 & dotnet run --project $project --no-build
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($SeedControlPlaneOnly) {
+    & dotnet run --project $project --no-restore -- --seed-control-plane-development
+    exit $LASTEXITCODE
+}
+exit 0

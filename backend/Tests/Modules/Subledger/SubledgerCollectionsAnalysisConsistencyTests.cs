@@ -92,6 +92,7 @@ public sealed class SubledgerCollectionsAnalysisConsistencyTests
     private sealed class ControlledDirectory(Guid partyId, string displayName) : IDirectoryCapabilities
     {
         public int ReadCount { get; private set; }
+        public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(new Shared.Contracts.SetupReadiness.OwnerSetupReadiness("directory", "active-parties", legalEntityId, true, 1, []));
         public Task<bool> IsActivePartyAsync(TenantId tenantId, Guid partyId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<IReadOnlySet<Guid>> FindActivePartiesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlySet<Guid>>(partyIds.ToHashSet());
         public Task<IReadOnlyDictionary<Guid, string>> ReadVisiblePartyDisplayNamesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid legalEntityId, CancellationToken cancellationToken = default)

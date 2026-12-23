@@ -106,6 +106,16 @@ builder.Services.AddServiceModule();
 builder.Services.AddSupportModule();
 builder.Services.AddScheduling(builder.Configuration, options =>
 {
+    options.AddJob<ControlPlaneExpiryJob>(job => job
+        .WithIdentity(ControlPlaneExpiryJob.Key)
+        .StoreDurably()
+        .RequestRecovery());
+    options.AddTrigger(trigger => trigger
+        .ForJob(ControlPlaneExpiryJob.Key)
+        .WithIdentity(ControlPlaneExpiryJob.Trigger)
+        .WithCronSchedule("0 0/5 * * * ?", schedule => schedule
+            .InTimeZone(TimeZoneInfo.Utc)
+            .WithMisfireHandlingInstructionFireAndProceed()));
     options.AddJob<HrExpiryReminderJob>(job => job
         .WithIdentity(HrExpiryReminderJob.Key)
         .StoreDurably()

@@ -5014,4 +5014,8 @@ The numbering remains subject only to an explicit approved architecture ADR, not
 
 ---
 
+### REL-4 owner contribution for tenant portability
+
+Catalog implements `ITenantExportDatasetContribution` as `catalog.active_products`, using the existing Catalog owner export serializer and tenant-wide visibility scope. It currently includes active product templates and variants only; inactive/historical catalog rows, imports and audit history are not represented, so this dataset is explicitly partial relative to a full tenant export. Platform owns job orchestration and private-file delivery; Catalog remains the only writer/reader of Catalog facts. Successful generated-file acceptance remains pending because Development private object storage is not configured.
+
 **END OF FILE — 05_ERP_SAAS_CATALOG_PRODUCT_UOM_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md**

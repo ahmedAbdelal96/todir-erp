@@ -402,7 +402,7 @@ public sealed class ModuleAndPlatformServiceTests
     [Fact]
     public async Task LifecycleBlocksMissingDependenciesAndHardDependents()
     {
-        var registry = new ModuleRegistry([Manifest("base", []), Manifest("feature", ["base"]), Manifest("dependent", ["base"])]);
+        var registry = new ModuleRegistry([Manifest("base", [], purchasable: true), Manifest("feature", ["base"]), Manifest("dependent", ["base"])]);
         var lifecycle = new ModuleLifecycleService(registry);
         var tenant = TenantId.New().Value.ToString("D");
         var baseInstance = new ModuleInstance("base-instance", tenant, "base", "tenant", null, ModuleInstanceStatus.Active, 1);
@@ -414,6 +414,18 @@ public sealed class ModuleAndPlatformServiceTests
         var dependent = new ModuleInstance("dependent-instance", tenant, "dependent", "tenant", null, ModuleInstanceStatus.Active, 1);
         var impact = lifecycle.CreateImpactReport(baseInstance, [dependent]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => lifecycle.DeactivateAsync(baseInstance, impact, "deactivate-1"));
+    }
+
+    [Fact]
+    public async Task LifecycleTreatsAnUnconfiguredNonPurchasableDependencyAsActiveByDefault()
+    {
+        var registry = new ModuleRegistry([Manifest("shared-owner", []), Manifest("commercial-feature", ["shared-owner"], purchasable: true)]);
+        var lifecycle = new ModuleLifecycleService(registry);
+        var instance = new ModuleInstance("feature-instance", TenantId.New().Value.ToString("D"), "commercial-feature", "tenant", null, ModuleInstanceStatus.Requested, 1);
+
+        var activated = await lifecycle.ActivateAsync(instance, true, "activate-with-shared-owner", []);
+
+        Assert.Equal(ModuleInstanceStatus.Active, activated.Status);
     }
 
     [Fact]
@@ -432,7 +444,7 @@ public sealed class ModuleAndPlatformServiceTests
         Assert.True(reactivated.Version > instance.Version);
     }
 
-    private static ModuleManifest Manifest(string id, IReadOnlyList<string> hard, bool supportsGoLive = false, string deactivationPolicy = "never_disable", string scope = "tenant") => new(id, "1.0.0", 1, "L0", "kernel", false, scope, new(hard, []), new(id, []), [], new([], []), new([], []), new(supportsGoLive, deactivationPolicy));
+    private static ModuleManifest Manifest(string id, IReadOnlyList<string> hard, bool supportsGoLive = false, string deactivationPolicy = "never_disable", string scope = "tenant", bool purchasable = false) => new(id, "1.0.0", 1, "L0", "kernel", purchasable, scope, new(hard, []), new(id, []), [], new([], []), new([], []), new(supportsGoLive, deactivationPolicy));
 
     private sealed class TestTimeProvider(DateTimeOffset current) : TimeProvider
     {

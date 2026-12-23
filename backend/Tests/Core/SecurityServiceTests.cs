@@ -33,6 +33,10 @@ public sealed class SecurityServiceTests
         var service = new SupportAccessService(new FakeTimeProvider(now));
         var workflow = new InMemorySupportAccessWorkflow(service);
         var grant = await workflow.RequestAsync(tenant, actor, "incident response", now.AddMinutes(10), actorProof);
+        service.Request(TenantId.New(), actor, "another tenant", now.AddMinutes(10));
+        var linkedGrants = await workflow.ListAsync(tenant, 1, 10);
+        Assert.Single(linkedGrants);
+        Assert.Equal(grant.Id, linkedGrants[0].Id);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => workflow.ApproveAsync(TenantId.New(), grant.Id, approverIdentity.Value, approverProof));
         Assert.NotNull(await workflow.ApproveAsync(tenant, grant.Id, approverIdentity.Value, approverProof));

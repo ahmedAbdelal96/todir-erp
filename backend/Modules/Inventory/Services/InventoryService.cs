@@ -16,6 +16,13 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
     ILedgerControlBalanceRead? ledgerBalance = null, ICatalogCapabilities? catalog = null, TimeProvider? clock = null,
     InventoryOpeningBatchRepository? openingBatches = null) : IInventoryCapabilities, Shared.Contracts.Inventory.IInventoryPurchasingCapabilities, Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities, Shared.Contracts.Inventory.IInventoryFixedAssetCapabilities, Shared.Contracts.Quality.IInventoryQualityCapabilities, Shared.Contracts.Quality.IInventoryQualityDispositionCapabilities, IInventoryAccountingRead
 {
+    public async Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(Guid tenantId, Guid legalEntityId, CancellationToken cancellationToken = default)
+    {
+        var warehouses = await repository.ListWarehousesAsync(new TenantId(tenantId), legalEntityId, cancellationToken);
+        var activeCount = warehouses.Count(warehouse => warehouse.Status == WarehouseStatus.Active);
+        var missing = activeCount == 0 ? new[] { "active_warehouse" } : Array.Empty<string>();
+        return new("inventory", "warehouse", legalEntityId, missing.Length == 0, activeCount, missing);
+    }
     public Task<IReadOnlyList<InventoryAvailabilityLine>> GetBatchAvailabilityAsync(Guid tenantId, InventoryAvailabilityRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityAsync(new TenantId(tenantId), request, cancellationToken);
     public Task<InventoryAvailabilityBatchPage> GetBatchAvailabilityPageAsync(Guid tenantId, InventoryAvailabilityBatchRequest request, CancellationToken cancellationToken = default) => repository.GetBatchAvailabilityPageAsync(new TenantId(tenantId), request, cancellationToken);
     public async Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request, CancellationToken cancellationToken = default)

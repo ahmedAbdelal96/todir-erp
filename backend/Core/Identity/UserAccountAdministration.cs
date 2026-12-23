@@ -23,6 +23,7 @@ public sealed record UserAccountPage(IReadOnlyList<UserAccountSummary> Items, in
 public interface IUserAccountAdminStore
 {
     Task<CreatedUserAccount> CreateAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
+    Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
     Task<UserAccountPage> ListAsync(TenantId tenantId, string? search, bool? active, int offset, int limit, CancellationToken cancellationToken = default);
     Task<UserAccountSummary?> FindAsync(TenantId tenantId, IdentityId identityId, CancellationToken cancellationToken = default);
     Task<bool> RenameAsync(TenantId tenantId, IdentityId identityId, string name, CancellationToken cancellationToken = default);
@@ -36,6 +37,7 @@ public interface IUserAccountAdminStore
 public sealed class NullUserAccountAdminStore : IUserAccountAdminStore, Shared.Contracts.Platform.IPlatformMembershipLifecycleCapability
 {
     public Task<CreatedUserAccount> CreateAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default) => throw new InvalidOperationException("identity.storage_unavailable");
+    public Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default) => throw new InvalidOperationException("identity.storage_unavailable");
     public Task<UserAccountPage> ListAsync(TenantId tenantId, string? search, bool? active, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult(new UserAccountPage([], 0, offset / Math.Max(1, limit) + 1, limit));
     public Task<UserAccountSummary?> FindAsync(TenantId tenantId, IdentityId identityId, CancellationToken cancellationToken = default) => Task.FromResult<UserAccountSummary?>(null);
     public Task<bool> RenameAsync(TenantId tenantId, IdentityId identityId, string name, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -47,7 +49,7 @@ public sealed class NullUserAccountAdminStore : IUserAccountAdminStore, Shared.C
     public Task<bool> DeactivateMembershipAsync(TenantId tenantId, Guid membershipId, string reasonCode, CancellationToken cancellationToken = default) => Task.FromResult(false);
 }
 
-public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAuditWriter audit, TimeProvider clock) : IUserAccountAdminStore, Shared.Contracts.Platform.IPlatformMembershipLifecycleCapability
+public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAuditWriter audit, TimeProvider clock, Core.Entitlements.IEntitlementVerifier entitlementVerifier) : IUserAccountAdminStore, Shared.Contracts.Platform.IPlatformMembershipLifecycleCapability
 {
     public async Task<bool> DeactivateMembershipAsync(TenantId tenantId, Guid membershipId, string reasonCode, CancellationToken cancellationToken = default)
     {
@@ -89,6 +91,12 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
     }
 
     public async Task<CreatedUserAccount> CreateAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
+        => await CreateInternalAsync(tenantId, name, emailPrefix, roleIds, false, cancellationToken);
+
+    public async Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
+        => await CreateInternalAsync(tenantId, name, emailPrefix, roleIds, true, cancellationToken);
+
+    private async Task<CreatedUserAccount> CreateInternalAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, bool allowProvisioningTenant, CancellationToken cancellationToken)
     {
         var cleanName = ValidateName(name);
         var prefix = LoginDomainConventions.NormalizePrefix(emailPrefix);
@@ -100,7 +108,10 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
         await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
         var domain = await LoadTenantForUpdateAsync(connection, transaction, tenantId, cancellationToken);
         if (domain is null) throw new InvalidOperationException("tenant.not_found");
-        if (!string.Equals(domain.Value.Status, "Active", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("tenant.unavailable");
+        if (!string.Equals(domain.Value.Status, "Active", StringComparison.OrdinalIgnoreCase)
+            && !(allowProvisioningTenant && string.Equals(domain.Value.Status, "Provisioning", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("tenant.unavailable");
+        await EnforceUserLimitAsync(connection, transaction, tenantId, cancellationToken);
         var email = LoginDomainConventions.BuildEmail(prefix, domain.Value.Domain);
         try
         {
@@ -189,6 +200,18 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
     public async Task<bool> SetActiveAsync(TenantId tenantId, IdentityId identityId, bool active, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken); await using var transaction = await connection.BeginTransactionAsync(cancellationToken); await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        string? priorStatus;
+        await using (var lockIdentity = new NpgsqlCommand("select status from platform.identity where tenant_id=$1 and id=$2 and status<>'Revoked' for update", connection, transaction))
+        {
+            lockIdentity.Parameters.AddWithValue(tenantId.Value); lockIdentity.Parameters.AddWithValue(identityId.Value);
+            priorStatus = (string?)await lockIdentity.ExecuteScalarAsync(cancellationToken);
+        }
+        if (priorStatus is null) { await transaction.CommitAsync(cancellationToken); return false; }
+        if (active && priorStatus != "Active")
+        {
+            _ = await LoadTenantForUpdateAsync(connection, transaction, tenantId, cancellationToken);
+            await EnforceUserLimitAsync(connection, transaction, tenantId, cancellationToken);
+        }
         await using var command = new NpgsqlCommand("update platform.identity set status = $1, security_stamp = $2, version = version + 1 where tenant_id = $3 and id = $4 and status <> 'Revoked'", connection, transaction); command.Parameters.AddWithValue(active ? "Active" : "Suspended"); command.Parameters.AddWithValue(Guid.CreateVersion7()); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(identityId.Value); var changed = await command.ExecuteNonQueryAsync(cancellationToken) == 1;
         if (!active)
         {
@@ -261,6 +284,23 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
 
     private async Task WriteAuditAsync(TenantId tenantId, Guid entityId, string action, CancellationToken cancellationToken) => await audit.WriteAsync(new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "User", null, null, "identity", action, "User", entityId, null, null, null, "api", Guid.CreateVersion7(), null, clock.GetUtcNow(), null), cancellationToken);
     private static string ValidateName(string name) { ArgumentException.ThrowIfNullOrWhiteSpace(name); var clean = name.Trim(); if (clean.Length > 200) throw new ArgumentException("identity.name_invalid", nameof(name)); return clean; }
+
+    private async Task EnforceUserLimitAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken cancellationToken)
+    {
+        await using var snapshotCommand = new NpgsqlCommand("select snapshot_version,issued_at,valid_until,key_id,modules::text,features::text,limits::text,signature from platform.entitlement_snapshot where tenant_id=$1 order by snapshot_version desc limit 1 for share", connection, transaction);
+        snapshotCommand.Parameters.AddWithValue(tenantId.Value);
+        await using var reader = await snapshotCommand.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return;
+        var snapshot = new Core.Entitlements.EntitlementSnapshot(tenantId, reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetString(3), System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(reader.GetString(4)) ?? [], System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(reader.GetString(5)) ?? [], System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long>>(reader.GetString(6)) ?? [], reader.GetString(7));
+        await reader.DisposeAsync();
+        if (!snapshot.Limits.TryGetValue("users", out var maximumUsers)) return;
+        if (!entitlementVerifier.Verify(snapshot)) throw new InvalidOperationException("identity.entitlement_unavailable");
+        await using var count = new NpgsqlCommand("select count(*) from platform.membership m join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id where m.tenant_id=$1 and m.status='Active' and i.status='Active'", connection, transaction);
+        count.Parameters.AddWithValue(tenantId.Value);
+        var activeUsers = Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+        if (activeUsers >= maximumUsers) throw new InvalidOperationException("identity.user_limit_reached");
+    }
+
     private static string CreateTemporaryPassword() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', 'A').Replace('/', 'B').TrimEnd('=') + "a1A!";
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken cancellationToken) { await using var command = new NpgsqlCommand("select set_config('app.tenant_id', $1, true)", connection, transaction); command.Parameters.AddWithValue(tenantId.Value.ToString("D")); await command.ExecuteNonQueryAsync(cancellationToken); }
     private static UserAccountSummary ReadSummary(NpgsqlDataReader reader) => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetBoolean(6), reader.GetFieldValue<DateTimeOffset>(7));

@@ -301,7 +301,7 @@ public static class InvoicingModuleExtensions
 public sealed class InvoicingModuleManifestProvider : IModuleManifestProvider
 {
     public ModuleManifest Manifest { get; } = new(
-        "invoicing", "1.0.0", 1, "L3", "module", false, "tenant",
+        "invoicing", "1.0.0", 1, "L3", "module", true, "tenant",
         new(["platform-kernel", "directory", "catalog", "finbase", "pricing", "tax", "ledger", "subledger"], ["platform.files"]),
         new("business_invoicing", ["invoice", "invoice_line", "invoice_party_snapshot", "invoice_address_snapshot", "invoice_price_snapshot", "invoice_tax_component", "invoice_payment_schedule", "invoice_charge", "invoice_charge_allocation", "invoice_discount_allocation", "invoice_relationship", "invoice_attachment", "invoice_issued_artifact", "invoice_finalization_record", "invoice_number_reference", "invoice_list_projection", "invoice_compliance_snapshot"]),
         ["invoicing.customer_invoice.read", "invoicing.customer_invoice.create", "invoicing.customer_invoice.edit", "invoicing.customer_invoice.finalize", "invoicing.customer_invoice.cancel_draft", "invoicing.supplier_invoice.read", "invoicing.supplier_invoice.create", "invoicing.supplier_invoice.edit", "invoicing.supplier_invoice.finalize", "invoicing.credit_note.create", "invoicing.debit_note.create", "invoicing.price_override", "invoicing.payment_term_override", "invoicing.date_override", "invoicing.accounting_preview", "invoicing.regulatory_details", "invoicing.attachment.manage", "invoicing.delivery.send", "invoicing.audit.view"],

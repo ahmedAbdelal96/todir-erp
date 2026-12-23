@@ -5,6 +5,13 @@ namespace Modules.Directory.Services;
 
 public sealed class DirectoryCapabilities(DirectoryService directory) : IDirectoryCapabilities, IDirectoryImportCapabilities, IDirectoryPartyRoleCapabilities, IDirectoryPartyWriteCapabilities
 {
+    public async Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default)
+    {
+        var parties = await directory.ListAsync(tenantId, null, null, null, Entities.PartyStatus.Active, 1, 1, cancellationToken);
+        var missing = parties.TotalCount == 0 ? new[] { "active_party" } : Array.Empty<string>();
+        return new("directory", "active-parties", legalEntityId, missing.Length == 0, parties.TotalCount, missing);
+    }
+
     public Task<bool> HasActiveRoleAsync(TenantId tenantId, Guid partyId, Guid legalEntityId, string roleCode, CancellationToken cancellationToken = default)
         => directory.HasActiveRoleAsync(tenantId, partyId, legalEntityId, roleCode, cancellationToken);
 

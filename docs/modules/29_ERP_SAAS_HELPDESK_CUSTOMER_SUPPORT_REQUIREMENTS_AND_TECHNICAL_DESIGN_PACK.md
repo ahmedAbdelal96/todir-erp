@@ -8891,7 +8891,13 @@ Customer contacts company
 
 ---
 
-# 887. Final Product Verdict
+# 887. Seller Control Plane Support Delegation Boundary
+
+Seller support-case reads reuse Support-owned cases through a narrow Control Plane read contract. Access is tied to one tenant and the fixed `support.case.read` scope, requires fresh MFA, is capped at four hours, and requires approval by a different operator. The seller projection is limited to customer-linked cases and customer-visible messages; internal notes, credentials, provider secrets, and ordinary ERP APIs are outside the contract. Request, approval, use, expiry, revocation, and hard-block revocation remain auditable. A tenant hard block revokes active/requested/approved seller grants and all later reads fail closed. This delegation does not grant unrestricted tenant access.
+
+Focused Development acceptance `D05SellerSupportAccessUsesApprovedTenantScopedSupportRead` passed 1/1 against canonical `todir`, covering distinct approval, denial, tenant isolation, private-note exclusion, expiry, explicit revocation, persisted audit, and hard-block revocation. This paragraph records the Control Plane integration boundary; it does not claim the full Support Module Pack lifecycle or D2 export/offboarding is complete.
+
+# 888. Final Product Verdict
 
 TODIR `29 Helpdesk & Customer Support` is release-ready only when it behaves as a **customer-resolution layer over the ERP**, not an isolated ticket database.
 

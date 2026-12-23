@@ -5,11 +5,11 @@
   "contractsVersion": 1,
   "layer": "L3",
   "type": "module",
-  "purchasable": false,
+  "purchasable": true,
   "scope": "tenant",
   "dependencies": {
-    "hard": ["platform-kernel", "directory", "finbase", "ledger", "subledger", "payments", "pos", "payroll", "tax"],
-    "optionalCapabilities": ["platform.files"]
+    "hard": ["platform-kernel", "directory", "finbase", "ledger", "subledger", "payments", "tax"],
+    "optionalCapabilities": ["platform.files", "pos.cash-settlement"]
   },
   "owns": {
     "schema": "finance_banking",

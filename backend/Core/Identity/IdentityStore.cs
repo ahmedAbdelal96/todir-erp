@@ -6,6 +6,8 @@ using Shared.Primitives.Identifiers;
 
 namespace Core.Identity;
 
+public sealed record IdentitySetupFacts(int ActiveAdministratorCount, int CredentialReadyAdministratorCount);
+
 public interface IIdentityStore
 {
     Task<Identity?> AuthenticateAsync(string email, string password, CancellationToken cancellationToken = default);
@@ -15,6 +17,7 @@ public interface IIdentityStore
     Task<Membership?> FindActiveMembershipAsync(IdentityId identityId, TenantId tenantId, CancellationToken cancellationToken = default);
     Task<bool> ValidateSessionAsync(IdentityId identityId, TenantId tenantId, Guid securityStamp, CancellationToken cancellationToken = default);
     Task<bool> RevokeSessionsAsync(IdentityId identityId, CancellationToken cancellationToken = default);
+    Task<IdentitySetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default);
 }
 
 public sealed class NullIdentityStore : IIdentityStore
@@ -26,11 +29,28 @@ public sealed class NullIdentityStore : IIdentityStore
     public Task<Membership?> FindActiveMembershipAsync(IdentityId identityId, TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<Membership?>(null);
     public Task<bool> ValidateSessionAsync(IdentityId identityId, TenantId tenantId, Guid securityStamp, CancellationToken cancellationToken = default) => Task.FromResult(false);
     public Task<bool> RevokeSessionsAsync(IdentityId identityId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    public Task<IdentitySetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult(new IdentitySetupFacts(0, 0));
 }
 
 public sealed class NpgsqlIdentityStore(NpgsqlDataSource dataSource) : IIdentityStore
 {
     private const string DummyPasswordHash = "pbkdf2-sha256$120000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+    public async Task<IdentitySetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        const string sql = "select count(*) filter (where i.status='Active')::int, count(*) filter (where i.status='Active' and i.password_hash is not null and not i.must_change_password)::int from platform.membership m join platform.identity i on i.tenant_id=m.tenant_id and i.id=m.identity_id where m.tenant_id=$1 and m.status='Active' and i.login_prefix='administrator'";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value);
+        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return new IdentitySetupFacts(0, 0);
+        var result = new IdentitySetupFacts(reader.GetInt32(0), reader.GetInt32(1));
+        await reader.DisposeAsync();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
 
     public async Task<Identity?> AuthenticateAsync(string email, string password, CancellationToken cancellationToken = default)
     {

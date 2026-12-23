@@ -163,7 +163,7 @@ public sealed class CatalogImportRepository(ITransactionCoordinator coordinator,
         return await GetSummaryAsync(tenantId, batchId, cancellationToken);
     }
 
-    public async Task WriteExportCsvAsync(TenantId tenantId, Guid? legalEntityId, Stream output, CancellationToken cancellationToken)
+    public async Task<long> WriteExportCsvAsync(TenantId tenantId, Guid? legalEntityId, Stream output, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await SetTenantAsync(connection, tenantId, cancellationToken);
@@ -212,6 +212,7 @@ public sealed class CatalogImportRepository(ITransactionCoordinator coordinator,
         string? afterName = null;
         string? afterSku = null;
         Guid? afterVariantId = null;
+        long totalRows = 0;
         while (true)
         {
             await using var command = new NpgsqlCommand(sql, connection);
@@ -224,9 +225,11 @@ public sealed class CatalogImportRepository(ITransactionCoordinator coordinator,
                 await writer.WriteLineAsync(string.Join(',', values.Select(CsvCell)));
                 afterName = reader.GetString(14); afterSku = reader.GetString(15); afterVariantId = reader.GetGuid(16); rows++;
             }
+            totalRows += rows;
             if (rows < 250) break;
         }
         await writer.FlushAsync(cancellationToken);
+        return totalRows;
     }
 
     private static async Task InsertCreatedAsync(ITransactionContext context, TenantId tenantId, Guid batchId, IReadOnlyList<StoredRow> rows, CancellationToken cancellationToken)

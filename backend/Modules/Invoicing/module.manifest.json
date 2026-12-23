@@ -5,7 +5,7 @@
   "contractsVersion": 1,
   "layer": "L3",
   "type": "module",
-  "purchasable": false,
+  "purchasable": true,
   "scope": "tenant",
   "dependencies": {
     "hard": ["platform-kernel", "directory", "catalog", "finbase", "pricing", "tax", "ledger", "subledger"],

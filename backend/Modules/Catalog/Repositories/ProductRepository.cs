@@ -15,13 +15,16 @@ public sealed class ProductRepository(ITransactionCoordinator coordinator, Npgsq
     public async Task<ProductDetails> CreateAsync(TenantId tenantId, Guid actorId, Guid membershipId, CreateProductRequest request, Guid correlationId, string? traceParent, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.DisplayName)) throw new CatalogException("catalog.name_required", "Product name is required.");
-        var templateId = Guid.CreateVersion7(); var variantId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var sku = Null(request.Sku); var normalizedSku = sku is null ? null : CatalogNormalization.Text(sku);
+        var templateId = Guid.CreateVersion7(); var variantId = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
+        // Product operations are dated by calendar day, so the base unit must be effective for that whole creation day.
+        var effectiveFrom = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var sku = Null(request.Sku); var normalizedSku = sku is null ? null : CatalogNormalization.Text(sku);
         await coordinator.ExecuteAsync(tenantId, async (context, token) =>
         {
             await EnsureUomAsync(context, tenantId, request.BaseUomId, token);
             await ExecuteAsync(context, "insert into foundation_catalog.product_template (tenant_id,id,display_name,display_name_normalized,name_ar,name_en,product_nature,category_id,brand_id,status,created_at,updated_at,version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Active',$10,$10,1)", token, tenantId.Value, templateId, request.DisplayName.Trim(), CatalogNormalization.Search(request.DisplayName), Null(request.NameAr) ?? (object)DBNull.Value, Null(request.NameEn) ?? (object)DBNull.Value, request.Nature.ToString(), (object?)request.CategoryId ?? DBNull.Value, (object?)request.BrandId ?? DBNull.Value, now);
             await InsertVariantAsync(context, tenantId, variantId, templateId, sku, normalizedSku, now, token);
-            await ExecuteAsync(context, "insert into foundation_catalog.product_uom (tenant_id,id,variant_id,uom_id,factor_to_base,is_base,effective_from,status,version) values ($1,$2,$3,$4,1,true,$5,'Active',1)", token, tenantId.Value, Guid.CreateVersion7(), variantId, request.BaseUomId, now);
+            await ExecuteAsync(context, "insert into foundation_catalog.product_uom (tenant_id,id,variant_id,uom_id,factor_to_base,is_base,effective_from,status,version) values ($1,$2,$3,$4,1,true,$5,'Active',1)", token, tenantId.Value, Guid.CreateVersion7(), variantId, request.BaseUomId, effectiveFrom);
             await ExecuteAsync(context, "insert into foundation_catalog.product_visibility (tenant_id,template_id,scope_type) values ($1,$2,'TenantWide')", token, tenantId.Value, templateId);
             await RefreshProjectionAsync(context, tenantId, templateId, variantId, token);
             await AuditAsync(context, tenantId, actorId, membershipId, templateId, "product_created", correlationId, now, new { request.DisplayName, request.Nature });

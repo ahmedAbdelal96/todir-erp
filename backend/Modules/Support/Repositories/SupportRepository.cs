@@ -81,7 +81,7 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         await transaction.CommitAsync(ct); return await GetAsync(tenantId, caseId, ct) ?? throw new SupportException("support.case_not_found");
     }
 
-    public async Task<SupportCaseListView> ListAsync(TenantId tenantId, SupportCaseStatus? status, int page, int pageSize, CancellationToken ct, Guid? customerPartyId = null, string? search = null, string? perspective = null, Guid? agentId = null)
+    public async Task<SupportCaseListView> ListAsync(TenantId tenantId, SupportCaseStatus? status, int page, int pageSize, CancellationToken ct, Guid? customerPartyId = null, string? search = null, string? perspective = null, Guid? agentId = null, bool customerLinkedOnly = false)
     {
         page = Math.Max(page, 1); pageSize = Math.Clamp(pageSize, 1, 100); await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         const string sql = """
@@ -91,17 +91,19 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
             where c.tenant_id=$1
               and ($2::text is null or c.status=$2)
               and ($3::uuid is null or c.customer_party_id=$3)
+              and (not $9::boolean or c.customer_party_id is not null)
               and ($4::text is null or c.case_number ilike '%'||$4||'%' or c.subject ilike '%'||$4||'%' or p.display_name ilike '%'||$4||'%')
               and ($5::text is null or $5='all' or ($5='mine' and c.assigned_agent_id=$6) or ($5='unassigned' and c.assigned_agent_id is null) or ($5='critical' and (c.severity='Critical' or c.priority='Urgent')) or ($5='open' and c.status='Open') or ($5='resolved' and c.status='Resolved') or ($5='closed' and c.status='Closed'))
             order by c.updated_at desc,c.id desc offset $7 limit $8
             """;
-        await using var countCommand = new NpgsqlCommand("select count(*) from business_support.support_case c left join foundation_directory.party p on p.tenant_id=c.tenant_id and p.id=c.customer_party_id where c.tenant_id=$1 and ($2::text is null or c.status=$2) and ($3::uuid is null or c.customer_party_id=$3) and ($4::text is null or c.case_number ilike '%'||$4||'%' or c.subject ilike '%'||$4||'%' or p.display_name ilike '%'||$4||'%') and ($5::text is null or $5='all' or ($5='mine' and c.assigned_agent_id=$6) or ($5='unassigned' and c.assigned_agent_id is null) or ($5='critical' and (c.severity='Critical' or c.priority='Urgent')) or ($5='open' and c.status='Open') or ($5='resolved' and c.status='Resolved') or ($5='closed' and c.status='Closed'))", connection, transaction);
+        await using var countCommand = new NpgsqlCommand("select count(*) from business_support.support_case c left join foundation_directory.party p on p.tenant_id=c.tenant_id and p.id=c.customer_party_id where c.tenant_id=$1 and ($2::text is null or c.status=$2) and ($3::uuid is null or c.customer_party_id=$3) and (not $7::boolean or c.customer_party_id is not null) and ($4::text is null or c.case_number ilike '%'||$4||'%' or c.subject ilike '%'||$4||'%' or p.display_name ilike '%'||$4||'%') and ($5::text is null or $5='all' or ($5='mine' and c.assigned_agent_id=$6) or ($5='unassigned' and c.assigned_agent_id is null) or ($5='critical' and (c.severity='Critical' or c.priority='Urgent')) or ($5='open' and c.status='Open') or ($5='resolved' and c.status='Resolved') or ($5='closed' and c.status='Closed'))", connection, transaction);
         countCommand.Parameters.AddWithValue(tenantId.Value);
         countCommand.Parameters.AddWithValue(status is null ? DBNull.Value : status.Value.ToString());
         countCommand.Parameters.AddWithValue(customerPartyId is null ? DBNull.Value : customerPartyId.Value);
         countCommand.Parameters.AddWithValue(string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
         countCommand.Parameters.AddWithValue(string.IsNullOrWhiteSpace(perspective) ? DBNull.Value : perspective.Trim().ToLowerInvariant());
         countCommand.Parameters.AddWithValue(agentId is null ? DBNull.Value : agentId.Value);
+        countCommand.Parameters.AddWithValue(customerLinkedOnly);
         var countValue = await countCommand.ExecuteScalarAsync(ct);
         var total = countValue is long count ? checked((int)count) : 0;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
@@ -113,6 +115,7 @@ public sealed class SupportRepository(NpgsqlDataSource dataSource)
         command.Parameters.AddWithValue(agentId is null ? DBNull.Value : agentId.Value);
         command.Parameters.AddWithValue((page - 1) * pageSize);
         command.Parameters.AddWithValue(pageSize);
+        command.Parameters.AddWithValue(customerLinkedOnly);
         await using var reader = await command.ExecuteReaderAsync(ct); var result = new List<SupportCaseSummary>(); while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.GetString(3), Enum.Parse<SupportCaseStatus>(reader.GetString(4)), Enum.Parse<SupportPriority>(reader.GetString(5)), Enum.Parse<SupportSeverity>(reader.GetString(6)), Enum.Parse<SupportChannel>(reader.GetString(7)), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetFieldValue<DateTimeOffset>(9), reader.GetFieldValue<DateTimeOffset>(10), reader.IsDBNull(11) ? null : reader.GetString(11))); await reader.CloseAsync(); await transaction.CommitAsync(ct); return new(result, total);
     }
 

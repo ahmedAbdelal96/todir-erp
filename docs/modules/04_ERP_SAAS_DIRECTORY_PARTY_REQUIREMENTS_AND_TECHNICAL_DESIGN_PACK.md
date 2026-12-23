@@ -5586,4 +5586,8 @@ Its business question will be:
 
 ---
 
+### REL-4 owner contribution for tenant portability
+
+Directory implements `ITenantExportDatasetContribution` as `directory.parties`. It streams the tenant's complete visible party set, including archived status, roles and business names, through the existing Directory repository paging contract and reports the exact emitted row count. Platform owns job orchestration and private-file delivery; Directory remains the only writer/reader of Directory party data. Acceptance is covered by the focused D-06 Integration test when private file storage is available; the current Development run reached the explicit storage-unavailable failure path and did not verify a completed archive.
+
 **END OF FILE**

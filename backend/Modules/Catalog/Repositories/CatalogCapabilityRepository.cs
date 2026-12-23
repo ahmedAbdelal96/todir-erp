@@ -204,7 +204,7 @@ public sealed class CatalogCapabilityRepository(NpgsqlDataSource dataSource)
         await using var connection = await OpenTenantConnectionAsync(tenantId, cancellationToken);
         const string browseVisibility = "exists(select 1 from foundation_catalog.product_visibility x where x.tenant_id=c.tenant_id and x.template_id=c.template_id and (x.scope_type='TenantWide' or (x.scope_type='LegalEntity' and $3::uuid is not null and x.legal_entity_id=$3)))";
         const string selected = "c.template_id,c.variant_id,c.display_name,c.name_ar,c.name_en,c.sku,c.category_name,c.base_uom_code,c.product_nature";
-        var categoryFilter = categoryId is null ? string.Empty : "and c.category_id=$2";
+        var categoryFilter = categoryId is null ? "and ($2::uuid is null)" : "and c.category_id=$2";
         string countSql;
         string pageSql;
         if (normalized is null)

@@ -43,19 +43,21 @@ public static class PaymentsModuleExtensions
     {
         var group = app.MapGroup("/api/v1/payments").WithTags("Payments").RequireAuthorization().RequireRateLimiting("api");
         group.MapGet("/legal-entities/{entityId:guid}/accounts", async (Guid entityId, Guid? branchId, HttpContext http, PaymentsService service,
-            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var access = await AuthorizeAsync(http, subjects, authorizer, "payments.account.read", entityId, branchId, ct);
             if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
+            if (!(await lifecycle.EvaluateAccessAsync(access.Tenant, "banking", entityId, false, ct)).Allowed) return Results.Forbid();
             return Results.Ok(await service.ListAccountsAsync(access.Tenant, entityId, branchId, ct));
         });
         group.MapPost("/legal-entities/{entityId:guid}/accounts", async (Guid entityId, CreatePaymentAccountRequest request, HttpContext http,
-            PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             if (entityId != request.LegalEntityId) return Results.BadRequest(new { code = "payments.entity_scope_invalid" });
             var permission = request.Type == PaymentAccountType.Cashbox ? "payments.cashbox.manage" : "payments.account.manage";
             var access = await AuthorizeAsync(http, subjects, authorizer, permission, entityId, request.BranchId, ct);
             if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
+            if (!await lifecycle.CanMutateAsync(access.Tenant, "banking", entityId, ct)) return Results.Forbid();
             try
             {
                 var account = await service.CreateAccountAsync(access.Tenant, access.ActorId, access.MembershipId, request, Correlation(http), ct);
@@ -116,10 +118,11 @@ public static class PaymentsModuleExtensions
             catch (PaymentException exception) { return Render(exception); }
         });
         group.MapPut("/legal-entities/{entityId:guid}/accounts/{accountId:guid}/status", async (Guid entityId, Guid accountId, UpdatePaymentAccountStatusRequest request,
-            HttpContext http, PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            HttpContext http, PaymentsService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, IModuleLifecycleEnforcer lifecycle, CancellationToken ct) =>
         {
             var access = await AuthorizeAsync(http, subjects, authorizer, "payments.account.manage", entityId, request.BranchId, ct);
             if (access is null) return Results.Unauthorized(); if (!access.Allowed) return Results.Forbid();
+            if (!await lifecycle.CanMutateAsync(access.Tenant, "banking", entityId, ct)) return Results.Forbid();
             try
             {
                 await service.UpdateAccountStatusAsync(access.Tenant, access.ActorId, access.MembershipId, Correlation(http), entityId, accountId, request.BranchId, request.Status, ct);

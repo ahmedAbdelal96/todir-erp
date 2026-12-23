@@ -73,7 +73,8 @@ public sealed class CatalogDetailRepository(ITransactionCoordinator coordinator,
             foreach (var selection in validated)
                 await ExecuteAsync(context, "insert into foundation_catalog.product_variant_attribute_value (tenant_id,variant_id,attribute_id,attribute_value_id) values ($1,$2,$3,$4)", token, tenantId.Value, variantId, selection.AttributeId, selection.ValueId);
             var baseUomId = await ScalarAsync<Guid>(context, "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=(select id from foundation_catalog.product_variant where tenant_id=$1 and product_template_id=$2 and is_default_variant) and is_base and status='Active' and effective_to is null", token, tenantId.Value, templateId);
-            await ExecuteAsync(context, "insert into foundation_catalog.product_uom (tenant_id,id,variant_id,uom_id,factor_to_base,is_base,effective_from,status,version) values ($1,$2,$3,$4,1,true,$5,'Active',1)", token, tenantId.Value, Guid.CreateVersion7(), variantId, baseUomId, DateTimeOffset.UtcNow);
+            var effectiveFrom = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
+            await ExecuteAsync(context, "insert into foundation_catalog.product_uom (tenant_id,id,variant_id,uom_id,factor_to_base,is_base,effective_from,status,version) values ($1,$2,$3,$4,1,true,$5,'Active',1)", token, tenantId.Value, Guid.CreateVersion7(), variantId, baseUomId, effectiveFrom);
             await RefreshProjectionAsync(context, tenantId, templateId, variantId, token);
             AddCatalogEvent(context, tenantId, "CatalogProductVariantCreatedV1", new { templateId, variantId, sku, combinationSignature });
             return true;

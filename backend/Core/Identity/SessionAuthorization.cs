@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using OpenIddict.Abstractions;
 using Shared.Primitives.Identifiers;
+using Core.ControlPlane;
 
 namespace Core.Identity;
 
@@ -12,7 +14,7 @@ namespace Core.Identity;
 /// </summary>
 public sealed class SessionAuthorityRequirement : IAuthorizationRequirement;
 
-public sealed class SessionAuthorityHandler(ISessionService sessions, IMobileSessionService mobileSessions) : AuthorizationHandler<SessionAuthorityRequirement>
+public sealed class SessionAuthorityHandler(ISessionService sessions, IMobileSessionService mobileSessions, IControlPlaneTenantAccessPolicy? commercialAccess = null) : AuthorizationHandler<SessionAuthorityRequirement>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, SessionAuthorityRequirement requirement)
     {
@@ -28,6 +30,12 @@ public sealed class SessionAuthorityHandler(ISessionService sessions, IMobileSes
             ? await mobileSessions.ValidateAsync(mobileSessionId, new(identityId), new(tenantId), securityStamp, CancellationToken.None)
             : Guid.TryParse(context.User.FindFirstValue("session_id"), out var sessionId)
                 && await sessions.ValidateAsync(sessionId, new(identityId), new(tenantId), securityStamp, CancellationToken.None);
+        if (valid && commercialAccess is not null)
+        {
+            var request = context.Resource as HttpContext;
+            var limitedEndpoint = request?.GetEndpoint()?.Metadata.GetMetadata<AllowExpiredTenantAdministrator>() is not null;
+            valid = await commercialAccess.IsRequestAllowedAsync(tenantId, identityId, limitedEndpoint, request?.RequestAborted ?? CancellationToken.None);
+        }
         if (valid)
         {
             context.Succeed(requirement);

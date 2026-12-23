@@ -14,7 +14,7 @@ namespace Modules.Support;
 
 public static class SupportModuleExtensions
 {
-    public static IServiceCollection AddSupportModule(this IServiceCollection services) { services.AddSingleton<IModuleManifestProvider, SupportModuleManifestProvider>(); services.AddSingleton<SupportRepository>(); services.AddSingleton<SupportOperationalRepository>(); services.AddSingleton<SupportScheduledWorkRepository>(); services.AddSingleton<SupportPortalRepository>(); services.AddSingleton<SupportAnalyticsRepository>(); services.AddSingleton<SupportLegacyImportRepository>(); return services; }
+    public static IServiceCollection AddSupportModule(this IServiceCollection services) { services.AddSingleton<IModuleManifestProvider, SupportModuleManifestProvider>(); services.AddSingleton<SupportRepository>(); services.AddSingleton<SupportOperationalRepository>(); services.AddSingleton<SupportScheduledWorkRepository>(); services.AddSingleton<SupportPortalRepository>(); services.AddSingleton<SupportAnalyticsRepository>(); services.AddSingleton<SupportLegacyImportRepository>(); services.AddSingleton<Shared.Contracts.Support.ISupportControlPlaneReadCapability, SupportControlPlaneReadCapability>(); return services; }
 
     public static WebApplication MapSupportModule(this WebApplication app)
     {
@@ -220,6 +220,29 @@ public static class SupportModuleExtensions
     private static TenantId Tenant(HttpContext http) => new(Guid.Parse(http.User.FindFirstValue("tenant_id")!));
     private static Guid Actor(HttpContext http) => Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private sealed record Access(TenantId Tenant, Guid ActorId, bool Allowed);
+}
+
+/// <summary>Restricts seller-side support reads to customer-linked case metadata and customer-visible messages.</summary>
+public sealed class SupportControlPlaneReadCapability(SupportRepository support) : Shared.Contracts.Support.ISupportControlPlaneReadCapability
+{
+    public async Task<Shared.Contracts.Support.ControlPlaneSupportCasePage> ListCustomerCasesAsync(Shared.Primitives.Identifiers.TenantId tenantId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var result = await support.ListAsync(tenantId, null, page, pageSize, cancellationToken, customerLinkedOnly: true);
+        return new(result.Items.Select(value => Map(value)).ToArray(), result.Total, page, pageSize);
+    }
+
+    public async Task<Shared.Contracts.Support.ControlPlaneSupportCaseDetails?> GetCustomerCaseAsync(Shared.Primitives.Identifiers.TenantId tenantId, Guid caseId, CancellationToken cancellationToken = default)
+    {
+        var details = await support.GetAsync(tenantId, caseId, cancellationToken);
+        if (details?.Case.CustomerPartyId is null) return null;
+        var messages = details.Messages.Where(message => message.Visibility == SupportMessageVisibility.Customer)
+            .Select(message => new Shared.Contracts.Support.ControlPlaneSupportMessage(message.Id, message.Visibility.ToString(), message.AuthorType, null, message.Text, message.CreatedAt)).ToArray();
+        return new(Map(details.Case, details.Metadata?.AssignedAgentName), messages);
+    }
+
+    private static Shared.Contracts.Support.ControlPlaneSupportCaseSummary Map(SupportCaseSummary value, string? assignedAgentName = null) =>
+        new(value.Id, value.Number, value.Subject, value.Status.ToString(), value.Priority.ToString(), value.Severity.ToString(), value.CustomerPartyId,
+            value.AssignedAgentId, assignedAgentName, value.CreatedAt, value.UpdatedAt);
 }
 
 public sealed class SupportModuleManifestProvider : IModuleManifestProvider

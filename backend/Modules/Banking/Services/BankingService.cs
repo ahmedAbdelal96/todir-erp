@@ -13,6 +13,13 @@ namespace Modules.Banking.Services;
 
 public sealed class BankingService(BankingRepository repository, ILedgerControlBalanceRead ledger, ILedgerTreasuryBalanceRead treasuryLedger, ILedgerAccountingWorkspaceCapabilities ledgerWorkspace, ITransactionCoordinator transactions, IServiceProvider services) : IBankingTreasuryAccountCapability, ITransactionalBankingTreasuryAccountCapability
 {
+    public async Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default)
+    {
+        var accounts = await repository.ListAccountsAsync(tenantId, legalEntityId, null, null, TreasuryAccountStatus.Active, 1, 1, cancellationToken);
+        var activeCount = accounts.TotalCount;
+        var missing = activeCount == 0 ? new[] { "active_treasury_account" } : Array.Empty<string>();
+        return new("banking", "treasury-account", legalEntityId, missing.Length == 0, activeCount, missing);
+    }
     public Task<TreasuryAccountPage> ListAccountsAsync(TenantId tenant, Guid legalEntityId, string? search, TreasuryAccountType? type, TreasuryAccountStatus? status, int page, int pageSize, CancellationToken ct) => repository.ListAccountsAsync(tenant, legalEntityId, search, type, status, page, pageSize, ct);
     public Task<TreasuryAccountDto?> GetAccountAsync(TenantId tenant, Guid legalEntityId, Guid id, CancellationToken ct) => repository.GetAccountAsync(tenant, legalEntityId, id, ct);
     public async Task<TreasuryAccountDto> CreateAccountAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid correlationId, CreateTreasuryAccountRequest request, CancellationToken ct)

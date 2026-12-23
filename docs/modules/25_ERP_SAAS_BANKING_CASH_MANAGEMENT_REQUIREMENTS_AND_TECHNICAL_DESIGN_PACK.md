@@ -42,6 +42,8 @@ Locked upstream truths:
 - Legal Entity is the legal owner of treasury accounts.
 - FinBase owns Money, currency and FX snapshots.
 
+Dependency interpretation for commercial packaging: Banking account, cash-position and reconciliation workflows do not require POS or Payroll. POS cash-session settlement is an optional integration when POS is licensed and emits settlement evidence. Payroll may consume payment and cash-forecast information, but it is not a Banking runtime dependency. Payments remains a required owner integration for payment-account compatibility and money movement.
+
 ---
 
 # 0. Executive Decision
@@ -275,6 +277,8 @@ LegalEntity
 Status
 Operational availability
 ```
+
+This is a conditional capability relationship at the Payments boundary. It does not make POS settlement or Payroll a prerequisite for ordinary Banking setup. The existing Payments compatibility endpoint for account setup/status must enforce Banking lifecycle entitlement because Banking owns the canonical treasury account.
 
 ---
 

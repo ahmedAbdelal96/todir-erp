@@ -8,6 +8,8 @@ namespace Modules.Inventory.Contracts;
 
 public sealed class InventoryCapabilityAdapter(InventoryService service) : Shared.Contracts.Inventory.IInventoryCapabilities
 {
+    public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(Guid tenantId, Guid legalEntityId, CancellationToken cancellationToken = default) =>
+        service.GetSetupReadinessAsync(tenantId, legalEntityId, cancellationToken);
     public async Task<IReadOnlyList<Shared.Contracts.Inventory.InventoryAvailabilitySnapshot>> GetAvailabilityAsync(Guid tenantId, Guid legalEntityId,
         Guid productVariantId, bool includeReservations = true, CancellationToken cancellationToken = default)
     {

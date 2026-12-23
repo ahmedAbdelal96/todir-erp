@@ -74,5 +74,6 @@ public sealed class AuthenticationFlowTests
         public Task<Membership?> FindActiveMembershipAsync(IdentityId identityId, TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<Membership?>(identityId == identity.Id && tenantId == membership.TenantId ? membership : null);
         public Task<bool> ValidateSessionAsync(IdentityId identityId, TenantId tenantId, Guid securityStamp, CancellationToken cancellationToken = default) => Task.FromResult(identityId == identity.Id && tenantId == membership.TenantId && securityStamp == identity.SecurityStamp);
         public Task<bool> RevokeSessionsAsync(IdentityId identityId, CancellationToken cancellationToken = default) => Task.FromResult(identityId == identity.Id);
+        public Task<IdentitySetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult(new IdentitySetupFacts(tenantId == membership.TenantId ? 1 : 0, tenantId == membership.TenantId && !identity.MustChangePassword ? 1 : 0));
     }
 }

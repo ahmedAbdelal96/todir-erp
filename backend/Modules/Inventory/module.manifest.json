@@ -5,7 +5,7 @@
   "contractsVersion": 1,
   "layer": "L2",
   "type": "module",
-  "purchasable": false,
+  "purchasable": true,
   "scope": "tenant",
   "dependencies": {
     "hard": ["platform-kernel", "catalog", "finbase"],

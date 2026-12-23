@@ -11,6 +11,16 @@ namespace Modules.FinanceBase.Services;
 
 public sealed class FinanceBaseCapabilities(FinanceBaseRepository repository, ILegalEntityFinancialReadStore organization, TimeProvider clock) : IFinanceBaseCapabilities
 {
+    public async Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, LegalEntityId legalEntityId, CancellationToken cancellationToken = default)
+    {
+        var currencies = await repository.ListEntityCurrenciesAsync(tenantId, legalEntityId, cancellationToken);
+        var policy = await repository.GetPolicyAsync(tenantId, legalEntityId, cancellationToken);
+        var enabled = currencies.Count(item => item.Enabled);
+        var missing = new List<string>();
+        if (enabled == 0) missing.Add("enabled_currency");
+        if (policy is null) missing.Add("financial_policy");
+        return new("finbase", "financial-context", legalEntityId.Value, missing.Count == 0, enabled + (policy is null ? 0 : 1), missing);
+    }
     public async Task<FinancialCalculationContextSnapshotContract?> ResolveCalculationContextAsync(TenantId tenantId, LegalEntityId legalEntityId, string transactionCurrencyCode, FinancialCalculationPurpose purpose, DateOnly businessDate, CancellationToken cancellationToken = default)
     {
         var baseCurrency = await organization.GetBaseCurrencyCodeAsync(tenantId, legalEntityId, cancellationToken);

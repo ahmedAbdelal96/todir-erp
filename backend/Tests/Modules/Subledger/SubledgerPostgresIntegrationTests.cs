@@ -2286,6 +2286,7 @@ public sealed class SubledgerPostgresIntegrationTests
 
     private sealed class ActivePartyDirectory : IDirectoryCapabilities
     {
+        public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(new Shared.Contracts.SetupReadiness.OwnerSetupReadiness("directory", "active-parties", legalEntityId, true, 1, []));
         public Task<bool> IsActivePartyAsync(TenantId tenantId, Guid partyId, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<IReadOnlySet<Guid>> FindActivePartiesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid? legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlySet<Guid>>(partyIds.ToHashSet());
         public Task<IReadOnlyDictionary<Guid, string>> ReadVisiblePartyDisplayNamesAsync(TenantId tenantId, IReadOnlyCollection<Guid> partyIds, Guid legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, string>>(partyIds.ToDictionary(id => id, id => $"Party {id:N}"));
@@ -2315,6 +2316,7 @@ public sealed class SubledgerPostgresIntegrationTests
 
     private sealed class InstallmentFinanceBase : IFinanceBaseCapabilities
     {
+        public Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, LegalEntityId legalEntityId, CancellationToken cancellationToken = default) => Task.FromResult(new Shared.Contracts.SetupReadiness.OwnerSetupReadiness("finbase", "financial-context", legalEntityId.Value, true, 2, []));
         private static readonly FinancialRoundingPolicySnapshotContract Rounding = new(Guid.CreateVersion7(), 1, 2, "0.01", FinancialLineDocumentStrategy.RoundEachLineThenSum,
             Enum.GetValues<FinancialRoundingContext>().Select(context => new FinancialRoundingRuleSnapshotContract(context, FinancialRoundingMode.HalfEven)).ToArray());
 

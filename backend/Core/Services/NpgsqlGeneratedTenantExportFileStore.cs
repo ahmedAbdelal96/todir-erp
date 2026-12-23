@@ -1,0 +1,121 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Npgsql;
+using Shared.Contracts.Platform;
+using Shared.Primitives.Identifiers;
+
+namespace Core.Services;
+
+public sealed class NpgsqlGeneratedTenantExportFileStore(
+    NpgsqlDataSource dataSource,
+    S3PlatformFileStorage storage,
+    TimeProvider clock) : IPlatformGeneratedTenantExportFileStore
+{
+    public const long MaximumExportBytes = 32 * 1024 * 1024;
+
+    public async Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId,
+        string fileName, byte[] content, CancellationToken cancellationToken = default)
+    {
+        if (actorId == Guid.Empty || exportId == Guid.Empty || content.LongLength is < 1 or > MaximumExportBytes
+            || string.IsNullOrWhiteSpace(fileName) || fileName.Length > 160 || Path.GetFileName(fileName) != fileName)
+            throw new ArgumentException("platform.tenant_export_file_invalid");
+        var fileId = exportId;
+        var objectKey = $"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}/{fileId:D}";
+        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
+        var uploaded = false;
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+
+            // Serialize retries for this durable export id so a stale lease cannot overwrite
+            // a file whose metadata was already committed by an earlier attempt.
+            await using (var fileLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
+            {
+                fileLock.Parameters.AddWithValue(fileId.ToString("D"));
+                await fileLock.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await using (var existing = new NpgsqlCommand("select tenant_id,owner_entity_type,owner_entity_id,object_key,size,sha256,status,classification from platform.file_record where id=$1", connection, transaction))
+            {
+                existing.Parameters.AddWithValue(fileId);
+                await using var reader = await existing.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    var valid = reader.GetGuid(0) == tenantId.Value && reader.GetString(1) == "tenant_export"
+                        && reader.GetGuid(2) == exportId && reader.GetString(3) == objectKey
+                        && reader.GetInt64(4) == content.Length && reader.GetString(5) == hash
+                        && reader.GetString(6) == "Ready" && reader.GetString(7) == "confidential";
+                    if (!valid) throw new InvalidOperationException("platform.tenant_export_file_conflict");
+                    await reader.DisposeAsync();
+                    await transaction.CommitAsync(cancellationToken);
+                    return new(fileId, exportId, content.Length, hash, "application/zip", fileName);
+                }
+            }
+
+            await storage.EnsurePrivateBucketAsync(cancellationToken);
+            await storage.StoreReadyObjectAsync(objectKey, "application/zip", content, cancellationToken);
+            uploaded = true;
+            var now = clock.GetUtcNow();
+            await using (var command = new NpgsqlCommand("insert into platform.file_record(id,tenant_id,owner_module,owner_entity_type,owner_entity_id,object_key,upload_object_key,original_name,content_type,size,sha256,status,classification,created_by,created_at) values($1,$2,'platform','tenant_export',$3,$4,null,$5,'application/zip',$6,$7,'Ready','confidential',$8,$9) on conflict(id) do nothing", connection, transaction))
+            {
+                command.Parameters.AddWithValue(fileId); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(exportId);
+                command.Parameters.AddWithValue(objectKey); command.Parameters.AddWithValue(fileName); command.Parameters.AddWithValue((long)content.Length);
+                command.Parameters.AddWithValue(hash); command.Parameters.AddWithValue(actorId); command.Parameters.AddWithValue(now);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await using (var verify = new NpgsqlCommand("select tenant_id,owner_entity_type,owner_entity_id,sha256 from platform.file_record where id=$1", connection, transaction))
+            {
+                verify.Parameters.AddWithValue(fileId);
+                await using var reader = await verify.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken) || reader.GetGuid(0) != tenantId.Value || reader.GetString(1) != "tenant_export" || reader.GetGuid(2) != exportId || reader.GetString(3) != hash)
+                    throw new InvalidOperationException("platform.tenant_export_file_conflict");
+            }
+            await using (var checkAudit = new NpgsqlCommand("select exists(select 1 from platform.audit_entry where tenant_id=$1 and entity_id=$2 and action='platform.tenant_export.file.created')", connection, transaction))
+            {
+                checkAudit.Parameters.AddWithValue(tenantId.Value); checkAudit.Parameters.AddWithValue(fileId);
+                if (await checkAudit.ExecuteScalarAsync(cancellationToken) is not true)
+                    await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null,
+                        "Human", actorId, null, "platform", "platform.tenant_export.file.created", "file_record", fileId, null,
+                        JsonSerializer.Serialize(new { exportId, size = content.Length, sha256 = hash }), null,
+                        "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), now, null), cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+            return new(fileId, exportId, content.Length, hash, "application/zip", fileName);
+        }
+        catch
+        {
+            if (uploaded)
+                try { await storage.DeleteAsync(objectKey, cancellationToken); } catch (PlatformFileStorageUnavailableException) { }
+            throw;
+        }
+    }
+
+    public async Task<byte[]?> ReadAsync(TenantId tenantId, Guid exportId, Guid fileId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        string? objectKey = null;
+        long size = 0;
+        string? hash = null;
+        await using (var command = new NpgsqlCommand("select object_key,size,sha256 from platform.file_record where tenant_id=$1 and id=$2 and owner_module='platform' and owner_entity_type='tenant_export' and owner_entity_id=$3 and status='Ready' and classification='confidential'", connection, transaction))
+        {
+            command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(fileId); command.Parameters.AddWithValue(exportId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken)) { objectKey = reader.GetString(0); size = reader.GetInt64(1); hash = reader.GetString(2); }
+        }
+        await transaction.CommitAsync(cancellationToken);
+        if (objectKey is null || size is < 1 or > MaximumExportBytes || !objectKey.StartsWith($"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}/", StringComparison.Ordinal)) return null;
+        var stored = await storage.ReadIncomingAsync(objectKey, size, MaximumExportBytes, cancellationToken);
+        if (stored is null || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stored.Content)), hash, StringComparison.Ordinal)) return null;
+        return stored.Content;
+    }
+
+    private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken cancellationToken)
+    {
+        await using var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction);
+        scope.Parameters.AddWithValue(tenantId.Value.ToString("D"));
+        await scope.ExecuteNonQueryAsync(cancellationToken);
+    }
+}

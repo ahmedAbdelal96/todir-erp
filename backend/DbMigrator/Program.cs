@@ -5,7 +5,13 @@ using DbMigrator.SeedData;
 using Npgsql;
 
 var seedDevelopment = args.Length == 2 && string.Equals(args[0], "--seed", StringComparison.OrdinalIgnoreCase) && string.Equals(args[1], "development", StringComparison.OrdinalIgnoreCase);
+var seedControlPlaneDevelopment = args.Length == 1 && string.Equals(args[0], "--seed-control-plane-development", StringComparison.OrdinalIgnoreCase);
 var developmentPreflight = args.Length == 1 && string.Equals(args[0], "--preflight-development", StringComparison.OrdinalIgnoreCase);
+var bootstrapOperatorTenantId = Guid.Empty;
+var bootstrapOperatorIdentityId = Guid.Empty;
+var bootstrapControlPlaneOperator = args.Length == 4 && string.Equals(args[0], "--bootstrap-control-plane-operator", StringComparison.OrdinalIgnoreCase)
+    && Guid.TryParse(args[1], out bootstrapOperatorTenantId) && Guid.TryParse(args[2], out bootstrapOperatorIdentityId)
+    && !string.IsNullOrWhiteSpace(args[3]) && args[3].Trim().Length <= 500;
 var rebuildTenantId = Guid.Empty;
 var rebuildEntityId = Guid.Empty;
 var rebuildInventoryBalances = args.Length == 3 && string.Equals(args[0], "--rebuild-inventory-balances", StringComparison.OrdinalIgnoreCase)
@@ -34,10 +40,26 @@ if (args.Any(argument => string.Equals(argument, "--rebuild-hr-projections", Str
     Console.Error.WriteLine("Usage: --rebuild-hr-projections <tenant-guid>");
     return 2;
 }
+if (args.Any(argument => string.Equals(argument, "--bootstrap-control-plane-operator", StringComparison.OrdinalIgnoreCase)) && !bootstrapControlPlaneOperator)
+{
+    Console.Error.WriteLine("Usage: --bootstrap-control-plane-operator <tenant-guid> <identity-guid> <reason>");
+    return 2;
+}
 if (seedDevelopment)
 {
     try { DevelopmentSeedEnvironment.RequireSupported(); }
     catch (InvalidOperationException exception) { Console.Error.WriteLine(exception.Message); return 2; }
+}
+if (seedControlPlaneDevelopment)
+{
+    try { DevelopmentSeedEnvironment.RequireSupported(); }
+    catch (InvalidOperationException exception) { Console.Error.WriteLine(exception.Message); return 2; }
+    var seedPassword = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD");
+    if (!string.IsNullOrWhiteSpace(seedPassword) && !Core.Identity.PasswordPolicy.IsValid(seedPassword))
+    {
+        Console.Error.WriteLine("SEED_DEFAULT_PASSWORD must satisfy the existing password policy for the Control Plane development operator.");
+        return 2;
+    }
 }
 var connectionString = Environment.GetEnvironmentVariable("TODIR_MIGRATOR_CONNECTION");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -92,6 +114,18 @@ if (connection is null)
 }
 
 await using var ownedConnection = connection;
+if (seedControlPlaneDevelopment)
+{
+    if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") || !string.Equals(connection.Database, "todir", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("Control Plane development seed rejected the target. Expected local PostgreSQL database todir; no seed data was written.");
+        return 2;
+    }
+    var summary = await ControlPlaneDevelopmentSeed.RunAsync(connection);
+    Console.WriteLine($"Development Control Plane seed verified: operator {(summary.OperatorIdentityId is { } seededOperator ? seededOperator.ToString("D") : "not seeded")}, {summary.CustomerCount} customers, {summary.InquiryCount} website inquiries. No tenant ERP roles were assigned.");
+    if (summary.OneTimePassword is not null) Console.WriteLine($"One-time development operator password (save now; it is not stored in plaintext): {summary.OneTimePassword}");
+    return 0;
+}
 if (developmentPreflight)
 {
     var loopbackHost = connection.Host is "localhost" or "127.0.0.1" or "::1";
@@ -104,6 +138,58 @@ if (developmentPreflight)
     }
     Console.WriteLine($"Development migration preflight passed for local PostgreSQL database {reader.GetString(0)} using database role {reader.GetString(1)}.");
     return 0;
+}
+if (bootstrapControlPlaneOperator)
+{
+    var confirmation = Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_BOOTSTRAP_CONFIRMATION");
+    if (!string.Equals(confirmation, $"GRANT_INITIAL_OPERATOR:{bootstrapOperatorIdentityId:D}", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("Initial operator bootstrap requires TODIR_CONTROL_PLANE_BOOTSTRAP_CONFIRMATION to name the exact identity.");
+        return 2;
+    }
+    await using var bootstrapTransaction = await connection.BeginTransactionAsync();
+    try
+    {
+        await using (var lockCommand = new NpgsqlCommand("select pg_advisory_xact_lock(hashtext('control-plane-initial-operator-bootstrap'))", connection, bootstrapTransaction))
+            await lockCommand.ExecuteNonQueryAsync();
+        await using (var existsCommand = new NpgsqlCommand("select exists(select 1 from platform.control_plane_operator)", connection, bootstrapTransaction))
+            if ((bool)(await existsCommand.ExecuteScalarAsync() ?? true)) throw new InvalidOperationException("control_plane.initial_operator_already_exists");
+        await using (var identityCommand = new NpgsqlCommand("select exists(select 1 from platform.identity where tenant_id=$1 and id=$2 and status='Active')", connection, bootstrapTransaction))
+        {
+            identityCommand.Parameters.AddWithValue(bootstrapOperatorTenantId);
+            identityCommand.Parameters.AddWithValue(bootstrapOperatorIdentityId);
+            if (!(bool)(await identityCommand.ExecuteScalarAsync() ?? false)) throw new InvalidOperationException("control_plane.bootstrap_identity_invalid");
+        }
+        const string permissionCodes = "{control_plane.dashboard.read,control_plane.inquiry.read,control_plane.inquiry.manage,control_plane.customer.read,control_plane.customer.create,control_plane.customer.manage,control_plane.customer.assign,control_plane.plan.read,control_plane.plan.manage,control_plane.plan.publish,control_plane.trial.manage,control_plane.subscription.read,control_plane.subscription.manage,control_plane.collection.read,control_plane.collection.manage,control_plane.collection.correct,control_plane.access.restrict,control_plane.access.restore,control_plane.provisioning.create,control_plane.provisioning.read,control_plane.provisioning.retry,control_plane.support.read,control_plane.operator.manage,control_plane.operations.read}";
+        await using (var insertOperator = new NpgsqlCommand("insert into platform.control_plane_operator(identity_id,tenant_id,status,permission_version,changed_by,reason) values($1,$2,'Active',1,$1,$3)", connection, bootstrapTransaction))
+        {
+            insertOperator.Parameters.AddWithValue(bootstrapOperatorIdentityId);
+            insertOperator.Parameters.AddWithValue(bootstrapOperatorTenantId);
+            insertOperator.Parameters.AddWithValue(args[3].Trim());
+            await insertOperator.ExecuteNonQueryAsync();
+        }
+        await using (var insertPermissions = new NpgsqlCommand("insert into platform.control_plane_operator_permission(identity_id,permission_code,granted_by) select $1, code, $1 from unnest($2::text[]) as code", connection, bootstrapTransaction))
+        {
+            insertPermissions.Parameters.AddWithValue(bootstrapOperatorIdentityId);
+            insertPermissions.Parameters.AddWithValue(permissionCodes.Trim('{', '}').Split(','));
+            await insertPermissions.ExecuteNonQueryAsync();
+        }
+        await using (var auditCommand = new NpgsqlCommand("insert into platform.control_plane_operator_audit(id,actor_identity_id,target_identity_id,action,after_json,reason) values(gen_random_uuid(),$1,$1,'Granted',jsonb_build_object('status','Active','permissions',to_jsonb($2::text[]),'version',1),$3)", connection, bootstrapTransaction))
+        {
+            auditCommand.Parameters.AddWithValue(bootstrapOperatorIdentityId);
+            auditCommand.Parameters.AddWithValue(permissionCodes.Trim('{', '}').Split(','));
+            auditCommand.Parameters.AddWithValue(args[3].Trim());
+            await auditCommand.ExecuteNonQueryAsync();
+        }
+        await bootstrapTransaction.CommitAsync();
+        Console.WriteLine("Initial Control Plane operator granted with the built-in permission set; no credential material was generated or displayed.");
+        return 0;
+    }
+    catch
+    {
+        await bootstrapTransaction.RollbackAsync();
+        throw;
+    }
 }
 
 // DbMigrator is an ordered database-wide operation. Serialize invocations for
@@ -378,6 +464,7 @@ foreach (var script in scripts)
     Console.WriteLine(appliedChecksum is null ? $"Applying {scriptName}" : $"Reapplying idempotent finalization {scriptName}");
     var maintenanceTables = Path.GetFileName(script) switch
     {
+        "platform-kernel-forward-fix-tenant-module-entitlement-mode.sql" => new[] { "platform.tenant", "platform.entitlement_snapshot", "platform.membership", "platform.control_plane_provisioning", "platform.control_plane_trial", "platform.control_plane_subscription", "platform.control_plane_access_restriction" },
         "platform-kernel-forward-fix-module-instance-scope-identity.sql" => new[] { "platform.module_instance" },
         "platform-kernel-forward-fix-communication-scope-preferences.sql" => new[] { "platform.communication_account", "platform.communication_outbound_operation", "platform.legal_entity" },
         "catalog-forward-fix-product-template-code.sql" => new[] { "foundation_catalog.product_template" },
@@ -678,6 +765,17 @@ static IReadOnlyList<string> ResolveModuleMigrations(string bootstrapDirectory, 
 
 static int MigrationPriority(string fileName) => fileName switch
 {
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-authority.sql", StringComparison.Ordinal) => 100,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-renewal-history.sql", StringComparison.Ordinal) => 101,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-collection-amendments.sql", StringComparison.Ordinal) => 102,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-plan-localization.sql", StringComparison.Ordinal) => 103,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-scheduled-renewal.sql", StringComparison.Ordinal) => 104,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-job-status.sql", StringComparison.Ordinal) => 105,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-collection-reminders.sql", StringComparison.Ordinal) => 106,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-operator-tenant-context.sql", StringComparison.Ordinal) => 107,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-subscription-grant-amendment.sql", StringComparison.Ordinal) => 108,
+    _ when fileName.Equals("platform-kernel-forward-fix-tenant-module-entitlement-mode.sql", StringComparison.Ordinal) => 109,
+    _ when fileName.Equals("platform-kernel-forward-fix-tenant-data-export.sql", StringComparison.Ordinal) => 110,
     // OAuth scope data depends on the OpenIddict store tables during a fresh
     // bootstrap; keep the table foundation ahead of its data correction.
     _ when fileName.Equals("platform-kernel-forward-fix-openiddict.sql", StringComparison.Ordinal) => 4,

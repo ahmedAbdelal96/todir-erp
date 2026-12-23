@@ -27,6 +27,7 @@ public sealed record InventoryAvailabilitySnapshot(Guid ProductVariantId, Guid W
 
 public interface IInventoryCapabilities
 {
+    Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(Guid tenantId, Guid legalEntityId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<InventoryAvailabilitySnapshot>> GetAvailabilityAsync(Guid tenantId, Guid legalEntityId,
         Guid productVariantId, bool includeReservations = true, CancellationToken cancellationToken = default);
     Task<Guid> ReserveAsync(Guid tenantId, Guid actorId, InventoryReservationRequest request, CancellationToken cancellationToken = default);

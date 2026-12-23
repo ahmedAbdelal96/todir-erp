@@ -20,6 +20,7 @@ using System.Text;
 using System.Text.Json;
 using Core.Security;
 using Core.Authorization;
+using Core.ControlPlane;
 using Core.Ai;
 using Shared.Contracts.Platform;
 using Microsoft.AspNetCore.DataProtection;
@@ -36,11 +37,21 @@ using Core.Communication;
 using Core.IndustryProfiles;
 using Shared.Contracts.Communication;
 using Shared.Contracts.Ai;
+using Shared.Contracts.Accounting;
+using Shared.Contracts.Banking;
+using Shared.Contracts.Catalog;
+using Shared.Contracts.Directory;
+using Shared.Contracts.FinanceBase;
+using Shared.Contracts.Inventory;
+using Shared.Contracts.Support;
 
 namespace Core.Hosting;
 
 public static class PlatformHostingExtensions
 {
+    private static readonly string[] MissingAdministratorCredential = ["administrator_credential_setup"];
+    private static readonly string[] CustomerSupportReadPermissions = ["support.case.read"];
+
     private static readonly string[] NotificationInboxPermissions =
         ["purchasing.request.read", "support.case.read", "expenses.read", "projects.read"];
 
@@ -121,10 +132,10 @@ public static class PlatformHostingExtensions
             ? new NpgsqlUserDisplayPreferencesStore(dataSource)
             : new NullUserDisplayPreferencesStore());
         services.AddSingleton<IUserAccountAdminStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
-            ? new NpgsqlUserAccountAdminStore(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>())
+            ? new NpgsqlUserAccountAdminStore(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IEntitlementVerifier>())
             : new NullUserAccountAdminStore());
         services.AddSingleton<IPlatformMembershipLifecycleCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
-            ? new NpgsqlUserAccountAdminStore(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>())
+            ? new NpgsqlUserAccountAdminStore(dataSource, provider.GetRequiredService<IAuditWriter>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IEntitlementVerifier>())
             : new NullUserAccountAdminStore());
         services.AddSingleton<IPlatformAdminSurfaceStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlPlatformAdminSurfaceStore(dataSource) : new NullPlatformAdminSurfaceStore());
         services.AddSingleton<ILegalEntityFinancialReadStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource ? new NpgsqlLegalEntityFinancialReadStore(dataSource) : new NullLegalEntityFinancialReadStore());
@@ -140,6 +151,14 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IPlatformFileUploadCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlPlatformFileUploadCapability(dataSource, provider.GetRequiredService<S3PlatformFileStorage>(), provider.GetRequiredService<IPlatformFileMalwareScanner>(), provider.GetRequiredService<TimeProvider>())
             : new NullPlatformFileUploadCapability());
+        services.AddSingleton<IPlatformGeneratedTenantExportFileStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlGeneratedTenantExportFileStore(dataSource, provider.GetRequiredService<S3PlatformFileStorage>(), provider.GetRequiredService<TimeProvider>())
+            : throw new InvalidOperationException("platform.tenant_export_requires_database"));
+        services.AddSingleton<ITenantDataExportOrchestrator>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlTenantDataExportOrchestrator(dataSource, provider.GetRequiredService<IPlatformGeneratedTenantExportFileStore>(),
+                provider.GetServices<ITenantExportDatasetContribution>(), provider.GetServices<IModuleManifestProvider>(), provider.GetRequiredService<TimeProvider>())
+            : throw new InvalidOperationException("platform.tenant_export_requires_database"));
+        services.AddSingleton<ITenantExportDatasetContribution>(provider => new PlatformTenantExportContribution(provider.GetRequiredService<NpgsqlDataSource>()));
         services.AddSingleton<NpgsqlPlatformApprovalCapability>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlPlatformApprovalCapability(dataSource, provider.GetRequiredService<TimeProvider>())
             : throw new InvalidOperationException("platform.approvals_requires_database"));
@@ -193,6 +212,9 @@ public static class PlatformHostingExtensions
                 }
             };
         });
+        services.AddSingleton<IControlPlaneTenantAccessPolicy>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneTenantAccessPolicy(dataSource)
+            : new NoControlPlaneTenantAccessPolicy());
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SessionAuthorityHandler>();
         services.AddAuthorization(options =>
         {
@@ -244,6 +266,42 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IAuthorizationSubjectStore>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlAuthorizationSubjectStore(dataSource, provider.GetRequiredService<IHttpContextAccessor>(), provider.GetRequiredService<AuthorizationSubjectCacheOptions>())
             : new NullAuthorizationSubjectStore());
+        services.AddSingleton<IControlPlaneOperatorAuthority>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneOperatorAuthority(dataSource)
+            : new UnavailableControlPlaneOperatorAuthority());
+        services.AddSingleton<IControlPlaneOperatorDirectory>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneOperatorDirectory(dataSource)
+            : new UnavailableControlPlaneOperatorDirectory());
+        services.AddSingleton<IControlPlaneProvisioning>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new ControlPlaneProvisioningService(dataSource, provider.GetRequiredService<IUserAccountAdminStore>(), provider.GetServices<IModuleManifestProvider>(), provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneProvisioning());
+        services.AddSingleton<IControlPlaneInquiryService>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneInquiryService(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneInquiryService());
+        services.AddSingleton<IControlPlaneCustomerService>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneCustomerService(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneCustomerService());
+        services.AddSingleton<IControlPlaneOperatorAlerts>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneOperatorAlerts(dataSource)
+            : new UnavailableControlPlaneOperatorAlerts());
+        services.AddSingleton<IControlPlaneCommercialService>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneCommercialService(dataSource, provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IConfiguration>(), provider.GetService<IModuleRegistry>(), provider.GetRequiredService<IHostEnvironment>())
+            : new UnavailableControlPlaneCommercialService());
+        services.AddSingleton<IControlPlaneCollections>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneCollections(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneCollections());
+        services.AddSingleton<IControlPlaneReminderPolicy>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneReminderPolicy(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneReminderPolicy());
+        services.AddSingleton<IControlPlaneAccessRestrictionService>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneAccessRestrictionService(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneAccessRestrictionService());
+        services.AddSingleton<IControlPlaneDashboard>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneDashboard(dataSource, provider.GetRequiredService<TimeProvider>())
+            : new UnavailableControlPlaneDashboard());
+        services.AddSingleton<IControlPlaneOperations>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
+            ? new NpgsqlControlPlaneOperations(dataSource)
+            : new UnavailableControlPlaneOperations());
         services.AddSingleton<IModuleLifecycleEnforcer>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlModuleLifecycleEnforcer(dataSource, provider.GetService<IModuleRegistry>(), provider.GetService<IEntitlementSnapshotStore>(), provider.GetRequiredService<IEntitlementVerifier>())
             : new UnavailableModuleLifecycleEnforcer());
@@ -333,6 +391,7 @@ public static class PlatformHostingExtensions
             if (mobileSession is null) return Results.Unauthorized();
             var identity = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
             identity.AddClaim(new Claim(OpenIddictConstants.Claims.Subject, identityId.ToString("D")));
+            identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, identityId.ToString("D")));
             identity.AddClaim(new Claim("tenant_id", tenantId.Value.ToString("D")));
             identity.AddClaim(new Claim("membership_id", session.MembershipId.Value.ToString("D")));
             identity.AddClaim(new Claim("mobile_session_id", mobileSession.SessionId.ToString("D")));
@@ -343,12 +402,15 @@ public static class PlatformHostingExtensions
             principal.SetDestinations(static claim => claim.Type switch
             {
                 OpenIddictConstants.Claims.Subject => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+                ClaimTypes.NameIdentifier => [OpenIddictConstants.Destinations.AccessToken],
                 "tenant_id" or "membership_id" or "mobile_session_id" or "security_stamp" => [OpenIddictConstants.Destinations.AccessToken],
                 _ => [OpenIddictConstants.Destinations.AccessToken]
             });
             return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }).RequireRateLimiting("auth");
         var group = app.MapGroup("/api/v1").RequireRateLimiting("api");
+        var adminGroup = group.MapGroup("/admin");
+        var publicGroup = group.MapGroup("/public");
         group.MapGet("/notifications", async (Guid? legalEntityId, DateTimeOffset? before, Guid? beforeId, int? pageSize, bool? unreadOnly,
             HttpContext context, IPlatformNotificationInboxCapability inbox, IAuthorizationSubjectStore subjects,
             IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
@@ -544,7 +606,7 @@ public static class PlatformHostingExtensions
             var marked = mobile ? await mobileSessions.MarkMfaVerifiedAsync(sessionId, new(identityId), tenantId, now, cancellationToken) : await sessions.MarkMfaVerifiedAsync(sessionId, new(identityId), tenantId, now, cancellationToken);
             if (!marked) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_failed", "Multi-factor verification could not be completed");
             return Results.NoContent();
-        }).RequireAuthorization();
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).RequireAuthorization();
         group.MapPost("/auth/logout", async (HttpContext context, ISessionService sessions, IMobileSessionService mobileSessions,
             IPlatformNotificationDeviceRegistry devices, CancellationToken cancellationToken) =>
         {
@@ -616,6 +678,620 @@ public static class PlatformHostingExtensions
             return Results.NoContent();
         }).RequireAuthorization();
         group.MapGet("/session", (HttpContext context) => context.User.Identity?.IsAuthenticated == true ? Results.Ok(new { authenticated = true, tenantId = context.User.FindFirstValue("tenant_id") }) : Results.Unauthorized()).RequireAuthorization();
+        adminGroup.MapGet("/session", async (HttpContext context, IControlPlaneOperatorAuthority authority, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var identityId)) return Results.Unauthorized();
+            var permissions = await authority.LoadPermissionsAsync(identityId, cancellationToken);
+            return permissions.Count == 0 ? Results.Forbid() : Results.Ok(new { operatorId = identityId, permissions });
+        }).RequireAuthorization();
+        var tenantCommercialGroup = group.MapGroup("/platform/tenant-commercial").RequireAuthorization();
+        tenantCommercialGroup.MapGet("/subscription", async (HttpContext context, IControlPlaneCommercialService commercial, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out _)) return Results.Unauthorized();
+            var tenant = new TenantId(tenantId);
+            if (!await HasTenantPermissionAsync(context, tenant, "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            return await commercial.LoadTenantSummaryAsync(tenantId, cancellationToken) is { } summary ? Results.Ok(summary) : Results.NotFound();
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<ControlPlaneTenantCommercialSummary>(StatusCodes.Status200OK).Produces(StatusCodes.Status404NotFound);
+        tenantCommercialGroup.MapGet("/contact", async (HttpContext context, IControlPlaneCustomerService customers, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId)) return Results.Unauthorized();
+            if (!await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.LoadTenantContactAsync(tenantId, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Results.NotFound(); }
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<ControlPlaneCustomerSummary>(StatusCodes.Status200OK).Produces(StatusCodes.Status404NotFound);
+        tenantCommercialGroup.MapPut("/contact", async (UpdateControlPlaneTenantContactRequest request, HttpContext context, IControlPlaneCustomerService customers, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            var tenant = new TenantId(tenantId);
+            if (!await HasTenantPermissionAsync(context, tenant, "platform.tenancy.manage", subjects, authorizer, cancellationToken) || !await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.UpdateTenantContactAsync(actorId, tenantId, request, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "Company contact could not be updated"); }
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<ControlPlaneCustomerSummary>(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status409Conflict);
+        tenantCommercialGroup.MapPost("/{tenantId:guid}/exports", async (Guid tenantId, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (actorTenantId != tenantId || !await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await exports.RequestAsync(new(tenantId), actorId, idempotencyKey ?? string.Empty, cancellationToken)); }
+            catch (TenantDataExportException exception) { return exception.Conflict ? Problem(StatusCodes.Status409Conflict, exception.Code, "The export request changed; use a new idempotency key") : Problem(StatusCodes.Status400BadRequest, exception.Code, "The export request is invalid or unavailable"); }
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<TenantDataExportJob>(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status409Conflict);
+        tenantCommercialGroup.MapGet("/{tenantId:guid}/exports/{exportId:guid}", async (Guid tenantId, Guid exportId, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (actorTenantId != tenantId || !await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            return await exports.GetAsync(new(tenantId), actorId, exportId, cancellationToken) is { } job ? Results.Ok(job) : Results.NotFound();
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<TenantDataExportJob>(StatusCodes.Status200OK).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound);
+        tenantCommercialGroup.MapGet("/{tenantId:guid}/exports/{exportId:guid}/download", async (Guid tenantId, Guid exportId, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (actorTenantId != tenantId || !await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            var stream = await exports.OpenDownloadAsync(new(tenantId), actorId, exportId, cancellationToken);
+            return stream is null ? Results.NotFound() : Results.File(stream, "application/zip", $"customer-export-{exportId:N}.zip");
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces(StatusCodes.Status200OK).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound);
+        adminGroup.MapGet("/dashboard", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneDashboard dashboard, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.dashboard.read", cancellationToken)) return Results.Forbid();
+            return Results.Ok(await dashboard.LoadAsync(cancellationToken));
+        }).Produces<ControlPlaneDashboardSnapshot>(StatusCodes.Status200OK).Produces(StatusCodes.Status403Forbidden).RequireAuthorization();
+        adminGroup.MapGet("/alerts", async (int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorAlerts alerts, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if ((await authority.LoadPermissionsAsync(operatorId, cancellationToken)).Count == 0) return Results.Forbid();
+            try { return Results.Ok(await alerts.ListAsync(operatorId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Alert filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/alerts/{alertId:guid}/read", async (Guid alertId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorAlerts alerts, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if ((await authority.LoadPermissionsAsync(operatorId, cancellationToken)).Count == 0) return Results.Forbid();
+            return await alerts.MarkReadAsync(operatorId, alertId, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        }).RequireAuthorization();
+        adminGroup.MapPut("/operators/{identityId:guid}/permissions", async (Guid identityId, ControlPlaneOperatorPermissionsRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorIdentityId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorIdentityId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorIdentityId), mfa, policy, cancellationToken))
+                return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            if (identityId == Guid.Empty || request.ExpectedVersion < 0 || request.PermissionCodes is null || request.Reason is null || request.Reason.Trim().Length is < 1 or > 500 || request.Status is not ("Active" or "Suspended" or "Revoked"))
+                return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_request_invalid", "The operator change is invalid");
+            try
+            {
+                var version = await authority.SetPermissionsAsync(actorIdentityId, identityId, request.ExpectedVersion, request.PermissionCodes, request.Status, request.Reason, cancellationToken);
+                return Results.Ok(new { operatorId = identityId, version, status = request.Status, permissions = request.PermissionCodes.Select(permission => permission.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() });
+            }
+            catch (PostgresException exception) when (exception.SqlState == "42501") { return Results.Forbid(); }
+            catch (PostgresException exception) when (exception.SqlState == "P0002") { return Results.NotFound(); }
+            catch (PostgresException exception) when (exception.SqlState == "40001") { return Problem(StatusCodes.Status409Conflict, "control_plane.operator_version_conflict", "The operator changed; refresh and retry"); }
+            catch (PostgresException exception) when (exception.SqlState == "22023") { return Problem(StatusCodes.Status400BadRequest, exception.MessageText, "The operator change is invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/operations/jobs/control-plane-expiry", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperations operations, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operations.read", cancellationToken)) return Results.Forbid();
+            return Results.Ok(await operations.LoadJobStatusAsync("control-plane-expiry", cancellationToken));
+        }).Produces<ControlPlaneJobStatus>(StatusCodes.Status200OK).RequireAuthorization();
+        adminGroup.MapGet("/operators", async (string? search, string? status, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorDirectory directory, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await directory.ListAsync(operatorId, search, status, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/provisioning", async ([FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, ControlPlaneProvisioningRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneProvisioning provisioning, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.provisioning.create", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
+                return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            ControlPlaneProvisioningOperation? operation = null;
+            try
+            {
+                operation = await provisioning.CreateAsync(actorId, idempotencyKey ?? string.Empty, request, cancellationToken);
+                var completed = await provisioning.ExecuteAsync(actorId, operation.Id, request, cancellationToken);
+                return Results.Ok(completed);
+            }
+            catch (ControlPlaneProvisioningException exception) when (exception.Conflict)
+            { return Results.Conflict(new { code = exception.Code, operationId = (Guid?)null }); }
+            catch (ControlPlaneProvisioningException exception) when (exception.Code is "control_plane.provisioning_request_invalid" or "control_plane.timezone_invalid" or "control_plane.locale_invalid" or "control_plane.administrator_email_invalid")
+            { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Company setup details need correction"); }
+            catch (ControlPlaneProvisioningException exception)
+            { return Results.Conflict(new { code = exception.Code, operationId = operation?.Id }); }
+            catch (PostgresException exception) when (exception.SqlState is "23505" or "23503")
+            { return Results.Conflict(new { code = "control_plane.provisioning_business_conflict", operationId = operation?.Id }); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/provisioning/{operationId:guid}", async (Guid operationId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneProvisioning provisioning, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.provisioning.read", cancellationToken)) return Results.Forbid();
+            return await provisioning.LoadAsync(operationId, cancellationToken) is { } operation ? Results.Ok(operation) : Results.NotFound();
+        }).RequireAuthorization();
+        adminGroup.MapPost("/provisioning/{operationId:guid}/retry", async (Guid operationId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneProvisioning provisioning, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.provisioning.retry", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
+                return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await provisioning.RetryAsync(actorId, operationId, cancellationToken)); }
+            catch (ControlPlaneProvisioningException exception) { return Results.Conflict(new { code = exception.Code }); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/provisioning/{operationId:guid}/administrator/credential-reset", async (Guid operationId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneProvisioning provisioning, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.provisioning.retry", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
+                return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(new { temporaryPassword = await provisioning.ResetAdministratorCredentialAsync(operationId, cancellationToken) }); }
+            catch (ControlPlaneProvisioningException exception) { return Problem(StatusCodes.Status409Conflict, exception.Code, "Administrator credential recovery is unavailable"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/customers", async (string? search, string? stage, string? status, Guid? assignedOperatorId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.read", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.ListAsync(search, stage, status, assignedOperatorId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Customer filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/inquiries", async (string? search, string? requestType, string? stage, Guid? assignedOperatorId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneInquiryService inquiries, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.inquiry.read", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await inquiries.ListAsync(search, requestType, stage, assignedOperatorId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Inquiry filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/plans", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.read", cancellationToken)) return Results.Forbid();
+            return Results.Ok(await commercial.ListPlansAsync(true, cancellationToken));
+        }).RequireAuthorization();
+        adminGroup.MapGet("/plans/{planId:guid}/versions/{version:int}", async (Guid planId, int version, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.read", cancellationToken)) return Results.Forbid();
+            try { var result = await commercial.LoadPlanVersionAsync(planId, version, cancellationToken); return result is null ? Results.NotFound() : Results.Ok(result); }
+            catch (ControlPlaneCommercialException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "The package version is invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/plans", async (SaveControlPlanePlanRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.SavePlanAsync(operatorId, null, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The package could not be saved"); }
+        }).RequireAuthorization();
+        adminGroup.MapPut("/plans/{planId:guid}", async (Guid planId, SaveControlPlanePlanRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.SavePlanAsync(operatorId, planId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The package could not be saved"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/plans/{planId:guid}/publish", async (Guid planId, ControlPlaneExpectedVersionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.plan.publish", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.PublishPlanAsync(operatorId, planId, request.ExpectedVersion, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The package could not be published"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/trials", async (string? status, Guid? customerId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.ListTrialsAsync(status, customerId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Trial filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/trial-settings", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            return Results.Ok(await commercial.LoadTrialSettingsAsync(cancellationToken));
+        }).RequireAuthorization();
+        adminGroup.MapPut("/trial-settings", async (SetControlPlaneTrialSettingsRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.SetTrialSettingsAsync(operatorId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "Trial settings are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/trials/{trialId:guid}/extend", async (Guid trialId, ExtendControlPlaneTrialRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.ExtendTrialAsync(operatorId, trialId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The trial could not be extended"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/trials/{trialId:guid}/end", async (Guid trialId, EndControlPlaneTrialRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.EndTrialAsync(operatorId, trialId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The trial could not be ended"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/trials/{trialId:guid}/convert", async (Guid trialId, ConvertControlPlaneTrialRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.ConvertTrialAsync(operatorId, trialId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The trial could not be converted"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/subscriptions", async (string? status, Guid? customerId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.read", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.ListSubscriptionsAsync(status, customerId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Subscription filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/trials", async (IssueControlPlaneTrialRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.trial.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.IssueTrialAsync(operatorId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The trial could not be issued"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions", async (IssueControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.IssueSubscriptionAsync(operatorId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be issued"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/suspend", async (Guid subscriptionId, TransitionControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.TransitionSubscriptionAsync(operatorId, subscriptionId, request.ExpectedVersion, "Suspended", request.Reason, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be suspended"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/reinstate", async (Guid subscriptionId, TransitionControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.TransitionSubscriptionAsync(operatorId, subscriptionId, request.ExpectedVersion, "Active", request.Reason, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be reinstated"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/end", async (Guid subscriptionId, TransitionControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await commercial.TransitionSubscriptionAsync(operatorId, subscriptionId, request.ExpectedVersion, "Ended", request.Reason, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be ended"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/renewals", async (Guid subscriptionId, RenewControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await commercial.RenewSubscriptionAsync(operatorId, subscriptionId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be renewed"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/amendments", async (Guid subscriptionId, AmendControlPlaneSubscriptionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.manage", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await commercial.AmendSubscriptionAsync(operatorId, subscriptionId, request, cancellationToken)); }
+            catch (ControlPlaneCommercialException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The subscription could not be amended"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/collections/reminder-policy", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneReminderPolicy reminders, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.manage", cancellationToken)) return Results.Forbid();
+            var current = await reminders.LoadAsync(cancellationToken);
+            return Results.Ok(current ?? new ControlPlaneReminderPolicy([0], [], 0, Guid.Empty, DateTimeOffset.MinValue));
+        }).Produces<ControlPlaneReminderPolicy>(StatusCodes.Status200OK).RequireAuthorization();
+        adminGroup.MapPut("/collections/reminder-policy", async (SetControlPlaneReminderPolicyRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneReminderPolicy reminders, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.manage", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await reminders.SaveAsync(operatorId, request, cancellationToken)); }
+            catch (ControlPlaneCollectionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The reminder policy could not be saved"); }
+        }).Produces<ControlPlaneReminderPolicy>(StatusCodes.Status200OK).RequireAuthorization();
+        adminGroup.MapGet("/collections", async (string? status, DateTimeOffset? dueBefore, string? currencyCode, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.read", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await collections.ListAsync(status, dueBefore, currencyCode, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ControlPlaneCollectionException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Collection filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/subscriptions/{subscriptionId:guid}/collections", async (Guid subscriptionId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.read", cancellationToken)) return Results.Forbid();
+            var detail = await collections.LoadAsync(subscriptionId, cancellationToken);
+            return detail is null ? Results.NotFound() : Results.Ok(detail);
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/installments", async (Guid subscriptionId, CollectionScheduleRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await collections.CreateScheduleAsync(operatorId, subscriptionId, request.Installments, cancellationToken)); }
+            catch (ControlPlaneCollectionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The schedule could not be saved"); }
+        }).RequireAuthorization();
+        adminGroup.MapPut("/subscriptions/{subscriptionId:guid}/installments", async (Guid subscriptionId, AmendCollectionScheduleRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await collections.AmendScheduleAsync(operatorId, subscriptionId, request, cancellationToken)); }
+            catch (ControlPlaneCollectionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The schedule could not be amended"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/subscriptions/{subscriptionId:guid}/receipts", async (Guid subscriptionId, RecordCollectionReceiptRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await collections.RecordReceiptAsync(operatorId, subscriptionId, request, cancellationToken)); }
+            catch (ControlPlaneCollectionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The receipt could not be recorded"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/receipts/{receiptId:guid}/reversals", async (Guid receiptId, ControlPlaneReceiptReversalRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCollections collections, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.correct", cancellationToken)) return Results.Forbid();
+            try { await collections.ReverseReceiptAsync(operatorId, receiptId, request.ExpectedVersion, request.Reason, cancellationToken); return Results.NoContent(); }
+            catch (ControlPlaneCollectionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The receipt could not be reversed"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/tenants/{tenantId:guid}/access-restriction", async (Guid tenantId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneAccessRestrictionService restrictions, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.access.restrict", cancellationToken)) return Results.Forbid();
+            return Results.Ok(await restrictions.LoadAsync(tenantId, cancellationToken));
+        }).RequireAuthorization();
+        adminGroup.MapGet("/tenants/{tenantId:guid}/support-access", async (Guid tenantId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.support.read", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(new { accessScope = "customer_support_cases", permissions = CustomerSupportReadPermissions, grants = await supportAccess.ListAsync(new TenantId(tenantId), page ?? 1, pageSize ?? 25, cancellationToken) }); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.support_access_filter_invalid", "The support access filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/customers/{customerId:guid}/support-cases", async (Guid customerId, Guid grantId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, ISupportAccessWorkflow supportAccess, ISupportControlPlaneReadCapability supportRead, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.support.read", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var profile = await customers.LoadAsync(customerId, cancellationToken);
+            if (profile is null) return Results.NotFound();
+            var tenantId = profile.Subscriptions.Count > 0 ? profile.Subscriptions[0].TenantId
+                : profile.Trials.Count > 0 ? profile.Trials[0].TenantId : (Guid?)null;
+            if (tenantId is null) return Results.NotFound();
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            if (!await supportAccess.CanAccessAsync(new(tenantId.Value), grantId, operatorId, new(new(operatorId), now.Add(policy.MfaFreshness)), cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await supportRead.ListCustomerCasesAsync(new(tenantId.Value), page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.support_filter_invalid", "The support history filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/tenants/{tenantId:guid}/support-access", async (Guid tenantId, ControlPlaneSupportAccessRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.support.read", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            var proof = new MfaStepUpProof(new(operatorId), now.Add(policy.MfaFreshness));
+            try
+            {
+                var grant = await supportAccess.RequestAsync(new(tenantId), operatorId, request.Reason, request.ExpiresAt, proof, cancellationToken);
+                return Results.Created($"/api/v1/admin/tenants/{tenantId:D}/support-access/{grant.Id:D}", new { grant, accessScope = "customer_support_cases", permissions = CustomerSupportReadPermissions });
+            }
+            catch (ArgumentException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Message, "The support access request is invalid"); }
+            catch (InvalidOperationException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Message, "The support access duration is invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/tenants/{tenantId:guid}/support-access/{grantId:guid}/approve", async (Guid tenantId, Guid grantId, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            var proof = new MfaStepUpProof(new(operatorId), now.Add(policy.MfaFreshness));
+            var grant = await supportAccess.ApproveAsync(new(tenantId), grantId, operatorId, proof, cancellationToken);
+            return grant is null ? Problem(StatusCodes.Status409Conflict, "control_plane.support_approval_conflict", "The request is expired, changed or requires another approver") : Results.Ok(new { grant, accessScope = "customer_support_cases", permissions = CustomerSupportReadPermissions });
+        }).RequireAuthorization();
+        adminGroup.MapPost("/tenants/{tenantId:guid}/support-access/{grantId:guid}/revoke", async (Guid tenantId, Guid grantId, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            var proof = new MfaStepUpProof(new(operatorId), now.Add(policy.MfaFreshness));
+            return await supportAccess.RevokeAsync(new(tenantId), grantId, operatorId, proof, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        }).RequireAuthorization();
+        adminGroup.MapGet("/tenants/{tenantId:guid}/support-cases", async (Guid tenantId, Guid grantId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, ISupportControlPlaneReadCapability supportRead, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.support.read", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            if (!await supportAccess.CanAccessAsync(new(tenantId), grantId, operatorId, new(new(operatorId), now.Add(policy.MfaFreshness)), cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await supportRead.ListCustomerCasesAsync(new(tenantId), page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.support_filter_invalid", "The support history filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/tenants/{tenantId:guid}/support-cases/{caseId:guid}", async (Guid tenantId, Guid caseId, Guid grantId, HttpContext context, IControlPlaneOperatorAuthority authority, ISupportAccessWorkflow supportAccess, ISupportControlPlaneReadCapability supportRead, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.support.read", cancellationToken)) return Results.Forbid();
+            if (!await mfa.IsEnabledAsync(new(operatorId), cancellationToken) || !await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            if (!await supportAccess.CanAccessAsync(new(tenantId), grantId, operatorId, new(new(operatorId), now.Add(policy.MfaFreshness)), cancellationToken)) return Results.Forbid();
+            return await supportRead.GetCustomerCaseAsync(new(tenantId), caseId, cancellationToken) is { } details ? Results.Ok(details) : Results.NotFound();
+        }).RequireAuthorization();
+        adminGroup.MapGet("/tenants/{tenantId:guid}/setup-readiness", async (Guid tenantId, HttpContext context, IControlPlaneOperatorAuthority authority, IPlatformAdminSurfaceStore surface, IIdentityStore identities, IEntitlementSnapshotStore snapshots, IEntitlementVerifier verifier, ILedgerAccountingWorkspaceCapabilities ledger, IFinanceBaseCapabilities financeBase, IDirectoryCapabilities directory, ICatalogCapabilities catalog, IInventoryCapabilities inventory, IBankingTreasuryAccountCapability banking, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.provisioning.read", cancellationToken)) return Results.Forbid();
+            var tenant = new TenantId(tenantId);
+            var organization = await surface.LoadTenantContextAsync(tenant, cancellationToken);
+            if (organization is null) return Results.NotFound();
+            var moduleInstances = await surface.ListModuleInstancesAsync(tenant, 0, 100, cancellationToken);
+            var entitlement = await snapshots.LoadLatestAsync(tenant, cancellationToken);
+            var platformSetup = await surface.LoadSetupFactsAsync(tenant, cancellationToken);
+            var identitySetup = await identities.LoadSetupFactsAsync(tenant, cancellationToken);
+            var grantedModules = entitlement is not null && verifier.Verify(entitlement)
+                ? entitlement.Modules.ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var tradeRequired = grantedModules.Overlaps(["sales", "purchasing", "inventory", "invoicing", "banking"]);
+            var numberingRequired = grantedModules.Overlaps(["sales", "purchasing", "invoicing"]);
+            var setupReadinessByEntity = new List<object>();
+            var ledgerReadiness = new List<object>();
+            foreach (var entity in organization.LegalEntities)
+            {
+                var ledgerOwner = await OwnerReadinessAsync("ledger", tradeRequired, entity.Id, async ct =>
+                {
+                    var value = await ledger.GetReadinessAsync(tenant, new(entity.Id), ct);
+                    return (value.State == "Ready", 1, value.BlockingReasons);
+                }, cancellationToken);
+                ledgerReadiness.Add(ledgerOwner);
+                var rows = new List<object>
+                {
+                    ledgerOwner,
+                    await OwnerReadinessAsync("finbase", tradeRequired, entity.Id, async ct =>
+                    {
+                        var value = await financeBase.GetSetupReadinessAsync(tenant, new(entity.Id), ct);
+                        return (value.Ready, value.ConfiguredRecordCount, value.Missing);
+                    }, cancellationToken),
+                    await OwnerReadinessAsync("directory", grantedModules.Overlaps(["sales", "purchasing"]), entity.Id, async ct =>
+                    {
+                        var value = await directory.GetSetupReadinessAsync(tenant, entity.Id, ct);
+                        return (value.Ready, value.ConfiguredRecordCount, value.Missing);
+                    }, cancellationToken),
+                    await OwnerReadinessAsync("catalog", grantedModules.Overlaps(["sales", "purchasing", "inventory"]), entity.Id, async ct =>
+                    {
+                        var value = await catalog.GetSetupReadinessAsync(tenant, entity.Id, ct);
+                        return (value.Ready, value.ConfiguredRecordCount, value.Missing);
+                    }, cancellationToken),
+                    await OwnerReadinessAsync("inventory", grantedModules.Contains("inventory") || grantedModules.Contains("purchasing"), entity.Id, async ct =>
+                    {
+                        var value = await inventory.GetSetupReadinessAsync(tenant.Value, entity.Id, ct);
+                        return (value.Ready, value.ConfiguredRecordCount, value.Missing);
+                    }, cancellationToken),
+                    await OwnerReadinessAsync("banking", grantedModules.Contains("banking"), entity.Id, async ct =>
+                    {
+                        var value = await banking.GetSetupReadinessAsync(tenant, entity.Id, ct);
+                        return (value.Ready, value.ConfiguredRecordCount, value.Missing);
+                    }, cancellationToken)
+                };
+                setupReadinessByEntity.Add(new { legalEntityId = entity.Id, owners = rows });
+            }
+            return Results.Ok(new
+            {
+                tenant = new { organization.TenantId, organization.Slug, organization.DisplayName, organization.Status },
+                organizationReady = organization.LegalEntities.Count > 0 && organization.Branches.Count > 0,
+                legalEntityCount = organization.LegalEntities.Count,
+                branchCount = organization.Branches.Count,
+                setupReadiness = new
+                {
+                    company = new { applicability = "Required", status = organization.Status == "Active" && organization.LegalEntities.Count > 0 && organization.Branches.Count > 0 ? "RequiredComplete" : "RequiredIncomplete", evidenceOwner = "platform" },
+                    identityMembership = new { applicability = "Required", status = platformSetup.ActiveMembershipCount > 0 ? "RequiredComplete" : "RequiredIncomplete", activeMembershipCount = platformSetup.ActiveMembershipCount, evidenceOwner = "platform" },
+                    identity = new { applicability = "Required", status = identitySetup.CredentialReadyAdministratorCount > 0 ? "RequiredComplete" : "RequiredIncomplete", activeAdministratorCount = identitySetup.ActiveAdministratorCount, credentialReadyAdministratorCount = identitySetup.CredentialReadyAdministratorCount, missing = identitySetup.CredentialReadyAdministratorCount > 0 ? Array.Empty<string>() : MissingAdministratorCredential, evidenceOwner = "identity" },
+                    numbering = new { applicability = numberingRequired ? "Required" : "Optional", status = numberingRequired ? platformSetup.DocumentSequenceCount > 0 ? "RequiredComplete" : "RequiredIncomplete" : "Optional", configuredSequenceCount = platformSetup.DocumentSequenceCount, evidenceOwner = "platform" },
+                    platformSettings = new { applicability = "Optional", status = "Optional", configuredSettingCount = platformSetup.ConfiguredSettingCount, evidenceOwner = "platform" },
+                    ledger = ledgerReadiness,
+                    byLegalEntity = setupReadinessByEntity
+                },
+                moduleInstances,
+                entitlement = entitlement is null ? null : new { entitlement.SnapshotVersion, entitlement.IssuedAt, entitlement.ValidUntil, isValid = verifier.Verify(entitlement), modules = entitlement.Modules.Order(StringComparer.Ordinal), features = entitlement.Features.Order(StringComparer.Ordinal), entitlement.Limits }
+            });
+        }).RequireAuthorization();
+        adminGroup.MapPut("/tenants/{tenantId:guid}/access-restriction", async (Guid tenantId, SetControlPlaneAccessRestrictionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneAccessRestrictionService restrictions, ISupportAccessWorkflow supportAccess, ISessionService sessions, IMobileSessionService mobileSessions, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            var permission = request.Blocked ? "control_plane.access.restrict" : "control_plane.access.restore";
+            if (!await authority.IsAuthorizedAsync(operatorId, permission, cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(operatorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try
+            {
+                var restriction = await restrictions.SetAsync(operatorId, tenantId, request, cancellationToken);
+                var revokedWebSessions = request.Blocked ? await sessions.RevokeTenantAsync(new(tenantId), "tenant_access_blocked", cancellationToken) : 0;
+                var revokedMobileSessions = request.Blocked ? await mobileSessions.RevokeTenantAsync(new(tenantId), "tenant_access_blocked", cancellationToken) : 0;
+                var revokedSupportGrants = request.Blocked ? await supportAccess.RevokeAllAsync(new(tenantId), operatorId, "Tenant administrative access blocked", cancellationToken) : 0;
+                return Results.Ok(new { restriction, revokedWebSessions, revokedMobileSessions, revokedSupportGrants });
+            }
+            catch (ControlPlaneAccessRestrictionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The access restriction could not be changed"); }
+        }).RequireAuthorization();
+        publicGroup.MapGet("/plans", async (IControlPlaneCommercialService commercial, CancellationToken cancellationToken) => Results.Ok((await commercial.ListPlansAsync(false, cancellationToken)).Select(plan => new { nameEn = plan.Name, nameAr = plan.NameAr, descriptionEn = plan.DescriptionEn, descriptionAr = plan.DescriptionAr, plan.Price, plan.CurrencyCode, plan.PeriodUnit, plan.PeriodCount, plan.DisplayOrder })));
+        adminGroup.MapPost("/customers", async (CreateControlPlaneCustomerRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.create", cancellationToken)) return Results.Forbid();
+            try
+            {
+                var customer = await customers.CreateAsync(actorId, request, cancellationToken);
+                return Results.Created($"/api/v1/admin/customers/{customer.Id}", customer);
+            }
+            catch (ControlPlaneInquiryException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Customer details are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/customers/{customerId:guid}", async (Guid customerId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.read", cancellationToken)) return Results.Forbid();
+            return await customers.LoadAsync(customerId, cancellationToken) is { } profile ? Results.Ok(profile) : Results.NotFound();
+        }).Produces<ControlPlaneCustomerProfile>(StatusCodes.Status200OK).Produces(StatusCodes.Status404NotFound).RequireAuthorization();
+        adminGroup.MapPost("/customers/{customerId:guid}/activities", async (Guid customerId, ControlPlaneActivityRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.AddActivityAsync(actorId, customerId, request.ExpectedVersion, request.ActivityType, request.Note, request.FollowUpAt, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The activity could not be saved"); }
+        }).RequireAuthorization();
+        adminGroup.MapPut("/customers/{customerId:guid}/stage", async (Guid customerId, ControlPlaneStageRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.ChangeStageAsync(actorId, customerId, request.ExpectedVersion, request.Stage, request.Note, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The customer stage could not be changed"); }
+        }).RequireAuthorization();
+        adminGroup.MapPut("/customers/{customerId:guid}/assignment", async (Guid customerId, ControlPlaneAssignmentRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.assign", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.AssignAsync(actorId, customerId, request.ExpectedVersion, request.AssignedOperatorId, request.Note, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The customer assignment could not be changed"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/customers/{customerId:guid}/convert", async (Guid customerId, ControlPlaneExpectedVersionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.ConvertAsync(actorId, customerId, request.ExpectedVersion, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status409Conflict, exception.Code, "The customer could not be converted"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/customers/{customerId:guid}/reactivate", async (Guid customerId, ControlPlaneExpectedVersionRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.customer.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await customers.ReactivateAsync(actorId, customerId, request.ExpectedVersion, cancellationToken)); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status409Conflict, exception.Code, "The customer could not be reactivated"); }
+        }).RequireAuthorization();
+        adminGroup.MapPost("/customers/{customerId:guid}/offboarding", async (Guid customerId, ControlPlaneCustomerOffboardingRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, IControlPlaneAccessRestrictionService restrictions, ISupportAccessWorkflow supportAccess, ISessionService sessions, IMobileSessionService mobileSessions, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.access.restrict", cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            var profile = await customers.LoadAsync(customerId, cancellationToken);
+            if (profile is null) return Results.NotFound();
+            if (!profile.Subscriptions.Any(item => item.TenantId == request.TenantId) && !profile.Trials.Any(item => item.TenantId == request.TenantId))
+                return Problem(StatusCodes.Status409Conflict, "control_plane.customer_tenant_mismatch", "The tenant is not linked to this customer");
+            try
+            {
+                var restriction = await restrictions.LoadAsync(request.TenantId, cancellationToken);
+                if (restriction?.Status != "Blocked")
+                    restriction = await restrictions.SetAsync(actorId, request.TenantId,
+                        new(restriction?.Version ?? 0, true, request.Reason), cancellationToken);
+                var revokedWebSessions = await sessions.RevokeTenantAsync(new(request.TenantId), "customer_offboarded", cancellationToken);
+                var revokedMobileSessions = await mobileSessions.RevokeTenantAsync(new(request.TenantId), "customer_offboarded", cancellationToken);
+                var revokedSupportGrants = await supportAccess.RevokeAllAsync(new(request.TenantId), actorId, "Commercial termination and safe offboarding", cancellationToken);
+                var customer = await customers.TerminateAsync(actorId, customerId, request, cancellationToken);
+                return Results.Ok(new { customer, accessRestriction = restriction, businessDataRetained = true, revokedWebSessions, revokedMobileSessions, revokedSupportGrants, supportGrantsRevoked = true });
+            }
+            catch (ControlPlaneAccessRestrictionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The tenant access restriction could not be changed"); }
+            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status409Conflict, exception.Code, "Customer offboarding could not be completed"); }
+        }).RequireAuthorization();
+        publicGroup.MapPost("/inquiries", async ([FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, PublicControlPlaneInquiryRequest request, IControlPlaneInquiryService inquiries, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                await inquiries.SubmitPublicAsync(idempotencyKey ?? string.Empty, request, cancellationToken);
+                return Results.Accepted(value: new { messageKey = "public.inquiry.received" });
+            }
+            catch (ControlPlaneInquiryException exception) when (exception.Conflict)
+            { return Results.Conflict(new { code = exception.Code, messageKey = "public.inquiry.request_conflict" }); }
+            catch (ControlPlaneInquiryException exception) when (exception.Code is "public.inquiry.idempotency_key_invalid" or "public.inquiry.request_invalid" or "public.inquiry.email_invalid" or "public.inquiry.phone_invalid")
+            { return Problem(StatusCodes.Status400BadRequest, exception.Code, "The request could not be accepted"); }
+            catch (ControlPlaneInquiryException exception)
+            { return Problem(StatusCodes.Status503ServiceUnavailable, exception.Code, "The request could not be accepted"); }
+        }).WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
         group.MapGet("/session/context", async (HttpContext context, IPlatformAdminSurfaceStore surfaceStore, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId)) return Results.Unauthorized();
@@ -831,8 +1507,8 @@ public static class PlatformHostingExtensions
                 return Results.Created($"/api/v1/tenants/{tenantId:D}/users/{result.User.Id:D}", result);
             }
             catch (ArgumentException exception) when (exception.Message is "identity.email_prefix_invalid" or "identity.name_invalid") { return Problem(StatusCodes.Status400BadRequest, exception.Message, "User data is invalid"); }
-            catch (InvalidOperationException exception) when (exception.Message is "identity.email_prefix_already_used" or "identity.role_assignment_invalid" or "tenant.unavailable") { return Problem(StatusCodes.Status409Conflict, exception.Message, "User could not be created"); }
-        }).RequireAuthorization();
+            catch (InvalidOperationException exception) when (exception.Message is "identity.email_prefix_already_used" or "identity.role_assignment_invalid" or "identity.user_limit_reached" or "identity.entitlement_unavailable" or "tenant.unavailable") { return Problem(StatusCodes.Status409Conflict, exception.Message, "User could not be created"); }
+        }).Produces(StatusCodes.Status201Created).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status409Conflict).RequireAuthorization();
         group.MapGet("/tenants/{tenantId:guid}/users", async (Guid tenantId, string? search, bool? active, int? offset, int? limit, int? page, HttpContext context, IUserAccountAdminStore users, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             var tenant = new TenantId(tenantId);
@@ -854,7 +1530,7 @@ public static class PlatformHostingExtensions
             return await users.ResetPasswordAsync(tenant, new(identityId), cancellationToken) is { } password ? Results.Ok(new { temporaryPassword = password }) : Results.NotFound();
         }).RequireAuthorization();
         group.MapPost("/tenants/{tenantId:guid}/users/{identityId:guid}/deactivate", (Guid tenantId, Guid identityId, HttpContext context, IUserAccountAdminStore users, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) => SetUserActiveAsync(false, tenantId, identityId, context, users, subjectStore, authorizer, cancellationToken)).RequireAuthorization();
-        group.MapPost("/tenants/{tenantId:guid}/users/{identityId:guid}/reactivate", (Guid tenantId, Guid identityId, HttpContext context, IUserAccountAdminStore users, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) => SetUserActiveAsync(true, tenantId, identityId, context, users, subjectStore, authorizer, cancellationToken)).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/users/{identityId:guid}/reactivate", (Guid tenantId, Guid identityId, HttpContext context, IUserAccountAdminStore users, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) => SetUserActiveAsync(true, tenantId, identityId, context, users, subjectStore, authorizer, cancellationToken)).Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireAuthorization();
         group.MapGet("/tenants/{tenantId:guid}/login-domain", async (Guid tenantId, HttpContext context, IUserAccountAdminStore users, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             var tenant = new TenantId(tenantId);
@@ -917,6 +1593,21 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await surfaceStore.ListModuleInstancesAsync(new(tenantId), offset ?? 0, limit ?? 100, cancellationToken)); }
             catch (ArgumentOutOfRangeException exception) { return Problem(StatusCodes.Status400BadRequest, "platform.pagination_invalid", exception.Message); }
         }).RequireAuthorization();
+        group.MapPost("/tenants/{tenantId:guid}/modules", async (Guid tenantId, ModuleInstanceRequest request, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            var tenant = new TenantId(tenantId);
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId)) return Results.Unauthorized();
+            if (!await HasTenantPermissionAsync(context, tenant, "platform.module.activate", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_required", "Recent multi-factor verification is required");
+            var idempotencyKey = context.Request.Headers["Idempotency-Key"].ToString();
+            if (string.IsNullOrWhiteSpace(idempotencyKey)) return Problem(StatusCodes.Status400BadRequest, "module.instance_idempotency_key_required", "An idempotency key is required");
+            try { return Results.Created($"/api/v1/tenants/{tenantId:D}/modules", await commands.RequestInstanceAsync(tenant, actorId, membershipId, idempotencyKey, request, cancellationToken)); }
+            catch (KeyNotFoundException exception) { return Results.NotFound(new { code = exception.Message }); }
+            catch (ArgumentException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Message, "Module instance request is invalid"); }
+            catch (InvalidOperationException exception) when (exception.Message is "module.not_entitled" or "module.not_purchasable" || exception.Message.StartsWith("module.dependency_not_entitled:", StringComparison.Ordinal))
+            { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: exception.Message.Split(':')[0], extensions: new Dictionary<string, object?> { ["code"] = exception.Message }); }
+            catch (InvalidOperationException exception) { return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: exception.Message, extensions: new Dictionary<string, object?> { ["code"] = exception.Message }); }
+        }).RequireAuthorization().Produces<ModuleLifecycleCommandResult>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/activate", async (Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
             await RunModuleLifecycleCommandAsync(tenantId, moduleInstanceId, requestPayload, context, commands, subjectStore, authorizer, mfa, policy, goLive: false, cancellationToken)).RequireAuthorization();
         group.MapPost("/tenants/{tenantId:guid}/modules/{moduleInstanceId:guid}/go-live", async (Guid tenantId, Guid moduleInstanceId, JsonElement requestPayload, HttpContext context, NpgsqlModuleLifecycleCommandService commands, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
@@ -985,6 +1676,13 @@ public static class PlatformHostingExtensions
     private sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
     private sealed record CreateUserRequest(string Name, string EmailPrefix, Guid[]? RoleIds);
     private sealed record RolePermissionsRequest(long ExpectedVersion, string[]? PermissionCodes);
+    private sealed record ControlPlaneOperatorPermissionsRequest(long ExpectedVersion, string[]? PermissionCodes, string Status, string Reason);
+    private sealed record ControlPlaneActivityRequest(long ExpectedVersion, string ActivityType, string? Note, DateTimeOffset? FollowUpAt);
+    private sealed record ControlPlaneStageRequest(long ExpectedVersion, string Stage, string? Note);
+    private sealed record ControlPlaneAssignmentRequest(long ExpectedVersion, Guid? AssignedOperatorId, string? Note);
+    private sealed record ControlPlaneExpectedVersionRequest(long ExpectedVersion);
+    private sealed record CollectionScheduleRequest(IReadOnlyList<CollectionInstallmentRequest> Installments);
+    private sealed record ControlPlaneReceiptReversalRequest(long ExpectedVersion, string Reason);
     private sealed record LoginDomainRequest(string LoginDomain);
     private sealed record MessageReplayRequest(string MessageId, string TenantId, string ConsumerEndpoint, string Reason);
     private sealed record StagingReplayRequest(string TenantId, string OperatorId, string Reason);
@@ -1088,7 +1786,8 @@ public static class PlatformHostingExtensions
     {
         var tenant = new TenantId(tenantId);
         if (!await HasTenantPermissionAsync(context, tenant, "platform.identity.manage", subjectStore, authorizer, cancellationToken)) return Results.Forbid();
-        return await users.SetActiveAsync(tenant, new(identityId), active, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        try { return await users.SetActiveAsync(tenant, new(identityId), active, cancellationToken) ? Results.NoContent() : Results.NotFound(); }
+        catch (InvalidOperationException exception) when (exception.Message is "identity.user_limit_reached" or "identity.entitlement_unavailable") { return Problem(StatusCodes.Status409Conflict, exception.Message, "User could not be reactivated"); }
     }
 
     private static async Task<bool> HasTenantPermissionAsync(HttpContext context, TenantId tenant, string permission, IAuthorizationSubjectStore subjectStore, IPermissionAuthorizer authorizer, CancellationToken cancellationToken)
@@ -1167,6 +1866,22 @@ public static class PlatformHostingExtensions
         catch (InvalidOperationException exception) when (exception.Message is "module.not_entitled" or "module.go_live_not_entitled" or "module.entitlement_changed_during_activation")
         { return Problem(StatusCodes.Status403Forbidden, exception.Message, "The current entitlement does not allow this operation"); }
         catch (InvalidOperationException exception) { return Problem(StatusCodes.Status409Conflict, exception.Message.Split(':')[0], "Module operation could not be completed"); }
+    }
+
+    private static async Task<object> OwnerReadinessAsync(string owner, bool required, Guid legalEntityId,
+        Func<CancellationToken, Task<(bool Ready, int Count, IReadOnlyList<string> Missing)>> evaluate, CancellationToken cancellationToken)
+    {
+        if (!required) return new { owner, legalEntityId, applicability = "Optional", status = "Optional", configuredRecordCount = 0, missing = Array.Empty<string>() };
+        try
+        {
+            var value = await evaluate(cancellationToken);
+            return new { owner, legalEntityId, applicability = "Required", status = value.Ready ? "RequiredComplete" : "RequiredIncomplete", configuredRecordCount = value.Count, missing = value.Missing };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            return new { owner, legalEntityId, applicability = "Required", status = "Unavailable", configuredRecordCount = 0, missing = Array.Empty<string>() };
+        }
     }
 
 }

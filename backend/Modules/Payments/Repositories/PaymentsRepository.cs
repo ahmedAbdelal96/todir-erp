@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Core.Services;
 using Core.Transactions;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Payments.DTOs;
 using Modules.Payments.Entities;
 using Npgsql;
@@ -19,7 +20,7 @@ namespace Modules.Payments.Repositories;
 public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITransactionalSequenceAllocator sequences, NpgsqlDataSource dataSource, TimeProvider clock,
     ITransactionalSubledgerOpenItemCapability subledger, ITransactionalPaymentLedgerPostingCapability ledger,
     ITransactionalInvoiceLedgerPostingCapability ledgerConfiguration, ISubledgerCapabilities subledgerRead,
-    ITransactionalBankingTreasuryAccountCapability banking)
+    IServiceProvider services)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -141,7 +142,7 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
             TreasuryAccountReference? canonical = null;
             if (request.Type != PaymentAccountType.InternalClearing)
             {
-                canonical = await banking.CreateInTransactionAsync(context, tenant, actor, membership, correlationId, new(request.LegalEntityId, request.BranchId, request.Code, request.Name,
+                canonical = await RequireBankingTreasuryAccounts().CreateInTransactionAsync(context, tenant, actor, membership, correlationId, new(request.LegalEntityId, request.BranchId, request.Code, request.Name,
                     request.Type switch { PaymentAccountType.Bank => TreasuryAccountType.Bank, PaymentAccountType.Cashbox => TreasuryAccountType.Cash, PaymentAccountType.Wallet => TreasuryAccountType.DigitalWallet, _ => TreasuryAccountType.ProviderSettlement },
                     currencyPolicy == "MultiCurrency" ? TreasuryCurrencyPolicy.MultiCurrency : TreasuryCurrencyPolicy.SingleCurrency, currency, request.Name, "Operational", [], Clean(request.MaskedIdentifier), Clean(request.SecretRef)), ct);
             }
@@ -286,7 +287,7 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
         var target = status == PaymentAccountStatus.Archived ? TreasuryAccountStatus.Closed : status == PaymentAccountStatus.Suspended ? TreasuryAccountStatus.Suspended : TreasuryAccountStatus.Active;
         await transactions.ExecuteAsync<bool>(tenant, async (context, token) =>
     {
-        await banking.ChangeStatusInTransactionAsync(context, tenant, actor, membership, correlationId, legalEntityId, accountId, target, null, token);
+        await RequireBankingTreasuryAccounts().ChangeStatusInTransactionAsync(context, tenant, actor, membership, correlationId, legalEntityId, accountId, target, null, token);
         var now = clock.GetUtcNow();
         var branchClause = branchId is null ? string.Empty : " and branch_id=$6";
         await using var command = new NpgsqlCommand($"update finance_payments.payment_account set status=$4,version=version+1,updated_at=$5 where tenant_id=$1 and legal_entity_id=$2 and id=$3 and status <> 'Archived'{branchClause}", context.Connection, context.Transaction);
@@ -305,6 +306,10 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
         return true;
     }, ct);
     }
+
+    private ITransactionalBankingTreasuryAccountCapability RequireBankingTreasuryAccounts() =>
+        services.GetService<ITransactionalBankingTreasuryAccountCapability>()
+        ?? throw new PaymentException("payments.treasury_capability_unavailable", "Treasury account operations are unavailable because Banking is not active.");
 
     public Task<PaymentRecord> CreateDraftAsync(TenantId tenant, Guid actor, Guid membership, Guid correlationId, CreatePaymentCommand request, CancellationToken ct) =>
         transactions.ExecuteAsync(tenant, async (context, token) =>

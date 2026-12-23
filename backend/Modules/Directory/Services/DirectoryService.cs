@@ -49,6 +49,7 @@ public sealed class DirectoryService(Repositories.DirectoryRepository repository
     public Task<PartyReadinessDto?> ReadinessFrameworkAsync(TenantId tenantId, Guid partyId, CancellationToken cancellationToken) => Advanced.ReadinessAsync(tenantId, partyId, cancellationToken);
     public Task<IReadOnlyList<AuditEntryDto>> AuditAsync(TenantId tenantId, Guid partyId, CancellationToken cancellationToken) => Advanced.AuditAsync(tenantId, partyId, cancellationToken);
     public Task<string> ExportCsvAsync(TenantId tenantId, string? search, bool includeArchived, Guid? legalEntityId, CancellationToken cancellationToken) => Advanced.ExportCsvAsync(tenantId, search, includeArchived, legalEntityId, cancellationToken);
+    public Task<long> WriteTenantExportCsvAsync(TenantId tenantId, Stream output, CancellationToken cancellationToken) => Advanced.WriteTenantExportCsvAsync(tenantId, output, cancellationToken);
     public Task<DirectoryImportResult> ImportAsync(TenantId tenantId, Guid actorId, Guid membershipId, DirectoryImportRequest request, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken) => Advanced.ImportAsync(tenantId, actorId, membershipId, request, idempotencyKey, correlationId, cancellationToken);
 
     private Repositories.DirectoryAdvancedRepository Advanced => advanced ?? throw new InvalidOperationException("Directory advanced capabilities require the registered advanced repository.");

@@ -7,6 +7,13 @@ namespace Modules.Catalog.Services;
 /// <summary>Applies Catalog capability rules over tenant-scoped repository reads.</summary>
 public sealed class CatalogCapabilities(CatalogCapabilityRepository repository) : ICatalogCapabilities, IQuantityConversion
 {
+    public async Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default)
+    {
+        var products = await repository.SearchAsync(tenantId, null, null, legalEntityId, 1, 1, cancellationToken);
+        var missing = products.TotalCount == 0 ? new[] { "active_product" } : Array.Empty<string>();
+        return new("catalog", "products-and-units", legalEntityId, missing.Length == 0, products.TotalCount, missing);
+    }
+
     public Task<IReadOnlyDictionary<string, IReadOnlyList<Guid>>> ResolveProductTemplatesByCodeAsync(TenantId tenantId, IReadOnlyCollection<string> codes, Guid? legalEntityId, CancellationToken cancellationToken = default)
         => repository.ResolveProductTemplatesByCodeAsync(tenantId, codes, legalEntityId, cancellationToken);
 

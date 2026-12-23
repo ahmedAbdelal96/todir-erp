@@ -2,7 +2,10 @@ extern alias WorkerAssembly;
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 using Core.Messaging;
 using Core.Services;
 using Core.Transactions;
@@ -18,7 +21,6 @@ using Shared.Primitives.Identifiers;
 using Xunit;
 using Xunit.Abstractions;
 using ComplianceWorker = WorkerAssembly::Worker.InvoiceComplianceConsumer;
-using WorkerConsumerDefinition = WorkerAssembly::Worker.InvoiceComplianceConsumerDefinition;
 
 namespace KernelIntegrationTests;
 
@@ -33,12 +35,15 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
     private const string ClientSecretReference = "platform-secret://rel1-r107-rabbit";
     private const string CertificateReference = "platform-certificate://rel1-r107-rabbit";
     private static readonly string[] LoopbackHosts = ["127.0.0.1", "localhost", "::1"];
+    private static readonly JsonSerializerOptions MessageJsonOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
     public async Task PersistedRel1OutboxEventTravelsThroughRabbitToWorkerInboxAndCompliance()
     {
         var runtime = Required("TODIR_DATABASE_CONNECTION");
-        var admin = Required("TODIR_P04_ADMIN_CONNECTION");
+        var topologyBefore = await ReadBrokerTopologyAsync();
+        Assert.Equal("quorum", topologyBefore.CurrentType);
+        Assert.False(topologyBefore.LegacyPublisherBinding, "Application/deployment topology recreated the legacy publisher binding.");
         var host = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_HOST") ?? "127.0.0.1";
         var port = int.TryParse(Environment.GetEnvironmentVariable("TODIR_RABBITMQ_PORT"), out var configuredPort) ? configuredPort : 5672;
         var user = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
@@ -64,16 +69,17 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
         var signer = new CadesBesComplianceDocumentSigner(new TestProtectedValues(protectedCertificate));
         var compliance = new ComplianceService(dataSource, snapshots, signer, secrets,
             new TestAdapterRegistry(provider), TimeProvider.System);
-        var message = await ReadPersistedOutboxAsync(admin, Tenant, Invoice, Entity);
+        var message = await ReadPersistedOutboxAsync(runtime, Tenant, Invoice, Entity);
         Assert.Equal("InvoiceComplianceRequestedV1", message.MessageType);
         Assert.Equal(Tenant, message.TenantId);
-        var alreadyProcessed = await InboxCountAsync(admin, message.MessageId) == 1;
-        var priorAttemptCount = await SubmissionAttemptCountAsync(admin, Invoice);
+        var alreadyProcessed = await InboxCountAsync(runtime, message.MessageId) == 1;
+        var priorAttemptCount = await SubmissionAttemptCountAsync(runtime, Invoice);
         var priorView = alreadyProcessed ? await compliance.GetAsync(Tenant, Entity, Invoice) : null;
 
         var configuration = new ComplianceConfigurationRequest(Entity, "EG", "eta-einvoicing", "Sandbox", "rel1-r107-test-client",
             ClientSecretReference, CertificateReference, true);
-        IBusControl? consumerBus = null;
+        IConnection? consumerConnection = null;
+        IChannel? consumerChannel = null;
         try
         {
             await compliance.ConfigureSandboxAsync(Tenant, Operator, Membership, configuration, Guid.CreateVersion7());
@@ -82,22 +88,42 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
                 Port = port,
                 Path = $"/{Uri.EscapeDataString(vhost.StartsWith('/') ? vhost : "/" + vhost)}"
             }.Uri;
-            var services = new ServiceCollection();
-            services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
-            services.AddSingleton<IInboxStore>(new NpgsqlInboxStore(dataSource));
-            services.AddSingleton(compliance);
-            services.AddMassTransit(registration =>
+            var connectionFactory = new ConnectionFactory { HostName = host, Port = port, UserName = user, Password = password, VirtualHost = vhost };
+            consumerConnection = await connectionFactory.CreateConnectionAsync();
+            consumerChannel = await consumerConnection.CreateChannelAsync();
+            await consumerChannel.BasicQosAsync(0, 16, false);
+            var worker = new ComplianceWorker(compliance, new NpgsqlInboxStore(dataSource));
+            var acceptedDeliveries = 0;
+            var acceptedDeliverySignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var heldHistoricalDelivery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var deliveryGate = new SemaphoreSlim(1, 1);
+            var consumer = new AsyncEventingBasicConsumer(consumerChannel);
+            consumer.ReceivedAsync += async (_, delivery) =>
             {
-                registration.AddConsumer<ComplianceWorker, WorkerConsumerDefinition>();
-                registration.UsingRabbitMq((context, bus) =>
+                if (!Guid.TryParse(delivery.BasicProperties.MessageId, out var deliveryId) || deliveryId != message.MessageId)
                 {
-                    bus.Host(rabbitUri, settings => { settings.Username(user); settings.Password(password); });
-                    bus.ConfigureEndpoints(context);
-                });
-            });
-            await using var providerServices = services.BuildServiceProvider(validateScopes: true);
-            consumerBus = providerServices.GetRequiredService<IBusControl>();
-            await consumerBus.StartAsync();
+                    // Keep unresolved historical deliveries unacknowledged. Closing this test channel
+                    // returns them to v2; they are never submitted or discarded by this acceptance run.
+                    heldHistoricalDelivery.TrySetResult();
+                    return;
+                }
+
+                await deliveryGate.WaitAsync();
+                try
+                {
+                    using var envelope = JsonDocument.Parse(delivery.Body);
+                    var published = JsonSerializer.Deserialize<OutboxPublishedMessage>(envelope.RootElement.GetProperty("message").GetRawText(), MessageJsonOptions)
+                        ?? throw new InvalidDataException("The broker delivery did not contain a serialized OutboxPublishedMessage.");
+                    Assert.Equal(message.MessageId, published.MessageId);
+                    await worker.ConsumePublishedMessageAsync(published);
+                    await consumerChannel.BasicAckAsync(delivery.DeliveryTag, false);
+                    if (Interlocked.Increment(ref acceptedDeliveries) >= 2) acceptedDeliverySignal.TrySetResult();
+                }
+                finally { deliveryGate.Release(); }
+            };
+            var consumerTag = await consumerChannel.BasicConsumeAsync(ComplianceWorker.QueueEndpointName, false, consumer);
+            if (topologyBefore.CurrentReady > 0)
+                await heldHistoricalDelivery.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
             var producer = Bus.Factory.CreateUsingRabbitMq(bus => bus.Host(rabbitUri, settings =>
             {
@@ -107,18 +133,23 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
             await producer.StartAsync();
             try
             {
-                await producer.Publish(message, context =>
+                for (var delivery = 0; delivery < 2; delivery++)
                 {
-                    context.MessageId = message.MessageId;
-                    context.Headers.Set("message_type", message.MessageType);
-                    context.Headers.Set("tenant_id", Tenant.Value.ToString("D"));
-                    context.Headers.Set("correlation_id", message.CorrelationId.ToString("D"));
-                    context.Headers.Set("causation_id", message.CausationId.ToString("D"));
-                });
+                    await producer.Publish(message, context =>
+                    {
+                        context.MessageId = message.MessageId;
+                        context.Headers.Set("message_type", message.MessageType);
+                        context.Headers.Set("tenant_id", Tenant.Value.ToString("D"));
+                        context.Headers.Set("correlation_id", message.CorrelationId.ToString("D"));
+                        context.Headers.Set("causation_id", message.CausationId.ToString("D"));
+                    });
+                    if (delivery == 0) await WaitUntilAsync(async () => Volatile.Read(ref acceptedDeliveries) >= 1, TimeSpan.FromSeconds(20));
+                }
             }
             finally { await producer.StopAsync(); }
 
-            await WaitUntilAsync(async () => await InboxProcessedAsync(admin, message.MessageId), TimeSpan.FromSeconds(25));
+            await acceptedDeliverySignal.Task.WaitAsync(TimeSpan.FromSeconds(25));
+            await WaitUntilAsync(async () => await InboxProcessedAsync(runtime, message.MessageId), TimeSpan.FromSeconds(25));
             Assert.Equal(alreadyProcessed ? 0 : 1, provider.SubmissionCount);
             Assert.True(provider.SignatureWasPresent == !alreadyProcessed,
                 "A first delivery must pass the generated CAdES signature; replay must have no provider effect.");
@@ -126,14 +157,23 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
             Assert.Equal(priorView?.State ?? ComplianceDocumentState.PendingValidation, result.State);
             Assert.Equal(priorView?.ExternalSubmissionId ?? provider.ExternalSubmissionId, result.ExternalSubmissionId);
             Assert.Equal(priorView?.ExternalDocumentId ?? provider.ExternalDocumentId, result.ExternalDocumentId);
-            Assert.Equal(1, await InboxCountAsync(admin, message.MessageId));
-            Assert.Equal(priorAttemptCount + (alreadyProcessed ? 0 : 1), await SubmissionAttemptCountAsync(admin, Invoice));
+            Assert.Equal(1, await InboxCountAsync(runtime, message.MessageId));
+            Assert.Equal(priorAttemptCount + (alreadyProcessed ? 0 : 1), await SubmissionAttemptCountAsync(runtime, Invoice));
+            await consumerChannel.BasicCancelAsync(consumerTag);
+            await consumerChannel.CloseAsync();
+            await consumerConnection.CloseAsync();
+            var topologyAfter = await ReadBrokerTopologyAsync();
+            Assert.False(topologyAfter.LegacyPublisherBinding, "Current application startup recreated the legacy publisher binding.");
+            Assert.Equal(topologyBefore.LegacyReady, topologyAfter.LegacyReady);
+            Assert.Equal(topologyBefore.ErrorReady, topologyAfter.ErrorReady);
+            Assert.Equal(topologyBefore.CurrentReady, topologyAfter.CurrentReady);
             output.WriteLine($"tenant={Tenant.Value:D}; entity={Entity:D}; invoice={Invoice:D}; outbox={message.MessageId:D}; type={message.MessageType}; source={message.SourceModule}");
-            output.WriteLine($"rabbit={host}:{port}{vhost}; workerEndpoint={ComplianceWorker.EndpointName}; inbox=processed; firstDelivery={!alreadyProcessed}; providerCalls={provider.SubmissionCount}; complianceState={result.State}; externalSubmission={result.ExternalSubmissionId}; externalDocument={result.ExternalDocumentId}; signature={!alreadyProcessed}");
+            output.WriteLine($"rabbit={host}:{port}{vhost}; queue={ComplianceWorker.QueueEndpointName}; inbox={ComplianceWorker.EndpointName}; repeatedDeliveries={acceptedDeliveries}; inboxRows=1; providerCalls={provider.SubmissionCount}; complianceState={result.State}; legacyReady={topologyAfter.LegacyReady}; currentReady={topologyAfter.CurrentReady}; errorReady={topologyAfter.ErrorReady}; legacyPublisherBinding={topologyAfter.LegacyPublisherBinding}");
         }
         finally
         {
-            if (consumerBus is not null) await consumerBus.StopAsync();
+            if (consumerChannel is not null) await consumerChannel.DisposeAsync();
+            if (consumerConnection is not null) await consumerConnection.DisposeAsync();
             await compliance.ConfigureSandboxAsync(Tenant, Operator, Membership, configuration with { Enabled = false }, Guid.CreateVersion7());
         }
     }
@@ -169,7 +209,9 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null", connection);
+        await using var transaction = await connection.BeginTransactionAsync();
+        await SetTenantContextAsync(connection, transaction);
+        await using var command = new NpgsqlCommand("select count(*) from platform.inbox_message where tenant_id=$1 and consumer_endpoint=$2 and message_id=$3 and processed_at is not null", connection, transaction);
         command.Parameters.AddWithValue(Tenant.Value);
         command.Parameters.AddWithValue(ComplianceWorker.EndpointName);
         command.Parameters.AddWithValue(messageId);
@@ -180,12 +222,56 @@ public sealed class Rel1ComplianceRabbitDeliveryTests(ITestOutputHelper output)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select coalesce(sum(s.attempt_count),0) from business_compliance.document_submission s where s.tenant_id=$1 and s.legal_entity_id=$2 and s.invoice_id=$3", connection);
+        await using var transaction = await connection.BeginTransactionAsync();
+        await SetTenantContextAsync(connection, transaction);
+        await using var command = new NpgsqlCommand("select coalesce(sum(s.attempt_count),0) from business_compliance.document_submission s where s.tenant_id=$1 and s.legal_entity_id=$2 and s.invoice_id=$3", connection, transaction);
         command.Parameters.AddWithValue(Tenant.Value);
         command.Parameters.AddWithValue(Entity);
         command.Parameters.AddWithValue(invoiceId);
         return Convert.ToInt32(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    private static async Task SetTenantContextAsync(NpgsqlConnection connection, NpgsqlTransaction transaction)
+    {
+        await using var command = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction);
+        command.Parameters.AddWithValue(Tenant.Value.ToString("D"));
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<BrokerTopology> ReadBrokerTopologyAsync()
+    {
+        var user = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_USER") ?? "todir";
+        var password = Required("TODIR_RABBITMQ_PASSWORD");
+        var managementUrl = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_MANAGEMENT_URL") ?? "http://127.0.0.1:15672";
+        var vhost = Environment.GetEnvironmentVariable("TODIR_RABBITMQ_VHOST") ?? "/erp-dev";
+        var escapedVhost = Uri.EscapeDataString(vhost.StartsWith('/') ? vhost : "/" + vhost);
+        using var http = new HttpClient { BaseAddress = new Uri(managementUrl.TrimEnd('/') + "/api/") };
+        var token = Convert.ToBase64String(Encoding.ASCII.GetBytes($"{user}:{password}"));
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", token);
+        async Task<JsonDocument> GetJsonAsync(string path)
+        {
+            using var response = await http.GetAsync(path);
+            response.EnsureSuccessStatusCode();
+            return JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
+        }
+
+        using var legacy = await GetJsonAsync($"queues/{escapedVhost}/compliance.invoice-submission");
+        using var current = await GetJsonAsync($"queues/{escapedVhost}/compliance.invoice-submission.v2");
+        using var error = await GetJsonAsync($"queues/{escapedVhost}/compliance.invoice-submission.v2_error");
+        using var bindings = await GetJsonAsync($"bindings/{escapedVhost}");
+        var legacyPublisherBinding = bindings.RootElement.EnumerateArray().Any(item =>
+            item.GetProperty("source").GetString() == "Core.Messaging:OutboxPublishedMessage" &&
+            item.GetProperty("destination").GetString() == "compliance.invoice-submission" &&
+            item.GetProperty("destination_type").GetString() == "exchange");
+        return new(
+            current.RootElement.GetProperty("type").GetString()!,
+            legacy.RootElement.GetProperty("messages_ready").GetInt32(),
+            current.RootElement.GetProperty("messages_ready").GetInt32(),
+            error.RootElement.GetProperty("messages_ready").GetInt32(),
+            legacyPublisherBinding);
+    }
+
+    private sealed record BrokerTopology(string CurrentType, int LegacyReady, int CurrentReady, int ErrorReady, bool LegacyPublisherBinding);
 
     private static async Task WaitUntilAsync(Func<Task<bool>> predicate, TimeSpan timeout)
     {

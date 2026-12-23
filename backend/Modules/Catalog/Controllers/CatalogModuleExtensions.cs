@@ -25,6 +25,7 @@ public static class CatalogModuleExtensions
         services.AddSingleton<CatalogMasterDataService>();
         services.AddSingleton<CatalogDetailService>();
         services.AddSingleton<CatalogImportService>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, CatalogTenantExportContribution>();
         services.AddSingleton<Repositories.CatalogCapabilityRepository>();
         services.AddSingleton<Services.CatalogCapabilities>();
         services.AddSingleton<ICatalogCapabilities>(provider => provider.GetRequiredService<Services.CatalogCapabilities>());

@@ -76,7 +76,7 @@ public sealed class CatalogImportService(Repositories.CatalogImportRepository re
     public Task<CatalogImportSummary> CommitAsync(TenantId tenantId, Guid batchId, CancellationToken cancellationToken) => repository.CommitAsync(tenantId, batchId, cancellationToken);
     public Task<CatalogImportSummary> RequestCommitAsync(TenantId tenantId, Guid batchId, CancellationToken cancellationToken) => repository.RequestCommitAsync(tenantId, batchId, cancellationToken);
     public Task<CatalogImportSummary> GetSummaryAsync(TenantId tenantId, Guid batchId, CancellationToken cancellationToken) => repository.GetSummaryAsync(tenantId, batchId, cancellationToken);
-    public Task WriteExportCsvAsync(TenantId tenantId, Guid? legalEntityId, Stream output, CancellationToken cancellationToken) => repository.WriteExportCsvAsync(tenantId, legalEntityId, output, cancellationToken);
+    public Task<long> WriteExportCsvAsync(TenantId tenantId, Guid? legalEntityId, Stream output, CancellationToken cancellationToken) => repository.WriteExportCsvAsync(tenantId, legalEntityId, output, cancellationToken);
 
     private static List<IReadOnlyList<string>> ParseCsv(string input)
     {

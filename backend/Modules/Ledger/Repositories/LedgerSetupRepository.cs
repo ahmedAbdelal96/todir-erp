@@ -164,6 +164,10 @@ public sealed class LedgerSetupRepository(
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.PaymentFeeRecognized, "PAYMENT_FEE_RECOGNIZED_V1", token);
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.PaymentFeeReversed, "PAYMENT_FEE_REVERSED_V1", token);
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.PosCashSalePosted, "POS_CASH_SALE_V1", token);
+            await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.InventoryReceiptValued, "INVENTORY_RECEIPT_VALUED_V1", token);
+            await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.InventoryIssueValued, "INVENTORY_ISSUE_VALUED_V1", token);
+            await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.InventoryCostAdjustment, "INVENTORY_COST_ADJUSTMENT_V1", token);
+            await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.InventoryValuationReversal, "INVENTORY_VALUATION_REVERSAL_V1", token);
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.VendorDebitNotePosted, "VENDOR_DEBIT_NOTE_V1", token);
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.ExpenseRecognized, "EXPENSE_RECOGNIZED_V1", token);
             await EnsureSimplePostingRuleAsync(context, tenant, entity, AccountingFactTypes.BankOriginatedFinancialEventApproved, "BANK_ORIGINATED_FINANCIAL_EVENT_APPROVED_V1", token);

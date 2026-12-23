@@ -8,7 +8,10 @@ namespace Worker;
 
 public sealed class InvoiceComplianceConsumer(ComplianceService compliance, IInboxStore inboxStore) : IConsumer<OutboxPublishedMessage>
 {
+    // Keep the durable Inbox identity stable while moving the broker queue to
+    // a new quorum declaration; the existing classic queue is retained intact.
     public const string EndpointName = "compliance.invoice-submission";
+    public const string QueueEndpointName = "compliance.invoice-submission.v2";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task Consume(ConsumeContext<OutboxPublishedMessage> context)
@@ -40,7 +43,7 @@ public sealed class InvoiceComplianceConsumer(ComplianceService compliance, IInb
 
 public sealed class InvoiceComplianceConsumerDefinition : ConsumerDefinition<InvoiceComplianceConsumer>
 {
-    public InvoiceComplianceConsumerDefinition() => EndpointName = InvoiceComplianceConsumer.EndpointName;
+    public InvoiceComplianceConsumerDefinition() => EndpointName = InvoiceComplianceConsumer.QueueEndpointName;
     protected override void ConfigureConsumer(IReceiveEndpointConfigurator endpointConfigurator, IConsumerConfigurator<InvoiceComplianceConsumer> consumerConfigurator, IRegistrationContext context)
         => endpointConfigurator.UseMessageRetry(retry => retry.Exponential(5, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(30)));
 }

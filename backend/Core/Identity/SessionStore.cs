@@ -58,7 +58,8 @@ public sealed class NpgsqlSessionService(NpgsqlDataSource dataSource, TimeProvid
                 (id, tenant_id, identity_id, membership_id, created_at, last_activity_at,
                  inactivity_expires_at, reauthentication_expires_at, security_stamp,
                  mfa_verified_at, status)
-            values ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, 'Active')
+            select $1, $2, $3, $4, $5, $5, $6, $7, $8, $9, 'Active'
+             where not exists (select 1 from platform.control_plane_access_restriction r where r.tenant_id = $2 and r.status = 'Blocked')
             """, connection, transaction);
         command.Parameters.AddWithValue(sessionId);
         command.Parameters.AddWithValue(membership.TenantId.Value);
@@ -69,7 +70,7 @@ public sealed class NpgsqlSessionService(NpgsqlDataSource dataSource, TimeProvid
         command.Parameters.AddWithValue(reauthenticationExpiresAt);
         command.Parameters.AddWithValue(identity.SecurityStamp);
         command.Parameters.AddWithValue((object?)mfaVerifiedAt ?? DBNull.Value);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1) return null;
         await transaction.CommitAsync(cancellationToken);
         return new SessionContext(identity.Id, membership.Id, membership.TenantId, membership.DefaultLegalEntityId, membership.DefaultBranchId, now, inactivityExpiresAt, identity.SecurityStamp, sessionId, now, reauthenticationExpiresAt, mfaVerifiedAt);
     }
@@ -91,6 +92,7 @@ public sealed class NpgsqlSessionService(NpgsqlDataSource dataSource, TimeProvid
                  where s.id = $1 and s.tenant_id = $2 and s.identity_id = $3
                    and s.status = 'Active' and s.security_stamp = i.security_stamp
                    and i.status = 'Active' and m.status = 'Active'
+                   and not exists (select 1 from platform.control_plane_access_restriction r where r.tenant_id = s.tenant_id and r.status = 'Blocked')
                  limit 1
                 """, connection, transaction);
             command.Parameters.AddWithValue(sessionId);
@@ -202,6 +204,19 @@ public sealed class NpgsqlSessionService(NpgsqlDataSource dataSource, TimeProvid
         command.Parameters.AddWithValue(tenantId); command.Parameters.AddWithValue(identityId.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<int> RevokeTenantAsync(TenantId tenantId, string reason, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 120) throw new ArgumentException("identity.session_revoke_reason_invalid", nameof(reason));
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        await using var command = new NpgsqlCommand("update platform.web_session set status='Revoked',revoked_at=now(),revoked_reason=$2 where tenant_id=$1 and status='Active'", connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(reason);
+        var count = await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return count;
     }
 
     public bool IsValid(SessionContext session, DateTimeOffset now) => now < session.ExpiresAt && (session.ReauthenticationExpiresAt is null || now < session.ReauthenticationExpiresAt);

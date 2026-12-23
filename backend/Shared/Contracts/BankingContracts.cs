@@ -11,6 +11,7 @@ public sealed record TreasuryAccountReference(Guid Id, TenantId TenantId, Guid L
 
 public interface IBankingTreasuryAccountCapability
 {
+    Task<Shared.Contracts.SetupReadiness.OwnerSetupReadiness> GetSetupReadinessAsync(TenantId tenantId, Guid legalEntityId, CancellationToken cancellationToken = default);
     Task<TreasuryAccountReference> CreateAsync(TenantId tenantId, Guid actorId, Guid membershipId, TreasuryAccountCreateRequest request, Guid correlationId, CancellationToken cancellationToken = default);
     Task<TreasuryAccountReference> ChangeStatusAsync(TenantId tenantId, Guid actorId, Guid membershipId, Guid correlationId, Guid legalEntityId, Guid id, TreasuryAccountStatus status, long? expectedVersion = null, CancellationToken cancellationToken = default);
     Task<TreasuryAccountReference?> GetAsync(TenantId tenantId, Guid legalEntityId, Guid id, CancellationToken cancellationToken = default);

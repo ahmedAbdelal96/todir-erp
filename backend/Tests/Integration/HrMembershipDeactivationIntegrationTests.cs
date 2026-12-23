@@ -1,4 +1,5 @@
 using Core.Identity;
+using Core.Entitlements;
 using Core.Messaging;
 using Core.Services;
 using MassTransit;
@@ -188,7 +189,11 @@ public sealed class HrMembershipDeactivationIntegrationTests : DatabaseIntegrati
         }
 
         await using var dataSource = NpgsqlDataSource.Create(runtimeConnectionString);
-        var iam = new NpgsqlUserAccountAdminStore(dataSource, new NpgsqlAuditWriter(dataSource), TimeProvider.System);
+        var entitlementVerifier = new HmacEntitlementVerifier(new Dictionary<string, byte[]>
+        {
+            ["current"] = System.Text.Encoding.UTF8.GetBytes(DevelopmentEntitlementSigning.SigningKey)
+        });
+        var iam = new NpgsqlUserAccountAdminStore(dataSource, new NpgsqlAuditWriter(dataSource), TimeProvider.System, entitlementVerifier);
         Assert.True(await iam.DeactivateMembershipAsync(new(tenantId), targetMembershipId, "RESIGNATION"));
         Assert.False(await iam.DeactivateMembershipAsync(new(tenantId), targetMembershipId, "RESIGNATION"));
 

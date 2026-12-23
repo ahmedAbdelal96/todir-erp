@@ -12,6 +12,7 @@ public sealed record ModuleInstanceSummary(Guid Id, string ModuleId, string Scop
 public sealed record SettingSummary(Guid DefinitionId, string Key, string DataType, string Scope, bool Sensitive, JsonElement? Value, long Version);
 public sealed record AuditSummary(Guid Id, Guid? LegalEntityId, Guid? BranchId, string ActorType, Guid? ActorId, Guid? MembershipId, string Module, string Action, string EntityType, Guid EntityId, string? Reason, DateTimeOffset OccurredAt, string? TraceId);
 public sealed record EntitlementSummary(long SnapshotVersion, DateTimeOffset IssuedAt, DateTimeOffset ValidUntil, string KeyId, IReadOnlyList<string> Modules, IReadOnlyList<string> Features, IReadOnlyDictionary<string, long> Limits);
+public sealed record PlatformSetupFacts(int ActiveMembershipCount, int DocumentSequenceCount, int ConfiguredSettingCount);
 
 public interface IPlatformAdminSurfaceStore
 {
@@ -23,6 +24,7 @@ public interface IPlatformAdminSurfaceStore
     Task<IReadOnlyList<SettingSummary>> ListSettingsAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuditSummary>> ListAuditAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default);
     Task<EntitlementSummary?> LoadEntitlementAsync(TenantId tenantId, CancellationToken cancellationToken = default);
+    Task<PlatformSetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default);
 }
 
 public sealed class NullPlatformAdminSurfaceStore : IPlatformAdminSurfaceStore
@@ -35,6 +37,7 @@ public sealed class NullPlatformAdminSurfaceStore : IPlatformAdminSurfaceStore
     public Task<IReadOnlyList<SettingSummary>> ListSettingsAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SettingSummary>>([]);
     public Task<IReadOnlyList<AuditSummary>> ListAuditAsync(TenantId tenantId, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AuditSummary>>([]);
     public Task<EntitlementSummary?> LoadEntitlementAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult<EntitlementSummary?>(null);
+    public Task<PlatformSetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default) => Task.FromResult(new PlatformSetupFacts(0, 0, 0));
 }
 
 public sealed class NpgsqlPlatformAdminSurfaceStore(NpgsqlDataSource dataSource) : IPlatformAdminSurfaceStore
@@ -187,6 +190,17 @@ public sealed class NpgsqlPlatformAdminSurfaceStore(NpgsqlDataSource dataSource)
             return new EntitlementSummary(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetString(3), modules, features, limits);
         }, cancellationToken);
     }
+
+    public Task<PlatformSetupFacts> LoadSetupFactsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        WithTenantTransactionAsync(tenantId, async (connection, transaction, token) =>
+        {
+            const string sql = "select (select count(*)::int from platform.membership where tenant_id=$1 and status='Active'), (select count(*)::int from platform.sequence_definition where tenant_id=$1 and legal_entity_id is not null), (select count(*)::int from platform.setting_value where tenant_id=$1)";
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            command.Parameters.AddWithValue(tenantId.Value);
+            await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, token);
+            if (!await reader.ReadAsync(token)) return new PlatformSetupFacts(0, 0, 0);
+            return new PlatformSetupFacts(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
+        }, cancellationToken);
 
     private async Task<TResult> WithTenantTransactionAsync<TResult>(TenantId tenantId, Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task<TResult>> operation, CancellationToken cancellationToken)
     {

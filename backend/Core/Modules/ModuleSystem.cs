@@ -278,12 +278,12 @@ public sealed class ModuleLifecycleService
         finally { gate.Release(); }
     }
 
-    private static bool HasActiveDependency(ModuleInstance target, string dependencyModuleId, IReadOnlyCollection<ModuleInstance>? instances)
+    private bool HasActiveDependency(ModuleInstance target, string dependencyModuleId, IReadOnlyCollection<ModuleInstance>? instances)
     {
         if (instances is null) return false;
         var candidates = instances.Where(candidate =>
             candidate.TenantId == target.TenantId &&
-            string.Equals(candidate.ModuleId, dependencyModuleId, StringComparison.OrdinalIgnoreCase));
+            string.Equals(candidate.ModuleId, dependencyModuleId, StringComparison.OrdinalIgnoreCase)).ToArray();
 
         ModuleInstance? effective = null;
         if (string.Equals(target.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase))
@@ -295,7 +295,9 @@ public sealed class ModuleLifecycleService
             effective = candidates.FirstOrDefault(candidate => string.Equals(candidate.ScopeType, "legal_entity", StringComparison.OrdinalIgnoreCase) && candidate.ScopeId == target.ScopeId)
                 ?? candidates.FirstOrDefault(candidate => string.Equals(candidate.ScopeType, "tenant", StringComparison.OrdinalIgnoreCase) && candidate.ScopeId is null);
         }
-        return effective?.Status == ModuleInstanceStatus.Active;
+        return effective is null
+            ? candidates.Length == 0 && !registry.Find(dependencyModuleId).Purchasable
+            : effective.Status == ModuleInstanceStatus.Active;
     }
 
     private static void ValidateScopeIdentity(ModuleInstance instance)
