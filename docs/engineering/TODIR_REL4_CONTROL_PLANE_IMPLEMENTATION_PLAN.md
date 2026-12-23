@@ -698,3 +698,19 @@ The D-06 acceptance test was extended to hash the actual downloaded ZIP bytes an
 **Changed-scope review:** Core suite initially found one module dependency scope regression (150/151): an entity-scoped foundation instance was treated as an implicit tenant-scoped dependency. The fallback now applies only when no dependency instance exists; Core rerun PASS 151/151. Architecture suite returned 24/25; its single repository-structure failure identifies four Compliance-layer violations in unchanged `ComplianceModuleExtensions.cs`/`ComplianceService.cs` and related Compliance persistence sources, inherited from the pre-REL-4 baseline. The test was not weakened. SecurityTests were invoked without their required `TODIR_P04_ADMIN_CONNECTION` and all seven stopped at setup; they are not an isolation PASS. The focused D-06 authenticated Tenant A/B status/download and hard-block checks provide the changed export-path isolation proof, while the earlier Mission A/D1 security evidence remains scoped as recorded.
 
 **Checkpoint before final delivery:** inspect final diff and secret/artifact scope, run `git diff --check`, then commit once, push SSH to `origin/dev`, compare SHAs and verify clean tree. Earlier accepted mission evidence remains valid only for its recorded scope; the inherited Compliance architecture failure remains explicit and is not counted as a new REL-4 regression.
+
+## Frontend execution checkpoint — FE-1 + FE-2 (2026-12-23)
+
+**Authorized scope:** REL-4 Control Plane Frontend **FE-1** (independent `/admin` operator workspace, `GET /api/v1/admin/session` authority boundary, permission-filtered navigation, responsive RTL/LTR shell, session/cache isolation) and **FE-2** (Dashboard, Marketing Inquiries inbox, Sales & Customers list, Customer 360 profile, direct customer creation, activities, assignment, stage updates, prospect conversion, former-customer reactivation). FE-3, FE-4, FE-5 and GO-LIVE remain out of scope.
+
+**Implemented architecture & reuse:**
+- Placed the seller Control Plane under `frontend/app/admin/` (`services/control-plane-api.ts`, `hooks/use-control-plane-queries.ts`, `admin-navigation.ts`, `shell/admin-shell.tsx`, `pages/admin-dashboard-page.tsx`, `pages/admin-inquiries-page.tsx`, `pages/admin-customers-page.tsx`, `pages/admin-customer-profile-page.tsx`, `routes.tsx`, `i18n/ar.ts`, `i18n/en.ts`, `tests/control-plane-slice.test.ts`), completely separate from `frontend/modules/` and tenant `destination-registry.ts`/`navigation-registry.ts`.
+- Isolated query keys under `["control-plane", operatorId, permFingerprint, ...]` and cleared `["control-plane"]` queries on 401/403/sign-out.
+- Reused `DashboardPage`, `KpiCard`, `ListPage`, `RecordPage`, `Surface`, `FilterBar`, `SearchField`, `Table`, `Pagination`, `QuickPeekDrawer`, `Dialog`, `ConfirmDialog`, `MoneyDisplay`, `DateTimeDisplay`, `LocalDateDisplay`, `StatusBadge`, `BidiText`, `UserMenu`, `AuthView`, `NetworkStatusBanner`, and `ErrorState`/`EmptyState`/`LoadingState`.
+- Verified `GET /api/v1/admin/operators` requires `control_plane.operator.manage`: assignment dialogs and owner filters gracefully fall back to self-assignment (`operatorId`) and unassign when `control_plane.operator.manage` is absent.
+
+**Self-review defects caught & fixed:**
+- Topbar badge/controls wrapping and mobile `390px` table overlap in `admin-shell.tsx` and `admin-dashboard-page.tsx` fixed with flex wrapping and `minWidth: "480px"` horizontal scroll wrapper.
+- Activity timeline in `admin-customer-profile-page.tsx` updated so `AssignmentChanged`, `StageChanged`, `Converted`, and `Reactivated` transitions display localized labels/operator names rather than raw GUIDs or raw English enums.
+
+**Status:** `REL-4 FE-1 + FE-2 COMPLETE — OPERATOR WORKSPACE, MARKETING, SALES AND CUSTOMER MANAGEMENT VERIFIED` (local engineering acceptance only; FE-3..FE-5, incomplete tenant export, external integration revocation, and production GO-LIVE remain open).

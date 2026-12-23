@@ -37,6 +37,7 @@ import { PermissionGuard } from "../../core/runtime/permission-guard.tsx";
 import { NotificationCenterPage } from "../notifications/notification-center-page.tsx";
 import { ModuleRootRoute } from "./module-root-route.tsx";
 import type { ModuleRouteRegistration } from "./route-contract.ts";
+import { buildAdminRoutes } from "../admin/routes.tsx";
 
 const OperationalWorkPage = React.lazy(() => import("../work/operational-work-page.tsx").then(module => ({ default: module.OperationalWorkPage })));
 
@@ -161,6 +162,7 @@ const publicRoutes: RouteObject[] = [
 ];
 
 export const appRouter = createBrowserRouter([
+  buildAdminRoutes(<RouteErrorView />),
   workspaceRoutes,
   ...publicRoutes
 ]);

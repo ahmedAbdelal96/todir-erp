@@ -248,6 +248,15 @@ Keep Arabic and English lifecycle translation parity for every Compliance state.
 
 For authenticated lifecycle screenshots, assert the session tenant and membership plus the owner record's legal entity before rendering. Wait for the actual language control after route navigation, then verify the rendered direction, state copy, authorized actions, and safe error in both locales. Reuse deterministic owner records instead of depending on unused historical documents; inspect every final screenshot after the last UI change.
 
+## Seller Control Plane (`/admin`) isolation and reuse rules
+
+- The DevSphereX seller Control Plane (`/admin`) is NOT a tenant ERP module. Keep its routes, navigation registry, session boundary (`GET /api/v1/admin/session`), and TanStack Query keys (`["control-plane", operatorId, permFingerprint, ...]`) completely separate from tenant `destination-registry.ts`, `navigation-registry.ts`, `AppShell`, `/api/v1/session/context`, `/api/v1/authorization/effective-access`, and `["todir", "tenant", ...]`.
+- Never allow tenant ERP administrator roles to authorize `/admin`, and never register `/admin` destinations in tenant navigation or command palette.
+- Reuse governed shell CSS classes and shared `components/pages`, `components/primitives`, `components/fields`, and `app/shell/user-menu.tsx` / `app/auth/auth-view.tsx` rather than duplicating UI components or design tokens.
+- Keep `overdueByCurrency` and all financial summaries strictly currency-separated; never sum across currencies.
+- Resolve activity transitions (`StageChanged`, `AssignmentChanged`, `Converted`, `Reactivated`) to localized business labels or operator names rather than exposing raw GUIDs or raw enum strings.
+- Register only implemented `/admin` workspaces in `ADMIN_DESTINATIONS`; never add placeholder routes or non-functional buttons for unimplemented stages.
+
 For production-like staging authentication evidence, use a real HTTPS origin and a browser that trusts the staging CA. Inspect Secure/HttpOnly/SameSite cookie attributes, CSRF rejection, exact CORS origins, and security headers on the live boundary. `ignoreHTTPSErrors` may help a local exploratory test but cannot support an HTTPS/session acceptance claim.
 
 For Platform Files signed browser uploads and downloads, keep the CSP and exact bucket CORS origin aligned with the API-issued signed endpoint. Inspect the final signed authority, TLS trust, upload completion state, safe scanner errors, and browser-visible download behavior; never rewrite a private/internal object URL in frontend code or bypass quarantine when storage/scanning is unavailable.
