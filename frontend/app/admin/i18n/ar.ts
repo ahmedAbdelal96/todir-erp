@@ -8,7 +8,11 @@ export const controlPlaneAr = {
     dashboard: "لوحة المتابعة",
     inquiries: "طلبات التسويق",
     customers: "المبيعات والعملاء",
-    customerProfile: "ملف العميل"
+    customerProfile: "ملف العميل",
+    plans: "الخطط والباقات",
+    trials: "التجارب",
+    subscriptions: "الاشتراكات",
+    collections: "التحصيل التجاري"
   },
   shell: {
     loadingSession: "جارٍ التحقق من صلاحيات مشغّل المنصة...",
@@ -190,14 +194,347 @@ export const controlPlaneAr = {
     activitiesEmpty: "لا توجد أنشطة مسجلة لهذا العميل بعد.",
     trialsEmpty: "لا توجد تجارب مسجلة لهذا العميل.",
     subscriptionsEmpty: "لا توجد اشتراكات مسجلة لهذا العميل.",
-    readOnlySummaryNotice: "إدارة خطط التجارب والاشتراكات التفصيلية تتبع المرحلة التالية؛ تُعرض هنا الملخصات الحالية فقط.",
+    readOnlySummaryNotice: "ملخص التجارب والاشتراكات والتحصيل المرتبطة بحساب العميل مع إجراءات الإدارة المباشرة.",
     tenantReferenceLabel: "مرجع الشركة (Tenant)",
     transitionSummary: "{{from}} ← {{to}}",
     periodLabel: "الفترة",
     agreedAmountLabel: "القيمة المتفق عليها",
     notFoundTitle: "لم يتم العثور على العميل",
     notFoundBody: "سجل العميل المطلوب غير موجود أو لم يعد متاحاً.",
-    loadError: "تعذر تحميل ملف العميل."
+    loadError: "تعذر تحميل ملف العميل.",
+    commercialActions: {
+      provisionCompany: "تهيئة شركة العميل",
+      issueTrial: "بدء تجربة",
+      issueSubscription: "إصدار اشتراك مباشر",
+      manageCollections: "إدارة التحصيل",
+      companyProvisionedNotice: "تمت تهيئة الشركة بنجاح (معرّف جاهز لإصدار التجربة أو الاشتراك)."
+    }
+  },
+  mfaDialog: {
+    title: "التحقق متعدد العوامل للإجراء الحساس",
+    description: "يتطلب هذا الإجراء رمز تحقق حديثاً من تطبيق المصادقة قبل التنفيذ.",
+    codeLabel: "رمز التحقق (6 أرقام)",
+    codeInvalid: "يرجى إدخال رمز مكون من 6 أرقام.",
+    codeRejected: "رمز التحقق غير صحيح أو منتهي الصلاحية.",
+    submit: "تأكيد ومتابعة"
+  },
+  plans: {
+    title: "الخطط والباقات التجارية",
+    subtitle: "إدارة الباقات العامة والخاصة، التسعير، الوحدات المسموحة، والإصدارات المنشورة.",
+    newPlan: "إنشاء باقة جديدة",
+    editPlan: "تعديل الباقة",
+    publishPlan: "نشر إصدار",
+    viewVersion: "عرض الإصدار المنشور",
+    publishedNotice: "تم نشر الإصدار بنجاح وأصبح غير قابل للتعديل.",
+    versionBadge: "إصدار {{version}}",
+    draftBadge: "مسودة",
+    planWithVersion: "{{name}} (إصدار {{version}})",
+    savedDraftNotice: "تم حفظ مسودة الباقة. انشر الباقة لتصبح متاحة للتجارب والاشتراكات.",
+    unpublishedDraftNotice: "مسودة محلية قيد الإعداد — انشرها لاعتماد الإصدار الأول.",
+    emptyTitle: "لا توجد باقات منشورة بعد",
+    emptyDescription: "أنشئ باقة جديدة وحدد الوحدات والمزايا والحدود ثم انشرها.",
+    loadError: "تعذر تحميل قائمة الباقات.",
+    columns: {
+      code: "الرمز",
+      name: "اسم الباقة",
+      visibility: "الظهور",
+      price: "السعر",
+      period: "دورة الفوترة",
+      publishedVersion: "الإصدار المنشور",
+      displayOrder: "الترتيب",
+      actions: "إجراءات"
+    },
+    visibility: {
+      Public: "عامة (الموقع)",
+      Private: "خاصة (للمشغّلين)"
+    },
+    periodUnit: {
+      Day: "يوم",
+      Month: "شهر",
+      Year: "سنة"
+    },
+    form: {
+      code: "رمز الباقة",
+      nameEn: "الاسم بالإنجليزية",
+      nameAr: "الاسم بالعربية",
+      descriptionEn: "الوصف بالإنجليزية",
+      descriptionAr: "الوصف بالعربية",
+      visibility: "نطاق الظهور",
+      displayOrder: "ترتيب العرض",
+      active: "متاحة تجارياً",
+      price: "السعر",
+      currencyCode: "العملة (ISO)",
+      periodUnit: "وحدة الفترة",
+      periodCount: "عدد الوحدات",
+      modulesLabel: "الوحدات المشمولة",
+      modulesHint: "تُضاف التبعيات الإلزامية تلقائياً عند اختيار وحدة معتمدة عليها.",
+      featuresLabel: "مفاتيح المزايا الإضافية (مفصولة بفاصلة، اختياري)",
+      usersLimitLabel: "حد المستخدمين (اختياري، حد الدعم الحالي: users)",
+      submitCreate: "حفظ كمسودة",
+      submitSave: "حفظ التعديلات",
+      requiredModuleError: "يجب اختيار وحدة واحدة على الأقل أو ميزة/حد للباقة."
+    },
+    versionModal: {
+      title: "تفاصيل الإصدار المنشور #{{version}}",
+      grantsTitle: "الصلاحيات والحدود الممنوحة",
+      grantType: {
+        Module: "وحدة",
+        Feature: "ميزة",
+        Limit: "حد استخدام"
+      },
+      createdAt: "تاريخ النشر",
+      immutableNote: "هذا الإصدار منشور وثابت ولا يتغير عند تعديل مسودة الباقة مستقبلاً."
+    },
+    publishConfirm: {
+      title: "تأكيد نشر الباقة",
+      body: "سيؤدي النشر إلى إنشاء إصدار ثابت جديد يمكن استخدامه في التجارب والاشتراكات.",
+      confirm: "نشر الآن"
+    }
+  },
+  provisioning: {
+    title: "تهيئة شركة العميل",
+    subtitle: "إنشاء الشركة والكيان القانوني والفرع وحساب المسؤول الأول بخطوة موحدة.",
+    fields: {
+      tenantSlug: "المعرّف النصي للشركة (Slug)",
+      tenantName: "اسم الشركة",
+      loginDomain: "نطاق الدخول",
+      legalName: "الاسم القانوني",
+      countryCode: "رمز الدولة (2 حرف)",
+      currencyCode: "العملة الأساسية (3 أحرف)",
+      timeZone: "المنطقة الزمنية",
+      locale: "اللغة الافتراضية",
+      branchCode: "رمز الفرع",
+      branchName: "اسم الفرع",
+      administratorName: "اسم المسؤول الأول",
+      administratorEmailPrefix: "بادئة بريد المسؤول (قبل @)"
+    },
+    submit: "بدء التهيئة",
+    retry: "إعادة المحاولة",
+    resetCredential: "إعادة تعيين كلمة مرور المسؤول",
+    statusLabel: "حالة التهيئة",
+    stepsLabel: "خطوات التنفيذ",
+    oneTimePasswordTitle: "كلمة المرور المؤقتة (تُعرض مرة واحدة فقط)",
+    oneTimePasswordWarning: "انسخ كلمة المرور الآن وسلّمها للعميل عبر قناة آمنة. لن تظهر مجدداً عند تحديث الصفحة.",
+    hidePassword: "إخفاء كلمة المرور",
+    readyBanner: "الشركة جاهزة الآن لاستقبال التجارب والاشتراكات.",
+    stepNames: {
+      TenantOrganization: "إنشاء الشركة والفرع",
+      InitialAdministrator: "إعداد المسؤول الأول"
+    },
+    statusNames: {
+      Requested: "مطلوب",
+      Provisioning: "قيد التهيئة",
+      Ready: "جاهز",
+      FailedRecoverable: "فشل قابل للاستعادة"
+    }
+  },
+  trials: {
+    title: "إدارة التجارب",
+    subtitle: "تشغيل التجارب المخصصة، ضبط المدة الافتراضية، التمديد، الإنهاء، والتحويل لاشتراك مدفوع.",
+    settingsTitle: "إعدادات المدة الافتراضية للتجارب",
+    defaultDaysLabel: "المدة الافتراضية (بالأيام)",
+    defaultDaysNotSet: "لم تُضبط مدة افتراضية بعد؛ يرجى تعيينها من الإعدادات.",
+    saveSettings: "حفظ الإعدادات",
+    issueTrial: "بدء تجربة جديدة",
+    allStatuses: "جميع الحالات",
+    emptyTitle: "لا توجد تجارب مطابقة",
+    emptyDescription: "ابدأ تجربة لعميل مهيّأ من ملف العميل أو من زر بدء تجربة.",
+    loadError: "تعذر تحميل قائمة التجارب.",
+    columns: {
+      customer: "العميل",
+      plan: "الباقة / الإصدار",
+      period: "الفترة",
+      status: "الحالة",
+      actions: "إجراءات"
+    },
+    actions: {
+      extend: "تمديد",
+      end: "إنهاء",
+      convert: "تحويل لاشتراك مدفوع"
+    },
+    form: {
+      customer: "العميل",
+      tenantId: "معرّف الشركة (Tenant)",
+      plan: "الباقة المنشورة",
+      startsAt: "تاريخ البدء",
+      expiresAt: "تاريخ الانتهاء",
+      overrideUsersLimit: "تعديل حد المستخدمين (اختياري)",
+      submitIssue: "تفعيل التجربة"
+    },
+    extendModal: {
+      title: "تمديد فترة التجربة",
+      newExpiresAt: "تاريخ الانتهاء الجديد",
+      reason: "سبب التمديد",
+      submit: "حفظ التمديد"
+    },
+    endModal: {
+      title: "إنهاء التجربة",
+      reason: "سبب الإنهاء",
+      submit: "تأكيد الإنهاء"
+    },
+    convertModal: {
+      title: "تحويل التجربة إلى اشتراك مدفوع",
+      agreedAmount: "القيمة المتفق عليها",
+      currencyCode: "العملة",
+      periodUnit: "وحدة الفترة",
+      periodCount: "عدد الوحدات",
+      startsAt: "بداية الاشتراك",
+      validUntil: "نهاية الاشتراك",
+      submit: "تأكيد التحويل"
+    }
+  },
+  subscriptions: {
+    title: "إدارة الاشتراكات",
+    subtitle: "إصدار الاشتراكات المباشرة، التجديد المجدول، التعديل، التعليق، وإعادة التفعيل.",
+    issueSubscription: "إصدار اشتراك مباشر",
+    allStatuses: "جميع الحالات",
+    emptyTitle: "لا توجد اشتراكات مطابقة",
+    emptyDescription: "أصدر اشتراكاً مباشراً أو حوّل تجربة نشطة إلى اشتراك مدفوع.",
+    loadError: "تعذر تحميل قائمة الاشتراكات.",
+    columns: {
+      customer: "العميل",
+      plan: "الباقة / الإصدار",
+      period: "الفترة الحالية",
+      amount: "القيمة المتفق عليها",
+      nextRenewal: "التجديد المجدول",
+      status: "الحالة",
+      actions: "إجراءات"
+    },
+    actions: {
+      renew: "تجديد",
+      amend: "تعديل الاتفاق",
+      suspend: "تعليق",
+      reinstate: "إعادة تفعيل",
+      end: "إنهاء",
+      collections: "التحصيل"
+    },
+    form: {
+      customer: "العميل",
+      tenantId: "معرّف الشركة (Tenant)",
+      plan: "الباقة المنشورة",
+      startsAt: "تاريخ البداية",
+      validUntil: "تاريخ الانتهاء",
+      agreedAmount: "القيمة المتفق عليها",
+      currencyCode: "العملة",
+      periodUnit: "وحدة الفترة",
+      periodCount: "عدد الوحدات",
+      submitIssue: "إصدار الاشتراك"
+    },
+    renewModal: {
+      title: "تجديد الاشتراك",
+      hint: "للتجديد المبكر لاشتراك نشط، يبدأ التجديد من نهاية الفترة الحالية أو بعدها دون المساس بالفترة السارية.",
+      startsAt: "بداية التجديد",
+      validUntil: "نهاية التجديد",
+      agreedAmount: "قيمة التجديد المتفق عليها",
+      reason: "سبب التجديد",
+      submit: "حفظ التجديد"
+    },
+    amendModal: {
+      title: "تعديل اتفاق الاشتراك",
+      plan: "الباقة المنشورة الجديدة",
+      agreedAmount: "القيمة الجديدة المتفق عليها",
+      reason: "سبب التعديل",
+      submit: "حفظ التعديل"
+    },
+    transitionModal: {
+      suspendTitle: "تعليق الاشتراك",
+      reinstateTitle: "إعادة تفعيل الاشتراك",
+      endTitle: "إنهاء الاشتراك",
+      reason: "السبب",
+      submit: "تأكيد الإجراء"
+    }
+  },
+  collections: {
+    title: "التحصيل التجاري والتذكيرات",
+    subtitle: "متابعة المستحقات حسب العملة، جداول الأقساط، سندات التحصيل، العكس الموثق، وسياسة التذكير.",
+    allStatuses: "جميع الحالات",
+    dueBeforeLabel: "مستحق قبل",
+    currencyFilterLabel: "تصفية بالعملة",
+    reminderPolicyBtn: "سياسة التذكير",
+    emptyTitle: "لا توجد مستحقات مطابقة",
+    emptyDescription: "ستظهر هنا الاشتراكات النشطة والمجدولة والمنتهية بأرصدتها المستحقة.",
+    loadError: "تعذر تحميل بيانات التحصيل.",
+    columns: {
+      customer: "العميل",
+      plan: "الباقة",
+      agreed: "المتفق عليه",
+      collected: "المحصّل",
+      outstanding: "المتبقي",
+      dueAt: "تاريخ الاستحقاق",
+      status: "حالة التحصيل",
+      actions: "إجراءات"
+    },
+    status: {
+      Due: "مستحق",
+      PartiallyPaid: "مدفوع جزئياً",
+      Paid: "مدفوع بالكامل",
+      Overdue: "متأخر"
+    },
+    paymentMethod: {
+      Cash: "نقدي",
+      BankTransfer: "تحويل بنكي",
+      Card: "بطاقة",
+      Other: "أخرى"
+    },
+    receiptStatus: {
+      Received: "مُستلم",
+      Reversed: "معكوس"
+    },
+    detail: {
+      title: "تفاصيل تحصيل الاشتراك",
+      installmentsTitle: "جدول الأقساط",
+      receiptsTitle: "سجل السندات",
+      noInstallments: "لم يُنشأ جدول أقساط لهذا الاشتراك بعد.",
+      noReceipts: "لا توجد سندات تحصيل مسجلة بعد.",
+      createScheduleBtn: "إنشاء جدول أقساط",
+      amendScheduleBtn: "تعديل الأقساط غير المدفوعة",
+      recordReceiptBtn: "تسجيل سند تحصيل",
+      reverseReceiptBtn: "عكس السند",
+      sequenceCol: "القسط",
+      dueAtCol: "الاستحقاق",
+      amountCol: "المبلغ",
+      paidCol: "المدفوع",
+      methodCol: "الطريقة",
+      referenceCol: "المرجع",
+      receivedAtCol: "تاريخ الاستلام",
+      scheduleForm: {
+        title: "إنشاء جدول الأقساط",
+        countLabel: "عدد الأقساط",
+        addRow: "إضافة قسط",
+        submit: "حفظ الجدول",
+        sumHint: "يجب أن يطابق مجموع الأقساط قيمة الاتفاق ({{agreed}} {{currency}})."
+      },
+      amendForm: {
+        title: "تعديل الأقساط المتبقية",
+        hint: "الأقساط المسددة بالكامل ثابتة ولا تتغير؛ يجب أن يطابق مجموع الأقساط المعدّلة الرصيد المتبقي ({{remaining}} {{currency}}).",
+        reason: "سبب التعديل",
+        submit: "حفظ التعديل"
+      },
+      receiptForm: {
+        title: "تسجيل سند تحصيل",
+        amount: "المبلغ المحصّل",
+        receivedAt: "تاريخ الاستلام",
+        method: "طريقة السداد",
+        reference: "رقم المرجع (اختياري)",
+        note: "ملاحظة (اختياري)",
+        allocationsTitle: "توزيع السند على الأقساط (اختياري)",
+        submit: "تسجيل السند"
+      },
+      reverseForm: {
+        title: "عكس سند تحصيل",
+        warning: "سيظل السند الأصلي ظاهراً في السجل بحالة «معكوس» مع تعديل أرصدة الأقساط تلقائياً.",
+        reason: "سبب العكس",
+        submit: "تأكيد العكس"
+      }
+    },
+    reminderPolicy: {
+      title: "سياسة تذكير التحصيل",
+      description: "تُرسل تنبيهات داخلية للمشغّلين المخوّلين قبل موعد الاستحقاق بالأيام المحددة.",
+      daysLabel: "أيام التذكير قبل الاستحقاق (مفصولة بفاصلة، مثال: 7, 3, 0)",
+      recipientsLabel: "المشغّلون المستلمون للتنبيهات",
+      reasonLabel: "سبب التحديث",
+      submit: "حفظ السياسة"
+    }
   },
   enums: {
     requestType: {
@@ -241,7 +578,8 @@ export const controlPlaneAr = {
       Expired: "منتهي",
       Ended: "مُنهى",
       Suspended: "معلّق",
-      Scheduled: "مجدول"
+      Scheduled: "مجدول",
+      Converted: "محوّل لاشتراك"
     },
     alertMessage: {
       "control_plane.alert.new_inquiry": "طلب تسويق جديد من الموقع العام",
@@ -266,6 +604,25 @@ export const controlPlaneAr = {
     activityInvalid: "بيانات النشاط غير مكتملة أو غير صالحة.",
     forbidden: "ليست لديك الصلاحية اللازمة لتنفيذ هذا الإجراء.",
     mfaStepUpRequired: "يتطلب هذا الإجراء تحققاً متعدد العوامل حديثاً.",
+    planCodeExists: "رمز الباقة مستخدم بالفعل لباقة أخرى.",
+    planRequestInvalid: "يرجى التحقق من بيانات الباقة واختيار وحدة أو ميزة واحدة على الأقل.",
+    planDependencyMissing: "توجد وحدة مختارة تتطلب إضافة تبعياتها الإلزامية أولاً.",
+    limitNotSupported: "الحد المدعوم حالياً في الباقات هو عدد المستخدمين (users) فقط.",
+    planModuleInvalid: "إحدى الوحدات المختارة غير صالحة أو غير متاحة للبيع.",
+    contractRequestInvalid: "بيانات العقد أو التواريخ أو معرف الطلب غير صالحة.",
+    subscriptionRequestInvalid: "بيانات الاشتراك أو الحالة الانتقالية غير صالحة.",
+    subscriptionAlreadyCurrent: "يوجد اشتراك سارٍ أو مجدول بالفعل لهذه الشركة.",
+    subscriptionRenewalConflict: "لا يمكن تداخل فترة التجديد مع الفترة الحالية أو تعديل سجل تغيرت نسخته.",
+    installmentScheduleExists: "يوجد جدول أقساط مسجل بالفعل لهذا الاشتراك.",
+    installmentSumMismatch: "مجموع مبالغ الأقساط لا يطابق القيمة المطلوبة.",
+    installmentScheduleInvalid: "تواريخ أو قيم جدول الأقساط غير صالحة (يجب أن تكون التواريخ تصاعدية).",
+    installmentAllocationConflict: "المبلغ الموزع يتجاوز الرصيد المتبقي للقسط.",
+    receiptInvalid: "بيانات السند أو العملة أو حالة الاشتراك لا تسمح بتسجيل التحصيل.",
+    reminderPolicyInvalid: "أيام التذكير أو المستلمون أو السبب غير صالحة.",
+    provisioningRequestInvalid: "يرجى التحقق من صحة بيانات الشركة والمنطقة الزمنية واللغة وبريد المسؤول.",
+    provisioningBusinessConflict: "نطاق الدخول أو المعرّف النصي للشركة مستخدم مسبقاً.",
+    provisioningRecoveryUnavailable: "عملية التهيئة غير متاحة لإعادة المحاولة أو إعادة تعيين كلمة المرور حالياً.",
+    idempotencyConflict: "تم استخدام مفتاح العملية مسبقاً ببيانات مختلفة.",
     generic: "تعذر تنفيذ العملية. يرجى التحقق من البيانات والمحاولة مرة أخرى."
   }
 } as const;

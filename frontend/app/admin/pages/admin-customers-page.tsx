@@ -71,7 +71,7 @@ export function AdminCustomersPage(): React.JSX.Element {
   const [statusFilter, setStatusFilter] = useState("");
   const [ownerFilter, setOwnerFilter] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(20);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [contactName, setContactName] = useState("");

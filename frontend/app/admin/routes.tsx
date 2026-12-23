@@ -19,6 +19,22 @@ const AdminCustomerProfilePage = lazyNamed(
   () => import("./pages/admin-customer-profile-page.tsx"),
   "AdminCustomerProfilePage"
 );
+const AdminPlansPage = lazyNamed(
+  () => import("./pages/admin-plans-page.tsx"),
+  "AdminPlansPage"
+);
+const AdminTrialsPage = lazyNamed(
+  () => import("./pages/admin-trials-page.tsx"),
+  "AdminTrialsPage"
+);
+const AdminSubscriptionsPage = lazyNamed(
+  () => import("./pages/admin-subscriptions-page.tsx"),
+  "AdminSubscriptionsPage"
+);
+const AdminCollectionsPage = lazyNamed(
+  () => import("./pages/admin-collections-page.tsx"),
+  "AdminCollectionsPage"
+);
 
 export function buildAdminRoutes(errorElement: React.ReactNode): RouteObject {
   return {
@@ -55,6 +71,38 @@ export function buildAdminRoutes(errorElement: React.ReactNode): RouteObject {
         element: (
           <AdminPermissionGuard permission="control_plane.customer.read">
             <AdminCustomerProfilePage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "plans",
+        element: (
+          <AdminPermissionGuard permission="control_plane.plan.read">
+            <AdminPlansPage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "trials",
+        element: (
+          <AdminPermissionGuard permission="control_plane.trial.manage">
+            <AdminTrialsPage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "subscriptions",
+        element: (
+          <AdminPermissionGuard permission="control_plane.subscription.read">
+            <AdminSubscriptionsPage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "collections",
+        element: (
+          <AdminPermissionGuard permission="control_plane.collection.read">
+            <AdminCollectionsPage />
           </AdminPermissionGuard>
         )
       }

@@ -131,6 +131,312 @@ export interface ControlPlaneSubscription {
   readonly currencyCode: string;
   readonly status: string;
   readonly version: number;
+  readonly nextRenewalStartsAt?: string | null;
+  readonly nextRenewalValidUntil?: string | null;
+}
+
+export type ControlPlaneGrantType = "Module" | "Feature" | "Limit";
+export type ControlPlanePlanVisibility = "Public" | "Private";
+export type ControlPlanePeriodUnit = "Day" | "Month" | "Year";
+export type ControlPlanePaymentMethod = "Cash" | "BankTransfer" | "Card" | "Other";
+
+export interface ControlPlaneGrant {
+  readonly type: ControlPlaneGrantType | string;
+  readonly key: string;
+  readonly limit?: number | null;
+}
+
+export interface ControlPlanePlan {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly visibility: ControlPlanePlanVisibility | string;
+  readonly active: boolean;
+  readonly publishedVersion?: number | null;
+  readonly price?: number | null;
+  readonly currencyCode?: string | null;
+  readonly periodUnit?: ControlPlanePeriodUnit | string | null;
+  readonly periodCount?: number | null;
+  readonly version: number;
+  readonly nameAr?: string | null;
+  readonly descriptionEn?: string | null;
+  readonly descriptionAr?: string | null;
+  readonly displayOrder: number;
+}
+
+export interface ControlPlanePlanVersion {
+  readonly planId: string;
+  readonly version: number;
+  readonly name: string;
+  readonly visibility: ControlPlanePlanVisibility | string;
+  readonly price: number;
+  readonly currencyCode: string;
+  readonly periodUnit: ControlPlanePeriodUnit | string;
+  readonly periodCount: number;
+  readonly status: string;
+  readonly grants: readonly ControlPlaneGrant[];
+  readonly createdAt: string;
+  readonly createdBy: string;
+  readonly nameAr?: string | null;
+  readonly descriptionEn?: string | null;
+  readonly descriptionAr?: string | null;
+  readonly displayOrder: number;
+}
+
+export interface SaveControlPlanePlanRequest {
+  readonly code: string;
+  readonly name: string;
+  readonly visibility: ControlPlanePlanVisibility;
+  readonly active: boolean;
+  readonly price: number;
+  readonly currencyCode: string;
+  readonly periodUnit: ControlPlanePeriodUnit;
+  readonly periodCount: number;
+  readonly grants: readonly ControlPlaneGrant[];
+  readonly expectedVersion: number;
+  readonly nameAr?: string | null;
+  readonly descriptionEn?: string | null;
+  readonly descriptionAr?: string | null;
+  readonly displayOrder: number;
+}
+
+export interface ModuleRegistryItem {
+  readonly id: string;
+  readonly version: string;
+  readonly layer: string;
+  readonly type: string;
+  readonly purchasable: boolean;
+  readonly scope: string;
+  readonly dependencies: {
+    readonly hard: readonly string[];
+    readonly soft: readonly string[];
+  };
+}
+
+export interface ControlPlaneProvisioningRequest {
+  readonly tenantSlug: string;
+  readonly tenantName: string;
+  readonly loginDomain: string;
+  readonly legalName: string;
+  readonly countryCode: string;
+  readonly currencyCode: string;
+  readonly timeZone: string;
+  readonly locale: string;
+  readonly branchCode: string;
+  readonly branchName: string;
+  readonly administratorName: string;
+  readonly administratorEmailPrefix: string;
+}
+
+export interface ControlPlaneProvisioningStep {
+  readonly key: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly completedAt?: string | null;
+  readonly failureCode?: string | null;
+}
+
+export interface ControlPlaneProvisioningOperation {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly branchId: string;
+  readonly status: string;
+  readonly failureCode?: string | null;
+  readonly version: number;
+  readonly temporaryPassword?: string | null;
+  readonly steps?: readonly ControlPlaneProvisioningStep[] | null;
+}
+
+export interface ControlPlaneTrialSettings {
+  readonly defaultDurationDays: number;
+  readonly version: number;
+  readonly changedBy: string;
+  readonly changedAt: string;
+}
+
+export interface SetControlPlaneTrialSettingsRequest {
+  readonly defaultDurationDays: number;
+  readonly expectedVersion: number;
+}
+
+export interface IssueControlPlaneTrialRequest {
+  readonly customerId: string;
+  readonly tenantId: string;
+  readonly planId: string;
+  readonly planVersion: number;
+  readonly startsAt: string;
+  readonly expiresAt: string;
+  readonly overrideGrants?: readonly ControlPlaneGrant[] | null;
+  readonly idempotencyKey: string;
+}
+
+export interface ExtendControlPlaneTrialRequest {
+  readonly expectedVersion: number;
+  readonly expiresAt: string;
+  readonly reason: string;
+}
+
+export interface EndControlPlaneTrialRequest {
+  readonly expectedVersion: number;
+  readonly reason: string;
+}
+
+export interface IssueControlPlaneSubscriptionRequest {
+  readonly customerId: string;
+  readonly tenantId: string;
+  readonly planId: string;
+  readonly planVersion: number;
+  readonly startsAt: string;
+  readonly validUntil: string;
+  readonly agreedAmount: number;
+  readonly currencyCode: string;
+  readonly periodUnit: ControlPlanePeriodUnit;
+  readonly periodCount: number;
+  readonly idempotencyKey: string;
+}
+
+export interface ConvertControlPlaneTrialRequest {
+  readonly expectedVersion: number;
+  readonly subscription: IssueControlPlaneSubscriptionRequest;
+}
+
+export interface TransitionControlPlaneSubscriptionRequest {
+  readonly expectedVersion: number;
+  readonly reason: string;
+}
+
+export interface RenewControlPlaneSubscriptionRequest {
+  readonly expectedVersion: number;
+  readonly startsAt: string;
+  readonly validUntil: string;
+  readonly agreedAmount: number;
+  readonly currencyCode: string;
+  readonly periodUnit: ControlPlanePeriodUnit;
+  readonly periodCount: number;
+  readonly idempotencyKey: string;
+  readonly reason: string;
+}
+
+export interface AmendControlPlaneSubscriptionRequest {
+  readonly expectedVersion: number;
+  readonly planId: string;
+  readonly planVersion: number;
+  readonly agreedAmount: number;
+  readonly currencyCode: string;
+  readonly periodUnit: ControlPlanePeriodUnit;
+  readonly periodCount: number;
+  readonly reason: string;
+}
+
+export interface CollectionInstallmentRequest {
+  readonly dueAt: string;
+  readonly amount: number;
+}
+
+export interface AmendCollectionScheduleRequest {
+  readonly expectedVersion: number;
+  readonly installments: readonly CollectionInstallmentRequest[];
+  readonly reason: string;
+}
+
+export interface CollectionReceiptAllocation {
+  readonly installmentId: string;
+  readonly amount: number;
+}
+
+export interface RecordCollectionReceiptRequest {
+  readonly amount: number;
+  readonly currencyCode: string;
+  readonly receivedAt: string;
+  readonly paymentMethod: ControlPlanePaymentMethod;
+  readonly reference?: string | null;
+  readonly note?: string | null;
+  readonly allocations: readonly CollectionReceiptAllocation[];
+  readonly idempotencyKey: string;
+}
+
+export interface CollectionInstallment {
+  readonly id: string;
+  readonly sequence: number;
+  readonly dueAt: string;
+  readonly amount: number;
+  readonly paidAmount: number;
+  readonly status: string;
+}
+
+export interface CollectionReceipt {
+  readonly id: string;
+  readonly subscriptionId: string;
+  readonly amount: number;
+  readonly currencyCode: string;
+  readonly receivedAt: string;
+  readonly paymentMethod: string;
+  readonly reference?: string | null;
+  readonly status: string;
+  readonly version: number;
+}
+
+export interface ControlPlaneCollectionSummary {
+  readonly subscriptionId: string;
+  readonly customerId: string;
+  readonly customerName: string;
+  readonly planName: string;
+  readonly currencyCode: string;
+  readonly agreedAmount: number;
+  readonly collectedAmount: number;
+  readonly outstandingAmount: number;
+  readonly dueAt: string;
+  readonly status: string;
+  readonly installments: readonly CollectionInstallment[];
+}
+
+export interface ControlPlaneCollectionDetail {
+  readonly subscriptionId: string;
+  readonly installments: readonly CollectionInstallment[];
+  readonly receipts: readonly CollectionReceipt[];
+}
+
+export interface ControlPlaneReceiptReversalRequest {
+  readonly expectedVersion: number;
+  readonly reason: string;
+}
+
+export interface ControlPlaneReminderPolicy {
+  readonly reminderDaysBeforeDue: readonly number[];
+  readonly recipientOperatorIds: readonly string[];
+  readonly version: number;
+  readonly changedBy: string;
+  readonly changedAt: string;
+}
+
+export interface SetControlPlaneReminderPolicyRequest {
+  readonly expectedVersion: number;
+  readonly reminderDaysBeforeDue: readonly number[];
+  readonly recipientOperatorIds: readonly string[];
+  readonly reason: string;
+}
+
+export interface TrialListParams {
+  readonly status?: string | undefined;
+  readonly customerId?: string | undefined;
+  readonly page?: number | undefined;
+  readonly pageSize?: number | undefined;
+}
+
+export interface SubscriptionListParams {
+  readonly status?: string | undefined;
+  readonly customerId?: string | undefined;
+  readonly page?: number | undefined;
+  readonly pageSize?: number | undefined;
+}
+
+export interface CollectionListParams {
+  readonly status?: string | undefined;
+  readonly dueBefore?: string | undefined;
+  readonly currencyCode?: string | undefined;
+  readonly page?: number | undefined;
+  readonly pageSize?: number | undefined;
 }
 
 export interface ControlPlaneCustomerProfile {
@@ -226,14 +532,77 @@ export function extractControlPlaneErrorCode(error: unknown): string | undefined
   return undefined;
 }
 
-export function getControlPlaneErrorMessageKey(error: unknown): string {
+export type ControlPlaneErrorKey =
+  | "controlPlane:errors.mfaStepUpRequired"
+  | "controlPlane:errors.planCodeExists"
+  | "controlPlane:errors.idempotencyConflict"
+  | "controlPlane:errors.subscriptionAlreadyCurrent"
+  | "controlPlane:errors.subscriptionRenewalConflict"
+  | "controlPlane:errors.installmentScheduleExists"
+  | "controlPlane:errors.installmentAllocationConflict"
+  | "controlPlane:errors.provisioningBusinessConflict"
+  | "controlPlane:errors.versionConflict"
+  | "controlPlane:errors.forbidden"
+  | "controlPlane:errors.contactRequired"
+  | "controlPlane:errors.contactConflict"
+  | "controlPlane:errors.emailInvalid"
+  | "controlPlane:errors.phoneInvalid"
+  | "controlPlane:errors.operatorNotFound"
+  | "controlPlane:errors.notProspect"
+  | "controlPlane:errors.notFormerCustomer"
+  | "controlPlane:errors.activityInvalid"
+  | "controlPlane:errors.planRequestInvalid"
+  | "controlPlane:errors.planDependencyMissing"
+  | "controlPlane:errors.limitNotSupported"
+  | "controlPlane:errors.planModuleInvalid"
+  | "controlPlane:errors.contractRequestInvalid"
+  | "controlPlane:errors.subscriptionRequestInvalid"
+  | "controlPlane:errors.installmentSumMismatch"
+  | "controlPlane:errors.installmentScheduleInvalid"
+  | "controlPlane:errors.receiptInvalid"
+  | "controlPlane:errors.reminderPolicyInvalid"
+  | "controlPlane:errors.provisioningRequestInvalid"
+  | "controlPlane:errors.provisioningRecoveryUnavailable"
+  | "controlPlane:errors.generic";
+
+export function getControlPlaneErrorMessageKey(error: unknown): ControlPlaneErrorKey {
   if (error instanceof ApiError) {
     const code = error.problemDetails?.code;
-    if (code === "control_plane.customer_version_conflict" || error.status === 409) {
-      return "controlPlane:errors.versionConflict";
-    }
     if (code === "auth.mfa_step_up_required") {
       return "controlPlane:errors.mfaStepUpRequired";
+    }
+    if (code === "control_plane.plan_code_exists") {
+      return "controlPlane:errors.planCodeExists";
+    }
+    if (code === "control_plane.idempotency_conflict") {
+      return "controlPlane:errors.idempotencyConflict";
+    }
+    if (code === "control_plane.subscription_already_current") {
+      return "controlPlane:errors.subscriptionAlreadyCurrent";
+    }
+    if (code === "control_plane.subscription_renewal_conflict") {
+      return "controlPlane:errors.subscriptionRenewalConflict";
+    }
+    if (code === "control_plane.installment_schedule_exists") {
+      return "controlPlane:errors.installmentScheduleExists";
+    }
+    if (code === "control_plane.installment_allocation_conflict") {
+      return "controlPlane:errors.installmentAllocationConflict";
+    }
+    if (code === "control_plane.provisioning_business_conflict") {
+      return "controlPlane:errors.provisioningBusinessConflict";
+    }
+    if (
+      code === "control_plane.customer_version_conflict" ||
+      code === "control_plane.plan_version_conflict" ||
+      code === "control_plane.trial_settings_version_conflict" ||
+      code === "control_plane.trial_conversion_conflict" ||
+      code === "control_plane.subscription_version_conflict" ||
+      code === "control_plane.receipt_version_conflict" ||
+      code === "control_plane.reminder_policy_version_conflict" ||
+      error.status === 409
+    ) {
+      return "controlPlane:errors.versionConflict";
     }
     if (error.status === 403) {
       return "controlPlane:errors.forbidden";
@@ -255,6 +624,48 @@ export function getControlPlaneErrorMessageKey(error: unknown): string {
         return "controlPlane:errors.notFormerCustomer";
       case "control_plane.activity_invalid":
         return "controlPlane:errors.activityInvalid";
+      case "control_plane.plan_request_invalid":
+      case "control_plane.grants_invalid":
+      case "control_plane.plan_grants_required":
+        return "controlPlane:errors.planRequestInvalid";
+      case "control_plane.plan_dependency_missing":
+        return "controlPlane:errors.planDependencyMissing";
+      case "control_plane.limit_not_supported":
+        return "controlPlane:errors.limitNotSupported";
+      case "control_plane.plan_module_unknown":
+      case "control_plane.plan_module_not_purchasable":
+        return "controlPlane:errors.planModuleInvalid";
+      case "control_plane.contract_request_invalid":
+      case "control_plane.trial_extension_invalid":
+      case "control_plane.trial_settings_invalid":
+        return "controlPlane:errors.contractRequestInvalid";
+      case "control_plane.subscription_request_invalid":
+      case "control_plane.subscription_transition_invalid":
+        return "controlPlane:errors.subscriptionRequestInvalid";
+      case "control_plane.installment_sum_must_match_agreement":
+      case "control_plane.installment_amendment_total_invalid":
+        return "controlPlane:errors.installmentSumMismatch";
+      case "control_plane.installment_schedule_invalid":
+      case "control_plane.installment_amendment_invalid":
+      case "control_plane.installment_due_order_invalid":
+      case "control_plane.installment_amendment_shape_invalid":
+        return "controlPlane:errors.installmentScheduleInvalid";
+      case "control_plane.receipt_currency_or_status_invalid":
+      case "control_plane.receipt_invalid":
+      case "control_plane.receipt_correction_invalid":
+        return "controlPlane:errors.receiptInvalid";
+      case "control_plane.reminder_policy_invalid":
+      case "control_plane.reminder_recipient_invalid":
+        return "controlPlane:errors.reminderPolicyInvalid";
+      case "control_plane.provisioning_request_invalid":
+      case "control_plane.timezone_invalid":
+      case "control_plane.locale_invalid":
+      case "control_plane.administrator_email_invalid":
+        return "controlPlane:errors.provisioningRequestInvalid";
+      case "control_plane.provisioning_not_recoverable":
+      case "control_plane.provisioning_not_ready":
+      case "control_plane.administrator_reset_failed":
+        return "controlPlane:errors.provisioningRecoveryUnavailable";
       default:
         break;
     }
@@ -292,7 +703,7 @@ export const controlPlaneApi = {
         stage: params.stage,
         assignedOperatorId: params.assignedOperatorId,
         page: params.page ?? 1,
-        pageSize: params.pageSize ?? 25
+        pageSize: params.pageSize ?? 20
       })}`,
       signal ? { signal } : {}
     );
@@ -306,7 +717,7 @@ export const controlPlaneApi = {
         status: params.status,
         assignedOperatorId: params.assignedOperatorId,
         page: params.page ?? 1,
-        pageSize: params.pageSize ?? 25
+        pageSize: params.pageSize ?? 20
       })}`,
       signal ? { signal } : {}
     );
@@ -381,5 +792,252 @@ export const controlPlaneApi = {
       `/api/v1/admin/operators${buildQuery({ status: "Active", page, pageSize })}`,
       signal ? { signal } : {}
     );
+  },
+
+  listModuleCatalog(signal?: AbortSignal): Promise<readonly ModuleRegistryItem[]> {
+    return httpClient<readonly ModuleRegistryItem[]>("/api/v1/modules", signal ? { signal } : {});
+  },
+
+  listPlans(signal?: AbortSignal): Promise<readonly ControlPlanePlan[]> {
+    return httpClient<readonly ControlPlanePlan[]>("/api/v1/admin/plans", signal ? { signal } : {});
+  },
+
+  getPlanVersion(planId: string, version: number, signal?: AbortSignal): Promise<ControlPlanePlanVersion> {
+    return httpClient<ControlPlanePlanVersion>(
+      `/api/v1/admin/plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(String(version))}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  createPlan(request: SaveControlPlanePlanRequest): Promise<ControlPlanePlan> {
+    return httpClient<ControlPlanePlan>("/api/v1/admin/plans", {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  updatePlan(planId: string, request: SaveControlPlanePlanRequest): Promise<ControlPlanePlan> {
+    return httpClient<ControlPlanePlan>(`/api/v1/admin/plans/${encodeURIComponent(planId)}`, {
+      method: "PUT",
+      body: JSON.stringify(request)
+    });
+  },
+
+  publishPlan(planId: string, expectedVersion: number): Promise<ControlPlanePlanVersion> {
+    return httpClient<ControlPlanePlanVersion>(`/api/v1/admin/plans/${encodeURIComponent(planId)}/publish`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion })
+    });
+  },
+
+  createProvisioning(
+    request: ControlPlaneProvisioningRequest,
+    idempotencyKey: string
+  ): Promise<ControlPlaneProvisioningOperation> {
+    return httpClient<ControlPlaneProvisioningOperation>("/api/v1/admin/provisioning", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(request)
+    });
+  },
+
+  getProvisioning(operationId: string, signal?: AbortSignal): Promise<ControlPlaneProvisioningOperation> {
+    return httpClient<ControlPlaneProvisioningOperation>(
+      `/api/v1/admin/provisioning/${encodeURIComponent(operationId)}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  retryProvisioning(operationId: string): Promise<ControlPlaneProvisioningOperation> {
+    return httpClient<ControlPlaneProvisioningOperation>(
+      `/api/v1/admin/provisioning/${encodeURIComponent(operationId)}/retry`,
+      { method: "POST" }
+    );
+  },
+
+  resetProvisioningAdminCredential(operationId: string): Promise<{ readonly temporaryPassword: string }> {
+    return httpClient<{ readonly temporaryPassword: string }>(
+      `/api/v1/admin/provisioning/${encodeURIComponent(operationId)}/administrator/credential-reset`,
+      { method: "POST" }
+    );
+  },
+
+  listTrials(params: TrialListParams, signal?: AbortSignal): Promise<readonly ControlPlaneTrial[]> {
+    return httpClient<readonly ControlPlaneTrial[]>(
+      `/api/v1/admin/trials${buildQuery({
+        status: params.status,
+        customerId: params.customerId,
+        page: params.page ?? 1,
+        pageSize: params.pageSize ?? 20
+      })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getTrialSettings(signal?: AbortSignal): Promise<ControlPlaneTrialSettings | null> {
+    return httpClient<ControlPlaneTrialSettings | null>(
+      "/api/v1/admin/trial-settings",
+      signal ? { signal } : {}
+    );
+  },
+
+  updateTrialSettings(request: SetControlPlaneTrialSettingsRequest): Promise<ControlPlaneTrialSettings> {
+    return httpClient<ControlPlaneTrialSettings>("/api/v1/admin/trial-settings", {
+      method: "PUT",
+      body: JSON.stringify(request)
+    });
+  },
+
+  issueTrial(request: IssueControlPlaneTrialRequest): Promise<ControlPlaneTrial> {
+    return httpClient<ControlPlaneTrial>("/api/v1/admin/trials", {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  extendTrial(trialId: string, request: ExtendControlPlaneTrialRequest): Promise<ControlPlaneTrial> {
+    return httpClient<ControlPlaneTrial>(`/api/v1/admin/trials/${encodeURIComponent(trialId)}/extend`, {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  endTrial(trialId: string, request: EndControlPlaneTrialRequest): Promise<ControlPlaneTrial> {
+    return httpClient<ControlPlaneTrial>(`/api/v1/admin/trials/${encodeURIComponent(trialId)}/end`, {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  convertTrial(trialId: string, request: ConvertControlPlaneTrialRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(`/api/v1/admin/trials/${encodeURIComponent(trialId)}/convert`, {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  listSubscriptions(params: SubscriptionListParams, signal?: AbortSignal): Promise<readonly ControlPlaneSubscription[]> {
+    return httpClient<readonly ControlPlaneSubscription[]>(
+      `/api/v1/admin/subscriptions${buildQuery({
+        status: params.status,
+        customerId: params.customerId,
+        page: params.page ?? 1,
+        pageSize: params.pageSize ?? 20
+      })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  issueSubscription(request: IssueControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>("/api/v1/admin/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  suspendSubscription(subscriptionId: string, request: TransitionControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/suspend`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  reinstateSubscription(subscriptionId: string, request: TransitionControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/reinstate`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  endSubscription(subscriptionId: string, request: TransitionControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/end`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  renewSubscription(subscriptionId: string, request: RenewControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/renewals`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  amendSubscription(subscriptionId: string, request: AmendControlPlaneSubscriptionRequest): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/amendments`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  listCollections(params: CollectionListParams, signal?: AbortSignal): Promise<readonly ControlPlaneCollectionSummary[]> {
+    return httpClient<readonly ControlPlaneCollectionSummary[]>(
+      `/api/v1/admin/collections${buildQuery({
+        status: params.status,
+        dueBefore: params.dueBefore,
+        currencyCode: params.currencyCode,
+        page: params.page ?? 1,
+        pageSize: params.pageSize ?? 20
+      })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getSubscriptionCollections(subscriptionId: string, signal?: AbortSignal): Promise<ControlPlaneCollectionDetail> {
+    return httpClient<ControlPlaneCollectionDetail>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/collections`,
+      signal ? { signal } : {}
+    );
+  },
+
+  createInstallments(
+    subscriptionId: string,
+    installments: readonly CollectionInstallmentRequest[]
+  ): Promise<readonly CollectionInstallment[]> {
+    return httpClient<readonly CollectionInstallment[]>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/installments`,
+      { method: "POST", body: JSON.stringify({ installments }) }
+    );
+  },
+
+  amendInstallments(
+    subscriptionId: string,
+    request: AmendCollectionScheduleRequest
+  ): Promise<readonly CollectionInstallment[]> {
+    return httpClient<readonly CollectionInstallment[]>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/installments`,
+      { method: "PUT", body: JSON.stringify(request) }
+    );
+  },
+
+  recordReceipt(
+    subscriptionId: string,
+    request: RecordCollectionReceiptRequest
+  ): Promise<CollectionReceipt> {
+    return httpClient<CollectionReceipt>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/receipts`,
+      { method: "POST", body: JSON.stringify(request) }
+    );
+  },
+
+  reverseReceipt(receiptId: string, request: ControlPlaneReceiptReversalRequest): Promise<void> {
+    return httpClient<void>(`/api/v1/admin/receipts/${encodeURIComponent(receiptId)}/reversals`, {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
+  },
+
+  getReminderPolicy(signal?: AbortSignal): Promise<ControlPlaneReminderPolicy> {
+    return httpClient<ControlPlaneReminderPolicy>(
+      "/api/v1/admin/collections/reminder-policy",
+      signal ? { signal } : {}
+    );
+  },
+
+  updateReminderPolicy(request: SetControlPlaneReminderPolicyRequest): Promise<ControlPlaneReminderPolicy> {
+    return httpClient<ControlPlaneReminderPolicy>("/api/v1/admin/collections/reminder-policy", {
+      method: "PUT",
+      body: JSON.stringify(request)
+    });
   }
 };

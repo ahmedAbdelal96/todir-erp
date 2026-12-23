@@ -714,3 +714,19 @@ The D-06 acceptance test was extended to hash the actual downloaded ZIP bytes an
 - Activity timeline in `admin-customer-profile-page.tsx` updated so `AssignmentChanged`, `StageChanged`, `Converted`, and `Reactivated` transitions display localized labels/operator names rather than raw GUIDs or raw English enums.
 
 **Status:** `REL-4 FE-1 + FE-2 COMPLETE — OPERATOR WORKSPACE, MARKETING, SALES AND CUSTOMER MANAGEMENT VERIFIED` (local engineering acceptance only; FE-3..FE-5, incomplete tenant export, external integration revocation, and production GO-LIVE remain open).
+
+## Frontend execution checkpoint — FE-3 + FE-4 (2026-12-23)
+
+**Authorized scope:** REL-4 Control Plane Frontend **FE-3** (Plans & Packages with dynamic `GET /api/v1/modules` grant resolution, Trials & configurable Trial Settings, Subscriptions with direct issuance, early/future renewals, amendments, suspend/reinstate/end, plus minimum Customer 360 Provisioning entry with fresh MFA & one-time credential display), **FE-4** (Commercial Collections overview, currency-separated balances, installment schedules, schedule amendments, manual receipts & allocations, audited receipt reversals, and configurable Reminder Policy), Customer 360 commercial upgrade, and confirmed FE-1/FE-2 UX fixes (`pageSize = 20` matching shared `Pagination`, mobile dashboard currency & alert cards via `.ui-responsive-financial-desktop`/`.ui-responsive-financial-mobile`, removal of next-release-stage copy). FE-5 (advanced setup readiness, support access, operator administration) and GO-LIVE remain out of scope.
+
+**Implemented artifacts:**
+- Navigation & Routes: `ADMIN_DESTINATIONS` and `routes.tsx` extended with `/admin/plans`, `/admin/trials`, `/admin/subscriptions`, `/admin/collections` under `AdminPermissionGuard`.
+- API & Queries: `control-plane-api.ts` and `use-control-plane-queries.ts` extended with Plans, Module Catalog (`GET /api/v1/modules`), Provisioning, Trials/TrialSettings, Subscriptions, Collections, and ReminderPolicy contracts and exact error-code mappings.
+- Reusable Workflows & Pages: `admin-mfa-step-up-dialog.tsx`, `admin-provisioning-dialog.tsx`, `admin-commercial-dialogs.tsx`, `admin-collection-detail-dialog.tsx`, `admin-plans-page.tsx`, `admin-trials-page.tsx`, `admin-subscriptions-page.tsx`, `admin-collections-page.tsx`, and upgraded `admin-customer-profile-page.tsx`.
+- Real-stack Playwright E2E: `frontend/tests/e2e/control-plane-fe3-fe4.spec.ts` (2/2 passing alongside 3/3 in `control-plane-fe1-fe2.spec.ts`, 5/5 total in 45.7s).
+
+**Observed backend contract notes (without modifying backend code):**
+- `GET /api/v1/admin/plans` (`ListPlansAsync`) inner-joins `control_plane_plan_version` on `published_version`, so newly created unpublished drafts are held in local page state until published; publishing locks them into server-backed immutable versions.
+- `GET /api/v1/admin/collections` classifies subscription status as `PartiallyPaid` only when at least one installment has `0 < paid_amount < amount`; when earlier installments are 100% paid and remaining installments are unpaid, the subscription-level status remains `Due`.
+
+**Status:** `REL-4 FE-3 + FE-4 COMPLETE — PLANS, TRIALS, SUBSCRIPTIONS AND COMMERCIAL COLLECTIONS VERIFIED` (local engineering acceptance only; FE-5, incomplete tenant export, external integration revocation, and production GO-LIVE remain open).

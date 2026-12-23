@@ -1,4 +1,11 @@
-export type AdminNavIconKey = "dashboard" | "inquiries" | "customers";
+export type AdminNavIconKey =
+  | "dashboard"
+  | "inquiries"
+  | "customers"
+  | "plans"
+  | "trials"
+  | "subscriptions"
+  | "collections";
 
 export interface AdminNavDestination {
   readonly id: string;
@@ -9,8 +16,8 @@ export interface AdminNavDestination {
 }
 
 /**
- * Authoritative FE-1 + FE-2 seller operator destinations.
- * Only implemented workspaces are registered; no placeholders for FE-3..FE-5.
+ * Authoritative FE-1..FE-4 seller operator destinations.
+ * Only implemented workspaces are registered; FE-5 support/setup/operators remain deferred.
  */
 export const ADMIN_DESTINATIONS: readonly AdminNavDestination[] = [
   {
@@ -33,6 +40,34 @@ export const ADMIN_DESTINATIONS: readonly AdminNavDestination[] = [
     labelKey: "controlPlane:nav.customers",
     permission: "control_plane.customer.read",
     icon: "customers"
+  },
+  {
+    id: "admin-plans",
+    path: "/admin/plans",
+    labelKey: "controlPlane:nav.plans",
+    permission: "control_plane.plan.read",
+    icon: "plans"
+  },
+  {
+    id: "admin-trials",
+    path: "/admin/trials",
+    labelKey: "controlPlane:nav.trials",
+    permission: "control_plane.trial.manage",
+    icon: "trials"
+  },
+  {
+    id: "admin-subscriptions",
+    path: "/admin/subscriptions",
+    labelKey: "controlPlane:nav.subscriptions",
+    permission: "control_plane.subscription.read",
+    icon: "subscriptions"
+  },
+  {
+    id: "admin-collections",
+    path: "/admin/collections",
+    labelKey: "controlPlane:nav.collections",
+    permission: "control_plane.collection.read",
+    icon: "collections"
   }
 ];
 

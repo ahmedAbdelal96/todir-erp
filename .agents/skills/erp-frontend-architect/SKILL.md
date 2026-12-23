@@ -256,6 +256,9 @@ For authenticated lifecycle screenshots, assert the session tenant and membershi
 - Keep `overdueByCurrency` and all financial summaries strictly currency-separated; never sum across currencies.
 - Resolve activity transitions (`StageChanged`, `AssignmentChanged`, `Converted`, `Reactivated`) to localized business labels or operator names rather than exposing raw GUIDs or raw enum strings.
 - Register only implemented `/admin` workspaces in `ADMIN_DESTINATIONS`; never add placeholder routes or non-functional buttons for unimplemented stages.
+- For `/admin` commercial plans, load purchasable modules and hard dependencies dynamically from `GET /api/v1/modules` rather than hardcoding a speculative catalog, and expose only supported limits (`users`).
+- For `/admin` provisioning and fresh-MFA operations (`POST /provisioning`, `retry`, `credential-reset`, `renewals`, `amendments`, `reminder-policy`), surface an in-place MFA step-up dialog (`verifyMfaStepUp`) preserving form state and idempotency keys, and never persist or re-display one-time temporary credentials in storage, query cache, or screenshots.
+- Keep `/admin` subscription validity, collection status, customer status, and company access blocks strictly distinct; never auto-suspend subscription authority from overdue collections or merge different currencies.
 
 For production-like staging authentication evidence, use a real HTTPS origin and a browser that trusts the staging CA. Inspect Secure/HttpOnly/SameSite cookie attributes, CSRF rejection, exact CORS origins, and security headers on the live boundary. `ignoreHTTPSErrors` may help a local exploratory test but cannot support an HTTPS/session acceptance claim.
 

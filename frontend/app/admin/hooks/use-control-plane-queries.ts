@@ -2,13 +2,32 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../../core/api/http-client.ts";
 import {
   controlPlaneApi,
+  type AmendCollectionScheduleRequest,
+  type AmendControlPlaneSubscriptionRequest,
+  type CollectionInstallmentRequest,
+  type CollectionListParams,
   type ControlPlaneActivityRequest,
   type ControlPlaneAssignmentRequest,
   type ControlPlaneExpectedVersionRequest,
+  type ControlPlaneProvisioningRequest,
+  type ControlPlaneReceiptReversalRequest,
   type ControlPlaneStageRequest,
+  type ConvertControlPlaneTrialRequest,
   type CreateControlPlaneCustomerRequest,
   type CustomerListParams,
-  type InquiryListParams
+  type EndControlPlaneTrialRequest,
+  type ExtendControlPlaneTrialRequest,
+  type InquiryListParams,
+  type IssueControlPlaneSubscriptionRequest,
+  type IssueControlPlaneTrialRequest,
+  type RecordCollectionReceiptRequest,
+  type RenewControlPlaneSubscriptionRequest,
+  type SaveControlPlanePlanRequest,
+  type SetControlPlaneReminderPolicyRequest,
+  type SetControlPlaneTrialSettingsRequest,
+  type SubscriptionListParams,
+  type TransitionControlPlaneSubscriptionRequest,
+  type TrialListParams
 } from "../services/control-plane-api.ts";
 
 /**
@@ -30,7 +49,25 @@ export const controlPlaneKeys = {
   customerProfile: (operatorId: string, permFingerprint: string, customerId: string) =>
     ["control-plane", operatorId, permFingerprint, "customer-profile", customerId] as const,
   operators: (operatorId: string, permFingerprint: string) =>
-    ["control-plane", operatorId, permFingerprint, "operators"] as const
+    ["control-plane", operatorId, permFingerprint, "operators"] as const,
+  moduleCatalog: (operatorId: string, permFingerprint: string) =>
+    ["control-plane", operatorId, permFingerprint, "module-catalog"] as const,
+  plans: (operatorId: string, permFingerprint: string) =>
+    ["control-plane", operatorId, permFingerprint, "plans"] as const,
+  planVersion: (operatorId: string, permFingerprint: string, planId: string, version: number) =>
+    ["control-plane", operatorId, permFingerprint, "plan-version", planId, version] as const,
+  trialSettings: (operatorId: string, permFingerprint: string) =>
+    ["control-plane", operatorId, permFingerprint, "trial-settings"] as const,
+  trials: (operatorId: string, permFingerprint: string, params: TrialListParams) =>
+    ["control-plane", operatorId, permFingerprint, "trials", params] as const,
+  subscriptions: (operatorId: string, permFingerprint: string, params: SubscriptionListParams) =>
+    ["control-plane", operatorId, permFingerprint, "subscriptions", params] as const,
+  collections: (operatorId: string, permFingerprint: string, params: CollectionListParams) =>
+    ["control-plane", operatorId, permFingerprint, "collections", params] as const,
+  subscriptionCollections: (operatorId: string, permFingerprint: string, subscriptionId: string) =>
+    ["control-plane", operatorId, permFingerprint, "subscription-collections", subscriptionId] as const,
+  reminderPolicy: (operatorId: string, permFingerprint: string) =>
+    ["control-plane", operatorId, permFingerprint, "reminder-policy"] as const
 };
 
 function shouldRetryAdminRead(failureCount: number, error: unknown): boolean {
@@ -275,6 +312,397 @@ export function useReactivateCustomerMutation(
           queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, customerId)
         });
       }
+    }
+  });
+}
+
+// --- Plans & Module Catalog ---
+
+export function useControlPlaneModuleCatalog(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.moduleCatalog(operatorId, permFingerprint),
+    queryFn: ({ signal }) => controlPlaneApi.listModuleCatalog(signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 300_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useControlPlanePlans(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.plans(operatorId, permFingerprint),
+    queryFn: ({ signal }) => controlPlaneApi.listPlans(signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useControlPlanePlanVersion(
+  operatorId: string,
+  permFingerprint: string,
+  planId: string | undefined,
+  version: number | null | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.planVersion(operatorId, permFingerprint, planId ?? "", version ?? 0),
+    queryFn: ({ signal }) => controlPlaneApi.getPlanVersion(planId!, version!, signal),
+    enabled: Boolean(operatorId && enabled && planId && version && version >= 1),
+    staleTime: 60_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useSavePlanMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly planId?: string | undefined; readonly request: SaveControlPlanePlanRequest }) =>
+      args.planId
+        ? controlPlaneApi.updatePlan(args.planId, args.request)
+        : controlPlaneApi.createPlan(args.request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.plans(operatorId, permFingerprint)
+      });
+    }
+  });
+}
+
+export function usePublishPlanMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly planId: string; readonly expectedVersion: number }) =>
+      controlPlaneApi.publishPlan(args.planId, args.expectedVersion),
+    onSuccess: (_result, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.plans(operatorId, permFingerprint)
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "plan-version", vars.planId]
+      });
+    }
+  });
+}
+
+// --- Provisioning ---
+
+export function useCreateProvisioningMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly request: ControlPlaneProvisioningRequest; readonly idempotencyKey: string }) =>
+      controlPlaneApi.createProvisioning(args.request, args.idempotencyKey),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
+      });
+    }
+  });
+}
+
+export function useRetryProvisioningMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (operationId: string) => controlPlaneApi.retryProvisioning(operationId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
+      });
+    }
+  });
+}
+
+export function useResetProvisioningCredentialMutation() {
+  return useMutation({
+    mutationFn: (operationId: string) => controlPlaneApi.resetProvisioningAdminCredential(operationId)
+  });
+}
+
+// --- Trials ---
+
+export function useControlPlaneTrialSettings(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.trialSettings(operatorId, permFingerprint),
+    queryFn: ({ signal }) => controlPlaneApi.getTrialSettings(signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useUpdateTrialSettingsMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: SetControlPlaneTrialSettingsRequest) => controlPlaneApi.updateTrialSettings(request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.trialSettings(operatorId, permFingerprint)
+      });
+    }
+  });
+}
+
+export function useControlPlaneTrials(
+  operatorId: string,
+  permFingerprint: string,
+  params: TrialListParams,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.trials(operatorId, permFingerprint, params),
+    queryFn: ({ signal }) => controlPlaneApi.listTrials(params, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 15_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+function invalidateCommercialQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  operatorId: string,
+  permFingerprint: string,
+  customerId?: string
+): void {
+  void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "trials"] });
+  void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "subscriptions"] });
+  void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "collections"] });
+  void queryClient.invalidateQueries({ queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint) });
+  if (customerId) {
+    void queryClient.invalidateQueries({
+      queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, customerId)
+    });
+  } else {
+    void queryClient.invalidateQueries({
+      queryKey: ["control-plane", operatorId, permFingerprint, "customer-profile"]
+    });
+  }
+}
+
+export function useIssueTrialMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: IssueControlPlaneTrialRequest) => controlPlaneApi.issueTrial(request),
+    onSuccess: (trial) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, trial.customerId)
+  });
+}
+
+export function useExtendTrialMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly trialId: string; readonly request: ExtendControlPlaneTrialRequest }) =>
+      controlPlaneApi.extendTrial(args.trialId, args.request),
+    onSuccess: (trial) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, trial.customerId)
+  });
+}
+
+export function useEndTrialMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly trialId: string; readonly request: EndControlPlaneTrialRequest }) =>
+      controlPlaneApi.endTrial(args.trialId, args.request),
+    onSuccess: (trial) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, trial.customerId)
+  });
+}
+
+export function useConvertTrialMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly trialId: string; readonly request: ConvertControlPlaneTrialRequest }) =>
+      controlPlaneApi.convertTrial(args.trialId, args.request),
+    onSuccess: (sub) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, sub.customerId)
+  });
+}
+
+// --- Subscriptions ---
+
+export function useControlPlaneSubscriptions(
+  operatorId: string,
+  permFingerprint: string,
+  params: SubscriptionListParams,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.subscriptions(operatorId, permFingerprint, params),
+    queryFn: ({ signal }) => controlPlaneApi.listSubscriptions(params, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 15_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useIssueSubscriptionMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: IssueControlPlaneSubscriptionRequest) => controlPlaneApi.issueSubscription(request),
+    onSuccess: (sub) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, sub.customerId)
+  });
+}
+
+export function useTransitionSubscriptionMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: {
+      readonly subscriptionId: string;
+      readonly action: "suspend" | "reinstate" | "end";
+      readonly request: TransitionControlPlaneSubscriptionRequest;
+    }) => {
+      if (args.action === "suspend") {
+        return controlPlaneApi.suspendSubscription(args.subscriptionId, args.request);
+      }
+      if (args.action === "reinstate") {
+        return controlPlaneApi.reinstateSubscription(args.subscriptionId, args.request);
+      }
+      return controlPlaneApi.endSubscription(args.subscriptionId, args.request);
+    },
+    onSuccess: (sub) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, sub.customerId)
+  });
+}
+
+export function useRenewSubscriptionMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly subscriptionId: string; readonly request: RenewControlPlaneSubscriptionRequest }) =>
+      controlPlaneApi.renewSubscription(args.subscriptionId, args.request),
+    onSuccess: (sub) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, sub.customerId)
+  });
+}
+
+export function useAmendSubscriptionMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly subscriptionId: string; readonly request: AmendControlPlaneSubscriptionRequest }) =>
+      controlPlaneApi.amendSubscription(args.subscriptionId, args.request),
+    onSuccess: (sub) => invalidateCommercialQueries(queryClient, operatorId, permFingerprint, sub.customerId)
+  });
+}
+
+// --- Collections & Reminder Policy ---
+
+export function useControlPlaneCollections(
+  operatorId: string,
+  permFingerprint: string,
+  params: CollectionListParams,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.collections(operatorId, permFingerprint, params),
+    queryFn: ({ signal }) => controlPlaneApi.listCollections(params, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 15_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useSubscriptionCollections(
+  operatorId: string,
+  permFingerprint: string,
+  subscriptionId: string | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.subscriptionCollections(operatorId, permFingerprint, subscriptionId ?? ""),
+    queryFn: ({ signal }) => controlPlaneApi.getSubscriptionCollections(subscriptionId!, signal),
+    enabled: Boolean(operatorId && enabled && subscriptionId),
+    staleTime: 10_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+function invalidateCollectionQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  operatorId: string,
+  permFingerprint: string,
+  subscriptionId: string
+): void {
+  void queryClient.invalidateQueries({
+    queryKey: controlPlaneKeys.subscriptionCollections(operatorId, permFingerprint, subscriptionId)
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["control-plane", operatorId, permFingerprint, "collections"]
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["control-plane", operatorId, permFingerprint, "subscriptions"]
+  });
+  void queryClient.invalidateQueries({
+    queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
+  });
+}
+
+export function useCreateInstallmentsMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: {
+      readonly subscriptionId: string;
+      readonly installments: readonly CollectionInstallmentRequest[];
+    }) => controlPlaneApi.createInstallments(args.subscriptionId, args.installments),
+    onSuccess: (_res, vars) => invalidateCollectionQueries(queryClient, operatorId, permFingerprint, vars.subscriptionId)
+  });
+}
+
+export function useAmendInstallmentsMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly subscriptionId: string; readonly request: AmendCollectionScheduleRequest }) =>
+      controlPlaneApi.amendInstallments(args.subscriptionId, args.request),
+    onSuccess: (_res, vars) => invalidateCollectionQueries(queryClient, operatorId, permFingerprint, vars.subscriptionId)
+  });
+}
+
+export function useRecordReceiptMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly subscriptionId: string; readonly request: RecordCollectionReceiptRequest }) =>
+      controlPlaneApi.recordReceipt(args.subscriptionId, args.request),
+    onSuccess: (_res, vars) => invalidateCollectionQueries(queryClient, operatorId, permFingerprint, vars.subscriptionId)
+  });
+}
+
+export function useReverseReceiptMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: {
+      readonly subscriptionId: string;
+      readonly receiptId: string;
+      readonly request: ControlPlaneReceiptReversalRequest;
+    }) => controlPlaneApi.reverseReceipt(args.receiptId, args.request),
+    onSuccess: (_res, vars) => invalidateCollectionQueries(queryClient, operatorId, permFingerprint, vars.subscriptionId)
+  });
+}
+
+export function useControlPlaneReminderPolicy(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.reminderPolicy(operatorId, permFingerprint),
+    queryFn: ({ signal }) => controlPlaneApi.getReminderPolicy(signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useUpdateReminderPolicyMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: SetControlPlaneReminderPolicyRequest) => controlPlaneApi.updateReminderPolicy(request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.reminderPolicy(operatorId, permFingerprint)
+      });
     }
   });
 }

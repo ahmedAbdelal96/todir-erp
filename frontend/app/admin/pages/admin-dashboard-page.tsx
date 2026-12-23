@@ -108,34 +108,62 @@ export function AdminDashboardPage(): React.JSX.Element {
               description={t("dashboard.overdueSubtitle")}
             />
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <div style={{ minWidth: "480px" }}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("dashboard.currencyColumn")}</TableHead>
-                    <TableHead>{t("dashboard.overdueAmountColumn")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {snapshot.overdueByCurrency.map((item) => (
-                    <TableRow key={item.currencyCode}>
-                      <TableCell>{item.currencyCode}</TableCell>
-                      <TableCell>
-                        <MoneyDisplay
-                          value={{
-                            amount: String(item.outstandingAmount),
-                            currency: item.currencyCode
-                          }}
-                          displayCurrencyCode
-                        />
-                      </TableCell>
+            <>
+              <div className="ui-responsive-financial-desktop" style={{ overflowX: "auto" }}>
+                <div style={{ minWidth: "480px" }}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("dashboard.currencyColumn")}</TableHead>
+                      <TableHead>{t("dashboard.overdueAmountColumn")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {snapshot.overdueByCurrency.map((item) => (
+                      <TableRow key={item.currencyCode}>
+                        <TableCell>{item.currencyCode}</TableCell>
+                        <TableCell>
+                          <MoneyDisplay
+                            value={{
+                              amount: String(item.outstandingAmount),
+                              currency: item.currencyCode
+                            }}
+                            displayCurrencyCode
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                </div>
               </div>
-            </div>
+              <div className="ui-responsive-financial-mobile">
+                {snapshot.overdueByCurrency.map((item) => (
+                  <div
+                    key={item.currencyCode}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.75rem",
+                      padding: "0.75rem",
+                      border: "1px solid var(--color-border-subtle, #e2e8f0)",
+                      borderRadius: "var(--radius-md, 0.5rem)",
+                      backgroundColor: "var(--color-surface-subtle, #f8fafc)"
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, fontSize: "0.875rem" }}>{item.currencyCode}</span>
+                    <MoneyDisplay
+                      value={{
+                        amount: String(item.outstandingAmount),
+                        currency: item.currencyCode
+                      }}
+                      displayCurrencyCode
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </Surface>
 
@@ -165,59 +193,108 @@ export function AdminDashboardPage(): React.JSX.Element {
               description={t("dashboard.alertsSectionSubtitle")}
             />
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <div style={{ minWidth: "840px" }}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead style={{ minWidth: "240px" }}>{t("shell.alertsTitle")}</TableHead>
-                    <TableHead style={{ minWidth: "140px", whiteSpace: "nowrap" }}>{t("inquiries.columns.createdAt")}</TableHead>
-                    <TableHead style={{ minWidth: "180px" }}>{t("inquiries.columns.actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {alerts.map((alert) => (
-                    <TableRow key={alert.id}>
-                      <TableCell>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                          <StatusBadge
-                            label={t(`enums.alertMessage.${alert.messageKey}`, {
-                              defaultValue: t("enums.alertMessage.control_plane.alert.action_required")
-                            })}
-                            intent={alert.readAt ? "neutral" : "info"}
-                          />
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <DateTimeDisplay value={alert.createdAt} />
-                      </TableCell>
-                      <TableCell>
-                        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                          {!alert.readAt ? (
-                            <Button
-                              variant="secondary"
-                              size="compact"
-                              isLoading={markReadMutation.isPending}
-                              onClick={() => void markReadMutation.mutateAsync(alert.id)}
-                            >
-                              {t("shell.markAlertRead")}
-                            </Button>
-                          ) : null}
-                          {alert.type === "NewInquiry" && canReadInquiries ? (
-                            <Link to="/admin/inquiries" style={{ textDecoration: "none" }}>
-                              <Button variant="secondary" size="compact">
-                                {t("shell.openRelated")}
-                              </Button>
-                            </Link>
-                          ) : null}
-                        </div>
-                      </TableCell>
+            <>
+              <div className="ui-responsive-financial-desktop" style={{ overflowX: "auto" }}>
+                <div style={{ minWidth: "840px" }}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead style={{ minWidth: "240px" }}>{t("shell.alertsTitle")}</TableHead>
+                      <TableHead style={{ minWidth: "140px", whiteSpace: "nowrap" }}>{t("inquiries.columns.createdAt")}</TableHead>
+                      <TableHead style={{ minWidth: "180px" }}>{t("inquiries.columns.actions")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {alerts.map((alert) => (
+                      <TableRow key={alert.id}>
+                        <TableCell>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                            <StatusBadge
+                              label={t(`enums.alertMessage.${alert.messageKey}`, {
+                                defaultValue: t("enums.alertMessage.control_plane.alert.action_required")
+                              })}
+                              intent={alert.readAt ? "neutral" : "info"}
+                            />
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <DateTimeDisplay value={alert.createdAt} />
+                        </TableCell>
+                        <TableCell>
+                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                            {!alert.readAt ? (
+                              <Button
+                                variant="secondary"
+                                size="compact"
+                                isLoading={markReadMutation.isPending}
+                                onClick={() => void markReadMutation.mutateAsync(alert.id)}
+                              >
+                                {t("shell.markAlertRead")}
+                              </Button>
+                            ) : null}
+                            {alert.type === "NewInquiry" && canReadInquiries ? (
+                              <Link to="/admin/inquiries" style={{ textDecoration: "none" }}>
+                                <Button variant="secondary" size="compact">
+                                  {t("shell.openRelated")}
+                                </Button>
+                              </Link>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                </div>
               </div>
-            </div>
+              <div className="ui-responsive-financial-mobile">
+                {alerts.map((alert) => (
+                  <div
+                    key={alert.id}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.5rem",
+                      padding: "0.75rem",
+                      border: "1px solid var(--color-border-subtle, #e2e8f0)",
+                      borderRadius: "var(--radius-md, 0.5rem)",
+                      backgroundColor: "var(--color-surface-subtle, #f8fafc)"
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <StatusBadge
+                        label={t(`enums.alertMessage.${alert.messageKey}`, {
+                          defaultValue: t("enums.alertMessage.control_plane.alert.action_required")
+                        })}
+                        intent={alert.readAt ? "neutral" : "info"}
+                      />
+                      <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>
+                        <DateTimeDisplay value={alert.createdAt} />
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {!alert.readAt ? (
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          isLoading={markReadMutation.isPending}
+                          onClick={() => void markReadMutation.mutateAsync(alert.id)}
+                        >
+                          {t("shell.markAlertRead")}
+                        </Button>
+                      ) : null}
+                      {alert.type === "NewInquiry" && canReadInquiries ? (
+                        <Link to="/admin/inquiries" style={{ textDecoration: "none" }}>
+                          <Button variant="secondary" size="compact">
+                            {t("shell.openRelated")}
+                          </Button>
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </Surface>
       </DashboardPage>

@@ -23,7 +23,7 @@ describe("Control Plane FE-1 + FE-2 Contracts & Isolation", () => {
     assert.equal(resolveAdminLandingPath(commercialOnly), "/admin/customers");
 
     const fullPerms = ADMIN_DESTINATIONS.map((d) => d.permission);
-    assert.equal(getPermittedAdminDestinations(fullPerms).length, 3);
+    assert.equal(getPermittedAdminDestinations(fullPerms).length, 7);
     assert.equal(resolveAdminLandingPath(fullPerms), "/admin");
     assert.equal(hasAdminPermission(commercialOnly, "control_plane.dashboard.read"), false);
   });
@@ -31,10 +31,12 @@ describe("Control Plane FE-1 + FE-2 Contracts & Isolation", () => {
   it("isolates Control Plane query keys completely from tenant ERP keys", () => {
     const key = controlPlaneKeys.customers("op-1", getAdminPermissionFingerprint(["control_plane.customer.read"]), {
       page: 1,
-      pageSize: 25
+      pageSize: 20
     });
     assert.equal(key[0], "control-plane");
     assert.notEqual(key[0], "todir");
+    assert.equal(controlPlaneKeys.plans("op-1", "p")[3], "plans");
+    assert.equal(controlPlaneKeys.collections("op-1", "p", { page: 1 })[3], "collections");
   });
 
   it("maps stable Control Plane backend error codes and version conflicts", () => {
@@ -55,6 +57,30 @@ describe("Control Plane FE-1 + FE-2 Contracts & Isolation", () => {
         new ApiError(403, "Forbidden", { code: "auth.mfa_step_up_required" })
       ),
       "controlPlane:errors.mfaStepUpRequired"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(400, "Bad Request", { code: "control_plane.plan_dependency_missing" })
+      ),
+      "controlPlane:errors.planDependencyMissing"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(400, "Bad Request", { code: "control_plane.limit_not_supported" })
+      ),
+      "controlPlane:errors.limitNotSupported"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(400, "Bad Request", { code: "control_plane.installment_sum_must_match_agreement" })
+      ),
+      "controlPlane:errors.installmentSumMismatch"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(409, "Conflict", { code: "control_plane.subscription_renewal_conflict" })
+      ),
+      "controlPlane:errors.subscriptionRenewalConflict"
     );
   });
 });

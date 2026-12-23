@@ -128,7 +128,7 @@ test.describe("REL-4 Control Plane FE-1 + FE-2 Real-Stack Acceptance", () => {
 
     await expect(page.getByTestId("admin-shell")).toBeVisible();
     await expect(page.getByTestId("admin-dashboard-page")).toBeVisible();
-    await expect(page.getByTestId("admin-sidebar-nav").locator("a")).toHaveCount(3);
+    await expect(page.getByTestId("admin-sidebar-nav").locator("a")).toHaveCount(7);
     await page.screenshot({
       path: path.join(ARTIFACTS_DIR, "01-admin-dashboard-ar-desktop.png"),
       fullPage: true

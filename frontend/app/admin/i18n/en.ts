@@ -8,7 +8,11 @@ export const controlPlaneEn = {
     dashboard: "Overview",
     inquiries: "Marketing Inquiries",
     customers: "Sales & Customers",
-    customerProfile: "Customer 360"
+    customerProfile: "Customer 360",
+    plans: "Plans & Packages",
+    trials: "Trials",
+    subscriptions: "Subscriptions",
+    collections: "Collections"
   },
   shell: {
     loadingSession: "Verifying seller operator session...",
@@ -190,14 +194,347 @@ export const controlPlaneEn = {
     activitiesEmpty: "No activities recorded for this customer yet.",
     trialsEmpty: "No trials recorded for this customer.",
     subscriptionsEmpty: "No subscriptions recorded for this customer.",
-    readOnlySummaryNotice: "Full trial and subscription management belongs to the next release stage; read-only summaries are shown here.",
+    readOnlySummaryNotice: "Summary of trials, subscriptions, and collections linked to this customer with direct management actions.",
     tenantReferenceLabel: "Tenant Reference",
     transitionSummary: "{{from}} → {{to}}",
     periodLabel: "Period",
     agreedAmountLabel: "Agreed Amount",
     notFoundTitle: "Customer Not Found",
     notFoundBody: "The requested customer record does not exist or is no longer available.",
-    loadError: "Unable to load customer profile."
+    loadError: "Unable to load customer profile.",
+    commercialActions: {
+      provisionCompany: "Provision Company",
+      issueTrial: "Start Trial",
+      issueSubscription: "Issue Direct Subscription",
+      manageCollections: "Manage Collections",
+      companyProvisionedNotice: "Company provisioned successfully (ready for trial or subscription issuance)."
+    }
+  },
+  mfaDialog: {
+    title: "Multi-Factor Verification Required",
+    description: "Enter a recent 6-digit authenticator code to authorize this sensitive operation.",
+    codeLabel: "Authenticator Code (6 digits)",
+    codeInvalid: "Please enter a valid 6-digit code.",
+    codeRejected: "The verification code is invalid or expired.",
+    submit: "Verify & Continue"
+  },
+  plans: {
+    title: "Plans & Packages",
+    subtitle: "Manage public and private commercial packages, pricing, module grants, and immutable published versions.",
+    newPlan: "New Plan",
+    editPlan: "Edit Plan",
+    publishPlan: "Publish Version",
+    viewVersion: "View Published Version",
+    publishedNotice: "Plan version published and locked as an immutable snapshot.",
+    versionBadge: "v{{version}}",
+    draftBadge: "Draft",
+    planWithVersion: "{{name}} (v{{version}})",
+    savedDraftNotice: "Draft plan saved. Publish it to make it selectable for trials and subscriptions.",
+    unpublishedDraftNotice: "Local draft in progress — publish to create the first immutable version.",
+    emptyTitle: "No published plans yet",
+    emptyDescription: "Create a plan, configure supported modules and grants, then publish a version.",
+    loadError: "Unable to load plans.",
+    columns: {
+      code: "Code",
+      name: "Plan Name",
+      visibility: "Visibility",
+      price: "Price",
+      period: "Billing Period",
+      publishedVersion: "Published Version",
+      displayOrder: "Order",
+      actions: "Actions"
+    },
+    visibility: {
+      Public: "Public (Website)",
+      Private: "Private (Operator Only)"
+    },
+    periodUnit: {
+      Day: "Day",
+      Month: "Month",
+      Year: "Year"
+    },
+    form: {
+      code: "Plan Code",
+      nameEn: "English Name",
+      nameAr: "Arabic Name",
+      descriptionEn: "English Description",
+      descriptionAr: "Arabic Description",
+      visibility: "Visibility",
+      displayOrder: "Display Order",
+      active: "Commercially Active",
+      price: "Price",
+      currencyCode: "Currency (ISO)",
+      periodUnit: "Period Unit",
+      periodCount: "Period Count",
+      modulesLabel: "Included Modules",
+      modulesHint: "Hard module dependencies are added automatically when a dependent module is selected.",
+      featuresLabel: "Feature Grants (comma-separated, optional)",
+      usersLimitLabel: "Users Limit (optional; currently supported limit: users)",
+      submitCreate: "Save Draft",
+      submitSave: "Save Changes",
+      requiredModuleError: "Select at least one module, feature, or limit grant."
+    },
+    versionModal: {
+      title: "Published Version #{{version}}",
+      grantsTitle: "Granted Modules, Features & Limits",
+      grantType: {
+        Module: "Module",
+        Feature: "Feature",
+        Limit: "Limit"
+      },
+      createdAt: "Published At",
+      immutableNote: "This published snapshot is immutable and unaffected by future draft edits."
+    },
+    publishConfirm: {
+      title: "Publish Plan Version",
+      body: "Publishing creates an immutable version snapshot available for trials and subscriptions.",
+      confirm: "Publish Now"
+    }
+  },
+  provisioning: {
+    title: "Provision Customer Company",
+    subtitle: "Create the tenant, legal entity, initial branch, and first administrator account.",
+    fields: {
+      tenantSlug: "Company Slug",
+      tenantName: "Company Name",
+      loginDomain: "Login Domain",
+      legalName: "Legal Entity Name",
+      countryCode: "Country Code (ISO-2)",
+      currencyCode: "Base Currency (ISO-3)",
+      timeZone: "Time Zone",
+      locale: "Default Locale",
+      branchCode: "Branch Code",
+      branchName: "Branch Name",
+      administratorName: "First Administrator Name",
+      administratorEmailPrefix: "Admin Email Prefix (before @)"
+    },
+    submit: "Start Provisioning",
+    retry: "Retry Provisioning",
+    resetCredential: "Reset Administrator Credential",
+    statusLabel: "Provisioning Status",
+    stepsLabel: "Execution Steps",
+    oneTimePasswordTitle: "One-Time Temporary Password",
+    oneTimePasswordWarning: "Copy and deliver this password securely now. It will never be shown again on status reads.",
+    hidePassword: "Hide Password",
+    readyBanner: "Company is ready for trial or subscription issuance.",
+    stepNames: {
+      TenantOrganization: "Tenant Organization & Branch",
+      InitialAdministrator: "Initial Administrator"
+    },
+    statusNames: {
+      Requested: "Requested",
+      Provisioning: "Provisioning",
+      Ready: "Ready",
+      FailedRecoverable: "Recoverable Failure"
+    }
+  },
+  trials: {
+    title: "Trials Management",
+    subtitle: "Configure default trial duration, issue customer trials, extend, end, or convert to paid subscriptions.",
+    settingsTitle: "Default Trial Duration Settings",
+    defaultDaysLabel: "Default Duration (Days)",
+    defaultDaysNotSet: "No default duration configured yet; set it in Trial Settings.",
+    saveSettings: "Save Settings",
+    issueTrial: "Start New Trial",
+    allStatuses: "All Statuses",
+    emptyTitle: "No matching trials",
+    emptyDescription: "Start a trial for a provisioned customer from Customer 360 or here.",
+    loadError: "Unable to load trials.",
+    columns: {
+      customer: "Customer",
+      plan: "Plan / Version",
+      period: "Period",
+      status: "Status",
+      actions: "Actions"
+    },
+    actions: {
+      extend: "Extend",
+      end: "End",
+      convert: "Convert to Paid"
+    },
+    form: {
+      customer: "Customer",
+      tenantId: "Tenant ID",
+      plan: "Published Plan",
+      startsAt: "Starts At",
+      expiresAt: "Expires At",
+      overrideUsersLimit: "Override Users Limit (Optional)",
+      submitIssue: "Activate Trial"
+    },
+    extendModal: {
+      title: "Extend Trial",
+      newExpiresAt: "New Expiry Date",
+      reason: "Extension Reason",
+      submit: "Save Extension"
+    },
+    endModal: {
+      title: "End Trial",
+      reason: "Termination Reason",
+      submit: "Confirm End Trial"
+    },
+    convertModal: {
+      title: "Convert Trial to Paid Subscription",
+      agreedAmount: "Agreed Amount",
+      currencyCode: "Currency",
+      periodUnit: "Period Unit",
+      periodCount: "Period Count",
+      startsAt: "Subscription Start",
+      validUntil: "Subscription End",
+      submit: "Confirm Conversion"
+    }
+  },
+  subscriptions: {
+    title: "Subscriptions Management",
+    subtitle: "Issue direct paid subscriptions, schedule renewals, amend plans, suspend, or reinstate.",
+    issueSubscription: "Issue Direct Subscription",
+    allStatuses: "All Statuses",
+    emptyTitle: "No matching subscriptions",
+    emptyDescription: "Issue a direct subscription or convert an active trial.",
+    loadError: "Unable to load subscriptions.",
+    columns: {
+      customer: "Customer",
+      plan: "Plan / Version",
+      period: "Current Term",
+      amount: "Agreed Amount",
+      nextRenewal: "Scheduled Renewal",
+      status: "Status",
+      actions: "Actions"
+    },
+    actions: {
+      renew: "Renew",
+      amend: "Amend Agreement",
+      suspend: "Suspend",
+      reinstate: "Reinstate",
+      end: "End",
+      collections: "Collections"
+    },
+    form: {
+      customer: "Customer",
+      tenantId: "Tenant ID",
+      plan: "Published Plan",
+      startsAt: "Starts At",
+      validUntil: "Valid Until",
+      agreedAmount: "Agreed Amount",
+      currencyCode: "Currency",
+      periodUnit: "Period Unit",
+      periodCount: "Period Count",
+      submitIssue: "Issue Subscription"
+    },
+    renewModal: {
+      title: "Renew Subscription",
+      hint: "For early renewal of an active subscription, start on or after the current term expiry without interrupting active access.",
+      startsAt: "Renewal Starts At",
+      validUntil: "Renewal Valid Until",
+      agreedAmount: "Agreed Renewal Amount",
+      reason: "Renewal Reason",
+      submit: "Save Renewal"
+    },
+    amendModal: {
+      title: "Amend Subscription Agreement",
+      plan: "New Published Plan",
+      agreedAmount: "New Agreed Amount",
+      reason: "Amendment Reason",
+      submit: "Save Amendment"
+    },
+    transitionModal: {
+      suspendTitle: "Suspend Subscription",
+      reinstateTitle: "Reinstate Subscription",
+      endTitle: "End Subscription",
+      reason: "Reason",
+      submit: "Confirm Action"
+    }
+  },
+  collections: {
+    title: "Commercial Collections & Reminders",
+    subtitle: "Track currency-separated balances, installment schedules, manual receipts, audited reversals, and reminder policy.",
+    allStatuses: "All Statuses",
+    dueBeforeLabel: "Due Before",
+    currencyFilterLabel: "Currency Filter",
+    reminderPolicyBtn: "Reminder Policy",
+    emptyTitle: "No matching collection items",
+    emptyDescription: "Active, scheduled, and expired subscriptions with balances will appear here.",
+    loadError: "Unable to load collections.",
+    columns: {
+      customer: "Customer",
+      plan: "Plan",
+      agreed: "Agreed",
+      collected: "Collected",
+      outstanding: "Outstanding",
+      dueAt: "Next Due",
+      status: "Collection Status",
+      actions: "Actions"
+    },
+    status: {
+      Due: "Due",
+      PartiallyPaid: "Partially Paid",
+      Paid: "Paid",
+      Overdue: "Overdue"
+    },
+    paymentMethod: {
+      Cash: "Cash",
+      BankTransfer: "Bank Transfer",
+      Card: "Card",
+      Other: "Other"
+    },
+    receiptStatus: {
+      Received: "Received",
+      Reversed: "Reversed"
+    },
+    detail: {
+      title: "Subscription Collection Detail",
+      installmentsTitle: "Installment Schedule",
+      receiptsTitle: "Receipt History",
+      noInstallments: "No installment schedule created for this subscription yet.",
+      noReceipts: "No receipts recorded yet.",
+      createScheduleBtn: "Create Installment Schedule",
+      amendScheduleBtn: "Amend Unpaid Installments",
+      recordReceiptBtn: "Record Receipt",
+      reverseReceiptBtn: "Reverse Receipt",
+      sequenceCol: "#",
+      dueAtCol: "Due Date",
+      amountCol: "Amount",
+      paidCol: "Paid",
+      methodCol: "Method",
+      referenceCol: "Reference",
+      receivedAtCol: "Received At",
+      scheduleForm: {
+        title: "Create Installment Schedule",
+        countLabel: "Installment Count",
+        addRow: "Add Installment",
+        submit: "Save Schedule",
+        sumHint: "Installment amounts must equal the agreement total ({{agreed}} {{currency}})."
+      },
+      amendForm: {
+        title: "Amend Remaining Installments",
+        hint: "Fully paid installments remain immutable; adjusted installments must equal the remaining balance ({{remaining}} {{currency}}).",
+        reason: "Amendment Reason",
+        submit: "Save Amendment"
+      },
+      receiptForm: {
+        title: "Record Collection Receipt",
+        amount: "Received Amount",
+        receivedAt: "Received At",
+        method: "Payment Method",
+        reference: "Reference (Optional)",
+        note: "Note (Optional)",
+        allocationsTitle: "Allocate to Installments (Optional)",
+        submit: "Record Receipt"
+      },
+      reverseForm: {
+        title: "Reverse Receipt",
+        warning: "The original receipt remains in history as Reversed and installment paid balances are recalculated.",
+        reason: "Reversal Reason",
+        submit: "Confirm Reversal"
+      }
+    },
+    reminderPolicy: {
+      title: "Collection Reminder Policy",
+      description: "Send in-app alerts to authorized operators before installment due dates.",
+      daysLabel: "Reminder Days Before Due (comma-separated, e.g. 7, 3, 0)",
+      recipientsLabel: "Authorized Recipient Operators",
+      reasonLabel: "Update Reason",
+      submit: "Save Policy"
+    }
   },
   enums: {
     requestType: {
@@ -241,7 +578,8 @@ export const controlPlaneEn = {
       Expired: "Expired",
       Ended: "Ended",
       Suspended: "Suspended",
-      Scheduled: "Scheduled"
+      Scheduled: "Scheduled",
+      Converted: "Converted"
     },
     alertMessage: {
       "control_plane.alert.new_inquiry": "New public website inquiry received",
@@ -266,6 +604,25 @@ export const controlPlaneEn = {
     activityInvalid: "Activity details are incomplete or invalid.",
     forbidden: "You do not have permission to perform this action.",
     mfaStepUpRequired: "This action requires recent multi-factor authentication.",
+    planCodeExists: "This plan code is already in use.",
+    planRequestInvalid: "Please verify the plan details and select at least one module, feature, or limit.",
+    planDependencyMissing: "A selected module requires its hard dependencies to be included in the plan.",
+    limitNotSupported: "Only the users limit is currently supported on plans.",
+    planModuleInvalid: "One or more selected modules are unknown or not purchasable.",
+    contractRequestInvalid: "Contract dates, fields, or idempotency key are invalid.",
+    subscriptionRequestInvalid: "Subscription details or transition state are invalid.",
+    subscriptionAlreadyCurrent: "An active or scheduled subscription already exists for this company.",
+    subscriptionRenewalConflict: "Renewal period cannot overlap the active term, or the record version changed.",
+    installmentScheduleExists: "An installment schedule already exists for this subscription.",
+    installmentSumMismatch: "Installment amounts must equal the required agreement or remaining balance.",
+    installmentScheduleInvalid: "Installment dates or amounts are invalid (dates must be in ascending order).",
+    installmentAllocationConflict: "Allocated amount exceeds the installment remaining balance.",
+    receiptInvalid: "Receipt amount, currency, or subscription status does not permit recording.",
+    reminderPolicyInvalid: "Reminder days, recipients, or reason are invalid.",
+    provisioningRequestInvalid: "Please check company details, time zone, locale, and administrator email prefix.",
+    provisioningBusinessConflict: "The company slug or login domain is already in use.",
+    provisioningRecoveryUnavailable: "Provisioning recovery or credential reset is not available in the current state.",
+    idempotencyConflict: "This idempotency key was already used with a different payload.",
     generic: "The operation could not be completed. Please review your input and try again."
   }
 } as const;

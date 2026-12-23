@@ -11,10 +11,14 @@ import { useUserDisplayPreferences } from "../../shell/use-user-display-preferen
 import { NetworkStatusBanner } from "../../../components/primitives/network-status-banner.tsx";
 import { ErrorState, LoadingState, Button } from "../../../components/primitives/index.ts";
 import {
+  CheckCircleIcon,
   ChevronDownIcon,
+  ClockIcon,
   FolderIcon,
   GlobeIcon,
   HomeIcon,
+  LayersIcon,
+  PaymentsIcon,
   ShieldCheckIcon,
   UsersIcon
 } from "../../../components/primitives/icons.tsx";
@@ -73,6 +77,14 @@ function renderNavIcon(icon: AdminNavIconKey): React.JSX.Element {
       return <FolderIcon size={18} />;
     case "customers":
       return <UsersIcon size={18} />;
+    case "plans":
+      return <LayersIcon size={18} />;
+    case "trials":
+      return <ClockIcon size={18} />;
+    case "subscriptions":
+      return <CheckCircleIcon size={18} />;
+    case "collections":
+      return <PaymentsIcon size={18} />;
   }
 }
 

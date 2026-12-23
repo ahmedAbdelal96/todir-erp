@@ -38,10 +38,22 @@ import {
 import {
   getControlPlaneErrorMessageKey,
   type ControlPlaneActivityType,
-  type ControlPlaneStage
+  type ControlPlaneProvisioningOperation,
+  type ControlPlaneStage,
+  type ControlPlaneSubscription,
+  type ControlPlaneTrial
 } from "../services/control-plane-api.ts";
 import { getStageIntent } from "./admin-inquiries-page.tsx";
 import { getCustomerStatusIntent } from "./admin-customers-page.tsx";
+import { AdminProvisioningDialog } from "../components/admin-provisioning-dialog.tsx";
+import {
+  AmendSubscriptionDialog,
+  ConvertTrialDialog,
+  IssueSubscriptionDialog,
+  IssueTrialDialog,
+  RenewSubscriptionDialog
+} from "../components/admin-commercial-dialogs.tsx";
+import { AdminCollectionDetailDialog } from "../components/admin-collection-detail-dialog.tsx";
 
 const STAGES: readonly ControlPlaneStage[] = [
   "New",
@@ -128,6 +140,20 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
   const [isConvertOpen, setIsConvertOpen] = useState(false);
   const [isReactivateOpen, setIsReactivateOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [isProvisionOpen, setIsProvisionOpen] = useState(false);
+  const [provisionedOp, setProvisionedOp] = useState<ControlPlaneProvisioningOperation | null>(null);
+  const [isIssueTrialOpen, setIsIssueTrialOpen] = useState(false);
+  const [isIssueSubOpen, setIsIssueSubOpen] = useState(false);
+  const [convertTrialTarget, setConvertTrialTarget] = useState<ControlPlaneTrial | null>(null);
+  const [renewSubTarget, setRenewSubTarget] = useState<ControlPlaneSubscription | null>(null);
+  const [amendSubTarget, setAmendSubTarget] = useState<ControlPlaneSubscription | null>(null);
+  const [collectionSubTarget, setCollectionSubTarget] = useState<ControlPlaneSubscription | null>(null);
+
+  const canProvision = hasPermission("control_plane.provisioning.create");
+  const canManageTrials = hasPermission("control_plane.trial.manage");
+  const canManageSubs = hasPermission("control_plane.subscription.manage");
+  const canReadCollections = hasPermission("control_plane.collection.read");
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -489,7 +515,49 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
         <Surface
           title={t("controlPlane:customerProfile.sections.trialsAndSubscriptions")}
           description={t("controlPlane:customerProfile.readOnlySummaryNotice")}
+          headerActions={
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {canProvision ? (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  data-testid="open-provision-company-btn"
+                  onClick={() => setIsProvisionOpen(true)}
+                >
+                  {t("controlPlane:customerProfile.commercialActions.provisionCompany")}
+                </Button>
+              ) : null}
+              {canManageTrials && (provisionedOp?.tenantId || profile.trials[0]?.tenantId || profile.subscriptions[0]?.tenantId) ? (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  data-testid="open-issue-trial-btn"
+                  onClick={() => setIsIssueTrialOpen(true)}
+                >
+                  {t("controlPlane:customerProfile.commercialActions.issueTrial")}
+                </Button>
+              ) : null}
+              {canManageSubs && (provisionedOp?.tenantId || profile.trials[0]?.tenantId || profile.subscriptions[0]?.tenantId) ? (
+                <Button
+                  variant="primary"
+                  size="compact"
+                  data-testid="open-issue-subscription-btn"
+                  onClick={() => setIsIssueSubOpen(true)}
+                >
+                  {t("controlPlane:customerProfile.commercialActions.issueSubscription")}
+                </Button>
+              ) : null}
+            </div>
+          }
         >
+          {provisionedOp?.status === "Ready" ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <Alert variant="success" title={t("controlPlane:provisioning.statusNames.Ready")}>
+                {t("controlPlane:customerProfile.commercialActions.companyProvisionedNotice")}
+              </Alert>
+            </div>
+          ) : null}
+
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             <div>
               <h4 style={{ margin: "0 0 0.5rem", fontSize: "0.875rem" }}>
@@ -507,6 +575,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                         <TableHead>{t("controlPlane:customers.columns.status")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.periodLabel")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.tenantReferenceLabel")}</TableHead>
+                        <TableHead>{t("controlPlane:inquiries.columns.actions")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -525,6 +594,18 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                           </TableCell>
                           <TableCell>
                             <BidiText>{tr.tenantId.slice(0, 8)}</BidiText>
+                          </TableCell>
+                          <TableCell>
+                            {tr.status === "Active" && canManageSubs ? (
+                              <Button
+                                variant="primary"
+                                size="compact"
+                                data-testid={`convert-trial-btn-${tr.id}`}
+                                onClick={() => setConvertTrialTarget(tr)}
+                              >
+                                {t("controlPlane:trials.actions.convert")}
+                              </Button>
+                            ) : null}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -551,6 +632,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                         <TableHead>{t("controlPlane:customerProfile.agreedAmountLabel")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.periodLabel")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.tenantReferenceLabel")}</TableHead>
+                        <TableHead>{t("controlPlane:inquiries.columns.actions")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -578,6 +660,39 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                           </TableCell>
                           <TableCell>
                             <BidiText>{sub.tenantId.slice(0, 8)}</BidiText>
+                          </TableCell>
+                          <TableCell>
+                            <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                              {canManageSubs && (sub.status === "Active" || sub.status === "Expired") ? (
+                                <Button
+                                  variant="secondary"
+                                  size="compact"
+                                  data-testid={`renew-sub-btn-${sub.id}`}
+                                  onClick={() => setRenewSubTarget(sub)}
+                                >
+                                  {t("controlPlane:subscriptions.actions.renew")}
+                                </Button>
+                              ) : null}
+                              {canManageSubs && (sub.status === "Active" || sub.status === "Scheduled") ? (
+                                <Button
+                                  variant="secondary"
+                                  size="compact"
+                                  onClick={() => setAmendSubTarget(sub)}
+                                >
+                                  {t("controlPlane:subscriptions.actions.amend")}
+                                </Button>
+                              ) : null}
+                              {canReadCollections ? (
+                                <Button
+                                  variant="secondary"
+                                  size="compact"
+                                  data-testid={`manage-collections-btn-${sub.id}`}
+                                  onClick={() => setCollectionSubTarget(sub)}
+                                >
+                                  {t("controlPlane:customerProfile.commercialActions.manageCollections")}
+                                </Button>
+                              ) : null}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -846,6 +961,49 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
           confirmLabel={t("controlPlane:customerProfile.confirmReactivate.confirmLabel")}
           variant="primary"
           isPending={reactivateMutation.isPending}
+        />
+
+        <AdminProvisioningDialog
+          isOpen={isProvisionOpen}
+          onClose={() => setIsProvisionOpen(false)}
+          customer={customer}
+          existingOperationId={provisionedOp?.id}
+          onProvisioned={(op) => setProvisionedOp(op)}
+        />
+
+        <IssueTrialDialog
+          isOpen={isIssueTrialOpen}
+          onClose={() => setIsIssueTrialOpen(false)}
+          customerId={customer.id}
+          tenantId={provisionedOp?.tenantId ?? profile.subscriptions[0]?.tenantId ?? profile.trials[0]?.tenantId}
+        />
+
+        <IssueSubscriptionDialog
+          isOpen={isIssueSubOpen}
+          onClose={() => setIsIssueSubOpen(false)}
+          customerId={customer.id}
+          tenantId={provisionedOp?.tenantId ?? profile.subscriptions[0]?.tenantId ?? profile.trials[0]?.tenantId}
+        />
+
+        <ConvertTrialDialog
+          trial={convertTrialTarget}
+          onClose={() => setConvertTrialTarget(null)}
+        />
+
+        <RenewSubscriptionDialog
+          subscription={renewSubTarget}
+          onClose={() => setRenewSubTarget(null)}
+        />
+
+        <AmendSubscriptionDialog
+          subscription={amendSubTarget}
+          onClose={() => setAmendSubTarget(null)}
+        />
+
+        <AdminCollectionDetailDialog
+          subscription={collectionSubTarget}
+          customerLabel={customer.companyName || customer.contactName}
+          onClose={() => setCollectionSubTarget(null)}
         />
       </RecordPage>
     </div>
