@@ -228,6 +228,13 @@ public sealed partial class ControlPlaneWorkerLifecycleAcceptanceTests
         Ensure(profileResponse, HttpStatusCode.OK, "Seller operator could not read the customer version for safe offboarding.");
         using var profile = JsonDocument.Parse(await profileResponse.Content.ReadAsStreamAsync());
         var version = profile.RootElement.GetProperty("customer").GetProperty("version").GetInt64();
+        using var restrictionBefore = await operatorClient.GetAsync($"/api/v1/admin/tenants/{tenantId:D}/access-restriction");
+        using var staleOffboarding = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/customers/{customerId:D}/offboarding",
+            new ControlPlaneCustomerOffboardingRequest(version + 1, tenantId, "Reject stale customer version before revocation"), mfaSecret);
+        Assert.Equal(HttpStatusCode.Conflict, staleOffboarding.StatusCode);
+        using var restrictionAfter = await operatorClient.GetAsync($"/api/v1/admin/tenants/{tenantId:D}/access-restriction");
+        Assert.Equal(restrictionBefore.StatusCode, restrictionAfter.StatusCode);
+        Assert.Equal(await restrictionBefore.Content.ReadAsStringAsync(), await restrictionAfter.Content.ReadAsStringAsync());
         using var offboarding = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/customers/{customerId:D}/offboarding",
             new ControlPlaneCustomerOffboardingRequest(version, tenantId, "D-06 preserve all records and disable access"), mfaSecret);
         Ensure(offboarding, HttpStatusCode.OK, "Authorized seller could not complete safe non-destructive offboarding.");

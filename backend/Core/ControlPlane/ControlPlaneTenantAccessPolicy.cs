@@ -31,7 +31,7 @@ public sealed class NpgsqlControlPlaneTenantAccessPolicy(NpgsqlDataSource dataSo
                 or exists(select 1 from platform.control_plane_trial where tenant_id=$1),
                 exists(select 1 from platform.control_plane_subscription where tenant_id=$1 and status in ('Active','Scheduled') and starts_at<=now() and valid_until>now())
                 or exists(select 1 from platform.control_plane_trial where tenant_id=$1 and status in ('Active','Scheduled') and starts_at<=now() and expires_at>now())
-                or exists(select 1 from platform.control_plane_subscription_renewal r join platform.control_plane_subscription s on s.id=r.subscription_id where s.tenant_id=$1 and r.status='Scheduled' and r.starts_at<=now() and r.valid_until>now()),
+                or exists(select 1 from platform.control_plane_subscription_renewal r join platform.control_plane_subscription s on s.id=r.subscription_id where s.tenant_id=$1 and s.status in ('Active','Expired') and r.status='Scheduled' and r.starts_at<=now() and r.valid_until>now()),
                 exists(select 1 from platform.control_plane_access_restriction where tenant_id=$1 and status='Blocked')
             """;
         bool hasCommercialRecord; bool hasCurrentTerm; bool manuallyBlocked;

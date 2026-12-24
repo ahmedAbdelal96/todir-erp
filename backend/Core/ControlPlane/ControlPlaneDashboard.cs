@@ -11,7 +11,21 @@ public sealed class NpgsqlControlPlaneDashboard(NpgsqlDataSource dataSource, Tim
     public async Task<ControlPlaneDashboardSnapshot> LoadAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        const string sql = "select (select count(*)::int from platform.control_plane_customer where status='Prospect'),(select count(*)::int from platform.control_plane_inquiry where created_at>=now()-interval '30 days'),(select count(*)::int from platform.control_plane_trial where status='Active' and expires_at>now()),(select count(*)::int from platform.control_plane_subscription where status='Active' and valid_until>now()),(select count(*)::int from platform.control_plane_access_restriction where status='Blocked'),(select count(*)::int from platform.control_plane_provisioning where status='FailedRecoverable')";
+        // Commercial validity is timestamp-based even when the expiry Worker has not caught up.
+        // Administrative blocks are a separate indicator, not a change to the contracted term.
+        const string sql = """
+            select
+                (select count(*)::int from platform.control_plane_customer where status='Prospect'),
+                (select count(*)::int from platform.control_plane_inquiry where created_at>=now()-interval '30 days'),
+                (select count(*)::int from platform.control_plane_trial where status in ('Active','Scheduled') and starts_at<=now() and expires_at>now()),
+                (select count(*)::int from platform.control_plane_subscription s
+                  where (s.status in ('Active','Scheduled') and s.starts_at<=now() and s.valid_until>now())
+                     or (s.status in ('Active','Expired') and exists(
+                        select 1 from platform.control_plane_subscription_renewal r
+                        where r.subscription_id=s.id and r.status='Scheduled' and r.starts_at<=now() and r.valid_until>now()))),
+                (select count(*)::int from platform.control_plane_access_restriction where status='Blocked'),
+                (select count(*)::int from platform.control_plane_provisioning where status='FailedRecoverable')
+            """;
         await using var command = new NpgsqlCommand(sql, connection); await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) throw new InvalidOperationException("control_plane.dashboard_unavailable");
         var prospects = reader.GetInt32(0); var inquiries = reader.GetInt32(1); var trials = reader.GetInt32(2); var subscriptions = reader.GetInt32(3); var blocked = reader.GetInt32(4); var provisioning = reader.GetInt32(5);

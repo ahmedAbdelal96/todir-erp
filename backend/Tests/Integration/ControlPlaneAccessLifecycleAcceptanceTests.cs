@@ -128,6 +128,32 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         Assert.DoesNotContain(events, entry => entry.TryGetProperty("temporaryPassword", out _));
         using var deniedHistory = await employeeAgain.GetAsync("/api/v1/admin/operators/history?page=1&pageSize=20");
         Assert.Equal(HttpStatusCode.Forbidden, deniedHistory.StatusCode);
+        // The legacy account is deliberately created through its Identity owner without
+        // granting operator authority. The seller administrator can link it later.
+        using var ownerSession = await owner.GetAsync("/api/v1/admin/session");
+        using var ownerSessionPayload = JsonDocument.Parse(await ownerSession.Content.ReadAsStreamAsync());
+        var ownerIdentityId = ownerSessionPayload.RootElement.GetProperty("operatorId").GetGuid();
+        var sellerTenantId = await factory.Services.GetRequiredService<IControlPlaneOperatorAuthority>().LoadManagingTenantAsync(ownerIdentityId)
+            ?? throw new InvalidOperationException("Seller tenant was not resolved.");
+        var legacyPrefix = $"cplegacy{suffix}";
+        var legacy = await factory.Services.GetRequiredService<Core.Identity.IUserAccountAdminStore>().CreateAsync(
+            new Shared.Primitives.Identifiers.TenantId(sellerTenantId), $"Legacy employee {suffix}", legacyPrefix, []);
+        var candidatePath = $"/api/v1/admin/operators/identity-candidates?search={legacyPrefix}&page=1&pageSize=20";
+        using var candidates = await owner.GetAsync(candidatePath);
+        Assert.Equal(HttpStatusCode.OK, candidates.StatusCode);
+        using var candidatePayload = JsonDocument.Parse(await candidates.Content.ReadAsStreamAsync());
+        Assert.Contains(candidatePayload.RootElement.GetProperty("items").EnumerateArray().ToArray(), item => item.GetProperty("identityId").GetGuid() == legacy.User.Id);
+        using var unauthorizedCandidates = await employeeAgain.GetAsync(candidatePath);
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCandidates.StatusCode);
+        using var link = await SendOperatorAsync(owner, HttpMethod.Put, $"/api/v1/admin/operators/{legacy.User.Id}/permissions", new
+        {
+            expectedVersion = 0, permissionCodes = DashboardPermission, status = "Active", reason = "Link existing seller employee"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+        using var candidatesAfterLink = await owner.GetAsync(candidatePath);
+        Assert.Equal(HttpStatusCode.OK, candidatesAfterLink.StatusCode);
+        using var afterLinkPayload = JsonDocument.Parse(await candidatesAfterLink.Content.ReadAsStreamAsync());
+        Assert.Empty(afterLinkPayload.RootElement.GetProperty("items").EnumerateArray().ToArray());
     }
 
     [Fact]
