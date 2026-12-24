@@ -46,17 +46,7 @@ function getReadinessStatusIntent(
   }
 }
 
-const OWNER_HANDOFF_PATHS: Readonly<Record<string, string>> = {
-  company: "/organization",
-  identity: "/identity",
-  numbering: "/organization",
-  ledger: "/accounting",
-  finbase: "/accounting",
-  directory: "/directory",
-  catalog: "/catalog",
-  inventory: "/inventory",
-  banking: "/banking"
-};
+const OWNER_HANDOFFS = new Set(["ledger", "finbase", "directory", "catalog", "inventory", "banking"]);
 
 export function AdminSetupReadinessSection({
   tenantId
@@ -207,7 +197,7 @@ export function AdminSetupReadinessSection({
                     </TableHeader>
                     <TableBody>
                       {entityGroup.owners.map((row) => {
-                        const handoffPath = OWNER_HANDOFF_PATHS[row.owner];
+                        const hasHandoff = OWNER_HANDOFFS.has(row.owner) && row.applicability !== "NotApplicable";
                         return (
                           <TableRow key={`${entityGroup.legalEntityId}-${row.owner}`}>
                             <TableCell>
@@ -247,8 +237,8 @@ export function AdminSetupReadinessSection({
                                 : "—"}
                             </TableCell>
                             <TableCell>
-                              {handoffPath ? (
-                                <BidiText>{handoffPath}</BidiText>
+                              {hasHandoff ? (
+                                <span>{t(`controlPlane:setupReadiness.handoffs.${row.owner}`)}</span>
                               ) : (
                                 "—"
                               )}

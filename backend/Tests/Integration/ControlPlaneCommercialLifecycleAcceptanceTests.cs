@@ -53,11 +53,51 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             Assert.True(Array.FindIndex(items, item => item.GetProperty("nameEn").GetString() == basicPlan.NameEn) < Array.FindIndex(items, item => item.GetProperty("nameEn").GetString() == nextBasicPlan.NameEn), "Published basic packages did not respect configured display order.");
         }
 
+        // Editing the draft to public is not a publication of the already accepted private version.
+        var privateDraft = await SavePlanAsync(operatorClient, privatePlan with { Visibility = "Public" }, privatePlan.RowVersion);
+        using (var catalogResponse = await operatorClient.GetAsync("/api/v1/public/plans"))
+        {
+            EnsureStatus(catalogResponse, HttpStatusCode.OK, "Public catalog could not be read after a draft visibility edit.");
+            using var catalog = JsonDocument.Parse(await catalogResponse.Content.ReadAsStreamAsync());
+            Assert.DoesNotContain(catalog.RootElement.EnumerateArray(), item => item.GetProperty("nameEn").GetString() == privatePlan.NameEn);
+        }
+        privatePlan = (await SavePlanAsync(operatorClient, privateDraft with { Visibility = "Private" }, privateDraft.RowVersion)) with { PublishedVersion = privatePlan.PublishedVersion };
+
         var mainTenant = await ProvisionTenantAsync(operatorClient, suffix, mfaSecret);
         var directSubscription = await IssueSubscriptionAsync(operatorClient, customer.Id, mainTenant.Id, basicPlan, 87.50m, DateTimeOffset.UtcNow.AddDays(50), $"b01-direct-{suffix}");
         Assert.Equal("Active", directSubscription.Status);
         Assert.Equal(87.50m, directSubscription.AgreedAmount);
         Assert.Equal(1, directSubscription.PlanVersion);
+        var differentCustomer = await CreateCustomerAsync(operatorClient, suffix + "wrongtenant");
+        using (var wrongTenant = await SendAsync(operatorClient, HttpMethod.Post, "/api/v1/admin/trials", new
+        {
+            customerId = differentCustomer.Id, tenantId = mainTenant.Id, planId = privatePlan.Id, planVersion = privatePlan.PublishedVersion,
+            startsAt = DateTimeOffset.UtcNow.AddMinutes(-1), expiresAt = DateTimeOffset.UtcNow.AddDays(5), idempotencyKey = $"b01-wrong-customer-{suffix}"
+        }))
+            Assert.Equal(HttpStatusCode.BadRequest, wrongTenant.StatusCode);
+
+        var directReceipt = new
+        {
+            amount = 12.50m, currencyCode = "EGP", receivedAt = DateTimeOffset.UtcNow,
+            paymentMethod = "Cash", reference = (string?)null, note = (string?)null,
+            allocations = Array.Empty<object>(), idempotencyKey = $"b01-direct-receipt-{suffix}"
+        };
+        using (var received = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/subscriptions/{directSubscription.Id}/receipts", directReceipt))
+            EnsureStatus(received, HttpStatusCode.OK, "Direct partial receipt without due schedule could not be saved.");
+        using (var detail = await operatorClient.GetAsync($"/api/v1/admin/subscriptions/{directSubscription.Id}/collections"))
+        {
+            EnsureStatus(detail, HttpStatusCode.OK, "Direct receipt balance could not be read.");
+            using var readback = JsonDocument.Parse(await detail.Content.ReadAsStreamAsync());
+            Assert.Equal(12.50m, readback.RootElement.GetProperty("collectedAmount").GetDecimal());
+            Assert.Equal(75m, readback.RootElement.GetProperty("outstandingAmount").GetDecimal());
+            Assert.Empty(readback.RootElement.GetProperty("installments").EnumerateArray());
+        }
+        using (var overpayment = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/subscriptions/{directSubscription.Id}/receipts", new
+        {
+            amount = 76m, directReceipt.currencyCode, directReceipt.receivedAt, directReceipt.paymentMethod,
+            directReceipt.reference, directReceipt.note, directReceipt.allocations, idempotencyKey = $"b01-overpayment-{suffix}"
+        }))
+            Assert.Equal(HttpStatusCode.BadRequest, overpayment.StatusCode);
 
         var editedPlan = await SavePlanAsync(operatorClient, basicPlan with { Price = 125m, NameEn = basicPlan.NameEn + " revised", NameAr = basicPlan.NameAr + " محدث", DisplayOrder = 8802 }, basicPlan.RowVersion);
         var versionTwo = await PublishPlanAsync(operatorClient, editedPlan.Id, editedPlan.RowVersion);
@@ -187,6 +227,14 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             Assert.Equal(scheduledRenewal.Version, replayed.Version);
             AssertDateClose(scheduledRenewal.ValidUntil, replayed.ValidUntil);
         }
+        using (var secondRenewal = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/subscriptions/{negotiated.Id}/renewals", new
+        {
+            expectedVersion = scheduledRenewal.Version, scheduledRenewalBody.startsAt, scheduledRenewalBody.validUntil,
+            scheduledRenewalBody.agreedAmount, scheduledRenewalBody.currencyCode, scheduledRenewalBody.periodUnit, scheduledRenewalBody.periodCount,
+            idempotencyKey = $"b06-overlapping-{suffix}", scheduledRenewalBody.reason
+        }, mfaSecret))
+            Assert.Equal(HttpStatusCode.Conflict, secondRenewal.StatusCode);
+
         using (var persisted = await operatorClient.GetAsync($"/api/v1/admin/subscriptions?customerId={directCustomer.Id}"))
         {
             EnsureStatus(persisted, HttpStatusCode.OK, "Scheduled renewal state was not readable.");
@@ -259,6 +307,12 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             amount = 75m, currencyCode = "EGP", receivedAt = DateTimeOffset.UtcNow.AddMinutes(-1), paymentMethod = "BankTransfer",
             reference = $"b08-partial-{suffix}", note = "Partial installment collection", allocations = new[] { new { installmentId = firstInstallmentId, amount = 75m } }, idempotencyKey = $"b08-receipt-one-{suffix}"
         };
+        using (var unallocated = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/subscriptions/{collectionAgreement.Id}/receipts", new
+        {
+            amount = 80m, partialReceiptBody.currencyCode, partialReceiptBody.receivedAt, partialReceiptBody.paymentMethod,
+            partialReceiptBody.reference, partialReceiptBody.note, partialReceiptBody.allocations, idempotencyKey = $"b08-unallocated-{suffix}"
+        }))
+            Assert.Equal(HttpStatusCode.BadRequest, unallocated.StatusCode);
         Guid partialReceiptId;
         using (var receipt = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/subscriptions/{collectionAgreement.Id}/receipts", partialReceiptBody))
         {
@@ -394,6 +448,22 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             Assert.Equal("Customer", profile.RootElement.GetProperty("customer").GetProperty("status").GetString());
             Assert.Equal(operatorId, profile.RootElement.GetProperty("customer").GetProperty("assignedOperatorId").GetGuid());
             Assert.Equal(2, profile.RootElement.GetProperty("inquiryCount").GetInt32());
+        }
+        // A shared phone belongs to multiple real contacts; it is only a possible duplicate.
+        var sharedPhone = "+2010" + string.Concat(suffix.Take(8).Select(character => (char)('0' + (character % 10))));
+        var requestOne = new { contactName = $"First {suffix}", companyName = "Shared office one", email = (string?)null, phone = sharedPhone, requestType = "Contact", note = (string?)null };
+        var requestTwo = new { contactName = $"Second {suffix}", companyName = "Shared office two", email = (string?)null, phone = sharedPhone, requestType = "Demo", note = (string?)null };
+        using (var first = await SendAsync(operatorClient, HttpMethod.Post, "/api/v1/public/inquiries", requestOne, idempotencyKey: $"b10-shared-a-{suffix}"))
+            EnsureStatus(first, HttpStatusCode.Accepted, "First shared-contact inquiry failed.");
+        using (var second = await SendAsync(operatorClient, HttpMethod.Post, "/api/v1/public/inquiries", requestTwo, idempotencyKey: $"b10-shared-b-{suffix}"))
+            EnsureStatus(second, HttpStatusCode.Accepted, "Second shared-contact inquiry failed.");
+        using (var shared = await operatorClient.GetAsync($"/api/v1/admin/inquiries?search={Uri.EscapeDataString(sharedPhone)}"))
+        {
+            EnsureStatus(shared, HttpStatusCode.OK, "Shared contact inquiries were not readable.");
+            using var rows = JsonDocument.Parse(await shared.Content.ReadAsStreamAsync());
+            var items = rows.RootElement.GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(2, items.Select(item => item.GetProperty("customerId").GetGuid()).Distinct().Count());
+            Assert.Contains(items, item => item.GetProperty("duplicateCandidateCount").GetInt32() == 1);
         }
         using (var revokeTransfer = await SendAsync(operatorClient, HttpMethod.Put, $"/api/v1/admin/operators/{transferOperatorId}/permissions", new { expectedVersion = 1, permissionCodes = Array.Empty<string>(), status = "Revoked", reason = "Mission B test-owned operator fixture cleanup" }, mfaSecret))
             EnsureStatus(revokeTransfer, HttpStatusCode.OK, "Test-owned transfer operator could not be revoked after use.");

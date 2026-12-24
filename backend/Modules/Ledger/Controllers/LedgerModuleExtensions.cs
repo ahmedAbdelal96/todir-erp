@@ -21,6 +21,7 @@ public static class LedgerModuleExtensions
     public static IServiceCollection AddLedgerModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, LedgerModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Ledger.Repositories.LedgerTenantExportRepository>();
         services.AddSingleton<LedgerRepository>();
         services.AddSingleton<LedgerOperationsRepository>();
         services.AddSingleton<LedgerSetupRepository>();

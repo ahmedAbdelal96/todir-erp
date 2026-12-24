@@ -32,6 +32,7 @@ public static class InventoryModuleExtensions
     public static IServiceCollection AddInventoryModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, InventoryModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Inventory.Repositories.InventoryTenantExportRepository>();
         services.AddSingleton<InventoryRepository>();
         services.AddSingleton<InventoryValueCorrectionRepository>();
         services.AddSingleton<InventoryOpeningBatchRepository>();

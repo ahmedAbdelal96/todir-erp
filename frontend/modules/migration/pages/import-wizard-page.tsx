@@ -1,37 +1,20 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ListPage, Surface } from "../../../components/pages/index.ts";
 import { Alert, Button, EmptyState } from "../../../components/primitives/index.ts";
-import { useOptionalPermissions } from "../../../core/runtime/index.ts";
+import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
+import { getAvailableOwnerHandoffs } from "../owner-handoffs.ts";
 
 export interface ImportWizardPageProps {
   readonly onFinish?: (() => void) | undefined;
 }
 
-interface OwnerHubDestination {
-  readonly key: "directory" | "catalog" | "inventory" | "accounting" | "banking" | "organization";
-  readonly path: string;
-  readonly permission: string;
-}
-
-const OWNER_DESTINATIONS: readonly OwnerHubDestination[] = [
-  { key: "organization", path: "/organization", permission: "platform.organization.read" },
-  { key: "directory", path: "/directory", permission: "directory.party.read" },
-  { key: "catalog", path: "/catalog", permission: "catalog.product.read" },
-  { key: "inventory", path: "/inventory", permission: "inventory.stock.read" },
-  { key: "accounting", path: "/accounting", permission: "accounting.journal.read" },
-  { key: "banking", path: "/banking", permission: "banking.account.read" }
-];
-
 export function ImportWizardPage({ onFinish }: ImportWizardPageProps): React.JSX.Element {
   const { t } = useTranslation(["migration", "common"]);
   const navigate = useNavigate();
-  const permissions = useOptionalPermissions();
-
-  const visibleDestinations = OWNER_DESTINATIONS.filter((dest) =>
-    permissions ? permissions.hasPermission(dest.permission) : true
-  );
+  const access = useOutletContext<WorkspaceOutletContext | undefined>()?.effectiveAccess;
+  const visibleDestinations = getAvailableOwnerHandoffs(access);
 
   return (
     <div data-testid="owner-imports-opening-hub">
@@ -39,7 +22,7 @@ export function ImportWizardPage({ onFinish }: ImportWizardPageProps): React.JSX
         title={t("migration:hub.title")}
         subtitle={t("migration:hub.subtitle")}
         primaryAction={
-          onFinish
+          onFinish && visibleDestinations.some(destination => destination.key === "directory")
             ? {
                 label: t("migration:wizard.backToDirectory"),
                 onClick: onFinish,

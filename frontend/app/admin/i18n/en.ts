@@ -710,6 +710,7 @@ export const controlPlaneEn = {
       inventory: "Inventory & Warehouses",
       banking: "Banking & Treasury"
     },
+    handoffs: { ledger: "Accounting — ledger setup", finbase: "Finance Base — currencies", directory: "Directory — party import", catalog: "Catalog — product import", inventory: "Inventory — warehouses and opening balances", banking: "Banking — accounts and cashboxes" },
     applicability: {
       Required: "Required",
       Optional: "Optional",
@@ -737,7 +738,7 @@ export const controlPlaneEn = {
       status: "Status",
       configuredCount: "Configured Records",
       missing: "Missing Facts",
-      handoff: "Tenant Owner Route"
+      handoff: "Customer workspace"
     },
     moduleColumns: {
       module: "Module",
@@ -930,15 +931,21 @@ export const controlPlaneEn = {
     editContactAction: "Edit Contact Details",
     exportTitle: "Limited Data Export (Partial Archive)",
     requestExportAction: "Request Partial Export",
+    retryExportAction: "Retry Export",
+    newExportAction: "Request New Export",
+    exportPending: "Your request is saved. You can leave this page and return while the archive is prepared.",
+    exportFailedMessage: "The export could not be prepared. Please retry or contact support.",
     downloadExportAction: "Download ZIP Archive",
     requestedAt: "Requested At",
     partialExportWarningTitle: "Partial Archive — Not a Complete Company Export",
-    partialExportWarningBody: "This archive includes Platform company structure, Directory parties, and active Catalog products only. Accounting, Inventory, and other module datasets are not included.",
+    partialExportWarningBody: "The archive includes the datasets listed below. A partial archive does not include every record or attachment owned by the company; inspect its coverage before relying on it.",
     exportStatus: {
       Queued: "Queued",
+      Requested: "Queued",
+      Revoked: "Revoked",
       Running: "Running",
       Partial: "Partial Archive Ready",
-      Completed: "Ready (Partial Archive)",
+      Completed: "Archive Ready",
       Failed: "Export Failed"
     },
     coverageStatus: {

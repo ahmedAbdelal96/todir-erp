@@ -139,7 +139,7 @@ export function AdminCollectionDetailDialog({
     if (!subscription) return;
     const firstOpen = adjustableInstallments[0];
     setReceiptAmount(
-      firstOpen ? String(firstOpen.amount - firstOpen.paidAmount) : String(subscription.agreedAmount)
+      firstOpen ? String(firstOpen.amount - firstOpen.paidAmount) : String(detailQuery.data?.outstandingAmount ?? 0)
     );
     setReceiptDate(new Date().toISOString().slice(0, 10));
     setReceiptMethod("BankTransfer");
@@ -182,7 +182,7 @@ export function AdminCollectionDetailDialog({
       await amendInstallmentsMutation.mutateAsync({
         subscriptionId: subscription.id,
         request: {
-          expectedVersion: subscription.version,
+          expectedVersion: detailQuery.data?.subscriptionVersion ?? subscription.version,
           installments: amendRows.map((row) => ({
             dueAt: new Date(`${row.dueAt}T12:00:00.000Z`).toISOString(),
             amount: Number(row.amount) || 0
@@ -207,6 +207,10 @@ export function AdminCollectionDetailDialog({
         amount: Number(val)
       }));
 
+    if (installments.length > 0 && Math.abs(allocations.reduce((total, item) => total + item.amount, 0) - Number(receiptAmount)) > 0.00000001) {
+      setError(t("controlPlane:errors.receiptInvalid"));
+      return;
+    }
     try {
       await recordReceiptMutation.mutateAsync({
         subscriptionId: subscription.id,
@@ -284,7 +288,7 @@ export function AdminCollectionDetailDialog({
 
             {canManage ? (
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                {installments.length === 0 ? (
+                {detailQuery.isSuccess && installments.length === 0 && subscription.agreedAmount > 0 && detailQuery.data.collectedAmount === 0 ? (
                   <Button
                     variant="secondary"
                     size="compact"
@@ -293,7 +297,7 @@ export function AdminCollectionDetailDialog({
                   >
                     {t("controlPlane:collections.detail.createScheduleBtn")}
                   </Button>
-                ) : adjustableInstallments.length > 0 ? (
+                ) : detailQuery.isSuccess && adjustableInstallments.length > 0 ? (
                   <Button
                     variant="secondary"
                     size="compact"
@@ -303,7 +307,8 @@ export function AdminCollectionDetailDialog({
                     {t("controlPlane:collections.detail.amendScheduleBtn")}
                   </Button>
                 ) : null}
-                {subscription.status !== "Ended" && subscription.status !== "Suspended" ? (
+                {detailQuery.isSuccess && (adjustableInstallments.length > 0 ||
+                  (installments.length === 0 && detailQuery.data.outstandingAmount > 0)) ? (
                   <Button
                     variant="primary"
                     size="compact"

@@ -710,6 +710,7 @@ export const controlPlaneAr = {
       inventory: "المخزون والمستودعات",
       banking: "البنوك والخزينة"
     },
+    handoffs: { ledger: "المحاسبة — إعداد دفتر الأستاذ", finbase: "الأساس المالي — العملات", directory: "الدليل — استيراد بيانات الأطراف", catalog: "دليل الأصناف — الاستيراد", inventory: "المخزون — المستودعات وأرصدة أول المدة", banking: "البنوك — الحسابات والصناديق" },
     applicability: {
       Required: "إلزامي",
       Optional: "اختياري",
@@ -737,7 +738,7 @@ export const controlPlaneAr = {
       status: "الحالة",
       configuredCount: "السجلات المهيأة",
       missing: "المتطلبات الناقصة",
-      handoff: "مسار الإعداد لدى العميل"
+      handoff: "مساحة عمل العميل"
     },
     moduleColumns: {
       module: "الوحدة",
@@ -930,15 +931,21 @@ export const controlPlaneAr = {
     editContactAction: "تحديث بيانات التواصل",
     exportTitle: "تصدير البيانات المحدود (أرشيف جزئي)",
     requestExportAction: "طلب تصدير جزئي",
+    retryExportAction: "إعادة محاولة التصدير",
+    newExportAction: "طلب تصدير جديد",
+    exportPending: "تم حفظ طلبك. يمكنك مغادرة الصفحة والعودة إليها بعد تجهيز الأرشيف.",
+    exportFailedMessage: "تعذر تجهيز التصدير. أعد المحاولة أو تواصل مع الدعم.",
     downloadExportAction: "تنزيل ملف ZIP",
     requestedAt: "تاريخ الطلب",
     partialExportWarningTitle: "أرشيف جزئي وليس تصديراً كاملاً للشركة",
-    partialExportWarningBody: "يشمل هذا التصدير بيانات هيكل الشركة والأدلة والمنتجات النشطة فقط، ولا يشمل جميع قيود المحاسبة أو المخزون أو بقية الوحدات.",
+    partialExportWarningBody: "يشمل الأرشيف مجموعات البيانات الموضحة أدناه. لا يحتوي الأرشيف الجزئي على جميع سجلات الشركة ومرفقاتها؛ راجع التغطية قبل الاعتماد عليه.",
     exportStatus: {
       Queued: "في قائمة الانتظار",
+      Requested: "في قائمة الانتظار",
+      Revoked: "ملغى",
       Running: "جارٍ التجهيز",
       Partial: "أرشيف جزئي جاهز",
-      Completed: "جاهز (أرشيف جزئي)",
+      Completed: "الأرشيف جاهز",
       Failed: "فشل التصدير"
     },
     coverageStatus: {

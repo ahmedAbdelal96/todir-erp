@@ -1,6 +1,7 @@
 import React from "react";
 import { Button } from "./button.tsx";
 import clsx from "clsx";
+import { resolvePaginationPages } from "./pagination-logic.ts";
 import { useTranslation } from "react-i18next";
 import { currentIntlLocale } from "../../core/i18n/i18n.ts";
 
@@ -19,7 +20,7 @@ export interface PaginationProps {
 
 export function Pagination({
   page,
-  totalPages = 1,
+  totalPages: explicitTotalPages,
   totalItems,
   pageSize = 20,
   onPageChange,
@@ -30,6 +31,7 @@ export function Pagination({
   className
 }: PaginationProps): React.JSX.Element {
   const { t } = useTranslation("common");
+  const totalPages = resolvePaginationPages(explicitTotalPages, totalItems, pageSize);
   const safePage = Math.max(1, Math.min(page, Math.max(1, totalPages)));
   const canGoPrev = safePage > 1 && !isDisabled;
   const canGoNext = safePage < totalPages && !isDisabled;

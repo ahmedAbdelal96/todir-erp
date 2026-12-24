@@ -21,6 +21,7 @@ public static class PaymentsModuleExtensions
     public static IServiceCollection AddPaymentsModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, PaymentsModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Payments.Repositories.PaymentsTenantExportRepository>();
         services.AddSingleton<PaymentsRepository>();
         services.AddSingleton<PaymentsService>();
         services.AddSingleton<Shared.Contracts.Support.IPaymentsSupportHandoffCapability>(provider => provider.GetRequiredService<PaymentsService>());

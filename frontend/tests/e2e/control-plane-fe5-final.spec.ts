@@ -435,4 +435,72 @@ test.describe("Control Plane FE-5 Final Acceptance & Commercial Corrections", ()
       await employeeContext.close();
     }
   });
+  test("keeps real filtered operator pagination stable beyond the first page", async ({ page }) => {
+    test.setTimeout(120_000);
+    const marker = `PageProof-${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const secret = await loginOperatorWithInMemoryMfa(page, "control-plane-operator@atlas.com", "en", sharedMfaSecret);
+    sharedMfaSecret = secret;
+    const stepCsrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+    const stepUp = await page.request.post("/api/v1/auth/mfa/step-up", {
+      data: { code: generateTotp(secret) },
+      headers: { "X-CSRF-TOKEN": stepCsrf }
+    });
+    expect(stepUp.ok()).toBeTruthy();
+    const created: Array<{ id: string; version: number }> = [];
+    try {
+      // More than one page, all through the real authorized create contract.
+      // Unique fixture names ensure the count does not depend on other tests.
+      for (let index = 0; index < 11; index += 1) {
+        const csrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+        const response = await page.request.post("/api/v1/admin/operators", {
+          data: {
+            name: `${marker} ${index}`,
+            emailPrefix: `${marker.toLowerCase().replace(/-/g, "")}${index}`,
+            permissionCodes: ["control_plane.dashboard.read"],
+            reason: "Control Plane multi-page acceptance fixture"
+          },
+          headers: { "X-CSRF-TOKEN": csrf }
+        });
+        expect(response.ok()).toBeTruthy();
+        const result = (await response.json()) as { id: string; version: number };
+        created.push({ id: result.id, version: result.version });
+      }
+
+      await page.goto("/admin/operators");
+      const surface = page.getByTestId("admin-operators-page");
+      await expect(surface).toBeVisible();
+      const search = surface.getByRole("textbox", { name: "Search by name or email..." });
+      await search.fill(marker);
+      const pagination = surface.locator(".ui-pagination");
+      const rows = surface.locator("tbody tr");
+      await expect(rows).toHaveCount(11);
+      await expect(rows.first()).toContainText(marker);
+      await expect(pagination).toBeVisible();
+      await pagination.locator("select").selectOption("10");
+      await expect(rows).toHaveCount(10);
+      await pagination.getByText("2", { exact: true }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText(marker);
+      // A parent render must not rearm the 300ms search debounce and reset page 2.
+      await page.waitForTimeout(450);
+      await expect(rows).toHaveCount(1);
+      await expect(pagination.locator('[aria-current="page"]')).toHaveText("2");
+    } finally {
+      // Preserve the audit trail but revoke platform access from all test-owned identities.
+      for (const operator of created) {
+        const csrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+        const revoked = await page.request.put(`/api/v1/admin/operators/${operator.id}/permissions`, {
+          data: {
+            expectedVersion: operator.version,
+            permissionCodes: ["control_plane.dashboard.read"],
+            status: "Suspended",
+            reason: "Control Plane multi-page acceptance fixture cleanup"
+          },
+          headers: { "X-CSRF-TOKEN": csrf }
+        });
+        expect(revoked.ok()).toBeTruthy();
+      }
+    }
+  });
+
 });

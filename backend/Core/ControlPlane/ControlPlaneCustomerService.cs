@@ -175,29 +175,86 @@ public sealed class NpgsqlControlPlaneCustomerService(NpgsqlDataSource dataSourc
             throw new ControlPlaneInquiryException("control_plane.offboarding_request_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var customer = await LockAsync(connection, transaction, customerId, cancellationToken);
-        if (customer is null) throw new ControlPlaneInquiryException("control_plane.customer_not_found");
-        if (customer.Status == "FormerCustomer")
+        // Serialize against commercial issuance and restriction changes before locking the customer.
+        await using (var issuance = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
         {
-            await transaction.CommitAsync(cancellationToken);
-            return customer;
+            issuance.Parameters.AddWithValue($"subscription-tenant:{request.TenantId:D}");
+            await issuance.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await NpgsqlControlPlaneAccessRestrictionService.LockTenantAsync(connection, transaction, request.TenantId, cancellationToken);
+        var customer = await LockAsync(connection, transaction, customerId, cancellationToken)
+            ?? throw new ControlPlaneInquiryException("control_plane.customer_not_found");
+        await using (var replay = new NpgsqlCommand("select reason from platform.control_plane_offboarding where customer_id=$1 and tenant_id=$2 and request_version=$3", connection, transaction))
+        {
+            replay.Parameters.AddWithValue(customerId); replay.Parameters.AddWithValue(request.TenantId); replay.Parameters.AddWithValue(request.ExpectedVersion);
+            if (await replay.ExecuteScalarAsync(cancellationToken) is string priorReason)
+            {
+                if (!string.Equals(priorReason, request.Reason.Trim(), StringComparison.Ordinal)) throw new ControlPlaneInquiryException("control_plane.idempotency_conflict", true);
+                await transaction.CommitAsync(cancellationToken);
+                return customer;
+            }
         }
         if (customer.Version != request.ExpectedVersion) throw new ControlPlaneInquiryException("control_plane.customer_version_conflict", true);
-        if (customer.Status is not ("Prospect" or "Customer")) throw new ControlPlaneInquiryException("control_plane.customer_not_active");
         await using (var linked = new NpgsqlCommand("select exists(select 1 from platform.control_plane_subscription where customer_id=$1 and tenant_id=$2 union all select 1 from platform.control_plane_trial where customer_id=$1 and tenant_id=$2)", connection, transaction))
         {
             linked.Parameters.AddWithValue(customerId); linked.Parameters.AddWithValue(request.TenantId);
             if (await linked.ExecuteScalarAsync(cancellationToken) is not true) throw new ControlPlaneInquiryException("control_plane.customer_tenant_mismatch");
         }
-        var now = clock.GetUtcNow();
-        await using (var update = new NpgsqlCommand("update platform.control_plane_customer set status='FormerCustomer',stage='ClosedLost',updated_at=$3,version=version+1 where id=$1 and version=$2", connection, transaction))
+        await using (var pending = new NpgsqlCommand("select exists(select 1 from platform.control_plane_offboarding where tenant_id=$1 and status='Pending')", connection, transaction))
         {
-            update.Parameters.AddWithValue(customerId); update.Parameters.AddWithValue(request.ExpectedVersion); update.Parameters.AddWithValue(now);
+            pending.Parameters.AddWithValue(request.TenantId);
+            if (await pending.ExecuteScalarAsync(cancellationToken) is true) throw new ControlPlaneInquiryException("control_plane.offboarding_pending", true);
+        }
+        var now = clock.GetUtcNow();
+        await NpgsqlControlPlaneAccessRestrictionService.SetWithinTransactionAsync(connection, transaction, actorId, request.TenantId, new(-1, true, request.Reason), now, cancellationToken);
+        // Preserve all prior contractual amounts and historical records, but terminate
+        // current/future access and cancel future renewal intent for this tenant.
+        const string endTrials = """
+            with ended as (
+              update platform.control_plane_trial set status='Ended',version=version+1
+              where customer_id=$1 and tenant_id=$2 and status in ('Active','Scheduled') returning id,expires_at
+            ) insert into platform.control_plane_trial_audit(id,trial_id,actor_identity_id,action,from_expires_at,to_expires_at,reason)
+              select gen_random_uuid(),id,$3,'Ended',expires_at,expires_at,$4 from ended
+            """;
+        const string endSubscriptions = """
+            with ended as (
+              update platform.control_plane_subscription set status='Ended',version=version+1
+              where customer_id=$1 and tenant_id=$2 and status in ('Active','Scheduled','Suspended') returning id
+            ) insert into platform.control_plane_subscription_audit(id,subscription_id,actor_identity_id,action,reason)
+              select gen_random_uuid(),id,$3,'Ended',$4 from ended
+            """;
+        foreach (var sql in new[] { endTrials, endSubscriptions })
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            command.Parameters.AddWithValue(customerId); command.Parameters.AddWithValue(request.TenantId); command.Parameters.AddWithValue(actorId); command.Parameters.AddWithValue(request.Reason.Trim());
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await using (var cancel = new NpgsqlCommand("update platform.control_plane_subscription_renewal r set status='Cancelled' from platform.control_plane_subscription s where s.id=r.subscription_id and s.customer_id=$1 and s.tenant_id=$2 and r.status='Scheduled'", connection, transaction))
+        {
+            cancel.Parameters.AddWithValue(customerId); cancel.Parameters.AddWithValue(request.TenantId);
+            await cancel.ExecuteNonQueryAsync(cancellationToken);
+        }
+        bool hasOtherTerms;
+        await using (var others = new NpgsqlCommand("select exists(select 1 from platform.control_plane_subscription where customer_id=$1 and tenant_id<>$2 and status in ('Active','Scheduled','Suspended') union all select 1 from platform.control_plane_trial where customer_id=$1 and tenant_id<>$2 and status in ('Active','Scheduled'))", connection, transaction))
+        {
+            others.Parameters.AddWithValue(customerId); others.Parameters.AddWithValue(request.TenantId);
+            hasOtherTerms = await others.ExecuteScalarAsync(cancellationToken) is true;
+        }
+        var status = hasOtherTerms ? customer.Status : "FormerCustomer";
+        var stage = hasOtherTerms ? customer.Stage : "ClosedLost";
+        await using (var update = new NpgsqlCommand("update platform.control_plane_customer set status=$3,stage=$4,updated_at=$5,version=version+1 where id=$1 and version=$2", connection, transaction))
+        {
+            update.Parameters.AddWithValue(customerId); update.Parameters.AddWithValue(request.ExpectedVersion); update.Parameters.AddWithValue(status); update.Parameters.AddWithValue(stage); update.Parameters.AddWithValue(now);
             if (await update.ExecuteNonQueryAsync(cancellationToken) != 1) throw new ControlPlaneInquiryException("control_plane.customer_version_conflict", true);
         }
-        await InsertActivityAsync(connection, transaction, customerId, actorId, "Note", $"Commercial termination and safe offboarding: {request.Reason.Trim()}", null, customer.Status, "FormerCustomer", now, cancellationToken);
+        await InsertActivityAsync(connection, transaction, customerId, actorId, "Note", $"Commercial termination and safe offboarding: {request.Reason.Trim()}", null, customer.Status, status, now, cancellationToken);
+        await using (var intent = new NpgsqlCommand("insert into platform.control_plane_offboarding(customer_id,tenant_id,request_version,requested_by,reason) values($1,$2,$3,$4,$5)", connection, transaction))
+        {
+            intent.Parameters.AddWithValue(customerId); intent.Parameters.AddWithValue(request.TenantId); intent.Parameters.AddWithValue(request.ExpectedVersion); intent.Parameters.AddWithValue(actorId); intent.Parameters.AddWithValue(request.Reason.Trim());
+            await intent.ExecuteNonQueryAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
-        return await LoadSummaryAsync(customerId, cancellationToken) ?? throw new ControlPlaneInquiryException("control_plane.customer_not_found");
+        return customer with { Status = status, Stage = stage, UpdatedAt = now, Version = customer.Version + 1 };
     }
 
     private async Task<ControlPlaneCustomerSummary> ChangeAsync(Guid actorId, Guid customerId, long expectedVersion, string field, string? value, string activityType, string? note, CancellationToken cancellationToken)

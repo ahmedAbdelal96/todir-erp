@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { TextField } from "./text-field.tsx";
 import { SearchIcon, CloseIcon } from "./icons.tsx";
 import clsx from "clsx";
@@ -40,13 +40,18 @@ export function SearchField({
   const isControlled = controlledValue !== undefined;
   const currentValue = isControlled ? controlledValue : internalValue;
 
+  // Callback identities change on normal parent renders (e.g. paging). Only a
+  // changed search value should restart the timer and reset the result page.
+  const onSearchRef = useRef(onSearch);
+  useEffect(() => { onSearchRef.current = onSearch; }, [onSearch]);
+
   useEffect(() => {
     if (debounceMs <= 0) return;
     const timer = setTimeout(() => {
-      onSearch?.(currentValue);
+      onSearchRef.current?.(currentValue);
     }, debounceMs);
     return () => clearTimeout(timer);
-  }, [currentValue, debounceMs, onSearch]);
+  }, [currentValue, debounceMs]);
 
   const handleChange = (val: string) => {
     if (!isControlled) {

@@ -21,6 +21,7 @@ public static class InvoicingModuleExtensions
     public static IServiceCollection AddInvoicingModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, InvoicingModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Invoicing.Repositories.InvoicingTenantExportRepository>();
         services.AddSingleton<InvoicingRepository>();
         services.AddSingleton<InvoicingService>();
         services.AddSingleton<InvoicingSalesAnalysisSource>();

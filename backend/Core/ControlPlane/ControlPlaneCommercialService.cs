@@ -60,7 +60,7 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
     public async Task<IReadOnlyList<ControlPlanePlan>> ListPlansAsync(bool includePrivate, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("select p.id,p.code,v.name,p.visibility,p.active,p.published_version,v.price,v.currency_code,v.period_unit,v.period_count,p.version,v.name_ar,v.description_en,v.description_ar,v.display_order from platform.control_plane_plan p join platform.control_plane_plan_version v on v.plan_id=p.id and v.version=p.published_version where p.active and ($1 or p.visibility='Public') order by v.display_order,v.name,p.id", connection);
+        await using var command = new NpgsqlCommand("select p.id,p.code,v.name,p.visibility,p.active,p.published_version,v.price,v.currency_code,v.period_unit,v.period_count,p.version,v.name_ar,v.description_en,v.description_ar,v.display_order from platform.control_plane_plan p join platform.control_plane_plan_version v on v.plan_id=p.id and v.version=p.published_version where p.active and v.status='Published' and ($1 or (p.visibility='Public' and v.visibility='Public')) order by v.display_order,v.name,p.id", connection);
         command.Parameters.AddWithValue(includePrivate);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var result = new List<ControlPlanePlan>();
@@ -446,6 +446,14 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var current = await LoadSubscriptionForUpdateAsync(connection, transaction, subscriptionId, cancellationToken) ?? throw new ControlPlaneCommercialException("control_plane.subscription_not_found");
         if (current.Version != request.ExpectedVersion || current.Status is not ("Expired" or "Active") || request.StartsAt < current.ValidUntil || request.ValidUntil <= request.StartsAt)
             throw new ControlPlaneCommercialException("control_plane.subscription_renewal_conflict", true);
+        // A pending renewal is the next commercial term. A second command with a fresh
+        // idempotency key must not queue an overlapping term while it still exists.
+        await using (var pending = new NpgsqlCommand("select exists(select 1 from platform.control_plane_subscription_renewal where subscription_id=$1 and status='Scheduled')", connection, transaction))
+        {
+            pending.Parameters.AddWithValue(subscriptionId);
+            if (await pending.ExecuteScalarAsync(cancellationToken) is true)
+                throw new ControlPlaneCommercialException("control_plane.subscription_renewal_conflict", true);
+        }
         var previous = current;
         string previousPeriodUnit; int previousPeriodCount;
         await using (var priorTerms = new NpgsqlCommand("select period_unit,period_count from platform.control_plane_subscription where id=$1", connection, transaction))
@@ -514,6 +522,9 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await LockIdempotencyAsync(connection, transaction, $"trial:{tenantId:D}:{key}", cancellationToken);
+        // All first commercial links to a tenant share one lock, including direct sale
+        // and trial conversion, so two different customers cannot both become its owner.
+        await LockIdempotencyAsync(connection, transaction, $"subscription-tenant:{tenantId:D}", cancellationToken);
         await ValidateCustomerTenantAsync(connection, transaction, customerId, tenantId, cancellationToken);
         var requestHash = RequestHash($"{customerId}|{tenantId}|{planId}|{planVersion}|{startsAt:O}|{expiresAt:O}|{JsonSerializer.Serialize(grants)}");
         await using (var prior = new NpgsqlCommand("select id,customer_id,tenant_id,plan_id,plan_version,starts_at,expires_at,status,version,request_hash from platform.control_plane_trial where tenant_id=$1 and idempotency_key=$2 for update", connection, transaction))
@@ -594,7 +605,7 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
             scope.Parameters.AddWithValue(tenantId.ToString());
             await scope.ExecuteNonQueryAsync(cancellationToken);
         }
-        await using var check = new NpgsqlCommand("select exists(select 1 from platform.control_plane_customer c join platform.tenant t on t.id=$2 where c.id=$1 and c.status in ('Prospect','Customer','FormerCustomer') and t.status in ('Provisioning','Active'))", connection, transaction);
+        await using var check = new NpgsqlCommand("select exists(select 1 from platform.control_plane_customer c join platform.tenant t on t.id=$2 where c.id=$1 and c.status in ('Prospect','Customer','FormerCustomer') and t.status in ('Provisioning','Active') and not exists(select 1 from platform.control_plane_provisioning p where p.tenant_id=t.id and p.customer_id is not null and p.customer_id<>c.id) and not exists(select 1 from platform.control_plane_trial r where r.tenant_id=t.id and r.customer_id<>c.id) and not exists(select 1 from platform.control_plane_subscription s where s.tenant_id=t.id and s.customer_id<>c.id))", connection, transaction);
         check.Parameters.AddWithValue(customerId);
         check.Parameters.AddWithValue(tenantId);
         if (!(bool)(await check.ExecuteScalarAsync(cancellationToken) ?? false)) throw new ControlPlaneCommercialException("control_plane.customer_tenant_invalid");

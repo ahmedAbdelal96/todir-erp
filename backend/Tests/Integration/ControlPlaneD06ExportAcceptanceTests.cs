@@ -95,18 +95,35 @@ public sealed partial class ControlPlaneWorkerLifecycleAcceptanceTests
         var job = await request.Content.ReadFromJsonAsync<TenantDataExportJob>() ?? throw new InvalidOperationException("Export request did not return its durable job record.");
         Assert.Equal(tenantA.Id, job.TenantId.Value);
         Assert.Equal(actorId, job.RequestedBy);
+        Assert.Equal("Requested", job.Status);
+        Assert.Null(job.FileId);
+        Assert.Equal(0, job.Attempt);
+        // Run only the test-owned tenant queue; this is the same consumer path used by Quartz.
+        var exports = factory.Services.GetRequiredService<ITenantDataExportOrchestrator>();
+        await exports.ProcessTenantPendingAsync(new TenantId(tenantA.Id));
+        using (var processed = await tenantAdminA.GetAsync($"{requestPath}/{job.Id:D}"))
+        {
+            Ensure(processed, HttpStatusCode.OK, "The queued export status was unavailable after processing.");
+            job = await processed.Content.ReadFromJsonAsync<TenantDataExportJob>() ?? throw new InvalidOperationException("Export status was empty.");
+        }
         if (job.Status == "Failed")
         {
             Assert.Equal("export.file_storage_unavailable", job.FailureCode);
             Assert.Null(job.FileId);
             Assert.Equal(1, job.Attempt);
-            using (var retry = await SendAsync(tenantAdminA, HttpMethod.Post, requestPath, new TenantDataExportRequest(key), tenantMfa, key))
+            using (var retry = await SendAsync(tenantAdminA, HttpMethod.Post, $"{requestPath}/{job.Id:D}/retry", new { }, tenantMfa))
             {
                 Ensure(retry, HttpStatusCode.OK, "A same-key retry did not return its durable failed job state.");
                 var retryJob = await retry.Content.ReadFromJsonAsync<TenantDataExportJob>() ?? throw new InvalidOperationException("Export retry response was empty.");
                 Assert.Equal(job.Id, retryJob.Id);
-                Assert.Equal(2, retryJob.Attempt);
-                Assert.Equal("export.file_storage_unavailable", retryJob.FailureCode);
+                Assert.Equal("Requested", retryJob.Status);
+                Assert.Equal(1, retryJob.Attempt);
+                await exports.ProcessTenantPendingAsync(new TenantId(tenantA.Id));
+                using var retryStatus = await tenantAdminA.GetAsync($"{requestPath}/{job.Id:D}");
+                Ensure(retryStatus, HttpStatusCode.OK, "Export retry status was unavailable.");
+                var retried = await retryStatus.Content.ReadFromJsonAsync<TenantDataExportJob>() ?? throw new InvalidOperationException("Export retry status was empty.");
+                Assert.Equal(2, retried.Attempt);
+                Assert.Equal("export.file_storage_unavailable", retried.FailureCode);
             }
             using var persistedFailure = await tenantAdminA.GetAsync($"{requestPath}/{job.Id:D}");
             Ensure(persistedFailure, HttpStatusCode.OK, "The file-storage failure was not persisted as an inspectable export state.");
@@ -123,6 +140,7 @@ public sealed partial class ControlPlaneWorkerLifecycleAcceptanceTests
         Assert.Equal("Partial", job.Status);
         Assert.Contains(job.Coverage, item => item.DatasetCode == "directory.parties" && item.Status == "Included" && item.RecordCount > 0);
         Assert.Contains(job.Coverage, item => item.OwnerModule == "sales" && item.Status == "Unavailable");
+        Assert.Contains(job.Coverage, item => item.DatasetCode == "sales.commercial_documents" && item.Status == "Included");
 
         using (var replay = await SendAsync(tenantAdminA, HttpMethod.Post, requestPath, new TenantDataExportRequest(key), tenantMfa, key))
         {
@@ -154,6 +172,7 @@ public sealed partial class ControlPlaneWorkerLifecycleAcceptanceTests
             Assert.Equal(job.Sha256, Convert.ToHexStringLower(SHA256.HashData(archiveBytes)));
             using var archiveStream = new MemoryStream(archiveBytes, writable: false);
             using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+            Assert.NotNull(archive.GetEntry("datasets/catalog/catalog.product_master_history.jsonl"));
             var partyEntry = archive.GetEntry("datasets/directory/directory.parties.csv");
             Assert.NotNull(partyEntry);
             using var reader = new StreamReader(partyEntry!.Open(), Encoding.UTF8);
@@ -244,6 +263,11 @@ public sealed partial class ControlPlaneWorkerLifecycleAcceptanceTests
         Assert.True(result.RootElement.GetProperty("businessDataRetained").GetBoolean());
         Assert.True(result.RootElement.GetProperty("supportGrantsRevoked").GetBoolean());
         var reactivationVersion = result.RootElement.GetProperty("customer").GetProperty("version").GetInt64();
+        using var replay = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/customers/{customerId:D}/offboarding",
+            new ControlPlaneCustomerOffboardingRequest(version, tenantId, "D-06 preserve all records and disable access"), mfaSecret);
+        Ensure(replay, HttpStatusCode.OK, "The same offboarding intent could not be replayed.");
+        using var replayResult = JsonDocument.Parse(await replay.Content.ReadAsStreamAsync());
+        Assert.Equal(reactivationVersion, replayResult.RootElement.GetProperty("customer").GetProperty("version").GetInt64());
         using var reactivated = await SendAsync(operatorClient, HttpMethod.Post, $"/api/v1/admin/customers/{customerId:D}/reactivate",
             new { expectedVersion = reactivationVersion }, mfaSecret);
         Ensure(reactivated, HttpStatusCode.OK, "Seller CRM reactivation did not preserve the original commercial record.");

@@ -415,6 +415,9 @@ export interface ControlPlaneCollectionDetail {
   readonly subscriptionId: string;
   readonly installments: readonly CollectionInstallment[];
   readonly receipts: readonly CollectionReceipt[];
+  readonly collectedAmount: number;
+  readonly outstandingAmount: number;
+  readonly subscriptionVersion: number;
 }
 
 export interface ControlPlaneReceiptReversalRequest {
@@ -1666,6 +1669,13 @@ export const controlPlaneApi = {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey }
       }
+    );
+  },
+
+  retryTenantExport(tenantId: string, exportId: string): Promise<TenantDataExportJob> {
+    return httpClient<TenantDataExportJob>(
+      `/api/v1/platform/tenant-commercial/${encodeURIComponent(tenantId)}/exports/${encodeURIComponent(exportId)}/retry`,
+      { method: "POST" }
     );
   },
 

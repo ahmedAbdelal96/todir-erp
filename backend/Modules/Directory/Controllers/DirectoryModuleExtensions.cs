@@ -17,6 +17,7 @@ public static class DirectoryModuleExtensions
     public static IServiceCollection AddDirectoryModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, DirectoryModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Directory.Repositories.DirectoryTenantExportRepository>();
         services.AddSingleton<Repositories.DirectoryRepository>();
         services.AddSingleton<Repositories.DirectoryAdvancedRepository>();
         services.AddSingleton<DirectoryService>();

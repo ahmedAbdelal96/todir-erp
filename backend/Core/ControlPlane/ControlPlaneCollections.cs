@@ -11,7 +11,7 @@ public sealed record RecordCollectionReceiptRequest(decimal Amount, string Curre
 public sealed record CollectionInstallment(Guid Id, int Sequence, DateTimeOffset DueAt, decimal Amount, decimal PaidAmount, string Status);
 public sealed record CollectionReceipt(Guid Id, Guid SubscriptionId, decimal Amount, string CurrencyCode, DateTimeOffset ReceivedAt, string PaymentMethod, string? Reference, string Status, long Version);
 public sealed record ControlPlaneCollectionSummary(Guid SubscriptionId, Guid CustomerId, string CustomerName, string PlanName, string CurrencyCode, decimal AgreedAmount, decimal CollectedAmount, decimal OutstandingAmount, DateTimeOffset? DueAt, string Status, IReadOnlyList<CollectionInstallment> Installments);
-public sealed record ControlPlaneCollectionDetail(Guid SubscriptionId, IReadOnlyList<CollectionInstallment> Installments, IReadOnlyList<CollectionReceipt> Receipts);
+public sealed record ControlPlaneCollectionDetail(Guid SubscriptionId, IReadOnlyList<CollectionInstallment> Installments, IReadOnlyList<CollectionReceipt> Receipts, decimal CollectedAmount = 0m, decimal OutstandingAmount = 0m, long SubscriptionVersion = 0);
 public sealed class ControlPlaneCollectionException(string code, bool conflict = false) : Exception(code) { public string Code { get; } = code; public bool Conflict { get; } = conflict; }
 
 public interface IControlPlaneCollections
@@ -28,11 +28,40 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
 {
     public async Task<IReadOnlyList<ControlPlaneCollectionSummary>> ListAsync(string? status, DateTimeOffset? dueBefore, string? currencyCode, int page, int pageSize, CancellationToken cancellationToken = default)
     {
-        if (page < 1 || pageSize is < 1 or > 100 || status is not null and not ("Due" or "PartiallyPaid" or "Paid" or "Overdue") || currencyCode is not null && (currencyCode.Length != 3 || currencyCode.Any(character => !char.IsAsciiLetter(character)))) throw new ControlPlaneCollectionException("control_plane.collection_filter_invalid");
+        if (page < 1 || page > 100_000 || pageSize is < 1 or > 100 || status is not null and not ("Due" or "PartiallyPaid" or "Paid" or "Overdue") || currencyCode is not null && (currencyCode.Length != 3 || currencyCode.Any(character => !char.IsAsciiLetter(character)))) throw new ControlPlaneCollectionException("control_plane.collection_filter_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        const string statusExpr = "case when count(i.id)>0 and coalesce(sum(i.amount-i.paid_amount),0)=0 then 'Paid' when bool_or(i.due_at<now() and i.paid_amount<i.amount) then 'Overdue' when coalesce(sum(i.paid_amount),0)>0 and coalesce(sum(i.amount-i.paid_amount),s.agreed_amount)>0 then 'PartiallyPaid' else 'Due' end";
-        const string nextDueExpr = "coalesce(min(i.due_at) filter (where i.paid_amount<i.amount), case when count(i.id)=0 then s.valid_until else null end)";
-        var sql = $"select s.id,s.customer_id,c.contact_name,p.name,s.currency_code,s.agreed_amount,coalesce(sum(i.paid_amount),0),coalesce(sum(i.amount-i.paid_amount),s.agreed_amount),{nextDueExpr},{statusExpr} from platform.control_plane_subscription s join platform.control_plane_customer c on c.id=s.customer_id join platform.control_plane_plan p on p.id=s.plan_id left join platform.control_plane_collection_installment i on i.subscription_id=s.id where s.status in ('Active','Scheduled','Expired') and ($2::timestamptz is null or exists(select 1 from platform.control_plane_collection_installment x where x.subscription_id=s.id and x.due_at<=$2 and x.paid_amount<x.amount)) and ($3::text is null or s.currency_code=$3) group by s.id,s.customer_id,c.contact_name,p.name,s.currency_code,s.agreed_amount,s.valid_until having ($1::text is null or $1={statusExpr}) order by {nextDueExpr} nulls last,s.id limit $4 offset $5";
+        // Receipts are the cash truth; installments describe due dates and allocations.
+        // A direct payment without a schedule must still reduce outstanding, and a
+        // suspended/ended access term must not hide its commercial debt.
+        const string sql = """
+            with balances as (
+                select s.id, s.customer_id, coalesce(nullif(btrim(c.company_name),''),c.contact_name) customer_name,
+                    v.name plan_name, s.currency_code, s.agreed_amount,
+                    received.collected_amount,
+                    greatest(s.agreed_amount-received.collected_amount,0) outstanding_amount,
+                    installments.next_due,
+                    case when received.collected_amount>=s.agreed_amount then 'Paid'
+                         when installments.overdue then 'Overdue'
+                         when received.collected_amount>0 then 'PartiallyPaid' else 'Due' end status
+                from platform.control_plane_subscription s
+                join platform.control_plane_customer c on c.id=s.customer_id
+                join platform.control_plane_plan_version v on v.plan_id=s.plan_id and v.version=s.plan_version
+                cross join lateral (
+                    select coalesce(sum(r.amount),0) collected_amount
+                    from platform.control_plane_collection_receipt r
+                    where r.subscription_id=s.id and r.status='Received' and r.currency_code=s.currency_code
+                ) received
+                cross join lateral (
+                    select min(i.due_at) filter (where i.paid_amount<i.amount) next_due,
+                        coalesce(bool_or(i.due_at<now() and i.paid_amount<i.amount),false) overdue
+                    from platform.control_plane_collection_installment i where i.subscription_id=s.id
+                ) installments
+                where ($3::text is null or s.currency_code=$3)
+            )
+            select id,customer_id,customer_name,plan_name,currency_code,agreed_amount,collected_amount,outstanding_amount,next_due,status
+            from balances where ($1::text is null or status=$1) and ($2::timestamptz is null or next_due<=$2)
+            order by next_due nulls last,id limit $4 offset $5
+            """;
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue((object?)status ?? DBNull.Value); command.Parameters.AddWithValue((object?)dueBefore ?? DBNull.Value); command.Parameters.AddWithValue((object?)currencyCode?.ToUpperInvariant() ?? DBNull.Value); command.Parameters.AddWithValue(pageSize); command.Parameters.AddWithValue((page - 1) * pageSize);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -44,12 +73,24 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
     public async Task<ControlPlaneCollectionDetail?> LoadAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using (var exists = new NpgsqlCommand("select exists(select 1 from platform.control_plane_subscription where id=$1)", connection)) { exists.Parameters.AddWithValue(subscriptionId); if (!(bool)(await exists.ExecuteScalarAsync(cancellationToken) ?? false)) return null; }
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        decimal collectedAmount, outstandingAmount;
+        long subscriptionVersion;
+        await using (var balance = new NpgsqlCommand("select s.agreed_amount,coalesce((select sum(r.amount) from platform.control_plane_collection_receipt r where r.subscription_id=s.id and r.status='Received' and r.currency_code=s.currency_code),0),s.version from platform.control_plane_subscription s where s.id=$1", connection, transaction))
+        {
+            balance.Parameters.AddWithValue(subscriptionId);
+            await using var reader = await balance.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) return null;
+            collectedAmount = reader.GetDecimal(1);
+            outstandingAmount = Math.Max(0m, reader.GetDecimal(0)-collectedAmount);
+            subscriptionVersion = reader.GetInt64(2);
+        }
         var installments = new List<CollectionInstallment>();
-        await using (var command = new NpgsqlCommand("select id,sequence_number,due_at,amount,paid_amount,status from platform.control_plane_collection_installment where subscription_id=$1 order by sequence_number", connection)) { command.Parameters.AddWithValue(subscriptionId); await using var reader = await command.ExecuteReaderAsync(cancellationToken); while (await reader.ReadAsync(cancellationToken)) installments.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetFieldValue<DateTimeOffset>(2),reader.GetDecimal(3),reader.GetDecimal(4),reader.GetString(5))); }
+        await using (var command = new NpgsqlCommand("select id,sequence_number,due_at,amount,paid_amount,case when paid_amount=amount then 'Paid' when due_at<now() then 'Overdue' when paid_amount>0 then 'PartiallyPaid' else 'Due' end from platform.control_plane_collection_installment where subscription_id=$1 order by sequence_number", connection, transaction)) { command.Parameters.AddWithValue(subscriptionId); await using var reader = await command.ExecuteReaderAsync(cancellationToken); while (await reader.ReadAsync(cancellationToken)) installments.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetFieldValue<DateTimeOffset>(2),reader.GetDecimal(3),reader.GetDecimal(4),reader.GetString(5))); }
         var receipts = new List<CollectionReceipt>();
-        await using (var command = new NpgsqlCommand("select id,subscription_id,amount,currency_code,received_at,payment_method,reference,status,version from platform.control_plane_collection_receipt where subscription_id=$1 order by received_at desc,id desc limit 500", connection)) { command.Parameters.AddWithValue(subscriptionId); await using var reader = await command.ExecuteReaderAsync(cancellationToken); while (await reader.ReadAsync(cancellationToken)) receipts.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetDecimal(2),reader.GetString(3).Trim(),reader.GetFieldValue<DateTimeOffset>(4),reader.GetString(5),reader.IsDBNull(6) ? null : reader.GetString(6),reader.GetString(7),reader.GetInt64(8))); }
-        return new(subscriptionId, installments, receipts);
+        await using (var command = new NpgsqlCommand("select id,subscription_id,amount,currency_code,received_at,payment_method,reference,status,version from platform.control_plane_collection_receipt where subscription_id=$1 order by received_at desc,id desc limit 500", connection, transaction)) { command.Parameters.AddWithValue(subscriptionId); await using var reader = await command.ExecuteReaderAsync(cancellationToken); while (await reader.ReadAsync(cancellationToken)) receipts.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetDecimal(2),reader.GetString(3).Trim(),reader.GetFieldValue<DateTimeOffset>(4),reader.GetString(5),reader.IsDBNull(6) ? null : reader.GetString(6),reader.GetString(7),reader.GetInt64(8))); }
+        await transaction.CommitAsync(cancellationToken);
+        return new(subscriptionId, installments, receipts, collectedAmount, outstandingAmount, subscriptionVersion);
     }
 
     public async Task<IReadOnlyList<CollectionInstallment>> CreateScheduleAsync(Guid actorId, Guid subscriptionId, IReadOnlyList<CollectionInstallmentRequest> schedule, CancellationToken cancellationToken = default)
@@ -60,6 +101,14 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
         var amount = await contract.ExecuteScalarAsync(cancellationToken) as decimal? ?? throw new ControlPlaneCollectionException("control_plane.subscription_not_found");
         if (schedule.Sum(item => item.Amount) != amount) throw new ControlPlaneCollectionException("control_plane.installment_sum_must_match_agreement");
         await using (var count = new NpgsqlCommand("select count(*) from platform.control_plane_collection_installment where subscription_id=$1", connection, transaction)) { count.Parameters.AddWithValue(subscriptionId); if (Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) != 0) throw new ControlPlaneCollectionException("control_plane.installment_schedule_exists", true); }
+        // A direct receipt has no allocation history to migrate into a new schedule.
+        // Refuse to overwrite that accounting context; it must be explicitly corrected first.
+        await using (var received = new NpgsqlCommand("select exists(select 1 from platform.control_plane_collection_receipt where subscription_id=$1 and status='Received')", connection, transaction))
+        {
+            received.Parameters.AddWithValue(subscriptionId);
+            if (await received.ExecuteScalarAsync(cancellationToken) is true)
+                throw new ControlPlaneCollectionException("control_plane.installment_schedule_exists", true);
+        }
         var result = new List<CollectionInstallment>();
         for (var index = 0; index < schedule.Count; index++)
         {
@@ -112,7 +161,7 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
 
     public async Task<CollectionReceipt> RecordReceiptAsync(Guid actorId, Guid subscriptionId, RecordCollectionReceiptRequest request, CancellationToken cancellationToken = default)
     {
-        if (actorId == Guid.Empty || request.Amount <= 0 || request.CurrencyCode.Length != 3 || request.CurrencyCode.Any(character => !char.IsAsciiLetter(character)) || request.PaymentMethod is not ("Cash" or "BankTransfer" or "Card" or "Other") || request.Reference?.Length > 160 || request.Note?.Length > 1000 || request.Allocations is null || request.Allocations.Count > 120 || request.Allocations.Any(item => item.Amount <= 0) || request.Allocations.Sum(item => item.Amount) > request.Amount || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length is < 8 or > 128) throw new ControlPlaneCollectionException("control_plane.receipt_invalid");
+        if (actorId == Guid.Empty || request.Amount <= 0 || string.IsNullOrWhiteSpace(request.CurrencyCode) || request.CurrencyCode.Length != 3 || request.CurrencyCode.Any(character => !char.IsAsciiLetter(character)) || request.PaymentMethod is not ("Cash" or "BankTransfer" or "Card" or "Other") || request.Reference?.Length > 160 || request.Note?.Length > 1000 || request.Allocations is null || request.Allocations.Count > 120 || request.Allocations.Any(item => item.InstallmentId == Guid.Empty || item.Amount <= 0) || request.Allocations.Select(item => item.InstallmentId).Distinct().Count() != request.Allocations.Count || request.Allocations.Sum(item => item.Amount) > request.Amount || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length is < 8 or > 128) throw new ControlPlaneCollectionException("control_plane.receipt_invalid");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Amount}|{request.CurrencyCode.ToUpperInvariant()}|{request.ReceivedAt:O}|{request.PaymentMethod}|{request.Reference}|{request.Note}|{string.Join(',', request.Allocations.OrderBy(item => item.InstallmentId).Select(item => $"{item.InstallmentId}:{item.Amount}"))}"))).ToLowerInvariant();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken); await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var acquire = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction)) { acquire.Parameters.AddWithValue($"receipt:{subscriptionId:D}:{request.IdempotencyKey}"); await acquire.ExecuteNonQueryAsync(cancellationToken); }
@@ -121,7 +170,27 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
             prior.Parameters.AddWithValue(subscriptionId); prior.Parameters.AddWithValue(request.IdempotencyKey); await using var reader = await prior.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken)) { var existing = new CollectionReceipt(reader.GetGuid(0), subscriptionId, reader.GetDecimal(1), reader.GetString(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetInt64(7)); var oldHash = reader.GetString(8); await reader.DisposeAsync(); if (oldHash != hash) throw new ControlPlaneCollectionException("control_plane.idempotency_conflict", true); await transaction.CommitAsync(cancellationToken); return existing; }
         }
-        await using (var contract = new NpgsqlCommand("select currency_code,status from platform.control_plane_subscription where id=$1 for update", connection, transaction)) { contract.Parameters.AddWithValue(subscriptionId); await using var reader = await contract.ExecuteReaderAsync(cancellationToken); if (!await reader.ReadAsync(cancellationToken)) throw new ControlPlaneCollectionException("control_plane.subscription_not_found"); if (!string.Equals(reader.GetString(0).Trim(), request.CurrencyCode, StringComparison.OrdinalIgnoreCase) || reader.GetString(1) is "Ended" or "Suspended") throw new ControlPlaneCollectionException("control_plane.receipt_currency_or_status_invalid"); }
+        decimal agreedAmount;
+        await using (var contract = new NpgsqlCommand("select currency_code,agreed_amount from platform.control_plane_subscription where id=$1 for update", connection, transaction))
+        {
+            contract.Parameters.AddWithValue(subscriptionId);
+            await using var reader = await contract.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) throw new ControlPlaneCollectionException("control_plane.subscription_not_found");
+            if (!string.Equals(reader.GetString(0).Trim(), request.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                throw new ControlPlaneCollectionException("control_plane.receipt_currency_or_status_invalid");
+            agreedAmount = reader.GetDecimal(1);
+        }
+        await using (var balance = new NpgsqlCommand("select exists(select 1 from platform.control_plane_collection_installment where subscription_id=$1),coalesce(sum(amount),0) from platform.control_plane_collection_receipt where subscription_id=$1 and status='Received' and currency_code=$2", connection, transaction))
+        {
+            balance.Parameters.AddWithValue(subscriptionId); balance.Parameters.AddWithValue(request.CurrencyCode.ToUpperInvariant());
+            await using var reader = await balance.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) throw new ControlPlaneCollectionException("control_plane.receipt_invalid");
+            var hasSchedule = reader.GetBoolean(0);
+            var collectedAmount = reader.GetDecimal(1);
+            if (request.Amount > agreedAmount-collectedAmount ||
+                (hasSchedule ? request.Allocations.Sum(item => item.Amount) != request.Amount : request.Allocations.Count != 0))
+                throw new ControlPlaneCollectionException("control_plane.receipt_invalid");
+        }
         var id = Guid.CreateVersion7();
         await using (var insert = new NpgsqlCommand("insert into platform.control_plane_collection_receipt(id,subscription_id,amount,currency_code,received_at,payment_method,reference,note,idempotency_key,request_hash,status,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Received',$11)", connection, transaction)) { insert.Parameters.AddWithValue(id); insert.Parameters.AddWithValue(subscriptionId); insert.Parameters.AddWithValue(request.Amount); insert.Parameters.AddWithValue(request.CurrencyCode.ToUpperInvariant()); insert.Parameters.AddWithValue(request.ReceivedAt); insert.Parameters.AddWithValue(request.PaymentMethod); insert.Parameters.AddWithValue((object?)request.Reference ?? DBNull.Value); insert.Parameters.AddWithValue((object?)request.Note ?? DBNull.Value); insert.Parameters.AddWithValue(request.IdempotencyKey); insert.Parameters.AddWithValue(hash); insert.Parameters.AddWithValue(actorId); await insert.ExecuteNonQueryAsync(cancellationToken); }
         foreach (var allocation in request.Allocations)
@@ -138,9 +207,16 @@ public sealed class NpgsqlControlPlaneCollections(NpgsqlDataSource dataSource, T
     {
         if (actorId == Guid.Empty || expectedVersion < 1 || string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500) throw new ControlPlaneCollectionException("control_plane.receipt_correction_invalid");
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken); await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        // Serialize every balance-changing operation under the same subscription row.
+        // This prevents a reversal racing new settlement or schedule changes.
+        await using (var contract = new NpgsqlCommand("select s.id from platform.control_plane_subscription s join platform.control_plane_collection_receipt r on r.subscription_id=s.id where r.id=$1 for update of s", connection, transaction))
+        {
+            contract.Parameters.AddWithValue(receiptId);
+            if (await contract.ExecuteScalarAsync(cancellationToken) is null) throw new ControlPlaneCollectionException("control_plane.receipt_version_conflict", true);
+        }
         await using var update = new NpgsqlCommand("update platform.control_plane_collection_receipt set status='Reversed',version=version+1 where id=$1 and status='Received' and version=$2 returning id", connection, transaction); update.Parameters.AddWithValue(receiptId); update.Parameters.AddWithValue(expectedVersion);
         if (await update.ExecuteScalarAsync(cancellationToken) is null) throw new ControlPlaneCollectionException("control_plane.receipt_version_conflict", true);
-        await using (var allocations = new NpgsqlCommand("update platform.control_plane_collection_installment i set paid_amount=i.paid_amount-a.amount,version=i.version+1,status=case when i.paid_amount-a.amount=0 and i.due_at<now() then 'Overdue' when i.paid_amount-a.amount=0 then 'Due' else 'PartiallyPaid' end from platform.control_plane_collection_allocation a where a.receipt_id=$1 and i.id=a.installment_id", connection, transaction)) { allocations.Parameters.AddWithValue(receiptId); await allocations.ExecuteNonQueryAsync(cancellationToken); }
+        await using (var allocations = new NpgsqlCommand("update platform.control_plane_collection_installment i set paid_amount=i.paid_amount-a.amount,version=i.version+1,status=case when i.due_at<now() then 'Overdue' when i.paid_amount-a.amount=0 then 'Due' else 'PartiallyPaid' end from platform.control_plane_collection_allocation a where a.receipt_id=$1 and i.id=a.installment_id", connection, transaction)) { allocations.Parameters.AddWithValue(receiptId); await allocations.ExecuteNonQueryAsync(cancellationToken); }
         await using (var audit = new NpgsqlCommand("insert into platform.control_plane_collection_correction(id,receipt_id,actor_identity_id,correction_type,reason) values($1,$2,$3,'Reversed',$4)", connection, transaction)) { audit.Parameters.AddWithValue(Guid.CreateVersion7()); audit.Parameters.AddWithValue(receiptId); audit.Parameters.AddWithValue(actorId); audit.Parameters.AddWithValue(reason.Trim()); await audit.ExecuteNonQueryAsync(cancellationToken); }
         await transaction.CommitAsync(cancellationToken);
     }

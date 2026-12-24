@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ImportJob, FieldMapping } from "../public.ts";
+import { getAvailableOwnerHandoffs } from "../owner-handoffs.ts";
+import type { EffectiveAccess } from "../../../core/runtime/effective-access.ts";
 
 describe("F21 — Import Wizard Reference Validation", () => {
   it("structures multi-step field mappings safely", () => {
@@ -43,5 +45,27 @@ describe("F21 — Import Wizard Reference Validation", () => {
     assert.equal(job.errorCount, 20);
     assert.equal(job.errors.length, 1);
     assert.equal(job.errors[0]?.row, 42);
+  });
+});
+
+describe("Owner imports and opening handoff access", () => {
+  const access: EffectiveAccess = {
+    tenantId: "tenant-a", membershipId: "member-a", legalEntityId: "entity-a",
+    isSuper: false, version: "1",
+    permissions: ["directory.party.read", "directory.import", "banking.accounts.read", "ledger.account.read", "inventory.stock.read", "inventory.opening.manage"],
+    entitledModules: ["directory", "banking", "ledger", "inventory"],
+    moduleStatuses: { directory: "Active", banking: "Active", ledger: "Active", inventory: "Active" }
+  };
+
+  it("uses live permission names and real owner routes", () => {
+    const paths = getAvailableOwnerHandoffs(access).map(destination => destination.path);
+    assert.deepEqual(paths, ["/directory", "/inventory?view=opening", "/accounting", "/banking/accounts"]);
+  });
+
+  it("never shows an import on missing context, read-only lifecycle or absent entitlement", () => {
+    assert.deepEqual(getAvailableOwnerHandoffs(undefined), []);
+    const changed = { ...access, entitledModules: ["directory", "ledger"], moduleStatuses: { directory: "ReadOnly", ledger: "Active" } };
+    assert.deepEqual(getAvailableOwnerHandoffs(changed).map(destination => destination.path), ["/accounting"]);
+    assert.equal(getAvailableOwnerHandoffs({ ...access, permissions: ["directory.party.read"] }).length, 0);
   });
 });

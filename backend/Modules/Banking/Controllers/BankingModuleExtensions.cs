@@ -20,6 +20,7 @@ public static class BankingModuleExtensions
     public static IServiceCollection AddBankingModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, BankingModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Banking.Repositories.BankingTenantExportRepository>();
         services.AddSingleton<BankingRepository>();
         services.AddSingleton<BankingService>();
         services.AddSingleton<IBankingTreasuryAccountCapability>(provider => provider.GetRequiredService<BankingService>());

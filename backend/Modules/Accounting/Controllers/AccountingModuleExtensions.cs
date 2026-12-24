@@ -16,6 +16,7 @@ public static class AccountingModuleExtensions
     public static IServiceCollection AddAccountingModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, AccountingModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Accounting.Repositories.AccountingTenantExportRepository>();
         services.AddSingleton<AccountingRepository>();
         services.AddSingleton<AccountingService>();
         return services;

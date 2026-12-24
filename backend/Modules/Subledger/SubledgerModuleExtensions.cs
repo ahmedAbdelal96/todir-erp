@@ -13,6 +13,7 @@ public static class SubledgerModuleExtensions
     public static IServiceCollection AddSubledgerModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, SubledgerModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Subledger.Repositories.SubledgerTenantExportRepository>();
         services.AddSingleton<SubledgerRepository>();
         services.AddSingleton<SubledgerService>();
         services.AddSingleton<ITransactionalSubledgerOpenItemCapability, SubledgerTransactionCapability>();

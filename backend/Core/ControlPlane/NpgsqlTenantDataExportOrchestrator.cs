@@ -54,8 +54,73 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
             await transaction.CommitAsync(cancellationToken);
         }
 
-        if (job.Status is "Requested" or "Running") job = await RunAsync(tenantId, requesterId, job.Id, cancellationToken);
+        // The committed request is the queue. HTTP never builds the archive.
         return job;
+    }
+
+    // Discover only tenant identifiers from the Platform owner, then use the same
+    // RLS context as an authenticated tenant for every queue operation.
+    public async Task ProcessPendingAsync(CancellationToken cancellationToken = default)
+    {
+        var after = Guid.Empty;
+        while (true)
+        {
+            var tenants = new List<Guid>();
+            await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+            await using (var command = new NpgsqlCommand("select id from platform.tenant where id>$1 order by id limit 100", connection))
+            {
+                command.Parameters.AddWithValue(after);
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken)) tenants.Add(reader.GetGuid(0));
+            }
+            if (tenants.Count == 0) return;
+            foreach (var tenant in tenants)
+                await ProcessTenantPendingAsync(new(tenant), cancellationToken);
+            after = tenants[^1];
+        }
+    }
+
+    public async Task ProcessTenantPendingAsync(TenantId tenantId, CancellationToken cancellationToken = default)
+    {
+        var jobs = new List<(Guid Id, Guid Requester)>();
+        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+            // A crashed final attempt is terminal; an explicit new request is required.
+            await using (var exhausted = new NpgsqlCommand("update platform.tenant_data_export_job set status='Failed',failure_code='export.attempts_exhausted',completed_at=now(),lease_token=null,lease_until=null where tenant_id=$1 and status='Running' and lease_until<=now() and attempt>=3", connection, transaction))
+            {
+                exhausted.Parameters.AddWithValue(tenantId.Value);
+                await exhausted.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await using (var select = new NpgsqlCommand("select id,requested_by from platform.tenant_data_export_job where tenant_id=$1 and attempt<3 and (status='Requested' or (status='Running' and lease_until<=now())) order by requested_at,id limit 3", connection, transaction))
+            {
+                select.Parameters.AddWithValue(tenantId.Value);
+                await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken)) jobs.Add((reader.GetGuid(0),reader.GetGuid(1)));
+            }
+            await transaction.CommitAsync(cancellationToken);
+        }
+        foreach (var job in jobs)
+            await RunAsync(tenantId, job.Requester, job.Id, cancellationToken);
+    }
+
+    public async Task<TenantDataExportJob> RetryAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || exportId == Guid.Empty) throw new TenantDataExportException("platform.tenant_export_request_invalid");
+        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+            await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status='Requested',completed_at=null,failure_code=null,coverage='[]'::jsonb where tenant_id=$1 and id=$2 and status='Failed' and attempt<3", connection, transaction);
+            update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId);
+            if (await update.ExecuteNonQueryAsync(cancellationToken) == 1)
+                await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "Human", requesterId, null,
+                    "platform", "platform.tenant_export.retried", "tenant_data_export_job", exportId, null, null, null,
+                    "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), clock.GetUtcNow(), null), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
     }
 
     public Task<TenantDataExportJob?> GetAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default)
@@ -81,8 +146,7 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
     {
         var job = await LoadAsync(tenantId, requesterId, exportId, cancellationToken);
         if (job is not { Status: "Completed" or "Partial", FileId: not null }) return null;
-        var content = await files.ReadAsync(tenantId, exportId, job.FileId.Value, cancellationToken);
-        return content is null ? null : new MemoryStream(content, writable: false);
+        return await files.ReadAsync(tenantId, exportId, job.FileId.Value, cancellationToken);
     }
 
     private async Task<TenantDataExportJob> RunAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken)
@@ -92,7 +156,7 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
-            await using var claim = new NpgsqlCommand("update platform.tenant_data_export_job set status='Running',attempt=attempt+1,lease_token=$3,lease_until=now()+interval '5 minutes',started_at=now(),failure_code=null where tenant_id=$1 and id=$2 and (status='Requested' or (status='Running' and lease_until<=now())) returning id", connection, transaction);
+            await using var claim = new NpgsqlCommand("update platform.tenant_data_export_job set status='Running',attempt=attempt+1,lease_token=$3,lease_until=now()+interval '5 minutes',started_at=now(),failure_code=null where tenant_id=$1 and id=$2 and attempt<3 and (status='Requested' or (status='Running' and lease_until<=now())) returning id", connection, transaction);
             claim.Parameters.AddWithValue(tenantId.Value); claim.Parameters.AddWithValue(exportId); claim.Parameters.AddWithValue(leaseToken);
             var claimed = await claim.ExecuteScalarAsync(cancellationToken) is not null;
             await transaction.CommitAsync(cancellationToken);
@@ -101,35 +165,46 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
 
         var asOf = clock.GetUtcNow();
         var results = new List<TenantExportDatasetResult>();
-        byte[] archive;
+        await using var archive = new TenantExportSpool(NpgsqlGeneratedTenantExportFileStore.MaximumExportBytes);
         try
         {
-            await using var output = new BoundedMemoryStream(NpgsqlGeneratedTenantExportFileStore.MaximumExportBytes);
-            using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+            long remainingDatasetBytes = 2L * 1024 * 1024 * 1024;
+            using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
             {
                 var providers = contributions.OrderBy(item => item.OwnerModule, StringComparer.Ordinal).ThenBy(item => item.DatasetCode, StringComparer.Ordinal).ToArray();
-                var registeredOwners = providers.Select(item => item.OwnerModule).ToHashSet(StringComparer.Ordinal);
+                var completeOwners = providers.Where(item => item.CoversEntireOwner).Select(item => item.OwnerModule).ToHashSet(StringComparer.Ordinal);
                 foreach (var provider in providers)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (!await RefreshLeaseAsync(tenantId, exportId, leaseToken, cancellationToken))
+                        throw new TenantDataExportException("platform.tenant_export_lease_lost", true);
                     var entry = zip.CreateEntry($"datasets/{provider.OwnerModule}/{provider.DatasetCode}.{provider.FileExtension}", CompressionLevel.Fastest);
                     try
                     {
                         await using var entryStream = entry.Open();
-                        using var hashingStream = new HashingWriteStream(entryStream);
-                        var count = await provider.WriteAsync(tenantId, hashingStream, cancellationToken);
-                        results.Add(new(provider.DatasetCode, provider.OwnerModule, count, hashingStream.BytesWritten,
-                            hashingStream.GetHash(), "Included"));
+                        using var hashingStream = new HashingWriteStream(entryStream, remainingDatasetBytes);
+                        try
+                        {
+                            var count = await provider.WriteAsync(tenantId, hashingStream, cancellationToken);
+                            results.Add(new(provider.DatasetCode, provider.OwnerModule, count, hashingStream.BytesWritten,
+                                hashingStream.GetHash(), "Included"));
+                        }
+                        finally { remainingDatasetBytes -= hashingStream.BytesWritten; }
                     }
                     catch (OperationCanceledException) { throw; }
+                    catch (TenantExportSizeLimitException) { throw; }
                     catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
                     {
                         results.Add(new(provider.DatasetCode, provider.OwnerModule, 0, 0, string.Empty, "Failed", SafeFailure(exception)));
                     }
                 }
 
-                foreach (var module in modules.Select(item => item.Manifest).Where(item => item.Id is not "platform-kernel" and not "platform").DistinctBy(item => item.Id, StringComparer.Ordinal).OrderBy(item => item.Id, StringComparer.Ordinal))
-                    if (!registeredOwners.Contains(module.Id)) results.Add(new($"{module.Id}.unavailable", module.Id, 0, 0, string.Empty, "Unavailable", "export.owner_contract_unavailable"));
+                var expectedOwners = modules.Select(item => item.Manifest.Id)
+                    .Where(id => id != "platform-kernel").Append("platform")
+                    .Concat(providers.Select(item => item.OwnerModule)).Distinct(StringComparer.Ordinal);
+                foreach (var owner in expectedOwners.OrderBy(id => id, StringComparer.Ordinal))
+                    if (!completeOwners.Contains(owner))
+                        results.Add(new($"{owner}.unavailable", owner, 0, 0, string.Empty, "Unavailable", "export.owner_coverage_incomplete"));
 
                 var manifest = new
                 {
@@ -144,7 +219,8 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
                 await using var manifestStream = manifestEntry.Open();
                 await JsonSerializer.SerializeAsync(manifestStream, manifest, JsonOptions, cancellationToken);
             }
-            archive = output.ToArray();
+            await archive.FlushAsync(cancellationToken);
+            archive.Position = 0;
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException and not StackOverflowException)
         {
@@ -152,8 +228,12 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
             return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
         }
 
-        GeneratedTenantExportFile storedFile;
-        try { storedFile = await files.StoreAsync(tenantId, requesterId, exportId, leaseToken, $"customer-export-{exportId:N}.zip", archive, cancellationToken); }
+        try
+        {
+            if (!await RefreshLeaseAsync(tenantId, exportId, leaseToken, cancellationToken))
+                return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
+            await files.StoreAsync(tenantId, requesterId, exportId, leaseToken, $"customer-export-{exportId:N}.zip", archive, results, cancellationToken);
+        }
         catch (InvalidOperationException exception) when (exception.Message == "platform.tenant_export_lease_lost")
         {
             return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
@@ -163,24 +243,19 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
             await SetFailureAsync(tenantId, exportId, leaseToken, "export.file_storage_unavailable", cancellationToken);
             return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
         }
-        var finalStatus = results.Any(item => item.Status is "Unavailable" or "Failed") ? "Partial" : "Completed";
-        var coverageJson = JsonSerializer.Serialize(results, JsonOptions);
-        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
-        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
-        {
-            await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
-            await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status=$3,completed_at=now(),lease_until=null,lease_token=null,file_id=$4,file_size=$5,sha256=$6,coverage=$7::jsonb where tenant_id=$1 and id=$2 and status='Running' and lease_token=$8", connection, transaction);
-            update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(finalStatus);
-            update.Parameters.AddWithValue(storedFile.FileId); update.Parameters.AddWithValue(storedFile.SizeBytes); update.Parameters.AddWithValue(storedFile.Sha256); update.Parameters.AddWithValue(coverageJson);
-            update.Parameters.AddWithValue(leaseToken);
-            if (await update.ExecuteNonQueryAsync(cancellationToken) != 1) throw new TenantDataExportException("platform.tenant_export_state_conflict", true);
-            await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "Human", requesterId, null,
-                "platform", finalStatus == "Completed" ? "platform.tenant_export.completed" : "platform.tenant_export.partial", "tenant_data_export_job", exportId,
-                null, JsonSerializer.Serialize(new { storedFile.FileId, storedFile.SizeBytes, storedFile.Sha256, datasets = results }), null,
-                "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), clock.GetUtcNow(), null), cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
         return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
+    }
+
+    private async Task<bool> RefreshLeaseAsync(TenantId tenantId, Guid exportId, Guid leaseToken, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set lease_until=now()+interval '5 minutes' where tenant_id=$1 and id=$2 and status='Running' and lease_token=$3", connection, transaction);
+        update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(leaseToken);
+        var refreshed = await update.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await transaction.CommitAsync(cancellationToken);
+        return refreshed;
     }
 
     private async Task<TenantDataExportJob?> LoadAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken)
@@ -251,18 +326,7 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         await scope.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private sealed class BoundedMemoryStream(long limit) : MemoryStream
-    {
-        public override void Write(byte[] buffer, int offset, int count) { Ensure(count); base.Write(buffer, offset, count); }
-        public override void Write(ReadOnlySpan<byte> buffer) { Ensure(buffer.Length); base.Write(buffer); }
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) { Ensure(buffer.Length); return base.WriteAsync(buffer, cancellationToken); }
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) { Ensure(count); return base.WriteAsync(buffer, offset, count, cancellationToken); }
-        public override void WriteByte(byte value) { Ensure(1); base.WriteByte(value); }
-        public override void SetLength(long value) { if (value > limit) throw new TenantExportSizeLimitException(); base.SetLength(value); }
-        private void Ensure(int count) { if (Length + count > limit) throw new TenantExportSizeLimitException(); }
-    }
-
-    private sealed class HashingWriteStream(Stream inner) : Stream
+    private sealed class HashingWriteStream(Stream inner, long limit) : Stream
     {
         private readonly IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         public long BytesWritten { get; private set; }
@@ -270,9 +334,10 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         public override bool CanRead => false; public override bool CanSeek => false; public override bool CanWrite => true;
         public override long Length => BytesWritten; public override long Position { get => BytesWritten; set => throw new NotSupportedException(); }
         public override void Flush() => inner.Flush(); public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
-        public override void Write(byte[] buffer, int offset, int count) { inner.Write(buffer, offset, count); hash.AppendData(buffer, offset, count); BytesWritten += count; }
-        public override void Write(ReadOnlySpan<byte> buffer) { inner.Write(buffer); hash.AppendData(buffer); BytesWritten += buffer.Length; }
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) { await inner.WriteAsync(buffer, cancellationToken); hash.AppendData(buffer.Span); BytesWritten += buffer.Length; }
+        private void Ensure(int count) { if (count > limit - BytesWritten) throw new TenantExportSizeLimitException(); }
+        public override void Write(byte[] buffer, int offset, int count) { Ensure(count); inner.Write(buffer, offset, count); hash.AppendData(buffer, offset, count); BytesWritten += count; }
+        public override void Write(ReadOnlySpan<byte> buffer) { Ensure(buffer.Length); inner.Write(buffer); hash.AppendData(buffer); BytesWritten += buffer.Length; }
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) { Ensure(buffer.Length); await inner.WriteAsync(buffer, cancellationToken); hash.AppendData(buffer.Span); BytesWritten += buffer.Length; }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();

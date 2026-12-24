@@ -24,6 +24,7 @@ import { DirectoryImportDialog } from "../features/directory-import-dialog.tsx";
 import type { PartyFormData } from "../validation/party-schema.ts";
 import { useToast } from "../../../components/primitives/toast.tsx";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
+import { isPermissionEffective } from "../../../core/runtime/effective-access.ts";
 import { normalizePartyFilter, partyFilterStorageKey, readSavedPartyFilters, writeSavedPartyFilters, type SavedPartyFilter } from "../saved-party-filters.ts";
 
 export interface PartyListPageProps {
@@ -70,7 +71,8 @@ function toCreate(data: PartyFormData, primaryEmailLabel: string, primaryPhoneLa
 
 export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.Element {
   const { t } = useTranslation("directory");
-  const { userId = "", tenantId = "" } = useOutletContext<WorkspaceOutletContext>();
+  const { userId = "", tenantId = "", effectiveAccess } = useOutletContext<WorkspaceOutletContext>();
+  const canImport = isPermissionEffective(effectiveAccess, "directory.import", false);
   const [search, setSearch] = useState("");
   const [partyType, setPartyType] = useState("");
   const [role, setRole] = useState("");
@@ -298,9 +300,9 @@ export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.
       }}
       secondaryActions={
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          <Button variant="secondary" size="compact" onPress={() => setIsImportOpen(true)}>
+          {canImport ? <Button variant="secondary" size="compact" onPress={() => setIsImportOpen(true)}>
             {t("partyList.import")}
-          </Button>
+          </Button> : null}
           <Button variant="secondary" size="compact" onPress={handleExportCsv} isDisabled={isExporting}>
             {isExporting ? t("partyList.exporting") : t("partyList.export")}
           </Button>
@@ -477,7 +479,7 @@ export function PartyListPage({ onSelectParty }: PartyListPageProps): React.JSX.
 
       {/* Canonical Directory Import Wizard Dialog */}
       <DirectoryImportDialog
-        isOpen={isImportOpen}
+        isOpen={canImport && isImportOpen}
         onOpenChange={setIsImportOpen}
         onImportCompleted={() => {
           void refetch();

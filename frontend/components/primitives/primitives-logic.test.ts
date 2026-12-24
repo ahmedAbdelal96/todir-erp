@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { resolvePaginationPages } from "./pagination-logic.ts";
 
 describe("Shared Primitives & Forms Logic Validation", () => {
   describe("Pagination Range & Edge Case Calculations", () => {
@@ -16,6 +17,14 @@ describe("Shared Primitives & Forms Logic Validation", () => {
       }
       return [1, "ellipsis", safePage - 1, safePage, safePage + 1, "ellipsis", totalPages];
     }
+
+    it("derives the page count from the authoritative total and selected page size", () => {
+      assert.equal(resolvePaginationPages(undefined, 41, 20), 3);
+      assert.equal(resolvePaginationPages(undefined, 0, 20), 1);
+      assert.equal(resolvePaginationPages(undefined, 40, 20), 2);
+      assert.equal(resolvePaginationPages(7, 41, 20), 7);
+      assert.equal(resolvePaginationPages(undefined, undefined, 20), 1);
+    });
 
     it("handles totalItems = 0 and single page gracefully", () => {
       const range = computePageRange(1, 1);

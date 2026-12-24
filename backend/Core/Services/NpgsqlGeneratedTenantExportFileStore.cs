@@ -11,20 +11,23 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
     S3PlatformFileStorage storage,
     TimeProvider clock) : IPlatformGeneratedTenantExportFileStore
 {
-    public const long MaximumExportBytes = 32 * 1024 * 1024;
+    public const long MaximumExportBytes = 256L * 1024 * 1024;
 
     public async Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId, Guid leaseToken,
-        string fileName, byte[] content, CancellationToken cancellationToken = default)
+        string fileName, Stream content, IReadOnlyList<TenantExportDatasetResult> coverage, CancellationToken cancellationToken = default)
     {
-        if (actorId == Guid.Empty || exportId == Guid.Empty || leaseToken == Guid.Empty || content.LongLength is < 1 or > MaximumExportBytes
+        if (actorId == Guid.Empty || exportId == Guid.Empty || leaseToken == Guid.Empty || !content.CanRead || !content.CanSeek || content.Length is < 1 or > MaximumExportBytes
             || string.IsNullOrWhiteSpace(fileName) || fileName.Length > 160 || Path.GetFileName(fileName) != fileName)
             throw new ArgumentException("platform.tenant_export_file_invalid");
         // Every lease generation owns a distinct private file. A reclaimed attempt must
         // never reuse a previous attempt's object key or immutable file record.
         var fileId = leaseToken;
         var objectKey = $"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}/{fileId:D}";
-        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
+        content.Position = 0;
+        var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(content, cancellationToken));
+        content.Position = 0;
         var uploaded = false;
+        var commitStarted = false;
         try
         {
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -33,7 +36,7 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
 
             // Check the live claim while holding its row lock. The file ID is fenced by
             // the lease generation even if the final job publication later loses the claim.
-            await using (var claim = new NpgsqlCommand("select id from platform.tenant_data_export_job where tenant_id=$1 and id=$2 and status='Running' and lease_token=$3 for update", connection, transaction))
+            await using (var claim = new NpgsqlCommand("select id from platform.tenant_data_export_job where tenant_id=$1 and id=$2 and status='Running' and lease_token=$3 and lease_until>now() for update", connection, transaction))
             {
                 claim.Parameters.AddWithValue(tenantId.Value);
                 claim.Parameters.AddWithValue(exportId);
@@ -60,13 +63,15 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
                         && reader.GetString(6) == "Ready" && reader.GetString(7) == "confidential";
                     if (!valid) throw new InvalidOperationException("platform.tenant_export_file_conflict");
                     await reader.DisposeAsync();
+                    await PublishAsync(connection, transaction, tenantId, actorId, exportId, leaseToken, content.Length, hash, coverage, cancellationToken);
+                    commitStarted = true;
                     await transaction.CommitAsync(cancellationToken);
                     return new(fileId, exportId, content.Length, hash, "application/zip", fileName);
                 }
             }
 
             await storage.EnsurePrivateBucketAsync(cancellationToken);
-            await storage.StoreReadyObjectAsync(objectKey, "application/zip", content, cancellationToken);
+            await storage.StoreReadyObjectStreamAsync(objectKey, "application/zip", content, cancellationToken);
             uploaded = true;
             var now = clock.GetUtcNow();
             await using (var command = new NpgsqlCommand("insert into platform.file_record(id,tenant_id,owner_module,owner_entity_type,owner_entity_id,object_key,upload_object_key,original_name,content_type,size,sha256,status,classification,created_by,created_at) values($1,$2,'platform','tenant_export',$3,$4,null,$5,'application/zip',$6,$7,'Ready','confidential',$8,$9) on conflict(id) do nothing", connection, transaction))
@@ -92,18 +97,38 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
                         JsonSerializer.Serialize(new { exportId, size = content.Length, sha256 = hash }), null,
                         "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), now, null), cancellationToken);
             }
+            await PublishAsync(connection, transaction, tenantId, actorId, exportId, leaseToken, content.Length, hash, coverage, cancellationToken);
+            commitStarted = true;
             await transaction.CommitAsync(cancellationToken);
             return new(fileId, exportId, content.Length, hash, "application/zip", fileName);
         }
         catch
         {
-            if (uploaded)
-                try { await storage.DeleteAsync(objectKey, cancellationToken); } catch (PlatformFileStorageUnavailableException) { }
+            // A failed commit acknowledgment is ambiguous; never delete an object
+            // that might already be referenced by a committed export.
+            if (uploaded && !commitStarted)
+                try { await storage.DeleteAsync(objectKey, CancellationToken.None); } catch (PlatformFileStorageUnavailableException) { }
             throw;
         }
     }
 
-    public async Task<byte[]?> ReadAsync(TenantId tenantId, Guid exportId, Guid fileId, CancellationToken cancellationToken = default)
+    private async Task PublishAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId,
+        Guid actorId, Guid exportId, Guid leaseToken, long fileSize, string hash, IReadOnlyList<TenantExportDatasetResult> coverage, CancellationToken cancellationToken)
+    {
+        var finalStatus = coverage.Any(item => item.Status is "Unavailable" or "Failed") ? "Partial" : "Completed";
+        var coverageJson = JsonSerializer.Serialize(coverage, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status=$3,completed_at=now(),lease_until=null,lease_token=null,file_id=$4,file_size=$5,sha256=$6,coverage=$7::jsonb where tenant_id=$1 and id=$2 and status='Running' and lease_token=$4", connection, transaction);
+        update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(finalStatus);
+        update.Parameters.AddWithValue(leaseToken); update.Parameters.AddWithValue(fileSize); update.Parameters.AddWithValue(hash); update.Parameters.AddWithValue(coverageJson);
+        if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("platform.tenant_export_lease_lost");
+        await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "Human", actorId, null,
+            "platform", finalStatus == "Completed" ? "platform.tenant_export.completed" : "platform.tenant_export.partial", "tenant_data_export_job", exportId,
+            null, JsonSerializer.Serialize(new { FileId = leaseToken, SizeBytes = fileSize, Sha256 = hash, datasets = coverage }), null,
+            "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), clock.GetUtcNow(), null), cancellationToken);
+    }
+
+    public async Task<Stream?> ReadAsync(TenantId tenantId, Guid exportId, Guid fileId, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -118,10 +143,31 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
             if (await reader.ReadAsync(cancellationToken)) { objectKey = reader.GetString(0); size = reader.GetInt64(1); hash = reader.GetString(2); }
         }
         await transaction.CommitAsync(cancellationToken);
-        if (objectKey is null || size is < 1 or > MaximumExportBytes || !objectKey.StartsWith($"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}/", StringComparison.Ordinal)) return null;
-        var stored = await storage.ReadIncomingAsync(objectKey, size, MaximumExportBytes, cancellationToken);
-        if (stored is null || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stored.Content)), hash, StringComparison.Ordinal)) return null;
-        return stored.Content;
+        var prefix = $"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}";
+        if (objectKey is null || size is < 1 or > MaximumExportBytes ||
+            (!objectKey.StartsWith(prefix + "/", StringComparison.Ordinal) && !(fileId == exportId && objectKey == prefix))) return null;
+        var stored = new TenantExportSpool(MaximumExportBytes);
+        try
+        {
+            if (!await storage.ReadReadyObjectAsync(objectKey, size, stored, cancellationToken))
+            {
+                await stored.DisposeAsync();
+                return null;
+            }
+            stored.Position = 0;
+            if (!string.Equals(Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken)), hash, StringComparison.Ordinal))
+            {
+                await stored.DisposeAsync();
+                return null;
+            }
+            stored.Position = 0;
+            return stored;
+        }
+        catch
+        {
+            await stored.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, TenantId tenantId, CancellationToken cancellationToken)

@@ -37,6 +37,12 @@
     <ProjectReference Include="../Modules/Service/Service.csproj" />
     <ProjectReference Include="../Modules/Manufacturing/Manufacturing.csproj" />
     <ProjectReference Include="../Modules/Quality/Quality.csproj" />
+    <ProjectReference Include="../Modules/Purchasing/Purchasing.csproj" />
+    <ProjectReference Include="../Modules/Accounting/Accounting.csproj" />
+    <ProjectReference Include="../Modules/Construction/Construction.csproj" />
+    <ProjectReference Include="../Modules/RealEstateDevelopment/RealEstateDevelopment.csproj" />
+    <ProjectReference Include="../Modules/Planning/Planning.csproj" />
+    <ProjectReference Include="../Modules/Analysis/Analysis.csproj" />
     <ProjectReference Include="../Modules/Support/Support.csproj" />
     <ProjectReference Include="../Modules/Compliance/Compliance.csproj" />
   </ItemGroup>

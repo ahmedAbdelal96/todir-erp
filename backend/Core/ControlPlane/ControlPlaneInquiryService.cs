@@ -44,15 +44,28 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
                 return;
             }
         }
-        var candidates = new List<(Guid Id, bool Email, bool Phone)>();
-        await using (var find = new NpgsqlCommand("select id, coalesce(normalized_email=$1,false), coalesce(normalized_phone=$2,false) from platform.control_plane_customer where ($1::text is not null and normalized_email=$1) or ($2::text is not null and normalized_phone=$2) order by id limit 101", connection, transaction))
+        // Separate request keys for the same contact must see each other's committed customer.
+        // Sort lock keys to avoid inversions when a request contains both contact methods.
+        var contactKeys = new[] { normalized.Email is null ? null : $"email:{normalized.Email}", normalized.Phone is null ? null : $"phone:{normalized.Phone}" }
+            .OfType<string>().OrderBy(value => value, StringComparer.Ordinal);
+        foreach (var contactKey in contactKeys)
+        {
+            await using var contactLock = new NpgsqlCommand("select pg_advisory_xact_lock(73601, hashtext($1))", connection, transaction);
+            contactLock.Parameters.AddWithValue(contactKey);
+            await contactLock.ExecuteNonQueryAsync(cancellationToken);
+        }
+        var candidates = new List<(Guid Id, bool Email, bool Phone, bool SameContact)>();
+        await using (var find = new NpgsqlCommand("select id, coalesce(normalized_email=$1,false), coalesce(normalized_phone=$2,false), lower(btrim(contact_name))=lower($3) and lower(coalesce(btrim(company_name),''))=lower(coalesce($4::text,'')) from platform.control_plane_customer where ($1::text is not null and normalized_email=$1) or ($2::text is not null and normalized_phone=$2) order by id limit 101", connection, transaction))
         {
             find.Parameters.AddWithValue((object?)normalized.Email ?? DBNull.Value); find.Parameters.AddWithValue((object?)normalized.Phone ?? DBNull.Value);
+            find.Parameters.AddWithValue(normalized.ContactName); find.Parameters.AddWithValue((object?)normalized.CompanyName ?? DBNull.Value);
             await using var reader = await find.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken)) candidates.Add((reader.GetGuid(0), reader.GetBoolean(1), reader.GetBoolean(2)));
+            while (await reader.ReadAsync(cancellationToken)) candidates.Add((reader.GetGuid(0), reader.GetBoolean(1), reader.GetBoolean(2), reader.GetBoolean(3)));
         }
-        var customerId = candidates.Count == 1 ? candidates[0].Id : Guid.CreateVersion7();
-        if (candidates.Count != 1)
+        var exactContacts = candidates.Where(candidate => candidate.SameContact).ToArray();
+        var reuseCustomer = exactContacts.Length == 1 && candidates.Count < 101;
+        var customerId = reuseCustomer ? exactContacts[0].Id : Guid.CreateVersion7();
+        if (!reuseCustomer)
         {
             await using var customer = new NpgsqlCommand("insert into platform.control_plane_customer(id,contact_name,company_name,email,normalized_email,phone,normalized_phone,acquisition_source,stage,status,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,'Website','New','Prospect',$8,$8)", connection, transaction);
             customer.Parameters.AddWithValue(customerId); customer.Parameters.AddWithValue(normalized.ContactName); customer.Parameters.AddWithValue((object?)normalized.CompanyName ?? DBNull.Value);
@@ -97,7 +110,7 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
         await using var count = new NpgsqlCommand("select count(*)" + from, connection, transaction);
         count.Parameters.AddWithValue((object?)requestType ?? DBNull.Value); count.Parameters.AddWithValue((object?)stage ?? DBNull.Value); count.Parameters.AddWithValue((object?)assignedOperatorId ?? DBNull.Value); count.Parameters.AddWithValue((object?)term ?? DBNull.Value);
         var total = Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-        await using var command = new NpgsqlCommand("select i.id,i.customer_id,i.contact_name_snapshot,i.company_name_snapshot,i.email_snapshot,i.phone_snapshot,i.request_type,i.note,c.stage,c.assigned_operator_id,(select count(*) from platform.control_plane_inquiry_duplicate_candidate d where d.inquiry_id=i.id),i.created_at,(select actor.name from platform.identity actor where actor.id=c.assigned_operator_id)" + from + " order by i.created_at desc,i.id desc limit $5 offset $6", connection, transaction);
+        await using var command = new NpgsqlCommand("select i.id,i.customer_id,i.contact_name_snapshot,i.company_name_snapshot,i.email_snapshot,i.phone_snapshot,i.request_type,i.note,c.stage,c.assigned_operator_id,(select count(distinct d.customer_id) from platform.control_plane_inquiry_duplicate_candidate d where d.inquiry_id=i.id),i.created_at,(select actor.name from platform.identity actor where actor.id=c.assigned_operator_id)" + from + " order by i.created_at desc,i.id desc limit $5 offset $6", connection, transaction);
         command.Parameters.AddWithValue((object?)requestType ?? DBNull.Value); command.Parameters.AddWithValue((object?)stage ?? DBNull.Value); command.Parameters.AddWithValue((object?)assignedOperatorId ?? DBNull.Value); command.Parameters.AddWithValue((object?)term ?? DBNull.Value); command.Parameters.AddWithValue(pageSize); command.Parameters.AddWithValue((page - 1) * pageSize);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var items = new List<ControlPlaneInquirySummary>();
@@ -136,7 +149,7 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
         if (trimmed.Any(character => !(char.IsAsciiDigit(character) || character is '+' or ' ' or '-' or '(' or ')')))
             throw new ControlPlaneInquiryException("public.inquiry.phone_invalid");
         var normalized = new string(trimmed.Where(character => char.IsAsciiDigit(character) || character == '+').ToArray());
-        if (normalized.Length is < 7 or > 24 || normalized.Count(character => character == '+') > 1 || (normalized.Contains('+') && normalized[0] != '+') || normalized.Any(character => !(char.IsAsciiDigit(character) || character == '+')))
+        if (normalized.Count(char.IsAsciiDigit) is < 7 or > 24 || normalized.Count(character => character == '+') > 1 || (normalized.Contains('+') && normalized[0] != '+') || normalized.Any(character => !(char.IsAsciiDigit(character) || character == '+')))
             throw new ControlPlaneInquiryException("public.inquiry.phone_invalid");
         return normalized;
     }

@@ -55,11 +55,11 @@ export function ExpiredTenantAdminPortal({
   const [contactPhone, setContactPhone] = useState("");
 
   const [exportJob, setExportJob] = useState<TenantDataExportJob | null>(null);
-  const [exportLoading, setExportLoading] = useState(false);
+  const [exportLoading, setExportLoading] = useState(true);
   const [exportError, setExportError] = useState<string | null>(null);
   const [mfaPending, setMfaPending] = useState<(() => Promise<void>) | null>(null);
 
-  const exportKeyRef = useRef<string>(`exp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+  const exportKeyRef = useRef<string>(`exp-${crypto.randomUUID()}`);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,36 +90,66 @@ export function ExpiredTenantAdminPortal({
   const tenantId = subscription.tenantId ?? "";
 
   useEffect(() => {
-    if (!tenantId) return;
+    if (!tenantId) { setExportLoading(false); return; }
     let cancelled = false;
+    setExportLoading(true);
+    setExportError(null);
     const controller = new AbortController();
     void controlPlaneApi
       .listTenantExports(tenantId, 5, controller.signal)
       .then((jobs) => {
         if (cancelled) return;
-        if (jobs[0]) {
-          setExportJob(jobs[0]);
-        }
+        setExportJob(jobs[0] ?? null);
       })
       .catch((err) => {
         if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
         if (extractControlPlaneErrorCode(err) === "tenant_access_blocked") {
           onHardBlocked();
+          return;
         }
-      });
+        setExportError(t(getControlPlaneErrorMessageKey(err)));
+      })
+      .finally(() => { if (!cancelled) setExportLoading(false); });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [onHardBlocked, tenantId]);
+  }, [onHardBlocked, tenantId, t]);
+
+  const pendingExportId = exportJob?.status === "Requested" || exportJob?.status === "Running" ? exportJob.id : null;
+  useEffect(() => {
+    if (!tenantId || !pendingExportId) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const job = await controlPlaneApi.getTenantExport(tenantId, pendingExportId, controller.signal);
+        if (stopped) return;
+        setExportJob(job);
+        setExportError(null);
+        if (job.status !== "Requested" && job.status !== "Running") return;
+      } catch (err) {
+        if (stopped) return;
+        if (extractControlPlaneErrorCode(err) === "tenant_access_blocked") { onHardBlocked(); return; }
+        setExportError(t(getControlPlaneErrorMessageKey(err)));
+      }
+      timer = setTimeout(() => void poll(), 4000);
+    };
+    timer = setTimeout(() => void poll(), 4000);
+    return () => { stopped = true; clearTimeout(timer); controller.abort(); };
+  }, [tenantId, pendingExportId, onHardBlocked, t]);
 
   const requestExport = async () => {
     if (!tenantId) return;
     setExportError(null);
     setExportLoading(true);
     try {
-      const job = await controlPlaneApi.requestTenantExport(tenantId, exportKeyRef.current);
+      const job = exportJob?.status === "Failed" && exportJob.attempt < 3
+        ? await controlPlaneApi.retryTenantExport(tenantId, exportJob.id)
+        : await controlPlaneApi.requestTenantExport(tenantId, exportKeyRef.current);
       setExportJob(job);
+      exportKeyRef.current = `exp-${crypto.randomUUID()}`;
     } catch (err) {
       const code = extractControlPlaneErrorCode(err);
       if (code === "auth.mfa_step_up_required") {
@@ -137,11 +167,13 @@ export function ExpiredTenantAdminPortal({
   };
 
   const refreshExportStatus = async () => {
-    if (!tenantId || !exportJob) return;
+    if (!tenantId) return;
     setExportError(null);
     setExportLoading(true);
     try {
-      const updated = await controlPlaneApi.getTenantExport(tenantId, exportJob.id);
+      const updated = exportJob
+        ? await controlPlaneApi.getTenantExport(tenantId, exportJob.id)
+        : (await controlPlaneApi.listTenantExports(tenantId, 5))[0] ?? null;
       setExportJob(updated);
     } catch (err) {
       if (extractControlPlaneErrorCode(err) === "tenant_access_blocked") {
@@ -383,12 +415,14 @@ export function ExpiredTenantAdminPortal({
                   variant="primary"
                   size="compact"
                   data-testid="request-partial-export-btn"
-                  disabled={exportLoading}
+                  disabled={exportLoading || Boolean(pendingExportId)}
                   onClick={() => void requestExport()}
                 >
-                  {t("controlPlane:expiredTenant.requestExportAction")}
+                  {t(exportJob?.status === "Failed" && exportJob.attempt < 3
+                    ? "controlPlane:expiredTenant.retryExportAction"
+                    : exportJob ? "controlPlane:expiredTenant.newExportAction" : "controlPlane:expiredTenant.requestExportAction")}
                 </Button>
-                {exportJob ? (
+                {exportJob || exportError ? (
                   <Button
                     variant="secondary"
                     size="compact"
@@ -413,9 +447,13 @@ export function ExpiredTenantAdminPortal({
           }
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            <Alert variant="warning" title={t("controlPlane:expiredTenant.partialExportWarningTitle")}>
-              {t("controlPlane:expiredTenant.partialExportWarningBody")}
-            </Alert>
+            {exportJob?.status !== "Completed" ? (
+              <Alert variant="warning" title={t("controlPlane:expiredTenant.partialExportWarningTitle")}>
+                {t("controlPlane:expiredTenant.partialExportWarningBody")}
+              </Alert>
+            ) : null}
+            {pendingExportId ? <p role="status">{t("controlPlane:expiredTenant.exportPending")}</p> : null}
+            {exportLoading && !exportJob ? <p role="status">{t("common:states.loading")}</p> : null}
 
             {exportError ? (
               <Alert variant="danger" title={t("common:states.error")}>
@@ -431,7 +469,9 @@ export function ExpiredTenantAdminPortal({
                       defaultValue: exportJob.status
                     })}
                     intent={
-                      exportJob.status === "Completed" || exportJob.status === "Partial"
+                      exportJob.status === "Completed"
+                        ? "success"
+                        : exportJob.status === "Partial"
                         ? "warning"
                         : exportJob.status === "Failed"
                           ? "danger"
@@ -445,7 +485,7 @@ export function ExpiredTenantAdminPortal({
                   {exportJob.failureCode ? (
                     <span style={{ fontSize: "0.85rem", color: "var(--color-status-danger)" }}>
                       {t(getControlPlaneErrorMessageKey({ problemDetails: { code: exportJob.failureCode } }), {
-                        defaultValue: exportJob.failureCode
+                        defaultValue: t("controlPlane:expiredTenant.exportFailedMessage")
                       })}
                     </span>
                   ) : null}

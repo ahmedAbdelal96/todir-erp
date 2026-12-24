@@ -153,6 +153,39 @@ public sealed partial class S3PlatformFileStorage : IDisposable
         }
     }
 
+    // Generated exports use a seekable, bounded private spool rather than a large
+    // managed byte array. Ordinary user-upload behavior is unchanged.
+    public async Task StoreReadyObjectStreamAsync(string objectKey, string contentType, Stream content, CancellationToken cancellationToken)
+    {
+        if (client is null || bucket is null) throw new PlatformFileStorageUnavailableException();
+        try
+        {
+            await client.PutObjectAsync(new PutObjectRequest
+            {
+                BucketName = bucket, Key = objectKey, InputStream = content,
+                ContentType = contentType, CannedACL = S3CannedACL.Private, AutoCloseStream = false
+            }, cancellationToken);
+        }
+        catch (AmazonS3Exception) { throw new PlatformFileStorageUnavailableException(); }
+        catch (AmazonClientException) { throw new PlatformFileStorageUnavailableException(); }
+    }
+
+    public async Task<bool> ReadReadyObjectAsync(string objectKey, long expectedSizeBytes, Stream destination, CancellationToken cancellationToken)
+    {
+        if (client is null || bucket is null) throw new PlatformFileStorageUnavailableException();
+        try
+        {
+            using var response = await client.GetObjectAsync(new GetObjectRequest { BucketName = bucket, Key = objectKey }, cancellationToken);
+            if (response.ContentLength != expectedSizeBytes) return false;
+            await response.ResponseStream.CopyToAsync(destination, cancellationToken);
+            await destination.FlushAsync(cancellationToken);
+            return destination.Length == expectedSizeBytes;
+        }
+        catch (AmazonS3Exception exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound || exception.ErrorCode is "NoSuchKey" or "NoSuchBucket") { return false; }
+        catch (AmazonS3Exception) { throw new PlatformFileStorageUnavailableException(); }
+        catch (AmazonClientException) { throw new PlatformFileStorageUnavailableException(); }
+    }
+
     public async Task DeleteAsync(string objectKey, CancellationToken cancellationToken)
     {
         if (client is null || bucket is null) throw new PlatformFileStorageUnavailableException();

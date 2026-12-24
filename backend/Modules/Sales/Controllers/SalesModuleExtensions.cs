@@ -17,6 +17,7 @@ public static class SalesModuleExtensions
     public static IServiceCollection AddSalesModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, SalesModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Sales.Repositories.SalesTenantExportRepository>();
         services.AddSingleton<Repositories.SalesRepository>();
         services.AddSingleton<Repositories.SalesInventoryIntelligenceOwnerSource>();
         services.AddSingleton<Shared.Contracts.Analysis.IInventoryIntelligenceDemandReadCapability>(provider => provider.GetRequiredService<Repositories.SalesInventoryIntelligenceOwnerSource>());

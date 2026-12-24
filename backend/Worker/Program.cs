@@ -13,6 +13,12 @@ using Modules.Ledger;
 using Modules.Subledger;
 using Modules.Inventory;
 using Modules.Sales;
+using Modules.Purchasing;
+using Modules.Accounting.Controllers;
+using Modules.Construction;
+using Modules.RealEstateDevelopment;
+using Modules.Planning;
+using Modules.Analysis;
 using Modules.Invoicing.Controllers;
 using Modules.Tax;
 using Modules.Hr;
@@ -92,6 +98,12 @@ builder.Services.AddInventoryModule();
 builder.Services.AddInvoicingModule();
 builder.Services.AddComplianceModule(builder.Configuration);
 builder.Services.AddSalesModule();
+builder.Services.AddPurchasingModule();
+builder.Services.AddAccountingModule();
+builder.Services.AddConstructionModule();
+builder.Services.AddRealEstateDevelopmentModule();
+builder.Services.AddPlanningModule();
+builder.Services.AddAnalysisModule();
 builder.Services.AddTaxModule();
 builder.Services.AddHrModule();
 builder.Services.AddPayrollModule();
@@ -114,6 +126,26 @@ builder.Services.AddScheduling(builder.Configuration, options =>
         .ForJob(ControlPlaneExpiryJob.Key)
         .WithIdentity(ControlPlaneExpiryJob.Trigger)
         .WithCronSchedule("0 0/5 * * * ?", schedule => schedule
+            .InTimeZone(TimeZoneInfo.Utc)
+            .WithMisfireHandlingInstructionFireAndProceed()));
+    options.AddJob<ControlPlaneTenantExportJob>(job => job
+        .WithIdentity(ControlPlaneTenantExportJob.Key)
+        .StoreDurably()
+        .RequestRecovery());
+    options.AddTrigger(trigger => trigger
+        .ForJob(ControlPlaneTenantExportJob.Key)
+        .WithIdentity(ControlPlaneTenantExportJob.Trigger)
+        .WithCronSchedule("0/30 * * * * ?", schedule => schedule
+            .InTimeZone(TimeZoneInfo.Utc)
+            .WithMisfireHandlingInstructionFireAndProceed()));
+    options.AddJob<ControlPlaneOffboardingRecoveryJob>(job => job
+        .WithIdentity(ControlPlaneOffboardingRecoveryJob.Key)
+        .StoreDurably()
+        .RequestRecovery());
+    options.AddTrigger(trigger => trigger
+        .ForJob(ControlPlaneOffboardingRecoveryJob.Key)
+        .WithIdentity(ControlPlaneOffboardingRecoveryJob.Trigger)
+        .WithCronSchedule("0/30 * * * * ?", schedule => schedule
             .InTimeZone(TimeZoneInfo.Utc)
             .WithMisfireHandlingInstructionFireAndProceed()));
     options.AddJob<HrExpiryReminderJob>(job => job

@@ -24,6 +24,7 @@ import { QuickCreateProductDialog } from "../features/quick-create-product-dialo
 import { CatalogImportDialog } from "../features/catalog-import-dialog.tsx";
 import type { CatalogStatus, ProductDetails, ProductNature, ProductSummary } from "../types.ts";
 import type { WorkspaceOutletContext } from "../../../app/router/route-contract.ts";
+import { isPermissionEffective } from "../../../core/runtime/effective-access.ts";
 import { buildSelectedProductsCsv } from "../csv-export.ts";
 
 export interface ProductListPageProps {
@@ -47,7 +48,8 @@ function useIsMobile(breakpoint = 768): boolean {
 
 export function ProductListPage({ onSelectProduct }: ProductListPageProps): React.JSX.Element {
   const { t } = useTranslation("catalog");
-  const { tenantId, legalEntityId } = useOutletContext<WorkspaceOutletContext>();
+  const { tenantId, legalEntityId, effectiveAccess } = useOutletContext<WorkspaceOutletContext>();
+  const canImport = isPermissionEffective(effectiveAccess, "catalog.import", false);
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [nature, setNature] = useState<ProductNature | "">("");
@@ -378,9 +380,9 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
         help={helpContent}
         secondaryActions={
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-            <Button variant="secondary" size="compact" onPress={() => setIsImportOpen(true)}>
+            {canImport ? <Button variant="secondary" size="compact" onPress={() => setIsImportOpen(true)}>
               {t("productList.importAction")}
-            </Button>
+            </Button> : null}
             <Button variant="secondary" size="compact" onPress={handleExportCsv}>
               {t("productList.exportAction")}
             </Button>
@@ -572,7 +574,7 @@ export function ProductListPage({ onSelectProduct }: ProductListPageProps): Reac
       />
 
       <CatalogImportDialog
-        isOpen={isImportOpen}
+        isOpen={canImport && isImportOpen}
         onOpenChange={setIsImportOpen}
         onImportCompleted={() => {
           void refetch();

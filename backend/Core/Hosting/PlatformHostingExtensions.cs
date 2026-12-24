@@ -293,6 +293,7 @@ public static class PlatformHostingExtensions
         services.AddSingleton<IControlPlaneReminderPolicy>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlControlPlaneReminderPolicy(dataSource, provider.GetRequiredService<TimeProvider>())
             : new UnavailableControlPlaneReminderPolicy());
+        services.AddSingleton<ControlPlaneOffboardingRecovery>();
         services.AddSingleton<IControlPlaneAccessRestrictionService>(provider => provider.GetService<NpgsqlDataSource>() is { } dataSource
             ? new NpgsqlControlPlaneAccessRestrictionService(dataSource, provider.GetRequiredService<TimeProvider>())
             : new UnavailableControlPlaneAccessRestrictionService());
@@ -721,6 +722,14 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await exports.RequestAsync(new(tenantId), actorId, idempotencyKey ?? string.Empty, cancellationToken)); }
             catch (TenantDataExportException exception) { return exception.Conflict ? Problem(StatusCodes.Status409Conflict, exception.Code, "The export request changed; use a new idempotency key") : Problem(StatusCodes.Status400BadRequest, exception.Code, "The export request is invalid or unavailable"); }
         }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<TenantDataExportJob>(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status409Conflict);
+        tenantCommercialGroup.MapPost("/{tenantId:guid}/exports/{exportId:guid}/retry", async (Guid tenantId, Guid exportId, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+            if (actorTenantId != tenantId || !await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
+            try { return Results.Ok(await exports.RetryAsync(new(tenantId), actorId, exportId, cancellationToken)); }
+            catch (TenantDataExportException) { return Results.NotFound(); }
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<TenantDataExportJob>(StatusCodes.Status200OK).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound);
         tenantCommercialGroup.MapGet("/{tenantId:guid}/exports/{exportId:guid}", async (Guid tenantId, Guid exportId, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
@@ -1332,36 +1341,25 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await customers.ReactivateAsync(actorId, customerId, request.ExpectedVersion, cancellationToken)); }
             catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status409Conflict, exception.Code, "The customer could not be reactivated"); }
         }).RequireAuthorization();
-        adminGroup.MapPost("/customers/{customerId:guid}/offboarding", async (Guid customerId, ControlPlaneCustomerOffboardingRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, IControlPlaneAccessRestrictionService restrictions, ISupportAccessWorkflow supportAccess, ISessionService sessions, IMobileSessionService mobileSessions, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
+        adminGroup.MapPost("/customers/{customerId:guid}/offboarding", async (Guid customerId, ControlPlaneCustomerOffboardingRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCustomerService customers, IControlPlaneAccessRestrictionService restrictions, ControlPlaneOffboardingRecovery recovery, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
             if (!await authority.IsAuthorizedAsync(actorId, "control_plane.access.restrict", cancellationToken)) return Results.Forbid();
             if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
-            var profile = await customers.LoadAsync(customerId, cancellationToken);
-            if (profile is null) return Results.NotFound();
-            // Reject invalid/stale commands before performing irreversible access revocations.
-            if (request.TenantId == Guid.Empty || request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500)
-                return Problem(StatusCodes.Status400BadRequest, "control_plane.offboarding_request_invalid", "Customer offboarding details are invalid");
-            if (profile.Customer.Status != "FormerCustomer" && profile.Customer.Version != request.ExpectedVersion)
-                return Results.Conflict(new { code = "control_plane.customer_version_conflict" });
-            if (profile.Customer.Status is not ("Prospect" or "Customer" or "FormerCustomer"))
-                return Problem(StatusCodes.Status409Conflict, "control_plane.customer_not_active", "The customer is not active");
-            if (!profile.Subscriptions.Any(item => item.TenantId == request.TenantId) && !profile.Trials.Any(item => item.TenantId == request.TenantId))
-                return Problem(StatusCodes.Status409Conflict, "control_plane.customer_tenant_mismatch", "The tenant is not linked to this customer");
             try
             {
-                var restriction = await restrictions.LoadAsync(request.TenantId, cancellationToken);
-                if (restriction?.Status != "Blocked")
-                    restriction = await restrictions.SetAsync(actorId, request.TenantId,
-                        new(restriction?.Version ?? 0, true, request.Reason), cancellationToken);
-                var revokedWebSessions = await sessions.RevokeTenantAsync(new(request.TenantId), "customer_offboarded", cancellationToken);
-                var revokedMobileSessions = await mobileSessions.RevokeTenantAsync(new(request.TenantId), "customer_offboarded", cancellationToken);
-                var revokedSupportGrants = await supportAccess.RevokeAllAsync(new(request.TenantId), actorId, "Commercial termination and safe offboarding", cancellationToken);
                 var customer = await customers.TerminateAsync(actorId, customerId, request, cancellationToken);
-                return Results.Ok(new { customer, accessRestriction = restriction, businessDataRetained = true, revokedWebSessions, revokedMobileSessions, revokedSupportGrants, supportGrantsRevoked = true });
+                var revoked = await recovery.CompleteAsync(customerId, request.TenantId, request.ExpectedVersion, cancellationToken);
+                var restriction = await restrictions.LoadAsync(request.TenantId, cancellationToken);
+                return Results.Ok(new { customer, accessRestriction = restriction, businessDataRetained = true,
+                    revoked.RevokedWebSessions, revoked.RevokedMobileSessions, revoked.RevokedSupportGrants, supportGrantsRevoked = true });
             }
             catch (ControlPlaneAccessRestrictionException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "The tenant access restriction could not be changed"); }
-            catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status409Conflict, exception.Code, "Customer offboarding could not be completed"); }
+            catch (ControlPlaneInquiryException exception)
+            {
+                if (exception.Code == "control_plane.customer_not_found") return Results.NotFound();
+                return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(exception.Code == "control_plane.offboarding_request_invalid" ? StatusCodes.Status400BadRequest : StatusCodes.Status409Conflict, exception.Code, "Customer offboarding could not be completed");
+            }
         }).RequireAuthorization();
         publicGroup.MapPost("/inquiries", async ([FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, PublicControlPlaneInquiryRequest request, IControlPlaneInquiryService inquiries, CancellationToken cancellationToken) =>
         {

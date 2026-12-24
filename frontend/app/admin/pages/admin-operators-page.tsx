@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ListPage, Surface } from "../../../components/pages/index.ts";
 import {
@@ -94,11 +94,12 @@ export function AdminOperatorsPage(): React.JSX.Element {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [candidateSearch, setCandidateSearch] = useState("");
+  const [appliedCandidateSearch, setAppliedCandidateSearch] = useState("");
   const [candidatePage, setCandidatePage] = useState(1);
   const [linkCandidate, setLinkCandidate] = useState<ControlPlaneOperatorCandidate | null>(null);
   const [linkPermissions, setLinkPermissions] = useState<readonly string[]>(["control_plane.dashboard.read"]);
   const [linkReason, setLinkReason] = useState("");
-  const candidatesQuery = useControlPlaneOperatorCandidates(operatorId, permissionFingerprint, candidateSearch, candidatePage, linkOpen);
+  const candidatesQuery = useControlPlaneOperatorCandidates(operatorId, permissionFingerprint, appliedCandidateSearch, candidatePage, linkOpen && !linkCandidate);
 
   const operatorsQuery = useControlPlaneOperatorDirectory(
     operatorId,
@@ -248,6 +249,18 @@ export function AdminOperatorsPage(): React.JSX.Element {
     }
   };
 
+  // A concurrent grant/removal can shrink the last result page. Return to the
+  // last available page rather than trapping the user in an empty dialog.
+  useEffect(() => {
+    if (operatorsQuery.data && !operatorsQuery.isFetching) setPage((p) => Math.min(p, Math.max(1, Math.ceil(operatorsQuery.data!.totalCount / pageSize))));
+  }, [operatorsQuery.data, operatorsQuery.isFetching, pageSize]);
+  useEffect(() => {
+    if (candidatesQuery.data && !candidatesQuery.isFetching) setCandidatePage((p) => Math.min(p, Math.max(1, Math.ceil(candidatesQuery.data!.totalCount / 20))));
+  }, [candidatesQuery.data, candidatesQuery.isFetching]);
+  useEffect(() => {
+    if (historyQuery.data && !historyQuery.isFetching) setHistoryPage((p) => Math.min(p, Math.max(1, Math.ceil(historyQuery.data!.totalCount / 20))));
+  }, [historyQuery.data, historyQuery.isFetching]);
+
   const items = operatorsQuery.data?.items ?? [];
   const totalCount = operatorsQuery.data?.totalCount ?? 0;
 
@@ -265,7 +278,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
         ) : null}
 
         <div style={{ marginBottom: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-          <Button variant="secondary" onClick={() => { setCandidateSearch(""); setCandidatePage(1); setLinkCandidate(null); setLinkPermissions(["control_plane.dashboard.read"]); setLinkReason(""); setFormError(null); setLinkOpen(true); }}>{t("controlPlane:operators.linkAction")}</Button>
+          <Button variant="secondary" onClick={() => { setCandidateSearch(""); setAppliedCandidateSearch(""); setCandidatePage(1); setLinkCandidate(null); setLinkPermissions(["control_plane.dashboard.read"]); setLinkReason(""); setFormError(null); setLinkOpen(true); }}>{t("controlPlane:operators.linkAction")}</Button>
           <Button variant="secondary" onClick={() => { setHistoryTarget(undefined); setHistoryPage(1); setHistoryOpen(true); }}>{t("controlPlane:operators.history.action")}</Button>
         </div>
 
@@ -395,7 +408,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
         {!linkCandidate ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
             <p>{t("controlPlane:operators.linkDescription")}</p>
-            <SearchField value={candidateSearch} onChange={(value) => { setCandidateSearch(value); setCandidatePage(1); }} placeholder={t("controlPlane:operators.searchPlaceholder")} ariaLabel={t("controlPlane:operators.searchPlaceholder")} />
+            <SearchField value={candidateSearch} onChange={setCandidateSearch} onSearch={(value) => { setAppliedCandidateSearch(value.trim()); setCandidatePage(1); }} isPending={candidatesQuery.isFetching} placeholder={t("controlPlane:operators.searchPlaceholder")} ariaLabel={t("controlPlane:operators.searchPlaceholder")} />
             {candidatesQuery.isLoading ? <LoadingState message={t("common:states.loading")} /> : candidatesQuery.isError ? (
               <ErrorState title={t("controlPlane:operators.linkTitle")} message={t("controlPlane:operators.linkLoadError")} onRetry={() => void candidatesQuery.refetch()} />
             ) : !candidatesQuery.data?.items.length ? <EmptyState title={t("controlPlane:operators.linkEmpty")} /> : (

@@ -19,6 +19,7 @@ public static class PurchasingModuleExtensions
     public static IServiceCollection AddPurchasingModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, PurchasingModuleManifestProvider>();
+        services.AddSingleton<Shared.Contracts.Platform.ITenantExportDatasetContribution, Modules.Purchasing.Repositories.PurchasingTenantExportRepository>();
         services.AddSingleton<Repositories.PurchasingRepository>();
         services.AddSingleton<Repositories.PurchasingOwnerReconciliationSource>();
         services.AddSingleton<Repositories.PurchasingInventoryIntelligenceOwnerSource>();
