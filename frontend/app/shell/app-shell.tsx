@@ -46,9 +46,15 @@ import { useNavigationPreferences } from "./use-navigation-preferences.ts";
 import { Dialog } from "../../components/primitives/dialog.tsx";
 import { Tooltip, TooltipTrigger } from "../../components/primitives/tooltip.tsx";
 import { useSessionActivity, type SessionTiming } from "./use-session-activity.ts";
+import { ApiError } from "../../core/api/http-client.ts";
 import { NotificationBell } from "./notification-bell.tsx";
+import { ExpiredTenantAdminPortal } from "./expired-tenant-admin-portal.tsx";
+import {
+  controlPlaneApi,
+  type ControlPlaneTenantCommercialSummary
+} from "../admin/services/control-plane-api.ts";
 
-type Screen = "loading" | "signed-out" | "authenticated" | "forbidden" | "error";
+type Screen = "loading" | "signed-out" | "authenticated" | "forbidden" | "expired-admin" | "error";
 type Session = {
   authenticated: boolean;
   tenantId: string;
@@ -195,6 +201,7 @@ export function AppShell() {
   const language = currentLanguage();
   const direction = currentDirection();
   const [screen, setScreen] = useState<Screen>("loading");
+  const [expiredSubscription, setExpiredSubscription] = useState<ControlPlaneTenantCommercialSummary | null>(null);
   const [companyName, setCompanyName] = useState("شركة الأفق للتجارة");
   const [userEmail, setUserEmail] = useState(() => window.sessionStorage.getItem("erp.session.email") ?? "—");
   const [activeTenantId, setActiveTenantId] = useState("");
@@ -436,8 +443,30 @@ export function AppShell() {
         response = await fetch("/api/v1/session/context", { headers: { "X-Correlation-Id": crypto.randomUUID() } });
       }
       if (sequence !== loadSessionSequenceRef.current) return;
-      if (response.status === 401) { clearSessionFormDrafts(); queryClient.clear(); setActiveTenantId(""); setActiveIdentityId(""); window.sessionStorage.removeItem("erp.session.email"); setUserEmail("—"); setScreen("signed-out"); return; }
-      if (response.status === 403) { setScreen("forbidden"); return; }
+      if (response.status === 401 || response.status === 403) {
+        try {
+          const summary = await controlPlaneApi.getTenantCommercialSubscription();
+          if (sequence !== loadSessionSequenceRef.current) return;
+          setExpiredSubscription(summary);
+          setScreen("expired-admin");
+          return;
+        } catch (probeErr) {
+          if (sequence !== loadSessionSequenceRef.current) return;
+          setExpiredSubscription(null);
+          if (response.status === 403 || (probeErr instanceof ApiError && probeErr.status === 403)) {
+            setScreen("forbidden");
+            return;
+          }
+          clearSessionFormDrafts();
+          queryClient.clear();
+          setActiveTenantId("");
+          setActiveIdentityId("");
+          window.sessionStorage.removeItem("erp.session.email");
+          setUserEmail("—");
+          setScreen("signed-out");
+          return;
+        }
+      }
       if (!response.ok) throw new Error("session.load_failed");
       const session = await response.json() as Session;
       if (sequence !== loadSessionSequenceRef.current) return;
@@ -610,6 +639,19 @@ export function AppShell() {
   if (screen === "loading") return <StatusView direction={direction} message={labels.loading} />;
   if (screen === "signed-out") return <AuthView onAuthenticated={(email) => { window.sessionStorage.setItem("erp.session.email", email); setUserEmail(email || "—"); queryClient.clear(); void loadSession(); }} />;
   if (screen === "forbidden") return <AccessView direction={direction} kind="forbidden" onRetry={() => void loadSession()} />;
+  if (screen === "expired-admin" && expiredSubscription) {
+    return (
+      <ExpiredTenantAdminPortal
+        direction={direction}
+        initialSubscription={expiredSubscription}
+        onSignOut={() => void signOut()}
+        onHardBlocked={() => {
+          setExpiredSubscription(null);
+          setScreen("forbidden");
+        }}
+      />
+    );
+  }
   if (screen === "error") return <AccessView direction={direction} kind="error" message={error ?? undefined} onRetry={() => void loadSession()} />;
 
   type QuickItem = {

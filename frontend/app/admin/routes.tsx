@@ -35,6 +35,18 @@ const AdminCollectionsPage = lazyNamed(
   () => import("./pages/admin-collections-page.tsx"),
   "AdminCollectionsPage"
 );
+const AdminOperatorsPage = lazyNamed(
+  () => import("./pages/admin-operators-page.tsx"),
+  "AdminOperatorsPage"
+);
+const AdminOperationsPage = lazyNamed(
+  () => import("./pages/admin-operations-page.tsx"),
+  "AdminOperationsPage"
+);
+const AdminAlertsPage = lazyNamed(
+  () => import("./pages/admin-alerts-page.tsx"),
+  "AdminAlertsPage"
+);
 
 export function buildAdminRoutes(errorElement: React.ReactNode): RouteObject {
   return {
@@ -105,6 +117,26 @@ export function buildAdminRoutes(errorElement: React.ReactNode): RouteObject {
             <AdminCollectionsPage />
           </AdminPermissionGuard>
         )
+      },
+      {
+        path: "operators",
+        element: (
+          <AdminPermissionGuard permission="control_plane.operator.manage">
+            <AdminOperatorsPage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "operations",
+        element: (
+          <AdminPermissionGuard permission="control_plane.operations.read">
+            <AdminOperationsPage />
+          </AdminPermissionGuard>
+        )
+      },
+      {
+        path: "alerts",
+        element: <AdminAlertsPage />
       }
     ]
   };

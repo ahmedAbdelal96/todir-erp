@@ -38,7 +38,6 @@ import {
 import {
   getControlPlaneErrorMessageKey,
   type ControlPlaneActivityType,
-  type ControlPlaneProvisioningOperation,
   type ControlPlaneStage,
   type ControlPlaneSubscription,
   type ControlPlaneTrial
@@ -54,6 +53,9 @@ import {
   RenewSubscriptionDialog
 } from "../components/admin-commercial-dialogs.tsx";
 import { AdminCollectionDetailDialog } from "../components/admin-collection-detail-dialog.tsx";
+import { AdminCompanyAdminSection } from "../components/admin-company-admin-section.tsx";
+import { AdminSetupReadinessSection } from "../components/admin-setup-readiness-section.tsx";
+import { AdminSupportAccessSection } from "../components/admin-support-access-section.tsx";
 
 const STAGES: readonly ControlPlaneStage[] = [
   "New",
@@ -142,7 +144,6 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [isProvisionOpen, setIsProvisionOpen] = useState(false);
-  const [provisionedOp, setProvisionedOp] = useState<ControlPlaneProvisioningOperation | null>(null);
   const [isIssueTrialOpen, setIsIssueTrialOpen] = useState(false);
   const [isIssueSubOpen, setIsIssueSubOpen] = useState(false);
   const [convertTrialTarget, setConvertTrialTarget] = useState<ControlPlaneTrial | null>(null);
@@ -199,6 +200,14 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
 
   const profile = profileQuery.data;
   const customer = profile.customer;
+  const effectiveTenantId =
+    profile.provisioning?.tenantId ??
+    profile.subscriptions[0]?.tenantId ??
+    profile.trials[0]?.tenantId;
+  const effectiveOperationId = profile.provisioning?.operationId;
+  const hasActiveAgreement =
+    profile.subscriptions.some((s) => s.status === "Active" || s.status === "Scheduled") ||
+    profile.trials.some((tr) => tr.status === "Active");
 
   const assignedOwnerLabel = !customer.assignedOperatorId
     ? t("controlPlane:customerProfile.fields.unassigned")
@@ -514,10 +523,10 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
 
         <Surface
           title={t("controlPlane:customerProfile.sections.trialsAndSubscriptions")}
-          description={t("controlPlane:customerProfile.readOnlySummaryNotice")}
+          description={t("controlPlane:customerProfile.commercialSummaryNotice")}
           headerActions={
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              {canProvision ? (
+              {canProvision && !effectiveOperationId ? (
                 <Button
                   variant="secondary"
                   size="compact"
@@ -527,7 +536,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                   {t("controlPlane:customerProfile.commercialActions.provisionCompany")}
                 </Button>
               ) : null}
-              {canManageTrials && (provisionedOp?.tenantId || profile.trials[0]?.tenantId || profile.subscriptions[0]?.tenantId) ? (
+              {canManageTrials && effectiveTenantId ? (
                 <Button
                   variant="secondary"
                   size="compact"
@@ -537,7 +546,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                   {t("controlPlane:customerProfile.commercialActions.issueTrial")}
                 </Button>
               ) : null}
-              {canManageSubs && (provisionedOp?.tenantId || profile.trials[0]?.tenantId || profile.subscriptions[0]?.tenantId) ? (
+              {canManageSubs && effectiveTenantId ? (
                 <Button
                   variant="primary"
                   size="compact"
@@ -550,7 +559,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
             </div>
           }
         >
-          {provisionedOp?.status === "Ready" ? (
+          {profile.provisioning?.status === "Ready" ? (
             <div style={{ marginBottom: "1rem" }}>
               <Alert variant="success" title={t("controlPlane:provisioning.statusNames.Ready")}>
                 {t("controlPlane:customerProfile.commercialActions.companyProvisionedNotice")}
@@ -963,26 +972,40 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
           isPending={reactivateMutation.isPending}
         />
 
+        <AdminCompanyAdminSection
+          customer={customer}
+          provisioning={profile.provisioning}
+          tenantId={effectiveTenantId}
+          hasActiveAgreement={hasActiveAgreement}
+          onOpenProvisioning={() => setIsProvisionOpen(true)}
+        />
+
+        <AdminSetupReadinessSection tenantId={effectiveTenantId} />
+
+        <AdminSupportAccessSection tenantId={effectiveTenantId} />
+
         <AdminProvisioningDialog
           isOpen={isProvisionOpen}
           onClose={() => setIsProvisionOpen(false)}
           customer={customer}
-          existingOperationId={provisionedOp?.id}
-          onProvisioned={(op) => setProvisionedOp(op)}
+          existingOperationId={effectiveOperationId}
+          onProvisioned={() => {
+            void profileQuery.refetch();
+          }}
         />
 
         <IssueTrialDialog
           isOpen={isIssueTrialOpen}
           onClose={() => setIsIssueTrialOpen(false)}
           customerId={customer.id}
-          tenantId={provisionedOp?.tenantId ?? profile.subscriptions[0]?.tenantId ?? profile.trials[0]?.tenantId}
+          tenantId={effectiveTenantId}
         />
 
         <IssueSubscriptionDialog
           isOpen={isIssueSubOpen}
           onClose={() => setIsIssueSubOpen(false)}
           customerId={customer.id}
-          tenantId={provisionedOp?.tenantId ?? profile.subscriptions[0]?.tenantId ?? profile.trials[0]?.tenantId}
+          tenantId={effectiveTenantId}
         />
 
         <ConvertTrialDialog

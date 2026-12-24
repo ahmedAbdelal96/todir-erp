@@ -30,7 +30,7 @@ import {
   type AdminNavIconKey
 } from "../admin-navigation.ts";
 import { controlPlaneApi, type ControlPlaneSession } from "../services/control-plane-api.ts";
-import { controlPlaneKeys } from "../hooks/use-control-plane-queries.ts";
+import { controlPlaneKeys, useControlPlaneAlerts } from "../hooks/use-control-plane-queries.ts";
 
 export interface AdminOutletContext {
   readonly operatorId: string;
@@ -85,6 +85,10 @@ function renderNavIcon(icon: AdminNavIconKey): React.JSX.Element {
       return <CheckCircleIcon size={18} />;
     case "collections":
       return <PaymentsIcon size={18} />;
+    case "operators":
+      return <ShieldCheckIcon size={18} />;
+    case "operations":
+      return <ClockIcon size={18} />;
   }
 }
 
@@ -187,6 +191,15 @@ export function AdminShell(): React.JSX.Element {
     () => (session ? getAdminPermissionFingerprint(session.permissions) : "none"),
     [session]
   );
+
+  const alertsBadgeQuery = useControlPlaneAlerts(
+    session?.operatorId ?? "",
+    permissionFingerprint,
+    1,
+    1,
+    screen === "authenticated" && Boolean(session?.operatorId)
+  );
+  const unreadAlertCount = alertsBadgeQuery.data?.unreadCount ?? 0;
 
   const outletContext = useMemo<AdminOutletContext | null>(() => {
     if (!session) return null;
@@ -382,6 +395,42 @@ export function AdminShell(): React.JSX.Element {
             flexShrink: 0
           }}
         >
+          <Link
+            to="/admin/alerts"
+            data-testid="admin-alerts-bell"
+            aria-label={t("controlPlane:alertsPage.title")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.35rem",
+              padding: "0.35rem 0.65rem",
+              borderRadius: "6px",
+              background: "rgba(255, 255, 255, 0.12)",
+              color: "#ffffff",
+              textDecoration: "none",
+              fontSize: "0.8rem",
+              fontWeight: 600,
+              whiteSpace: "nowrap"
+            }}
+          >
+            <span>{t("controlPlane:nav.alerts")}</span>
+            {unreadAlertCount > 0 ? (
+              <span
+                data-testid="admin-alerts-unread-badge"
+                style={{
+                  background: "#ef4444",
+                  color: "#ffffff",
+                  borderRadius: "9999px",
+                  padding: "0.05rem 0.45rem",
+                  fontSize: "0.75rem",
+                  fontWeight: 700
+                }}
+              >
+                {unreadAlertCount}
+              </span>
+            ) : null}
+          </Link>
+
           <button
             type="button"
             className="topbar-lang-btn"

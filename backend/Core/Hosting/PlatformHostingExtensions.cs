@@ -690,7 +690,7 @@ public static class PlatformHostingExtensions
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var tenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out _)) return Results.Unauthorized();
             var tenant = new TenantId(tenantId);
             if (!await HasTenantPermissionAsync(context, tenant, "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
-            return await commercial.LoadTenantSummaryAsync(tenantId, cancellationToken) is { } summary ? Results.Ok(summary) : Results.NotFound();
+            return await commercial.LoadTenantSummaryAsync(tenantId, cancellationToken) is { } summary ? Results.Ok(summary with { TenantId = tenantId }) : Results.NotFound();
         }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<ControlPlaneTenantCommercialSummary>(StatusCodes.Status200OK).Produces(StatusCodes.Status404NotFound);
         tenantCommercialGroup.MapGet("/contact", async (HttpContext context, IControlPlaneCustomerService customers, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
         {

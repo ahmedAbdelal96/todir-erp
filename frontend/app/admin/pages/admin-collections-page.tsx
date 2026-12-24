@@ -134,8 +134,8 @@ export function AdminCollectionsPage(): React.JSX.Element {
       tenantId: "",
       planId: "",
       planVersion: 1,
-      startsAt: row.dueAt,
-      validUntil: row.dueAt,
+      startsAt: row.dueAt ?? "",
+      validUntil: row.dueAt ?? "",
       agreedAmount: row.agreedAmount,
       currencyCode: row.currencyCode,
       status: "Active",
@@ -293,7 +293,9 @@ export function AdminCollectionsPage(): React.JSX.Element {
                             displayCurrencyCode
                           />
                         </TableCell>
-                        <TableCell><DateTimeDisplay value={row.dueAt} /></TableCell>
+                        <TableCell>
+                          {row.dueAt ? <DateTimeDisplay value={row.dueAt} /> : "—"}
+                        </TableCell>
                         <TableCell>
                           <StatusBadge
                             label={t(`controlPlane:collections.status.${row.status}`, {

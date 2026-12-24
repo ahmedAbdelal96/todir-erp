@@ -48,7 +48,9 @@ function addPeriodIso(startDateStr: string, unit: ControlPlanePeriodUnit, count:
 
 function usePublishedPlansOptions(plans: readonly ControlPlanePlan[] | undefined, lang: string) {
   return useMemo(() => {
-    const published = (plans ?? []).filter((p) => p.publishedVersion && p.publishedVersion >= 1);
+    const published = (plans ?? []).filter(
+      (p) => p.active && p.publishedVersion && p.publishedVersion >= 1
+    );
     const isArabic = lang.startsWith("ar");
     return {
       published,
@@ -75,7 +77,12 @@ export function IssueTrialDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
-  const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, isOpen);
+  const plansQuery = useControlPlanePlans(
+    operatorId,
+    permissionFingerprint,
+    { active: true, publishedOnly: true, pageSize: 100 },
+    isOpen
+  );
   const trialSettingsQuery = useControlPlaneTrialSettings(operatorId, permissionFingerprint, isOpen);
   const issueMutation = useIssueTrialMutation(operatorId, permissionFingerprint);
 
@@ -227,7 +234,12 @@ export function IssueSubscriptionDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
-  const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, isOpen);
+  const plansQuery = useControlPlanePlans(
+    operatorId,
+    permissionFingerprint,
+    { active: true, publishedOnly: true, pageSize: 100 },
+    isOpen
+  );
   const issueMutation = useIssueSubscriptionMutation(operatorId, permissionFingerprint);
   const { published, options: planOptions } = usePublishedPlansOptions(plansQuery.data, i18n.language);
 
@@ -410,7 +422,12 @@ export function ConvertTrialDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
-  const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, Boolean(trial));
+  const plansQuery = useControlPlanePlans(
+    operatorId,
+    permissionFingerprint,
+    { active: true, publishedOnly: true, pageSize: 100 },
+    Boolean(trial)
+  );
   const convertMutation = useConvertTrialMutation(operatorId, permissionFingerprint);
   const { published, options: planOptions } = usePublishedPlansOptions(plansQuery.data, i18n.language);
 
@@ -741,7 +758,12 @@ export function AmendSubscriptionDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
-  const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, Boolean(subscription));
+  const plansQuery = useControlPlanePlans(
+    operatorId,
+    permissionFingerprint,
+    { active: true, publishedOnly: true, pageSize: 100 },
+    Boolean(subscription)
+  );
   const amendMutation = useAmendSubscriptionMutation(operatorId, permissionFingerprint);
   const { published, options: planOptions } = usePublishedPlansOptions(plansQuery.data, i18n.language);
 

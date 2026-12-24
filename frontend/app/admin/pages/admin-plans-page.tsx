@@ -8,7 +8,10 @@ import {
   Dialog,
   EmptyState,
   ErrorState,
+  FilterBar,
   LoadingState,
+  Pagination,
+  SearchField,
   Select,
   Table,
   TableBody,
@@ -29,6 +32,7 @@ import {
   useSavePlanMutation
 } from "../hooks/use-control-plane-queries.ts";
 import {
+  controlPlaneApi,
   getControlPlaneErrorMessageKey,
   type ControlPlaneGrant,
   type ControlPlanePeriodUnit,
@@ -100,12 +104,31 @@ export function AdminPlansPage(): React.JSX.Element {
   const canManage = hasPermission("control_plane.plan.manage");
   const canPublish = hasPermission("control_plane.plan.publish");
 
-  const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, true);
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [visibilityFilter, setVisibilityFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+  const [publishedFilter, setPublishedFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  const plansQuery = useControlPlanePlans(
+    operatorId,
+    permissionFingerprint,
+    {
+      search: appliedSearch || undefined,
+      visibility: visibilityFilter || undefined,
+      active: activeFilter === "" ? undefined : activeFilter === "active",
+      publishedOnly: publishedFilter === "published" ? true : undefined,
+      page,
+      pageSize
+    },
+    true
+  );
   const moduleCatalogQuery = useControlPlaneModuleCatalog(operatorId, permissionFingerprint, canManage);
   const savePlanMutation = useSavePlanMutation(operatorId, permissionFingerprint);
   const publishPlanMutation = usePublishPlanMutation(operatorId, permissionFingerprint);
 
-  const [localDrafts, setLocalDrafts] = useState<readonly ControlPlanePlan[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<ControlPlanePlan | null>(null);
   const [form, setForm] = useState<PlanFormState>(DEFAULT_FORM);
@@ -129,12 +152,7 @@ export function AdminPlansPage(): React.JSX.Element {
     return map;
   }, [purchasableModules]);
 
-  const mergedPlans = useMemo(() => {
-    const serverPlans = plansQuery.data ?? [];
-    const serverIds = new Set(serverPlans.map((p) => p.id));
-    const pendingDrafts = localDrafts.filter((d) => !serverIds.has(d.id));
-    return [...pendingDrafts, ...serverPlans];
-  }, [localDrafts, plansQuery.data]);
+  const plans = plansQuery.data ?? [];
 
   const versionQuery = useControlPlanePlanVersion(
     operatorId,
@@ -159,12 +177,18 @@ export function AdminPlansPage(): React.JSX.Element {
   const openEditModal = async (plan: ControlPlanePlan) => {
     setEditingPlan(plan);
     setFormError(null);
-    let grants: readonly ControlPlaneGrant[] = [];
-    if (plan.publishedVersion && plan.publishedVersion >= 1) {
+    let grants: readonly ControlPlaneGrant[] = plan.grants ?? [];
+    if (grants.length === 0) {
       try {
-        const versionDetail = await import("../services/control-plane-api.ts").then((m) =>
-          m.controlPlaneApi.getPlanVersion(plan.id, plan.publishedVersion!)
-        );
+        const detailedPlan = await controlPlaneApi.getPlan(plan.id);
+        grants = detailedPlan.grants ?? [];
+      } catch {
+        grants = [];
+      }
+    }
+    if (grants.length === 0 && plan.publishedVersion && plan.publishedVersion >= 1) {
+      try {
+        const versionDetail = await controlPlaneApi.getPlanVersion(plan.id, plan.publishedVersion);
         grants = versionDetail.grants;
       } catch {
         grants = [];
@@ -238,7 +262,7 @@ export function AdminPlansPage(): React.JSX.Element {
     }
 
     try {
-      const saved = await savePlanMutation.mutateAsync({
+      await savePlanMutation.mutateAsync({
         planId: editingPlan?.id,
         request: {
           code: form.code.trim(),
@@ -258,10 +282,6 @@ export function AdminPlansPage(): React.JSX.Element {
         }
       });
 
-      setLocalDrafts((prev) => {
-        const filtered = prev.filter((item) => item.id !== saved.id);
-        return saved.publishedVersion ? filtered : [saved, ...filtered];
-      });
       setEditorOpen(false);
       setFeedbackBanner(t("controlPlane:plans.savedDraftNotice"));
     } catch (err) {
@@ -272,11 +292,10 @@ export function AdminPlansPage(): React.JSX.Element {
   const handlePublishConfirm = async () => {
     if (!publishTarget) return;
     try {
-      const published = await publishPlanMutation.mutateAsync({
+      await publishPlanMutation.mutateAsync({
         planId: publishTarget.id,
         expectedVersion: publishTarget.version
       });
-      setLocalDrafts((prev) => prev.filter((item) => item.id !== published.planId));
       setPublishTarget(null);
       setFeedbackBanner(t("controlPlane:plans.publishedNotice"));
     } catch (err) {
@@ -312,6 +331,79 @@ export function AdminPlansPage(): React.JSX.Element {
           </Alert>
         ) : null}
 
+        <FilterBar
+          activeFilterCount={
+            (appliedSearch ? 1 : 0) +
+            (visibilityFilter ? 1 : 0) +
+            (activeFilter ? 1 : 0) +
+            (publishedFilter ? 1 : 0)
+          }
+          onApplyFilters={() => {
+            setAppliedSearch(searchInput.trim());
+            setPage(1);
+          }}
+          onResetFilters={() => {
+            setSearchInput("");
+            setAppliedSearch("");
+            setVisibilityFilter("");
+            setActiveFilter("");
+            setPublishedFilter("");
+            setPage(1);
+          }}
+          isPending={plansQuery.isFetching}
+          searchInput={
+            <SearchField
+              value={searchInput}
+              onChange={(val) => setSearchInput(val)}
+              onSearch={(val) => {
+                setAppliedSearch(val.trim());
+                setPage(1);
+              }}
+              placeholder={t("controlPlane:plans.searchPlaceholder")}
+              ariaLabel={t("controlPlane:plans.searchPlaceholder")}
+            />
+          }
+        >
+          <Select
+            label={t("controlPlane:plans.columns.visibility")}
+            value={visibilityFilter}
+            onChange={(val) => {
+              setVisibilityFilter(String(val ?? ""));
+              setPage(1);
+            }}
+            options={[
+              { id: "", label: t("controlPlane:plans.filters.all") },
+              { id: "Public", label: t("controlPlane:plans.visibility.Public") },
+              { id: "Private", label: t("controlPlane:plans.visibility.Private") }
+            ]}
+          />
+          <Select
+            label={t("controlPlane:plans.filters.availability")}
+            value={activeFilter}
+            onChange={(val) => {
+              setActiveFilter(String(val ?? ""));
+              setPage(1);
+            }}
+            options={[
+              { id: "", label: t("controlPlane:plans.filters.all") },
+              { id: "active", label: t("controlPlane:plans.filters.activeOnly") },
+              { id: "inactive", label: t("controlPlane:plans.filters.inactiveOnly") }
+            ]}
+          />
+          <Select
+            label={t("controlPlane:plans.columns.publishedVersion")}
+            value={publishedFilter}
+            onChange={(val) => {
+              setPublishedFilter(String(val ?? ""));
+              setPage(1);
+            }}
+            options={[
+              { id: "", label: t("controlPlane:plans.filters.all") },
+              { id: "published", label: t("controlPlane:plans.filters.publishedOnly") }
+            ]}
+          />
+        </FilterBar>
+
         <Surface>
           {plansQuery.isLoading ? (
             <LoadingState message={t("common:states.loading")} />
@@ -321,7 +413,7 @@ export function AdminPlansPage(): React.JSX.Element {
               message={t("controlPlane:plans.loadError")}
               onRetry={() => void plansQuery.refetch()}
             />
-          ) : mergedPlans.length === 0 ? (
+          ) : plans.length === 0 ? (
             <EmptyState
               title={t("controlPlane:plans.emptyTitle")}
               description={t("controlPlane:plans.emptyDescription")}
@@ -341,7 +433,7 @@ export function AdminPlansPage(): React.JSX.Element {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mergedPlans.map((plan) => {
+                  {plans.map((plan) => {
                     const displayName =
                       i18n.language === "ar" ? plan.nameAr || plan.name : plan.name;
                     return (
@@ -352,11 +444,16 @@ export function AdminPlansPage(): React.JSX.Element {
                         <TableCell>
                           <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
                             <span style={{ fontWeight: 600 }}>{displayName}</span>
-                            {!plan.publishedVersion ? (
-                              <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>
-                                {t("controlPlane:plans.unpublishedDraftNotice")}
-                              </span>
-                            ) : null}
+                            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                              {!plan.active ? (
+                                <StatusBadge label={t("controlPlane:plans.inactiveBadge")} intent="neutral" />
+                              ) : null}
+                              {!plan.publishedVersion ? (
+                                <span style={{ fontSize: "0.75rem", color: "var(--color-content-muted)" }}>
+                                  {t("controlPlane:plans.unpublishedDraftNotice")}
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
                         </TableCell>
                         <TableCell>
@@ -434,6 +531,18 @@ export function AdminPlansPage(): React.JSX.Element {
                   })}
                 </TableBody>
               </Table>
+              <div style={{ marginTop: "1rem" }}>
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  totalItems={(page - 1) * pageSize + plans.length + (plans.length === pageSize ? 1 : 0)}
+                  onPageChange={setPage}
+                  onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                  }}
+                />
+              </div>
             </div>
           )}
         </Surface>

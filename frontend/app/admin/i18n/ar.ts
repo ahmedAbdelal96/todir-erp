@@ -12,7 +12,10 @@ export const controlPlaneAr = {
     plans: "الخطط والباقات",
     trials: "التجارب",
     subscriptions: "الاشتراكات",
-    collections: "التحصيل التجاري"
+    collections: "التحصيل التجاري",
+    operators: "المشغّلون والصلاحيات",
+    operations: "العمليات والوظائف",
+    alerts: "التنبيهات"
   },
   shell: {
     loadingSession: "جارٍ التحقق من صلاحيات مشغّل المنصة...",
@@ -155,7 +158,7 @@ export const controlPlaneAr = {
       identity: "الهوية وبيانات التواصل",
       commercialState: "الحالة التجارية والمسؤولية",
       activities: "سجل الأنشطة والمتابعات",
-      trialsAndSubscriptions: "التجارب والاشتراكات (للقراءة فقط)"
+      trialsAndSubscriptions: "التجارب والاشتراكات"
     },
     fields: {
       contactName: "جهة الاتصال",
@@ -194,7 +197,7 @@ export const controlPlaneAr = {
     activitiesEmpty: "لا توجد أنشطة مسجلة لهذا العميل بعد.",
     trialsEmpty: "لا توجد تجارب مسجلة لهذا العميل.",
     subscriptionsEmpty: "لا توجد اشتراكات مسجلة لهذا العميل.",
-    readOnlySummaryNotice: "ملخص التجارب والاشتراكات والتحصيل المرتبطة بحساب العميل مع إجراءات الإدارة المباشرة.",
+    commercialSummaryNotice: "ملخص التجارب والاشتراكات والتحصيل المرتبطة بحساب العميل مع إجراءات الإدارة المباشرة.",
     tenantReferenceLabel: "مرجع الشركة (Tenant)",
     transitionSummary: "{{from}} ← {{to}}",
     periodLabel: "الفترة",
@@ -219,6 +222,15 @@ export const controlPlaneAr = {
     submit: "تأكيد ومتابعة"
   },
   plans: {
+    searchPlaceholder: "ابحث برمز الباقة أو الاسم...",
+    inactiveBadge: "غير مفعّلة",
+    filters: {
+      all: "الكل",
+      availability: "الإتاحة التجارية",
+      activeOnly: "المفعّلة فقط",
+      inactiveOnly: "غير المفعّلة فقط",
+      publishedOnly: "المنشورة فقط"
+    },
     title: "الخطط والباقات التجارية",
     subtitle: "إدارة الباقات العامة والخاصة، التسعير، الوحدات المسموحة، والإصدارات المنشورة.",
     newPlan: "إنشاء باقة جديدة",
@@ -622,7 +634,295 @@ export const controlPlaneAr = {
     provisioningRequestInvalid: "يرجى التحقق من صحة بيانات الشركة والمنطقة الزمنية واللغة وبريد المسؤول.",
     provisioningBusinessConflict: "نطاق الدخول أو المعرّف النصي للشركة مستخدم مسبقاً.",
     provisioningRecoveryUnavailable: "عملية التهيئة غير متاحة لإعادة المحاولة أو إعادة تعيين كلمة المرور حالياً.",
+    customerProvisioningExists: "توجد عملية تهيئة مسجلة مسبقاً لهذا العميل.",
+    supportApprovalConflict: "تعذر اعتماد الطلب لأنه تغيّر أو انتهت صلاحيته أو يتطلب مشغّلاً آخر غير مقدم الطلب.",
+    operatorRequestInvalid: "بيانات تحديث صلاحيات المشغّل أو السبب غير صالحة.",
+    exportStorageUnavailable: "خدمة تخزين الملفات الخاصة غير متاحة حالياً لإصدار أرشيف التصدير.",
+    exportRequestInvalid: "طلب التصدير غير صالح أو تعارض مع مفتاح طلب سابق.",
     idempotencyConflict: "تم استخدام مفتاح العملية مسبقاً ببيانات مختلفة.",
     generic: "تعذر تنفيذ العملية. يرجى التحقق من البيانات والمحاولة مرة أخرى."
+  },
+  mfa: {
+    verifyAction: "تأكيد رمز التحقق"
+  },
+  companyAdmin: {
+    title: "إدارة الشركة والوصول",
+    subtitle: "حالة تهيئة الشركة، استعادة بيانات الدخول، الإيقاف الإداري، وإنهاء العلاقة التجارية.",
+    companyLabel: "الشركة المهيأة",
+    commercialAccessLabel: "الحالة التجارية والوصول",
+    agreementActive: "اشتراك أو تجربة سارية",
+    agreementNone: "لا يوجد اتفاق تجاري سارٍ",
+    accessAllowed: "الوصول مسموح",
+    accessBlocked: "موقوف إدارياً",
+    restrictionLoadError: "تعذر تحميل حالة الإيقاف الإداري.",
+    notProvisionedTitle: "لم تتم تهيئة الشركة بعد",
+    notProvisionedBody: "قم بتهيئة الشركة للعميل أولاً لإدارة الجاهزية والدعم الفني والقيود الإدارية.",
+    retrySuccess: "تمت إعادة محاولة التهيئة بنجاح.",
+    blockAccessAction: "إيقاف الوصول إدارياً",
+    restoreAccessAction: "إعادة تفعيل الوصول",
+    blockDialogTitle: "تأكيد الإيقاف الإداري للشركة",
+    blockDialogBody: "سيؤدي الإيقاف الإداري إلى إنهاء جميع جلسات الويب والجوال وإلغاء تصاريح الدعم الفني النشطة فوراً.",
+    restoreDialogTitle: "تأكيد إعادة تفعيل الوصول",
+    restoreDialogBody: "يزيل هذا الإجراء الحظر الإداري فقط ولا يعيد تفعيل الاشتراكات المنتهية أو تصاريح الدعم الملغاة تلقائياً.",
+    reasonLabel: "السبب (إلزامي)",
+    reasonRequired: "يرجى إدخال سبب واضح للإجراء.",
+    blockSuccess: "تم إيقاف وصول الشركة إدارياً (إنهاء {{webCount}} جلسة ويب، {{mobileCount}} جلسة جوال، وإلغاء {{supportCount}} تصريح دعم).",
+    restoreSuccess: "تمت إزالة الإيقاف الإداري بنجاح.",
+    offboardAction: "إنهاء العلاقة التجارية",
+    offboardDialogTitle: "إنهاء العلاقة التجارية مع الاحتفاظ بالبيانات",
+    offboardWarningTitle: "إجراء غير مدمّر للبيانات",
+    offboardWarningBody: "سيتم تحويل العميل إلى «عميل سابق» وإيقاف الوصول وإلغاء الجلسات وتصاريح الدعم مع الاحتفاظ ببيانات الشركة التشغيلية.",
+    offboardSuccess: "تم إنهاء العلاقة التجارية وإيقاف الوصول بأمان.",
+    reactivationNoticeTitle: "العميل السابق ما زال موقوفاً إدارياً",
+    reactivationNoticeBody: "إعادة التفعيل التجاري لا ترفع الحظر الإداري تلقائياً؛ يجب استخدام «إعادة تفعيل الوصول» بشكل صريح."
+  },
+  setupReadiness: {
+    title: "جاهزية التهيئة والتسليم للوحدات المالكة",
+    subtitle: "قراءة حقيقية لحالة التهيئة عبر المنصة والهوية والوحدات المحاسبية والتشغيلية.",
+    loadError: "تعذر تحميل تقرير جاهزية التهيئة.",
+    emptyTitle: "لا تتوفر بيانات جاهزية",
+    emptyDescription: "ستظهر تفاصيل الجاهزية بمجرد اكتمال تهيئة الكيان القانوني.",
+    ownerBoundaryTitle: "حدود التسليم للمالكين",
+    ownerBoundaryBody: "تُنفذ عمليات الإعداد واستيراد الأرصدة والبيانات داخل مساحة عمل الشركة من خلال المسؤول المفوّض، وليس من لوحة المبيعات.",
+    entityHeading: "الكيان القانوني #{{index}} — {{company}}",
+    entitlementsHeading: "الاستحقاق التجاري والوحدات المفعّلة",
+    entitlementValid: "الاستحقاق موثّق وسارٍ",
+    entitlementInvalid: "الاستحقاق غير صالح أو منتهي",
+    snapshotVersion: "نسخة الاستحقاق #{{version}}",
+    validUntil: "صالح حتى",
+    grantedModules: "الوحدات الممنوحة",
+    noEntitlement: "لا يوجد استحقاق تجاري موثّق حالياً.",
+    platformFacts: {
+      company: "هيكل الشركة والكيان والفرع",
+      identityMembership: "العضويات النشطة",
+      identity: "اعتماد مسؤول الشركة الأول",
+      numbering: "ترقيم المستندات",
+      platformSettings: "إعدادات المنصة"
+    },
+    owners: {
+      ledger: "دفتر الأستاذ العام",
+      finbase: "العملات والأساس المالي",
+      directory: "دليل العملاء والموردين",
+      catalog: "دليل الأصناف والوحدات",
+      inventory: "المخزون والمستودعات",
+      banking: "البنوك والخزينة"
+    },
+    applicability: {
+      Required: "إلزامي",
+      Optional: "اختياري",
+      NotApplicable: "غير منطبق"
+    },
+    status: {
+      RequiredComplete: "مكتمل",
+      RequiredIncomplete: "غير مكتمل",
+      Optional: "اختياري",
+      NotApplicable: "غير منطبق",
+      Unavailable: "غير متاح",
+      Active: "نشط",
+      AwaitingGoLive: "بانتظار الإطلاق",
+      Provisioning: "قيد التهيئة",
+      Failed: "فشل",
+      Disabled: "معطّل"
+    },
+    missingCodes: {
+      administrator_credential_setup: "إعداد كلمة مرور المسؤول الأول لم يكتمل بعد",
+      administrator_initial_password_pending: "كلمة المرور الأولية للمسؤول لم تُحدّث بعد"
+    },
+    columns: {
+      owner: "الوحدة المالكة",
+      applicability: "الانطباق",
+      status: "الحالة",
+      configuredCount: "السجلات المهيأة",
+      missing: "المتطلبات الناقصة",
+      handoff: "مسار الإعداد لدى العميل"
+    },
+    moduleColumns: {
+      module: "الوحدة",
+      scope: "النطاق",
+      status: "الحالة"
+    }
+  },
+  supportAccess: {
+    title: "إدارة تصاريح الدعم الفني",
+    subtitle: "طلبات الوصول المؤقت المقيّد (4 ساعات كحد أقصى) لقراءة تذاكر العميل ورسائله الظاهرة فقط.",
+    requestAction: "طلب تصريح دعم مؤقت",
+    requestDialogTitle: "طلب تصريح وصول للدعم الفني",
+    requestDialogBody: "يمنح التصريح قراءة التذاكر والرسائل الظاهرة للعميل فقط بعد موافقة مشغّل آخر وتحقق MFA حديث.",
+    durationLabel: "المدة المطلوبة",
+    hoursOption: "{{count}} ساعة",
+    requestSuccess: "تم إرسال طلب تصريح الدعم بانتظار موافقة مشغّل آخر.",
+    approveAction: "اعتماد",
+    approveSuccess: "تم اعتماد تصريح الدعم الفني.",
+    revokeAction: "إلغاء فوري",
+    revokeSuccess: "تم إلغاء تصريح الدعم الفني فوراً.",
+    viewCasesAction: "عرض التذاكر",
+    otherOperator: "مشغّل آخر",
+    loadError: "تعذر تحميل تصاريح الدعم الفني.",
+    emptyTitle: "لا توجد تصاريح دعم مسجلة",
+    emptyDescription: "اطلب تصريح وصول مؤقت عند الحاجة لمراجعة تذاكر العميل.",
+    casesTitle: "تذاكر الدعم الفني المصرّح بها",
+    mfaRequiredForCases: "يتطلب عرض تذاكر الدعم تحققاً حديثاً متعدد العوامل.",
+    casesEmptyTitle: "لا توجد تذاكر دعم مسجلة",
+    casesEmptyDescription: "لا توجد تذاكر مفتوحة أو سابقة لهذه الشركة.",
+    caseDetailTitle: "تفاصيل تذكرة الدعم",
+    customerVisibleOnlyTitle: "نطاق القراءة المصرّح به",
+    customerVisibleOnlyBody: "تُعرض الرسائل الظاهرة للعميل فقط؛ الملاحظات الداخلية للشركة محجوبة دائماً.",
+    viewCaseDetails: "عرض الرسائل",
+    messagesEmptyTitle: "لا توجد رسائل ظاهرة للعميل",
+    messagesEmptyDescription: "لم تُسجّل رسائل خارجية على هذه التذكرة بعد.",
+    columns: {
+      requester: "مقدم الطلب",
+      reason: "السبب",
+      status: "الحالة",
+      expiresAt: "ينتهي في",
+      actions: "الإجراءات"
+    },
+    caseColumns: {
+      number: "رقم التذكرة",
+      subject: "الموضوع",
+      status: "الحالة",
+      priority: "الأولوية",
+      updatedAt: "آخر تحديث"
+    },
+    status: {
+      Requested: "بانتظار الاعتماد",
+      Approved: "معتمد",
+      Active: "نشط",
+      Expired: "منتهي",
+      Revoked: "ملغى"
+    }
+  },
+  operators: {
+    title: "دليل مشغّلي المنصة وصلاحياتهم",
+    subtitle: "إدارة مشغّلي DevSphereX، حالاتهم، ومصفوفة صلاحيات لوحة التحكم.",
+    searchPlaceholder: "ابحث بالاسم أو البريد الإلكتروني...",
+    allStatuses: "جميع الحالات",
+    loadError: "تعذر تحميل قائمة المشغّلين.",
+    emptyTitle: "لا يوجد مشغّلون مطابقون",
+    emptyDescription: "جرّب تعديل معايير البحث أو التصفية.",
+    manageAction: "تعديل الصلاحيات",
+    editDialogTitle: "إدارة صلاحيات وحالة المشغّل",
+    permissionsLabel: "صلاحيات المشغّل",
+    permissionsCountBadge: "{{count}} صلاحية",
+    updatedNotice: "تم تحديث صلاحيات وحالة المشغّل وتوثيق السجل.",
+    columns: {
+      name: "الاسم",
+      email: "البريد الإلكتروني",
+      operatorStatus: "حالة المشغّل",
+      permissionsCount: "الصلاحيات",
+      actions: "الإجراءات"
+    },
+    status: {
+      Active: "نشط",
+      Suspended: "معلّق",
+      Revoked: "ملغى"
+    },
+    permissionLabels: {
+      "control_plane.dashboard.read": "عرض لوحة المتابعة",
+      "control_plane.inquiry.read": "عرض طلبات التسويق",
+      "control_plane.customer.read": "عرض العملاء",
+      "control_plane.customer.create": "إنشاء عملاء",
+      "control_plane.customer.manage": "إدارة مراحل وأنشطة العملاء",
+      "control_plane.customer.assign": "تعيين مسؤول العميل",
+      "control_plane.plan.read": "عرض الباقات",
+      "control_plane.plan.manage": "إنشاء وتعديل الباقات",
+      "control_plane.plan.publish": "نشر الباقات",
+      "control_plane.trial.manage": "إدارة التجارب",
+      "control_plane.subscription.read": "عرض الاشتراكات",
+      "control_plane.subscription.manage": "إدارة الاشتراكات",
+      "control_plane.collection.read": "عرض التحصيل التجاري",
+      "control_plane.collection.manage": "إدارة الأقساط والسندات",
+      "control_plane.collection.correct": "عكس سندات التحصيل",
+      "control_plane.provisioning.read": "عرض التهيئة والجاهزية",
+      "control_plane.provisioning.create": "تهيئة شركات جديدة",
+      "control_plane.provisioning.retry": "إعادة التهيئة واستعادة كلمة المرور",
+      "control_plane.support.read": "الوصول المقيّد لدعم العملاء",
+      "control_plane.access.restrict": "إيقاف الوصول والإنهاء التجاري",
+      "control_plane.access.restore": "إعادة تفعيل الوصول",
+      "control_plane.operations.read": "مراقبة العمليات والوظائف",
+      "control_plane.operator.manage": "إدارة المشغّلين واعتماد الدعم"
+    }
+  },
+  alertsPage: {
+    title: "إشعارات وتنبيهات المشغّل",
+    subtitle: "إجمالي الإشعارات غير المقروءة: {{count}}",
+    loadError: "تعذر تحميل التنبيهات.",
+    emptyTitle: "لا توجد تنبيهات",
+    emptyDescription: "ستظهر هنا إشعارات الطلبات الجديدة، التذكير بالتحصيل، وانتهاء الفترات.",
+    statusRead: "مقروء",
+    statusUnread: "غير مقروء",
+    openRecord: "فتح السجل المرتبط",
+    markRead: "تحديد كمقروء",
+    columns: {
+      message: "التنبيه",
+      status: "الحالة",
+      createdAt: "التاريخ",
+      actions: "الإجراءات"
+    }
+  },
+  operationsPage: {
+    title: "العمليات الدورية وحالة الوظائف",
+    subtitle: "متابعة وظيفة انتهاء التجارب والاشتراكات وإشعارات التشغيل.",
+    expiryJobTitle: "وظيفة متابعة انتهاء الصلاحية (control-plane-expiry)",
+    loadError: "تعذر تحميل حالة الوظيفة.",
+    emptyTitle: "لا توجد تشغيلات مسجلة بعد",
+    emptyDescription: "لم يوثّق العامل الدوري أي تشغيل لوظيفة انتهاء الصلاحية حتى الآن.",
+    openAlertsLink: "عرض جميع تنبيهات المشغّل",
+    openCollectionsPolicyLink: "إدارة سياسة تذكيرات التحصيل",
+    fields: {
+      status: "الحالة الحالية",
+      lastStartedAt: "آخر بدء تشغيل",
+      lastSucceededAt: "آخر نجاح",
+      consecutiveFailures: "الإخفاقات المتتالية",
+      lastFailure: "آخر رمز خطأ"
+    },
+    status: {
+      Succeeded: "ناجح",
+      Completed: "مكتمل",
+      Idle: "خامل",
+      Running: "قيد التشغيل",
+      Failed: "فشل"
+    }
+  },
+  expiredTenant: {
+    title: "بوابة مسؤول الشركة — انتهاء الاشتراك",
+    subtitle: "وصول مقيّد لمسؤول الشركة المفوّض للاطلاع على الحالة التجارية والتصدير الجزئي المصرّح به.",
+    restrictedNoticeTitle: "النسخة التشغيلية للشركة متوقفة بانتظار التجديد",
+    restrictedNoticeBody: "تتيح هذه البوابة المقيّدة عرض حالة الاشتراك وبيانات التواصل وطلب تصدير جزئي للبيانات المدعومة فقط.",
+    subscriptionTitle: "حالة الاشتراك / التجربة",
+    planLabel: "الباقة",
+    statusLabel: "الحالة",
+    validUntilLabel: "انتهت الصلاحية في",
+    agreedAmountLabel: "قيمة الاتفاق",
+    contactTitle: "بيانات تواصل الشركة",
+    companyNameLabel: "اسم الشركة",
+    contactNameLabel: "مسؤول التواصل",
+    emailLabel: "البريد الإلكتروني",
+    phoneLabel: "رقم الهاتف",
+    editContactAction: "تحديث بيانات التواصل",
+    exportTitle: "تصدير البيانات المحدود (أرشيف جزئي)",
+    requestExportAction: "طلب تصدير جزئي",
+    downloadExportAction: "تنزيل ملف ZIP",
+    requestedAt: "تاريخ الطلب",
+    partialExportWarningTitle: "أرشيف جزئي وليس تصديراً كاملاً للشركة",
+    partialExportWarningBody: "يشمل هذا التصدير بيانات هيكل الشركة والأدلة والمنتجات النشطة فقط، ولا يشمل جميع قيود المحاسبة أو المخزون أو بقية الوحدات.",
+    exportStatus: {
+      Queued: "في قائمة الانتظار",
+      Running: "جارٍ التجهيز",
+      Partial: "أرشيف جزئي جاهز",
+      Completed: "جاهز (أرشيف جزئي)",
+      Failed: "فشل التصدير"
+    },
+    coverageStatus: {
+      Included: "مشمول",
+      Unavailable: "غير مشمول / غير متاح",
+      Failed: "فشل"
+    },
+    coverageColumns: {
+      dataset: "مجموعة البيانات",
+      module: "الوحدة المالكة",
+      status: "التغطية",
+      records: "عدد السجلات"
+    }
   }
 } as const;

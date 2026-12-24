@@ -8,10 +8,12 @@ import {
   type CollectionListParams,
   type ControlPlaneActivityRequest,
   type ControlPlaneAssignmentRequest,
+  type ControlPlaneCustomerOffboardingRequest,
   type ControlPlaneExpectedVersionRequest,
   type ControlPlaneProvisioningRequest,
   type ControlPlaneReceiptReversalRequest,
   type ControlPlaneStageRequest,
+  type ControlPlaneSupportAccessRequest,
   type ConvertControlPlaneTrialRequest,
   type CreateControlPlaneCustomerRequest,
   type CustomerListParams,
@@ -20,14 +22,18 @@ import {
   type InquiryListParams,
   type IssueControlPlaneSubscriptionRequest,
   type IssueControlPlaneTrialRequest,
+  type OperatorListParams,
+  type PlanListParams,
   type RecordCollectionReceiptRequest,
   type RenewControlPlaneSubscriptionRequest,
   type SaveControlPlanePlanRequest,
+  type SetControlPlaneAccessRestrictionRequest,
   type SetControlPlaneReminderPolicyRequest,
   type SetControlPlaneTrialSettingsRequest,
   type SubscriptionListParams,
   type TransitionControlPlaneSubscriptionRequest,
-  type TrialListParams
+  type TrialListParams,
+  type UpdateControlPlaneOperatorPermissionsRequest
 } from "../services/control-plane-api.ts";
 
 /**
@@ -48,14 +54,26 @@ export const controlPlaneKeys = {
     ["control-plane", operatorId, permFingerprint, "customers", params] as const,
   customerProfile: (operatorId: string, permFingerprint: string, customerId: string) =>
     ["control-plane", operatorId, permFingerprint, "customer-profile", customerId] as const,
-  operators: (operatorId: string, permFingerprint: string) =>
-    ["control-plane", operatorId, permFingerprint, "operators"] as const,
+  operators: (operatorId: string, permFingerprint: string, params?: OperatorListParams) =>
+    ["control-plane", operatorId, permFingerprint, "operators", params ?? {}] as const,
+  expiryJob: (operatorId: string, permFingerprint: string) =>
+    ["control-plane", operatorId, permFingerprint, "operations", "expiry-job"] as const,
   moduleCatalog: (operatorId: string, permFingerprint: string) =>
     ["control-plane", operatorId, permFingerprint, "module-catalog"] as const,
-  plans: (operatorId: string, permFingerprint: string) =>
-    ["control-plane", operatorId, permFingerprint, "plans"] as const,
+  plans: (operatorId: string, permFingerprint: string, params?: PlanListParams) =>
+    ["control-plane", operatorId, permFingerprint, "plans", params ?? {}] as const,
   planVersion: (operatorId: string, permFingerprint: string, planId: string, version: number) =>
     ["control-plane", operatorId, permFingerprint, "plan-version", planId, version] as const,
+  accessRestriction: (operatorId: string, permFingerprint: string, tenantId: string) =>
+    ["control-plane", operatorId, permFingerprint, "access-restriction", tenantId] as const,
+  setupReadiness: (operatorId: string, permFingerprint: string, tenantId: string) =>
+    ["control-plane", operatorId, permFingerprint, "setup-readiness", tenantId] as const,
+  supportAccess: (operatorId: string, permFingerprint: string, tenantId: string, page: number, pageSize: number) =>
+    ["control-plane", operatorId, permFingerprint, "support-access", tenantId, page, pageSize] as const,
+  supportCases: (operatorId: string, permFingerprint: string, tenantId: string, grantId: string, page: number, pageSize: number) =>
+    ["control-plane", operatorId, permFingerprint, "support-cases", tenantId, grantId, page, pageSize] as const,
+  supportCaseDetail: (operatorId: string, permFingerprint: string, tenantId: string, caseId: string, grantId: string) =>
+    ["control-plane", operatorId, permFingerprint, "support-case-detail", tenantId, caseId, grantId] as const,
   trialSettings: (operatorId: string, permFingerprint: string) =>
     ["control-plane", operatorId, permFingerprint, "trial-settings"] as const,
   trials: (operatorId: string, permFingerprint: string, params: TrialListParams) =>
@@ -335,11 +353,14 @@ export function useControlPlaneModuleCatalog(
 export function useControlPlanePlans(
   operatorId: string,
   permFingerprint: string,
-  enabled: boolean
+  paramsOrEnabled: PlanListParams | boolean = true,
+  enabledArg = true
 ) {
+  const params = typeof paramsOrEnabled === "boolean" ? undefined : paramsOrEnabled;
+  const enabled = typeof paramsOrEnabled === "boolean" ? paramsOrEnabled : enabledArg;
   return useQuery({
-    queryKey: controlPlaneKeys.plans(operatorId, permFingerprint),
-    queryFn: ({ signal }) => controlPlaneApi.listPlans(signal),
+    queryKey: controlPlaneKeys.plans(operatorId, permFingerprint, params),
+    queryFn: ({ signal }) => controlPlaneApi.listPlans(params, signal),
     enabled: Boolean(operatorId && enabled),
     staleTime: 30_000,
     retry: shouldRetryAdminRead
@@ -371,7 +392,7 @@ export function useSavePlanMutation(operatorId: string, permFingerprint: string)
         : controlPlaneApi.createPlan(args.request),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: controlPlaneKeys.plans(operatorId, permFingerprint)
+        queryKey: ["control-plane", operatorId, permFingerprint, "plans"]
       });
     }
   });
@@ -384,7 +405,7 @@ export function usePublishPlanMutation(operatorId: string, permFingerprint: stri
       controlPlaneApi.publishPlan(args.planId, args.expectedVersion),
     onSuccess: (_result, vars) => {
       void queryClient.invalidateQueries({
-        queryKey: controlPlaneKeys.plans(operatorId, permFingerprint)
+        queryKey: ["control-plane", operatorId, permFingerprint, "plans"]
       });
       void queryClient.invalidateQueries({
         queryKey: ["control-plane", operatorId, permFingerprint, "plan-version", vars.planId]
@@ -400,10 +421,15 @@ export function useCreateProvisioningMutation(operatorId: string, permFingerprin
   return useMutation({
     mutationFn: (args: { readonly request: ControlPlaneProvisioningRequest; readonly idempotencyKey: string }) =>
       controlPlaneApi.createProvisioning(args.request, args.idempotencyKey),
-    onSuccess: () => {
+    onSuccess: (op) => {
       void queryClient.invalidateQueries({
         queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
       });
+      if (op.customerId) {
+        void queryClient.invalidateQueries({
+          queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, op.customerId)
+        });
+      }
     }
   });
 }
@@ -412,10 +438,15 @@ export function useRetryProvisioningMutation(operatorId: string, permFingerprint
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (operationId: string) => controlPlaneApi.retryProvisioning(operationId),
-    onSuccess: () => {
+    onSuccess: (op) => {
       void queryClient.invalidateQueries({
         queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
       });
+      if (op.customerId) {
+        void queryClient.invalidateQueries({
+          queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, op.customerId)
+        });
+      }
     }
   });
 }
@@ -704,5 +735,242 @@ export function useUpdateReminderPolicyMutation(operatorId: string, permFingerpr
         queryKey: controlPlaneKeys.reminderPolicy(operatorId, permFingerprint)
       });
     }
+  });
+}
+
+// --- FE-5: Operators, Operations, Company Restriction, Offboarding, Setup Readiness, Support ---
+
+export function useControlPlaneOperatorDirectory(
+  operatorId: string,
+  permFingerprint: string,
+  params: OperatorListParams,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.operators(operatorId, permFingerprint, params),
+    queryFn: ({ signal }) => controlPlaneApi.listOperators(params, undefined, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useUpdateOperatorPermissionsMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { readonly identityId: string; readonly request: UpdateControlPlaneOperatorPermissionsRequest }) =>
+      controlPlaneApi.updateOperatorPermissions(args.identityId, args.request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "operators"]
+      });
+    }
+  });
+}
+
+export function useControlPlaneExpiryJobStatus(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.expiryJob(operatorId, permFingerprint),
+    queryFn: ({ signal }) => controlPlaneApi.getExpiryJobStatus(signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useTenantAccessRestriction(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.accessRestriction(operatorId, permFingerprint, tenantId ?? ""),
+    queryFn: ({ signal }) => controlPlaneApi.getTenantAccessRestriction(tenantId!, signal),
+    enabled: Boolean(operatorId && tenantId && enabled),
+    staleTime: 15_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useSetTenantAccessRestrictionMutation(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string,
+  customerId?: string
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: SetControlPlaneAccessRestrictionRequest) =>
+      controlPlaneApi.setTenantAccessRestriction(tenantId, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.accessRestriction(operatorId, permFingerprint, tenantId)
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-access", tenantId]
+      });
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
+      });
+      if (customerId) {
+        void queryClient.invalidateQueries({
+          queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, customerId)
+        });
+      }
+    }
+  });
+}
+
+export function useOffboardCustomerMutation(
+  operatorId: string,
+  permFingerprint: string,
+  customerId: string,
+  tenantId: string
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: ControlPlaneCustomerOffboardingRequest) =>
+      controlPlaneApi.offboardCustomer(customerId, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.customerProfile(operatorId, permFingerprint, customerId)
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "customers"]
+      });
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.accessRestriction(operatorId, permFingerprint, tenantId)
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-access", tenantId]
+      });
+      void queryClient.invalidateQueries({
+        queryKey: controlPlaneKeys.dashboard(operatorId, permFingerprint)
+      });
+    }
+  });
+}
+
+export function useTenantSetupReadiness(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.setupReadiness(operatorId, permFingerprint, tenantId ?? ""),
+    queryFn: ({ signal }) => controlPlaneApi.getTenantSetupReadiness(tenantId!, signal),
+    enabled: Boolean(operatorId && tenantId && enabled),
+    staleTime: 20_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useTenantSupportAccess(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string | undefined,
+  page = 1,
+  pageSize = 20,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.supportAccess(operatorId, permFingerprint, tenantId ?? "", page, pageSize),
+    queryFn: ({ signal }) => controlPlaneApi.listTenantSupportAccess(tenantId!, page, pageSize, signal),
+    enabled: Boolean(operatorId && tenantId && enabled),
+    staleTime: 15_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useRequestSupportAccessMutation(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: ControlPlaneSupportAccessRequest) =>
+      controlPlaneApi.requestTenantSupportAccess(tenantId, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-access", tenantId]
+      });
+    }
+  });
+}
+
+export function useApproveSupportAccessMutation(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (grantId: string) => controlPlaneApi.approveTenantSupportAccess(tenantId, grantId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-access", tenantId]
+      });
+    }
+  });
+}
+
+export function useRevokeSupportAccessMutation(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (grantId: string) => controlPlaneApi.revokeTenantSupportAccess(tenantId, grantId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-access", tenantId]
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["control-plane", operatorId, permFingerprint, "support-cases", tenantId]
+      });
+    }
+  });
+}
+
+export function useTenantSupportCases(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string | undefined,
+  grantId: string | undefined,
+  page = 1,
+  pageSize = 20,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.supportCases(operatorId, permFingerprint, tenantId ?? "", grantId ?? "", page, pageSize),
+    queryFn: ({ signal }) => controlPlaneApi.listTenantSupportCases(tenantId!, grantId!, page, pageSize, signal),
+    enabled: Boolean(operatorId && tenantId && grantId && enabled),
+    staleTime: 15_000,
+    retry: false
+  });
+}
+
+export function useTenantSupportCaseDetail(
+  operatorId: string,
+  permFingerprint: string,
+  tenantId: string | undefined,
+  caseId: string | undefined,
+  grantId: string | undefined,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.supportCaseDetail(operatorId, permFingerprint, tenantId ?? "", caseId ?? "", grantId ?? ""),
+    queryFn: ({ signal }) => controlPlaneApi.getTenantSupportCase(tenantId!, caseId!, grantId!, signal),
+    enabled: Boolean(operatorId && tenantId && caseId && grantId && enabled),
+    staleTime: 15_000,
+    retry: false
   });
 }

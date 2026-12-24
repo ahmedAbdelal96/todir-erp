@@ -23,7 +23,7 @@ describe("Control Plane FE-1 + FE-2 Contracts & Isolation", () => {
     assert.equal(resolveAdminLandingPath(commercialOnly), "/admin/customers");
 
     const fullPerms = ADMIN_DESTINATIONS.map((d) => d.permission);
-    assert.equal(getPermittedAdminDestinations(fullPerms).length, 7);
+    assert.equal(getPermittedAdminDestinations(fullPerms).length, 9);
     assert.equal(resolveAdminLandingPath(fullPerms), "/admin");
     assert.equal(hasAdminPermission(commercialOnly, "control_plane.dashboard.read"), false);
   });
@@ -81,6 +81,30 @@ describe("Control Plane FE-1 + FE-2 Contracts & Isolation", () => {
         new ApiError(409, "Conflict", { code: "control_plane.subscription_renewal_conflict" })
       ),
       "controlPlane:errors.subscriptionRenewalConflict"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(409, "Conflict", { code: "control_plane.customer_provisioning_exists" })
+      ),
+      "controlPlane:errors.customerProvisioningExists"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(409, "Conflict", { code: "control_plane.support_approval_conflict" })
+      ),
+      "controlPlane:errors.supportApprovalConflict"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(409, "Conflict", { code: "control_plane.access_restriction_version_conflict" })
+      ),
+      "controlPlane:errors.versionConflict"
+    );
+    assert.equal(
+      getControlPlaneErrorMessageKey(
+        new ApiError(400, "Bad Request", { code: "export.file_storage_unavailable" })
+      ),
+      "controlPlane:errors.exportStorageUnavailable"
     );
   });
 });

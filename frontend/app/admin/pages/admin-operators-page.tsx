@@ -1,0 +1,421 @@
+import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ListPage, Surface } from "../../../components/pages/index.ts";
+import {
+  Alert,
+  BidiText,
+  Button,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  LoadingState,
+  Pagination,
+  SearchField,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TextField
+} from "../../../components/primitives/index.ts";
+import { StatusBadge } from "../../../components/fields/index.ts";
+import { useAdminOutletContext } from "../shell/admin-shell.tsx";
+import {
+  useControlPlaneOperatorDirectory,
+  useUpdateOperatorPermissionsMutation
+} from "../hooks/use-control-plane-queries.ts";
+import {
+  extractControlPlaneErrorCode,
+  getControlPlaneErrorMessageKey,
+  type ControlPlaneOperatorSummary
+} from "../services/control-plane-api.ts";
+import { AdminMfaStepUpDialog } from "../components/admin-mfa-step-up-dialog.tsx";
+
+const SELLER_PERMISSION_CATALOG: readonly string[] = [
+  "control_plane.dashboard.read",
+  "control_plane.inquiry.read",
+  "control_plane.customer.read",
+  "control_plane.customer.create",
+  "control_plane.customer.manage",
+  "control_plane.customer.assign",
+  "control_plane.plan.read",
+  "control_plane.plan.manage",
+  "control_plane.plan.publish",
+  "control_plane.trial.manage",
+  "control_plane.subscription.read",
+  "control_plane.subscription.manage",
+  "control_plane.collection.read",
+  "control_plane.collection.manage",
+  "control_plane.collection.correct",
+  "control_plane.provisioning.read",
+  "control_plane.provisioning.create",
+  "control_plane.provisioning.retry",
+  "control_plane.support.read",
+  "control_plane.access.restrict",
+  "control_plane.access.restore",
+  "control_plane.operations.read",
+  "control_plane.operator.manage"
+];
+
+function getOperatorStatusIntent(
+  status: string
+): "success" | "warning" | "danger" | "neutral" {
+  switch (status) {
+    case "Active":
+      return "success";
+    case "Suspended":
+      return "warning";
+    case "Revoked":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+export function AdminOperatorsPage(): React.JSX.Element {
+  const { t } = useTranslation(["controlPlane", "common"]);
+  const { operatorId, permissionFingerprint, refreshSession } = useAdminOutletContext();
+
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  const operatorsQuery = useControlPlaneOperatorDirectory(
+    operatorId,
+    permissionFingerprint,
+    {
+      search: appliedSearch || undefined,
+      status: statusFilter || undefined,
+      page,
+      pageSize
+    },
+    true
+  );
+
+  const updateMutation = useUpdateOperatorPermissionsMutation(operatorId, permissionFingerprint);
+
+  const [editingOp, setEditingOp] = useState<ControlPlaneOperatorSummary | null>(null);
+  const [editStatus, setEditStatus] = useState<"Active" | "Suspended" | "Revoked">("Active");
+  const [editPermissions, setEditPermissions] = useState<readonly string[]>([]);
+  const [editReason, setEditReason] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [mfaPending, setMfaPending] = useState<(() => Promise<void>) | null>(null);
+
+  const openEditDialog = (op: ControlPlaneOperatorSummary) => {
+    setEditingOp(op);
+    setEditStatus(
+      op.operatorStatus === "Suspended" || op.operatorStatus === "Revoked"
+        ? op.operatorStatus
+        : "Active"
+    );
+    setEditPermissions(op.permissionCodes);
+    setEditReason("");
+    setFormError(null);
+  };
+
+  const togglePermission = (code: string, checked: boolean) => {
+    if (checked) {
+      setEditPermissions((prev) => Array.from(new Set([...prev, code])));
+    } else {
+      setEditPermissions((prev) => prev.filter((item) => item !== code));
+    }
+  };
+
+  const submitUpdate = async (
+    target: ControlPlaneOperatorSummary,
+    status: "Active" | "Suspended" | "Revoked",
+    permissionCodes: readonly string[],
+    reason: string
+  ) => {
+    setFormError(null);
+    setFeedbackBanner(null);
+    try {
+      await updateMutation.mutateAsync({
+        identityId: target.identityId,
+        request: {
+          expectedVersion: target.permissionVersion,
+          permissionCodes,
+          status,
+          reason
+        }
+      });
+      setEditingOp(null);
+      setFeedbackBanner(t("controlPlane:operators.updatedNotice"));
+      if (target.identityId === operatorId) {
+        await refreshSession();
+      }
+    } catch (err) {
+      if (extractControlPlaneErrorCode(err) === "auth.mfa_step_up_required") {
+        setMfaPending(() => () => submitUpdate(target, status, permissionCodes, reason));
+        return;
+      }
+      setFormError(t(getControlPlaneErrorMessageKey(err)));
+    }
+  };
+
+  const items = operatorsQuery.data?.items ?? [];
+  const totalCount = operatorsQuery.data?.totalCount ?? 0;
+
+  return (
+    <div data-testid="admin-operators-page">
+      <ListPage
+        title={t("controlPlane:operators.title")}
+        subtitle={t("controlPlane:operators.subtitle")}
+      >
+        {feedbackBanner ? (
+          <Alert variant="success" title={t("controlPlane:operators.title")}>
+            {feedbackBanner}
+          </Alert>
+        ) : null}
+
+        <FilterBar
+          activeFilterCount={(appliedSearch ? 1 : 0) + (statusFilter ? 1 : 0)}
+          onApplyFilters={() => {
+            setAppliedSearch(searchInput.trim());
+            setPage(1);
+          }}
+          onResetFilters={() => {
+            setSearchInput("");
+            setAppliedSearch("");
+            setStatusFilter("");
+            setPage(1);
+          }}
+          isPending={operatorsQuery.isFetching}
+          searchInput={
+            <SearchField
+              value={searchInput}
+              onChange={(val) => setSearchInput(val)}
+              onSearch={(val) => {
+                setAppliedSearch(val.trim());
+                setPage(1);
+              }}
+              placeholder={t("controlPlane:operators.searchPlaceholder")}
+              ariaLabel={t("controlPlane:operators.searchPlaceholder")}
+            />
+          }
+        >
+          <Select
+            label={t("controlPlane:operators.columns.operatorStatus")}
+            value={statusFilter}
+            onChange={(val) => {
+              setStatusFilter(String(val ?? ""));
+              setPage(1);
+            }}
+            options={[
+              { id: "", label: t("controlPlane:operators.allStatuses") },
+              { id: "Active", label: t("controlPlane:operators.status.Active") },
+              { id: "Suspended", label: t("controlPlane:operators.status.Suspended") },
+              { id: "Revoked", label: t("controlPlane:operators.status.Revoked") }
+            ]}
+          />
+        </FilterBar>
+
+        <Surface>
+          {operatorsQuery.isLoading ? (
+            <LoadingState message={t("common:states.loading")} />
+          ) : operatorsQuery.isError ? (
+            <ErrorState
+              title={t("controlPlane:operators.title")}
+              message={t("controlPlane:operators.loadError")}
+              onRetry={() => void operatorsQuery.refetch()}
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              title={t("controlPlane:operators.emptyTitle")}
+              description={t("controlPlane:operators.emptyDescription")}
+            />
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("controlPlane:operators.columns.name")}</TableHead>
+                    <TableHead>{t("controlPlane:operators.columns.email")}</TableHead>
+                    <TableHead>{t("controlPlane:operators.columns.operatorStatus")}</TableHead>
+                    <TableHead>{t("controlPlane:operators.columns.permissionsCount")}</TableHead>
+                    <TableHead>{t("controlPlane:operators.columns.actions")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((op) => (
+                    <TableRow key={op.identityId}>
+                      <TableCell>
+                        <span style={{ fontWeight: 600 }}>{op.name}</span>
+                      </TableCell>
+                      <TableCell>
+                        <BidiText>{op.email}</BidiText>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          label={t(`controlPlane:operators.status.${op.operatorStatus}`, {
+                            defaultValue: op.operatorStatus
+                          })}
+                          intent={getOperatorStatusIntent(op.operatorStatus)}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {t("controlPlane:operators.permissionsCountBadge", {
+                          count: op.permissionCodes.length
+                        })}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          data-testid={`edit-operator-${op.identityId}`}
+                          onClick={() => openEditDialog(op)}
+                        >
+                          {t("controlPlane:operators.manageAction")}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <div style={{ marginTop: "1rem" }}>
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  totalItems={totalCount}
+                  onPageChange={setPage}
+                  onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </Surface>
+      </ListPage>
+
+      <Dialog
+        isOpen={Boolean(editingOp)}
+        onOpenChange={(open) => {
+          if (!open) setEditingOp(null);
+        }}
+        title={
+          editingOp
+            ? `${t("controlPlane:operators.editDialogTitle")} — ${editingOp.name}`
+            : t("controlPlane:operators.editDialogTitle")
+        }
+        size="large"
+      >
+        {editingOp ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editReason.trim()) {
+                setFormError(t("controlPlane:companyAdmin.reasonRequired"));
+                return;
+              }
+              void submitUpdate(editingOp, editStatus, editPermissions, editReason.trim());
+            }}
+            style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
+          >
+            {formError ? (
+              <Alert variant="danger" title={t("common:states.error")}>
+                {formError}
+              </Alert>
+            ) : null}
+
+            <Select
+              label={t("controlPlane:operators.columns.operatorStatus")}
+              value={editStatus}
+              onChange={(val) => {
+                if (val === "Active" || val === "Suspended" || val === "Revoked") {
+                  setEditStatus(val);
+                }
+              }}
+              options={[
+                { id: "Active", label: t("controlPlane:operators.status.Active") },
+                { id: "Suspended", label: t("controlPlane:operators.status.Suspended") },
+                { id: "Revoked", label: t("controlPlane:operators.status.Revoked") }
+              ]}
+            />
+
+            <TextField
+              label={t("controlPlane:companyAdmin.reasonLabel")}
+              value={editReason}
+              onChange={setEditReason}
+              required
+            />
+
+            <div>
+              <div style={{ fontWeight: 600, marginBottom: "0.5rem", fontSize: "0.9rem" }}>
+                {t("controlPlane:operators.permissionsLabel")}
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                  gap: "0.45rem",
+                  maxHeight: "260px",
+                  overflowY: "auto",
+                  padding: "0.5rem",
+                  border: "1px solid var(--color-border-default)",
+                  borderRadius: "6px"
+                }}
+              >
+                {SELLER_PERMISSION_CATALOG.map((code) => {
+                  const checked = editPermissions.includes(code);
+                  return (
+                    <label
+                      key={code}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.45rem",
+                        fontSize: "0.85rem",
+                        cursor: "pointer"
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => togglePermission(code, e.target.checked)}
+                      />
+                      <span>
+                        {t(`controlPlane:operators.permissionLabels.${code}`, { defaultValue: code })}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+              <Button type="button" variant="secondary" onClick={() => setEditingOp(null)}>
+                {t("common:actions.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={updateMutation.isPending}
+                data-testid="save-operator-permissions-btn"
+              >
+                {t("common:actions.save")}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
+
+      <AdminMfaStepUpDialog
+        isOpen={Boolean(mfaPending)}
+        onClose={() => setMfaPending(null)}
+        onVerified={() => {
+          const action = mfaPending;
+          setMfaPending(null);
+          if (action) void action();
+        }}
+      />
+    </div>
+  );
+}

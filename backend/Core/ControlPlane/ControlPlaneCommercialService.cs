@@ -19,7 +19,7 @@ public sealed record ExtendControlPlaneTrialRequest(long ExpectedVersion, DateTi
 public sealed record EndControlPlaneTrialRequest(long ExpectedVersion, string Reason);
 public sealed record ConvertControlPlaneTrialRequest(long ExpectedVersion, IssueControlPlaneSubscriptionRequest Subscription);
 public sealed record ControlPlaneSubscription(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal AgreedAmount, string CurrencyCode, string Status, long Version, DateTimeOffset? NextRenewalStartsAt = null, DateTimeOffset? NextRenewalValidUntil = null);
-public sealed record ControlPlaneTenantCommercialSummary(string Kind, string Status, string PlanName, string? PlanNameAr, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal? AgreedAmount, string? CurrencyCode);
+public sealed record ControlPlaneTenantCommercialSummary(string Kind, string Status, string PlanName, string? PlanNameAr, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal? AgreedAmount, string? CurrencyCode, Guid? TenantId = null);
 public sealed record IssueControlPlaneTrialRequest(Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, IReadOnlyList<ControlPlaneGrant>? OverrideGrants, string IdempotencyKey);
 public sealed record IssueControlPlaneSubscriptionRequest(Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal AgreedAmount, string CurrencyCode, string PeriodUnit, int PeriodCount, string IdempotencyKey);
 public sealed record TransitionControlPlaneSubscriptionRequest(long ExpectedVersion, string Reason);

@@ -259,7 +259,7 @@ Platform membership-seat enforcement now covers both new account creation and re
 
 | Tenant task | Endpoint | Permission / controls | Expired-company access |
 |---|---|---|---|
-| View own latest subscription or trial term | `GET /api/v1/platform/tenant-commercial/subscription` | `platform.tenancy.manage`; tenant ID comes only from the authenticated session | Allowed only to the provisioned designated company administrator |
+| View own latest subscription or trial term | `GET /api/v1/platform/tenant-commercial/subscription` | `platform.tenancy.manage`; tenant ID comes only from the authenticated session | Allowed only to the provisioned designated company administrator; includes session `tenantId` for partial-export orchestration |
 | View company contact | `GET /api/v1/platform/tenant-commercial/contact` | `platform.tenancy.manage`; tenant ID comes only from the authenticated session | Allowed only to the provisioned designated company administrator |
 | Change company contact | `PUT /api/v1/platform/tenant-commercial/contact` | `platform.tenancy.manage`, fresh MFA, expected contact version | Allowed only to the provisioned designated company administrator |
 

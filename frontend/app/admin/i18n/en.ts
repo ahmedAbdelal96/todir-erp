@@ -12,7 +12,10 @@ export const controlPlaneEn = {
     plans: "Plans & Packages",
     trials: "Trials",
     subscriptions: "Subscriptions",
-    collections: "Collections"
+    collections: "Collections",
+    operators: "Operators & Access",
+    operations: "Operations & Jobs",
+    alerts: "Alerts"
   },
   shell: {
     loadingSession: "Verifying seller operator session...",
@@ -155,7 +158,7 @@ export const controlPlaneEn = {
       identity: "Identity & Contact Details",
       commercialState: "Commercial State & Ownership",
       activities: "Activity & Follow-Up Timeline",
-      trialsAndSubscriptions: "Trials & Subscriptions (Read-Only)"
+      trialsAndSubscriptions: "Trials & Subscriptions"
     },
     fields: {
       contactName: "Contact Name",
@@ -194,7 +197,7 @@ export const controlPlaneEn = {
     activitiesEmpty: "No activities recorded for this customer yet.",
     trialsEmpty: "No trials recorded for this customer.",
     subscriptionsEmpty: "No subscriptions recorded for this customer.",
-    readOnlySummaryNotice: "Summary of trials, subscriptions, and collections linked to this customer with direct management actions.",
+    commercialSummaryNotice: "Summary of trials, subscriptions, and collections linked to this customer with direct management actions.",
     tenantReferenceLabel: "Tenant Reference",
     transitionSummary: "{{from}} → {{to}}",
     periodLabel: "Period",
@@ -219,6 +222,15 @@ export const controlPlaneEn = {
     submit: "Verify & Continue"
   },
   plans: {
+    searchPlaceholder: "Search by code or plan name...",
+    inactiveBadge: "Inactive",
+    filters: {
+      all: "All",
+      availability: "Availability",
+      activeOnly: "Active only",
+      inactiveOnly: "Inactive only",
+      publishedOnly: "Published only"
+    },
     title: "Plans & Packages",
     subtitle: "Manage public and private commercial packages, pricing, module grants, and immutable published versions.",
     newPlan: "New Plan",
@@ -622,7 +634,295 @@ export const controlPlaneEn = {
     provisioningRequestInvalid: "Please check company details, time zone, locale, and administrator email prefix.",
     provisioningBusinessConflict: "The company slug or login domain is already in use.",
     provisioningRecoveryUnavailable: "Provisioning recovery or credential reset is not available in the current state.",
+    customerProvisioningExists: "A provisioning operation already exists for this customer.",
+    supportApprovalConflict: "Approval failed because the grant changed, expired, or requires a separate approver.",
+    operatorRequestInvalid: "Operator permission update or reason is invalid.",
+    exportStorageUnavailable: "Private export file storage is currently unavailable.",
+    exportRequestInvalid: "Export request is invalid or conflicts with a previous request key.",
     idempotencyConflict: "This idempotency key was already used with a different payload.",
     generic: "The operation could not be completed. Please review your input and try again."
+  },
+  mfa: {
+    verifyAction: "Verify MFA Code"
+  },
+  companyAdmin: {
+    title: "Company & Access Administration",
+    subtitle: "Provisioned company status, credential recovery, administrative block, and commercial offboarding.",
+    companyLabel: "Provisioned Company",
+    commercialAccessLabel: "Commercial & Access State",
+    agreementActive: "Active Trial or Subscription",
+    agreementNone: "No Active Agreement",
+    accessAllowed: "Access Allowed",
+    accessBlocked: "Administratively Blocked",
+    restrictionLoadError: "Unable to load company access restriction state.",
+    notProvisionedTitle: "Company Not Provisioned Yet",
+    notProvisionedBody: "Provision a company first to manage setup readiness, support access, and administrative restrictions.",
+    retrySuccess: "Provisioning retry completed.",
+    blockAccessAction: "Block Company Access",
+    restoreAccessAction: "Restore Company Access",
+    blockDialogTitle: "Confirm Administrative Access Block",
+    blockDialogBody: "Blocking company access immediately revokes all active web/mobile sessions and active support access grants.",
+    restoreDialogTitle: "Confirm Access Restoration",
+    restoreDialogBody: "Restoring clears the explicit administrative block only; it does not renew expired terms or reinstate revoked support grants.",
+    reasonLabel: "Reason (required)",
+    reasonRequired: "Please provide a clear reason for this action.",
+    blockSuccess: "Company access blocked (revoked {{webCount}} web, {{mobileCount}} mobile sessions, and {{supportCount}} support grants).",
+    restoreSuccess: "Administrative access restriction cleared.",
+    offboardAction: "Offboard Customer",
+    offboardDialogTitle: "Non-Destructive Commercial Offboarding",
+    offboardWarningTitle: "Retains Tenant Business Data",
+    offboardWarningBody: "Marks the customer as Former Customer, blocks tenant access, and revokes active sessions and support grants while retaining company data.",
+    offboardSuccess: "Customer offboarded and company access restricted.",
+    reactivationNoticeTitle: "Administrative Block Remains Active",
+    reactivationNoticeBody: "Commercial reactivation does not automatically restore company access; use Restore Company Access explicitly."
+  },
+  setupReadiness: {
+    title: "Setup Readiness & Owner Handoffs",
+    subtitle: "Authoritative readiness across Platform, Identity, and operational ERP modules.",
+    loadError: "Unable to load company setup readiness.",
+    emptyTitle: "No Readiness Data Available",
+    emptyDescription: "Readiness details appear once the company legal entity is provisioned.",
+    ownerBoundaryTitle: "Owner Module Handoff Boundary",
+    ownerBoundaryBody: "Setup and opening-balance imports are executed by the authorized tenant administrator inside the company ERP workspace, never from the seller plane.",
+    entityHeading: "Legal Entity #{{index}} — {{company}}",
+    entitlementsHeading: "Signed Commercial Entitlement & Modules",
+    entitlementValid: "Valid Signed Entitlement",
+    entitlementInvalid: "Invalid or Expired Entitlement",
+    snapshotVersion: "Snapshot #{{version}}",
+    validUntil: "Valid until",
+    grantedModules: "Granted Modules",
+    noEntitlement: "No verified entitlement snapshot recorded yet.",
+    platformFacts: {
+      company: "Organization, Entity & Branch",
+      identityMembership: "Active Memberships",
+      identity: "First Administrator Credential",
+      numbering: "Document Numbering",
+      platformSettings: "Platform Settings"
+    },
+    owners: {
+      ledger: "General Ledger",
+      finbase: "Currency & Finance Base",
+      directory: "Directory (Parties)",
+      catalog: "Catalog (Products & UoM)",
+      inventory: "Inventory & Warehouses",
+      banking: "Banking & Treasury"
+    },
+    applicability: {
+      Required: "Required",
+      Optional: "Optional",
+      NotApplicable: "Not Applicable"
+    },
+    status: {
+      RequiredComplete: "Complete",
+      RequiredIncomplete: "Incomplete",
+      Optional: "Optional",
+      NotApplicable: "Not Applicable",
+      Unavailable: "Unavailable",
+      Active: "Active",
+      AwaitingGoLive: "Awaiting Go-Live",
+      Provisioning: "Provisioning",
+      Failed: "Failed",
+      Disabled: "Disabled"
+    },
+    missingCodes: {
+      administrator_credential_setup: "Initial administrator credential setup is pending",
+      administrator_initial_password_pending: "Administrator initial password change pending"
+    },
+    columns: {
+      owner: "Owner Module",
+      applicability: "Applicability",
+      status: "Status",
+      configuredCount: "Configured Records",
+      missing: "Missing Facts",
+      handoff: "Tenant Owner Route"
+    },
+    moduleColumns: {
+      module: "Module",
+      scope: "Scope",
+      status: "Status"
+    }
+  },
+  supportAccess: {
+    title: "Controlled Support Access",
+    subtitle: "Time-bounded (max 4 hours) access grants to read customer support cases and customer-visible messages only.",
+    requestAction: "Request Support Access",
+    requestDialogTitle: "Request Time-Bounded Support Access",
+    requestDialogBody: "Grants read access to customer-visible support cases and messages only after separate operator approval and fresh MFA.",
+    durationLabel: "Requested Duration",
+    hoursOption: "{{count}} hour(s)",
+    requestSuccess: "Support access request submitted for separate operator approval.",
+    approveAction: "Approve",
+    approveSuccess: "Support access grant approved.",
+    revokeAction: "Revoke Now",
+    revokeSuccess: "Support access grant revoked immediately.",
+    viewCasesAction: "View Cases",
+    otherOperator: "Another Operator",
+    loadError: "Unable to load support access grants.",
+    emptyTitle: "No Support Access Grants",
+    emptyDescription: "Request a time-bounded grant when authorized support case review is needed.",
+    casesTitle: "Authorized Support Cases",
+    mfaRequiredForCases: "Fresh multi-factor verification is required to view support cases.",
+    casesEmptyTitle: "No Support Cases",
+    casesEmptyDescription: "No support cases are recorded for this company.",
+    caseDetailTitle: "Support Case Details",
+    customerVisibleOnlyTitle: "Restricted Read Scope",
+    customerVisibleOnlyBody: "Only customer-visible messages are displayed; internal company notes remain hidden.",
+    viewCaseDetails: "View Messages",
+    messagesEmptyTitle: "No Customer-Visible Messages",
+    messagesEmptyDescription: "No customer-visible messages have been posted on this case.",
+    columns: {
+      requester: "Requester",
+      reason: "Reason",
+      status: "Status",
+      expiresAt: "Expires At",
+      actions: "Actions"
+    },
+    caseColumns: {
+      number: "Case #",
+      subject: "Subject",
+      status: "Status",
+      priority: "Priority",
+      updatedAt: "Updated"
+    },
+    status: {
+      Requested: "Pending Approval",
+      Approved: "Approved",
+      Active: "Active",
+      Expired: "Expired",
+      Revoked: "Revoked"
+    }
+  },
+  operators: {
+    title: "Seller Operators & Permissions",
+    subtitle: "Manage DevSphereX operators, lifecycle status, and Control Plane permissions.",
+    searchPlaceholder: "Search by name or email...",
+    allStatuses: "All Statuses",
+    loadError: "Unable to load operator directory.",
+    emptyTitle: "No Matching Operators",
+    emptyDescription: "Try adjusting your search or status filter.",
+    manageAction: "Manage Permissions",
+    editDialogTitle: "Manage Operator Permissions & Status",
+    permissionsLabel: "Operator Permissions",
+    permissionsCountBadge: "{{count}} permissions",
+    updatedNotice: "Operator permissions and status updated with audit trail.",
+    columns: {
+      name: "Name",
+      email: "Email",
+      operatorStatus: "Operator Status",
+      permissionsCount: "Permissions",
+      actions: "Actions"
+    },
+    status: {
+      Active: "Active",
+      Suspended: "Suspended",
+      Revoked: "Revoked"
+    },
+    permissionLabels: {
+      "control_plane.dashboard.read": "View Overview Dashboard",
+      "control_plane.inquiry.read": "View Marketing Inquiries",
+      "control_plane.customer.read": "View Customers",
+      "control_plane.customer.create": "Create Customers",
+      "control_plane.customer.manage": "Manage Customer Stage & Activities",
+      "control_plane.customer.assign": "Assign Customer Owner",
+      "control_plane.plan.read": "View Plans",
+      "control_plane.plan.manage": "Create & Edit Plans",
+      "control_plane.plan.publish": "Publish Plans",
+      "control_plane.trial.manage": "Manage Trials",
+      "control_plane.subscription.read": "View Subscriptions",
+      "control_plane.subscription.manage": "Manage Subscriptions",
+      "control_plane.collection.read": "View Collections",
+      "control_plane.collection.manage": "Manage Installments & Receipts",
+      "control_plane.collection.correct": "Reverse Receipts",
+      "control_plane.provisioning.read": "View Provisioning & Readiness",
+      "control_plane.provisioning.create": "Provision New Companies",
+      "control_plane.provisioning.retry": "Retry Provisioning & Reset Credentials",
+      "control_plane.support.read": "Controlled Support Case Access",
+      "control_plane.access.restrict": "Block Access & Offboard",
+      "control_plane.access.restore": "Restore Company Access",
+      "control_plane.operations.read": "View Operations & Job Status",
+      "control_plane.operator.manage": "Manage Operators & Approve Support"
+    }
+  },
+  alertsPage: {
+    title: "Operator Notifications & Alerts",
+    subtitle: "Unread alerts: {{count}}",
+    loadError: "Unable to load operator alerts.",
+    emptyTitle: "No Alerts",
+    emptyDescription: "New inquiries, collection reminders, and expiry alerts will appear here.",
+    statusRead: "Read",
+    statusUnread: "Unread",
+    openRecord: "Open Record",
+    markRead: "Mark as Read",
+    columns: {
+      message: "Alert",
+      status: "Status",
+      createdAt: "Created",
+      actions: "Actions"
+    }
+  },
+  operationsPage: {
+    title: "Scheduled Operations & Jobs",
+    subtitle: "Monitor the expiry catch-up job and operational notifications.",
+    expiryJobTitle: "Expiry Catch-Up Job (control-plane-expiry)",
+    loadError: "Unable to load job status.",
+    emptyTitle: "No Job Runs Recorded Yet",
+    emptyDescription: "The background Worker has not recorded an expiry job run yet.",
+    openAlertsLink: "View All Operator Alerts",
+    openCollectionsPolicyLink: "Manage Collection Reminder Policy",
+    fields: {
+      status: "Current Status",
+      lastStartedAt: "Last Started",
+      lastSucceededAt: "Last Succeeded",
+      consecutiveFailures: "Consecutive Failures",
+      lastFailure: "Last Failure Code"
+    },
+    status: {
+      Succeeded: "Succeeded",
+      Completed: "Completed",
+      Idle: "Idle",
+      Running: "Running",
+      Failed: "Failed"
+    }
+  },
+  expiredTenant: {
+    title: "Company Administrator Portal — Subscription Expired",
+    subtitle: "Restricted access for the designated company administrator to view commercial status and request an authorized partial export.",
+    restrictedNoticeTitle: "Operational ERP Access Suspended Pending Renewal",
+    restrictedNoticeBody: "This restricted portal permits viewing your subscription status, updating company contact details, and requesting a limited partial export only.",
+    subscriptionTitle: "Subscription / Trial Status",
+    planLabel: "Plan",
+    statusLabel: "Status",
+    validUntilLabel: "Expired On",
+    agreedAmountLabel: "Agreed Amount",
+    contactTitle: "Company Contact Details",
+    companyNameLabel: "Company Name",
+    contactNameLabel: "Contact Name",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
+    editContactAction: "Edit Contact Details",
+    exportTitle: "Limited Data Export (Partial Archive)",
+    requestExportAction: "Request Partial Export",
+    downloadExportAction: "Download ZIP Archive",
+    requestedAt: "Requested At",
+    partialExportWarningTitle: "Partial Archive — Not a Complete Company Export",
+    partialExportWarningBody: "This archive includes Platform company structure, Directory parties, and active Catalog products only. Accounting, Inventory, and other module datasets are not included.",
+    exportStatus: {
+      Queued: "Queued",
+      Running: "Running",
+      Partial: "Partial Archive Ready",
+      Completed: "Ready (Partial Archive)",
+      Failed: "Export Failed"
+    },
+    coverageStatus: {
+      Included: "Included",
+      Unavailable: "Unavailable / Not Included",
+      Failed: "Failed"
+    },
+    coverageColumns: {
+      dataset: "Dataset",
+      module: "Owner Module",
+      status: "Coverage",
+      records: "Records"
+    }
   }
 } as const;

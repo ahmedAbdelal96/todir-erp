@@ -162,6 +162,16 @@ export interface ControlPlanePlan {
   readonly descriptionEn?: string | null;
   readonly descriptionAr?: string | null;
   readonly displayOrder: number;
+  readonly grants?: readonly ControlPlaneGrant[] | null;
+}
+
+export interface PlanListParams {
+  readonly active?: boolean | undefined;
+  readonly visibility?: ControlPlanePlanVisibility | string | undefined;
+  readonly publishedOnly?: boolean | undefined;
+  readonly search?: string | undefined;
+  readonly page?: number | undefined;
+  readonly pageSize?: number | undefined;
 }
 
 export interface ControlPlanePlanVersion {
@@ -226,6 +236,7 @@ export interface ControlPlaneProvisioningRequest {
   readonly branchName: string;
   readonly administratorName: string;
   readonly administratorEmailPrefix: string;
+  readonly customerId?: string | null;
 }
 
 export interface ControlPlaneProvisioningStep {
@@ -246,6 +257,7 @@ export interface ControlPlaneProvisioningOperation {
   readonly version: number;
   readonly temporaryPassword?: string | null;
   readonly steps?: readonly ControlPlaneProvisioningStep[] | null;
+  readonly customerId?: string | null;
 }
 
 export interface ControlPlaneTrialSettings {
@@ -386,7 +398,7 @@ export interface ControlPlaneCollectionSummary {
   readonly agreedAmount: number;
   readonly collectedAmount: number;
   readonly outstandingAmount: number;
-  readonly dueAt: string;
+  readonly dueAt: string | null;
   readonly status: string;
   readonly installments: readonly CollectionInstallment[];
 }
@@ -439,12 +451,263 @@ export interface CollectionListParams {
   readonly pageSize?: number | undefined;
 }
 
+export interface ControlPlaneCustomerProvisioningSummary {
+  readonly operationId: string;
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly branchId: string;
+  readonly status: string;
+  readonly failureCode?: string | null;
+  readonly version: number;
+  readonly updatedAt: string;
+}
+
 export interface ControlPlaneCustomerProfile {
   readonly customer: ControlPlaneCustomerSummary;
   readonly activities: readonly ControlPlaneCustomerActivity[];
   readonly inquiryCount: number;
   readonly trials: readonly ControlPlaneTrial[];
   readonly subscriptions: readonly ControlPlaneSubscription[];
+  readonly provisioning?: ControlPlaneCustomerProvisioningSummary | null;
+}
+
+export interface ControlPlaneAccessRestriction {
+  readonly tenantId: string;
+  readonly status: "Allowed" | "Blocked" | string;
+  readonly reason: string;
+  readonly changedBy: string;
+  readonly changedAt: string;
+  readonly version: number;
+}
+
+export interface SetControlPlaneAccessRestrictionRequest {
+  readonly expectedVersion: number;
+  readonly blocked: boolean;
+  readonly reason: string;
+}
+
+export interface ControlPlaneAccessRestrictionResult {
+  readonly restriction: ControlPlaneAccessRestriction;
+  readonly revokedWebSessions: number;
+  readonly revokedMobileSessions: number;
+  readonly revokedSupportGrants: number;
+}
+
+export interface ControlPlaneCustomerOffboardingRequest {
+  readonly expectedVersion: number;
+  readonly tenantId: string;
+  readonly reason: string;
+}
+
+export interface TenantSetupReadinessFact {
+  readonly applicability: string;
+  readonly status: string;
+  readonly evidenceOwner: string;
+  readonly activeMembershipCount?: number | null;
+  readonly activeAdministratorCount?: number | null;
+  readonly credentialReadyAdministratorCount?: number | null;
+  readonly configuredSequenceCount?: number | null;
+  readonly configuredSettingCount?: number | null;
+  readonly missing?: readonly string[] | null;
+}
+
+export interface TenantSetupReadinessOwnerRow {
+  readonly owner: string;
+  readonly legalEntityId: string;
+  readonly applicability: string;
+  readonly status: string;
+  readonly configuredRecordCount?: number | null;
+  readonly missing?: readonly string[] | null;
+}
+
+export interface TenantSetupReadinessByEntity {
+  readonly legalEntityId: string;
+  readonly owners: readonly TenantSetupReadinessOwnerRow[];
+}
+
+export interface TenantModuleInstanceSummary {
+  readonly id: string;
+  readonly moduleId: string;
+  readonly scopeType: string;
+  readonly scopeId?: string | null;
+  readonly status: string;
+  readonly version: number;
+  readonly updatedAt?: string | null;
+}
+
+export interface TenantSetupReadinessResponse {
+  readonly tenant: {
+    readonly tenantId: string;
+    readonly slug: string;
+    readonly displayName: string;
+    readonly status: string;
+  };
+  readonly organizationReady: boolean;
+  readonly legalEntityCount: number;
+  readonly branchCount: number;
+  readonly setupReadiness: {
+    readonly company: TenantSetupReadinessFact;
+    readonly identityMembership: TenantSetupReadinessFact;
+    readonly identity: TenantSetupReadinessFact;
+    readonly numbering: TenantSetupReadinessFact;
+    readonly platformSettings: TenantSetupReadinessFact;
+    readonly ledger: readonly TenantSetupReadinessOwnerRow[];
+    readonly byLegalEntity: readonly TenantSetupReadinessByEntity[];
+  };
+  readonly moduleInstances: readonly TenantModuleInstanceSummary[];
+  readonly entitlement?: {
+    readonly snapshotVersion: number;
+    readonly issuedAt: string;
+    readonly validUntil: string;
+    readonly isValid: boolean;
+    readonly modules: readonly string[];
+    readonly features: readonly string[];
+    readonly limits?: Readonly<Record<string, number>> | null;
+  } | null;
+}
+
+export interface ControlPlaneSupportAccessGrant {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly supportActorId: string;
+  readonly reason: string;
+  readonly approvedBy?: string | null;
+  readonly expiresAt: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+export interface ControlPlaneSupportAccessListResponse {
+  readonly accessScope: string;
+  readonly permissions: readonly string[];
+  readonly grants: {
+    readonly items: readonly ControlPlaneSupportAccessGrant[];
+    readonly totalCount?: number | null;
+    readonly page: number;
+    readonly pageSize: number;
+  } | readonly ControlPlaneSupportAccessGrant[];
+}
+
+export interface ControlPlaneSupportAccessMutationResponse {
+  readonly grant: ControlPlaneSupportAccessGrant;
+  readonly accessScope: string;
+  readonly permissions: readonly string[];
+}
+
+export interface ControlPlaneSupportAccessRequest {
+  readonly reason: string;
+  readonly expiresAt: string;
+}
+
+export interface ControlPlaneSupportCaseSummary {
+  readonly id: string;
+  readonly number: string;
+  readonly subject: string;
+  readonly status: string;
+  readonly priority: string;
+  readonly severity: string;
+  readonly customerPartyId?: string | null;
+  readonly assignedAgentId?: string | null;
+  readonly assignedAgentName?: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ControlPlaneSupportCasePage {
+  readonly items: readonly ControlPlaneSupportCaseSummary[];
+  readonly totalCount: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface ControlPlaneSupportMessage {
+  readonly id: string;
+  readonly visibility: string;
+  readonly authorType: string;
+  readonly authorName?: string | null;
+  readonly text: string;
+  readonly createdAt: string;
+}
+
+export interface ControlPlaneSupportCaseDetails {
+  readonly case: ControlPlaneSupportCaseSummary;
+  readonly customerVisibleMessages: readonly ControlPlaneSupportMessage[];
+}
+
+export interface OperatorListParams {
+  readonly search?: string | undefined;
+  readonly status?: string | undefined;
+  readonly page?: number | undefined;
+  readonly pageSize?: number | undefined;
+}
+
+export interface UpdateControlPlaneOperatorPermissionsRequest {
+  readonly expectedVersion: number;
+  readonly permissionCodes: readonly string[];
+  readonly status: "Active" | "Suspended" | "Revoked";
+  readonly reason: string;
+}
+
+export interface UpdateControlPlaneOperatorPermissionsResponse {
+  readonly operatorId: string;
+  readonly version: number;
+  readonly status: string;
+  readonly permissions: readonly string[];
+}
+
+export interface ControlPlaneJobStatus {
+  readonly jobKey: string;
+  readonly status: string;
+  readonly lastStartedAt?: string | null;
+  readonly lastCompletedAt?: string | null;
+  readonly lastSucceededAt?: string | null;
+  readonly consecutiveFailures: number;
+  readonly lastFailureCode?: string | null;
+  readonly version: number;
+}
+
+export interface ControlPlaneTenantCommercialSummary {
+  readonly kind: string;
+  readonly status: string;
+  readonly planName: string;
+  readonly planNameAr?: string | null;
+  readonly startsAt: string;
+  readonly validUntil: string;
+  readonly agreedAmount?: number | null;
+  readonly currencyCode?: string | null;
+  readonly tenantId?: string | null;
+}
+
+export interface UpdateControlPlaneTenantContactRequest {
+  readonly expectedVersion: number;
+  readonly contactName: string;
+  readonly email?: string | null;
+  readonly phone?: string | null;
+}
+
+export interface TenantExportDatasetResult {
+  readonly datasetCode: string;
+  readonly ownerModule: string;
+  readonly recordCount: number;
+  readonly byteCount: number;
+  readonly sha256: string;
+  readonly status: string;
+  readonly failureCode?: string | null;
+}
+
+export interface TenantDataExportJob {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly requestedBy: string;
+  readonly status: string;
+  readonly attempt: number;
+  readonly requestedAt: string;
+  readonly completedAt?: string | null;
+  readonly fileId?: string | null;
+  readonly fileSize?: number | null;
+  readonly sha256?: string | null;
+  readonly coverage: readonly TenantExportDatasetResult[];
+  readonly failureCode?: string | null;
 }
 
 export interface ControlPlaneOperatorSummary {
@@ -563,6 +826,11 @@ export type ControlPlaneErrorKey =
   | "controlPlane:errors.reminderPolicyInvalid"
   | "controlPlane:errors.provisioningRequestInvalid"
   | "controlPlane:errors.provisioningRecoveryUnavailable"
+  | "controlPlane:errors.customerProvisioningExists"
+  | "controlPlane:errors.supportApprovalConflict"
+  | "controlPlane:errors.operatorRequestInvalid"
+  | "controlPlane:errors.exportStorageUnavailable"
+  | "controlPlane:errors.exportRequestInvalid"
   | "controlPlane:errors.generic";
 
 export function getControlPlaneErrorMessageKey(error: unknown): ControlPlaneErrorKey {
@@ -592,6 +860,24 @@ export function getControlPlaneErrorMessageKey(error: unknown): ControlPlaneErro
     if (code === "control_plane.provisioning_business_conflict") {
       return "controlPlane:errors.provisioningBusinessConflict";
     }
+    if (code === "control_plane.customer_provisioning_exists") {
+      return "controlPlane:errors.customerProvisioningExists";
+    }
+    if (code === "control_plane.support_approval_conflict") {
+      return "controlPlane:errors.supportApprovalConflict";
+    }
+    if (code === "control_plane.operator_request_invalid") {
+      return "controlPlane:errors.operatorRequestInvalid";
+    }
+    if (code === "export.file_storage_unavailable") {
+      return "controlPlane:errors.exportStorageUnavailable";
+    }
+    if (
+      code === "platform.tenant_export_request_invalid" ||
+      code === "platform.tenant_export_idempotency_conflict"
+    ) {
+      return "controlPlane:errors.exportRequestInvalid";
+    }
     if (
       code === "control_plane.customer_version_conflict" ||
       code === "control_plane.plan_version_conflict" ||
@@ -600,6 +886,8 @@ export function getControlPlaneErrorMessageKey(error: unknown): ControlPlaneErro
       code === "control_plane.subscription_version_conflict" ||
       code === "control_plane.receipt_version_conflict" ||
       code === "control_plane.reminder_policy_version_conflict" ||
+      code === "control_plane.access_restriction_version_conflict" ||
+      code === "control_plane.operator_version_conflict" ||
       error.status === 409
     ) {
       return "controlPlane:errors.versionConflict";
@@ -787,9 +1075,42 @@ export const controlPlaneApi = {
     );
   },
 
-  listOperators(page = 1, pageSize = 100, signal?: AbortSignal): Promise<ControlPlaneOperatorPage> {
+  listOperators(
+    paramsOrPage: number | OperatorListParams = 1,
+    pageSize = 100,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneOperatorPage> {
+    const query =
+      typeof paramsOrPage === "number"
+        ? { status: "Active", page: paramsOrPage, pageSize }
+        : {
+            search: paramsOrPage.search,
+            status: paramsOrPage.status,
+            page: paramsOrPage.page ?? 1,
+            pageSize: paramsOrPage.pageSize ?? 20
+          };
     return httpClient<ControlPlaneOperatorPage>(
-      `/api/v1/admin/operators${buildQuery({ status: "Active", page, pageSize })}`,
+      `/api/v1/admin/operators${buildQuery(query)}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  updateOperatorPermissions(
+    identityId: string,
+    request: UpdateControlPlaneOperatorPermissionsRequest
+  ): Promise<UpdateControlPlaneOperatorPermissionsResponse> {
+    return httpClient<UpdateControlPlaneOperatorPermissionsResponse>(
+      `/api/v1/admin/operators/${encodeURIComponent(identityId)}/permissions`,
+      {
+        method: "PUT",
+        body: JSON.stringify(request)
+      }
+    );
+  },
+
+  getExpiryJobStatus(signal?: AbortSignal): Promise<ControlPlaneJobStatus | null> {
+    return httpClient<ControlPlaneJobStatus | null>(
+      "/api/v1/admin/operations/jobs/control-plane-expiry",
       signal ? { signal } : {}
     );
   },
@@ -798,8 +1119,25 @@ export const controlPlaneApi = {
     return httpClient<readonly ModuleRegistryItem[]>("/api/v1/modules", signal ? { signal } : {});
   },
 
-  listPlans(signal?: AbortSignal): Promise<readonly ControlPlanePlan[]> {
-    return httpClient<readonly ControlPlanePlan[]>("/api/v1/admin/plans", signal ? { signal } : {});
+  listPlans(params?: PlanListParams, signal?: AbortSignal): Promise<readonly ControlPlanePlan[]> {
+    return httpClient<readonly ControlPlanePlan[]>(
+      `/api/v1/admin/plans${buildQuery({
+        active: params?.active === undefined ? undefined : String(params.active),
+        visibility: params?.visibility,
+        publishedOnly: params?.publishedOnly === undefined ? undefined : String(params.publishedOnly),
+        search: params?.search,
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 50
+      })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getPlan(planId: string, signal?: AbortSignal): Promise<ControlPlanePlan> {
+    return httpClient<ControlPlanePlan>(
+      `/api/v1/admin/plans/${encodeURIComponent(planId)}`,
+      signal ? { signal } : {}
+    );
   },
 
   getPlanVersion(planId: string, version: number, signal?: AbortSignal): Promise<ControlPlanePlanVersion> {
@@ -1039,5 +1377,203 @@ export const controlPlaneApi = {
       method: "PUT",
       body: JSON.stringify(request)
     });
+  },
+
+  getTenantAccessRestriction(
+    tenantId: string,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneAccessRestriction | null> {
+    return httpClient<ControlPlaneAccessRestriction | null>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/access-restriction`,
+      signal ? { signal } : {}
+    );
+  },
+
+  setTenantAccessRestriction(
+    tenantId: string,
+    request: SetControlPlaneAccessRestrictionRequest
+  ): Promise<ControlPlaneAccessRestrictionResult> {
+    return httpClient<ControlPlaneAccessRestrictionResult>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/access-restriction`,
+      {
+        method: "PUT",
+        body: JSON.stringify(request)
+      }
+    );
+  },
+
+  offboardCustomer(
+    customerId: string,
+    request: ControlPlaneCustomerOffboardingRequest
+  ): Promise<unknown> {
+    return httpClient<unknown>(
+      `/api/v1/admin/customers/${encodeURIComponent(customerId)}/offboarding`,
+      {
+        method: "POST",
+        body: JSON.stringify(request)
+      }
+    );
+  },
+
+  getTenantSetupReadiness(
+    tenantId: string,
+    signal?: AbortSignal
+  ): Promise<TenantSetupReadinessResponse> {
+    return httpClient<TenantSetupReadinessResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/setup-readiness`,
+      signal ? { signal } : {}
+    );
+  },
+
+  listTenantSupportAccess(
+    tenantId: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneSupportAccessListResponse> {
+    return httpClient<ControlPlaneSupportAccessListResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-access${buildQuery({ page, pageSize })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  requestTenantSupportAccess(
+    tenantId: string,
+    request: ControlPlaneSupportAccessRequest
+  ): Promise<ControlPlaneSupportAccessMutationResponse> {
+    return httpClient<ControlPlaneSupportAccessMutationResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-access`,
+      {
+        method: "POST",
+        body: JSON.stringify(request)
+      }
+    );
+  },
+
+  approveTenantSupportAccess(
+    tenantId: string,
+    grantId: string
+  ): Promise<ControlPlaneSupportAccessMutationResponse> {
+    return httpClient<ControlPlaneSupportAccessMutationResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-access/${encodeURIComponent(grantId)}/approve`,
+      { method: "POST" }
+    );
+  },
+
+  revokeTenantSupportAccess(tenantId: string, grantId: string): Promise<void> {
+    return httpClient<void>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-access/${encodeURIComponent(grantId)}/revoke`,
+      { method: "POST" }
+    );
+  },
+
+  listCustomerSupportCases(
+    customerId: string,
+    grantId: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneSupportCasePage> {
+    return httpClient<ControlPlaneSupportCasePage>(
+      `/api/v1/admin/customers/${encodeURIComponent(customerId)}/support-cases${buildQuery({ grantId, page, pageSize })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  listTenantSupportCases(
+    tenantId: string,
+    grantId: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneSupportCasePage> {
+    return httpClient<ControlPlaneSupportCasePage>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-cases${buildQuery({ grantId, page, pageSize })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getTenantSupportCase(
+    tenantId: string,
+    caseId: string,
+    grantId: string,
+    signal?: AbortSignal
+  ): Promise<ControlPlaneSupportCaseDetails> {
+    return httpClient<ControlPlaneSupportCaseDetails>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/support-cases/${encodeURIComponent(caseId)}${buildQuery({ grantId })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getTenantCommercialSubscription(signal?: AbortSignal): Promise<ControlPlaneTenantCommercialSummary> {
+    return httpClient<ControlPlaneTenantCommercialSummary>(
+      "/api/v1/platform/tenant-commercial/subscription",
+      signal ? { signal } : {}
+    );
+  },
+
+  getTenantCommercialContact(signal?: AbortSignal): Promise<ControlPlaneCustomerSummary> {
+    return httpClient<ControlPlaneCustomerSummary>(
+      "/api/v1/platform/tenant-commercial/contact",
+      signal ? { signal } : {}
+    );
+  },
+
+  updateTenantCommercialContact(
+    request: UpdateControlPlaneTenantContactRequest
+  ): Promise<ControlPlaneCustomerSummary> {
+    return httpClient<ControlPlaneCustomerSummary>(
+      "/api/v1/platform/tenant-commercial/contact",
+      {
+        method: "PUT",
+        body: JSON.stringify(request)
+      }
+    );
+  },
+
+  requestTenantExport(tenantId: string, idempotencyKey: string): Promise<TenantDataExportJob> {
+    return httpClient<TenantDataExportJob>(
+      `/api/v1/platform/tenant-commercial/${encodeURIComponent(tenantId)}/exports`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey }
+      }
+    );
+  },
+
+  getTenantExport(
+    tenantId: string,
+    exportId: string,
+    signal?: AbortSignal
+  ): Promise<TenantDataExportJob> {
+    return httpClient<TenantDataExportJob>(
+      `/api/v1/platform/tenant-commercial/${encodeURIComponent(tenantId)}/exports/${encodeURIComponent(exportId)}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  async downloadTenantExport(tenantId: string, exportId: string): Promise<{ readonly blob: Blob; readonly fileName: string }> {
+    const response = await fetch(
+      `/api/v1/platform/tenant-commercial/${encodeURIComponent(tenantId)}/exports/${encodeURIComponent(exportId)}/download`,
+      {
+        method: "GET",
+        credentials: "include",
+        headers: { "X-Correlation-Id": crypto.randomUUID() }
+      }
+    );
+    if (!response.ok) {
+      let problemDetails: { code?: string; detail?: string; title?: string } | undefined;
+      try {
+        problemDetails = (await response.json()) as { code?: string; detail?: string; title?: string };
+      } catch {
+        problemDetails = undefined;
+      }
+      throw new ApiError(response.status, response.statusText, problemDetails);
+    }
+    const blob = await response.blob();
+    return {
+      blob,
+      fileName: `customer-export-${exportId.replace(/-/g, "")}.zip`
+    };
   }
 };

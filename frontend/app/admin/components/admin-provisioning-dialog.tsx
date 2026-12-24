@@ -90,13 +90,13 @@ export function AdminProvisioningDialog({
       setError(null);
       return;
     }
-    if (existingOperationId && !operation) {
+    if (existingOperationId && operation?.id !== existingOperationId) {
       void controlPlaneApi
         .getProvisioning(existingOperationId)
         .then((op) => setOperation(op))
         .catch(() => undefined);
     }
-  }, [existingOperationId, isOpen, operation]);
+  }, [existingOperationId, isOpen, operation?.id]);
 
   const executeProvisioning = async () => {
     setError(null);
@@ -104,6 +104,7 @@ export function AdminProvisioningDialog({
       const op = await createMutation.mutateAsync({
         request: {
           ...form,
+          customerId: customer.id,
           tenantSlug: form.tenantSlug.trim().toLowerCase(),
           loginDomain: form.loginDomain.trim().toLowerCase(),
           countryCode: form.countryCode.trim().toUpperCase(),
@@ -115,9 +116,7 @@ export function AdminProvisioningDialog({
       });
       setOperation(op);
       setOneTimePassword(op.temporaryPassword ?? null);
-      if (op.status === "Ready") {
-        onProvisioned(op);
-      }
+      onProvisioned(op);
     } catch (err) {
       if (extractControlPlaneErrorCode(err) === "auth.mfa_step_up_required") {
         setMfaPendingAction(() => executeProvisioning);

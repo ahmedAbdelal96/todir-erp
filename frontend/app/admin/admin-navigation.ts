@@ -5,7 +5,9 @@ export type AdminNavIconKey =
   | "plans"
   | "trials"
   | "subscriptions"
-  | "collections";
+  | "collections"
+  | "operators"
+  | "operations";
 
 export interface AdminNavDestination {
   readonly id: string;
@@ -16,8 +18,8 @@ export interface AdminNavDestination {
 }
 
 /**
- * Authoritative FE-1..FE-4 seller operator destinations.
- * Only implemented workspaces are registered; FE-5 support/setup/operators remain deferred.
+ * Authoritative FE-1..FE-5 seller operator destinations.
+ * Only implemented workspaces are registered.
  */
 export const ADMIN_DESTINATIONS: readonly AdminNavDestination[] = [
   {
@@ -68,6 +70,20 @@ export const ADMIN_DESTINATIONS: readonly AdminNavDestination[] = [
     labelKey: "controlPlane:nav.collections",
     permission: "control_plane.collection.read",
     icon: "collections"
+  },
+  {
+    id: "admin-operators",
+    path: "/admin/operators",
+    labelKey: "controlPlane:nav.operators",
+    permission: "control_plane.operator.manage",
+    icon: "operators"
+  },
+  {
+    id: "admin-operations",
+    path: "/admin/operations",
+    labelKey: "controlPlane:nav.operations",
+    permission: "control_plane.operations.read",
+    icon: "operations"
   }
 ];
 
