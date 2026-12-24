@@ -821,6 +821,11 @@ export const controlPlaneAr = {
     showPassword: "إظهار كلمة المرور",
     hidePassword: "إخفاء كلمة المرور",
     retryAssignment: "إعادة منح الصلاحيات",
+    history: {
+      action: "السجل الإداري", title: "سجل إدارة الموظفين", loadError: "تعذر تحميل السجل الإداري.", empty: "لا توجد تغييرات إدارية مسجلة بعد.",
+      event: "الإجراء", actor: "المدير", target: "الموظف", time: "التاريخ والوقت", change: "التغيير", reason: "السبب", permissions: "صلاحيات",
+      actions: { Granted: "منح الصلاحية", PermissionsChanged: "تغيير الصلاحيات", Revoked: "إلغاء الصلاحية", Reactivated: "إعادة التفعيل" }
+    },
     columns: {
       name: "الاسم",
       email: "البريد الإلكتروني",

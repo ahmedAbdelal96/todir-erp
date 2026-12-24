@@ -821,6 +821,11 @@ export const controlPlaneEn = {
     showPassword: "Show Password",
     hidePassword: "Hide Password",
     retryAssignment: "Retry Permission Grant",
+    history: {
+      action: "Administrative history", title: "Operator administrative history", loadError: "Unable to load administrative history.", empty: "No administrative changes recorded yet.",
+      event: "Action", actor: "Administrator", target: "Employee", time: "Date and time", change: "Change", reason: "Reason", permissions: "permissions",
+      actions: { Granted: "Access granted", PermissionsChanged: "Permissions changed", Revoked: "Access revoked", Reactivated: "Access restored" }
+    },
     columns: {
       name: "Name",
       email: "Email",

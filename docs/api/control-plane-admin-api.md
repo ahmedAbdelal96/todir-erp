@@ -29,6 +29,8 @@ Returns `401` when no authenticated identity is present and `403` when the ident
 
 Requires `control_plane.operator.manage` and fresh MFA. `expectedVersion: 0` creates an operator for an already-active Platform identity; a positive version replaces permissions and status using optimistic concurrency. The operation is executed in PostgreSQL by a `SECURITY DEFINER` function that rechecks the actor's active management permission, rejects unknown permission codes and self-targeting, appends an audit snapshot and rotates the target identity's security stamp to revoke sessions/challenges.
 
+`GET /api/v1/admin/operators/history` requires `control_plane.operator.manage` and accepts optional `targetIdentityId`, `page` (default 1), and `pageSize` (default 25, maximum 100). It reads only audit records whose target is an operator in the authenticated seller tenant, ordered by occurrence time and audit ID descending. The response contains actor and target display names, action, reason, time, prior/resulting status, and permission-code lists; it does not return raw audit JSON or credentials. This read endpoint is implemented in source but still needs authenticated PostgreSQL and browser acceptance.
+
 Request:
 
 ```json

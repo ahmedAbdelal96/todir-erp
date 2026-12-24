@@ -21,10 +21,11 @@ import {
   TableRow,
   TextField
 } from "../../../components/primitives/index.ts";
-import { StatusBadge } from "../../../components/fields/index.ts";
+import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
   useControlPlaneOperatorDirectory,
+  useControlPlaneOperatorHistory,
   useCreateOperatorMutation,
   useUpdateOperatorPermissionsMutation
 } from "../hooks/use-control-plane-queries.ts";
@@ -86,6 +87,9 @@ export function AdminOperatorsPage(): React.JSX.Element {
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [historyTarget, setHistoryTarget] = useState<string | undefined>(undefined);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const operatorsQuery = useControlPlaneOperatorDirectory(
     operatorId,
@@ -101,6 +105,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
 
   const updateMutation = useUpdateOperatorPermissionsMutation(operatorId, permissionFingerprint);
   const createMutation = useCreateOperatorMutation(operatorId, permissionFingerprint);
+  const historyQuery = useControlPlaneOperatorHistory(operatorId, permissionFingerprint, historyTarget, historyPage, historyOpen);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -231,6 +236,10 @@ export function AdminOperatorsPage(): React.JSX.Element {
           </Alert>
         ) : null}
 
+        <div style={{ marginBottom: "1rem" }}>
+          <Button variant="secondary" onClick={() => { setHistoryTarget(undefined); setHistoryPage(1); setHistoryOpen(true); }}>{t("controlPlane:operators.history.action")}</Button>
+        </div>
+
         <FilterBar
           activeFilterCount={(appliedSearch ? 1 : 0) + (statusFilter ? 1 : 0)}
           onApplyFilters={() => {
@@ -330,6 +339,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
                         >
                           {t("controlPlane:operators.manageAction")}
                         </Button>
+                        <Button variant="secondary" size="compact" onClick={() => { setHistoryTarget(op.identityId); setHistoryPage(1); setHistoryOpen(true); }}>{t("controlPlane:operators.history.action")}</Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -351,6 +361,32 @@ export function AdminOperatorsPage(): React.JSX.Element {
           )}
         </Surface>
       </ListPage>
+
+      <Dialog isOpen={historyOpen} onOpenChange={setHistoryOpen} title={t("controlPlane:operators.history.title")} size="large">
+        {historyQuery.isLoading ? <LoadingState message={t("common:states.loading")} /> : historyQuery.isError ? (
+          <ErrorState title={t("controlPlane:operators.history.title")} message={t("controlPlane:operators.history.loadError")} onRetry={() => void historyQuery.refetch()} />
+        ) : !historyQuery.data?.items.length ? <EmptyState title={t("controlPlane:operators.history.empty")} /> : (
+          <>
+            <div style={{ overflowX: "auto" }}><Table><TableHeader><TableRow>
+              <TableHead>{t("controlPlane:operators.history.event")}</TableHead>
+              <TableHead>{t("controlPlane:operators.history.actor")}</TableHead>
+              <TableHead>{t("controlPlane:operators.history.target")}</TableHead>
+              <TableHead>{t("controlPlane:operators.history.time")}</TableHead>
+              <TableHead>{t("controlPlane:operators.history.change")}</TableHead>
+              <TableHead>{t("controlPlane:operators.history.reason")}</TableHead>
+            </TableRow></TableHeader><TableBody>{historyQuery.data.items.map((event) => (
+              <TableRow key={event.id}>
+                <TableCell>{t(`controlPlane:operators.history.actions.${event.action}`, { defaultValue: event.action })}</TableCell>
+                <TableCell>{event.actorName}</TableCell><TableCell>{event.targetName}</TableCell>
+                <TableCell><DateTimeDisplay value={event.occurredAt} /></TableCell>
+                <TableCell>{event.beforeStatus || event.afterStatus ? `${event.beforeStatus ? t(`controlPlane:operators.status.${event.beforeStatus}`, { defaultValue: event.beforeStatus }) : "—"} → ${event.afterStatus ? t(`controlPlane:operators.status.${event.afterStatus}`, { defaultValue: event.afterStatus }) : "—"}` : "—"}<div>{event.beforePermissions.length} → {event.afterPermissions.length} {t("controlPlane:operators.history.permissions")}</div></TableCell>
+                <TableCell>{event.reason}</TableCell>
+              </TableRow>
+            ))}</TableBody></Table></div>
+            <Pagination page={historyPage} pageSize={20} totalItems={historyQuery.data.totalCount} onPageChange={setHistoryPage} />
+          </>
+        )}
+      </Dialog>
 
       <Dialog
         isOpen={isCreateOpen}

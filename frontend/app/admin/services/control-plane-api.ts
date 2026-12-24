@@ -747,6 +747,26 @@ export interface ControlPlaneOperatorPage {
   readonly totalCount: number;
 }
 
+export interface ControlPlaneOperatorHistoryItem {
+  readonly id: string;
+  readonly action: string;
+  readonly actorName: string;
+  readonly targetName: string;
+  readonly occurredAt: string;
+  readonly reason: string;
+  readonly beforeStatus: string | null;
+  readonly afterStatus: string | null;
+  readonly beforePermissions: readonly string[];
+  readonly afterPermissions: readonly string[];
+}
+
+export interface ControlPlaneOperatorHistoryPage {
+  readonly items: readonly ControlPlaneOperatorHistoryItem[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalCount: number;
+}
+
 export interface CreateControlPlaneOperatorRequest {
   readonly name: string;
   readonly emailPrefix: string;
@@ -1147,6 +1167,13 @@ export const controlPlaneApi = {
           };
     return httpClient<ControlPlaneOperatorPage>(
       `/api/v1/admin/operators${buildQuery(query)}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  listOperatorHistory(targetIdentityId: string | undefined, page: number, pageSize: number, signal?: AbortSignal): Promise<ControlPlaneOperatorHistoryPage> {
+    return httpClient<ControlPlaneOperatorHistoryPage>(
+      `/api/v1/admin/operators/history${buildQuery({ targetIdentityId, page, pageSize })}`,
       signal ? { signal } : {}
     );
   },

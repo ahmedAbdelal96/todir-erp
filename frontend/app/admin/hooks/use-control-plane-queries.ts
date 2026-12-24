@@ -56,6 +56,8 @@ export const controlPlaneKeys = {
     ["control-plane", operatorId, permFingerprint, "customer-profile", customerId] as const,
   operators: (operatorId: string, permFingerprint: string, params?: OperatorListParams) =>
     ["control-plane", operatorId, permFingerprint, "operators", params ?? {}] as const,
+  operatorHistory: (operatorId: string, permFingerprint: string, targetIdentityId: string | undefined, page: number) =>
+    ["control-plane", operatorId, permFingerprint, "operator-history", targetIdentityId ?? "", page] as const,
   assignees: (operatorId: string, permFingerprint: string, search?: string, page = 1) =>
     ["control-plane", operatorId, permFingerprint, "operator-assignees", search ?? "", page] as const,
   operatorDisplay: (operatorId: string, permFingerprint: string, identityId: string) =>
@@ -785,6 +787,16 @@ export function useControlPlaneOperatorDirectory(
   });
 }
 
+export function useControlPlaneOperatorHistory(operatorId: string, permFingerprint: string, targetIdentityId: string | undefined, page: number, enabled: boolean) {
+  return useQuery({
+    queryKey: controlPlaneKeys.operatorHistory(operatorId, permFingerprint, targetIdentityId, page),
+    queryFn: ({ signal }) => controlPlaneApi.listOperatorHistory(targetIdentityId, page, 20, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 30_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
 export function useUpdateOperatorPermissionsMutation(operatorId: string, permFingerprint: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -794,6 +806,7 @@ export function useUpdateOperatorPermissionsMutation(operatorId: string, permFin
       void queryClient.invalidateQueries({
         queryKey: ["control-plane", operatorId, permFingerprint, "operators"]
       });
+      void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-history"] });
     }
   });
 }
@@ -804,6 +817,7 @@ export function useCreateOperatorMutation(operatorId: string, permFingerprint: s
     mutationFn: controlPlaneApi.createOperator,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operators"] });
+      void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-history"] });
     }
   });
 }

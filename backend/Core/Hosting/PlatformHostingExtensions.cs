@@ -809,6 +809,13 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await directory.ListAsync(operatorId, search, status, page ?? 1, pageSize ?? 25, cancellationToken)); }
             catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator filters are invalid"); }
         }).RequireAuthorization();
+        adminGroup.MapGet("/operators/history", async (Guid? targetIdentityId, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorDirectory directory, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await directory.ListHistoryAsync(operatorId, targetIdentityId, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator history filters are invalid"); }
+        }).Produces<ControlPlaneOperatorHistoryPage>(StatusCodes.Status200OK).RequireAuthorization();
         adminGroup.MapGet("/operators/identity-candidates", async (string? search, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IUserAccountAdminStore users, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
