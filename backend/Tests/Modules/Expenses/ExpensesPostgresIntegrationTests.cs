@@ -537,7 +537,8 @@ public sealed class ExpensesPostgresIntegrationTests
         await ApproveAsync(repositoryWithAdvancePayments, new(Atlas), entity, advanceExpense.Id, submitted.Version);
         advance = await repositoryWithAdvancePayments.ApplyAdvanceAsync(new(Atlas), entity, advance.Id, new(advanceExpense.Id, 300m), default);
         Assert.Equal(300m, advance.AppliedAmount);
-        advance = await repositoryWithAdvancePayments.ReturnAdvanceAsync(new(Atlas), entity, advance.Id, new(200m, advance.Version), default);
+        advance = await repositoryWithAdvancePayments.ReturnAdvanceAsync(new(Atlas), Guid.CreateVersion7(), Guid.CreateVersion7(), entity,
+            advance.Id, new(200m, advance.Version), default);
         Assert.Equal("Settled", advance.State);
         var advancePage = await repository.ListAdvancesAsync(new(Atlas), entity, "Settled", employee, false, 1, 10, default);
         Assert.True(advancePage.TotalCount >= 1);
@@ -1223,9 +1224,9 @@ public sealed class ExpensesPostgresIntegrationTests
         await using (var grant = new NpgsqlCommand("insert into platform.role_permission(tenant_id,role_id,permission_code) select $1,a.role_id,p.permission_code from platform.membership_role_assignment a cross join unnest(array['expenses.approve','expenses.submit']::text[]) p(permission_code) where a.tenant_id=$1 and a.membership_id=any($2::uuid[]) on conflict do nothing", connection))
         { grant.Parameters.AddWithValue(Delta); grant.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid, new[] { requester.MembershipId, decider.MembershipId }); await grant.ExecuteNonQueryAsync(); }
         var policy = await repository.CreatePolicyAsync(new(Delta), new(entity, $"PLATFORM-{Guid.CreateVersion7():N}", "Platform approval policy"), default);
-        using var rules = JsonDocument.Parse("{\"maxAmount\":1000,\"receiptRequired\":true}");
-        var policyVersion = await repository.CreatePolicyVersionAsync(new(Delta), entity, policy.Id, new(rules.RootElement.Clone(), new(2026, 1, 1)), default);
-        await repository.PublishPolicyVersionAsync(new(Delta), entity, policyVersion.Id, new(), default);
+        using var rules = JsonDocument.Parse("{\"maxAmount\":1000,\"receiptRequired\":true,\"requiresApproval\":true}");
+        var policyVersion = await repository.CreatePolicyVersionAsync(new(Delta), entity, policy.Id, new(rules.RootElement.Clone(), new(2026, 1, 1), new(2026, 12, 31)), default);
+        await repository.PublishPolicyVersionAsync(new(Delta), entity, policyVersion.Id, new(new(2026, 12, 31)), default);
         var categoryVersion = (Guid)(await ScalarAsync(connection, "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1", Delta, entity))!;
         var expense = await repository.CreateAsync(new(Delta), new(entity, Guid.NewGuid(), "Platform approval", new(2026, 10, 20), 125m, "EGP", "EmployeePaid", categoryVersion), default);
         await repository.AddEvidenceAsync(new(Delta), entity, expense.Id, new("Receipt", "file://expenses/platform-approval"), default);
@@ -1251,6 +1252,114 @@ public sealed class ExpensesPostgresIntegrationTests
         Assert.Equal(1, await ScalarLongAsync(connection, "select count(*) from platform.approval_request where tenant_id=$1 and id=$2 and state='Approved' and decided_by=$3", Delta, pending.RequestId, decider.IdentityId));
         Assert.Equal(1, await ScalarLongAsync(connection, "select count(*) from business_expenses.expense_history where tenant_id=$1 and expense_id=$2 and action='Approved'", Delta, expense.Id));
         Assert.Equal(1, await ScalarLongAsync(connection, "select count(*) from platform.outbox_message where tenant_id=$1 and message_type='ExpenseApprovalDecidedV1' and causation_id=$2", Delta, expense.Id));
+    }
+
+    [ExpensesPostgresFact]
+    public async Task ApprovedExpenseFinalizationRejectsMissingStaleAndInvalidApprovalReferences()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_EXPENSES_TEST_CONNECTION");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString));
+        await using var dataSource = NpgsqlDataSource.Create(connectionString!);
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var approvals = new NpgsqlPlatformApprovalCapability(dataSource, TimeProvider.System);
+        var repository = new ExpenseRepository(dataSource, coordinator,
+            new LedgerTransactionCapability(new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System)),
+            approvals: approvals);
+        var entity = Guid.Parse("bbdcc188-1acc-805e-8721-f43308540a4d");
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await SetTenantAsync(connection, Delta);
+        var requester = await ReadUserAsync(connection, "admin");
+        var decider = await ReadUserAsync(connection, "office");
+        var policy = await repository.CreatePolicyAsync(new(Delta), new(entity, $"APPROVAL-REF-{Guid.CreateVersion7():N}", "Approval reference validation"), default);
+        using var rules = JsonDocument.Parse("{\"requiresApproval\":true}");
+        var policyVersion = await repository.CreatePolicyVersionAsync(new(Delta), entity, policy.Id,
+            new(rules.RootElement.Clone(), new(2026, 1, 1), new(2026, 12, 31)), default);
+        await repository.PublishPolicyVersionAsync(new(Delta), entity, policyVersion.Id, new(new(2026, 12, 31)), default);
+        var categoryVersion = (Guid)(await ScalarAsync(connection,
+            "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
+            Delta, entity))!;
+
+        async Task<(Guid ExpenseId, Guid RequestId, long FinalizeVersion)> CreateApprovedExpense(string scenario)
+        {
+            var expense = await repository.CreateAsync(new(Delta), new(entity, Guid.NewGuid(), scenario,
+                new(2026, 10, 21), 126m, "EGP", "EmployeePaid", categoryVersion), default);
+            await repository.AddEvidenceAsync(new(Delta), entity, expense.Id, new("Receipt", $"file://expenses/{scenario}"), default);
+            var submitted = await repository.TransitionAsync(new(Delta), entity, expense.Id, new(expense.Version), "submit", default);
+            var pending = await repository.RequestApprovalAsync(new(Delta), requester.IdentityId, requester.MembershipId,
+                entity, expense.Id, scenario, default);
+            var approved = await repository.DecideApprovalAsync(new(Delta), decider.IdentityId, decider.MembershipId,
+                entity, expense.Id, new(pending.RequestId, "Approved", "Approved under the published expense policy"), default);
+            Assert.Equal("Approved", approved.State);
+            return (expense.Id, pending.RequestId, submitted.Version + 1);
+        }
+
+        var missing = await CreateApprovedExpense("Missing approval reference");
+        await ExecuteAsync(connection,
+            "update business_expenses.expense set approval_request_id=null where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Delta, entity, missing.ExpenseId);
+        var missingError = await Assert.ThrowsAsync<ExpenseRepositoryException>(() => repository.TransitionAsync(new(Delta), entity,
+            missing.ExpenseId, new(missing.FinalizeVersion), "finalize", default));
+        Assert.Equal("expenses.platform_approval_required", missingError.Code);
+
+        var stale = await CreateApprovedExpense("Stale approval reference");
+        await ExecuteAsync(connection,
+            "update platform.approval_request set resource_version=resource_version+100 where tenant_id=$1 and id=$2",
+            Delta, stale.RequestId);
+        var staleError = await Assert.ThrowsAsync<ExpenseRepositoryException>(() => repository.TransitionAsync(new(Delta), entity,
+            stale.ExpenseId, new(stale.FinalizeVersion), "finalize", default));
+        Assert.Equal("expenses.platform_approval_stale_or_invalid", staleError.Code);
+
+        var invalid = await CreateApprovedExpense("Invalid approval reference");
+        await ExecuteAsync(connection,
+            "update business_expenses.expense set approval_request_id=$4 where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            Delta, entity, invalid.ExpenseId, Guid.CreateVersion7());
+        var invalidError = await Assert.ThrowsAsync<ExpenseRepositoryException>(() => repository.TransitionAsync(new(Delta), entity,
+            invalid.ExpenseId, new(invalid.FinalizeVersion), "finalize", default));
+        Assert.Equal("expenses.platform_approval_stale_or_invalid", invalidError.Code);
+        foreach (var expenseId in new[] { missing.ExpenseId, stale.ExpenseId, invalid.ExpenseId })
+        {
+            var preserved = await repository.GetAsync(new(Delta), entity, expenseId, default);
+            Assert.NotNull(preserved);
+            Assert.Equal("Submitted", preserved.ExpenseState);
+            Assert.NotEqual("Posted", preserved.AccountingState);
+        }
+    }
+
+    [ExpensesPostgresFact]
+    public async Task NotRequiredExpenseWithoutPlatformApprovalCapabilityReachesLedgerPosting()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TODIR_EXPENSES_TEST_CONNECTION");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString));
+        await using var dataSource = NpgsqlDataSource.Create(connectionString!);
+        var coordinator = new NpgsqlTransactionCoordinator(dataSource);
+        var repository = new ExpenseRepository(dataSource, coordinator,
+            new LedgerTransactionCapability(new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System)));
+        var entity = Guid.Parse("bbdcc188-1acc-805e-8721-f43308540a4d");
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await SetTenantAsync(connection, Delta);
+        var directPolicy = await repository.CreatePolicyAsync(new(Delta),
+            new(entity, $"DIRECT-{Guid.CreateVersion7():N}", "Authorized direct expense"), default);
+        using var directRules = JsonDocument.Parse("{\"requiresApproval\":false,\"paymentSources\":[\"EmployeePaid\"]}");
+        var directPolicyVersion = await repository.CreatePolicyVersionAsync(new(Delta), entity, directPolicy.Id,
+            new(directRules.RootElement.Clone(), new(2027, 1, 1), new(2027, 12, 31)), default);
+        await repository.PublishPolicyVersionAsync(new(Delta), entity, directPolicyVersion.Id, new(new(2027, 12, 31)), default);
+        var categoryVersion = (Guid)(await ScalarAsync(connection,
+            "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1",
+            Delta, entity))!;
+        var expense = await repository.CreateAsync(new(Delta), new(entity, Guid.CreateVersion7(), "Authorized direct operation",
+            new(2027, 10, 22), 27m, "EGP", "EmployeePaid", categoryVersion), default);
+        await repository.AddEvidenceAsync(new(Delta), entity, expense.Id, new("Receipt", "file://expenses/direct-without-approval"), default);
+        var submitted = await repository.TransitionAsync(new(Delta), entity, expense.Id, new(expense.Version), "submit", default);
+        await repository.EvaluatePolicyAsync(new(Delta), entity, expense.Id, default);
+        Assert.Equal("NotRequired", submitted.ApprovalState);
+        Assert.Null(submitted.ApprovalRequestId);
+        var blockedByLedgerConfiguration = await Assert.ThrowsAsync<Modules.Ledger.Entities.LedgerDomainException>(() =>
+            repository.TransitionAsync(new(Delta), entity, expense.Id, new(submitted.Version), "finalize", default));
+        Assert.StartsWith("ledger.", blockedByLedgerConfiguration.Code, StringComparison.Ordinal);
+        var preserved = await repository.GetAsync(new(Delta), entity, expense.Id, default);
+        Assert.NotNull(preserved);
+        Assert.Equal("Submitted", preserved.ExpenseState);
+        Assert.NotEqual("Posted", preserved.AccountingState);
     }
 
     [ExpensesPostgresFact]
@@ -2050,6 +2159,7 @@ public sealed class ExpensesPostgresIntegrationTests
     private sealed class TestAdvancePaymentCapability : IBusinessAdvancePaymentCapability
     {
         public Task<BusinessAdvancePaymentResult> IssueBusinessAdvanceAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid correlationId, Guid legalEntityId, Guid advanceId, Guid paymentAccountId, string method, decimal amount, string currencyCode, DateOnly paymentDate, DateOnly postingDate, string idempotencyKey, CancellationToken cancellationToken) => Task.FromResult(new BusinessAdvancePaymentResult(Guid.CreateVersion7(), amount, currencyCode, "Completed"));
+        public Task<BusinessAdvancePaymentResult> ReturnBusinessAdvanceAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid correlationId, Guid legalEntityId, Guid advanceId, Guid paymentAccountId, string method, decimal amount, string currencyCode, DateOnly paymentDate, DateOnly postingDate, string idempotencyKey, CancellationToken cancellationToken) => Task.FromResult(new BusinessAdvancePaymentResult(Guid.CreateVersion7(), amount, currencyCode, "Completed"));
     }
 
     private sealed class MismatchedRepaymentPaymentCapability : IEmployeeRepaymentPaymentCapability

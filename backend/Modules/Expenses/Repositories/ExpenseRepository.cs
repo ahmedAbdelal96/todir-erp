@@ -477,7 +477,6 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             if (!await reader.ReadAsync(token)) throw new ExpenseRepositoryException("expenses.expense_not_found");
             var amount = reader.GetDecimal(0); var currency = reader.GetString(1); var date = reader.GetFieldValue<DateOnly>(2); var source = reader.GetString(3); var employee = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4); var state = reader.GetString(5); var approval = reader.GetString(6); var version = reader.GetInt64(7); var categoryVersionId = reader.GetGuid(8); var evidenceState = reader.GetString(9); var category = reader.GetString(10); var merchant = reader.GetString(11); var projectId = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12); var taskId = reader.IsDBNull(13) ? (Guid?)null : reader.GetGuid(13); var costCategory = reader.IsDBNull(14) ? null : reader.GetString(14); var billable = reader.GetBoolean(15);
             await reader.CloseAsync();
-            if (approvals is null) throw new ExpenseRepositoryException("expenses.approvals_capability_unavailable");
             if (version != request.Version || state != "Submitted" || approval is not ("Approved" or "NotRequired")) throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency");
             if (source == "CorporateCard")
             {
@@ -512,7 +511,7 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
                 }
                 if (evaluatedVersion != applicablePolicyVersion || !SnapshotMatches(snapshot, version, amount, currency, source, employee, categoryVersionId, evidenceState)) throw new ExpenseRepositoryException("expenses.policy_evaluation_stale");
             }
-            if (policyState == "Approved")
+            if (approval == "Approved")
             {
                 if (approvals is null) throw new ExpenseRepositoryException("expenses.approvals_capability_unavailable");
                 if (!approvalRequestId.HasValue) throw new ExpenseRepositoryException("expenses.platform_approval_required");

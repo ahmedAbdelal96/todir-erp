@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QuickPeekDrawer } from "../../../../components/primitives/quick-peek-drawer.tsx";
 import { Button } from "../../../../components/primitives/button.tsx";
+import { Alert } from "../../../../components/primitives/alert.tsx";
 import { TextField } from "../../../../components/primitives/text-field.tsx";
 import { Table } from "../../../../components/primitives/table.tsx";
+import { ApiError } from "../../../../core/api/http-client.ts";
 import {
   ExpenseStateBadge,
   ApprovalStateBadge,
@@ -62,6 +64,8 @@ export function ExpenseDetailDrawer({
   const [exceptionReason, setExceptionReason] = useState("");
   const [reversalReason, setReversalReason] = useState("");
   const [showReversalInput, setShowReversalInput] = useState(false);
+  const [finalizeError, setFinalizeError] = useState<string | null>(null);
+  useEffect(() => setFinalizeError(null), [expenseId]);
 
   // Evidence upload state
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -162,7 +166,15 @@ export function ExpenseDetailDrawer({
 
   const handleFinalize = async () => {
     if (!expense) return;
-    await finalizeMutation.mutateAsync({ version: expense.version });
+    setFinalizeError(null);
+    try {
+      await finalizeMutation.mutateAsync({ version: expense.version });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.problemDetails?.code : undefined;
+      setFinalizeError(code === "ledger.period_locked"
+        ? t("review.closedPeriodBlock")
+        : t("review.finalizeFailed"));
+    }
   };
 
   const handleReverse = async () => {
@@ -723,6 +735,13 @@ export function ExpenseDetailDrawer({
                 flexWrap: "wrap"
               }}
             >
+              {finalizeError && (
+                <div style={{ flex: "1 1 100%" }}>
+                  <Alert variant="danger" title={t("review.finalizeBlockedTitle")}>
+                    {finalizeError}
+                  </Alert>
+                </div>
+              )}
               {expense.expenseState === "Draft" && (
                 <Button type="button" variant="primary" onClick={handleSubmit} isDisabled={submitMutation.isPending}>
                   {t("common.submit")}
