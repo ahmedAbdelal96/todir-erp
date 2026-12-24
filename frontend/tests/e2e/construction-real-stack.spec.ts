@@ -531,9 +531,9 @@ test.describe("Construction real stack", () => {
     });
     await handoverDialog.getByRole("button", { name: "Complete", exact: true }).click();
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
-    await expect(page.getByText("Retention release remains subject to contract", { exact: true })).toBeVisible();
-    await expect(page.getByText("Final paint inspection", { exact: true })).toBeVisible();
-    await page.getByText("Retention release remains subject to contract", { exact: true }).scrollIntoViewIfNeeded();
+    await expect(page.locator("dd").filter({ hasText: "Retention release remains subject to contract" })).toBeVisible();
+    await expect(page.locator("dd").filter({ hasText: "Final paint inspection" })).toBeVisible();
+    await page.locator("dd").filter({ hasText: "Retention release remains subject to contract" }).scrollIntoViewIfNeeded();
     await screenshot(page, "17-site-retention-obligation-visible-en.png");
     await expect(page.getByRole("link", { name: "Record site expense", exact: true })).toHaveCount(0);
     const saved = await page.request.get(api + "/sites/" + id);
@@ -560,13 +560,14 @@ test.describe("Construction real stack", () => {
     await expect(correctionDialog).toBeHidden();
     const corrected = await page.request.get(api + "/sites/" + id);
     expect(corrected.ok()).toBeTruthy();
-    const correctedSite = await corrected.json() as { state: string; handover?: { revision: number; workScope: string; evidenceFileRefs: string[]; unresolvedItems: string[]; correctionReason?: string } };
+    const correctedSite = await corrected.json() as { state: string; handover?: { revision: number; workScope: string; evidenceFileRefs: string[]; unresolvedItems: string[]; correctionReason?: string; commercialRetentionSources?: Array<{ outstandingAmount: number }> } };
     expect(correctedSite.state).toBe("Completed");
     expect(correctedSite.handover?.revision).toBe(2);
     expect(correctedSite.handover?.workScope).toBe("Completed foundation, structural work and stair core");
     expect(correctedSite.handover?.evidenceFileRefs).toEqual(savedSite.handover!.evidenceFileRefs);
     expect(correctedSite.handover?.unresolvedItems).toContain("As-built drawings pending");
     expect(correctedSite.handover?.correctionReason).toBe("Clarified scope after joint inspection");
+    expect(correctedSite.handover?.commercialRetentionSources).toEqual([]);
     await screenshot(page, "05-site-completed-en.png");
 
     const secondName = "Construction acceptance second " + suffix;

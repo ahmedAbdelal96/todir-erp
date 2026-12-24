@@ -22,6 +22,34 @@ namespace KernelIntegrationTests;
 
 public sealed partial class ProjectsCrossModuleAcceptanceTests
 {
+    [Fact(DisplayName = "Completed site handover does not attribute unlinked project retention to a site")]
+    public async Task CompletedSiteHandoverDoesNotInheritUnlinkedProjectRetention()
+    {
+        var connectionString = RequireConnection();
+        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION") ?? connectionString;
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(adminConnectionString, AtlasTenant);
+        var siteId = (Guid)(await ScalarAsync(adminConnectionString, """
+            select s.id from business_construction.construction_site s
+            join business_construction.construction_site_handover h on h.tenant_id=s.tenant_id
+              and h.legal_entity_id=s.legal_entity_id and h.site_id=s.id
+            where s.tenant_id=$1 and s.legal_entity_id=$2 and s.state='Completed'
+              and exists(select 1 from business_construction.construction_document d
+                join business_construction.certificate_adjustment a on a.tenant_id=d.tenant_id
+                  and a.legal_entity_id=d.legal_entity_id and a.document_id=d.id and a.revision=d.revision
+                where d.tenant_id=s.tenant_id and d.legal_entity_id=s.legal_entity_id and d.project_id=s.project_id
+                  and d.kind='certificates' and d.state='Certified' and (d.site_id=s.id or d.site_id is null)
+                  and a.kind='Retention')
+            order by s.id limit 1
+            """, AtlasTenant.Value, AtlasEntity))!;
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var site = await transitions.GetAsync(AtlasTenant, AtlasEntity, siteId, actor.ActorId, actor.MembershipId,
+            CancellationToken.None, includeCommercialRetention: true);
+        Assert.NotNull(site?.Handover);
+        Assert.Empty(site!.Handover!.CommercialRetentionSources!);
+        Assert.Equal("Completed", site.State);
+    }
+
     [Fact(DisplayName = "Construction site advance application leaves the exact U01 balance")]
     public async Task ConstructionSiteAdvanceApplicationLeaves8500From10000()
     {

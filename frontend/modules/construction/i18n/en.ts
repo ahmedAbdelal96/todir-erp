@@ -15,7 +15,7 @@ export const en = {
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
     contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
     financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
-    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", paymentApplications: "Applied customer payments", paymentNumber: "Payment", appliedAmount: "Applied", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
+    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
     reference: "Reference", signedOn: "Signed date", effectiveOn: "Effective date", sourceEstimate: "Source estimate",
     section: "Section", description: "Description", basis: "Pricing basis", unit: "Unit", quantity: "Quantity",
     materialRate: "Material rate", laborRate: "Labor rate", equipmentRate: "Equipment rate", subcontractRate: "Subcontract rate",
@@ -37,7 +37,7 @@ export const en = {
     currencyCode: "Currency", evidenceReference: "Evidence reference", sourceEstimateId: "Source estimate",
     allocations: "Project allocations", handoffAmount: "Amount to invoice", importFile: "CSV or tab-separated file", unitCode: "Unit code",
     handoverDate: "Handover date", handedOverScope: "Handed-over scope", recipient: "Recipient", unresolvedItems: "Unresolved items",
-    outstandingObligations: "Outstanding contractual obligations", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
+    outstandingObligations: "Outstanding contractual obligations", retentionSources: "Owner-backed retention", withheldRetention: "Withheld", releasedRetention: "Released", outstandingRetention: "Still outstanding", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
     sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteOperations: "Record site operations", siteExpenses: "Expenses recorded for this site", siteAdvances: "Advances linked to this site", ownerSources: "Purchasing and inventory sources", sourceType: "Source type", sourceRecord: "Source record", linkedAt: "Linked on", materialProduct: "Stock item", merchant: "Merchant or provider", purpose: "Purpose", issuedAmount: "Issued amount", appliedAmount: "Applied amount", returnedAmount: "Returned amount", targetSite: "Site in the current project"
   },
   choices: {

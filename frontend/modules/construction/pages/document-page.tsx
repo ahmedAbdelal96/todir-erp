@@ -290,6 +290,14 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               <div><dt>{text("fields.recipient")}</dt><dd>{siteHandover.recipient}</dd></div>
               <div><dt>{text("fields.unresolvedItems")}</dt><dd>{siteHandover.unresolvedItems.length ? siteHandover.unresolvedItems.join("، ") : text("messages.noneRecorded")}</dd></div>
               <div><dt>{text("fields.outstandingObligations")}</dt><dd>{siteHandover.outstandingContractualObligations.length ? siteHandover.outstandingContractualObligations.join("، ") : text("messages.noneRecorded")}</dd></div>
+              {siteHandover.commercialRetentionSources?.length ? <div><dt>{text("fields.retentionSources")}</dt><dd><div className={styles.stack}>
+                {siteHandover.commercialRetentionSources.map(source => <div key={source.certificateId + "|" + source.currencyCode}>
+                  <Link to={"/construction/certificates/" + source.certificateId}>{text("fields.certificate")} <bdi>{source.contractNumber}</bdi></Link>
+                  <span> · {text("fields.withheldRetention")} </span><MoneyDisplay value={{ amount: String(source.withheldAmount), currency: source.currencyCode }} />
+                  <span> · {text("fields.releasedRetention")} </span><MoneyDisplay value={{ amount: String(source.releasedAmount), currency: source.currencyCode }} />
+                  <span> · {text("fields.outstandingRetention")} </span><MoneyDisplay value={{ amount: String(source.outstandingAmount), currency: source.currencyCode }} />
+                </div>)}
+              </div></dd></div> : null}
               <div><dt>{text("fields.handoverDocuments")}</dt><dd>{siteHandover.evidenceFileRefs.length
                 ? siteHandover.evidenceFileRefs.map((fileRef, index) => <React.Fragment key={fileRef}>{index > 0 ? " · " : ""}<a href={`/api/v1/construction/legal-entities/${encodeURIComponent(entityId)}/sites/${encodeURIComponent(id)}/handover-evidence/${encodeURIComponent(fileRef)}/download`}>{text("fields.handoverDocument")} {index + 1}</a></React.Fragment>)
                 : text("messages.noHandoverDocuments")}</dd></div>

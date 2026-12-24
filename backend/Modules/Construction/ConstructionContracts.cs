@@ -10,7 +10,10 @@ public sealed record ConstructionSiteHandoverRequest(DateOnly HandedOverOn, stri
     IReadOnlyList<Guid>? EvidenceFileRefs = null);
 public sealed record ConstructionSiteHandoverDto(int Revision, DateOnly HandedOverOn, string WorkScope, string Recipient,
     IReadOnlyList<string> UnresolvedItems, IReadOnlyList<string> OutstandingContractualObligations,
-    IReadOnlyList<Guid> EvidenceFileRefs, DateTimeOffset RecordedAt, Guid RecordedBy, string? CorrectionReason = null);
+    IReadOnlyList<Guid> EvidenceFileRefs, DateTimeOffset RecordedAt, Guid RecordedBy, string? CorrectionReason = null,
+    IReadOnlyList<ConstructionSiteRetentionSource>? CommercialRetentionSources = null);
+public sealed record ConstructionSiteRetentionSource(Guid CertificateId, Guid ContractId, string ContractNumber,
+    string CurrencyCode, decimal WithheldAmount, decimal ReleasedAmount, decimal OutstandingAmount);
 public sealed record ConstructionSiteHandoverUploadRequest(string FileName, string ContentType, long SizeBytes);
 public sealed record ConstructionSiteExpenseLinkRequest(Guid ExpenseId, string IdempotencyKey);
 public sealed record ConstructionSiteExpenseLinkDto(Guid Id, Guid SiteId, Guid ProjectId, Guid ExpenseId,

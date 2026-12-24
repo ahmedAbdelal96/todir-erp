@@ -15,7 +15,7 @@ export const ar = {
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
     contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
     financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
-    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", paymentApplications: "المدفوعات المطبقة على فواتير العملاء", paymentNumber: "سند القبض", appliedAmount: "المطبق", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
+    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
     reference: "المرجع", signedOn: "تاريخ التوقيع", effectiveOn: "تاريخ السريان", sourceEstimate: "المقايسة المرتبطة",
     section: "القسم", description: "البيان", basis: "أساس التسعير", unit: "الوحدة", quantity: "الكمية",
     materialRate: "تكلفة الخامات", laborRate: "تكلفة العمالة", equipmentRate: "تكلفة المعدات", subcontractRate: "تكلفة المقاول",
@@ -37,7 +37,7 @@ export const ar = {
     currencyCode: "العملة", evidenceReference: "مرجع المستند", sourceEstimateId: "المقايسة المرتبطة",
     allocations: "توزيع المشروعات", handoffAmount: "القيمة المراد فوترتها", importFile: "ملف CSV أو نص مفصول بعلامات الجدولة", unitCode: "كود الوحدة",
     handoverDate: "تاريخ التسليم الفعلي", handedOverScope: "نطاق الأعمال المسلّمة", recipient: "المستلم", unresolvedItems: "الملاحظات غير المعالجة",
-    outstandingObligations: "الالتزامات التعاقدية المتبقية", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
+    outstandingObligations: "الالتزامات التعاقدية المتبقية", retentionSources: "الاحتجازات المرتبطة بالعقد", withheldRetention: "المحتجز", releasedRetention: "المفرج عنه", outstandingRetention: "المتبقي", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
     sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteOperations: "تسجيل عمليات الموقع", siteExpenses: "المصروفات المسجلة لهذا الموقع", siteAdvances: "السلف المرتبطة بهذا الموقع", ownerSources: "مصادر المشتريات والمخزون", sourceType: "نوع المصدر", sourceRecord: "السجل المصدر", linkedAt: "تاريخ الربط", materialProduct: "الصنف المخزني", merchant: "التاجر أو مقدم الخدمة", purpose: "الغرض", issuedAmount: "المبلغ المصروف", appliedAmount: "المبلغ المسوّى", returnedAmount: "المبلغ المرتد", targetSite: "الموقع ضمن المشروع الحالي"
   },
   choices: {

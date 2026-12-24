@@ -145,6 +145,7 @@ export interface ConstructionSiteHandover {
   recordedAt: string;
   recordedBy: string;
   correctionReason?: string | null;
+  commercialRetentionSources?: Array<{ certificateId: string; contractId: string; contractNumber: string; currencyCode: string; withheldAmount: Decimal; releasedAmount: Decimal; outstandingAmount: Decimal }> | null;
 }
 
 export interface ConstructionCommand {

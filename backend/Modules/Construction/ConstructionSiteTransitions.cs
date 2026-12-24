@@ -51,11 +51,52 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             handoverReader.GetFieldValue<DateTimeOffset>(7),handoverReader.GetGuid(8),handoverReader.IsDBNull(9)?null:handoverReader.GetString(9));
         return site with { Handover=details };
     }
-    public Task<ConstructionSiteDto?> GetAsync(TenantId tenant,Guid entity,Guid id,Guid actor,Guid membership,CancellationToken ct) =>
-        store.InScopeAsync(tenant,entity,false,async(c,t)=>
+    public async Task<ConstructionSiteDto?> GetAsync(TenantId tenant,Guid entity,Guid id,Guid actor,Guid membership,CancellationToken ct,
+        bool includeCommercialRetention = false) =>
+        await store.InScopeAsync(tenant,entity,false,async(c,t)=>
         {
             var site=await ReadAsync(c,t,tenant,entity,id,ct);
-            return site is not null && await projects.FindAsync(tenant,entity,site.ProjectId,actor,membership,ct) is not null ? site : null;
+            if(site is null || await projects.FindAsync(tenant,entity,site.ProjectId,actor,membership,ct) is null) return null;
+            if(!includeCommercialRetention || site.Handover is null) return site;
+            var retained = new List<ConstructionSiteRetentionSource>();
+            await using var command = Command(c,t,"""
+                with relevant_contracts as (
+                  select distinct d.id,d.number
+                  from business_construction.construction_document d
+                  where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$4 and d.kind='contracts'
+                    and d.state in ('Active','Completed','Terminated','Closed')
+                    and (d.site_id=$3 or exists(select 1 from business_construction.construction_document certificate
+                      where certificate.tenant_id=d.tenant_id and certificate.legal_entity_id=d.legal_entity_id
+                        and certificate.contract_id=d.id and certificate.site_id=$3))
+                ), certified_site_adjustments as (
+                  select d.id certificate_id,d.contract_id,a.kind,trim(r.currency_code) currency_code,sum(a.amount) amount
+                  from business_construction.construction_document d
+                  join relevant_contracts c on c.id=d.contract_id
+                  join business_construction.certificate_adjustment a on a.tenant_id=d.tenant_id and a.legal_entity_id=d.legal_entity_id
+                    and a.document_id=d.id and a.revision=d.revision
+                  join business_construction.certificate certificate on certificate.tenant_id=d.tenant_id
+                    and certificate.legal_entity_id=d.legal_entity_id and certificate.document_id=d.id and certificate.revision=d.revision
+                  join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+                    and r.document_id=d.contract_id and r.revision=certificate.contract_revision
+                  where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$4 and d.state='Certified'
+                    and (d.site_id=$3 or d.site_id is null) and a.kind in ('Retention','RetentionRelease')
+                  group by d.id,d.contract_id,a.kind,r.currency_code
+                )
+                select (array_agg(a.certificate_id order by a.certificate_id) filter(where a.kind='Retention'))[1],a.contract_id,c.number,a.currency_code,
+                  sum(a.amount) filter(where a.kind='Retention'),sum(a.amount) filter(where a.kind='RetentionRelease')
+                from certified_site_adjustments a join relevant_contracts c on c.id=a.contract_id
+                group by a.contract_id,c.number,a.currency_code
+                having coalesce(sum(a.amount) filter(where a.kind='Retention'),0)>0
+                order by c.number,a.contract_id,a.currency_code
+                """,tenant.Value,entity,id,site.ProjectId);
+            await using var reader=await command.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))
+            {
+                var withheld=reader.IsDBNull(4)?0m:reader.GetDecimal(4);
+                var released=reader.IsDBNull(5)?0m:reader.GetDecimal(5);
+                retained.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),reader.GetString(3),withheld,released,Math.Max(0,withheld-released)));
+            }
+            return site with { Handover=site.Handover with { CommercialRetentionSources=retained } };
         },ct);
 
     public async Task<ConstructionSiteExpenseLinkDto> LinkExpenseAsync(TenantId tenant,Guid entity,Guid siteId,Guid expenseId,
@@ -530,7 +571,9 @@ public static class ConstructionSiteEndpoints
             var a=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.read",legalEntityId,ct);
             if(a is null) return Results.Unauthorized();
             if(!a.Allowed) return Results.Forbid();
-            var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct);
+            var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
+            var canReadFinance=subject is not null && auth.Authorize(subject,"construction.finance.read",PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId)));
+            var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct,canReadFinance);
             return site is null ? Results.NotFound() : Results.Ok(site);
         }).RequireModuleRead("construction","construction.site.read");
         group.MapGet("/{id:guid}/owner-source-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
