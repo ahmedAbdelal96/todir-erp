@@ -12,13 +12,13 @@ public sealed record ControlPlaneGrant(string Type, string Key, long? Limit = nu
 public sealed record ControlPlanePlanVersion(Guid PlanId, int Version, string Name, string Visibility, decimal Price, string CurrencyCode, string PeriodUnit, int PeriodCount, string Status, IReadOnlyList<ControlPlaneGrant> Grants, DateTimeOffset CreatedAt, Guid CreatedBy, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0);
 public sealed record ControlPlanePlan(Guid Id, string Code, string Name, string Visibility, bool Active, int? PublishedVersion, decimal? Price, string? CurrencyCode, string? PeriodUnit, int? PeriodCount, long Version, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0, IReadOnlyList<ControlPlaneGrant>? Grants = null);
 public sealed record SaveControlPlanePlanRequest(string Code, string Name, string Visibility, bool Active, decimal Price, string CurrencyCode, string PeriodUnit, int PeriodCount, IReadOnlyList<ControlPlaneGrant> Grants, long ExpectedVersion, string? NameAr = null, string? DescriptionEn = null, string? DescriptionAr = null, int DisplayOrder = 0);
-public sealed record ControlPlaneTrial(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, string Status, long Version);
+public sealed record ControlPlaneTrial(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, string Status, long Version, string? CustomerName = null, string? PlanName = null, string? PlanNameAr = null);
 public sealed record ControlPlaneTrialSettings(int DefaultDurationDays, long Version, Guid ChangedBy, DateTimeOffset ChangedAt);
 public sealed record SetControlPlaneTrialSettingsRequest(int DefaultDurationDays, long ExpectedVersion);
 public sealed record ExtendControlPlaneTrialRequest(long ExpectedVersion, DateTimeOffset ExpiresAt, string Reason);
 public sealed record EndControlPlaneTrialRequest(long ExpectedVersion, string Reason);
 public sealed record ConvertControlPlaneTrialRequest(long ExpectedVersion, IssueControlPlaneSubscriptionRequest Subscription);
-public sealed record ControlPlaneSubscription(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal AgreedAmount, string CurrencyCode, string Status, long Version, DateTimeOffset? NextRenewalStartsAt = null, DateTimeOffset? NextRenewalValidUntil = null);
+public sealed record ControlPlaneSubscription(Guid Id, Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal AgreedAmount, string CurrencyCode, string Status, long Version, DateTimeOffset? NextRenewalStartsAt = null, DateTimeOffset? NextRenewalValidUntil = null, string? CustomerName = null, string? PlanName = null, string? PlanNameAr = null);
 public sealed record ControlPlaneTenantCommercialSummary(string Kind, string Status, string PlanName, string? PlanNameAr, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal? AgreedAmount, string? CurrencyCode, Guid? TenantId = null);
 public sealed record IssueControlPlaneTrialRequest(Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, IReadOnlyList<ControlPlaneGrant>? OverrideGrants, string IdempotencyKey);
 public sealed record IssueControlPlaneSubscriptionRequest(Guid CustomerId, Guid TenantId, Guid PlanId, int PlanVersion, DateTimeOffset StartsAt, DateTimeOffset ValidUntil, decimal AgreedAmount, string CurrencyCode, string PeriodUnit, int PeriodCount, string IdempotencyKey);
@@ -40,6 +40,7 @@ public interface IControlPlaneCommercialService
     Task<ControlPlaneTrial> EndTrialAsync(Guid actorId, Guid trialId, EndControlPlaneTrialRequest request, CancellationToken cancellationToken = default);
     Task<ControlPlaneSubscription> ConvertTrialAsync(Guid actorId, Guid trialId, ConvertControlPlaneTrialRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ControlPlaneSubscription>> ListSubscriptionsAsync(string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<ControlPlaneSubscription?> GetSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default);
     Task<ControlPlaneTenantCommercialSummary?> LoadTenantSummaryAsync(Guid tenantId, CancellationToken cancellationToken = default);
     Task<ControlPlanePlan> SavePlanAsync(Guid actorId, Guid? planId, SaveControlPlanePlanRequest request, CancellationToken cancellationToken = default);
     Task<ControlPlanePlanVersion> PublishPlanAsync(Guid actorId, Guid planId, long expectedVersion, CancellationToken cancellationToken = default);
@@ -239,6 +240,35 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
     public Task<IReadOnlyList<ControlPlaneSubscription>> ListSubscriptionsAsync(string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken = default) =>
         ListContractsAsync<ControlPlaneSubscription>("subscription", status, customerId, page, pageSize, cancellationToken);
 
+    public async Task<ControlPlaneSubscription?> GetSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
+    {
+        if (subscriptionId == Guid.Empty) return null;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        const string sql = """
+            select t.id, t.customer_id, t.tenant_id, t.plan_id, t.plan_version, t.starts_at, t.valid_until,
+                   t.agreed_amount, t.currency_code, t.status, t.version,
+                   coalesce(nullif(btrim(c.company_name), ''), c.contact_name) as customer_name,
+                   p.name as plan_name, p.name_ar as plan_name_ar
+            from platform.control_plane_subscription t
+            left join platform.control_plane_customer c on c.id = t.customer_id
+            left join platform.control_plane_plan p on p.id = t.plan_id
+            where t.id = $1
+            """;
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue(subscriptionId);
+        await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SingleRow, cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new ControlPlaneSubscription(
+                reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetInt32(4),
+                reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6),
+                reader.GetDecimal(7), reader.GetString(8).Trim(), reader.GetString(9), reader.GetInt64(10),
+                null, null,
+                reader.IsDBNull(11) ? null : reader.GetString(11),
+                reader.IsDBNull(12) ? null : reader.GetString(12),
+                reader.IsDBNull(13) ? null : reader.GetString(13))
+            : null;
+    }
+
     private async Task<IReadOnlyList<T>> ListContractsAsync<T>(string kind, string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken)
     {
         var allowed = kind == "trial" ? new[] { "Scheduled", "Active", "Expired", "Converted", "Ended" } : new[] { "Scheduled", "Active", "Expired", "Suspended", "Ended" };
@@ -247,11 +277,37 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var table = kind == "trial" ? "control_plane_trial" : "control_plane_subscription";
         var end = kind == "trial" ? "expires_at" : "valid_until";
         var sql = kind == "trial"
-            ? $"select id,customer_id,tenant_id,plan_id,plan_version,starts_at,{end},status,version from platform.{table} where ($1::text is null or status=$1) and ($2::uuid is null or customer_id=$2) order by {end},id limit $3 offset $4"
-            : $"select id,customer_id,tenant_id,plan_id,plan_version,starts_at,{end},agreed_amount,currency_code,status,version from platform.{table} where ($1::text is null or status=$1) and ($2::uuid is null or customer_id=$2) order by {end},id limit $3 offset $4";
+            ? $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),p.name,p.name_ar from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan p on p.id=t.plan_id where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4"
+            : $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.agreed_amount,t.currency_code,t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),p.name,p.name_ar from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan p on p.id=t.plan_id where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4";
         await using var command = new NpgsqlCommand(sql, connection); command.Parameters.AddWithValue((object?)status ?? DBNull.Value); command.Parameters.AddWithValue((object?)customerId ?? DBNull.Value); command.Parameters.AddWithValue(pageSize); command.Parameters.AddWithValue((page - 1) * pageSize); await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (kind == "trial") { var items = new List<ControlPlaneTrial>(); while (await reader.ReadAsync(cancellationToken)) items.Add(ReadTrial(reader)); return (IReadOnlyList<T>)(object)items; }
-        var subscriptions = new List<ControlPlaneSubscription>(); while (await reader.ReadAsync(cancellationToken)) subscriptions.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetGuid(3),reader.GetInt32(4),reader.GetFieldValue<DateTimeOffset>(5),reader.GetFieldValue<DateTimeOffset>(6),reader.GetDecimal(7),reader.GetString(8),reader.GetString(9),reader.GetInt64(10))); return (IReadOnlyList<T>)(object)subscriptions;
+        if (kind == "trial")
+        {
+            var items = new List<ControlPlaneTrial>();
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                items.Add(new ControlPlaneTrial(
+                    reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetInt32(4),
+                    reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6),
+                    reader.GetString(7), reader.GetInt64(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.IsDBNull(10) ? null : reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11)));
+            }
+            return (IReadOnlyList<T>)(object)items;
+        }
+        var subscriptions = new List<ControlPlaneSubscription>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            subscriptions.Add(new ControlPlaneSubscription(
+                reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetInt32(4),
+                reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6),
+                reader.GetDecimal(7), reader.GetString(8).Trim(), reader.GetString(9), reader.GetInt64(10),
+                null, null,
+                reader.IsDBNull(11) ? null : reader.GetString(11),
+                reader.IsDBNull(12) ? null : reader.GetString(12),
+                reader.IsDBNull(13) ? null : reader.GetString(13)));
+        }
+        return (IReadOnlyList<T>)(object)subscriptions;
     }
 
     public async Task<ControlPlanePlan> SavePlanAsync(Guid actorId, Guid? planId, SaveControlPlanePlanRequest request, CancellationToken cancellationToken = default)
@@ -604,6 +660,7 @@ public sealed class UnavailableControlPlaneCommercialService : IControlPlaneComm
     public Task<ControlPlaneTrial> EndTrialAsync(Guid actorId, Guid trialId, EndControlPlaneTrialRequest request, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlaneSubscription> ConvertTrialAsync(Guid actorId, Guid trialId, ConvertControlPlaneTrialRequest request, CancellationToken cancellationToken = default) => throw Error();
     public Task<IReadOnlyList<ControlPlaneSubscription>> ListSubscriptionsAsync(string? status, Guid? customerId, int page, int pageSize, CancellationToken cancellationToken = default) => throw Error();
+    public Task<ControlPlaneSubscription?> GetSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlaneTenantCommercialSummary?> LoadTenantSummaryAsync(Guid tenantId, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlanePlan> SavePlanAsync(Guid actorId, Guid? planId, SaveControlPlanePlanRequest request, CancellationToken cancellationToken = default) => throw Error();
     public Task<ControlPlanePlanVersion> PublishPlanAsync(Guid actorId, Guid planId, long expectedVersion, CancellationToken cancellationToken = default) => throw Error();

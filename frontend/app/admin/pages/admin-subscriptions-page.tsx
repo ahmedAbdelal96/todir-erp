@@ -22,7 +22,6 @@ import { ListPage, Surface } from "../../../components/pages/index.ts";
 import { DateTimeDisplay, MoneyDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
-  useControlPlaneCustomers,
   useControlPlanePlans,
   useControlPlaneSubscriptions,
   useTransitionSubscriptionMutation
@@ -58,7 +57,6 @@ export function AdminSubscriptionsPage(): React.JSX.Element {
 
   const canManage = hasPermission("control_plane.subscription.manage");
   const canReadCollections = hasPermission("control_plane.collection.read");
-  const canReadCustomers = hasPermission("control_plane.customer.read");
   const canReadPlans = hasPermission("control_plane.plan.read");
 
   const [statusFilter, setStatusFilter] = useState("");
@@ -72,12 +70,6 @@ export function AdminSubscriptionsPage(): React.JSX.Element {
     true
   );
   const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, canReadPlans);
-  const customersQuery = useControlPlaneCustomers(
-    operatorId,
-    permissionFingerprint,
-    { page: 1, pageSize: 100 },
-    canReadCustomers
-  );
 
   const transitionMutation = useTransitionSubscriptionMutation(operatorId, permissionFingerprint);
 
@@ -97,14 +89,6 @@ export function AdminSubscriptionsPage(): React.JSX.Element {
     }
     return map;
   }, [i18n.language, plansQuery.data]);
-
-  const customerNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of customersQuery.data?.items ?? []) {
-      map.set(c.id, c.companyName ? `${c.contactName} — ${c.companyName}` : c.contactName);
-    }
-    return map;
-  }, [customersQuery.data]);
 
   const handleTransitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,11 +177,15 @@ export function AdminSubscriptionsPage(): React.JSX.Element {
                   </TableHeader>
                   <TableBody>
                     {subscriptions.map((sub) => {
+                      const resolvedPlanName =
+                        (i18n.language === "ar" ? sub.planNameAr || sub.planName : sub.planName) ??
+                        planNameMap.get(sub.planId) ??
+                        t("controlPlane:nav.plans");
                       const planLabel = t("controlPlane:plans.planWithVersion", {
-                        name: planNameMap.get(sub.planId) ?? t("controlPlane:nav.plans"),
+                        name: resolvedPlanName,
                         version: sub.planVersion
                       });
-                      const customerLabel = customerNameMap.get(sub.customerId) ?? t("controlPlane:nav.customerProfile");
+                      const customerLabel = sub.customerName ?? t("controlPlane:nav.customerProfile");
                       return (
                         <TableRow key={sub.id}>
                           <TableCell>

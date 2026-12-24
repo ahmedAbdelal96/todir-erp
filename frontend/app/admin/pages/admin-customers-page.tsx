@@ -23,8 +23,8 @@ import {
 import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
+  useControlPlaneAssignees,
   useControlPlaneCustomers,
-  useControlPlaneOperators,
   useCreateCustomerMutation
 } from "../hooks/use-control-plane-queries.ts";
 import { getControlPlaneErrorMessageKey } from "../services/control-plane-api.ts";
@@ -63,7 +63,10 @@ export function AdminCustomersPage(): React.JSX.Element {
 
   const canReadCustomers = hasPermission("control_plane.customer.read");
   const canCreateCustomer = hasPermission("control_plane.customer.create");
-  const canManageOperators = hasPermission("control_plane.operator.manage");
+  const canReadAssignees =
+    canReadCustomers ||
+    hasPermission("control_plane.customer.assign") ||
+    hasPermission("control_plane.operator.manage");
 
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -101,17 +104,17 @@ export function AdminCustomersPage(): React.JSX.Element {
     canReadCustomers
   );
 
-  const operatorsQuery = useControlPlaneOperators(
+  const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canManageOperators
+    canReadAssignees
   );
 
   const createMutation = useCreateCustomerMutation(operatorId, permissionFingerprint);
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data?.items ?? []) {
+    for (const op of operatorsQuery.data ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;
@@ -278,7 +281,7 @@ export function AdminCustomersPage(): React.JSX.Element {
             >
               <option value="">{t("controlPlane:customers.allOwners")}</option>
               <option value={operatorId}>{t("controlPlane:customerProfile.assignDialog.assignToMeOption")}</option>
-              {(operatorsQuery.data?.items ?? [])
+              {(operatorsQuery.data ?? [])
                 .filter((op) => op.identityId !== operatorId)
                 .map((op) => (
                   <option key={op.identityId} value={op.identityId}>

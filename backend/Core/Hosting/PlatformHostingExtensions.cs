@@ -707,6 +707,12 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await customers.UpdateTenantContactAsync(actorId, tenantId, request, cancellationToken)); }
             catch (ControlPlaneInquiryException exception) { return exception.Conflict ? Results.Conflict(new { code = exception.Code }) : Problem(StatusCodes.Status400BadRequest, exception.Code, "Company contact could not be updated"); }
         }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<ControlPlaneCustomerSummary>(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status409Conflict);
+        tenantCommercialGroup.MapGet("/{tenantId:guid}/exports", async (Guid tenantId, int? limit, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out _)) return Results.Unauthorized();
+            if (actorTenantId != tenantId || !await HasTenantPermissionAsync(context, new TenantId(tenantId), "platform.tenancy.manage", subjects, authorizer, cancellationToken)) return Results.Forbid();
+            return Results.Ok(await exports.ListAsync(new(tenantId), limit ?? 10, cancellationToken));
+        }).WithMetadata(new AllowExpiredTenantAdministrator()).Produces<IReadOnlyList<TenantDataExportJob>>(StatusCodes.Status200OK).Produces(StatusCodes.Status403Forbidden);
         tenantCommercialGroup.MapPost("/{tenantId:guid}/exports", async (Guid tenantId, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, HttpContext context, ITenantDataExportOrchestrator exports, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue("tenant_id"), out var actorTenantId) || !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
@@ -762,7 +768,7 @@ public static class PlatformHostingExtensions
             }
             catch (PostgresException exception) when (exception.SqlState == "42501") { return Results.Forbid(); }
             catch (PostgresException exception) when (exception.SqlState == "P0002") { return Results.NotFound(); }
-            catch (PostgresException exception) when (exception.SqlState == "40001") { return Problem(StatusCodes.Status409Conflict, "control_plane.operator_version_conflict", "The operator changed; refresh and retry"); }
+            catch (PostgresException exception) when (exception.SqlState == "40001") { return Problem(StatusCodes.Status409Conflict, string.Equals(exception.MessageText, "control_plane.last_operator_admin_protected", StringComparison.Ordinal) ? "control_plane.last_operator_admin_protected" : "control_plane.operator_version_conflict", "The operator changed or is the last active administrator; refresh and retry"); }
             catch (PostgresException exception) when (exception.SqlState == "22023") { return Problem(StatusCodes.Status400BadRequest, exception.MessageText, "The operator change is invalid"); }
         }).RequireAuthorization();
         adminGroup.MapGet("/operations/jobs/control-plane-expiry", async (HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperations operations, CancellationToken cancellationToken) =>
@@ -776,6 +782,15 @@ public static class PlatformHostingExtensions
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
             if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
             try { return Results.Ok(await directory.ListAsync(operatorId, search, status, page ?? 1, pageSize ?? 25, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/operators/assignees", async (string? search, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorDirectory directory, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            var perms = await authority.LoadPermissionsAsync(operatorId, cancellationToken);
+            if (!perms.Any(p => p is "control_plane.customer.assign" or "control_plane.customer.read" or "control_plane.inquiry.read" or "control_plane.collection.read" or "control_plane.support.read" or "control_plane.operator.manage"))
+                return Results.Forbid();
+            try { return Results.Ok(await directory.ListAssigneesAsync(operatorId, search, cancellationToken)); }
             catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator filters are invalid"); }
         }).RequireAuthorization();
         adminGroup.MapPost("/provisioning", async ([FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, ControlPlaneProvisioningRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneProvisioning provisioning, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
@@ -928,6 +943,15 @@ public static class PlatformHostingExtensions
             if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.read", cancellationToken)) return Results.Forbid();
             try { return Results.Ok(await commercial.ListSubscriptionsAsync(status, customerId, page ?? 1, pageSize ?? 25, cancellationToken)); }
             catch (ControlPlaneCommercialException exception) { return Problem(StatusCodes.Status400BadRequest, exception.Code, "Subscription filters are invalid"); }
+        }).RequireAuthorization();
+        adminGroup.MapGet("/subscriptions/{subscriptionId:guid}", async (Guid subscriptionId, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
+            if (!await authority.IsAuthorizedAsync(operatorId, "control_plane.subscription.read", cancellationToken) &&
+                !await authority.IsAuthorizedAsync(operatorId, "control_plane.collection.read", cancellationToken))
+                return Results.Forbid();
+            var subscription = await commercial.GetSubscriptionAsync(subscriptionId, cancellationToken);
+            return subscription is null ? Results.NotFound() : Results.Ok(subscription);
         }).RequireAuthorization();
         adminGroup.MapPost("/trials", async (IssueControlPlaneTrialRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneCommercialService commercial, CancellationToken cancellationToken) =>
         {

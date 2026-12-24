@@ -306,6 +306,8 @@ export const controlPlaneEn = {
   provisioning: {
     title: "Provision Customer Company",
     subtitle: "Create the tenant, legal entity, initial branch, and first administrator account.",
+    trialWorkspaceRequired: "Provision the customer's company workspace before starting a trial.",
+    subscriptionWorkspaceRequired: "Provision the customer's company workspace before issuing a subscription.",
     fields: {
       tenantSlug: "Company Slug",
       tenantName: "Company Name",
@@ -637,6 +639,7 @@ export const controlPlaneEn = {
     customerProvisioningExists: "A provisioning operation already exists for this customer.",
     supportApprovalConflict: "Approval failed because the grant changed, expired, or requires a separate approver.",
     operatorRequestInvalid: "Operator permission update or reason is invalid.",
+    lastOperatorAdminProtected: "Cannot suspend, revoke, or strip management permission from the last active operator administrator.",
     exportStorageUnavailable: "Private export file storage is currently unavailable.",
     exportRequestInvalid: "Export request is invalid or conflicts with a previous request key.",
     idempotencyConflict: "This idempotency key was already used with a different payload.",

@@ -1,5 +1,22 @@
 export const en = {
-  title: "Import wizard",
+  title: "Imports & opening balances",
+  hub: {
+    title: "Owner Imports & Opening Hub",
+    subtitle: "Open the authorized owner workspaces to enter master data and opening balances for each business domain.",
+    noticeTitle: "Direct owner-backed workflows",
+    noticeBody: "Master data and opening balances are managed directly inside each owning module to preserve permissions and financial integrity.",
+    openWorkspace: "Open workspace",
+    emptyTitle: "No available workspaces",
+    emptyDescription: "You do not currently have permission to access any onboarding or opening-balance workspaces.",
+    areas: {
+      directory: { title: "Directory & Parties", description: "Manage and import customers, suppliers, and contacts." },
+      catalog: { title: "Catalog & Items", description: "Configure products, services, units, and categories." },
+      inventory: { title: "Inventory & Opening Stock", description: "Set up warehouses and record opening inventory balances." },
+      accounting: { title: "Accounting & Opening Balances", description: "Configure chart of accounts, fiscal periods, and opening entries." },
+      banking: { title: "Banking & Treasury", description: "Set up bank accounts, cashboxes, and opening treasury balances." },
+      organization: { title: "Organization & Numbering", description: "Configure legal entities, branches, and document numbering." }
+    }
+  },
   wizard: {
     title: "Party data import wizard", uploadTitle: "Upload file", uploadDescription: "Choose a data file (CSV / Excel)",
     mappingTitle: "Map fields", mappingDescription: "Connect file columns to system fields", validationTitle: "Validate and test",

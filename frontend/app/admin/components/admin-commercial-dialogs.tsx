@@ -152,13 +152,9 @@ export function IssueTrialDialog({
         ) : null}
 
         {!initialTenantId ? (
-          <TextField
-            id="cp-trial-tenant"
-            label={t("controlPlane:trials.form.tenantId")}
-            value={tenantId}
-            onChange={setTenantId}
-            isRequired
-          />
+          <Alert variant="warning" title={t("controlPlane:provisioning.title")}>
+            {t("controlPlane:provisioning.trialWorkspaceRequired")}
+          </Alert>
         ) : null}
 
         <Select
@@ -322,13 +318,9 @@ export function IssueSubscriptionDialog({
         {error ? <Alert variant="danger" title={t("common:states.error")}>{error}</Alert> : null}
 
         {!initialTenantId ? (
-          <TextField
-            id="cp-sub-tenant"
-            label={t("controlPlane:subscriptions.form.tenantId")}
-            value={tenantId}
-            onChange={setTenantId}
-            isRequired
-          />
+          <Alert variant="warning" title={t("controlPlane:provisioning.title")}>
+            {t("controlPlane:provisioning.subscriptionWorkspaceRequired")}
+          </Alert>
         ) : null}
 
         <Select

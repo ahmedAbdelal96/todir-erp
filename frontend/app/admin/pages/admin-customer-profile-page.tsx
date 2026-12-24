@@ -30,8 +30,8 @@ import {
   useAddCustomerActivityMutation,
   useAssignCustomerMutation,
   useChangeCustomerStageMutation,
+  useControlPlaneAssignees,
   useControlPlaneCustomerProfile,
-  useControlPlaneOperators,
   useConvertCustomerMutation,
   useReactivateCustomerMutation
 } from "../hooks/use-control-plane-queries.ts";
@@ -83,7 +83,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
   const canRead = hasPermission("control_plane.customer.read");
   const canManage = hasPermission("control_plane.customer.manage");
   const canAssign = hasPermission("control_plane.customer.assign");
-  const canManageOperators = hasPermission("control_plane.operator.manage");
+  const canReadAssignees = canRead || canAssign || hasPermission("control_plane.operator.manage");
 
   const profileQuery = useControlPlaneCustomerProfile(
     operatorId,
@@ -91,10 +91,10 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
     customerId,
     canRead
   );
-  const operatorsQuery = useControlPlaneOperators(
+  const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canManageOperators
+    canReadAssignees
   );
 
   const addActivityMutation = useAddCustomerActivityMutation(
@@ -158,7 +158,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data?.items ?? []) {
+    for (const op of operatorsQuery.data ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;
@@ -902,7 +902,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
               >
                 <option value="">{t("controlPlane:customerProfile.assignDialog.unassignOption")}</option>
                 <option value={operatorId}>{t("controlPlane:customerProfile.assignDialog.assignToMeOption")}</option>
-                {(operatorsQuery.data?.items ?? [])
+                {(operatorsQuery.data ?? [])
                   .filter((op) => op.identityId !== operatorId)
                   .map((op) => (
                     <option key={op.identityId} value={op.identityId}>

@@ -61,6 +61,22 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
     public Task<TenantDataExportJob?> GetAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default)
         => LoadAsync(tenantId, requesterId, exportId, cancellationToken);
 
+    public async Task<IReadOnlyList<TenantDataExportJob>> ListAsync(TenantId tenantId, int limit = 10, CancellationToken cancellationToken = default)
+    {
+        var boundedLimit = Math.Clamp(limit, 1, 50);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        await using var command = new NpgsqlCommand("select id,requested_by,status,attempt,requested_at,completed_at,file_id,file_size,sha256,coverage,failure_code from platform.tenant_data_export_job where tenant_id=$1 order by requested_at desc, id desc limit $2", connection, transaction);
+        command.Parameters.AddWithValue(tenantId.Value);
+        command.Parameters.AddWithValue(boundedLimit);
+        var items = new List<TenantDataExportJob>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken)) items.Add(Read(reader, tenantId));
+        await transaction.CommitAsync(cancellationToken);
+        return items;
+    }
+
     public async Task<Stream?> OpenDownloadAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default)
     {
         var job = await LoadAsync(tenantId, requesterId, exportId, cancellationToken);
@@ -71,12 +87,13 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
 
     private async Task<TenantDataExportJob> RunAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken)
     {
+        var leaseToken = Guid.CreateVersion7();
         await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
             await using var claim = new NpgsqlCommand("update platform.tenant_data_export_job set status='Running',attempt=attempt+1,lease_token=$3,lease_until=now()+interval '5 minutes',started_at=now(),failure_code=null where tenant_id=$1 and id=$2 and (status='Requested' or (status='Running' and lease_until<=now())) returning id", connection, transaction);
-            claim.Parameters.AddWithValue(tenantId.Value); claim.Parameters.AddWithValue(exportId); claim.Parameters.AddWithValue(Guid.CreateVersion7());
+            claim.Parameters.AddWithValue(tenantId.Value); claim.Parameters.AddWithValue(exportId); claim.Parameters.AddWithValue(leaseToken);
             var claimed = await claim.ExecuteScalarAsync(cancellationToken) is not null;
             await transaction.CommitAsync(cancellationToken);
             if (!claimed) return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
@@ -131,7 +148,7 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException and not StackOverflowException)
         {
-            await SetFailureAsync(tenantId, exportId, SafeFailure(exception), cancellationToken);
+            await SetFailureAsync(tenantId, exportId, leaseToken, SafeFailure(exception), cancellationToken);
             return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
         }
 
@@ -139,7 +156,7 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         try { storedFile = await files.StoreAsync(tenantId, requesterId, exportId, $"customer-export-{exportId:N}.zip", archive, cancellationToken); }
         catch (PlatformFileStorageUnavailableException)
         {
-            await SetFailureAsync(tenantId, exportId, "export.file_storage_unavailable", cancellationToken);
+            await SetFailureAsync(tenantId, exportId, leaseToken, "export.file_storage_unavailable", cancellationToken);
             return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
         }
         var finalStatus = results.Any(item => item.Status is "Unavailable" or "Failed") ? "Partial" : "Completed";
@@ -148,9 +165,10 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
-            await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status=$3,completed_at=now(),lease_until=null,lease_token=null,file_id=$4,file_size=$5,sha256=$6,coverage=$7::jsonb where tenant_id=$1 and id=$2 and status='Running'", connection, transaction);
+            await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status=$3,completed_at=now(),lease_until=null,lease_token=null,file_id=$4,file_size=$5,sha256=$6,coverage=$7::jsonb where tenant_id=$1 and id=$2 and status='Running' and lease_token=$8", connection, transaction);
             update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(finalStatus);
             update.Parameters.AddWithValue(storedFile.FileId); update.Parameters.AddWithValue(storedFile.SizeBytes); update.Parameters.AddWithValue(storedFile.Sha256); update.Parameters.AddWithValue(coverageJson);
+            update.Parameters.AddWithValue(leaseToken);
             if (await update.ExecuteNonQueryAsync(cancellationToken) != 1) throw new TenantDataExportException("platform.tenant_export_state_conflict", true);
             await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "Human", requesterId, null,
                 "platform", finalStatus == "Completed" ? "platform.tenant_export.completed" : "platform.tenant_export.partial", "tenant_data_export_job", exportId,
@@ -190,17 +208,19 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         return await command.ExecuteScalarAsync(cancellationToken) as string;
     }
 
-    private async Task SetFailureAsync(TenantId tenantId, Guid exportId, string code, CancellationToken cancellationToken)
+    private async Task SetFailureAsync(TenantId tenantId, Guid exportId, Guid leaseToken, string code, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
-        await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status='Failed',failure_code=$3,completed_at=now(),lease_until=null,lease_token=null where tenant_id=$1 and id=$2 and status='Running'", connection, transaction);
-        update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(code);
-        await update.ExecuteNonQueryAsync(cancellationToken);
-        await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "System", null, null,
-            "platform", "platform.tenant_export.failed", "tenant_data_export_job", exportId, null, JsonSerializer.Serialize(new { failureCode = code }), null,
-            "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), clock.GetUtcNow(), null), cancellationToken);
+        await using var update = new NpgsqlCommand("update platform.tenant_data_export_job set status='Failed',failure_code=$3,completed_at=now(),lease_until=null,lease_token=null where tenant_id=$1 and id=$2 and status='Running' and lease_token=$4", connection, transaction);
+        update.Parameters.AddWithValue(tenantId.Value); update.Parameters.AddWithValue(exportId); update.Parameters.AddWithValue(code); update.Parameters.AddWithValue(leaseToken);
+        if (await update.ExecuteNonQueryAsync(cancellationToken) == 1)
+        {
+            await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "System", null, null,
+                "platform", "platform.tenant_export.failed", "tenant_data_export_job", exportId, null, JsonSerializer.Serialize(new { failureCode = code }), null,
+                "platform-tenant-export", exportId, System.Diagnostics.Activity.Current?.TraceId.ToString(), clock.GetUtcNow(), null), cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
     }
 

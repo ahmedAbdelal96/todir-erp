@@ -89,6 +89,30 @@ export function ExpiredTenantAdminPortal({
 
   const tenantId = subscription.tenantId ?? "";
 
+  useEffect(() => {
+    if (!tenantId) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    void controlPlaneApi
+      .listTenantExports(tenantId, 5, controller.signal)
+      .then((jobs) => {
+        if (cancelled) return;
+        if (jobs[0]) {
+          setExportJob(jobs[0]);
+        }
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
+        if (extractControlPlaneErrorCode(err) === "tenant_access_blocked") {
+          onHardBlocked();
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [onHardBlocked, tenantId]);
+
   const requestExport = async () => {
     if (!tenantId) return;
     setExportError(null);

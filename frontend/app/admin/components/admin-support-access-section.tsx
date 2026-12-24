@@ -22,7 +22,7 @@ import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.t
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
   useApproveSupportAccessMutation,
-  useControlPlaneOperators,
+  useControlPlaneAssignees,
   useRequestSupportAccessMutation,
   useRevokeSupportAccessMutation,
   useTenantSupportAccess,
@@ -66,6 +66,7 @@ export function AdminSupportAccessSection({
 
   const canSupportRead = hasPermission("control_plane.support.read");
   const canOperatorManage = hasPermission("control_plane.operator.manage");
+  const canReadAssignees = canSupportRead || canOperatorManage;
 
   const supportAccessQuery = useTenantSupportAccess(
     operatorId,
@@ -75,10 +76,10 @@ export function AdminSupportAccessSection({
     20,
     Boolean(tenantId && canSupportRead)
   );
-  const operatorsQuery = useControlPlaneOperators(
+  const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canOperatorManage && Boolean(tenantId)
+    canReadAssignees && Boolean(tenantId)
   );
 
   const requestMutation = useRequestSupportAccessMutation(
@@ -128,7 +129,7 @@ export function AdminSupportAccessSection({
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data?.items ?? []) {
+    for (const op of operatorsQuery.data ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;

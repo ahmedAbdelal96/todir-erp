@@ -22,13 +22,13 @@ import { ListPage, Surface } from "../../../components/pages/index.ts";
 import { DateTimeDisplay, MoneyDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
+  useControlPlaneAssignees,
   useControlPlaneCollections,
-  useControlPlaneOperators,
   useControlPlaneReminderPolicy,
-  useControlPlaneSubscriptions,
   useUpdateReminderPolicyMutation
 } from "../hooks/use-control-plane-queries.ts";
 import {
+  controlPlaneApi,
   extractControlPlaneErrorCode,
   getControlPlaneErrorMessageKey,
   type ControlPlaneCollectionSummary,
@@ -58,8 +58,7 @@ export function AdminCollectionsPage(): React.JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const canManage = hasPermission("control_plane.collection.manage");
-  const canReadSubs = hasPermission("control_plane.subscription.read");
-  const canReadOperators = hasPermission("control_plane.operator.manage");
+  const canReadAssignees = canManage || hasPermission("control_plane.operator.manage");
 
   const [statusFilter, setStatusFilter] = useState("");
   const [dueBeforeFilter, setDueBeforeFilter] = useState("");
@@ -80,17 +79,11 @@ export function AdminCollectionsPage(): React.JSX.Element {
     true
   );
 
-  const subscriptionsQuery = useControlPlaneSubscriptions(
-    operatorId,
-    permissionFingerprint,
-    { page: 1, pageSize: 100 },
-    canReadSubs
-  );
-
   const [selectedDetail, setSelectedDetail] = useState<{
     readonly subscription: ControlPlaneSubscription;
     readonly customerLabel?: string | undefined;
   } | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const policyQuery = useControlPlaneReminderPolicy(
@@ -98,10 +91,10 @@ export function AdminCollectionsPage(): React.JSX.Element {
     permissionFingerprint,
     canManage && policyOpen
   );
-  const operatorsQuery = useControlPlaneOperators(
+  const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canReadOperators && policyOpen
+    canReadAssignees && policyOpen
   );
   const updatePolicyMutation = useUpdateReminderPolicyMutation(operatorId, permissionFingerprint);
 
@@ -114,11 +107,28 @@ export function AdminCollectionsPage(): React.JSX.Element {
   useEffect(() => {
     const subIdParam = searchParams.get("subscriptionId");
     if (!subIdParam || selectedDetail) return;
-    const foundSub = (subscriptionsQuery.data ?? []).find((s) => s.id === subIdParam);
-    if (foundSub) {
-      setSelectedDetail({ subscription: foundSub });
-    }
-  }, [searchParams, selectedDetail, subscriptionsQuery.data]);
+    let active = true;
+    const controller = new AbortController();
+    controlPlaneApi
+      .getSubscription(subIdParam, controller.signal)
+      .then((foundSub) => {
+        if (active) {
+          setSelectedDetail({
+            subscription: foundSub,
+            customerLabel: foundSub.customerName ?? undefined
+          });
+        }
+      })
+      .catch((err) => {
+        if (active && !(err instanceof DOMException && err.name === "AbortError")) {
+          setDetailLoadError(t(getControlPlaneErrorMessageKey(err)));
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [searchParams, selectedDetail, t]);
 
   useEffect(() => {
     if (!policyQuery.data) return;
@@ -126,22 +136,14 @@ export function AdminCollectionsPage(): React.JSX.Element {
     setSelectedRecipients(policyQuery.data.recipientOperatorIds);
   }, [policyQuery.data]);
 
-  const openDetailFromRow = (row: ControlPlaneCollectionSummary) => {
-    const matched = (subscriptionsQuery.data ?? []).find((s) => s.id === row.subscriptionId);
-    const fallbackSub: ControlPlaneSubscription = matched ?? {
-      id: row.subscriptionId,
-      customerId: row.customerId,
-      tenantId: "",
-      planId: "",
-      planVersion: 1,
-      startsAt: row.dueAt ?? "",
-      validUntil: row.dueAt ?? "",
-      agreedAmount: row.agreedAmount,
-      currencyCode: row.currencyCode,
-      status: "Active",
-      version: 1
-    };
-    setSelectedDetail({ subscription: fallbackSub, customerLabel: row.customerName });
+  const openDetailFromRow = async (row: ControlPlaneCollectionSummary) => {
+    setDetailLoadError(null);
+    try {
+      const sub = await controlPlaneApi.getSubscription(row.subscriptionId);
+      setSelectedDetail({ subscription: sub, customerLabel: row.customerName });
+    } catch (err) {
+      setDetailLoadError(t(getControlPlaneErrorMessageKey(err)));
+    }
   };
 
   const submitPolicy = async () => {
@@ -190,6 +192,11 @@ export function AdminCollectionsPage(): React.JSX.Element {
             : undefined
         }
       >
+        {detailLoadError ? (
+          <Alert variant="danger" title={t("common:states.error")}>
+            {detailLoadError}
+          </Alert>
+        ) : null}
         <Surface>
           <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "flex-end", marginBottom: "1rem" }}>
             <div style={{ minWidth: "180px" }}>
@@ -309,7 +316,7 @@ export function AdminCollectionsPage(): React.JSX.Element {
                             variant="secondary"
                             size="compact"
                             data-testid={`open-collection-detail-btn-${row.subscriptionId}`}
-                            onClick={() => openDetailFromRow(row)}
+                            onClick={() => void openDetailFromRow(row)}
                           >
                             {t("controlPlane:shell.openRelated")}
                           </Button>
@@ -376,13 +383,13 @@ export function AdminCollectionsPage(): React.JSX.Element {
             isRequired
           />
 
-          {canReadOperators && (operatorsQuery.data?.items?.length ?? 0) > 0 ? (
+          {canReadAssignees && (operatorsQuery.data?.length ?? 0) > 0 ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
               <span style={{ fontWeight: 600, fontSize: "0.875rem" }}>
                 {t("controlPlane:collections.reminderPolicy.recipientsLabel")}
               </span>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", maxHeight: "160px", overflowY: "auto" }}>
-                {(operatorsQuery.data?.items ?? []).map((op) => {
+                {(operatorsQuery.data ?? []).map((op) => {
                   const checked = selectedRecipients.includes(op.identityId);
                   return (
                     <label key={op.identityId} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}>
@@ -397,7 +404,7 @@ export function AdminCollectionsPage(): React.JSX.Element {
                           )
                         }
                       />
-                      <span>{op.name} ({op.email})</span>
+                      <span>{op.name}</span>
                     </label>
                   );
                 })}

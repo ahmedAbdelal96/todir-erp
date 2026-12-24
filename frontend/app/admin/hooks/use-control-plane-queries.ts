@@ -56,6 +56,8 @@ export const controlPlaneKeys = {
     ["control-plane", operatorId, permFingerprint, "customer-profile", customerId] as const,
   operators: (operatorId: string, permFingerprint: string, params?: OperatorListParams) =>
     ["control-plane", operatorId, permFingerprint, "operators", params ?? {}] as const,
+  assignees: (operatorId: string, permFingerprint: string, search?: string) =>
+    ["control-plane", operatorId, permFingerprint, "operator-assignees", search ?? ""] as const,
   expiryJob: (operatorId: string, permFingerprint: string) =>
     ["control-plane", operatorId, permFingerprint, "operations", "expiry-job"] as const,
   moduleCatalog: (operatorId: string, permFingerprint: string) =>
@@ -739,6 +741,21 @@ export function useUpdateReminderPolicyMutation(operatorId: string, permFingerpr
 }
 
 // --- FE-5: Operators, Operations, Company Restriction, Offboarding, Setup Readiness, Support ---
+
+export function useControlPlaneAssignees(
+  operatorId: string,
+  permFingerprint: string,
+  enabled: boolean,
+  search?: string
+) {
+  return useQuery({
+    queryKey: controlPlaneKeys.assignees(operatorId, permFingerprint, search),
+    queryFn: ({ signal }) => controlPlaneApi.listOperatorAssignees(search, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 60_000,
+    retry: shouldRetryAdminRead
+  });
+}
 
 export function useControlPlaneOperatorDirectory(
   operatorId: string,

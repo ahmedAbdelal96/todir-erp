@@ -306,6 +306,8 @@ export const controlPlaneAr = {
   provisioning: {
     title: "تهيئة شركة العميل",
     subtitle: "إنشاء الشركة والكيان القانوني والفرع وحساب المسؤول الأول بخطوة موحدة.",
+    trialWorkspaceRequired: "يجب تجهيز بيئة الشركة للعميل أولاً قبل بدء فترة تجربة.",
+    subscriptionWorkspaceRequired: "يجب تجهيز بيئة الشركة للعميل أولاً قبل إصدار اشتراك مدفوع.",
     fields: {
       tenantSlug: "المعرّف النصي للشركة (Slug)",
       tenantName: "اسم الشركة",
@@ -637,6 +639,7 @@ export const controlPlaneAr = {
     customerProvisioningExists: "توجد عملية تهيئة مسجلة مسبقاً لهذا العميل.",
     supportApprovalConflict: "تعذر اعتماد الطلب لأنه تغيّر أو انتهت صلاحيته أو يتطلب مشغّلاً آخر غير مقدم الطلب.",
     operatorRequestInvalid: "بيانات تحديث صلاحيات المشغّل أو السبب غير صالحة.",
+    lastOperatorAdminProtected: "لا يمكن تعطيل أو سحب صلاحية الإدارة من آخر مشغّل نشط يملك صلاحية إدارة المشغّلين.",
     exportStorageUnavailable: "خدمة تخزين الملفات الخاصة غير متاحة حالياً لإصدار أرشيف التصدير.",
     exportRequestInvalid: "طلب التصدير غير صالح أو تعارض مع مفتاح طلب سابق.",
     idempotencyConflict: "تم استخدام مفتاح العملية مسبقاً ببيانات مختلفة.",

@@ -22,7 +22,6 @@ import { ListPage, Surface } from "../../../components/pages/index.ts";
 import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
-  useControlPlaneCustomers,
   useControlPlanePlans,
   useControlPlaneTrials,
   useControlPlaneTrialSettings,
@@ -58,7 +57,6 @@ export function AdminTrialsPage(): React.JSX.Element {
   const { operatorId, permissionFingerprint, hasPermission } = useAdminOutletContext();
 
   const canConvert = hasPermission("control_plane.subscription.manage");
-  const canReadCustomers = hasPermission("control_plane.customer.read");
   const canReadPlans = hasPermission("control_plane.plan.read");
 
   const [statusFilter, setStatusFilter] = useState("");
@@ -73,12 +71,6 @@ export function AdminTrialsPage(): React.JSX.Element {
   );
   const settingsQuery = useControlPlaneTrialSettings(operatorId, permissionFingerprint, true);
   const plansQuery = useControlPlanePlans(operatorId, permissionFingerprint, canReadPlans);
-  const customersQuery = useControlPlaneCustomers(
-    operatorId,
-    permissionFingerprint,
-    { page: 1, pageSize: 100 },
-    canReadCustomers
-  );
 
   const updateSettingsMutation = useUpdateTrialSettingsMutation(operatorId, permissionFingerprint);
   const extendTrialMutation = useExtendTrialMutation(operatorId, permissionFingerprint);
@@ -104,14 +96,6 @@ export function AdminTrialsPage(): React.JSX.Element {
     }
     return map;
   }, [i18n.language, plansQuery.data]);
-
-  const customerNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of customersQuery.data?.items ?? []) {
-      map.set(c.id, c.companyName ? `${c.contactName} — ${c.companyName}` : c.contactName);
-    }
-    return map;
-  }, [customersQuery.data]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,11 +265,15 @@ export function AdminTrialsPage(): React.JSX.Element {
                   </TableHeader>
                   <TableBody>
                     {trials.map((trial) => {
+                      const resolvedPlanName =
+                        (i18n.language === "ar" ? trial.planNameAr || trial.planName : trial.planName) ??
+                        planNameMap.get(trial.planId) ??
+                        t("controlPlane:nav.plans");
                       const planLabel = t("controlPlane:plans.planWithVersion", {
-                        name: planNameMap.get(trial.planId) ?? t("controlPlane:nav.plans"),
+                        name: resolvedPlanName,
                         version: trial.planVersion
                       });
-                      const customerLabel = customerNameMap.get(trial.customerId) ?? t("controlPlane:nav.customerProfile");
+                      const customerLabel = trial.customerName ?? t("controlPlane:nav.customerProfile");
                       const canMutateActive = trial.status === "Active" || trial.status === "Scheduled";
                       return (
                         <TableRow key={trial.id}>

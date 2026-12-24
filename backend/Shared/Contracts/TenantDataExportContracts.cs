@@ -23,6 +23,7 @@ public sealed record TenantDataExportRequest(string IdempotencyKey);
 public interface ITenantDataExportOrchestrator
 {
     Task<TenantDataExportJob> RequestAsync(TenantId tenantId, Guid requesterId, string idempotencyKey, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TenantDataExportJob>> ListAsync(TenantId tenantId, int limit = 10, CancellationToken cancellationToken = default);
     Task<TenantDataExportJob?> GetAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default);
     Task<Stream?> OpenDownloadAsync(TenantId tenantId, Guid requesterId, Guid exportId, CancellationToken cancellationToken = default);
 }

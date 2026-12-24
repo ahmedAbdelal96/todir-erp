@@ -117,6 +117,9 @@ export interface ControlPlaneTrial {
   readonly expiresAt: string;
   readonly status: string;
   readonly version: number;
+  readonly customerName?: string | null;
+  readonly planName?: string | null;
+  readonly planNameAr?: string | null;
 }
 
 export interface ControlPlaneSubscription {
@@ -133,6 +136,9 @@ export interface ControlPlaneSubscription {
   readonly version: number;
   readonly nextRenewalStartsAt?: string | null;
   readonly nextRenewalValidUntil?: string | null;
+  readonly customerName?: string | null;
+  readonly planName?: string | null;
+  readonly planNameAr?: string | null;
 }
 
 export type ControlPlaneGrantType = "Module" | "Feature" | "Limit";
@@ -710,6 +716,11 @@ export interface TenantDataExportJob {
   readonly failureCode?: string | null;
 }
 
+export interface ControlPlaneOperatorAssignee {
+  readonly identityId: string;
+  readonly name: string;
+}
+
 export interface ControlPlaneOperatorSummary {
   readonly identityId: string;
   readonly name: string;
@@ -829,6 +840,7 @@ export type ControlPlaneErrorKey =
   | "controlPlane:errors.customerProvisioningExists"
   | "controlPlane:errors.supportApprovalConflict"
   | "controlPlane:errors.operatorRequestInvalid"
+  | "controlPlane:errors.lastOperatorAdminProtected"
   | "controlPlane:errors.exportStorageUnavailable"
   | "controlPlane:errors.exportRequestInvalid"
   | "controlPlane:errors.generic";
@@ -868,6 +880,9 @@ export function getControlPlaneErrorMessageKey(error: unknown): ControlPlaneErro
     }
     if (code === "control_plane.operator_request_invalid") {
       return "controlPlane:errors.operatorRequestInvalid";
+    }
+    if (code === "control_plane.last_operator_admin_protected") {
+      return "controlPlane:errors.lastOperatorAdminProtected";
     }
     if (code === "export.file_storage_unavailable") {
       return "controlPlane:errors.exportStorageUnavailable";
@@ -1075,6 +1090,13 @@ export const controlPlaneApi = {
     );
   },
 
+  listOperatorAssignees(search?: string, signal?: AbortSignal): Promise<readonly ControlPlaneOperatorAssignee[]> {
+    return httpClient<readonly ControlPlaneOperatorAssignee[]>(
+      `/api/v1/admin/operators/assignees${buildQuery({ search })}`,
+      signal ? { signal } : {}
+    );
+  },
+
   listOperators(
     paramsOrPage: number | OperatorListParams = 1,
     pageSize = 100,
@@ -1262,6 +1284,13 @@ export const controlPlaneApi = {
         page: params.page ?? 1,
         pageSize: params.pageSize ?? 20
       })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getSubscription(subscriptionId: string, signal?: AbortSignal): Promise<ControlPlaneSubscription> {
+    return httpClient<ControlPlaneSubscription>(
+      `/api/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}`,
       signal ? { signal } : {}
     );
   },
@@ -1528,6 +1557,17 @@ export const controlPlaneApi = {
         method: "PUT",
         body: JSON.stringify(request)
       }
+    );
+  },
+
+  listTenantExports(
+    tenantId: string,
+    limit = 10,
+    signal?: AbortSignal
+  ): Promise<readonly TenantDataExportJob[]> {
+    return httpClient<readonly TenantDataExportJob[]>(
+      `/api/v1/platform/tenant-commercial/${encodeURIComponent(tenantId)}/exports?limit=${encodeURIComponent(String(limit))}`,
+      signal ? { signal } : {}
     );
   },
 

@@ -22,8 +22,8 @@ import {
 import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
-  useControlPlaneInquiries,
-  useControlPlaneOperators
+  useControlPlaneAssignees,
+  useControlPlaneInquiries
 } from "../hooks/use-control-plane-queries.ts";
 import type { ControlPlaneInquirySummary } from "../services/control-plane-api.ts";
 
@@ -63,7 +63,11 @@ export function AdminInquiriesPage(): React.JSX.Element {
 
   const canReadInquiries = hasPermission("control_plane.inquiry.read");
   const canReadCustomers = hasPermission("control_plane.customer.read");
-  const canManageOperators = hasPermission("control_plane.operator.manage");
+  const canReadAssignees =
+    canReadInquiries ||
+    canReadCustomers ||
+    hasPermission("control_plane.customer.assign") ||
+    hasPermission("control_plane.operator.manage");
 
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -93,15 +97,15 @@ export function AdminInquiriesPage(): React.JSX.Element {
     canReadInquiries
   );
 
-  const operatorsQuery = useControlPlaneOperators(
+  const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canManageOperators
+    canReadAssignees
   );
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data?.items ?? []) {
+    for (const op of operatorsQuery.data ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;
@@ -221,7 +225,7 @@ export function AdminInquiriesPage(): React.JSX.Element {
             >
               <option value="">{t("controlPlane:inquiries.allOwners")}</option>
               <option value={operatorId}>{t("controlPlane:customerProfile.assignDialog.assignToMeOption")}</option>
-              {(operatorsQuery.data?.items ?? [])
+              {(operatorsQuery.data ?? [])
                 .filter((op) => op.identityId !== operatorId)
                 .map((op) => (
                   <option key={op.identityId} value={op.identityId}>
