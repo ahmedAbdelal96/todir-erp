@@ -760,23 +760,19 @@ public static class PlatformHostingExtensions
             if (managingTenantId is null) return Results.Forbid();
             if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken))
                 return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
-            if (request.PermissionCodes is not { Length: > 0 } || request.Reason is null || request.Reason.Trim().Length is < 1 or > 500)
+            if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.EmailPrefix) || request.PermissionCodes is not { Length: > 0 } || request.PermissionCodes.Any(string.IsNullOrWhiteSpace) || request.Reason is null || request.Reason.Trim().Length is < 1 or > 500)
                 return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_request_invalid", "Operator details are invalid");
-            CreatedUserAccount created;
-            try { created = await users.CreateAsync(new TenantId(managingTenantId.Value), request.Name, request.EmailPrefix, [], cancellationToken); }
-            catch (ArgumentException exception) when (exception.Message is "identity.email_prefix_invalid" or "identity.name_invalid") { return Problem(StatusCodes.Status400BadRequest, exception.Message, "Operator details are invalid"); }
-            catch (InvalidOperationException exception) when (exception.Message is "identity.email_prefix_already_used" or "identity.user_limit_reached" or "identity.entitlement_unavailable" or "tenant.unavailable") { return Problem(StatusCodes.Status409Conflict, exception.Message, "Operator identity could not be created"); }
             try
             {
-                var version = await authority.SetPermissionsAsync(actorId, created.User.Id, 0, request.PermissionCodes, "Active", request.Reason, cancellationToken);
-                return Results.Created($"/api/v1/admin/operators/{created.User.Id:D}", new { created.User.Id, created.User.Name, created.User.Email, created.TemporaryPassword, version, status = "Active", permissionCodes = request.PermissionCodes, assignmentPending = false });
+                var created = await users.CreateControlPlaneOperatorAsync(new TenantId(managingTenantId.Value), actorId, request.Name, request.EmailPrefix, request.PermissionCodes, request.Reason, cancellationToken);
+                return Results.Created($"/api/v1/admin/operators/{created.User.Id:D}", new { created.User.Id, created.User.Name, created.User.Email, created.TemporaryPassword, version = 1L, status = "Active", permissionCodes = request.PermissionCodes.Select(code => code.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), assignmentPending = false });
             }
-            catch (Exception exception) when (exception is PostgresException or InvalidOperationException)
-            {
-                // Identity is already durable; return the one-time credential and an explicit recovery state.
-                return Results.Accepted($"/api/v1/admin/operators/{created.User.Id:D}", new { created.User.Id, created.User.Name, created.User.Email, created.TemporaryPassword, version = 0, status = "PendingPermissions", permissionCodes = request.PermissionCodes, assignmentPending = true });
-            }
-        }).Produces(StatusCodes.Status201Created).Produces(StatusCodes.Status202Accepted).RequireAuthorization();
+            catch (ArgumentException exception) when (exception.Message is "identity.email_prefix_invalid" or "identity.name_invalid") { return Problem(StatusCodes.Status400BadRequest, exception.Message, "Operator details are invalid"); }
+            catch (InvalidOperationException exception) when (exception.Message is "identity.email_prefix_already_used" or "identity.user_limit_reached" or "identity.entitlement_unavailable" or "tenant.unavailable") { return Problem(StatusCodes.Status409Conflict, exception.Message, "Operator identity could not be created"); }
+            catch (PostgresException exception) when (exception.SqlState == "42501") { return Results.Forbid(); }
+            catch (PostgresException exception) when (exception.SqlState == "22023") { return Problem(StatusCodes.Status400BadRequest, exception.MessageText, "Operator details are invalid"); }
+            catch (PostgresException exception) when (exception.SqlState == "40001") { return Problem(StatusCodes.Status409Conflict, "control_plane.operator_version_conflict", "The operator authority changed; refresh and retry"); }
+        }).Produces(StatusCodes.Status201Created).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status409Conflict).RequireAuthorization();
         adminGroup.MapPut("/operators/{identityId:guid}/permissions", async (Guid identityId, ControlPlaneOperatorPermissionsRequest request, HttpContext context, IControlPlaneOperatorAuthority authority, MfaCredentialManager mfa, SessionPolicy policy, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorIdentityId)) return Results.Unauthorized();
@@ -816,16 +812,13 @@ public static class PlatformHostingExtensions
             try { return Results.Ok(await directory.ListHistoryAsync(operatorId, targetIdentityId, page ?? 1, pageSize ?? 25, cancellationToken)); }
             catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The operator history filters are invalid"); }
         }).Produces<ControlPlaneOperatorHistoryPage>(StatusCodes.Status200OK).RequireAuthorization();
-        adminGroup.MapGet("/operators/identity-candidates", async (string? search, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IUserAccountAdminStore users, CancellationToken cancellationToken) =>
+        adminGroup.MapGet("/operators/identity-candidates", async (string? search, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorDirectory directory, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
-            var managingTenantId = await authority.LoadManagingTenantAsync(actorId, cancellationToken);
-            if (managingTenantId is null) return Results.Forbid();
-            var selectedPage = Math.Max(1, page ?? 1);
-            var selectedPageSize = Math.Clamp(pageSize ?? 20, 1, 100);
-            try { return Results.Ok(await users.ListAsync(new TenantId(managingTenantId.Value), search, true, checked((selectedPage - 1) * selectedPageSize), selectedPageSize, cancellationToken)); }
-            catch (OverflowException) { return Problem(StatusCodes.Status400BadRequest, "identity.pagination_invalid", "Page is too large"); }
-        }).RequireAuthorization();
+            if (!await authority.IsAuthorizedAsync(actorId, "control_plane.operator.manage", cancellationToken)) return Results.Forbid();
+            try { return Results.Ok(await directory.ListCandidatesAsync(actorId, search, page ?? 1, pageSize ?? 20, cancellationToken)); }
+            catch (ArgumentOutOfRangeException) { return Problem(StatusCodes.Status400BadRequest, "control_plane.operator_filter_invalid", "The identity filters are invalid"); }
+        }).Produces<ControlPlaneOperatorCandidatePage>(StatusCodes.Status200OK).RequireAuthorization();
         adminGroup.MapGet("/operators/assignees", async (string? search, int? page, int? pageSize, HttpContext context, IControlPlaneOperatorAuthority authority, IControlPlaneOperatorDirectory directory, CancellationToken cancellationToken) =>
         {
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var operatorId)) return Results.Unauthorized();
@@ -1346,6 +1339,13 @@ public static class PlatformHostingExtensions
             if (!await HasFreshMfaAsync(context, new(actorId), mfa, policy, cancellationToken)) return Problem(StatusCodes.Status403Forbidden, "auth.mfa_step_up_required", "Recent multi-factor verification is required");
             var profile = await customers.LoadAsync(customerId, cancellationToken);
             if (profile is null) return Results.NotFound();
+            // Reject invalid/stale commands before performing irreversible access revocations.
+            if (request.TenantId == Guid.Empty || request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500)
+                return Problem(StatusCodes.Status400BadRequest, "control_plane.offboarding_request_invalid", "Customer offboarding details are invalid");
+            if (profile.Customer.Status != "FormerCustomer" && profile.Customer.Version != request.ExpectedVersion)
+                return Results.Conflict(new { code = "control_plane.customer_version_conflict" });
+            if (profile.Customer.Status is not ("Prospect" or "Customer" or "FormerCustomer"))
+                return Problem(StatusCodes.Status409Conflict, "control_plane.customer_not_active", "The customer is not active");
             if (!profile.Subscriptions.Any(item => item.TenantId == request.TenantId) && !profile.Trials.Any(item => item.TenantId == request.TenantId))
                 return Problem(StatusCodes.Status409Conflict, "control_plane.customer_tenant_mismatch", "The tenant is not linked to this customer");
             try

@@ -3,6 +3,8 @@ using Npgsql;
 namespace Core.ControlPlane;
 
 public sealed record ControlPlaneOperatorSummary(Guid IdentityId, string Name, string Email, string OperatorStatus, string IdentityStatus, long PermissionVersion, IReadOnlyList<string> PermissionCodes);
+public sealed record ControlPlaneOperatorCandidate(Guid IdentityId, string Name, string Email);
+public sealed record ControlPlaneOperatorCandidatePage(IReadOnlyList<ControlPlaneOperatorCandidate> Items, int Page, int PageSize, long TotalCount);
 public sealed record ControlPlaneOperatorAssignee(Guid IdentityId, string Name);
 public sealed record ControlPlaneOperatorAssigneePage(IReadOnlyList<ControlPlaneOperatorAssignee> Items, int Page, int PageSize, long TotalCount);
 public sealed record ControlPlaneOperatorPage(IReadOnlyList<ControlPlaneOperatorSummary> Items, int Page, int PageSize, long TotalCount);
@@ -11,6 +13,7 @@ public sealed record ControlPlaneOperatorHistoryPage(IReadOnlyList<ControlPlaneO
 
 public interface IControlPlaneOperatorDirectory
 {
+    Task<ControlPlaneOperatorCandidatePage> ListCandidatesAsync(Guid actorIdentityId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<ControlPlaneOperatorPage> ListAsync(Guid actorIdentityId, string? search, string? status, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<ControlPlaneOperatorAssigneePage> ListAssigneesAsync(Guid actorIdentityId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<ControlPlaneOperatorAssignee?> GetAssigneeAsync(Guid actorIdentityId, Guid identityId, CancellationToken cancellationToken = default);
@@ -19,9 +22,46 @@ public interface IControlPlaneOperatorDirectory
 
 public sealed class NpgsqlControlPlaneOperatorDirectory(NpgsqlDataSource dataSource) : IControlPlaneOperatorDirectory
 {
+    // Explicit linking is limited to active, unassigned identities in the seller workspace.
+    // It is not a claim that every candidate came from a failed creation attempt.
+    public async Task<ControlPlaneOperatorCandidatePage> ListCandidatesAsync(Guid actorIdentityId, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 120 || page > int.MaxValue / pageSize)
+            throw new ArgumentOutOfRangeException(nameof(page));
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        Guid sellerTenantId;
+        await using (var scope = new NpgsqlCommand("select tenant_id from platform.control_plane_operator o join platform.control_plane_operator_permission p using(identity_id) where o.identity_id=$1 and o.status='Active' and p.permission_code='control_plane.operator.manage'", connection, transaction))
+        {
+            scope.Parameters.AddWithValue(actorIdentityId);
+            sellerTenantId = (Guid?)await scope.ExecuteScalarAsync(cancellationToken) ?? throw new InvalidOperationException("control_plane.operator_authority_required");
+        }
+        await using (var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true)", connection, transaction))
+        {
+            scope.Parameters.AddWithValue(sellerTenantId.ToString("D"));
+            await scope.ExecuteNonQueryAsync(cancellationToken);
+        }
+        const string source = " from platform.identity i where i.tenant_id=$1 and i.status='Active' and exists(select 1 from platform.membership m where m.identity_id=i.id and m.tenant_id=i.tenant_id and m.status='Active') and not exists(select 1 from platform.control_plane_operator o where o.identity_id=i.id) and ($2::text is null or i.name ilike '%'||$2||'%' or i.email ilike '%'||$2||'%')";
+        await using var count = new NpgsqlCommand("select count(*)" + source, connection, transaction);
+        count.Parameters.AddWithValue(sellerTenantId);
+        count.Parameters.AddWithValue((object?)search?.Trim() ?? DBNull.Value);
+        var total = Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+        await using var command = new NpgsqlCommand("select i.id,i.name,i.email" + source + " order by i.name,i.id limit $3 offset $4", connection, transaction);
+        command.Parameters.AddWithValue(sellerTenantId);
+        command.Parameters.AddWithValue((object?)search?.Trim() ?? DBNull.Value);
+        command.Parameters.AddWithValue(pageSize);
+        command.Parameters.AddWithValue(checked((page - 1) * pageSize));
+        var items = new List<ControlPlaneOperatorCandidate>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+                items.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2)));
+        await transaction.CommitAsync(cancellationToken);
+        return new(items, page, pageSize, total);
+    }
+
     public async Task<ControlPlaneOperatorHistoryPage> ListHistoryAsync(Guid actorIdentityId, Guid? targetIdentityId, int page, int pageSize, CancellationToken cancellationToken = default)
     {
-        if (page < 1 || pageSize is < 1 or > 100 || targetIdentityId == Guid.Empty)
+        if (page < 1 || pageSize is < 1 or > 100 || page > int.MaxValue / pageSize || targetIdentityId == Guid.Empty)
             throw new ArgumentOutOfRangeException(nameof(page));
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -142,6 +182,7 @@ public sealed class NpgsqlControlPlaneOperatorDirectory(NpgsqlDataSource dataSou
 
 public sealed class UnavailableControlPlaneOperatorDirectory : IControlPlaneOperatorDirectory
 {
+    public Task<ControlPlaneOperatorCandidatePage> ListCandidatesAsync(Guid actorIdentityId, string? search, int page, int pageSize, CancellationToken cancellationToken = default) => throw new InvalidOperationException("control_plane.operator_directory_unavailable");
     public Task<ControlPlaneOperatorHistoryPage> ListHistoryAsync(Guid actorIdentityId, Guid? targetIdentityId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new InvalidOperationException("control_plane.operator_directory_unavailable");
     public Task<ControlPlaneOperatorPage> ListAsync(Guid actorIdentityId, string? search, string? status, int page, int pageSize, CancellationToken cancellationToken = default) => throw new InvalidOperationException("control_plane.operator_directory_unavailable");
     public Task<ControlPlaneOperatorAssigneePage> ListAssigneesAsync(Guid actorIdentityId, string? search, int page, int pageSize, CancellationToken cancellationToken = default) => throw new InvalidOperationException("control_plane.operator_directory_unavailable");

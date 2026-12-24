@@ -33,7 +33,7 @@ public sealed record GeneratedTenantExportFile(Guid FileId, Guid ExportId, long 
 
 public interface IPlatformGeneratedTenantExportFileStore
 {
-    Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId, string fileName,
+    Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId, Guid leaseToken, string fileName,
         byte[] content, CancellationToken cancellationToken = default);
     Task<byte[]?> ReadAsync(TenantId tenantId, Guid exportId, Guid fileId, CancellationToken cancellationToken = default);
 }

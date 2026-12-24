@@ -787,6 +787,16 @@ export function useControlPlaneOperatorDirectory(
   });
 }
 
+export function useControlPlaneOperatorCandidates(operatorId: string, permFingerprint: string, search: string, page: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["control-plane", operatorId, permFingerprint, "operator-candidates", search, page],
+    queryFn: ({ signal }) => controlPlaneApi.listOperatorCandidates(search, page, signal),
+    enabled: Boolean(operatorId && enabled),
+    staleTime: 0,
+    retry: shouldRetryAdminRead
+  });
+}
+
 export function useControlPlaneOperatorHistory(operatorId: string, permFingerprint: string, targetIdentityId: string | undefined, page: number, enabled: boolean) {
   return useQuery({
     queryKey: controlPlaneKeys.operatorHistory(operatorId, permFingerprint, targetIdentityId, page),
@@ -807,6 +817,7 @@ export function useUpdateOperatorPermissionsMutation(operatorId: string, permFin
         queryKey: ["control-plane", operatorId, permFingerprint, "operators"]
       });
       void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-candidates"] });
     }
   });
 }
@@ -818,6 +829,7 @@ export function useCreateOperatorMutation(operatorId: string, permFingerprint: s
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operators"] });
       void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operator-candidates"] });
     }
   });
 }

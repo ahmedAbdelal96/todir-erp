@@ -23,6 +23,7 @@ public sealed record UserAccountPage(IReadOnlyList<UserAccountSummary> Items, in
 public interface IUserAccountAdminStore
 {
     Task<CreatedUserAccount> CreateAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
+    Task<CreatedUserAccount> CreateControlPlaneOperatorAsync(TenantId tenantId, Guid actorIdentityId, string name, string emailPrefix, IReadOnlyCollection<string> permissions, string reason, CancellationToken cancellationToken = default);
     Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
     Task<UserAccountPage> ListAsync(TenantId tenantId, string? search, bool? active, int offset, int limit, CancellationToken cancellationToken = default);
     Task<UserAccountSummary?> FindAsync(TenantId tenantId, IdentityId identityId, CancellationToken cancellationToken = default);
@@ -37,6 +38,7 @@ public interface IUserAccountAdminStore
 public sealed class NullUserAccountAdminStore : IUserAccountAdminStore, Shared.Contracts.Platform.IPlatformMembershipLifecycleCapability
 {
     public Task<CreatedUserAccount> CreateAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default) => throw new InvalidOperationException("identity.storage_unavailable");
+    public Task<CreatedUserAccount> CreateControlPlaneOperatorAsync(TenantId tenantId, Guid actorIdentityId, string name, string emailPrefix, IReadOnlyCollection<string> permissions, string reason, CancellationToken cancellationToken = default) => throw new InvalidOperationException("identity.storage_unavailable");
     public Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default) => throw new InvalidOperationException("identity.storage_unavailable");
     public Task<UserAccountPage> ListAsync(TenantId tenantId, string? search, bool? active, int offset, int limit, CancellationToken cancellationToken = default) => Task.FromResult(new UserAccountPage([], 0, offset / Math.Max(1, limit) + 1, limit));
     public Task<UserAccountSummary?> FindAsync(TenantId tenantId, IdentityId identityId, CancellationToken cancellationToken = default) => Task.FromResult<UserAccountSummary?>(null);
@@ -105,7 +107,12 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
     public async Task<CreatedUserAccount> CreateInitialAdministratorAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
         => await CreateInternalAsync(tenantId, name, emailPrefix, roleIds, true, cancellationToken);
 
-    private async Task<CreatedUserAccount> CreateInternalAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, bool allowProvisioningTenant, CancellationToken cancellationToken)
+    public Task<CreatedUserAccount> CreateControlPlaneOperatorAsync(TenantId tenantId, Guid actorIdentityId, string name, string emailPrefix, IReadOnlyCollection<string> permissions, string reason, CancellationToken cancellationToken = default)
+        => CreateInternalAsync(tenantId, name, emailPrefix, [], false, cancellationToken, new OperatorGrant(actorIdentityId, permissions, reason));
+
+    private sealed record OperatorGrant(Guid ActorIdentityId, IReadOnlyCollection<string> Permissions, string Reason);
+
+    private async Task<CreatedUserAccount> CreateInternalAsync(TenantId tenantId, string name, string emailPrefix, IReadOnlyCollection<Guid> roleIds, bool allowProvisioningTenant, CancellationToken cancellationToken, OperatorGrant? operatorGrant = null)
     {
         var cleanName = ValidateName(name);
         var prefix = LoginDomainConventions.NormalizePrefix(emailPrefix);
@@ -140,6 +147,21 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
                 roles.Parameters.AddWithValue("tenant_id", tenantId.Value); roles.Parameters.AddWithValue("membership_id", membershipId.Value); roles.Parameters.AddWithValue("role_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, roleIds.ToArray());
                 if (await roles.ExecuteNonQueryAsync(cancellationToken) != roleIds.Count) throw new InvalidOperationException("identity.role_assignment_invalid");
             }
+            // Employee identity and seller authority are one business operation. A rejected
+            // grant must roll back the identity and membership, not leave an orphan account.
+            if (operatorGrant is not null)
+            {
+                await using var grant = new NpgsqlCommand("select platform.set_control_plane_operator_permissions($1,$2,$3,$4,$5,$6)", connection, transaction);
+                grant.Parameters.AddWithValue(operatorGrant.ActorIdentityId);
+                grant.Parameters.AddWithValue(identityId.Value);
+                grant.Parameters.AddWithValue(0L);
+                grant.Parameters.AddWithValue(operatorGrant.Permissions.Select(code => code.Trim().ToLowerInvariant()).ToArray());
+                grant.Parameters.AddWithValue("Active");
+                grant.Parameters.AddWithValue(operatorGrant.Reason.Trim());
+                if (await grant.ExecuteScalarAsync(cancellationToken) is not long version || version != 1L)
+                    throw new InvalidOperationException("control_plane.operator_update_failed");
+                await NpgsqlAuditWriter.WriteAsync(connection, transaction, new AuditEntry(Guid.CreateVersion7(), tenantId, null, null, "Human", operatorGrant.ActorIdentityId, null, "identity", "user_created", "User", identityId.Value, null, null, operatorGrant.Reason.Trim(), "api", Guid.CreateVersion7(), null, clock.GetUtcNow(), null), cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
@@ -148,7 +170,7 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
             throw new InvalidOperationException("identity.email_prefix_already_used", exception);
         }
         var result = new UserAccountSummary(identityId.Value, tenantId.Value, cleanName, email, prefix, "Active", true, clock.GetUtcNow());
-        await WriteAuditAsync(tenantId, identityId.Value, "user_created", cancellationToken);
+        if (operatorGrant is null) await WriteAuditAsync(tenantId, identityId.Value, "user_created", cancellationToken);
         return new(result, password);
     }
 

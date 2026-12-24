@@ -820,10 +820,17 @@ export const controlPlaneAr = {
     temporaryPasswordLabel: "كلمة المرور المؤقتة",
     showPassword: "إظهار كلمة المرور",
     hidePassword: "إخفاء كلمة المرور",
+    linkAction: "ربط موظف موجود",
+    linkTitle: "ربط حساب موظف موجود بالمنصة",
+    linkDescription: "اختر حساب موظف لم تُمنح له صلاحيات إدارة المنصة. تظهر حسابات الشركة المالكة للمنصة فقط.",
+    linkChooseAnother: "اختيار موظف آخر",
+    linkLoadError: "تعذر تحميل حسابات الموظفين.",
+    linkEmpty: "لا توجد حسابات موظفين غير مرتبطة.",
     retryAssignment: "إعادة منح الصلاحيات",
     history: {
       action: "السجل الإداري", title: "سجل إدارة الموظفين", loadError: "تعذر تحميل السجل الإداري.", empty: "لا توجد تغييرات إدارية مسجلة بعد.",
       event: "الإجراء", actor: "المدير", target: "الموظف", time: "التاريخ والوقت", change: "التغيير", reason: "السبب", permissions: "صلاحيات",
+      permissionAdded: "تمت الإضافة", permissionRemoved: "تمت الإزالة",
       actions: { Granted: "منح الصلاحية", PermissionsChanged: "تغيير الصلاحيات", Revoked: "إلغاء الصلاحية", Reactivated: "إعادة التفعيل" }
     },
     columns: {

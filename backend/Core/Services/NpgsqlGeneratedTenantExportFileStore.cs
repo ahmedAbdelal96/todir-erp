@@ -13,13 +13,15 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
 {
     public const long MaximumExportBytes = 32 * 1024 * 1024;
 
-    public async Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId,
+    public async Task<GeneratedTenantExportFile> StoreAsync(TenantId tenantId, Guid actorId, Guid exportId, Guid leaseToken,
         string fileName, byte[] content, CancellationToken cancellationToken = default)
     {
-        if (actorId == Guid.Empty || exportId == Guid.Empty || content.LongLength is < 1 or > MaximumExportBytes
+        if (actorId == Guid.Empty || exportId == Guid.Empty || leaseToken == Guid.Empty || content.LongLength is < 1 or > MaximumExportBytes
             || string.IsNullOrWhiteSpace(fileName) || fileName.Length > 160 || Path.GetFileName(fileName) != fileName)
             throw new ArgumentException("platform.tenant_export_file_invalid");
-        var fileId = exportId;
+        // Every lease generation owns a distinct private file. A reclaimed attempt must
+        // never reuse a previous attempt's object key or immutable file record.
+        var fileId = leaseToken;
         var objectKey = $"tenant/{tenantId.Value:D}/platform/tenant_export/{exportId:D}/{fileId:D}";
         var hash = Convert.ToHexStringLower(SHA256.HashData(content));
         var uploaded = false;
@@ -29,8 +31,18 @@ public sealed class NpgsqlGeneratedTenantExportFileStore(
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
 
-            // Serialize retries for this durable export id so a stale lease cannot overwrite
-            // a file whose metadata was already committed by an earlier attempt.
+            // Check the live claim while holding its row lock. The file ID is fenced by
+            // the lease generation even if the final job publication later loses the claim.
+            await using (var claim = new NpgsqlCommand("select id from platform.tenant_data_export_job where tenant_id=$1 and id=$2 and status='Running' and lease_token=$3 for update", connection, transaction))
+            {
+                claim.Parameters.AddWithValue(tenantId.Value);
+                claim.Parameters.AddWithValue(exportId);
+                claim.Parameters.AddWithValue(leaseToken);
+                if (await claim.ExecuteScalarAsync(cancellationToken) is null)
+                    throw new InvalidOperationException("platform.tenant_export_lease_lost");
+            }
+
+            // Serialize retries within this specific lease generation.
             await using (var fileLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
             {
                 fileLock.Parameters.AddWithValue(fileId.ToString("D"));

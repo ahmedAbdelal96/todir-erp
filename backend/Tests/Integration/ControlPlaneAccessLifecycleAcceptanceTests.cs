@@ -59,6 +59,15 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         var mfaSecret = await EnrollMfaAsync(owner);
         var suffix = Guid.NewGuid().ToString("N")[..10];
         var prefix = $"cpnew{suffix}";
+        // An invalid authority grant must roll back the new identity. Reusing the exact
+        // email prefix with a valid grant below proves no orphan identity was committed.
+        using var invalidCreate = await SendOperatorAsync(owner, HttpMethod.Post, "/api/v1/admin/operators", new
+        {
+            name = $"Operator {suffix}", emailPrefix = prefix,
+            permissionCodes = new[] { "control_plane.invalid_permission_for_acceptance" },
+            reason = "Verify atomic operator creation"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCreate.StatusCode);
         using var create = await SendOperatorAsync(owner, HttpMethod.Post, "/api/v1/admin/operators", new
         {
             name = $"Operator {suffix}", emailPrefix = prefix,
@@ -109,6 +118,16 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         await LoginAsync(employeeAgain, email, temporaryPassword, temporaryPassword);
         using var activeSession = await employeeAgain.GetAsync("/api/v1/admin/session");
         Assert.Equal(HttpStatusCode.OK, activeSession.StatusCode);
+        using var history = await owner.GetAsync($"/api/v1/admin/operators/history?targetIdentityId={identityId}&page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.OK, history.StatusCode);
+        using var historyPayload = JsonDocument.Parse(await history.Content.ReadAsStreamAsync());
+        var events = historyPayload.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(events, entry => entry.GetProperty("action").GetString() == "Granted");
+        Assert.Contains(events, entry => entry.GetProperty("beforePermissions").EnumerateArray().Any(permission => permission.GetString() == "control_plane.customer.read") &&
+            !entry.GetProperty("afterPermissions").EnumerateArray().Any(permission => permission.GetString() == "control_plane.customer.read"));
+        Assert.DoesNotContain(events, entry => entry.TryGetProperty("temporaryPassword", out _));
+        using var deniedHistory = await employeeAgain.GetAsync("/api/v1/admin/operators/history?page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedHistory.StatusCode);
     }
 
     [Fact]

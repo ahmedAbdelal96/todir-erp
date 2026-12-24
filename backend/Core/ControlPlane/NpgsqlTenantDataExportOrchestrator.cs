@@ -153,7 +153,11 @@ public sealed class NpgsqlTenantDataExportOrchestrator(
         }
 
         GeneratedTenantExportFile storedFile;
-        try { storedFile = await files.StoreAsync(tenantId, requesterId, exportId, $"customer-export-{exportId:N}.zip", archive, cancellationToken); }
+        try { storedFile = await files.StoreAsync(tenantId, requesterId, exportId, leaseToken, $"customer-export-{exportId:N}.zip", archive, cancellationToken); }
+        catch (InvalidOperationException exception) when (exception.Message == "platform.tenant_export_lease_lost")
+        {
+            return await LoadAsync(tenantId, requesterId, exportId, cancellationToken) ?? throw new TenantDataExportException("platform.tenant_export_unavailable");
+        }
         catch (PlatformFileStorageUnavailableException)
         {
             await SetFailureAsync(tenantId, exportId, leaseToken, "export.file_storage_unavailable", cancellationToken);

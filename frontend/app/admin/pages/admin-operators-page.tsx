@@ -24,6 +24,7 @@ import {
 import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
+  useControlPlaneOperatorCandidates,
   useControlPlaneOperatorDirectory,
   useControlPlaneOperatorHistory,
   useCreateOperatorMutation,
@@ -33,6 +34,7 @@ import {
   extractControlPlaneErrorCode,
   getControlPlaneErrorMessageKey,
   type CreatedControlPlaneOperator,
+  type ControlPlaneOperatorCandidate,
   type ControlPlaneOperatorSummary
 } from "../services/control-plane-api.ts";
 import { AdminMfaStepUpDialog } from "../components/admin-mfa-step-up-dialog.tsx";
@@ -90,6 +92,13 @@ export function AdminOperatorsPage(): React.JSX.Element {
   const [historyTarget, setHistoryTarget] = useState<string | undefined>(undefined);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState("");
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [linkCandidate, setLinkCandidate] = useState<ControlPlaneOperatorCandidate | null>(null);
+  const [linkPermissions, setLinkPermissions] = useState<readonly string[]>(["control_plane.dashboard.read"]);
+  const [linkReason, setLinkReason] = useState("");
+  const candidatesQuery = useControlPlaneOperatorCandidates(operatorId, permissionFingerprint, candidateSearch, candidatePage, linkOpen);
 
   const operatorsQuery = useControlPlaneOperatorDirectory(
     operatorId,
@@ -166,6 +175,25 @@ export function AdminOperatorsPage(): React.JSX.Element {
     }
   };
 
+  const submitLink = async (candidate: ControlPlaneOperatorCandidate, permissionCodes: readonly string[], reason: string) => {
+    setFormError(null);
+    try {
+      await updateMutation.mutateAsync({
+        identityId: candidate.identityId,
+        request: { expectedVersion: 0, permissionCodes, status: "Active", reason: reason.trim() }
+      });
+      setLinkOpen(false);
+      setLinkCandidate(null);
+      setFeedbackBanner(t("controlPlane:operators.updatedNotice"));
+    } catch (err) {
+      if (extractControlPlaneErrorCode(err) === "auth.mfa_step_up_required") {
+        setMfaPending(() => () => submitLink(candidate, permissionCodes, reason));
+        return;
+      }
+      setFormError(t(getControlPlaneErrorMessageKey(err)));
+    }
+  };
+
   const retryPendingAssignment = async (created: CreatedControlPlaneOperator) => {
     setFormError(null);
     try {
@@ -236,7 +264,8 @@ export function AdminOperatorsPage(): React.JSX.Element {
           </Alert>
         ) : null}
 
-        <div style={{ marginBottom: "1rem" }}>
+        <div style={{ marginBottom: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <Button variant="secondary" onClick={() => { setCandidateSearch(""); setCandidatePage(1); setLinkCandidate(null); setLinkPermissions(["control_plane.dashboard.read"]); setLinkReason(""); setFormError(null); setLinkOpen(true); }}>{t("controlPlane:operators.linkAction")}</Button>
           <Button variant="secondary" onClick={() => { setHistoryTarget(undefined); setHistoryPage(1); setHistoryOpen(true); }}>{t("controlPlane:operators.history.action")}</Button>
         </div>
 
@@ -362,6 +391,38 @@ export function AdminOperatorsPage(): React.JSX.Element {
         </Surface>
       </ListPage>
 
+      <Dialog isOpen={linkOpen} onOpenChange={setLinkOpen} title={t("controlPlane:operators.linkTitle")} size="large">
+        {!linkCandidate ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <p>{t("controlPlane:operators.linkDescription")}</p>
+            <SearchField value={candidateSearch} onChange={(value) => { setCandidateSearch(value); setCandidatePage(1); }} placeholder={t("controlPlane:operators.searchPlaceholder")} ariaLabel={t("controlPlane:operators.searchPlaceholder")} />
+            {candidatesQuery.isLoading ? <LoadingState message={t("common:states.loading")} /> : candidatesQuery.isError ? (
+              <ErrorState title={t("controlPlane:operators.linkTitle")} message={t("controlPlane:operators.linkLoadError")} onRetry={() => void candidatesQuery.refetch()} />
+            ) : !candidatesQuery.data?.items.length ? <EmptyState title={t("controlPlane:operators.linkEmpty")} /> : (
+              <>
+                <Table><TableHeader><TableRow><TableHead>{t("controlPlane:operators.columns.name")}</TableHead><TableHead>{t("controlPlane:operators.columns.email")}</TableHead><TableHead>{t("controlPlane:operators.columns.actions")}</TableHead></TableRow></TableHeader>
+                  <TableBody>{candidatesQuery.data.items.map((candidate) => <TableRow key={candidate.identityId}><TableCell>{candidate.name}</TableCell><TableCell><BidiText>{candidate.email}</BidiText></TableCell><TableCell><Button variant="secondary" size="compact" onClick={() => { setLinkCandidate(candidate); setFormError(null); }}>{t("controlPlane:operators.linkAction")}</Button></TableCell></TableRow>)}</TableBody>
+                </Table>
+                <Pagination page={candidatePage} pageSize={20} totalItems={candidatesQuery.data.totalCount} onPageChange={setCandidatePage} />
+              </>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={(event) => { event.preventDefault(); if (linkPermissions.length && linkReason.trim()) void submitLink(linkCandidate, linkPermissions, linkReason); }} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <div><strong>{linkCandidate.name}</strong><br /><BidiText>{linkCandidate.email}</BidiText></div>
+            {formError ? <Alert variant="danger" title={t("common:states.error")}>{formError}</Alert> : null}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.45rem", maxHeight: "260px", overflowY: "auto" }}>
+              {SELLER_PERMISSION_CATALOG.map((code) => <label key={code}><input type="checkbox" checked={linkPermissions.includes(code)} onChange={(event) => setLinkPermissions((previous) => event.target.checked ? [...previous, code] : previous.filter((item) => item !== code))} /> {t(`controlPlane:operators.permissionLabels.${code}`, { defaultValue: code })}</label>)}
+            </div>
+            <TextField label={t("controlPlane:operators.history.reason")} value={linkReason} onChange={setLinkReason} required />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+              <Button type="button" variant="secondary" onClick={() => setLinkCandidate(null)}>{t("controlPlane:operators.linkChooseAnother")}</Button>
+              <Button type="submit" variant="primary" disabled={!linkReason.trim() || !linkPermissions.length || updateMutation.isPending}>{t("controlPlane:operators.linkAction")}</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
       <Dialog isOpen={historyOpen} onOpenChange={setHistoryOpen} title={t("controlPlane:operators.history.title")} size="large">
         {historyQuery.isLoading ? <LoadingState message={t("common:states.loading")} /> : historyQuery.isError ? (
           <ErrorState title={t("controlPlane:operators.history.title")} message={t("controlPlane:operators.history.loadError")} onRetry={() => void historyQuery.refetch()} />
@@ -379,7 +440,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
                 <TableCell>{t(`controlPlane:operators.history.actions.${event.action}`, { defaultValue: event.action })}</TableCell>
                 <TableCell>{event.actorName}</TableCell><TableCell>{event.targetName}</TableCell>
                 <TableCell><DateTimeDisplay value={event.occurredAt} /></TableCell>
-                <TableCell>{event.beforeStatus || event.afterStatus ? `${event.beforeStatus ? t(`controlPlane:operators.status.${event.beforeStatus}`, { defaultValue: event.beforeStatus }) : "—"} → ${event.afterStatus ? t(`controlPlane:operators.status.${event.afterStatus}`, { defaultValue: event.afterStatus }) : "—"}` : "—"}<div>{event.beforePermissions.length} → {event.afterPermissions.length} {t("controlPlane:operators.history.permissions")}</div></TableCell>
+                <TableCell>{event.beforeStatus || event.afterStatus ? `${event.beforeStatus ? t(`controlPlane:operators.status.${event.beforeStatus}`, { defaultValue: event.beforeStatus }) : "—"} → ${event.afterStatus ? t(`controlPlane:operators.status.${event.afterStatus}`, { defaultValue: event.afterStatus }) : "—"}` : "—"}{event.afterPermissions.filter((code) => !event.beforePermissions.includes(code)).map((code) => <div key={`added-${code}`}>{t("controlPlane:operators.history.permissionAdded")}: {t(`controlPlane:operators.permissionLabels.${code}`, { defaultValue: code })}</div>)}{event.beforePermissions.filter((code) => !event.afterPermissions.includes(code)).map((code) => <div key={`removed-${code}`}>{t("controlPlane:operators.history.permissionRemoved")}: {t(`controlPlane:operators.permissionLabels.${code}`, { defaultValue: code })}</div>)}</TableCell>
                 <TableCell>{event.reason}</TableCell>
               </TableRow>
             ))}</TableBody></Table></div>

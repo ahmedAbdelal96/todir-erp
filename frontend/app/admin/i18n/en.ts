@@ -820,10 +820,17 @@ export const controlPlaneEn = {
     temporaryPasswordLabel: "Temporary Password",
     showPassword: "Show Password",
     hidePassword: "Hide Password",
+    linkAction: "Link existing employee",
+    linkTitle: "Link an existing platform employee",
+    linkDescription: "Choose an existing employee account that has not received platform permissions. Only accounts belonging to the platform's own company are listed.",
+    linkChooseAnother: "Choose another employee",
+    linkLoadError: "Unable to load employee accounts.",
+    linkEmpty: "No unassigned employee accounts found.",
     retryAssignment: "Retry Permission Grant",
     history: {
       action: "Administrative history", title: "Operator administrative history", loadError: "Unable to load administrative history.", empty: "No administrative changes recorded yet.",
       event: "Action", actor: "Administrator", target: "Employee", time: "Date and time", change: "Change", reason: "Reason", permissions: "permissions",
+      permissionAdded: "Added", permissionRemoved: "Removed",
       actions: { Granted: "Access granted", PermissionsChanged: "Permissions changed", Revoked: "Access revoked", Reactivated: "Access restored" }
     },
     columns: {

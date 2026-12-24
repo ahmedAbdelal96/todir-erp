@@ -747,6 +747,19 @@ export interface ControlPlaneOperatorPage {
   readonly totalCount: number;
 }
 
+export interface ControlPlaneOperatorCandidate {
+  readonly identityId: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+export interface ControlPlaneOperatorCandidatePage {
+  readonly items: readonly ControlPlaneOperatorCandidate[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalCount: number;
+}
+
 export interface ControlPlaneOperatorHistoryItem {
   readonly id: string;
   readonly action: string;
@@ -1167,6 +1180,13 @@ export const controlPlaneApi = {
           };
     return httpClient<ControlPlaneOperatorPage>(
       `/api/v1/admin/operators${buildQuery(query)}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  listOperatorCandidates(search: string, page: number, signal?: AbortSignal): Promise<ControlPlaneOperatorCandidatePage> {
+    return httpClient<ControlPlaneOperatorCandidatePage>(
+      `/api/v1/admin/operators/identity-candidates${buildQuery({ search, page, pageSize: 20 })}`,
       signal ? { signal } : {}
     );
   },
