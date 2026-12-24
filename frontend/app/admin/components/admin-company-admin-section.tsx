@@ -212,7 +212,7 @@ export function AdminCompanyAdminSection({
             </p>
           </div>
           {!provisioning && !effectiveTenantId && canProvisionCreate ? (
-            <Button variant="primary" size="compact" onClick={onOpenProvisioning}>
+            <Button variant="primary" size="compact" data-testid="open-provision-company-btn" onClick={onOpenProvisioning}>
               {t("controlPlane:customerProfile.commercialActions.provisionCompany")}
             </Button>
           ) : null}

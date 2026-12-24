@@ -248,10 +248,11 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
             select t.id, t.customer_id, t.tenant_id, t.plan_id, t.plan_version, t.starts_at, t.valid_until,
                    t.agreed_amount, t.currency_code, t.status, t.version,
                    coalesce(nullif(btrim(c.company_name), ''), c.contact_name) as customer_name,
-                   p.name as plan_name, p.name_ar as plan_name_ar
+                   v.name as plan_name, v.name_ar as plan_name_ar, renewal.starts_at, renewal.valid_until
             from platform.control_plane_subscription t
             left join platform.control_plane_customer c on c.id = t.customer_id
-            left join platform.control_plane_plan p on p.id = t.plan_id
+            left join platform.control_plane_plan_version v on v.plan_id = t.plan_id and v.version = t.plan_version
+            left join lateral (select r.starts_at,r.valid_until from platform.control_plane_subscription_renewal r where r.subscription_id=t.id and r.status='Scheduled' order by r.starts_at desc limit 1) renewal on true
             where t.id = $1
             """;
         await using var command = new NpgsqlCommand(sql, connection);
@@ -262,7 +263,8 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
                 reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetInt32(4),
                 reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6),
                 reader.GetDecimal(7), reader.GetString(8).Trim(), reader.GetString(9), reader.GetInt64(10),
-                null, null,
+                reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
+                reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
                 reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.IsDBNull(12) ? null : reader.GetString(12),
                 reader.IsDBNull(13) ? null : reader.GetString(13))
@@ -277,8 +279,8 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
         var table = kind == "trial" ? "control_plane_trial" : "control_plane_subscription";
         var end = kind == "trial" ? "expires_at" : "valid_until";
         var sql = kind == "trial"
-            ? $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),p.name,p.name_ar from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan p on p.id=t.plan_id where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4"
-            : $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.agreed_amount,t.currency_code,t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),p.name,p.name_ar from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan p on p.id=t.plan_id where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4";
+            ? $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),v.name,v.name_ar from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan_version v on v.plan_id=t.plan_id and v.version=t.plan_version where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4"
+            : $"select t.id,t.customer_id,t.tenant_id,t.plan_id,t.plan_version,t.starts_at,t.{end},t.agreed_amount,t.currency_code,t.status,t.version,coalesce(nullif(btrim(c.company_name), ''), c.contact_name),v.name,v.name_ar,renewal.starts_at,renewal.valid_until from platform.{table} t left join platform.control_plane_customer c on c.id=t.customer_id left join platform.control_plane_plan_version v on v.plan_id=t.plan_id and v.version=t.plan_version left join lateral (select r.starts_at,r.valid_until from platform.control_plane_subscription_renewal r where r.subscription_id=t.id and r.status='Scheduled' order by r.starts_at desc limit 1) renewal on true where ($1::text is null or t.status=$1) and ($2::uuid is null or t.customer_id=$2) order by t.{end},t.id limit $3 offset $4";
         await using var command = new NpgsqlCommand(sql, connection); command.Parameters.AddWithValue((object?)status ?? DBNull.Value); command.Parameters.AddWithValue((object?)customerId ?? DBNull.Value); command.Parameters.AddWithValue(pageSize); command.Parameters.AddWithValue((page - 1) * pageSize); await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (kind == "trial")
         {
@@ -302,7 +304,8 @@ public sealed class NpgsqlControlPlaneCommercialService(NpgsqlDataSource dataSou
                 reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetInt32(4),
                 reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6),
                 reader.GetDecimal(7), reader.GetString(8).Trim(), reader.GetString(9), reader.GetInt64(10),
-                null, null,
+                reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
+                reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
                 reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.IsDBNull(12) ? null : reader.GetString(12),
                 reader.IsDBNull(13) ? null : reader.GetString(13)));

@@ -74,7 +74,10 @@ async function loginOperatorWithInMemoryMfa(
     expect(changeRes.ok()).toBeTruthy();
   }
 
-  let mfaSecret = existingSecret ?? "";
+  let mfaSecret = existingSecret || process.env["TODIR_CONTROL_PLANE_ACCEPTANCE_MFA_SECRET"] || "";
+  if (loginBody.state === "VerifyMfa" && !mfaSecret) {
+    throw new Error("The scoped acceptance identity requires TODIR_CONTROL_PLANE_ACCEPTANCE_MFA_SECRET to complete MFA.");
+  }
   if (loginBody.state === "VerifyMfa" && loginBody.challengeToken && mfaSecret) {
     const csrfMfa = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
     const verifyRes = await page.request.post("/api/v1/auth/mfa/verify", {
@@ -186,6 +189,7 @@ test.describe("Control Plane FE-5 Final Acceptance & Commercial Corrections", ()
     await expect(page.getByTestId("setup-readiness-section")).toBeVisible();
     await expect(page.getByTestId("support-access-section")).toBeVisible();
     await expect(page.getByTestId("open-issue-trial-btn")).toBeVisible();
+    await expect(page.getByTestId("admin-customer-profile-page").getByText("الوصول مسموح")).toBeVisible();
     await expect(page.locator("body")).not.toContainText("النص غير متاح");
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "01-customer-360-fe5-ar.png"), fullPage: true });
 
@@ -225,6 +229,7 @@ test.describe("Control Plane FE-5 Final Acceptance & Commercial Corrections", ()
     await expect(page.locator("main")).toHaveAttribute("dir", "ltr").catch(async () => {
       await expect(page.locator("[dir='ltr']").first()).toBeVisible();
     });
+    await expect(page.getByTestId("admin-operations-page").getByText("The background Worker has not recorded an expiry job run yet.")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "04-operations-en.png"), fullPage: true });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -381,5 +386,53 @@ test.describe("Control Plane FE-5 Final Acceptance & Commercial Corrections", ()
     await expect(portal.getByText(`Expired Admin ${suffix}`)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("request-partial-export-btn")).toBeVisible();
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "06-expired-tenant-portal-ar.png"), fullPage: true });
+  });
+
+  test("creates an operator, grants access, and completes the first sign-in", async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    const suffix = Date.now().toString().slice(-6);
+    const secret = await loginOperatorWithInMemoryMfa(page, "control-plane-operator@atlas.com", "ar", sharedMfaSecret);
+    sharedMfaSecret = secret;
+    await page.goto("/admin/operators");
+    await expect(page.getByTestId("admin-operators-page")).toBeVisible();
+    await page.getByRole("button", { name: "إضافة مشغّل" }).click();
+    await page.getByRole("textbox", { name: "اسم الموظف" }).fill(`مشغّل قبول ${suffix}`);
+    await page.getByRole("textbox", { name: "اسم المستخدم قبل @" }).fill(`cpui${suffix}`);
+    await page.getByRole("checkbox", { name: "عرض العملاء" }).check();
+    await page.getByTestId("create-operator-submit").click();
+    await completeMfaIfPrompted(page, secret);
+    const receipt = page.getByRole("dialog", { name: "بيانات دخول المشغّل الجديد" });
+    await expect(receipt).toBeVisible();
+    await expect(receipt).toContainText(`cpui${suffix}@atlas.com`);
+    await expect(receipt).toContainText("أُنشئ الحساب ومُنحت الصلاحيات");
+    await receipt.getByRole("button", { name: "إظهار كلمة المرور" }).click();
+    const temporaryPassword = (await receipt.getByTestId("operator-temporary-password").textContent())!.trim();
+    await receipt.getByRole("button", { name: "إخفاء كلمة المرور" }).click();
+    await receipt.getByRole("button", { name: "إغلاق", exact: true }).click();
+    await expect(page.getByText(`مشغّل قبول ${suffix}`)).toBeVisible();
+    await page.screenshot({ path: path.join(ARTIFACTS_DIR, "07-created-operator-ar.png"), fullPage: true });
+
+    const employeeContext = await browser.newContext({ baseURL: "http://127.0.0.1:5173" });
+    try {
+      const csrf = ((await (await employeeContext.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+      const login = await employeeContext.request.post("/api/v1/auth/login", {
+        data: { email: `cpui${suffix}@atlas.com`, password: temporaryPassword },
+        headers: { "X-CSRF-TOKEN": csrf }
+      });
+      expect(login.ok()).toBeTruthy();
+      const loginBody = (await login.json()) as { state?: string; challengeToken?: string };
+      if (loginBody.state === "ChangePassword") {
+        const nextCsrf = ((await (await employeeContext.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+        const changed = await employeeContext.request.post("/api/v1/auth/password/initial", {
+          data: { challengeToken: loginBody.challengeToken, newPassword: temporaryPassword },
+          headers: { "X-CSRF-TOKEN": nextCsrf }
+        });
+        expect(changed.ok()).toBeTruthy();
+      }
+      const session = await employeeContext.request.get("/api/v1/admin/session");
+      expect(session.ok()).toBeTruthy();
+    } finally {
+      await employeeContext.close();
+    }
   });
 });

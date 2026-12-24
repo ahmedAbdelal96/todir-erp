@@ -56,8 +56,10 @@ export const controlPlaneKeys = {
     ["control-plane", operatorId, permFingerprint, "customer-profile", customerId] as const,
   operators: (operatorId: string, permFingerprint: string, params?: OperatorListParams) =>
     ["control-plane", operatorId, permFingerprint, "operators", params ?? {}] as const,
-  assignees: (operatorId: string, permFingerprint: string, search?: string) =>
-    ["control-plane", operatorId, permFingerprint, "operator-assignees", search ?? ""] as const,
+  assignees: (operatorId: string, permFingerprint: string, search?: string, page = 1) =>
+    ["control-plane", operatorId, permFingerprint, "operator-assignees", search ?? "", page] as const,
+  operatorDisplay: (operatorId: string, permFingerprint: string, identityId: string) =>
+    ["control-plane", operatorId, permFingerprint, "operator-display", identityId] as const,
   expiryJob: (operatorId: string, permFingerprint: string) =>
     ["control-plane", operatorId, permFingerprint, "operations", "expiry-job"] as const,
   moduleCatalog: (operatorId: string, permFingerprint: string) =>
@@ -746,12 +748,23 @@ export function useControlPlaneAssignees(
   operatorId: string,
   permFingerprint: string,
   enabled: boolean,
-  search?: string
+  search?: string,
+  page = 1
 ) {
   return useQuery({
-    queryKey: controlPlaneKeys.assignees(operatorId, permFingerprint, search),
-    queryFn: ({ signal }) => controlPlaneApi.listOperatorAssignees(search, signal),
+    queryKey: controlPlaneKeys.assignees(operatorId, permFingerprint, search, page),
+    queryFn: ({ signal }) => controlPlaneApi.listOperatorAssignees(search, page, 25, signal),
     enabled: Boolean(operatorId && enabled),
+    staleTime: 60_000,
+    retry: shouldRetryAdminRead
+  });
+}
+
+export function useControlPlaneOperatorDisplay(operatorId: string, permFingerprint: string, identityId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: controlPlaneKeys.operatorDisplay(operatorId, permFingerprint, identityId),
+    queryFn: ({ signal }) => controlPlaneApi.getOperatorDisplay(identityId, signal),
+    enabled: Boolean(operatorId && identityId && enabled),
     staleTime: 60_000,
     retry: shouldRetryAdminRead
   });
@@ -781,6 +794,16 @@ export function useUpdateOperatorPermissionsMutation(operatorId: string, permFin
       void queryClient.invalidateQueries({
         queryKey: ["control-plane", operatorId, permFingerprint, "operators"]
       });
+    }
+  });
+}
+
+export function useCreateOperatorMutation(operatorId: string, permFingerprint: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: controlPlaneApi.createOperator,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["control-plane", operatorId, permFingerprint, "operators"] });
     }
   });
 }

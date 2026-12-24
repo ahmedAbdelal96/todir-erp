@@ -64,6 +64,7 @@ export interface ControlPlaneInquirySummary {
   readonly note?: string | null;
   readonly stage: ControlPlaneStage | string;
   readonly assignedOperatorId?: string | null;
+  readonly assignedOperatorName?: string | null;
   readonly duplicateCandidateCount: number;
   readonly createdAt: string;
 }
@@ -85,6 +86,7 @@ export interface ControlPlaneCustomerSummary {
   readonly stage: ControlPlaneStage | string;
   readonly status: ControlPlaneCustomerStatus | string;
   readonly assignedOperatorId?: string | null;
+  readonly assignedOperatorName?: string | null;
   readonly updatedAt: string;
   readonly version: number;
 }
@@ -721,6 +723,13 @@ export interface ControlPlaneOperatorAssignee {
   readonly name: string;
 }
 
+export interface ControlPlaneOperatorAssigneePage {
+  readonly items: readonly ControlPlaneOperatorAssignee[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalCount: number;
+}
+
 export interface ControlPlaneOperatorSummary {
   readonly identityId: string;
   readonly name: string;
@@ -736,6 +745,24 @@ export interface ControlPlaneOperatorPage {
   readonly page: number;
   readonly pageSize: number;
   readonly totalCount: number;
+}
+
+export interface CreateControlPlaneOperatorRequest {
+  readonly name: string;
+  readonly emailPrefix: string;
+  readonly permissionCodes: readonly string[];
+  readonly reason: string;
+}
+
+export interface CreatedControlPlaneOperator {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string;
+  readonly temporaryPassword: string;
+  readonly version: number;
+  readonly status: string;
+  readonly permissionCodes: readonly string[];
+  readonly assignmentPending: boolean;
 }
 
 export interface CreateControlPlaneCustomerRequest {
@@ -1090,9 +1117,16 @@ export const controlPlaneApi = {
     );
   },
 
-  listOperatorAssignees(search?: string, signal?: AbortSignal): Promise<readonly ControlPlaneOperatorAssignee[]> {
-    return httpClient<readonly ControlPlaneOperatorAssignee[]>(
-      `/api/v1/admin/operators/assignees${buildQuery({ search })}`,
+  listOperatorAssignees(search?: string, page = 1, pageSize = 25, signal?: AbortSignal): Promise<ControlPlaneOperatorAssigneePage> {
+    return httpClient<ControlPlaneOperatorAssigneePage>(
+      `/api/v1/admin/operators/assignees${buildQuery({ search, page, pageSize })}`,
+      signal ? { signal } : {}
+    );
+  },
+
+  getOperatorDisplay(identityId: string, signal?: AbortSignal): Promise<ControlPlaneOperatorAssignee> {
+    return httpClient<ControlPlaneOperatorAssignee>(
+      `/api/v1/admin/operators/${encodeURIComponent(identityId)}/display`,
       signal ? { signal } : {}
     );
   },
@@ -1128,6 +1162,13 @@ export const controlPlaneApi = {
         body: JSON.stringify(request)
       }
     );
+  },
+
+  createOperator(request: CreateControlPlaneOperatorRequest): Promise<CreatedControlPlaneOperator> {
+    return httpClient<CreatedControlPlaneOperator>("/api/v1/admin/operators", {
+      method: "POST",
+      body: JSON.stringify(request)
+    });
   },
 
   getExpiryJobStatus(signal?: AbortSignal): Promise<ControlPlaneJobStatus | null> {

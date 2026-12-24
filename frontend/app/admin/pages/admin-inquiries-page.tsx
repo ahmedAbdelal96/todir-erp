@@ -1,3 +1,4 @@
+import { AdminAssigneePicker } from "../components/admin-assignee-picker.tsx";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -22,7 +23,6 @@ import {
 import { DateTimeDisplay, StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
-  useControlPlaneAssignees,
   useControlPlaneInquiries
 } from "../hooks/use-control-plane-queries.ts";
 import type { ControlPlaneInquirySummary } from "../services/control-plane-api.ts";
@@ -97,19 +97,6 @@ export function AdminInquiriesPage(): React.JSX.Element {
     canReadInquiries
   );
 
-  const operatorsQuery = useControlPlaneAssignees(
-    operatorId,
-    permissionFingerprint,
-    canReadAssignees
-  );
-
-  const operatorNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const op of operatorsQuery.data ?? []) {
-      map.set(op.identityId, op.name);
-    }
-    return map;
-  }, [operatorsQuery.data]);
 
   const activeFilterCount =
     (appliedSearch ? 1 : 0) +
@@ -208,31 +195,7 @@ export function AdminInquiriesPage(): React.JSX.Element {
               ))}
             </select>
 
-            <select
-              aria-label={t("controlPlane:inquiries.ownerFilter")}
-              value={ownerFilter}
-              onChange={(e) => {
-                setOwnerFilter(e.target.value);
-                setPage(1);
-              }}
-              style={{
-                padding: "0.45rem 0.65rem",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--color-border-strong)",
-                background: "var(--color-surface-card)",
-                color: "var(--color-content-primary)"
-              }}
-            >
-              <option value="">{t("controlPlane:inquiries.allOwners")}</option>
-              <option value={operatorId}>{t("controlPlane:customerProfile.assignDialog.assignToMeOption")}</option>
-              {(operatorsQuery.data ?? [])
-                .filter((op) => op.identityId !== operatorId)
-                .map((op) => (
-                  <option key={op.identityId} value={op.identityId}>
-                    {op.name}
-                  </option>
-                ))}
-            </select>
+            <AdminAssigneePicker operatorId={operatorId} permissionFingerprint={permissionFingerprint} enabled={canReadAssignees} label={t("controlPlane:inquiries.ownerFilter")} value={ownerFilter} onChange={(value) => { setOwnerFilter(value); setPage(1); }} emptyLabel={t("controlPlane:inquiries.allOwners")} selfLabel={t("controlPlane:customerProfile.assignDialog.assignToMeOption")} />
           </FilterBar>
         }
         pagination={
@@ -292,7 +255,7 @@ export function AdminInquiriesPage(): React.JSX.Element {
                       ? t("controlPlane:customerProfile.fields.unassigned")
                       : inq.assignedOperatorId === operatorId
                         ? t("controlPlane:brand.operatorLabel")
-                        : operatorNameById.get(inq.assignedOperatorId) ??
+                        : inq.assignedOperatorName ??
                           t("controlPlane:brand.operatorLabel");
 
                     return (

@@ -31,6 +31,7 @@ import {
   useAssignCustomerMutation,
   useChangeCustomerStageMutation,
   useControlPlaneAssignees,
+  useControlPlaneOperatorDisplay,
   useControlPlaneCustomerProfile,
   useConvertCustomerMutation,
   useReactivateCustomerMutation
@@ -56,6 +57,7 @@ import { AdminCollectionDetailDialog } from "../components/admin-collection-deta
 import { AdminCompanyAdminSection } from "../components/admin-company-admin-section.tsx";
 import { AdminSetupReadinessSection } from "../components/admin-setup-readiness-section.tsx";
 import { AdminSupportAccessSection } from "../components/admin-support-access-section.tsx";
+import { AdminAssigneePicker } from "../components/admin-assignee-picker.tsx";
 
 const STAGES: readonly ControlPlaneStage[] = [
   "New",
@@ -76,7 +78,7 @@ const ACTIVITY_TYPES: readonly ControlPlaneActivityType[] = [
 
 export function AdminCustomerProfilePage(): React.JSX.Element {
   const { customerId } = useParams<{ customerId: string }>();
-  const { t } = useTranslation(["controlPlane", "common"]);
+  const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const navigate = useNavigate();
   const { operatorId, permissionFingerprint, hasPermission } = useAdminOutletContext();
 
@@ -136,6 +138,12 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
 
   const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [selectedOperatorId, setSelectedOperatorId] = useState("");
+  const selectedOperatorQuery = useControlPlaneOperatorDisplay(
+    operatorId,
+    permissionFingerprint,
+    selectedOperatorId,
+    canReadAssignees && isAssignOpen && selectedOperatorId !== operatorId
+  );
   const [assignNote, setAssignNote] = useState("");
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -151,14 +159,13 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
   const [amendSubTarget, setAmendSubTarget] = useState<ControlPlaneSubscription | null>(null);
   const [collectionSubTarget, setCollectionSubTarget] = useState<ControlPlaneSubscription | null>(null);
 
-  const canProvision = hasPermission("control_plane.provisioning.create");
   const canManageTrials = hasPermission("control_plane.trial.manage");
   const canManageSubs = hasPermission("control_plane.subscription.manage");
   const canReadCollections = hasPermission("control_plane.collection.read");
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data ?? []) {
+    for (const op of operatorsQuery.data?.items ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;
@@ -526,16 +533,6 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
           description={t("controlPlane:customerProfile.commercialSummaryNotice")}
           headerActions={
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              {canProvision && !effectiveOperationId ? (
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  data-testid="open-provision-company-btn"
-                  onClick={() => setIsProvisionOpen(true)}
-                >
-                  {t("controlPlane:customerProfile.commercialActions.provisionCompany")}
-                </Button>
-              ) : null}
               {canManageTrials && effectiveTenantId ? (
                 <Button
                   variant="secondary"
@@ -583,7 +580,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                       <TableRow>
                         <TableHead>{t("controlPlane:customers.columns.status")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.periodLabel")}</TableHead>
-                        <TableHead>{t("controlPlane:customerProfile.tenantReferenceLabel")}</TableHead>
+                        <TableHead>{t("controlPlane:subscriptions.columns.plan")}</TableHead>
                         <TableHead>{t("controlPlane:inquiries.columns.actions")}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -602,7 +599,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                             <LocalDateDisplay value={tr.startsAt} /> — <LocalDateDisplay value={tr.expiresAt} />
                           </TableCell>
                           <TableCell>
-                            <BidiText>{tr.tenantId.slice(0, 8)}</BidiText>
+                            {i18n.language === "ar" ? tr.planNameAr || tr.planName : tr.planName}
                           </TableCell>
                           <TableCell>
                             {tr.status === "Active" && canManageSubs ? (
@@ -640,7 +637,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                         <TableHead>{t("controlPlane:customers.columns.status")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.agreedAmountLabel")}</TableHead>
                         <TableHead>{t("controlPlane:customerProfile.periodLabel")}</TableHead>
-                        <TableHead>{t("controlPlane:customerProfile.tenantReferenceLabel")}</TableHead>
+                        <TableHead>{t("controlPlane:subscriptions.columns.plan")}</TableHead>
                         <TableHead>{t("controlPlane:inquiries.columns.actions")}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -668,7 +665,7 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
                             <LocalDateDisplay value={sub.startsAt} /> — <LocalDateDisplay value={sub.validUntil} />
                           </TableCell>
                           <TableCell>
-                            <BidiText>{sub.tenantId.slice(0, 8)}</BidiText>
+                            {i18n.language === "ar" ? sub.planNameAr || sub.planName : sub.planName}
                           </TableCell>
                           <TableCell>
                             <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
@@ -883,34 +880,17 @@ export function AdminCustomerProfilePage(): React.JSX.Element {
           size="small"
         >
           <form onSubmit={(e) => void handleAssign(e)} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            <div>
-              <label htmlFor="cp-assign-operator" style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-                {t("controlPlane:customerProfile.assignDialog.operatorLabel")}
-              </label>
-              <select
-                id="cp-assign-operator"
-                value={selectedOperatorId}
-                onChange={(e) => setSelectedOperatorId(e.target.value)}
-                disabled={assignMutation.isPending}
-                style={{
-                  width: "100%",
-                  padding: "0.5rem 0.75rem",
-                  borderRadius: "var(--radius-md)",
-                  border: "1px solid var(--color-border-strong)",
-                  background: "var(--color-surface-card)"
-                }}
-              >
-                <option value="">{t("controlPlane:customerProfile.assignDialog.unassignOption")}</option>
-                <option value={operatorId}>{t("controlPlane:customerProfile.assignDialog.assignToMeOption")}</option>
-                {(operatorsQuery.data ?? [])
-                  .filter((op) => op.identityId !== operatorId)
-                  .map((op) => (
-                    <option key={op.identityId} value={op.identityId}>
-                      {op.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
+            <AdminAssigneePicker
+              operatorId={operatorId}
+              permissionFingerprint={permissionFingerprint}
+              enabled={isAssignOpen && canReadAssignees}
+              label={t("controlPlane:customerProfile.assignDialog.operatorLabel")}
+              value={selectedOperatorId}
+              onChange={setSelectedOperatorId}
+              emptyLabel={t("controlPlane:customerProfile.assignDialog.unassignOption")}
+              selfLabel={t("controlPlane:customerProfile.assignDialog.assignToMeOption")}
+              selectedLabel={selectedOperatorQuery.data?.name ?? operatorNameById.get(selectedOperatorId)}
+            />
 
             <div>
               <label htmlFor="cp-assign-note" style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "0.25rem" }}>

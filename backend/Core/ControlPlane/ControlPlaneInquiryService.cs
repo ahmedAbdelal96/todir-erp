@@ -7,7 +7,7 @@ using Npgsql;
 namespace Core.ControlPlane;
 
 public sealed record PublicControlPlaneInquiryRequest(string ContactName, string? CompanyName, string? Email, string? Phone, string RequestType, string? Note);
-public sealed record ControlPlaneInquirySummary(Guid Id, Guid CustomerId, string ContactName, string? CompanyName, string? Email, string? Phone, string RequestType, string? Note, string Stage, Guid? AssignedOperatorId, int DuplicateCandidateCount, DateTimeOffset CreatedAt);
+public sealed record ControlPlaneInquirySummary(Guid Id, Guid CustomerId, string ContactName, string? CompanyName, string? Email, string? Phone, string RequestType, string? Note, string Stage, Guid? AssignedOperatorId, int DuplicateCandidateCount, DateTimeOffset CreatedAt, string? AssignedOperatorName = null);
 public sealed record ControlPlaneInquiryPage(IReadOnlyList<ControlPlaneInquirySummary> Items, int TotalCount, int Page, int PageSize);
 public sealed class ControlPlaneInquiryException(string code, bool conflict = false) : Exception(code)
 {
@@ -18,7 +18,7 @@ public sealed class ControlPlaneInquiryException(string code, bool conflict = fa
 public interface IControlPlaneInquiryService
 {
     Task SubmitPublicAsync(string idempotencyKey, PublicControlPlaneInquiryRequest request, CancellationToken cancellationToken = default);
-    Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, Guid actorId = default, CancellationToken cancellationToken = default);
 }
 
 public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource, TimeProvider clock) : IControlPlaneInquiryService
@@ -78,7 +78,7 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, Guid actorId = default, CancellationToken cancellationToken = default)
     {
         if (page < 1 || page > 100_000 || pageSize is < 1 or > 100) throw new ControlPlaneInquiryException("platform.pagination_invalid");
         if (requestType is not null && requestType is not ("Contact" or "Demo" or "Trial")) throw new ControlPlaneInquiryException("public.inquiry.request_type_invalid");
@@ -88,14 +88,20 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
         const string from = " from platform.control_plane_inquiry i join platform.control_plane_customer c on c.id=i.customer_id where i.source='Website' and ($1::text is null or i.request_type=$1) and ($2::text is null or c.stage=$2) and ($3::uuid is null or c.assigned_operator_id=$3) and ($4::text is null or i.contact_name_snapshot ilike '%'||$4||'%' or coalesce(i.company_name_snapshot,'') ilike '%'||$4||'%' or coalesce(i.email_snapshot,'') ilike '%'||$4||'%' or coalesce(i.phone_snapshot,'') ilike '%'||$4||'%')";
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        if (actorId != Guid.Empty)
+        {
+            await using var scope = new NpgsqlCommand("select set_config('app.tenant_id',tenant_id::text,true) from platform.control_plane_operator where identity_id=$1 and status='Active'", connection, transaction);
+            scope.Parameters.AddWithValue(actorId);
+            if (await scope.ExecuteScalarAsync(cancellationToken) is null) throw new ControlPlaneInquiryException("control_plane.operator_authority_required");
+        }
         await using var count = new NpgsqlCommand("select count(*)" + from, connection, transaction);
         count.Parameters.AddWithValue((object?)requestType ?? DBNull.Value); count.Parameters.AddWithValue((object?)stage ?? DBNull.Value); count.Parameters.AddWithValue((object?)assignedOperatorId ?? DBNull.Value); count.Parameters.AddWithValue((object?)term ?? DBNull.Value);
         var total = Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-        await using var command = new NpgsqlCommand("select i.id,i.customer_id,i.contact_name_snapshot,i.company_name_snapshot,i.email_snapshot,i.phone_snapshot,i.request_type,i.note,c.stage,c.assigned_operator_id,(select count(*) from platform.control_plane_inquiry_duplicate_candidate d where d.inquiry_id=i.id),i.created_at" + from + " order by i.created_at desc,i.id desc limit $5 offset $6", connection, transaction);
+        await using var command = new NpgsqlCommand("select i.id,i.customer_id,i.contact_name_snapshot,i.company_name_snapshot,i.email_snapshot,i.phone_snapshot,i.request_type,i.note,c.stage,c.assigned_operator_id,(select count(*) from platform.control_plane_inquiry_duplicate_candidate d where d.inquiry_id=i.id),i.created_at,(select actor.name from platform.identity actor where actor.id=c.assigned_operator_id)" + from + " order by i.created_at desc,i.id desc limit $5 offset $6", connection, transaction);
         command.Parameters.AddWithValue((object?)requestType ?? DBNull.Value); command.Parameters.AddWithValue((object?)stage ?? DBNull.Value); command.Parameters.AddWithValue((object?)assignedOperatorId ?? DBNull.Value); command.Parameters.AddWithValue((object?)term ?? DBNull.Value); command.Parameters.AddWithValue(pageSize); command.Parameters.AddWithValue((page - 1) * pageSize);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var items = new List<ControlPlaneInquirySummary>();
-        while (await reader.ReadAsync(cancellationToken)) items.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9), reader.GetInt32(10), reader.GetFieldValue<DateTimeOffset>(11)));
+        while (await reader.ReadAsync(cancellationToken)) items.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetGuid(9), reader.GetInt32(10), reader.GetFieldValue<DateTimeOffset>(11), reader.IsDBNull(12) ? null : reader.GetString(12)));
         await reader.DisposeAsync(); await transaction.CommitAsync(cancellationToken);
         return new(items, total, page, pageSize);
     }
@@ -141,5 +147,5 @@ public sealed class NpgsqlControlPlaneInquiryService(NpgsqlDataSource dataSource
 public sealed class UnavailableControlPlaneInquiryService : IControlPlaneInquiryService
 {
     public Task SubmitPublicAsync(string idempotencyKey, PublicControlPlaneInquiryRequest request, CancellationToken cancellationToken = default) => throw new ControlPlaneInquiryException("public.inquiry.unavailable");
-    public Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, CancellationToken cancellationToken = default) => throw new ControlPlaneInquiryException("public.inquiry.unavailable");
+    public Task<ControlPlaneInquiryPage> ListAsync(string? search, string? requestType, string? stage, Guid? assignedOperatorId, int page, int pageSize, Guid actorId = default, CancellationToken cancellationToken = default) => throw new ControlPlaneInquiryException("public.inquiry.unavailable");
 }

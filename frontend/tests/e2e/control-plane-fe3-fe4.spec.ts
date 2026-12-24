@@ -75,10 +75,11 @@ async function loginRealUser(
     expect(changeRes.ok()).toBeTruthy();
   }
 
-  const secretCachePath = path.join(ARTIFACTS_DIR, ".worker-mfa-secret");
-  let mfaSecret: string | null = fs.existsSync(secretCachePath)
-    ? fs.readFileSync(secretCachePath, "utf8").trim()
-    : null;
+  let mfaSecret: string | null = process.env["TODIR_CONTROL_PLANE_ACCEPTANCE_MFA_SECRET"] ?? null;
+
+  if (loginBody.state === "VerifyMfa" && !mfaSecret) {
+    throw new Error("The scoped acceptance identity requires TODIR_CONTROL_PLANE_ACCEPTANCE_MFA_SECRET to complete MFA.");
+  }
 
   if (loginBody.state === "VerifyMfa" && loginBody.challengeToken && mfaSecret) {
     const csrfMfa = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
@@ -100,24 +101,23 @@ async function loginRealUser(
     const enrollRes = await page.request.post("/api/v1/auth/mfa/enroll", {
       headers: { "X-CSRF-TOKEN": csrf2 }
     });
-    if (enrollRes.ok()) {
-      const enrolled = (await enrollRes.json()) as {
-        enrollmentToken: string;
-        secretBase32: string;
-      };
-      mfaSecret = enrolled.secretBase32;
-      fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
-      fs.writeFileSync(secretCachePath, mfaSecret, "utf8");
-      const confirmCsrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
-      const confirmRes = await page.request.post("/api/v1/auth/mfa/confirm", {
-        data: {
-          enrollmentToken: enrolled.enrollmentToken,
-          code: generateTotp(mfaSecret)
-        },
-        headers: { "X-CSRF-TOKEN": confirmCsrf }
-      });
-      expect(confirmRes.ok()).toBeTruthy();
+    if (!enrollRes.ok()) {
+      throw new Error(`MFA enrollment failed: ${enrollRes.status()} ${await enrollRes.text()}`);
     }
+    const enrolled = (await enrollRes.json()) as {
+      enrollmentToken: string;
+      secretBase32: string;
+    };
+    mfaSecret = enrolled.secretBase32;
+    const confirmCsrf = ((await (await page.request.get("/api/v1/auth/csrf")).json()) as { token: string }).token;
+    const confirmRes = await page.request.post("/api/v1/auth/mfa/confirm", {
+      data: {
+        enrollmentToken: enrolled.enrollmentToken,
+        code: generateTotp(mfaSecret)
+      },
+      headers: { "X-CSRF-TOKEN": confirmCsrf }
+    });
+    expect(confirmRes.ok()).toBeTruthy();
   }
 
   await page.addInitScript(
@@ -139,10 +139,14 @@ async function loginRealUser(
 
 async function handleMfaDialogIfVisible(page: Page, mfaSecret: string | null): Promise<void> {
   const mfaInput = page.locator("#cp-mfa-step-up-code");
-  const appeared = await mfaInput.isVisible({ timeout: 2500 }).catch(() => false);
+  const appeared = await mfaInput.waitFor({ state: "visible", timeout: 8000 }).then(() => true).catch(() => false);
+  if (appeared && !mfaSecret) {
+    throw new Error("MFA step-up opened without the scoped acceptance secret.");
+  }
   if (appeared && mfaSecret) {
     await mfaInput.fill(generateTotp(mfaSecret));
     await page.getByTestId("submit-mfa-step-up-btn").click();
+    await expect(mfaInput).toBeHidden();
   }
 }
 
@@ -164,6 +168,12 @@ test.describe("REL-4 Control Plane FE-3 + FE-4 Real-Stack Acceptance", () => {
     fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
     const suffix = Date.now().toString().slice(-6);
     const mfaSecret = await loginRealUser(page, "control-plane-worker-acceptance@atlas.com", "ar");
+    const restrictionResponses: string[] = [];
+    page.on("response", async (response) => {
+      if (response.url().includes("/access-restriction")) {
+        restrictionResponses.push(`${response.status()} ${await response.text().catch(() => "")}`);
+      }
+    });
 
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -260,7 +270,7 @@ test.describe("REL-4 Control Plane FE-3 + FE-4 Real-Stack Acceptance", () => {
     await page.getByTestId("save-trial-settings-btn").click();
     await page.getByTestId("admin-trials-page").getByRole("button", { name: /الحالة/ }).click();
     await page.getByRole("option", { name: "نشط" }).click();
-    const trialRow = page.locator("tr", { hasText: custAContact }).first();
+    const trialRow = page.locator("tr", { hasText: custACompany }).first();
     await expect(trialRow).toBeVisible();
     await trialRow.getByRole("button", { name: "تمديد" }).click();
     const extendedDate = new Date(Date.now() + 21 * 86400_000).toISOString().slice(0, 10);
@@ -308,6 +318,11 @@ test.describe("REL-4 Control Plane FE-3 + FE-4 Real-Stack Acceptance", () => {
       await hidePwdBtnB.click();
     }
     await page.getByRole("button", { name: "إغلاق", exact: true }).click();
+    try {
+      await expect(page.getByTestId("admin-customer-profile-page").getByText("الوصول مسموح")).toBeVisible();
+    } catch {
+      throw new Error(`Access restriction read did not settle: ${restrictionResponses.join(" | ")}`);
+    }
 
     await page.getByTestId("open-issue-subscription-btn").click();
     await page.locator("#cp-sub-amount").fill("1500");
@@ -368,7 +383,7 @@ test.describe("REL-4 Control Plane FE-3 + FE-4 Real-Stack Acceptance", () => {
     await page.getByTestId("admin-language-toggle").click();
     await expect(page.getByTestId("admin-shell")).toHaveAttribute("dir", "ltr");
     await page.getByTestId("admin-collections-page").getByRole("button", { name: /Collection Status/i }).click();
-    await page.getByRole("option", { name: "Due", exact: true }).click();
+    await page.getByRole("option", { name: "Partially Paid", exact: true }).click();
     const collectionRow = page.locator("tr", { hasText: custBContact }).first();
     for (let i = 0; i < 5; i += 1) {
       if (await collectionRow.isVisible().catch(() => false)) break;

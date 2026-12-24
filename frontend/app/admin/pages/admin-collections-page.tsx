@@ -9,6 +9,7 @@ import {
   ErrorState,
   LoadingState,
   Pagination,
+  SearchField,
   Select,
   Table,
   TableBody,
@@ -63,6 +64,8 @@ export function AdminCollectionsPage(): React.JSX.Element {
   const [statusFilter, setStatusFilter] = useState("");
   const [dueBeforeFilter, setDueBeforeFilter] = useState("");
   const [currencyFilter, setCurrencyFilter] = useState("");
+  const [assigneeSearch, setAssigneeSearch] = useState("");
+  const [assigneePage, setAssigneePage] = useState(1);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -94,7 +97,9 @@ export function AdminCollectionsPage(): React.JSX.Element {
   const operatorsQuery = useControlPlaneAssignees(
     operatorId,
     permissionFingerprint,
-    canReadAssignees && policyOpen
+    canReadAssignees && policyOpen,
+    assigneeSearch,
+    assigneePage
   );
   const updatePolicyMutation = useUpdateReminderPolicyMutation(operatorId, permissionFingerprint);
 
@@ -383,13 +388,19 @@ export function AdminCollectionsPage(): React.JSX.Element {
             isRequired
           />
 
-          {canReadAssignees && (operatorsQuery.data?.length ?? 0) > 0 ? (
+          {canReadAssignees ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
               <span style={{ fontWeight: 600, fontSize: "0.875rem" }}>
                 {t("controlPlane:collections.reminderPolicy.recipientsLabel")}
               </span>
+              <SearchField
+                placeholder={t("controlPlane:operators.searchPlaceholder")}
+                ariaLabel={t("controlPlane:operators.searchPlaceholder")}
+                onSearch={(value) => { setAssigneeSearch(value); setAssigneePage(1); }}
+                isPending={operatorsQuery.isFetching}
+              />
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", maxHeight: "160px", overflowY: "auto" }}>
-                {(operatorsQuery.data ?? []).map((op) => {
+                {(operatorsQuery.data?.items ?? []).map((op) => {
                   const checked = selectedRecipients.includes(op.identityId);
                   return (
                     <label key={op.identityId} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}>
@@ -408,6 +419,11 @@ export function AdminCollectionsPage(): React.JSX.Element {
                     </label>
                   );
                 })}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <Button type="button" variant="secondary" size="compact" disabled={assigneePage <= 1} onClick={() => setAssigneePage((current) => current - 1)}>{t("common:pagination.previous")}</Button>
+                <span>{t("common:pagination.page", { page: assigneePage })}</span>
+                <Button type="button" variant="secondary" size="compact" disabled={assigneePage * 25 >= (operatorsQuery.data?.totalCount ?? 0)} onClick={() => setAssigneePage((current) => current + 1)}>{t("common:pagination.next")}</Button>
               </div>
             </div>
           ) : null}

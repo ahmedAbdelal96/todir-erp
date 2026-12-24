@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Dialog,
+  SearchField,
   Select,
   TextField
 } from "../../../components/primitives/index.ts";
@@ -77,10 +78,11 @@ export function IssueTrialDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
+  const [planSearch, setPlanSearch] = useState("");
   const plansQuery = useControlPlanePlans(
     operatorId,
     permissionFingerprint,
-    { active: true, publishedOnly: true, pageSize: 100 },
+    { active: true, publishedOnly: true, search: planSearch, pageSize: 25 },
     isOpen
   );
   const trialSettingsQuery = useControlPlaneTrialSettings(operatorId, permissionFingerprint, isOpen);
@@ -157,6 +159,12 @@ export function IssueTrialDialog({
           </Alert>
         ) : null}
 
+        <SearchField
+          placeholder={t("controlPlane:plans.searchPlaceholder")}
+          ariaLabel={t("controlPlane:plans.searchPlaceholder")}
+          onSearch={setPlanSearch}
+          isPending={plansQuery.isFetching}
+        />
         <Select
           label={t("controlPlane:trials.form.plan")}
           selectedKey={planId}
@@ -230,10 +238,11 @@ export function IssueSubscriptionDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
+  const [planSearch, setPlanSearch] = useState("");
   const plansQuery = useControlPlanePlans(
     operatorId,
     permissionFingerprint,
-    { active: true, publishedOnly: true, pageSize: 100 },
+    { active: true, publishedOnly: true, search: planSearch, pageSize: 25 },
     isOpen
   );
   const issueMutation = useIssueSubscriptionMutation(operatorId, permissionFingerprint);
@@ -323,6 +332,12 @@ export function IssueSubscriptionDialog({
           </Alert>
         ) : null}
 
+        <SearchField
+          placeholder={t("controlPlane:plans.searchPlaceholder")}
+          ariaLabel={t("controlPlane:plans.searchPlaceholder")}
+          onSearch={setPlanSearch}
+          isPending={plansQuery.isFetching}
+        />
         <Select
           label={t("controlPlane:subscriptions.form.plan")}
           selectedKey={planId}
@@ -414,10 +429,11 @@ export function ConvertTrialDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
+  const [planSearch, setPlanSearch] = useState("");
   const plansQuery = useControlPlanePlans(
     operatorId,
     permissionFingerprint,
-    { active: true, publishedOnly: true, pageSize: 100 },
+    { active: true, publishedOnly: true, search: planSearch, pageSize: 25 },
     Boolean(trial)
   );
   const convertMutation = useConvertTrialMutation(operatorId, permissionFingerprint);
@@ -490,6 +506,12 @@ export function ConvertTrialDialog({
       <form onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         {error ? <Alert variant="danger" title={t("common:states.error")}>{error}</Alert> : null}
 
+        <SearchField
+          placeholder={t("controlPlane:plans.searchPlaceholder")}
+          ariaLabel={t("controlPlane:plans.searchPlaceholder")}
+          onSearch={setPlanSearch}
+          isPending={plansQuery.isFetching}
+        />
         <Select
           label={t("controlPlane:trials.form.plan")}
           selectedKey={planId}
@@ -750,10 +772,11 @@ export function AmendSubscriptionDialog({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation(["controlPlane", "common"]);
   const { operatorId, permissionFingerprint } = useAdminOutletContext();
+  const [planSearch, setPlanSearch] = useState("");
   const plansQuery = useControlPlanePlans(
     operatorId,
     permissionFingerprint,
-    { active: true, publishedOnly: true, pageSize: 100 },
+    { active: true, publishedOnly: true, search: planSearch, pageSize: 25 },
     Boolean(subscription)
   );
   const amendMutation = useAmendSubscriptionMutation(operatorId, permissionFingerprint);
@@ -821,6 +844,12 @@ export function AmendSubscriptionDialog({
         >
           {error ? <Alert variant="danger" title={t("common:states.error")}>{error}</Alert> : null}
 
+          <SearchField
+            placeholder={t("controlPlane:plans.searchPlaceholder")}
+            ariaLabel={t("controlPlane:plans.searchPlaceholder")}
+            onSearch={setPlanSearch}
+            isPending={plansQuery.isFetching}
+          />
           <Select
             label={t("controlPlane:subscriptions.amendModal.plan")}
             selectedKey={planId}

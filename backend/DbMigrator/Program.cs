@@ -116,9 +116,13 @@ if (connection is null)
 await using var ownedConnection = connection;
 if (seedControlPlaneDevelopment)
 {
-    if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") || !string.Equals(connection.Database, "todir", StringComparison.OrdinalIgnoreCase))
+    var disposableAcceptance = string.Equals(Environment.GetEnvironmentVariable("TODIR_ACCEPTANCE_DISPOSABLE"), "true", StringComparison.Ordinal)
+        && string.Equals(connection.Database, Environment.GetEnvironmentVariable("TODIR_ACCEPTANCE_DATABASE"), StringComparison.Ordinal)
+        && connection.Database.StartsWith("acceptance_", StringComparison.Ordinal);
+    if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") ||
+        (!string.Equals(connection.Database, "todir", StringComparison.OrdinalIgnoreCase) && !disposableAcceptance))
     {
-        Console.Error.WriteLine("Control Plane development seed rejected the target. Expected local PostgreSQL database todir; no seed data was written.");
+        Console.Error.WriteLine("Control Plane development seed rejected the target. Expected local todir or the runner-owned disposable acceptance database; no seed data was written.");
         return 2;
     }
     var summary = await ControlPlaneDevelopmentSeed.RunAsync(connection);
@@ -778,6 +782,8 @@ static int MigrationPriority(string fileName) => fileName switch
     _ when fileName.Equals("platform-kernel-forward-fix-tenant-data-export.sql", StringComparison.Ordinal) => 110,
     _ when fileName.Equals("platform-kernel-forward-fix-control-plane-customer-provisioning.sql", StringComparison.Ordinal) => 111,
     _ when fileName.Equals("platform-kernel-forward-fix-control-plane-last-admin-guard.sql", StringComparison.Ordinal) => 112,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-admin-serialization.sql", StringComparison.Ordinal) => 113,
+    _ when fileName.Equals("platform-kernel-forward-fix-control-plane-membership-guard.sql", StringComparison.Ordinal) => 114,
     // OAuth scope data depends on the OpenIddict store tables during a fresh
     // bootstrap; keep the table foundation ahead of its data correction.
     _ when fileName.Equals("platform-kernel-forward-fix-openiddict.sql", StringComparison.Ordinal) => 4,

@@ -59,6 +59,15 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+            // Membership revocation can remove the last operator's ability to sign in.
+            if (await LoadTenantForUpdateAsync(connection, transaction, tenantId, cancellationToken) is null) return false;
+            await using (var lastAdmin = new NpgsqlCommand("select exists(select 1 from platform.membership m join platform.control_plane_operator o on o.identity_id=m.identity_id and o.tenant_id=m.tenant_id join platform.control_plane_operator_permission p on p.identity_id=o.identity_id join platform.identity i on i.id=m.identity_id and i.tenant_id=m.tenant_id where m.tenant_id=$1 and m.id=$2 and m.status='Active' and i.status='Active' and o.status='Active' and p.permission_code='control_plane.operator.manage') and not exists(select 1 from platform.membership m join platform.control_plane_operator o on o.identity_id=m.identity_id and o.tenant_id=m.tenant_id join platform.control_plane_operator_permission p on p.identity_id=o.identity_id join platform.identity i on i.id=m.identity_id and i.tenant_id=m.tenant_id where m.tenant_id=$1 and m.id<>$2 and m.status='Active' and i.status='Active' and o.status='Active' and p.permission_code='control_plane.operator.manage')", connection, transaction))
+            {
+                lastAdmin.Parameters.AddWithValue(tenantId.Value);
+                lastAdmin.Parameters.AddWithValue(membershipId);
+                if (await lastAdmin.ExecuteScalarAsync(cancellationToken) is true)
+                    throw new InvalidOperationException("control_plane.last_operator_admin_protected");
+            }
             await using var command = new NpgsqlCommand("update platform.membership set status='Revoked',version=version+1 where tenant_id=$1 and id=$2 and status='Active' returning identity_id", connection, transaction);
             command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(membershipId);
             var identity = await command.ExecuteScalarAsync(cancellationToken);
@@ -200,6 +209,8 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
     public async Task<bool> SetActiveAsync(TenantId tenantId, IdentityId identityId, bool active, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken); await using var transaction = await connection.BeginTransactionAsync(cancellationToken); await SetTenantAsync(connection, transaction, tenantId, cancellationToken);
+        // Serialize identity availability with operator permission changes for this platform tenant.
+        if (await LoadTenantForUpdateAsync(connection, transaction, tenantId, cancellationToken) is null) return false;
         string? priorStatus;
         await using (var lockIdentity = new NpgsqlCommand("select status from platform.identity where tenant_id=$1 and id=$2 and status<>'Revoked' for update", connection, transaction))
         {
@@ -207,9 +218,16 @@ public sealed class NpgsqlUserAccountAdminStore(NpgsqlDataSource dataSource, IAu
             priorStatus = (string?)await lockIdentity.ExecuteScalarAsync(cancellationToken);
         }
         if (priorStatus is null) { await transaction.CommitAsync(cancellationToken); return false; }
+        if (!active && priorStatus == "Active")
+        {
+            await using var lastAdmin = new NpgsqlCommand("select exists(select 1 from platform.control_plane_operator o join platform.control_plane_operator_permission p on p.identity_id=o.identity_id join platform.identity i on i.id=o.identity_id and i.tenant_id=o.tenant_id join platform.membership m on m.identity_id=i.id and m.tenant_id=i.tenant_id where o.tenant_id=$1 and o.identity_id=$2 and o.status='Active' and m.status='Active' and p.permission_code='control_plane.operator.manage') and not exists(select 1 from platform.control_plane_operator o join platform.control_plane_operator_permission p on p.identity_id=o.identity_id join platform.identity i on i.id=o.identity_id and i.tenant_id=o.tenant_id join platform.membership m on m.identity_id=i.id and m.tenant_id=i.tenant_id where o.tenant_id=$1 and o.identity_id<>$2 and o.status='Active' and i.status='Active' and m.status='Active' and p.permission_code='control_plane.operator.manage')", connection, transaction);
+            lastAdmin.Parameters.AddWithValue(tenantId.Value);
+            lastAdmin.Parameters.AddWithValue(identityId.Value);
+            if (await lastAdmin.ExecuteScalarAsync(cancellationToken) is true)
+                throw new InvalidOperationException("control_plane.last_operator_admin_protected");
+        }
         if (active && priorStatus != "Active")
         {
-            _ = await LoadTenantForUpdateAsync(connection, transaction, tenantId, cancellationToken);
             await EnforceUserLimitAsync(connection, transaction, tenantId, cancellationToken);
         }
         await using var command = new NpgsqlCommand("update platform.identity set status = $1, security_stamp = $2, version = version + 1 where tenant_id = $3 and id = $4 and status <> 'Revoked'", connection, transaction); command.Parameters.AddWithValue(active ? "Active" : "Suspended"); command.Parameters.AddWithValue(Guid.CreateVersion7()); command.Parameters.AddWithValue(tenantId.Value); command.Parameters.AddWithValue(identityId.Value); var changed = await command.ExecuteNonQueryAsync(cancellationToken) == 1;

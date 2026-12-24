@@ -26,8 +26,10 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
         using var factory = CreateFactory();
         var configuration = factory.Services.GetRequiredService<IConfiguration>();
         var defaultPassword = SeedPassword(configuration);
+        var acceptancePassword = Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_ACCEPTANCE_PASSWORD") ?? defaultPassword;
+        var tenantSeedPassword = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD") ?? defaultPassword;
         using var operatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_ACCEPTANCE_PASSWORD") ?? defaultPassword, defaultPassword);
+        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", acceptancePassword, acceptancePassword);
         var mfaSecret = await EnrollMfaAsync(operatorClient);
         using var operatorSession = await operatorClient.GetAsync("/api/v1/admin/session");
         EnsureStatus(operatorSession, HttpStatusCode.OK, "The Development operator did not authenticate for commercial acceptance.");
@@ -74,6 +76,14 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             Assert.Equal(1, agreement.GetProperty("planVersion").GetInt32());
             Assert.Equal(87.50m, agreement.GetProperty("agreedAmount").GetDecimal());
             Assert.Equal(basicPlan.Id, agreement.GetProperty("planId").GetGuid());
+            Assert.Equal(basicPlan.NameEn, agreement.GetProperty("planName").GetString());
+            Assert.Equal(basicPlan.NameAr, agreement.GetProperty("planNameAr").GetString());
+        }
+        using (var exactAgreement = await operatorClient.GetAsync($"/api/v1/admin/subscriptions/{directSubscription.Id}"))
+        {
+            EnsureStatus(exactAgreement, HttpStatusCode.OK, "The accepted agreement could not be retrieved by its exact ID.");
+            using var agreement = JsonDocument.Parse(await exactAgreement.Content.ReadAsStreamAsync());
+            Assert.Equal(basicPlan.NameEn, agreement.RootElement.GetProperty("planName").GetString());
         }
         using (var hidden = await SendAsync(operatorClient, HttpMethod.Put, $"/api/v1/admin/plans/{basicPlan.Id}", PlanBody(editedPlan with { Active = false }, editedPlan.RowVersion + 1)))
             EnsureStatus(hidden, HttpStatusCode.OK, "Hiding a package failed.");
@@ -184,6 +194,13 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
             var row = rows.RootElement.EnumerateArray().Single();
             AssertDateClose(negotiated.ValidUntil, row.GetProperty("validUntil").GetDateTimeOffset());
             Assert.Equal("Active", row.GetProperty("status").GetString());
+            AssertDateClose(nextTermStart, row.GetProperty("nextRenewalStartsAt").GetDateTimeOffset());
+        }
+        using (var exactRenewal = await operatorClient.GetAsync($"/api/v1/admin/subscriptions/{negotiated.Id}"))
+        {
+            EnsureStatus(exactRenewal, HttpStatusCode.OK, "Scheduled renewal could not be retrieved by exact subscription ID.");
+            using var row = JsonDocument.Parse(await exactRenewal.Content.ReadAsStreamAsync());
+            AssertDateClose(nextTermStart, row.RootElement.GetProperty("nextRenewalStartsAt").GetDateTimeOffset());
         }
         var scheduledHistory = await ReadRenewalStateAsync(factory.Services.GetRequiredService<NpgsqlDataSource>(), negotiated.Id, $"b06-scheduled-{suffix}");
         Assert.Equal("Scheduled", scheduledHistory.Status);
@@ -349,7 +366,7 @@ public sealed class ControlPlaneCommercialLifecycleAcceptanceTests
         Assert.Equal(2, inquiryRows.RootElement.GetProperty("totalCount").GetInt32());
         Assert.All(capturedInquiries, item => Assert.Equal(prospectId, item.GetProperty("customerId").GetGuid()));
         using var sellerAdmin = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await LoginAsync(sellerAdmin, "admin@atlas.com", defaultPassword, defaultPassword);
+        await LoginAsync(sellerAdmin, "admin@atlas.com", tenantSeedPassword, tenantSeedPassword);
         using var sellerContextResponse = await sellerAdmin.GetAsync("/api/v1/session/context");
         EnsureStatus(sellerContextResponse, HttpStatusCode.OK, "Seller tenant development administrator could not be loaded.");
         using var sellerContext = JsonDocument.Parse(await sellerContextResponse.Content.ReadAsStreamAsync());

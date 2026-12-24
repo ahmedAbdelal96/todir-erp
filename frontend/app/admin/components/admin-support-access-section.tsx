@@ -129,7 +129,7 @@ export function AdminSupportAccessSection({
 
   const operatorNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const op of operatorsQuery.data ?? []) {
+    for (const op of operatorsQuery.data?.items ?? []) {
       map.set(op.identityId, op.name);
     }
     return map;

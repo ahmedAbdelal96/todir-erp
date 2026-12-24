@@ -18,6 +18,7 @@ namespace KernelIntegrationTests;
 public sealed class ControlPlaneAccessLifecycleAcceptanceTests
 {
     private static readonly string[] DashboardPermission = ["control_plane.dashboard.read"];
+    private static readonly string[] NewOperatorPermissions = ["control_plane.dashboard.read", "control_plane.customer.read"];
 
     [Fact]
     public async Task A01TenantAdministratorIsDeniedFromAdminApi()
@@ -37,14 +38,77 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         using var factory = CreateFactory();
         var configuration = factory.Services.GetRequiredService<IConfiguration>();
         var password = Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_ACCEPTANCE_PASSWORD") ?? GetSeedPassword(configuration);
-        var initialPassword = GetSeedPassword(configuration);
-
         using var operatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", password, initialPassword);
+        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", password, password);
         using var operatorSession = await operatorClient.GetAsync("/api/v1/admin/session");
         Assert.Equal(HttpStatusCode.OK, operatorSession.StatusCode);
         using var operatorPayload = JsonDocument.Parse(await operatorSession.Content.ReadAsStreamAsync());
         Assert.True(operatorPayload.RootElement.GetProperty("permissions").GetArrayLength() > 0);
+        using var noJobRun = await operatorClient.GetAsync("/api/v1/admin/operations/jobs/control-plane-expiry");
+        Assert.Equal(HttpStatusCode.NoContent, noJobRun.StatusCode);
+    }
+
+    [Fact]
+    public async Task A11OwnerCreatesOperatorAndControlsItsPermissionLifecycle()
+    {
+        using var factory = CreateFactory();
+        var password = Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_ACCEPTANCE_PASSWORD")
+            ?? GetSeedPassword(factory.Services.GetRequiredService<IConfiguration>());
+        using var owner = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await LoginAsync(owner, "control-plane-operator@atlas.com", password, password);
+        var mfaSecret = await EnrollMfaAsync(owner);
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var prefix = $"cpnew{suffix}";
+        using var create = await SendOperatorAsync(owner, HttpMethod.Post, "/api/v1/admin/operators", new
+        {
+            name = $"Operator {suffix}", emailPrefix = prefix,
+            permissionCodes = NewOperatorPermissions,
+            reason = "Add a scoped operator for acceptance"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        using var created = JsonDocument.Parse(await create.Content.ReadAsStreamAsync());
+        var identityId = created.RootElement.GetProperty("id").GetGuid();
+        var email = created.RootElement.GetProperty("email").GetString()!;
+        var temporaryPassword = created.RootElement.GetProperty("temporaryPassword").GetString()!;
+        Assert.False(created.RootElement.GetProperty("assignmentPending").GetBoolean());
+        Assert.EndsWith("@atlas.com", email, StringComparison.Ordinal);
+
+        using var employee = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await LoginAsync(employee, email, temporaryPassword, temporaryPassword);
+        using var employeeSession = await employee.GetAsync("/api/v1/admin/session");
+        Assert.Equal(HttpStatusCode.OK, employeeSession.StatusCode);
+
+        using var narrow = await SendOperatorAsync(owner, HttpMethod.Put, $"/api/v1/admin/operators/{identityId}/permissions", new
+        {
+            expectedVersion = 1, permissionCodes = DashboardPermission, status = "Active", reason = "Narrow role after onboarding"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.OK, narrow.StatusCode);
+        using var staleSession = await employee.GetAsync("/api/v1/admin/session");
+        Assert.True(staleSession.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
+        using var narrowedEmployee = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await LoginAsync(narrowedEmployee, email, temporaryPassword, temporaryPassword);
+        using var deniedCustomer = await narrowedEmployee.GetAsync("/api/v1/admin/customers?page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedCustomer.StatusCode);
+        using var deniedAssignees = await narrowedEmployee.GetAsync("/api/v1/admin/operators/assignees?search=control&page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedAssignees.StatusCode);
+
+        using var suspend = await SendOperatorAsync(owner, HttpMethod.Put, $"/api/v1/admin/operators/{identityId}/permissions", new
+        {
+            expectedVersion = 2, permissionCodes = DashboardPermission, status = "Suspended", reason = "Suspend operator for acceptance"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.OK, suspend.StatusCode);
+        using var suspendedSession = await narrowedEmployee.GetAsync("/api/v1/admin/session");
+        Assert.True(suspendedSession.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
+
+        using var reactivate = await SendOperatorAsync(owner, HttpMethod.Put, $"/api/v1/admin/operators/{identityId}/permissions", new
+        {
+            expectedVersion = 3, permissionCodes = DashboardPermission, status = "Active", reason = "Reactivate operator for acceptance"
+        }, mfaSecret);
+        Assert.Equal(HttpStatusCode.OK, reactivate.StatusCode);
+        using var employeeAgain = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await LoginAsync(employeeAgain, email, temporaryPassword, temporaryPassword);
+        using var activeSession = await employeeAgain.GetAsync("/api/v1/admin/session");
+        Assert.Equal(HttpStatusCode.OK, activeSession.StatusCode);
     }
 
     [Fact]
@@ -55,7 +119,7 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         var password = Environment.GetEnvironmentVariable("TODIR_CONTROL_PLANE_ACCEPTANCE_PASSWORD") ?? GetSeedPassword(configuration);
         var normalPassword = GetSeedPassword(configuration);
         using var operatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", password, normalPassword);
+        await LoginAsync(operatorClient, "control-plane-operator@atlas.com", password, password);
         var mfaSecret = await EnrollMfaAsync(operatorClient);
         using var tenantB = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         await LoginAsync(tenantB, "admin@atlas.com", normalPassword, normalPassword);
@@ -176,9 +240,15 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, expiredAdminContact.StatusCode);
         using var blockOrdinary = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         await LoginAsync(blockOrdinary, ordinaryEmail, normalPassword, normalPassword);
+        using var unrestrictedRead = await operatorClient.GetAsync($"/api/v1/admin/tenants/{tenantId}/access-restriction");
+        Assert.Equal(HttpStatusCode.NoContent, unrestrictedRead.StatusCode);
         var block = await SendOperatorAsync(operatorClient, HttpMethod.Put, $"/api/v1/admin/tenants/{tenantId}/access-restriction", new { expectedVersion = 0, blocked = true, reason = "Mission A access restriction proof" }, mfaSecret);
         var blockBody = await block.Content.ReadAsStringAsync();
         Assert.True(block.IsSuccessStatusCode, $"Manual block API failed: HTTP {(int)block.StatusCode}; {blockBody}");
+        using var blockedRead = await operatorClient.GetAsync($"/api/v1/admin/tenants/{tenantId}/access-restriction");
+        Assert.Equal(HttpStatusCode.OK, blockedRead.StatusCode);
+        using (var blockedReadBody = JsonDocument.Parse(await blockedRead.Content.ReadAsStringAsync()))
+            Assert.Equal("Blocked", blockedReadBody.RootElement.GetProperty("status").GetString());
         using var blockedAdminSession = await expiredAdmin.GetAsync("/api/v1/session");
         Assert.True(blockedAdminSession.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"Blocked company administrator remained authorized: HTTP {(int)blockedAdminSession.StatusCode}");
         using var blockedOrdinarySession = await blockOrdinary.GetAsync("/api/v1/session/context");
@@ -282,7 +352,8 @@ public sealed class ControlPlaneAccessLifecycleAcceptanceTests
     });
 
     private static string GetSeedPassword(IConfiguration configuration) =>
-        configuration["Seed:DefaultPassword"]
+        Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD")
+        ?? configuration["Seed:DefaultPassword"]
         ?? throw new InvalidOperationException("The approved Development authentication secret is unavailable.");
 
     private static async Task<string> EnrollMfaAsync(HttpClient client)

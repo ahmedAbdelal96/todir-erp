@@ -25,11 +25,13 @@ import { StatusBadge } from "../../../components/fields/index.ts";
 import { useAdminOutletContext } from "../shell/admin-shell.tsx";
 import {
   useControlPlaneOperatorDirectory,
+  useCreateOperatorMutation,
   useUpdateOperatorPermissionsMutation
 } from "../hooks/use-control-plane-queries.ts";
 import {
   extractControlPlaneErrorCode,
   getControlPlaneErrorMessageKey,
+  type CreatedControlPlaneOperator,
   type ControlPlaneOperatorSummary
 } from "../services/control-plane-api.ts";
 import { AdminMfaStepUpDialog } from "../components/admin-mfa-step-up-dialog.tsx";
@@ -98,6 +100,14 @@ export function AdminOperatorsPage(): React.JSX.Element {
   );
 
   const updateMutation = useUpdateOperatorPermissionsMutation(operatorId, permissionFingerprint);
+  const createMutation = useCreateOperatorMutation(operatorId, permissionFingerprint);
+
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmailPrefix, setNewEmailPrefix] = useState("");
+  const [newPermissions, setNewPermissions] = useState<readonly string[]>(["control_plane.dashboard.read"]);
+  const [createdOperator, setCreatedOperator] = useState<CreatedControlPlaneOperator | null>(null);
+  const [showTemporaryPassword, setShowTemporaryPassword] = useState(false);
 
   const [editingOp, setEditingOp] = useState<ControlPlaneOperatorSummary | null>(null);
   const [editStatus, setEditStatus] = useState<"Active" | "Suspended" | "Revoked">("Active");
@@ -124,6 +134,52 @@ export function AdminOperatorsPage(): React.JSX.Element {
       setEditPermissions((prev) => Array.from(new Set([...prev, code])));
     } else {
       setEditPermissions((prev) => prev.filter((item) => item !== code));
+    }
+  };
+
+  const submitCreate = async (name: string, emailPrefix: string, permissionCodes: readonly string[]) => {
+    setFormError(null);
+    try {
+      const created = await createMutation.mutateAsync({
+        name: name.trim(),
+        emailPrefix: emailPrefix.trim(),
+        permissionCodes,
+        reason: t("controlPlane:operators.createAuditReason")
+      });
+      setCreatedOperator(created);
+      setIsCreateOpen(false);
+      setNewName("");
+      setNewEmailPrefix("");
+      setNewPermissions(["control_plane.dashboard.read"]);
+      setShowTemporaryPassword(false);
+    } catch (err) {
+      if (extractControlPlaneErrorCode(err) === "auth.mfa_step_up_required") {
+        setMfaPending(() => () => submitCreate(name, emailPrefix, permissionCodes));
+        return;
+      }
+      setFormError(t(getControlPlaneErrorMessageKey(err)));
+    }
+  };
+
+  const retryPendingAssignment = async (created: CreatedControlPlaneOperator) => {
+    setFormError(null);
+    try {
+      const updated = await updateMutation.mutateAsync({
+        identityId: created.id,
+        request: {
+          expectedVersion: 0,
+          permissionCodes: created.permissionCodes,
+          status: "Active",
+          reason: t("controlPlane:operators.createAuditReason")
+        }
+      });
+      setCreatedOperator({ ...created, assignmentPending: false, status: "Active", version: updated.version });
+    } catch (err) {
+      if (extractControlPlaneErrorCode(err) === "auth.mfa_step_up_required") {
+        setMfaPending(() => () => retryPendingAssignment(created));
+        return;
+      }
+      setFormError(t(getControlPlaneErrorMessageKey(err)));
     }
   };
 
@@ -167,6 +223,7 @@ export function AdminOperatorsPage(): React.JSX.Element {
       <ListPage
         title={t("controlPlane:operators.title")}
         subtitle={t("controlPlane:operators.subtitle")}
+        primaryAction={{ label: t("controlPlane:operators.createAction"), onClick: () => { setFormError(null); setIsCreateOpen(true); } }}
       >
         {feedbackBanner ? (
           <Alert variant="success" title={t("controlPlane:operators.title")}>
@@ -294,6 +351,65 @@ export function AdminOperatorsPage(): React.JSX.Element {
           )}
         </Surface>
       </ListPage>
+
+      <Dialog
+        isOpen={isCreateOpen}
+        onOpenChange={(open) => { if (!open) setIsCreateOpen(false); }}
+        title={t("controlPlane:operators.createDialogTitle")}
+        size="large"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!newName.trim() || !newEmailPrefix.trim() || newPermissions.length === 0) {
+              setFormError(t("controlPlane:operators.createRequired"));
+              return;
+            }
+            void submitCreate(newName, newEmailPrefix, newPermissions);
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
+        >
+          {formError ? <Alert variant="danger" title={t("common:states.error")}>{formError}</Alert> : null}
+          <TextField label={t("controlPlane:operators.newNameLabel")} value={newName} onChange={setNewName} required />
+          <TextField label={t("controlPlane:operators.emailPrefixLabel")} value={newEmailPrefix} onChange={setNewEmailPrefix} required />
+          <div>
+            <div style={{ fontWeight: 600, marginBottom: "0.5rem" }}>{t("controlPlane:operators.permissionsLabel")}</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.45rem", maxHeight: "260px", overflowY: "auto", padding: "0.5rem", border: "1px solid var(--color-border-default)", borderRadius: "6px" }}>
+              {SELLER_PERMISSION_CATALOG.map((code) => (
+                <label key={code} style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.85rem", cursor: "pointer" }}>
+                  <input type="checkbox" checked={newPermissions.includes(code)} onChange={(event) => setNewPermissions((current) => event.target.checked ? [...current, code] : current.filter((item) => item !== code))} />
+                  <span>{t(`controlPlane:operators.permissionLabels.${code}`, { defaultValue: code })}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+            <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>{t("common:actions.cancel")}</Button>
+            <Button type="submit" variant="primary" disabled={createMutation.isPending} data-testid="create-operator-submit">{t("controlPlane:operators.createAction")}</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        isOpen={Boolean(createdOperator)}
+        onOpenChange={(open) => { if (!open) { setCreatedOperator(null); setShowTemporaryPassword(false); } }}
+        title={t("controlPlane:operators.createdTitle")}
+      >
+        {createdOperator ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <Alert variant={createdOperator.assignmentPending ? "warning" : "success"} title={t("controlPlane:operators.createdTitle")}>{t(createdOperator.assignmentPending ? "controlPlane:operators.pendingAssignment" : "controlPlane:operators.createdNotice")}</Alert>
+            <div><strong>{createdOperator.name}</strong><br /><BidiText>{createdOperator.email}</BidiText></div>
+            <div>
+              <div style={{ fontWeight: 600, marginBottom: "0.5rem" }}>{t("controlPlane:operators.temporaryPasswordLabel")}</div>
+              <code dir="ltr" data-testid="operator-temporary-password" style={{ display: "block", padding: "0.75rem", border: "1px solid var(--color-border-default)", borderRadius: "6px", overflowWrap: "anywhere" }}>{showTemporaryPassword ? createdOperator.temporaryPassword : "••••••••••••"}</code>
+              <Button type="button" variant="secondary" size="compact" onClick={() => setShowTemporaryPassword((shown) => !shown)}>{t(showTemporaryPassword ? "controlPlane:operators.hidePassword" : "controlPlane:operators.showPassword")}</Button>
+            </div>
+            {createdOperator.assignmentPending ? <Button type="button" variant="primary" onClick={() => void retryPendingAssignment(createdOperator)}>{t("controlPlane:operators.retryAssignment")}</Button> : null}
+            {formError ? <Alert variant="danger" title={t("common:states.error")}>{formError}</Alert> : null}
+            <Button type="button" variant="secondary" onClick={() => { setCreatedOperator(null); setShowTemporaryPassword(false); }}>{t("common:actions.close")}</Button>
+          </div>
+        ) : null}
+      </Dialog>
 
       <Dialog
         isOpen={Boolean(editingOp)}
