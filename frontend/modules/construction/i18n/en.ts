@@ -25,8 +25,9 @@ export const en = {
     periodStart: "Period start", periodEnd: "Period end", externalReference: "External certificate reference",
     mode: "Entry basis", requestedQuantity: "Requested quantity", acceptedQuantity: "Accepted quantity",
     requestedAmount: "Requested amount", acceptedAmount: "Accepted amount", previousQuantity: "Previously certified",
+    eligibleCostSources: "Eligible managed cost sources",
     currentQuantity: "Current quantity", grossAmount: "Gross amount", adjustmentTotal: "Adjustments", netAmount: "Net amount",
-    amount: "Amount", payment: "Payment", reason: "Reason", sourceName: "Source file or workbook",
+    amount: "Amount", unallocatedAmount: "Unallocated remainder", payment: "Payment", reason: "Reason", sourceName: "Source file or workbook",
     rowKey: "Source row reference", lines: "Lines", adjustments: "Commercial adjustments", rows: "Opening rows",
     estimatedCost: "Estimated cost", sellingAmount: "Selling amount", ownerInvoice: "Linked invoice", coverage: "Source coverage",
     readAt: "Last refreshed", category: "Category", sourceCount: "Source records", sourceUpdatedAt: "Source updated", source: "Source", sourceDetails: "Source details", page: "Page",
@@ -47,7 +48,7 @@ export const en = {
     Retention: "Retention", RetentionRelease: "Retention release", AdvanceRecovery: "Advance recovery", Deduction: "Deduction", Addition: "Addition",
     Receipt: "Receipt attribution", Advance: "Employee advance reference", ManagedSpend: "Managed spend", Observation: "External payment observation",
     ContractLine: "Contract line", CertifiedQuantity: "Previously certified quantity", CertifiedValue: "Previously certified value",
-    Receivable: "Receivable", Payable: "Payable", PurchaseOrder: "Approved purchase order", SupplierInvoice: "Supplier invoice", InventoryOperation: "Confirmed stock movement"
+    Receivable: "Receivable", Payable: "Payable", AdvanceReference: "Historical advance reference", PurchaseOrder: "Approved purchase order", SupplierInvoice: "Supplier invoice", InventoryOperation: "Confirmed stock movement"
   },
   states: {
     Draft: "Draft", Issued: "Issued", Awarded: "Awarded", Active: "Active", Recorded: "Recorded",
@@ -105,6 +106,12 @@ export const en = {
     oneItemPerLine: "Enter one item per line.", handoverEvidenceOptional: "Attach verified supporting files when available. A file is recorded only after platform security checks.",
     noneRecorded: "None recorded", noHandoverDocuments: "No documents attached", handoverEvidenceUnverified: "A selected document is not verified and ready.", handoverUploadFailed: "The document could not be uploaded.", handoverUploadUnavailable: "Document storage is unavailable. Try again later.",
     commercialOnly: "Commercial calculation only. Financial posting requires the applicable approved policy.",
+    openingAdvanceReferenceHint: "Historical advance reference only. This does not record a payment, cash movement, receivable, payable or journal.",
+    feeBasisHint: "Select each recorded managed spend source included in this fee. Unselected sources are excluded.",
+    feeSourcesRestricted: "Your role cannot read the cost sources needed for this calculation.",
+    noEligibleCostSources: "No recorded managed spend sources are available for this contract.",
+    feeSourceAlreadyClaimed: "Already included in a certified claim",
+    standaloneMeasurementHint: "Record the measured site work without assigning it to a contract package. This does not create a claim or financial posting.",
     correction: "The original remains in the record. Provide a reason for the correction.",
     pasteHint: "Paste tab-separated rows in this order. Section, description, quantity, material rate, labor rate, equipment rate, subcontract rate, overhead rate, selling rate.",
     handoff: "This creates or links a source-aware invoice draft. It does not post a financial transaction.",
@@ -119,6 +126,9 @@ export const en = {
     importHint: "Paste rows with a header, or select a CSV or tab-separated file. Map each field to its source column before validation.",
     importRowError: "Check this row and its mapped values.", importRowValid: "Valid", noColumn: "No column",
     stale: "This statement may be out of date. Refresh to check the latest sources.",
-    reconcileOwner: "Match every receivable and payable to its finalized Subledger row. The source reference, currency, amount and party must agree. Links are permanent."
+    reconcileOwner: "Match every receivable and payable to its finalized Subledger row. The source reference, currency, amount and party must agree. Links are permanent.",
+    assignmentCapacitySummary: "Assigned quantity plus this assignment against the contract line limit:",
+    assignmentCapacityExceeded: "This split exceeds the contract line quantity. Review overlapping assignments before saving:",
+    assignmentCapacityUnavailable: "Assignment totals could not be checked. Retry before continuing."
   }
 } as const;

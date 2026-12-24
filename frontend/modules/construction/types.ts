@@ -55,6 +55,7 @@ export interface CertificateLine {
   acceptedQuantity?: Decimal;
   requestedAmount?: Decimal;
   acceptedAmount?: Decimal;
+  eligibleFundingIds?: string[];
   previousQuantity?: Decimal;
   currentQuantity?: Decimal;
   grossAmount?: Decimal;
@@ -98,6 +99,7 @@ export interface ConstructionDetails {
   estimatedCost?: Decimal;
   sellingAmount?: Decimal;
   amount?: Decimal;
+  unallocatedAmount?: Decimal;
   paymentId?: string;
   sourceName?: string;
   rows?: Array<{ rowKey: string; kind: string; contractLineId?: string; quantity?: Decimal; amount?: Decimal; currencyCode?: string; reference?: string }>;

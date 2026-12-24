@@ -516,6 +516,9 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var submitted = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(expense.Version), "submit", CancellationToken.None);
         Assert.Equal("NotRequired", submitted.ApprovalState);
         Assert.Null(submitted.ApprovalRequestId);
+        var finalized = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, expense.Id, new(submitted.Version), "finalize", CancellationToken.None);
+        Assert.Equal("Finalized", finalized.ExpenseState);
+        Assert.Equal("Posted", finalized.AccountingState);
     }
 
     [Fact(DisplayName = "PJ45 real Projects source event flows through local RabbitMQ Worker and Inbox exactly once")]

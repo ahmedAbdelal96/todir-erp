@@ -512,8 +512,9 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
                 }
                 if (evaluatedVersion != applicablePolicyVersion || !SnapshotMatches(snapshot, version, amount, currency, source, employee, categoryVersionId, evidenceState)) throw new ExpenseRepositoryException("expenses.policy_evaluation_stale");
             }
-            if (approvals is not null)
+            if (policyState == "Approved")
             {
+                if (approvals is null) throw new ExpenseRepositoryException("expenses.approvals_capability_unavailable");
                 if (!approvalRequestId.HasValue) throw new ExpenseRepositoryException("expenses.platform_approval_required");
                 var platformApproval = await approvals.GetAsync(tenant, approvalRequestId.Value, token);
                 if (platformApproval is null || platformApproval.State != "Approved" || platformApproval.OwnerModule != "expenses" || platformApproval.OwnerEntityType != "expense" || platformApproval.OwnerEntityId != id || platformApproval.LegalEntityId != entity || platformApproval.PolicyVersionId != applicablePolicyVersion || platformApproval.ResourceVersion < version - 1 || platformApproval.ResourceVersion > version)

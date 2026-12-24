@@ -230,8 +230,12 @@ public sealed partial class ConstructionWorkspaceService(ConstructionStore store
                 Number(d.Quantity,d.Kind!="Note");
                 Require(d.Kind=="Note" || d.Quantity is >0 && d.UnitId is not null,"quantity_required");
                 await ValidateUnitAsync(tenant,d.UnitId,ct);
-                var wp=await GetAsync(c,t,tenant,entity,"work-packages",d.WorkPackageId,ct);
-                Require(wp?.ProjectId==project && wp?.SiteId==site && wp?.State=="Active","work_package_scope_invalid");
+                if(d.WorkPackageId is {} workPackageId)
+                {
+                    var wp=await GetAsync(c,t,tenant,entity,"work-packages",workPackageId,ct);
+                    Require(wp?.ProjectId==project && wp?.SiteId==site && wp?.State=="Active","work_package_scope_invalid");
+                }
+                else Require(d.Kind is "Measurement" or "Note","work_package_scope_invalid");
                 return ConstructionJson.Element(d with {Notes=d.Notes?.Trim()});
             }
             case "certificates":
@@ -343,11 +347,13 @@ public sealed partial class ConstructionWorkspaceService(ConstructionStore store
                 var rows=Lines(d.Rows); var keys=new HashSet<string>(StringComparer.Ordinal);
                 foreach(var r in rows)
                 {
-                    Require(keys.Add(Text(r.RowKey,120)) && r.Kind is "ContractLine" or "CertifiedQuantity" or "CertifiedValue" or "ManagedSpend" or "Receivable" or "Payable","opening_row_invalid");
+                    Require(keys.Add(Text(r.RowKey,120)) && r.Kind is "ContractLine" or "CertifiedQuantity" or "CertifiedValue" or "ManagedSpend" or "Receivable" or "Payable" or "AdvanceReference","opening_row_invalid");
                     Number(r.Quantity); Number(r.Amount);
                     if(r.CurrencyCode is not null) Currency(r.CurrencyCode);
                     if(r.Kind is "Receivable" or "Payable")
                         Require(r.Amount is >0 && r.CurrencyCode is not null && r.ContractLineId is not null && !string.IsNullOrWhiteSpace(r.Reference),"opening_row_invalid");
+                    if(r.Kind=="AdvanceReference")
+                        Require(r.Amount is >0 && r.CurrencyCode is not null && r.ContractLineId is null && !string.IsNullOrWhiteSpace(r.Reference),"opening_row_invalid");
                 }
                 return ConstructionJson.Element(d with {SourceName=Text(d.SourceName)});
             }

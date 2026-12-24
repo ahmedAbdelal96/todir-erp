@@ -45,7 +45,7 @@ public sealed record ContractLine(Guid? Id, string Description, string Basis, st
     decimal? FixedAmount = null, decimal? FeePercent = null, Guid? PurchaseOrderLineId = null, decimal? Amount = null);
 public sealed record WorkPackageDetails(Guid ContractLineId, string Assignment, Guid? SubcontractId = null, decimal? Quantity = null,
     Guid? SubcontractLineId = null);
-public sealed record ActivityDetails(Guid WorkPackageId, string Kind, DateOnly OccurredOn, decimal? Quantity = null,
+public sealed record ActivityDetails(Guid? WorkPackageId, string Kind, DateOnly OccurredOn, decimal? Quantity = null,
     Guid? UnitId = null, string? SourceReference = null, string? Notes = null, string? EvidenceReference = null);
 public sealed record CertificateDetails(DateOnly PeriodStart, DateOnly PeriodEnd, IReadOnlyList<CertificateLine> Lines,
     IReadOnlyList<CertificateAdjustment>? Adjustments = null, string? EvidenceReference = null,

@@ -254,6 +254,13 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
   };
   const record = query.data;
   const details = record?.details;
+  const contractCurrency = useQuery({
+    queryKey: ["construction", scopeKey, "certificate-contract-currency", record?.contractId],
+    queryFn: ({ signal }) => constructionApi.detail(entityId, "contracts", record!.contractId!, signal),
+    enabled: collection === "certificates" && Boolean(record?.contractId) && can("construction.contract.read")
+  });
+  const resolvedCurrencyCode = details?.currencyCode ?? contractCurrency.data?.details.currencyCode;
+  const displayDetails = details && resolvedCurrencyCode ? { ...details, currencyCode: resolvedCurrencyCode } : details;
   const siteHandover = collection === "sites" ? (record as (ConstructionDocument & { handover?: import("../types.ts").ConstructionSite["handover"] }) | undefined)?.handover : undefined;
   const permission = writePermission(collection);
   const canManage = typeof permission === "string" ? can(permission) : canAll(...permission.allOf);
@@ -301,16 +308,25 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
             {details.direction && <div><dt>{text("fields.direction")}</dt><dd>{text("choices." + details.direction)}</dd></div>}
             {details.kind && <div><dt>{text("fields.kind")}</dt><dd>{["Measurement", "Labor", "Equipment", "Material", "Note", "Receipt", "Advance", "ManagedSpend", "Observation"].includes(details.kind) ? text("choices." + details.kind) : "—"}</dd></div>}
             {details.reference && <div><dt>{text("fields.reference")}</dt><dd><bdi>{details.reference}</bdi></dd></div>}
+            {details.sourceReference && <div><dt>{text("fields.sourceReference")}</dt><dd><bdi>{details.sourceReference}</bdi></dd></div>}
             {details.externalReference && <div><dt>{text("fields.externalReference")}</dt><dd><bdi>{details.externalReference}</bdi></dd></div>}
             {(["signedOn", "effectiveOn", "occurredOn", "periodStart", "periodEnd"] as const).map(field => details[field] &&
               <div key={field}><dt>{text("fields." + field)}</dt><dd><bdi>{formatDate(details[field], { locale: currentIntlLocale() })}</bdi></dd></div>)}
             {details.quantity != null && <div><dt>{text("fields.quantity")}</dt><dd><bdi>{details.quantity}</bdi></dd></div>}
             {details.amount != null && <div><dt>{text("fields.amount")}</dt><dd><Money value={details.amount} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>}
+            {collection === "funding" && details.unallocatedAmount != null && <div><dt>{text("fields.unallocatedAmount")}</dt>
+              <dd><Money value={details.unallocatedAmount} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>}
             {details.notes && <div><dt>{text("fields.notes")}</dt><dd>{details.notes}</dd></div>}
             {details.evidenceReference && <div><dt>{text("fields.evidence")}</dt><dd>{details.evidenceReference}</dd></div>}
             {details.ownerInvoiceId && <div><dt>{text("fields.ownerInvoice")}</dt><dd>{text("states.Linked")}</dd></div>}
           </dl>
-          <DocumentLines collection={collection} details={details} {...(record.contractId ? { contractId: record.contractId } : {})} />
+          {collection === "certificates" && record.contractId && can("construction.contract.read") && contractCurrency.isPending &&
+            <QueryState loading error={false} retry={() => void contractCurrency.refetch()} />}
+          {collection === "certificates" && record.contractId && !can("construction.contract.read") && !details.currencyCode &&
+            <p role="note">{text("messages.financialFiguresRestricted")}</p>}
+          {collection === "certificates" && record.contractId && can("construction.contract.read") && contractCurrency.isError &&
+            <QueryState loading={false} error retry={() => void contractCurrency.refetch()} />}
+          <DocumentLines collection={collection} details={displayDetails ?? details} {...(record.contractId ? { contractId: record.contractId } : {})} />
           {collection === "opening-batches" && <OpeningRows details={details} {...(record.contractId ? { contractId: record.contractId } : {})} />}
           {collection === "funding" && details.allocations?.length ? <Table density="compact" aria-label={text("fields.allocations")}>
             <TableHeader><TableRow><TableHead>{text("fields.project")}</TableHead><TableHead>{text("fields.amount")}</TableHead></TableRow></TableHeader>
@@ -401,7 +417,7 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
           </section>}
           {collection === "certificates" && <div className={styles.stack}>
             <dl className={styles.details}>{(["grossAmount", "adjustmentTotal", "netAmount"] as const).map(field =>
-              <div key={field}><dt>{text("fields." + field)}</dt><dd><Money value={details[field]} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>)}</dl>
+              <div key={field}><dt>{text("fields." + field)}</dt><dd><Money value={displayDetails?.[field]} {...(displayDetails?.currencyCode ? { currency: displayDetails.currencyCode } : {})} /></dd></div>)}</dl>
             {details.adjustments?.length ? <dl className={styles.details}>{details.adjustments.map((item, index) =>
               <div key={item.kind + index}><dt>{text("choices." + item.kind)}</dt>
                 <dd><Money value={item.amount} {...(details.currencyCode ? { currency: details.currencyCode } : {})} /></dd></div>)}</dl> : null}

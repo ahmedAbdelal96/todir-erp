@@ -16,5 +16,8 @@ export function ReferenceLabel({ kind, id, contractId }: { kind: ReferenceKind; 
   const unavailableLabel = text("messages.noValue");
   if (!id) return <>—</>;
   if (query.isPending) return <>{loadingLabel}</>;
-  return <>{query.data?.find(item => item.id === id)?.name ?? unavailableLabel}</>;
+  const option = query.data?.find(item => item.id === id);
+  if (!option) return <>{unavailableLabel}</>;
+  if (kind === "payments" && option.code) return <><bdi>{option.code}</bdi> · {option.name}</>;
+  return <>{option.name}</>;
 }

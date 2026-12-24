@@ -25,8 +25,9 @@ export const ar = {
     periodStart: "بداية الفترة", periodEnd: "نهاية الفترة", externalReference: "رقم المستخلص الخارجي",
     mode: "طريقة الإدخال", requestedQuantity: "الكمية المطالب بها", acceptedQuantity: "الكمية المقبولة",
     requestedAmount: "القيمة المطالب بها", acceptedAmount: "القيمة المقبولة", previousQuantity: "السابق اعتماده",
+    eligibleCostSources: "مصادر التكلفة المدارة المؤهلة",
     currentQuantity: "كمية الفترة", grossAmount: "إجمالي الأعمال", adjustmentTotal: "التسويات التجارية", netAmount: "صافي المستخلص",
-    amount: "المبلغ", payment: "الدفعة", reason: "السبب", sourceName: "اسم الملف أو دفتر العمل",
+    amount: "المبلغ", unallocatedAmount: "المبلغ غير المخصص", payment: "الدفعة", reason: "السبب", sourceName: "اسم الملف أو دفتر العمل",
     rowKey: "مرجع الصف الأصلي", lines: "البنود", adjustments: "التسويات التجارية", rows: "بنود الأرصدة الافتتاحية",
     estimatedCost: "التكلفة المقدرة", sellingAmount: "قيمة البيع", ownerInvoice: "الفاتورة المرتبطة", coverage: "مدى اكتمال المصادر",
     readAt: "آخر تحديث", category: "التصنيف", sourceCount: "عدد السجلات المصدرية", sourceUpdatedAt: "تحديث المصدر", source: "المصدر", sourceDetails: "تفاصيل المصادر", page: "الصفحة",
@@ -47,7 +48,7 @@ export const ar = {
     Retention: "احتجاز", RetentionRelease: "رد المحتجزات", AdvanceRecovery: "استرداد دفعة مقدمة", Deduction: "خصم", Addition: "إضافة",
     Receipt: "تخصيص مقبوضات", Advance: "مرجع عهدة موظف", ManagedSpend: "مصروفات لحساب المالك", Observation: "رصد سداد خارجي",
     ContractLine: "بند عقد", CertifiedQuantity: "كمية سبق اعتمادها", CertifiedValue: "قيمة سبق اعتمادها",
-    Receivable: "مستحق لدى العميل", Payable: "مستحق للمورد", PurchaseOrder: "أمر شراء معتمد", SupplierInvoice: "فاتورة مورد", InventoryOperation: "حركة مخزنية مؤكدة"
+    Receivable: "مستحق لدى العميل", Payable: "مستحق للمورد", AdvanceReference: "مرجع عهدة تاريخي", PurchaseOrder: "أمر شراء معتمد", SupplierInvoice: "فاتورة مورد", InventoryOperation: "حركة مخزنية مؤكدة"
   },
   states: {
     Draft: "مسودة", Issued: "صادرة", Awarded: "تم الإسناد", Active: "نشط", Recorded: "مسجل",
@@ -105,6 +106,12 @@ export const ar = {
     oneItemPerLine: "أدخل كل بند في سطر مستقل.", handoverEvidenceOptional: "أرفق المستندات الداعمة عند توفرها. لا يُسجل الملف إلا بعد اجتياز فحوصات الأمان.",
     noneRecorded: "لا توجد بنود مسجلة", noHandoverDocuments: "لا توجد مستندات مرفقة", handoverEvidenceUnverified: "أحد المستندات المختارة لم يتم التحقق منه أو لم يصبح جاهزًا.", handoverUploadFailed: "تعذر رفع المستند.", handoverUploadUnavailable: "خدمة تخزين المستندات غير متاحة. حاول مرة أخرى لاحقًا.",
     commercialOnly: "هذه حسابات تجارية. يتطلب الترحيل المالي السياسة المعتمدة ذات الصلة.",
+    openingAdvanceReferenceHint: "مرجع عهدة تاريخي فقط. لا يسجل هذا المرجع دفعة أو حركة نقدية أو مستحقاً أو قيداً يومياً.",
+    feeBasisHint: "اختر كل مصدر تكلفة مدارة مسجل يدخل في احتساب الأتعاب. تُستبعد المصادر غير المختارة.",
+    feeSourcesRestricted: "لا تسمح صلاحيتك بقراءة مصادر التكلفة اللازمة لهذا الاحتساب.",
+    noEligibleCostSources: "لا توجد مصادر تكلفة مدارة مسجلة لهذا العقد.",
+    feeSourceAlreadyClaimed: "سبق إدراجه في مستخلص معتمد",
+    standaloneMeasurementHint: "سجّل قياس العمل بالموقع دون إسناده إلى نطاق عقد. لا ينشئ ذلك مستخلصًا أو أثرًا ماليًا.",
     correction: "يبقى السجل الأصلي محفوظًا. أدخل سبب التصحيح.",
     pasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. القسم، البيان، الكمية، تكلفة الخامات، العمالة، المعدات، المقاول، المصاريف غير المباشرة، سعر البيع.",
     handoff: "ينشئ هذا الإجراء مسودة فاتورة مرتبطة بالمصدر أو يستعيدها. لا يرحّل قيدًا ماليًا.",
@@ -119,6 +126,9 @@ export const ar = {
     importHint: "الصق الصفوف مع عناوين الأعمدة أو اختر ملف CSV أو ملفًا مفصولًا بعلامات الجدولة. اربط كل حقل بعموده قبل التحقق.",
     importRowError: "راجع هذا الصف والقيم المرتبطة به.", importRowValid: "صالح", noColumn: "دون عمود",
     stale: "قد تكون بيانات الكشف قديمة. حدّث الكشف للتحقق من أحدث بيانات المصادر.",
-    reconcileOwner: "طابق كل مستحق لدى العميل أو للمورد مع صفه في دفتر الأستاذ المساعد. يجب أن يتطابق المرجع والعملة والمبلغ والطرف. الربط دائم."
+    reconcileOwner: "طابق كل مستحق لدى العميل أو للمورد مع صفه في دفتر الأستاذ المساعد. يجب أن يتطابق المرجع والعملة والمبلغ والطرف. الربط دائم.",
+    assignmentCapacitySummary: "الكمية المسندة مضافًا إليها هذا الإسناد مقارنة بكمية بند العقد:",
+    assignmentCapacityExceeded: "يتجاوز هذا التقسيم كمية بند العقد. راجع تداخل الإسنادات قبل الحفظ:",
+    assignmentCapacityUnavailable: "تعذر التحقق من إجمالي الإسنادات. أعد المحاولة قبل المتابعة."
   }
 } as const;

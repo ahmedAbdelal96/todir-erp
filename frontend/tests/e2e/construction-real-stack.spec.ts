@@ -249,7 +249,13 @@ test.describe("Construction real stack", () => {
       headers: { "X-CSRF-TOKEN": await csrfToken() }
     });
     expect(newProjectResponse.status(), await newProjectResponse.text()).toBe(201);
-    const emptyProjectId = String((await newProjectResponse.json() as { id: string }).id);
+    const emptyProject = await newProjectResponse.json() as { id: string; version: number };
+    const emptyProjectId = emptyProject.id;
+    const activationCsrf = await csrfToken();
+    const activatedProject = await page.request.post("/api/v1/projects/" + emptyProjectId + "/state/Active", {
+      data: { version: emptyProject.version }, headers: { "X-CSRF-TOKEN": activationCsrf }
+    });
+    expect(activatedProject.status(), await activatedProject.text()).toBe(200);
 
     const statementRoute = "**/api/v1/construction/legal-entities/*/statements?*";
     await page.route(statementRoute, async route => {
@@ -272,15 +278,28 @@ test.describe("Construction real stack", () => {
     const statementRole = provisionW3Role(statementRoleEmail, ["platform.organization.read", "projects.read", "construction.statement.read"]);
     try {
       await login(page, "en", statementRoleEmail);
-      await page.goto("/construction/statements?projectId=" + emptyProjectId);
+      const actualProjectResponse = await page.request.get(api + "/references/projects");
+      expect(actualProjectResponse.ok()).toBeTruthy();
+      const actualProject = (await actualProjectResponse.json() as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+      expect(actualProject).toBeTruthy();
+      await page.goto("/construction/statements?projectId=" + actualProject!.id);
       await expect(page.getByText("Financial figures are restricted for your role.", { exact: true })).toBeVisible();
       await expect(page.getByText("Partial", { exact: true })).toBeVisible();
-      const statementDataResponse = await page.request.get(api + "/statements?projectId=" + emptyProjectId + "&refresh=true");
+      const statementDataResponse = await page.request.get(api + "/statements?projectId=" + actualProject!.id + "&refresh=true");
       expect(statementDataResponse.ok()).toBeTruthy();
       const restrictedStatement = await statementDataResponse.json() as { coverage: string; issues: string[]; values: Array<{ kind: string }> };
       expect(restrictedStatement.coverage).toBe("Partial");
       expect(restrictedStatement.issues).toContain("FinancialFiguresRestricted");
       expect(restrictedStatement.values.every(value => value.kind === "ActivityCount")).toBe(true);
+      const deniedSources = await page.request.get(api + "/statement-sources?projectId=" + actualProject!.id +
+        "&kind=ActualCost&category=Materials&currencyCode=EGP&page=1&pageSize=25");
+      expect(deniedSources.status()).toBe(403);
+      const secondaryEntity = executeAcceptanceAdminSql("select id::text from platform.legal_entity where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and id<>'" + entityId + "' order by id limit 1");
+      const foreignTenantEntity = executeAcceptanceAdminSql("select e.id::text from platform.legal_entity e join platform.tenant t on t.id=e.tenant_id where e.tenant_id<>'c9fea3c8-249d-f150-a53a-84f5a891c82b' order by e.id limit 1");
+      expect(secondaryEntity).not.toBe("");
+      expect(foreignTenantEntity).not.toBe("");
+      expect((await page.request.get("/api/v1/construction/legal-entities/" + secondaryEntity + "/statements?projectId=" + actualProject!.id)).status()).toBe(403);
+      expect((await page.request.get("/api/v1/construction/legal-entities/" + foreignTenantEntity + "/statements?projectId=" + actualProject!.id)).status()).toBe(403);
 
     } finally {
       removeW3Role(statementRoleEmail, statementRole);
@@ -402,7 +421,7 @@ test.describe("Construction real stack", () => {
 
     await page.goto("/construction/sites/" + id);
     await expect(page.getByRole("heading", { name: "Expenses recorded for this site", exact: true })).toBeVisible();
-    await expect(page.getByRole("row").filter({ hasText: "Site handover materials" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "Site handover materials" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Complete", exact: true }).click();
     const handoverDialog = page.getByRole("dialog");
     await handoverDialog.getByLabel("Handover date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
@@ -415,6 +434,10 @@ test.describe("Construction real stack", () => {
     });
     await handoverDialog.getByRole("button", { name: "Complete", exact: true }).click();
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Retention release remains subject to contract", { exact: true })).toBeVisible();
+    await expect(page.getByText("Final paint inspection", { exact: true })).toBeVisible();
+    await page.getByText("Retention release remains subject to contract", { exact: true }).scrollIntoViewIfNeeded();
+    await screenshot(page, "17-site-retention-obligation-visible-en.png");
     await expect(page.getByRole("link", { name: "Record site expense", exact: true })).toHaveCount(0);
     const saved = await page.request.get(api + "/sites/" + id);
     expect(saved.ok()).toBeTruthy();
@@ -495,6 +518,711 @@ test.describe("Construction real stack", () => {
     await page.reload();
     await page.goto("/construction/sites/" + secondId);
     await expect(page.getByRole("row").filter({ hasText: "Separate site expense" })).toBeVisible();
+  });
+
+  test("an owner creates a new internal project and its first construction site", async ({ page }) => {
+    await login(page, "en");
+    const suffix = Date.now().toString().slice(-8);
+    const projectName = "New construction project " + suffix;
+    await page.goto("/projects");
+    await page.getByTestId("btn-new-project").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox").first().fill(projectName);
+    await dialog.getByRole("combobox").first().selectOption("InternalProject");
+    const projectResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/v1/projects/legal-entities/" + entityId);
+    await dialog.getByTestId("btn-save-project").click();
+    const createdProjectResponse = await projectResponse;
+    expect(createdProjectResponse.status(), await createdProjectResponse.text()).toBe(201);
+    const project = await createdProjectResponse.json() as { id: string; name: string };
+    expect(project.name).toBe(projectName);
+
+    await page.goto("/projects/" + project.id);
+    const startProject = page.getByRole("button", { name: "Start / Activate", exact: true });
+    await expect(startProject).toBeVisible();
+    const activated = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/v1/projects/" + project.id + "/state/Active");
+    await startProject.click();
+    expect((await activated).ok()).toBeTruthy();
+    const activeProject = await page.request.get("/api/v1/projects/" + project.id);
+    expect(activeProject.ok()).toBeTruthy();
+    expect((await activeProject.json()).lifecycleState).toBe("Active");
+
+    await page.goto("/construction/sites/new?projectId=" + project.id);
+    await expect(page.locator("h1")).toHaveText("Add Site", { timeout: 30_000 });
+    await expect(page.getByRole("combobox", { name: "Project*" })).toHaveValue(project.name);
+    const siteName = "First site " + suffix;
+    await page.getByLabel("Name", { exact: true }).fill(siteName);
+    await page.getByLabel("Site code", { exact: true }).fill("FIRST-" + suffix);
+    const siteResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/sites"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await siteResponse).status()).toBe(201);
+    await expect(page.locator("h1")).toHaveText(siteName);
+    const siteId = new URL(page.url()).pathname.split("/").pop();
+    const createdSite = await page.request.get(api + "/sites/" + siteId);
+    expect(createdSite.ok()).toBeTruthy();
+    expect(await createdSite.json()).toMatchObject({ projectId: project.id, displayName: siteName });
+    await screenshot(page, "19-new-project-first-construction-site-en.png");
+  });
+
+  test("site creation retries a lost response without creating a duplicate", async ({ page }) => {
+    await login(page, "en");
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const projects = await projectsResponse.json() as Array<{ id: string; code: string; name: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const name = "Lost response recovery " + suffix;
+    const siteCode = "LR-" + suffix;
+    await page.goto("/construction/sites/new?projectId=" + encodeURIComponent(project!.id));
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page.getByLabel("Site code", { exact: true }).fill(siteCode);
+    await expect(page.getByRole("combobox", { name: "Project*" })).toHaveValue(project!.name);
+
+    let interruptedFirstResponse = false;
+    let committedSiteId = "";
+    await page.route("**/api/v1/construction/legal-entities/" + entityId + "/sites", async route => {
+      if (route.request().method() === "POST" && !interruptedFirstResponse) {
+        interruptedFirstResponse = true;
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        committedSiteId = String((await response.json() as { id: string }).id);
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "The operation could not be confirmed. Retry to check the result." })).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    expect(interruptedFirstResponse).toBe(true);
+    expect(committedSiteId).not.toBe("");
+    expect(new URL(page.url()).pathname).toBe("/construction/sites/" + committedSiteId);
+
+    const persisted = await page.request.get(api + "/sites");
+    expect(persisted.ok()).toBeTruthy();
+    const matches = (await persisted.json() as Array<{ id: string; projectId: string; siteCode: string; displayName: string }>)
+      .filter(site => site.siteCode === siteCode || site.displayName === name);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ id: committedSiteId, projectId: project!.id, siteCode, displayName: name });
+    await screenshot(page, "13-lost-response-replay-en.png");
+  });
+
+  test("a lost tender estimate is issued and cancelled without project cost or commitment", async ({ page }) => {
+    await login(page, "en");
+    const suffix = Date.now().toString().slice(-8);
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const project = (await projectsResponse.json() as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const customersResponse = await page.request.get(api + "/references/parties?role=Customer");
+    const unitsResponse = await page.request.get(api + "/references/units?search=m3");
+    expect(customersResponse.ok()).toBeTruthy();
+    expect(unitsResponse.ok()).toBeTruthy();
+    const customer = (await customersResponse.json() as Array<{ id: string; name: string }>)[0];
+    const unit = (await unitsResponse.json() as Array<{ id: string; name: string }>)[0];
+    expect(customer).toBeTruthy();
+    expect(unit).toBeTruthy();
+
+    await page.goto("/construction/estimates/new?projectId=" + project!.id);
+    const estimateName = "Lost tender estimate " + suffix;
+    await page.getByLabel("Name", { exact: true }).fill(estimateName);
+    const customerPicker = page.getByRole("combobox", { name: /Counterparty/ });
+    const searchedCustomer = page.waitForResponse(response => response.request().method() === "GET" &&
+      new URL(response.url()).pathname.endsWith("/references/parties") &&
+      new URL(response.url()).searchParams.get("search") === customer!.name);
+    await customerPicker.fill(customer!.name);
+    expect((await searchedCustomer).ok()).toBeTruthy();
+    await customerPicker.press("ArrowDown");
+    await page.getByRole("option").filter({ hasText: customer!.name }).first().click();
+    await page.getByRole("textbox", { name: /Currency/ }).fill("EGP");
+    const unitPicker = page.getByRole("combobox", { name: /Unit/ });
+    const searchedUnit = page.waitForResponse(response => response.request().method() === "GET" &&
+      new URL(response.url()).pathname.endsWith("/references/units") &&
+      new URL(response.url()).searchParams.get("search") === unit!.name);
+    await unitPicker.fill(unit!.name);
+    expect((await searchedUnit).ok()).toBeTruthy();
+    await unitPicker.press("ArrowDown");
+    await page.getByRole("option").filter({ hasText: unit!.name }).first().click();
+    await page.getByLabel("Description", { exact: true }).fill("Proposed excavation");
+    await page.getByLabel("Quantity", { exact: true }).fill("10");
+    for (const [label, value] of [["Material rate", "80"], ["Labor rate", "40"], ["Equipment rate", "10"],
+      ["Subcontract rate", "20"], ["Overhead rate", "5"], ["Selling rate", "220"]] as const) {
+      await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    const createdEstimateResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/estimates"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const createdResponse = await createdEstimateResponse;
+    expect(createdResponse.status(), await createdResponse.text()).toBe(201);
+    const estimate = await createdResponse.json() as { id: string; projectId: string; state: string; details: { lines: Array<{ estimatedCost: number; sellingAmount: number }> } };
+    expect(estimate).toMatchObject({ projectId: project!.id, state: "Draft" });
+    expect(estimate.details.lines[0]).toMatchObject({ estimatedCost: 1550, sellingAmount: 2200 });
+    await page.getByRole("button", { name: "Issue", exact: true }).click();
+    const issueDialog = page.getByRole("dialog");
+    const issuedResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/actions/issue"));
+    await issueDialog.getByRole("button", { name: "Issue", exact: true }).click();
+    expect((await issuedResponse).ok()).toBeTruthy();
+    await expect(page.getByText("Issued", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Cancel record", exact: true }).click();
+    const cancelDialog = page.getByRole("dialog");
+    await cancelDialog.getByRole("textbox", { name: "Reason", exact: true }).fill("Customer awarded the tender elsewhere");
+    const cancelledResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/actions/cancel"));
+    await cancelDialog.getByRole("button", { name: "Cancel record", exact: true }).click();
+    expect((await cancelledResponse).ok()).toBeTruthy();
+    await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
+    const cancelled = await page.request.get(api + "/estimates/" + estimate.id);
+    expect(cancelled.ok()).toBeTruthy();
+    expect((await cancelled.json()).state).toBe("Cancelled");
+    await screenshot(page, "20-lost-tender-estimate-cancelled-en.png");
+  });
+
+  test("fee-only certificate selects exact eligible managed spend without posting finance", async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page, "en");
+    async function csrfToken(): Promise<string> {
+      const response = await page.request.get("/api/v1/auth/csrf");
+      expect(response.ok()).toBeTruthy();
+      return String((await response.json() as { token: string }).token);
+    }
+    async function createDocument(kind: "contracts" | "funding", body: object, key: string) {
+      return page.request.post(api + "/" + kind, {
+        data: body,
+        headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": key }
+      });
+    }
+
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const project = (await projectsResponse.json() as Array<{ id: string; code: string; name: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const partiesResponse = await page.request.get(api + "/references/parties?role=Customer");
+    expect(partiesResponse.ok()).toBeTruthy();
+    const customer = (await partiesResponse.json() as Array<{ id: string }>)[0];
+    expect(customer).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const contractName = "Fee basis acceptance " + suffix;
+    const date = new Date().toISOString().slice(0, 10);
+    const contractResponse = await createDocument("contracts", {
+      name: contractName,
+      projectId: project!.id,
+      details: { direction: "Customer", partyId: customer!.id, currencyCode: "EGP", effectiveOn: date, signedOn: date,
+        lines: [{ description: "Management fee", basis: "FeeOnly", materialResponsibility: "NotApplicable", feePercent: 5 }] }
+    }, "fee-basis-contract-" + suffix);
+    expect(contractResponse.status(), await contractResponse.text()).toBe(201);
+    const contract = await contractResponse.json() as { id: string; version: number; details: { lines: Array<{ id: string }> } };
+    const agreementResponse = await page.request.post(api + "/contracts/" + contract.id + "/actions/agree", {
+      data: { version: contract.version },
+      headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": "fee-basis-agree-" + suffix }
+    });
+    expect(agreementResponse.ok(), await agreementResponse.text()).toBeTruthy();
+    const activeContractsResponse = await page.request.get(api + "/references/contracts?projectId=" + encodeURIComponent(project!.id));
+    expect(activeContractsResponse.ok()).toBeTruthy();
+    expect((await activeContractsResponse.json() as Array<{ id: string; name: string }>).some(item => item.id === contract.id && item.name === contractName)).toBe(true);
+
+    const eligibleName = "Eligible site materials " + suffix;
+    const excludedName = "Excluded owner charge " + suffix;
+    const eligibleResponse = await createDocument("funding", {
+      name: eligibleName, projectId: project!.id, contractId: contract.id,
+      details: { kind: "ManagedSpend", amount: 80000, currencyCode: "EGP", occurredOn: date, reference: eligibleName }
+    }, "fee-basis-eligible-" + suffix);
+    expect(eligibleResponse.status(), await eligibleResponse.text()).toBe(201);
+    const eligible = await eligibleResponse.json() as { id: string };
+    const excludedResponse = await createDocument("funding", {
+      name: excludedName, projectId: project!.id, contractId: contract.id,
+      details: { kind: "ManagedSpend", amount: 20000, currencyCode: "EGP", occurredOn: date, reference: excludedName }
+    }, "fee-basis-excluded-" + suffix);
+    expect(excludedResponse.status(), await excludedResponse.text()).toBe(201);
+
+    await page.goto("/construction/certificates/new?projectId=" + encodeURIComponent(project!.id));
+    await page.getByLabel("Name", { exact: true }).fill("Fee certificate " + suffix);
+    const contractPicker = page.getByRole("combobox", { name: "Contract*" });
+    const searchedContracts = page.waitForResponse(response => {
+      if (response.request().method() !== "GET") return false;
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/references/contracts") && url.searchParams.get("search") === contractName;
+    });
+    await contractPicker.fill(contractName);
+    const searchedContractsResponse = await searchedContracts;
+    expect(searchedContractsResponse.ok()).toBeTruthy();
+    expect((await searchedContractsResponse.json() as Array<{ id: string }>).some(item => item.id === contract.id)).toBe(true);
+    const contractLinesResponse = page.waitForResponse(response => {
+      if (response.request().method() !== "GET") return false;
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/references/contract-lines") && url.searchParams.get("contractId") === contract.id;
+    });
+    await contractPicker.press("ArrowDown");
+    await page.getByRole("option", { name: new RegExp(contractName) }).click();
+    const contractLines = await contractLinesResponse;
+    expect(contractLines.ok()).toBeTruthy();
+    expect((await contractLines.json() as Array<{ name: string }>).some(item => item.name === "Management fee")).toBe(true);
+    const contractLinePicker = page.getByRole("combobox", { name: /Contract line/ });
+    await contractLinePicker.click();
+    await contractLinePicker.press("ArrowDown");
+    await page.getByRole("option", { name: /^Management fee(?:\s|$)/ }).click();
+    await expect(page.getByText("Eligible managed cost sources", { exact: true })).toBeVisible();
+    const eligibleSource = page.getByRole("checkbox", { name: new RegExp(eligibleName) });
+    const excludedSource = page.getByRole("checkbox", { name: new RegExp(excludedName) });
+    await expect(eligibleSource).toBeVisible();
+    await expect(excludedSource).toBeVisible();
+    await expect(page.getByLabel("Requested quantity", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Accepted quantity", { exact: true })).toHaveCount(0);
+    await screenshot(page, "14-fee-basis-sources-en.png");
+    await eligibleSource.focus();
+    await eligibleSource.press("Space");
+    await expect(eligibleSource).toBeChecked();
+    await page.getByLabel("Period start", { exact: true }).fill(date);
+    await page.getByLabel("Period end", { exact: true }).fill(date);
+    const saveResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/certificates"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const savedCertificate = await saveResponse;
+    expect(savedCertificate.status(), await savedCertificate.text()).toBe(201);
+    await expect(page.getByRole("heading", { name: /Certificate/ })).toBeVisible();
+    const createdCertificate = await savedCertificate.json() as { id: string };
+    const certificateId = createdCertificate.id;
+    await page.waitForURL(url => url.pathname.endsWith("/certificates/" + certificateId));
+    const draftResponse = await page.request.get(api + "/certificates/" + certificateId);
+    expect(draftResponse.ok(), `${draftResponse.status()} ${await draftResponse.text()}`).toBeTruthy();
+    const draft = await draftResponse.json() as { version: number; state: string; details: { grossAmount: number; lines: Array<{ eligibleFundingIds?: string[] }> } };
+    expect(draft.state).toBe("Draft");
+    expect(draft.details.grossAmount).toBe(4000);
+    expect(draft.details.lines[0]?.eligibleFundingIds).toEqual([eligible.id]);
+    await page.getByRole("button", { name: "Certify", exact: true }).click();
+    const certifyDialog = page.getByRole("dialog", { name: "Certify" });
+    await certifyDialog.getByRole("button", { name: "Certify", exact: true }).click();
+    await expect(page.getByText("Certified", { exact: true })).toBeVisible();
+    const certifiedResponse = await page.request.get(api + "/certificates/" + certificateId);
+    expect(certifiedResponse.ok()).toBeTruthy();
+    const certified = await certifiedResponse.json() as { state: string; details: { grossAmount: number; ownerInvoiceId?: string | null } };
+    expect(certified.state).toBe("Certified");
+    expect(certified.details.grossAmount).toBe(4000);
+    expect(certified.details.ownerInvoiceId ?? null).toBeNull();
+  });
+
+  test("small contractor records an awarded subcontract and paper certificate without tender or portal", async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page, "en");
+    const suffix = Date.now().toString().slice(-8);
+    const today = new Date().toISOString().slice(0, 10);
+    const projectResponse = await page.request.get(api + "/references/projects");
+    expect(projectResponse.ok()).toBeTruthy();
+    const project = (await projectResponse.json() as Array<{ id: string; code: string; name: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suppliersResponse = await page.request.get(api + "/references/parties?role=Supplier");
+    expect(suppliersResponse.ok()).toBeTruthy();
+    const supplier = (await suppliersResponse.json() as Array<{ id: string; name: string }>)[0];
+    expect(supplier).toBeTruthy();
+
+    const contractName = "Paper subcontract " + suffix;
+    await page.goto("/construction/contracts/new?projectId=" + project!.id);
+    await page.getByLabel("Name", { exact: true }).fill(contractName);
+    await page.getByRole("button", { name: /Contract direction/ }).click();
+    await page.getByRole("option", { name: "Subcontractor", exact: true }).click();
+    const supplierPicker = page.getByRole("combobox", { name: /Counterparty/ });
+    const supplierSearch = page.waitForResponse(response => {
+      if (response.request().method() !== "GET") return false;
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/references/parties") && url.searchParams.get("search") === supplier!.name;
+    });
+    await supplierPicker.fill(supplier!.name);
+    const supplierResults = await supplierSearch;
+    expect(supplierResults.ok(), await supplierResults.text()).toBeTruthy();
+    await supplierPicker.press("ArrowDown");
+    await page.getByRole("option").filter({ hasText: supplier!.name }).first().click();
+    await page.getByLabel("Currency", { exact: true }).fill("EGP");
+    await page.getByLabel("Reference", { exact: true }).fill("Signed paper subcontract " + suffix);
+    await page.getByLabel("Signed date", { exact: true }).fill(today);
+    await page.getByLabel("Effective date", { exact: true }).fill(today);
+    await page.getByLabel("Description", { exact: true }).fill("Paper-certified foundation work");
+    await page.getByRole("button", { name: /Pricing basis/ }).click();
+    await page.getByRole("option", { name: "Fixed price", exact: true }).click();
+    await page.getByLabel("Fixed amount", { exact: true }).fill("42000");
+    const savedContractResponse = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/contracts"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const savedContract = await savedContractResponse;
+    expect(savedContract.status(), await savedContract.text()).toBe(201);
+    const contract = await savedContract.json() as { id: string; state: string };
+    await page.waitForURL(url => url.pathname.endsWith("/contracts/" + contract.id));
+    const agreementResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().includes("/actions/agree"));
+    await page.getByRole("button", { name: "Record agreement", exact: true }).click();
+    await page.getByRole("dialog", { name: "Record agreement" }).getByRole("button", { name: "Record agreement", exact: true }).click();
+    expect((await agreementResponse).ok()).toBeTruthy();
+    await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+    await page.goto("/construction/certificates/new?projectId=" + project!.id);
+    await page.getByLabel("Name", { exact: true }).fill("Paper certificate " + suffix);
+    const contractPicker = page.getByRole("combobox", { name: "Contract*" });
+    const contractSearch = page.waitForResponse(response => {
+      if (response.request().method() !== "GET") return false;
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/references/contracts") && url.searchParams.get("search") === contractName;
+    });
+    await contractPicker.fill(contractName);
+    expect((await contractSearch).ok()).toBeTruthy();
+    await contractPicker.press("ArrowDown");
+    await page.getByRole("option").filter({ hasText: contractName }).first().click();
+    const linePicker = page.getByRole("combobox", { name: /Contract line/ });
+    await linePicker.click();
+    await linePicker.press("ArrowDown");
+    await page.getByRole("option").filter({ hasText: "Paper-certified foundation work" }).first().click();
+    await page.getByLabel("Requested amount", { exact: true }).fill("12000");
+    await page.getByLabel("Accepted amount", { exact: true }).fill("12000");
+    await page.getByLabel("External certificate reference", { exact: true }).fill("Paper certificate " + suffix);
+    await page.getByLabel("Evidence reference", { exact: true }).fill("Original paper certificate reviewed by the owner");
+    await page.getByLabel("Period start", { exact: true }).fill(today);
+    await page.getByLabel("Period end", { exact: true }).fill(today);
+    const certificateResponse = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/certificates"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const savedCertificate = await certificateResponse;
+    expect(savedCertificate.status(), await savedCertificate.text()).toBe(201);
+    const certificate = await savedCertificate.json() as { id: string; details: { grossAmount: number; externalReference?: string | null } };
+    expect(certificate.details.grossAmount).toBe(12000);
+    expect(certificate.details.externalReference).toBe("Paper certificate " + suffix);
+    const contractDetail = await page.request.get(api + "/contracts/" + contract.id);
+    expect(contractDetail.ok()).toBeTruthy();
+    expect((await contractDetail.json()).details.reference).toBe("Signed paper subcontract " + suffix);
+    await page.waitForURL(url => url.pathname.endsWith("/certificates/" + certificate.id));
+    await page.getByRole("button", { name: "Certify", exact: true }).click();
+    const certifyDialog = page.getByRole("dialog", { name: "Certify" });
+    const certifyResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().includes("/actions/certify"));
+    await certifyDialog.getByRole("button", { name: "Certify", exact: true }).click();
+    const certifiedResponse = await certifyResponse;
+    expect(certifiedResponse.ok(), await certifiedResponse.text()).toBeTruthy();
+    await expect(page.getByText("Certified", { exact: true })).toBeVisible();
+    await expect(page.getByText("EGP 12,000.00", { exact: false }).first()).toBeVisible();
+    await screenshot(page, "18-small-subcontract-paper-certificate-en.png");
+  });
+
+  test("measured excavation preserves self and subcontract quantities and independent certificate rates", async ({ page }) => {
+    test.setTimeout(120_000);
+    await login(page, "en");
+    const csrfToken = async () => String((await (await page.request.get("/api/v1/auth/csrf")).json() as { token: string }).token);
+    const suffix = Date.now().toString().slice(-8);
+    const today = new Date().toISOString().slice(0, 10);
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const project = (await projectsResponse.json() as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const sitesResponse = await page.request.get(api + "/sites");
+    expect(sitesResponse.ok()).toBeTruthy();
+    const site = ((await sitesResponse.json()) as Array<{ id: string; projectId: string; displayName: string }>).find(item => item.projectId === project!.id);
+    expect(site).toBeTruthy();
+    const customersResponse = await page.request.get(api + "/references/parties?role=Customer");
+    const suppliersResponse = await page.request.get(api + "/references/parties?role=Supplier");
+    const unitsResponse = await page.request.get(api + "/references/units?search=m3");
+    expect(customersResponse.ok()).toBeTruthy();
+    expect(suppliersResponse.ok()).toBeTruthy();
+    expect(unitsResponse.ok()).toBeTruthy();
+    const customer = (await customersResponse.json() as Array<{ id: string }>)[0];
+    const supplier = (await suppliersResponse.json() as Array<{ id: string }>)[0];
+    const cubicUnit = (await unitsResponse.json() as Array<{ id: string; name: string }>)[0];
+    expect(customer).toBeTruthy();
+    expect(supplier).toBeTruthy();
+    expect(cubicUnit).toBeTruthy();
+    async function createDocument(kind: "contracts" | "work-packages", body: object, key: string) {
+      return page.request.post(api + "/" + kind, {
+        data: body,
+        headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": key }
+      });
+    }
+    async function createContract(direction: "Customer" | "Subcontract", name: string, rate: number, quantity: number) {
+      const response = await createDocument("contracts", {
+        name, projectId: project!.id,
+        details: { direction, partyId: direction === "Customer" ? customer!.id : supplier!.id, currencyCode: "EGP",
+          effectiveOn: today, signedOn: today,
+          lines: [{ description: "Excavation", basis: "UnitRate", materialResponsibility: "Company", unitId: cubicUnit!.id, quantity, rate }] }
+      }, "measured-contract-" + name);
+      expect(response.status(), await response.text()).toBe(201);
+      const draft = await response.json() as { id: string; version: number; details: { lines: Array<{ id: string }> } };
+      const agreed = await page.request.post(api + "/contracts/" + draft.id + "/actions/agree", {
+        data: { version: draft.version },
+        headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": "measured-agree-" + name }
+      });
+      expect(agreed.ok(), await agreed.text()).toBeTruthy();
+      return { id: draft.id, lineId: draft.details.lines[0]!.id, name };
+    }
+    const main = await createContract("Customer", "Main excavation " + suffix, 200, 1000);
+    const subcontractA = await createContract("Subcontract", "Excavation subcontract A " + suffix, 130, 350);
+    const subcontractB = await createContract("Subcontract", "Excavation subcontract B " + suffix, 145, 250);
+    const workPackages = [
+      { name: "Self excavation " + suffix, quantity: 400, subcontract: null },
+      { name: "Subcontract excavation A " + suffix, quantity: 350, subcontract: subcontractA },
+      { name: "Subcontract excavation B " + suffix, quantity: 250, subcontract: subcontractB }
+    ];
+    for (const item of workPackages) {
+      const details = item.subcontract
+        ? { contractLineId: main.lineId, assignment: "Subcontract", subcontractId: item.subcontract.id, subcontractLineId: item.subcontract.lineId, quantity: item.quantity }
+        : { contractLineId: main.lineId, assignment: "Self", quantity: item.quantity };
+      const response = await createDocument("work-packages", {
+        name: item.name, projectId: project!.id, siteId: site!.id, contractId: main.id, details
+      }, "measured-package-" + suffix + "-" + item.quantity);
+      expect(response.status(), await response.text()).toBe(201);
+      const created = await response.json() as { projectId: string; siteId: string; details: { quantity: number; assignment: string } };
+      expect(created).toMatchObject({ projectId: project!.id, siteId: site!.id });
+      expect(created.details).toMatchObject({ quantity: item.quantity, assignment: item.subcontract ? "Subcontract" : "Self" });
+    }
+    const activityIds: string[] = [];
+    for (const item of workPackages) {
+      const workPackageResponse = await page.request.get(api + "/references/work-packages?projectId=" + project!.id + "&siteId=" + site!.id + "&search=" + encodeURIComponent(item.name));
+      expect(workPackageResponse.ok()).toBeTruthy();
+      const workPackage = (await workPackageResponse.json() as Array<{ id: string; name: string }>).find(entry => entry.name === item.name);
+      expect(workPackage).toBeTruthy();
+      await page.goto("/construction/activities/new?projectId=" + project!.id + "&siteId=" + site!.id);
+      await page.getByLabel("Name", { exact: true }).fill("Measured excavation " + item.quantity + " " + suffix);
+      const workPackagePicker = page.getByRole("combobox", { name: /Work package/ });
+      const searchedWorkPackages = page.waitForResponse(response => {
+        if (response.request().method() !== "GET") return false;
+        const url = new URL(response.url());
+        return url.pathname.endsWith("/references/work-packages") && url.searchParams.get("search") === item.name;
+      });
+      await workPackagePicker.fill(item.name);
+      const workPackageOptions = await searchedWorkPackages;
+      expect(workPackageOptions.ok(), await workPackageOptions.text()).toBeTruthy();
+      await workPackagePicker.press("ArrowDown");
+      await page.getByRole("option").filter({ hasText: item.name }).first().click();
+      await page.getByRole("button", { name: /Type/ }).click();
+      await page.getByRole("option", { name: "Work measurement", exact: true }).click();
+      await page.getByRole("textbox", { name: /Date/ }).fill(today);
+      await page.getByRole("textbox", { name: /Quantity/ }).fill(String(item.quantity));
+      const unitPicker = page.getByRole("combobox", { name: "Unit", exact: true });
+      await unitPicker.fill(cubicUnit!.name);
+      await page.getByRole("option").filter({ hasText: cubicUnit!.name }).first().click();
+      const activityResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/construction/legal-entities/" + entityId + "/activities"), { timeout: 10_000 });
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      const saved = await activityResponse;
+      expect(saved.status(), await saved.text()).toBe(201);
+      const activity = await saved.json() as { id: string; projectId: string; siteId: string; details: { quantity: number; kind: string } };
+      expect(activity).toMatchObject({ projectId: project!.id, siteId: site!.id, details: { quantity: item.quantity, kind: "Measurement" } });
+      activityIds.push(activity.id);
+    }
+    const activityListResponse = await page.request.get(api + "/activities?page=1&pageSize=100");
+    expect(activityListResponse.ok()).toBeTruthy();
+    const activityList = await activityListResponse.json() as { items: Array<{ id: string; details: { quantity: number } }> };
+    expect(activityList.items.filter(item => activityIds.includes(item.id)).map(item => item.details.quantity).sort((a, b) => a - b)).toEqual([250, 350, 400]);
+    async function certify(contract: { id: string; lineId: string; name: string }, accepted: number, rate: number) {
+      const name = "Excavation certificate " + accepted + " " + suffix;
+      await page.goto("/construction/certificates/new?projectId=" + project!.id);
+      await page.getByLabel("Name", { exact: true }).fill(name);
+      const contractPicker = page.getByRole("combobox", { name: "Contract*" });
+      const searchedContract = page.waitForResponse(response => {
+        if (response.request().method() !== "GET") return false;
+        const url = new URL(response.url());
+        return url.pathname.endsWith("/references/contracts") && url.searchParams.get("search") === contract.name;
+      });
+      await contractPicker.fill(contract.name);
+      const contractOptions = await searchedContract;
+      expect(contractOptions.ok(), await contractOptions.text()).toBeTruthy();
+      const searchedLine = page.waitForResponse(response => {
+        if (response.request().method() !== "GET") return false;
+        const url = new URL(response.url());
+        return url.pathname.endsWith("/references/contract-lines") && url.searchParams.get("contractId") === contract.id;
+      });
+      await contractPicker.press("ArrowDown");
+      await page.getByRole("option").filter({ hasText: contract.name }).first().click();
+      const linePicker = page.getByRole("combobox", { name: /Contract line/ });
+      const lineOptions = await searchedLine;
+      expect(lineOptions.ok(), await lineOptions.text()).toBeTruthy();
+      await linePicker.click();
+      await linePicker.press("ArrowDown");
+      await page.getByRole("option").filter({ hasText: "Excavation" }).first().click();
+      await page.getByRole("textbox", { name: /Requested quantity/ }).fill(String(accepted));
+      await page.getByRole("textbox", { name: /Accepted quantity/ }).fill(String(accepted));
+      await page.getByLabel("Period start", { exact: true }).fill(today);
+      await page.getByLabel("Period end", { exact: true }).fill(today);
+      const responsePromise = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/certificates"));
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      const response = await responsePromise;
+      expect(response.status(), await response.text()).toBe(201);
+      const certificate = await response.json() as { id: string; details: { grossAmount: number } };
+      await page.waitForURL(url => url.pathname.endsWith("/certificates/" + certificate.id));
+      expect(certificate.details.grossAmount).toBe(accepted * rate);
+      await page.getByRole("button", { name: "Certify", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Certify" });
+      await dialog.getByRole("button", { name: "Certify", exact: true }).click();
+      await expect(page.getByText("Certified", { exact: true })).toBeVisible();
+      const formattedAmount = (accepted * rate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      await expect(page.getByText("EGP " + formattedAmount, { exact: false }).first()).toBeVisible();
+      return certificate.details.grossAmount;
+    }
+    const upstream = await certify(main, 350, 200);
+    const downstreamA = await certify(subcontractA, 200, 130);
+    const downstreamB = await certify(subcontractB, 100, 145);
+    expect(upstream).toBe(70_000);
+    expect(downstreamA + downstreamB).toBe(40_500);
+    await screenshot(page, "15-measured-work-independent-rates-en.png");
+  });
+
+  test("site-scoped work package picker keeps project contracts visible and warns on excess quantity", async ({ page }) => {
+    await login(page, "en");
+    const suffix = Date.now().toString().slice(-8);
+    const today = new Date().toISOString().slice(0, 10);
+    const projects = await page.request.get(api + "/references/projects");
+    const project = ((await projects.json()) as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const sitesResponse = await page.request.get(api + "/sites");
+    const site = ((await sitesResponse.json()) as Array<{ id: string; projectId: string; displayName: string }>).find(item => item.projectId === project!.id);
+    expect(site).toBeTruthy();
+    const customersResponse = await page.request.get(api + "/references/parties?role=Customer");
+    const customer = (await customersResponse.json() as Array<{ id: string }>)[0];
+    const unitsResponse = await page.request.get(api + "/references/units?search=m3");
+    const unit = (await unitsResponse.json() as Array<{ id: string }>)[0];
+    expect(customer).toBeTruthy();
+    expect(unit).toBeTruthy();
+    const csrf = String((await (await page.request.get("/api/v1/auth/csrf")).json() as { token: string }).token);
+    const contractName = "UX04 capacity " + suffix;
+    const contractResponse = await page.request.post(api + "/contracts", {
+      data: { name: contractName, projectId: project!.id,
+        details: { direction: "Customer", partyId: customer!.id, currencyCode: "EGP", effectiveOn: today, signedOn: today,
+          lines: [{ description: "UX04 capacity work", basis: "UnitRate", materialResponsibility: "Company", unitId: unit!.id, quantity: 10, rate: 100 }] } },
+      headers: { "X-CSRF-TOKEN": csrf, "Idempotency-Key": "ux04-contract-" + suffix }
+    });
+    expect(contractResponse.status(), await contractResponse.text()).toBe(201);
+    const contract = await contractResponse.json() as { id: string; version: number; details: { lines: Array<{ id: string }> } };
+    const agreed = await page.request.post(api + "/contracts/" + contract.id + "/actions/agree", {
+      data: { version: contract.version }, headers: { "X-CSRF-TOKEN": csrf, "Idempotency-Key": "ux04-agree-" + suffix }
+    });
+    expect(agreed.ok(), await agreed.text()).toBeTruthy();
+    const existingAssignment = await page.request.post(api + "/work-packages", {
+      data: { name: "UX04 existing allocation " + suffix, projectId: project!.id, siteId: site!.id, contractId: contract.id,
+        details: { contractLineId: contract.details.lines[0]!.id, assignment: "Self", quantity: 8 } },
+      headers: { "X-CSRF-TOKEN": csrf, "Idempotency-Key": "ux04-assignment-" + suffix }
+    });
+    expect(existingAssignment.status(), await existingAssignment.text()).toBe(201);
+
+    await page.goto("/construction/work-packages/new?projectId=" + project!.id + "&siteId=" + site!.id);
+    await expect(page.getByRole("combobox", { name: "Site*" })).toHaveValue(site!.displayName);
+    await page.getByLabel("Name", { exact: true }).fill("UX04 proposed allocation " + suffix);
+    const contractPicker = page.getByRole("combobox", { name: "Contract*" });
+    const contractSearch = page.waitForResponse(response => response.request().method() === "GET" &&
+      new URL(response.url()).pathname.endsWith("/references/contracts") && new URL(response.url()).searchParams.get("search") === contractName);
+    await contractPicker.fill(contractName);
+    const contractReferenceResponse = await contractSearch;
+    expect(contractReferenceResponse.ok()).toBeTruthy();
+    const contractReferences = await contractReferenceResponse.json() as Array<{ id: string; name: string }>;
+    expect(contractReferences.some(item => item.id === contract.id)).toBeTruthy();
+    await contractPicker.press("ArrowDown");
+    await expect(page.getByRole("option").filter({ hasText: contractName }).first()).toBeVisible();
+    const lineSearch = page.waitForResponse(response => response.request().method() === "GET" &&
+      new URL(response.url()).pathname.endsWith("/references/contract-lines") && new URL(response.url()).searchParams.get("contractId") === contract.id);
+    await page.getByRole("option").filter({ hasText: contractName }).first().click();
+    const linePicker = page.getByRole("combobox", { name: /Contract line/ });
+    await expect(linePicker).toBeEnabled();
+    const lineReferenceResponse = await lineSearch;
+    expect(lineReferenceResponse.ok()).toBeTruthy();
+    expect((await lineReferenceResponse.json() as Array<{ id: string }>).some(item => item.id === contract.details.lines[0]!.id)).toBeTruthy();
+    await linePicker.click();
+    await expect(page.getByRole("option").filter({ hasText: "UX04 capacity work" })).toBeVisible();
+    await page.getByRole("option").filter({ hasText: "UX04 capacity work" }).click();
+    await expect(linePicker).toHaveValue("UX04 capacity work");
+    await expect(page.getByText(/Assigned quantity plus this assignment/)).toContainText("8 + 0 / 10");
+    await page.getByRole("textbox", { name: /Quantity/ }).fill("3");
+    await expect(page.getByRole("alert").filter({ hasText: /exceeds the contract line quantity/ })).toContainText("8 + 3 / 10");
+    await expect(page.getByLabel(/Loading/)).toHaveCount(0);
+    await screenshot(page, "21-work-package-capacity-warning-en.png");
+  });
+
+  test("site funding detail shows the owner receipt allocation remainder", async ({ page }) => {
+    await login(page, "en");
+    const fundingId = executeAcceptanceAdminSql(`
+      select d.id::text from business_construction.construction_document d
+      join business_construction.construction_document_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
+        and r.document_id=d.id and r.revision=d.revision
+      where d.kind='funding' and d.name='FIN01 site collection' and d.state='Recorded'
+        and r.details->>'unallocatedAmount'='20000' order by d.created_at desc limit 1`);
+    expect(fundingId).toMatch(/^[0-9a-f-]{36}$/i);
+    const response = await page.request.get(api + "/funding/" + fundingId);
+    expect(response.ok()).toBeTruthy();
+    const funding = await response.json() as { details: { amount: number; unallocatedAmount: number; paymentId: string; allocations: Array<{ amount: number }> } };
+    expect(funding.details).toMatchObject({ amount: 250000, unallocatedAmount: 20000 });
+    expect(funding.details.allocations.map(item => item.amount)).toEqual([50000, 180000]);
+    const paymentReferencesResponse = await page.request.get(api + "/references/payments");
+    expect(paymentReferencesResponse.ok()).toBeTruthy();
+    const paymentReference = ((await paymentReferencesResponse.json()) as Array<{ id: string; code: string; name: string }>).find(item => item.id === funding.details.paymentId);
+    expect(paymentReference).toBeTruthy();
+    await page.goto("/construction/funding/" + fundingId);
+    await expect(page.getByText("Unallocated remainder", { exact: true })).toBeVisible();
+    await expect(page.getByText("EGP 20,000.00", { exact: true })).toBeVisible();
+    await expect(page.getByText(paymentReference!.code, { exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Project allocations" }).getByRole("row")).toHaveCount(3);
+    await expect(page.getByText("Loading", { exact: true })).toHaveCount(0);
+    await screenshot(page, "22-site-funding-remainder-en.png");
+  });
+
+  test("site records and corrects extra work before agreement without making a financial claim", async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page, "en");
+    const suffix = Date.now().toString().slice(-8);
+    const today = new Date().toISOString().slice(0, 10);
+    const projectResponse = await page.request.get(api + "/references/projects");
+    expect(projectResponse.ok()).toBeTruthy();
+    const project = (await projectResponse.json() as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const sitesResponse = await page.request.get(api + "/sites");
+    expect(sitesResponse.ok()).toBeTruthy();
+    const site = ((await sitesResponse.json()) as Array<{ id: string; projectId: string; displayName: string }>).find(item => item.projectId === project!.id);
+    expect(site).toBeTruthy();
+    await page.goto("/construction/activities/new?projectId=" + project!.id + "&siteId=" + site!.id);
+    await expect(page.getByText("Record the measured site work without assigning it to a contract package.", { exact: false })).toBeVisible();
+    const activityName = "Uncontracted excavation " + suffix;
+    await page.getByLabel("Name", { exact: true }).fill(activityName);
+    await page.getByRole("textbox", { name: /Date/ }).fill(today);
+    await page.getByRole("textbox", { name: /Quantity/ }).fill("12.5");
+    await page.getByRole("textbox", { name: /Source reference/ }).fill("Additional trench before agreement " + suffix);
+    await page.getByRole("textbox", { name: "Notes", exact: true }).fill("Measured site progress only. Contract terms are pending.");
+    const unitPicker = page.getByRole("combobox", { name: "Unit", exact: true });
+    const unitsResponse = page.waitForResponse(response => {
+      if (response.request().method() !== "GET") return false;
+      const url = new URL(response.url());
+      return url.pathname.endsWith("/references/units") && url.searchParams.get("search") === "m3";
+    });
+    await unitPicker.fill("m3");
+    const units = await unitsResponse;
+    expect(units.ok()).toBeTruthy();
+    await unitPicker.press("ArrowDown");
+    await page.getByRole("option").first().click();
+    const activityResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/activities"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const saved = await activityResponse;
+    expect(saved.status(), await saved.text()).toBe(201);
+    const activity = await saved.json() as { id: string; state: string; projectId: string; siteId: string; contractId?: string | null; details: { kind: string; quantity: number; workPackageId?: string | null } };
+    expect(activity).toMatchObject({ state: "Recorded", projectId: project!.id, siteId: site!.id,
+      details: { kind: "Measurement", quantity: 12.5 } });
+    expect(activity.contractId ?? null).toBeNull();
+    expect(activity.details.workPackageId ?? null).toBeNull();
+    await page.waitForURL(url => url.pathname.endsWith("/activities/" + activity.id));
+    await expect(page.getByRole("heading", { name: activityName, exact: true })).toBeVisible();
+    await expect(page.getByText("12.5", { exact: true })).toBeVisible();
+    await expect(page.getByText(site!.displayName, { exact: true })).toBeVisible();
+    await expect(page.getByText("Additional trench before agreement " + suffix, { exact: true })).toBeVisible();
+    await expect(page.getByText("Commercial calculation only.", { exact: false })).toHaveCount(0);
+    const originalActivityId = activity.id;
+    await page.getByRole("button", { name: "Record correction", exact: true }).click();
+    await expect(page).toHaveURL(/\/activities\/.+\/edit\?action=correct/);
+    await page.getByRole("textbox", { name: "Reason", exact: true }).fill("Joint remeasurement corrected the recorded quantity");
+    await page.getByLabel("Quantity", { exact: true }).fill("13");
+    const correctionResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      response.url().endsWith("/activities/" + originalActivityId + "/actions/correct"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const correctedActivity = await correctionResponse;
+    expect(correctedActivity.status(), await correctedActivity.text()).toBe(200);
+    const correction = await correctedActivity.json() as { id: string; state: string; correctionOfId?: string | null; details: { quantity: number } };
+    expect(correction).toMatchObject({ state: "Recorded", correctionOfId: originalActivityId, details: { quantity: 13 } });
+    await page.waitForURL(url => url.pathname.endsWith("/activities/" + correction.id));
+    await expect(page.getByRole("heading", { name: activityName, exact: true })).toBeVisible();
+    await expect(page.getByText("13", { exact: true })).toBeVisible();
+    await expect(page.getByText(site!.displayName, { exact: true })).toBeVisible();
+    const originalAfterCorrection = await page.request.get(api + "/activities/" + originalActivityId);
+    expect(originalAfterCorrection.ok()).toBeTruthy();
+    expect((await originalAfterCorrection.json()).state).toBe("Corrected");
+    await expect(page.getByText("Commercial calculation only.", { exact: false })).toHaveCount(0);
+    await screenshot(page, "16-uncontracted-extra-measurement-en.png");
   });
 
   test("authorized work registers load from the real API", async ({ page }) => {

@@ -124,7 +124,7 @@ public sealed partial class ConstructionWorkspaceService
                     Require(old.ContractRevision==cert.ContractRevision && old.GrossAmount==cert.GrossAmount &&
                         old.Lines.Select(x=>(x.ContractLineId,x.PreviousQuantity,x.CurrentQuantity,x.GrossAmount))
                             .SequenceEqual(cert.Lines.Select(x=>(x.ContractLineId,x.PreviousQuantity,x.CurrentQuantity,x.GrossAmount))),"certificate_stale_conflict");
-                    Require(string.IsNullOrWhiteSpace(cert.ExternalReference) || cert.CertifiedOn is not null && !string.IsNullOrWhiteSpace(cert.EvidenceReference),"certificate_evidence_required");
+                    Require(string.IsNullOrWhiteSpace(cert.ExternalReference) || !string.IsNullOrWhiteSpace(cert.EvidenceReference),"certificate_evidence_required");
                     cert=cert with {CertifiedOn=cert.CertifiedOn??DateOnly.FromDateTime(DateTime.UtcNow)};
                     if(doc.CorrectionOfId is {} original)
                     {
@@ -286,6 +286,16 @@ public sealed partial class ConstructionWorkspaceService
         foreach(var row in opening.Rows)
         {
             if(row.Kind=="ManagedSpend") { Require(row.Amount is >0 && !string.IsNullOrWhiteSpace(row.Reference),"opening_row_invalid"); continue; }
+            if(row.Kind=="AdvanceReference")
+            {
+                Require(doc.ContractId is not null && row.ContractLineId is null && row.Amount is >0 &&
+                    !string.IsNullOrWhiteSpace(row.Reference),"opening_row_invalid");
+                var advanceContract=await GetAsync(c,t,tenant,entity,"contracts",doc.ContractId!.Value,ct);
+                Require(advanceContract?.ProjectId==doc.ProjectId,"opening_contract_invalid");
+                var terms=ConstructionJson.Read<ContractDetails>(advanceContract!.Details);
+                Require(row.CurrencyCode==terms.CurrencyCode,"opening_row_invalid");
+                continue;
+            }
             Require(doc.ContractId is not null && row.ContractLineId is not null,"opening_contract_required");
             var con=await GetAsync(c,t,tenant,entity,"contracts",doc.ContractId!.Value,ct);
             Require(con?.ProjectId==doc.ProjectId,"opening_contract_invalid");

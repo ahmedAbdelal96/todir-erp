@@ -3,10 +3,13 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, generateKey } from "../../../core/api/http-client.ts";
 import { Button } from "../../../components/primitives/button.tsx";
+import { Checkbox } from "../../../components/primitives/checkbox.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { TextArea } from "../../../components/primitives/text-area.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
+import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
+import { formatDate } from "../../../components/formatting/date-formatter.ts";
 import { getLocalDateInputValue } from "../../../components/formatting/date-formatter.ts";
 import { ReferencePicker, type ReferenceKind } from "../components/reference-picker.tsx";
 import { DecimalField } from "../components/decimal-field.tsx";
@@ -14,6 +17,7 @@ import { ConstructionFrame, QueryState, useConstructionScope, useConstructionTex
 import { constructionApi } from "../services/construction-api.ts";
 import { availableActions } from "../lifecycle.ts";
 import { isNonnegativeDecimal } from "../boq-import.ts";
+import { currentIntlLocale } from "../../../core/i18n/i18n.ts";
 import { ConstructionImportDialog } from "../components/import-dialog.tsx";
 import type { CertificateLine, ConstructionCollection, ConstructionCommand, ConstructionDetails, ConstructionDocument, ContractLine, EstimateLine } from "../types.ts";
 import styles from "../construction.module.css";
@@ -71,7 +75,7 @@ function commandDetails(collection: ConstructionCollection, details: Constructio
       ? ["id", "section", "description", "basis", "unitId", "quantity", "materialRate", "laborRate", "equipmentRate", "subcontractRate", "overheadRate", "sellingRate", "fixedAmount", "marginPercent", "markupPercent"]
       : collection === "contracts"
         ? ["id", "description", "basis", "unitId", "quantity", "rate", "fixedAmount", "feePercent", "materialResponsibility", "purchaseOrderId", "purchaseOrderLineId"]
-        : ["contractLineId", "mode", "requestedQuantity", "acceptedQuantity", "requestedAmount", "acceptedAmount"];
+        : ["contractLineId", "mode", "requestedQuantity", "acceptedQuantity", "requestedAmount", "acceptedAmount", "eligibleFundingIds"];
     result.lines = details.lines.map(line => pick(line, keys));
   }
   if (collection === "certificates") result.adjustments = details.adjustments ?? [];
@@ -87,12 +91,14 @@ function validate(collection: ConstructionCollection, name: string, projectId: s
   if ((collection === "work-packages" || collection === "certificates") && !contractId) return false;
   if (collection === "contracts" && (!details.partyId || !details.effectiveOn || !details.currencyCode)) return false;
   if (collection === "work-packages" && (!details.contractLineId || (details.assignment === "Subcontract" && (!details.subcontractId || !details.subcontractLineId)))) return false;
-  if (collection === "activities" && (!details.workPackageId || !details.occurredOn)) return false;
+  if (collection === "activities" && (!details.occurredOn ||
+    (!details.workPackageId && !["Measurement", "Note"].includes(details.kind ?? "")))) return false;
   if (collection === "funding" && (!details.amount || !details.currencyCode || !details.occurredOn || ((details.kind === "Receipt" || details.kind === "Advance") && !details.paymentId))) return false;
   if (collection === "opening-batches" && (!details.sourceName || !details.rows?.length || details.rows.some(row => !row.rowKey))) return false;
   if (collection === "opening-batches" && details.rows?.some(row =>
-    (row.kind !== "ManagedSpend" && (!contractId || !row.contractLineId)) ||
-    (["Receivable", "Payable"].includes(row.kind) && (!row.amount || !row.currencyCode || !row.reference)))) return false;
+    (!contractId && row.kind !== "ManagedSpend") ||
+    (! ["ManagedSpend", "AdvanceReference"].includes(row.kind) && !row.contractLineId) ||
+    (["Receivable", "Payable", "AdvanceReference"].includes(row.kind) && (!row.amount || !row.currencyCode || !row.reference)))) return false;
   if ((collection === "estimates" || collection === "contracts") && (!details.lines?.length || details.lines.some(line => !("description" in line) || !line.description))) return false;
   if (collection === "certificates") {
     const releaseOnly = !details.lines?.length && details.adjustments?.some(item => item.kind === "RetentionRelease" && /[1-9]/.test(item.amount));
@@ -167,6 +173,45 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
     setDetails(previous => ({ ...previous, [field]: value }));
   };
   const lines = (details.lines ?? []) as Line[];
+  const activeContractQuery = useQuery({
+    queryKey: ["construction", scopeKey, "certificate-contract", contractId],
+    queryFn: ({ signal }) => constructionApi.detail(entityId, "contracts", contractId, signal),
+    enabled: collection === "certificates" && Boolean(contractId)
+  });
+  const workPackageContractQuery = useQuery({
+    queryKey: ["construction", scopeKey, "work-package-contract", contractId],
+    queryFn: ({ signal }) => constructionApi.detail(entityId, "contracts", contractId, signal),
+    enabled: collection === "work-packages" && Boolean(contractId)
+  });
+  const workPackageAssignmentsQuery = useQuery({
+    queryKey: ["construction", scopeKey, "work-package-assignments", projectId, contractId],
+    queryFn: ({ signal }) => constructionApi.list(entityId, "work-packages", { projectId, contractId, page: 1, pageSize: 100 }, signal),
+    enabled: collection === "work-packages" && Boolean(projectId && contractId)
+  });
+  const assignedContractLine = workPackageContractQuery.data?.details.lines?.find(item =>
+    "id" in item && item.id === details.contractLineId);
+  const assignedQuantity = (workPackageAssignmentsQuery.data?.items ?? [])
+    .filter(item => item.id !== record?.id && item.details.contractLineId === details.contractLineId)
+    .reduce((total, item) => total + Number(item.details.quantity ?? 0), 0);
+  const proposedQuantity = Number(details.quantity ?? 0);
+  const contractLineLimit = assignedContractLine && "quantity" in assignedContractLine
+    ? Number(assignedContractLine.quantity ?? 0) : 0;
+  const exceedsWorkPackageCapacity = contractLineLimit > 0 && assignedQuantity + proposedQuantity > contractLineLimit;
+  const hasFeeBasis = lines.some(line => {
+    const contractLine = activeContractQuery.data?.details.lines?.find(item => "id" in item && item.id === line.contractLineId);
+    return Boolean(contractLine && "basis" in contractLine &&
+      (contractLine.basis === "FeeOnly" || contractLine.basis === "EligibleCostPlus"));
+  });
+  const feeSourcesQuery = useQuery({
+    queryKey: ["construction", scopeKey, "fee-basis-sources", projectId, contractId],
+    queryFn: ({ signal }) => constructionApi.list(entityId, "funding", { projectId, contractId, page: 1, pageSize: 100 }, signal),
+    enabled: collection === "certificates" && canFinance && can("construction.funding.read") && Boolean(projectId && contractId && hasFeeBasis)
+  });
+  const certifiedCertificatesQuery = useQuery({
+    queryKey: ["construction", scopeKey, "fee-basis-claims", projectId, contractId],
+    queryFn: ({ signal }) => constructionApi.list(entityId, "certificates", { projectId, contractId, page: 1, pageSize: 100 }, signal),
+    enabled: collection === "certificates" && canFinance && can("construction.certificate.read") && Boolean(projectId && contractId && hasFeeBasis)
+  });
   const effectiveDetails = releaseOnly && collection === "certificates" ? { ...details, lines: [] } : details;
   const setLines = (next: Line[]) => change("lines", next as ConstructionDetails["lines"]);
   const updateLine = (index: number, patch: Partial<Line>) => setLines(lines.map((line, i) => i === index ? { ...line, ...patch } : line));
@@ -213,13 +258,25 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
     role?: "Customer" | "Supplier", purchaseOrderId?: string, validateRequiredInForm = false) =>
     <ReferencePicker kind={kind} label={text("fields." + label)} value={value} onChange={onChange} required={required}
       {...(validateRequiredInForm ? { validationBehavior: "aria" as const } : {})}
-      {...(role ? { role } : {})} {...(projectId && kind !== "projects" ? { projectId } : {})} {...(siteId ? { siteId } : {})}
+      {...(role ? { role } : {})} {...(projectId && kind !== "projects" ? { projectId } : {})}
+      {...(siteId && (kind === "work-packages" || kind === "inventory-operations") ? { siteId } : {})}
       {...(contractId && kind === "contract-lines" ? { contractId } : {})} {...(purchaseOrderId ? { purchaseOrderId } : {})} />;
   const renderLine = (line: Line, index: number) => {
     const update = (key: keyof Line, value: string) => updateLine(index, { [key]: value });
     const lineField = (key: keyof Line, required = false) => <TextField key={key} label={text("fields." + key)} value={String(line[key] ?? "")} isRequired={required} onChange={value => update(key, value)} />;
     const lineDecimal = (key: LineField, required = false) => <DecimalField key={key} label={text("fields." + key)} value={line[key]} required={required} onChange={value => update(key, value)} />;
     const measured = line.basis === "UnitRate" || line.basis === "TimeRate";
+    const contractLine = collection === "certificates"
+      ? activeContractQuery.data?.details.lines?.find(item => "id" in item && item.id === line.contractLineId)
+      : undefined;
+    const needsFeeBasis = contractLine && "basis" in contractLine &&
+      (contractLine.basis === "FeeOnly" || contractLine.basis === "EligibleCostPlus");
+    const amountBasis = contractLine && "basis" in contractLine && (contractLine.basis === "Fixed" || contractLine.basis === "Milestone");
+    const claimedFundingIds = new Set((certifiedCertificatesQuery.data?.items ?? [])
+      .filter(certificate => certificate.state === "Certified" && (!record || certificate.id !== record.id))
+      .flatMap(certificate => certificate.details.lines?.flatMap(item => "eligibleFundingIds" in item ? item.eligibleFundingIds ?? [] : []) ?? []));
+    const feeSources = (feeSourcesQuery.data?.items ?? []).filter(source => source.state === "Recorded" &&
+      source.details.kind === "ManagedSpend" && source.details.currencyCode === activeContractQuery.data?.details.currencyCode);
     return <section key={index} className={styles.line}>
       <div className={styles.lineHeader}><h3>{text("fields.lines")} <bdi>{index + 1}</bdi></h3>
         <Button size="compact" variant="ghost" onPress={() => setLines(lines.filter((_, i) => i !== index))}>{text("actions.remove")}</Button></div>
@@ -227,10 +284,35 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
         {collection === "certificates" ? <>
           {ref("contract-lines", "contractLine", line.contractLineId ?? "", value => update("contractLineId", value), true)}
           <Choice label={text("fields.mode")} value={line.mode ?? "Current"} values={["Current", "Cumulative"]} onChange={value => update("mode", value)} />
-          {canFinance && <Choice label={text("fields.basis")} value={line.inputKind === "amount" || (line.requestedAmount != null && !line.requestedQuantity) ? "Fixed" : "UnitRate"} values={["UnitRate", "Fixed"]}
-            onChange={value => updateLine(index, value === "Fixed" ? { inputKind: "amount", requestedQuantity: "", acceptedQuantity: "" } : { inputKind: "quantity", requestedAmount: "", acceptedAmount: "" })} />}
-          {canFinance && (line.inputKind === "amount" || (line.requestedAmount != null && !line.requestedQuantity)) ? <>{lineDecimal("requestedAmount", true)}{lineDecimal("acceptedAmount", true)}</>
-            : <>{lineDecimal("requestedQuantity", true)}{lineDecimal("acceptedQuantity", true)}</>}
+          {!needsFeeBasis && (amountBasis ? <>{lineDecimal("requestedAmount", true)}{lineDecimal("acceptedAmount", true)}</>
+            : <>{lineDecimal("requestedQuantity", true)}{lineDecimal("acceptedQuantity", true)}</>)}
+          {needsFeeBasis && <section className={styles.stack + " " + styles.feeSources} aria-label={text("fields.eligibleCostSources")}>
+            <h4>{text("fields.eligibleCostSources")}</h4>
+            <p>{text("messages.feeBasisHint")}</p>
+            {!can("construction.funding.read") || !can("construction.certificate.read") ? <p role="alert">{text("messages.feeSourcesRestricted")}</p>
+              : feeSourcesQuery.isPending || certifiedCertificatesQuery.isPending ? <QueryState loading error={false} retry={() => undefined} />
+                : feeSourcesQuery.isError || certifiedCertificatesQuery.isError ? <div role="alert">
+                  <p>{text("messages.loadError")}</p>
+                  <Button variant="secondary" onPress={() => { void feeSourcesQuery.refetch(); void certifiedCertificatesQuery.refetch(); }}>{text("actions.retry")}</Button>
+                </div>
+                  : feeSources.length === 0 ? <p>{text("messages.noEligibleCostSources")}</p>
+                    : feeSources.map(source => {
+                      const alreadyClaimed = claimedFundingIds.has(source.id);
+                      const selectedIds = line.eligibleFundingIds ?? [];
+                      return <Checkbox key={source.id} isSelected={selectedIds.includes(source.id)} isDisabled={alreadyClaimed}
+                        onChange={selected => updateLine(index, { eligibleFundingIds: selected
+                          ? [...new Set([...selectedIds, source.id])]
+                          : selectedIds.filter(id => id !== source.id) })}
+                        label={<span>
+                          {source.name} <bdi>{source.number}</bdi> · {source.details.occurredOn
+                            ? formatDate(source.details.occurredOn, { locale: currentIntlLocale() }) : text("messages.noValue")} · <MoneyDisplay
+                              value={source.details.amount != null && source.details.currencyCode
+                                ? { amount: String(source.details.amount), currency: source.details.currencyCode } : null}
+                              displayCurrencyCode />
+                          {alreadyClaimed && <> · {text("messages.feeSourceAlreadyClaimed")}</>}
+                        </span>} />;
+                    })}
+          </section>}
         </> : <>
           {collection === "estimates" && lineField("section")}
           {lineField("description", true)}
@@ -293,9 +375,20 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
                 onChange={value => change("subcontractLineId", value)} required />
             </>}
             {decimal("quantity")}
+            {details.contractLineId && (workPackageContractQuery.isPending || workPackageAssignmentsQuery.isPending)
+              ? <QueryState loading error={false} retry={() => undefined} />
+              : workPackageContractQuery.isError || workPackageAssignmentsQuery.isError
+                ? <div role="alert"><p>{text("messages.assignmentCapacityUnavailable")}</p>
+                  <Button variant="secondary" onPress={() => { void workPackageContractQuery.refetch(); void workPackageAssignmentsQuery.refetch(); }}>{text("actions.retry")}</Button></div>
+                : assignedContractLine && <p className={styles.notice} role={exceedsWorkPackageCapacity ? "alert" : undefined}>
+                  {text(exceedsWorkPackageCapacity ? "messages.assignmentCapacityExceeded" : "messages.assignmentCapacitySummary")}
+                  {" "}<bdi>{assignedQuantity} + {proposedQuantity} / {contractLineLimit}</bdi>
+                </p>}
           </>}
           {collection === "activities" && <>
-            {ref("work-packages", "workPackage", details.workPackageId ?? "", value => change("workPackageId", value), true)}
+            {ref("work-packages", "workPackage", details.workPackageId ?? "", value => change("workPackageId", value),
+              details.kind !== "Measurement" && details.kind !== "Note")}
+            {details.kind === "Measurement" && !details.workPackageId && <p className={styles.subheading}>{text("messages.standaloneMeasurementHint")}</p>}
             <Choice label={text("fields.kind")} value={details.kind ?? "Measurement"} values={["Measurement", "Labor", "Equipment", "Material", "Note"]} onChange={value => change("kind", value)} />
             {field("occurredOn", "date", true)}{decimal("quantity")}
             {ref("units", "unit", details.unitId ?? "", value => change("unitId", value))}
@@ -343,15 +436,16 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
             return <section className={styles.line} key={index}>
               <div className={styles.grid}>
                 <TextField label={text("fields.rowKey")} value={row.rowKey} isRequired onChange={value => update({ rowKey: value })} />
-                <Choice label={text("fields.kind")} value={row.kind} values={["ContractLine", "CertifiedQuantity", "CertifiedValue", "ManagedSpend", "Receivable", "Payable"]} onChange={value => update({ kind: value })} />
-                {row.kind !== "ManagedSpend" && ref("contract-lines", "contractLine", row.contractLineId ?? "", value => update({ contractLineId: value }), true)}
+                <Choice label={text("fields.kind")} value={row.kind} values={["ContractLine", "CertifiedQuantity", "CertifiedValue", "ManagedSpend", "Receivable", "Payable", "AdvanceReference"]} onChange={value => update({ kind: value, ...(value === "AdvanceReference" ? { contractLineId: "" } : {}) })} />
+                {! ["ManagedSpend", "AdvanceReference"].includes(row.kind) && ref("contract-lines", "contractLine", row.contractLineId ?? "", value => update({ contractLineId: value }), true)}
                 {["ContractLine", "CertifiedQuantity"].includes(row.kind) && <DecimalField label={text("fields.quantity")} value={row.quantity} onChange={value => update({ quantity: value })} />}
-                {["CertifiedValue", "ManagedSpend", "Receivable", "Payable"].includes(row.kind) && <>
+                {["CertifiedValue", "ManagedSpend", "Receivable", "Payable", "AdvanceReference"].includes(row.kind) && <>
                   <DecimalField label={text("fields.amount")} value={row.amount} onChange={value => update({ amount: value })} />
                   <TextField label={text("fields.currency")} value={row.currencyCode ?? ""} onChange={value => update({ currencyCode: value })} />
                 </>}
                 <TextField label={text("fields.reference")} value={row.reference ?? ""} onChange={value => update({ reference: value })} />
               </div>
+              {row.kind === "AdvanceReference" && <p className={styles.notice}>{text("messages.openingAdvanceReferenceHint")}</p>}
               <Button variant="ghost" onPress={() => change("rows", (details.rows ?? []).filter((_, i) => i !== index))}>{text("actions.remove")}</Button>
             </section>;
           })}
