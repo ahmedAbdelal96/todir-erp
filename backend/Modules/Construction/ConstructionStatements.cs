@@ -8,6 +8,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shared.Contracts.Projects;
+using Shared.Contracts.Purchasing;
 using Shared.Contracts.Subledger;
 using Shared.Primitives.Identifiers;
 
@@ -19,7 +20,14 @@ public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, D
     IReadOnlyList<ConstructionStatementValue> Values, IReadOnlyList<string> Issues, bool IsStale = false,
     IReadOnlyList<ConstructionContractStatement>? Contracts = null,
     IReadOnlyList<ConstructionSiteExpenseStatementSource>? SiteExpenses = null,
-    IReadOnlyList<ConstructionSiteAdvanceStatementSource>? SiteAdvances = null);
+    IReadOnlyList<ConstructionSiteAdvanceStatementSource>? SiteAdvances = null,
+    IReadOnlyList<ConstructionInvoiceStatementSource>? InvoiceSources = null,
+    IReadOnlyList<ConstructionInvoiceStatementSource>? SupplierInvoiceSources = null);
+public sealed record ConstructionInvoiceStatementSource(Guid InvoiceId, string DisplayNumber, string CurrencyCode,
+    DateOnly InvoiceDate, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount, int SourceCount,
+    IReadOnlyList<ConstructionInvoiceApplicationStatementSource>? Applications = null);
+public sealed record ConstructionInvoiceApplicationStatementSource(Guid PaymentId, string PaymentNumber,
+    string CurrencyCode, decimal AppliedAmount, DateTimeOffset AppliedAt);
 public sealed record ConstructionSiteExpenseStatementSource(Guid LinkId, Guid SiteId, string SiteName, Guid ExpenseId,
     string MerchantName, DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string State, long Version);
 public sealed record ConstructionSiteAdvanceStatementSource(Guid LinkId, Guid SiteId, string SiteName, Guid AdvanceId,
@@ -63,7 +71,8 @@ public static class ConstructionStatementsExtensions
             if (!Allowed("construction.statement.read") || !Allowed("projects.read")) return Results.Forbid();
             var permissions = new ConstructionStatementPermissions(Allowed("construction.finance.read"),
                 Allowed("projects.cost.read"), Allowed("projects.forecast.read"), Allowed("projects.billing.read"),
-                Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"));
+                Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"),
+                Allowed("purchasing.po.read") && Allowed("invoicing.supplier_invoice.read"));
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireModuleRead("construction", "construction.statement.read");
@@ -72,7 +81,7 @@ public static class ConstructionStatementsExtensions
             HttpContext http, IProjectStatementReader projects, IAuthorizationSubjectStore subjects,
             IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
-            if (kind is not ("ActualCost" or "OpenCommitment" or "ForecastEtc" or "ForecastEac")
+            if (kind is not ("ActualCost" or "OpenCommitment" or "ForecastEtc" or "ForecastEac" or "BillingEligible")
                 || string.IsNullOrWhiteSpace(category) || category.Length > 100
                 || currencyCode.Length != 3 || currencyCode.Any(c => !char.IsAsciiLetter(c))) return Results.BadRequest();
             if (!Guid.TryParse(http.User.FindFirstValue("tenant_id"), out var tenantValue)
@@ -88,7 +97,12 @@ public static class ConstructionStatementsExtensions
                 || authorizer.Authorize(subject, permission, PermissionScope.ForTenant(tenant));
             if (!Allowed("construction.statement.read") || !Allowed("projects.read") || !Allowed("construction.finance.read"))
                 return Results.Forbid();
-            var sourcePermission = kind is "ActualCost" or "OpenCommitment" ? "projects.cost.read" : "projects.forecast.read";
+            var sourcePermission = kind switch
+            {
+                "ActualCost" or "OpenCommitment" => "projects.cost.read",
+                "BillingEligible" => "projects.billing.read",
+                _ => "projects.forecast.read"
+            };
             if (!Allowed(sourcePermission)) return Results.Forbid();
             var sources = await projects.ReadStatementSourcesAsync(tenant, legalEntityId, projectId, actor, membership,
                 kind, category, currencyCode, page ?? 1, pageSize ?? 25, ct);
@@ -116,10 +130,10 @@ public static class ConstructionStatementsExtensions
 }
 
 public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger,
-    bool ExpenseSources = false);
+    bool ExpenseSources = false, bool Purchasing = false);
 
 public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
-    ISubledgerInvoiceStatementReader subledger, IMemoryCache cache,
+    ISubledgerInvoiceStatementReader subledger, IPurchasingReadCapabilities purchasing, IMemoryCache cache,
     Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null)
 {
     public async Task<ConstructionStatement?> ReadAsync(TenantId tenant, Guid entity, Guid project, Guid actor,
@@ -237,6 +251,8 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         var values = snapshot.Values.Select(value => new ConstructionStatementValue(value.Kind, value.Category,
             value.CurrencyCode, value.Amount, value.SourceCount, value.SourceUpdatedAt, "projects")).ToList();
         var issues = new List<string>();
+        IReadOnlyList<ConstructionInvoiceStatementSource> invoiceSources = [];
+        IReadOnlyList<ConstructionInvoiceStatementSource> supplierInvoiceSources = [];
         if (!permissions.Finance) issues.Add("FinancialFiguresRestricted");
         if (permissions.Finance && !permissions.Costs) issues.Add("ProjectCostsRestricted");
         if (permissions.Finance && (!permissions.Forecast || !snapshot.HasApprovedForecast)) issues.Add("ForecastUnavailable");
@@ -244,14 +260,36 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         if (permissions.Finance && permissions.Billing)
         {
             if (!permissions.Subledger) issues.Add("SettlementRestricted");
-            else if (snapshot.HasInvoiceCorrections) issues.Add("InvoiceCorrectionsNotIncluded");
+            if (!permissions.Purchasing) issues.Add("SupplierInvoiceSourceRestricted");
+            if (snapshot.HasInvoiceCorrections) issues.Add("InvoiceCorrectionsNotIncluded");
             else if (!snapshot.HasCompleteInvoiceLinks) issues.Add("InvoiceLinkLimit");
-            else if (snapshot.InvoiceLinks.Count > 0)
+            else if (permissions.Subledger && snapshot.InvoiceLinks.Count > 0)
             {
                 var receivables = await subledger.ReadAsync(tenant, entity, snapshot.InvoiceLinks, ct);
                 if (receivables.MatchedInvoiceCount != snapshot.InvoiceLinks.Count) issues.Add("ReceivableSourceIncomplete");
                 values.AddRange(receivables.Values.Select(value => new ConstructionStatementValue(value.Kind, "Receivable",
                     value.CurrencyCode, value.Amount, value.SourceCount, value.SourceUpdatedAt, "subledger")));
+                invoiceSources = (receivables.Sources ?? []).Select(source => new ConstructionInvoiceStatementSource(source.InvoiceId,
+                    source.DisplayNumber, source.CurrencyCode, source.InvoiceDate, source.InvoicedAmount, source.SettledAmount,
+                    source.OpenAmount, source.SourceCount, (receivables.Applications ?? []).Where(application => application.InvoiceId == source.InvoiceId)
+                        .Select(application => new ConstructionInvoiceApplicationStatementSource(application.PaymentId,
+                            application.PaymentNumber, application.CurrencyCode, application.AppliedAmount, application.AppliedAt)).ToArray())).ToArray();
+            }
+            if (permissions.Subledger && permissions.Purchasing)
+            {
+                var linkedSupplierInvoices = await purchasing.ListLinkedProjectInvoicesAsync(tenant, entity, project, ct);
+                if (linkedSupplierInvoices.Count > 0)
+                {
+                    var payables = await subledger.ReadSupplierBillsAsync(tenant, entity, linkedSupplierInvoices.Select(item => item.InvoiceId).ToArray(), ct);
+                    if (payables.Count != linkedSupplierInvoices.Count) issues.Add("PayableSourceIncomplete");
+                    values.AddRange(payables.GroupBy(item => item.CurrencyCode).Select(group => new ConstructionStatementValue("OpenPayable",
+                        "SupplierInvoice", group.Key, group.Sum(item => item.OpenAmount), group.Count(), null, "subledger")));
+                    values.AddRange(payables.GroupBy(item => item.CurrencyCode).Select(group => new ConstructionStatementValue("SettledPayable",
+                        "SupplierInvoice", group.Key, group.Sum(item => item.SettledAmount), group.Count(), null, "subledger")));
+                    supplierInvoiceSources = payables.Select(source => new ConstructionInvoiceStatementSource(source.InvoiceId,
+                        source.DisplayNumber, source.CurrencyCode, source.InvoiceDate, source.InvoicedAmount, source.SettledAmount,
+                        source.OpenAmount, source.SourceCount)).ToArray();
+                }
             }
         }
 
@@ -472,6 +510,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
         if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
         return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues,
-            Contracts: local.Contracts, SiteExpenses: siteExpenses, SiteAdvances: siteAdvances);
+            Contracts: local.Contracts, SiteExpenses: siteExpenses, SiteAdvances: siteAdvances, InvoiceSources: invoiceSources,
+            SupplierInvoiceSources: supplierInvoiceSources);
     }
 }

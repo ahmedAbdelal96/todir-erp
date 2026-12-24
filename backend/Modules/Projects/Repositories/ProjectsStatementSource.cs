@@ -115,6 +115,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
         {
             "ActualCost" or "OpenCommitment" => "projects.cost.read",
             "ForecastEtc" or "ForecastEac" => "projects.forecast.read",
+            "BillingEligible" => "projects.billing.read",
             _ => throw new ArgumentException("Unsupported project statement source kind.", nameof(kind))
         };
         if (!await projects.CanAccessProjectAsync(tenantId, projectId, actorId, membershipId, "projects.read", cancellationToken)
@@ -154,6 +155,12 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                   where f.tenant_id=$1 and f.state='Approved'
                     and f.version_no=(select max(current.version_no) from business_projects.project_forecast current
                       where current.tenant_id=f.tenant_id and current.project_id=f.project_id and current.state='Approved')
+                  union all
+                  select c.id,'BillingEligible','Eligible',trim(c.currency_code),greatest(c.billable_amount-c.invoiced_amount,0),
+                    c.charge_date,c.state,'projects','BillableCharge',null::int
+                  from business_projects.project_billable_charge c join scoped p on p.id=c.project_id
+                  where c.tenant_id=$1 and c.state in ('Eligible','Requested','PartiallyInvoiced')
+                    and greatest(c.billable_amount-c.invoiced_amount,0)>0
                 )
                 select id,kind,category,currency,amount,effective_date,state,source_module,source_type,version_number
                 from sources where kind=$4 and category=$5 and currency=$6

@@ -15,13 +15,13 @@ import { constructionApi } from "../services/construction-api.ts";
 import type { ConstructionStatement } from "../types.ts";
 import styles from "../construction.module.css";
 
-const kinds = ["ActivityCount", "ContractValue", "ClaimedGross", "RemainingQuantity", "CertifiedGross", "CertifiedNet", "Retention", "RetentionRelease", "AdvanceRecovery", "Deduction", "Addition", "ManagedSpend", "AllocatedFunding", "ActualCost", "OpenCommitment", "Forecast", "ForecastEtc", "ForecastEac", "OpenReceivable", "OpenPayable", "Invoice", "Settlement"];
-const categories = ["Measurement", "Labor", "Equipment", "Material", "Note", "Customer", "Subcontract", "Receipt", "Advance", "ManagedSpend", "Observation", "Inclusive", "Additional", "EAC", "DirectCost", "Other"];
-const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "ForecastCommitmentConflict", "BillingRestricted", "SettlementRestricted", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded", "ExpenseSourceIncomplete"];
-const sourceKinds = ["ActualCost", "OpenCommitment", "ForecastEtc", "ForecastEac"];
+const kinds = ["ActivityCount", "ContractValue", "ClaimedGross", "RemainingQuantity", "CertifiedGross", "CertifiedNet", "Retention", "RetentionRelease", "AdvanceRecovery", "Deduction", "Addition", "ManagedSpend", "AllocatedFunding", "ActualCost", "OpenCommitment", "BillingEligible", "Forecast", "ForecastEtc", "ForecastEac", "OpenReceivable", "OpenPayable", "Invoice", "Settlement"];
+const categories = ["Measurement", "Labor", "Equipment", "Material", "Note", "Customer", "Subcontract", "Receipt", "Advance", "ManagedSpend", "Observation", "Inclusive", "Additional", "EAC", "Eligible", "DirectCost", "Other"];
+const issues = ["FinancialFiguresRestricted", "ProjectCostsRestricted", "ForecastUnavailable", "ForecastCommitmentConflict", "BillingRestricted", "SettlementRestricted", "SupplierInvoiceSourceRestricted", "PayableSourceIncomplete", "InvoiceLinkLimit", "ReceivableSourceIncomplete", "PolicyEffectsNotIncluded", "InvoiceCorrectionsNotIncluded", "ExpenseSourceIncomplete"];
+const sourceKinds = ["ActualCost", "OpenCommitment", "BillingEligible", "ForecastEtc", "ForecastEac"];
 const sourceModules = ["projects", "expenses", "purchasing", "inventory", "fixed-assets", "construction", "Other"];
-const sourceTypes = ["CostFact", "Commitment", "ApprovedForecast", "Other"];
-const sourceStates = ["Finalized", "Reversed", "Corrected", "Open", "PartiallyActualized", "Actualized", "Cancelled", "Approved", "Other"];
+const sourceTypes = ["CostFact", "Commitment", "ApprovedForecast", "BillableCharge", "Other"];
+const sourceStates = ["Eligible", "Requested", "PartiallyInvoiced", "Finalized", "Reversed", "Corrected", "Open", "PartiallyActualized", "Actualized", "Cancelled", "Approved", "Other"];
 
 export function ConstructionStatementsPage() {
   const { entityId, scopeKey } = useConstructionScope();
@@ -89,6 +89,41 @@ export function ConstructionStatementsPage() {
                 <TableCell><MoneyDisplay value={contract.contractValue == null ? null : { amount: String(contract.contractValue), currency: contract.currencyCode }} /></TableCell>
                 <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedGross), currency: contract.currencyCode }} /></TableCell>
                 <TableCell><MoneyDisplay value={{ amount: String(contract.certifiedNet), currency: contract.currencyCode }} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
+          {query.data.invoiceSources?.length ? <section className={styles.stack} aria-label={text("fields.invoiceSources")}>
+            <h2>{text("fields.invoiceSources")}</h2>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.invoiceSources")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
+              <TableHeader><TableRow><TableHead>{text("fields.invoiceNumber")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead>
+                <TableHead>{text("fields.invoicedAmount")}</TableHead><TableHead>{text("fields.settledAmount")}</TableHead><TableHead>{text("fields.openAmount")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.invoiceSources.map(item => <TableRow key={item.invoiceId}>
+                <TableCell><bdi>{item.displayNumber}</bdi></TableCell><TableCell><bdi>{formatDateTime(item.invoiceDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.invoicedAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.settledAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.openAmount), currency: item.currencyCode }} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+            {query.data.invoiceSources.some(item => item.applications?.length) && <Table density="compact" aria-label={text("fields.paymentApplications")}>
+              <TableHeader><TableRow><TableHead>{text("fields.invoiceNumber")}</TableHead><TableHead>{text("fields.paymentNumber")}</TableHead>
+                <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.appliedAmount")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.invoiceSources.flatMap(item => (item.applications ?? []).map(application => <TableRow key={item.invoiceId + "|" + application.paymentId}>
+                <TableCell><bdi>{item.displayNumber}</bdi></TableCell><TableCell><bdi>{application.paymentNumber}</bdi></TableCell>
+                <TableCell><bdi>{formatDateTime(application.appliedAt, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(application.appliedAmount), currency: application.currencyCode }} /></TableCell>
+              </TableRow>))}</TableBody>
+            </Table>}
+          </section> : null}
+          {query.data.supplierInvoiceSources?.length ? <section className={styles.stack} aria-label={text("fields.supplierInvoiceSources")}>
+            <h2>{text("fields.supplierInvoiceSources")}</h2>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.supplierInvoiceSources")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
+              <TableHeader><TableRow><TableHead>{text("fields.invoiceNumber")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead>
+                <TableHead>{text("fields.invoicedAmount")}</TableHead><TableHead>{text("fields.settledAmount")}</TableHead><TableHead>{text("fields.openAmount")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.supplierInvoiceSources.map(item => <TableRow key={item.invoiceId}>
+                <TableCell><bdi>{item.displayNumber}</bdi></TableCell><TableCell><bdi>{formatDateTime(item.invoiceDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.invoicedAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.settledAmount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.openAmount), currency: item.currencyCode }} /></TableCell>
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}

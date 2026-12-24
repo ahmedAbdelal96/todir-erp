@@ -370,6 +370,47 @@ test.describe("Construction real stack", () => {
     await screenshot(page, "10-statement-stale-en.png");
   });
 
+  test("eligible billing statement drilldown returns the Projects-owned charge", async ({ page }) => {
+    const sourceId = "w3-statement-source-drilldown-acceptance";
+    await login(page, "en");
+    const projectListResponse = await page.request.get(api + "/references/projects");
+    expect(projectListResponse.ok(), await projectListResponse.text()).toBeTruthy();
+    const projectList = await projectListResponse.json() as Array<{ id: string; code: string }>;
+    const project = projectList.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const csrf = (await page.request.get("/api/v1/auth/csrf").then(response => response.json())).token as string;
+    const chargeResponse = await page.request.post("/api/v1/projects/" + project!.id + "/charges", {
+      headers: { "X-CSRF-TOKEN": csrf },
+      data: { projectId: project!.id, sourceType: "W3StatementAcceptance", sourceId,
+        chargeDate: new Date().toISOString().slice(0, 10), description: "Statement source drilldown acceptance",
+        currencyCode: "EGP", costAmount: 8_321, billableAmount: 12_345,
+        idempotencyKey: "w3-statement-billing-acceptance" }
+    });
+    expect(chargeResponse.status(), await chargeResponse.text()).toBe(201);
+    const charge = await chargeResponse.json() as { id: string };
+
+    const refreshed = await page.request.get(api + "/statements?projectId=" + project!.id + "&refresh=true");
+    expect(refreshed.ok(), await refreshed.text()).toBeTruthy();
+    const statement = await refreshed.json() as { values: Array<{ kind: string; category: string; amount: number; currencyCode: string | null }> };
+    const billingSummary = statement.values.find(value => value.kind === "BillingEligible" && value.category === "Eligible" && value.currencyCode === "EGP");
+    expect(billingSummary?.amount).toBeGreaterThanOrEqual(12_345);
+    const sourceResponse = await page.request.get(api + "/statement-sources?projectId=" + project!.id +
+      "&kind=BillingEligible&category=Eligible&currencyCode=EGP&page=1&pageSize=25");
+    expect(sourceResponse.ok(), await sourceResponse.text()).toBeTruthy();
+    const sourcePage = await sourceResponse.json() as { items: Array<{ id: string; amount: number; sourceType: string }> };
+    expect(sourcePage.items).toContainEqual(expect.objectContaining({ id: charge.id, amount: 12_345, sourceType: "BillableCharge" }));
+    await page.goto("/construction/statements?projectId=" + project!.id);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const billingRow = page.getByRole("row").filter({ hasText: "Eligible billing" }).first();
+    await expect(billingRow).toBeVisible({ timeout: 30_000 });
+    await billingRow.getByRole("button", { name: "View sources", exact: true }).click();
+    const sourceDialog = page.getByRole("dialog");
+    const billableSourceRow = sourceDialog.getByRole("row").filter({ hasText: "Billable charge" }).filter({ hasText: "12,345" }).first();
+    await expect(billableSourceRow).toBeVisible();
+    await expect(billableSourceRow.getByText("Eligible", { exact: true }).first()).toBeVisible();
+    await screenshot(page, "24-eligible-billing-source-drilldown-en.png");
+  });
+
   test("portfolio, statement refresh and Arabic mobile layout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page, "ar");

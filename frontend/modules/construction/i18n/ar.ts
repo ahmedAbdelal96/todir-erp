@@ -15,6 +15,7 @@ export const ar = {
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
     contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
     financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
+    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", paymentApplications: "المدفوعات المطبقة على فواتير العملاء", paymentNumber: "سند القبض", appliedAmount: "المطبق", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
     reference: "المرجع", signedOn: "تاريخ التوقيع", effectiveOn: "تاريخ السريان", sourceEstimate: "المقايسة المرتبطة",
     section: "القسم", description: "البيان", basis: "أساس التسعير", unit: "الوحدة", quantity: "الكمية",
     materialRate: "تكلفة الخامات", laborRate: "تكلفة العمالة", equipmentRate: "تكلفة المعدات", subcontractRate: "تكلفة المقاول",
@@ -53,19 +54,19 @@ export const ar = {
   states: {
     Draft: "مسودة", Issued: "صادرة", Awarded: "تم الإسناد", Active: "نشط", Recorded: "مسجل",
     Certified: "معتمد", Disputed: "محل نزاع", Corrected: "تم تصحيحه", Completed: "مكتمل", Closed: "مغلق",
-    Cancelled: "ملغى", Terminated: "منتهٍ بالفسخ", Validated: "تم التحقق", Applied: "تم التطبيق", Pending: "قيد الانتظار", Requested: "مطلوبة", Approved: "معتمدة", Confirmed: "مؤكدة", Reversed: "قيد عكسي", ProjectChanged: "تغير المشروع", PartiallyIssued: "مصروفة جزئياً", PartiallySettled: "مسوّاة جزئياً", Settled: "تمت التسوية", IssuancePending: "الصرف قيد التنفيذ", Linked: "مرتبط", NeedsResolution: "يحتاج إلى معالجة", Finalized: "مكتمل", Open: "مفتوح", PartiallyActualized: "مستنفد جزئياً", Actualized: "مستنفد بالكامل", Other: "حالة أخرى"
+    Cancelled: "ملغى", Terminated: "منتهٍ بالفسخ", Validated: "تم التحقق", Applied: "تم التطبيق", Pending: "قيد الانتظار", Requested: "مطلوبة", PartiallyInvoiced: "تمت فوترته جزئياً", Approved: "معتمدة", Confirmed: "مؤكدة", Reversed: "قيد عكسي", ProjectChanged: "تغير المشروع", PartiallyIssued: "مصروفة جزئياً", PartiallySettled: "مسوّاة جزئياً", Settled: "تمت التسوية", IssuancePending: "الصرف قيد التنفيذ", Linked: "مرتبط", NeedsResolution: "يحتاج إلى معالجة", Finalized: "مكتمل", Eligible: "مستحق", Open: "مفتوح", PartiallyActualized: "مستنفد جزئياً", Actualized: "مستنفد بالكامل", Other: "حالة أخرى"
   },
   coverage: { Complete: "مكتملة", Partial: "جزئية", Unavailable: "غير متاحة" },
   statementKinds: {
     ActivityCount: "عدد أنشطة الموقع", ContractValue: "قيمة العقد", ClaimedGross: "إجمالي الأعمال المطالب بها", RemainingQuantity: "الكمية المتبقية", CertifiedGross: "إجمالي الأعمال المعتمدة",
     CertifiedNet: "صافي المستخلصات", Retention: "الاحتجاز", RetentionRelease: "رد المحتجزات", AdvanceRecovery: "استرداد الدفعات المقدمة",
     Deduction: "الخصومات", Addition: "الإضافات", ManagedSpend: "مصروفات لحساب المالك", AllocatedFunding: "التمويل الموزع",
-    ActualCost: "التكلفة الفعلية", OpenCommitment: "الالتزامات المتبقية", Forecast: "التوقعات", ForecastEtc: "التكلفة المقدرة لإتمام الأعمال", ForecastEac: "التكلفة المقدرة عند الإتمام", OpenReceivable: "المستحقات لدى العملاء",
-    OpenPayable: "المستحقات للموردين", Invoice: "الفواتير", Settlement: "التسويات", Other: "مصدر آخر"
+    ActualCost: "التكلفة الفعلية", OpenCommitment: "الالتزامات المتبقية", BillingEligible: "الفوترة المستحقة", Forecast: "التوقعات", ForecastEtc: "التكلفة المقدرة لإتمام الأعمال", ForecastEac: "التكلفة المقدرة عند الإتمام", OpenReceivable: "المستحقات لدى العملاء",
+    OpenPayable: "المستحقات للموردين", SettledPayable: "فواتير الموردين المسددة", Invoice: "الفواتير", Settlement: "التسويات", Other: "مصدر آخر"
   },
   statementCategories: {
     Measurement: "حصر أعمال", Labor: "عمالة", Equipment: "تشغيل معدات", Material: "رصد خامات",
-    Note: "ملاحظة موقع", Customer: "عميل", Subcontract: "مقاول من الباطن", Receipt: "مقبوضات", DirectCost: "تكلفة مباشرة",
+    Note: "ملاحظة موقع", Customer: "عميل", Subcontract: "مقاول من الباطن", Receipt: "مقبوضات", Eligible: "مستحق", DirectCost: "تكلفة مباشرة",
     Advance: "عهدة موظف", ManagedSpend: "مصروفات لحساب المالك", Observation: "رصد سداد خارجي", Inclusive: "تشمل الالتزامات المفتوحة", Additional: "إضافة إلى الالتزامات المفتوحة", EAC: "التكلفة المقدرة عند الإتمام", Other: "أخرى"
   },
   issues: {
@@ -75,6 +76,8 @@ export const ar = {
     ForecastCommitmentConflict: "التقدير المتبقي الشامل أقل من الالتزامات المفتوحة. راجع توقعات المشروع.",
     BillingRestricted: "صلاحياتك لا تسمح بعرض بيانات الفوترة.",
     SettlementRestricted: "صلاحياتك لا تسمح بعرض بيانات التسويات.",
+    SupplierInvoiceSourceRestricted: "صلاحياتك لا تسمح بعرض تفاصيل فواتير الموردين.",
+    PayableSourceIncomplete: "لا يوجد سجل مستحق مطابق لبعض فواتير الموردين المرتبطة.",
     InvoiceLinkLimit: "تعذر تضمين بعض روابط الفواتير. راجع السجلات المصدرية.",
     ReceivableSourceIncomplete: "بعض بيانات المستحقات لدى العملاء غير مكتملة.",
     PolicyEffectsNotIncluded: "لا يتضمن الكشف الآثار المالية التي لم تُعتمد سياستها.",
@@ -83,7 +86,7 @@ export const ar = {
     Other: "تعذر تضمين بعض بيانات المصادر."
   },
   sources: { construction: "المقاولات", projects: "المشاريع", subledger: "دفتر الأستاذ المساعد", expenses: "المصروفات", purchasing: "المشتريات", inventory: "المخزون", "fixed-assets": "الأصول الثابتة", Other: "مصدر آخر" },
-  sourceTypes: { CostFact: "تكلفة مشروع", Commitment: "التزام مشروع", ApprovedForecast: "توقع معتمد", Other: "سجل مصدر" },
+  sourceTypes: { CostFact: "تكلفة مشروع", Commitment: "التزام مشروع", ApprovedForecast: "توقع معتمد", BillableCharge: "بند فوترة", Other: "سجل مصدر" },
   actions: {
     create: "إضافة", save: "حفظ", cancel: "إلغاء", back: "العودة للقائمة", refresh: "تحديث", retry: "إعادة المحاولة",
     details: "عرض التفاصيل", edit: "تعديل المسودة", revise: "إصدار تعديل", correct: "تسجيل تصحيح", issue: "إصدار",

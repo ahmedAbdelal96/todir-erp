@@ -173,6 +173,8 @@ export interface ConstructionStatement {
   contracts?: ConstructionContractStatement[] | null;
   siteExpenses?: ConstructionSiteExpenseStatementSource[] | null;
   siteAdvances?: ConstructionSiteAdvanceStatementSource[] | null;
+    invoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number; applications?: Array<{ paymentId: string; paymentNumber: string; currencyCode: string; appliedAmount: Decimal; appliedAt: string }> | null }> | null;
+    supplierInvoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number }> | null;
 }
 
 export interface ConstructionStatementSourceFact {

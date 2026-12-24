@@ -162,6 +162,19 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Contains("ForecastCommitmentConflict", inconsistentStatement.Issues);
 
         var sourceReader = factory.Services.GetRequiredService<IProjectStatementReader>();
+        var billableCharge = await projects.CreateChargeAsync(AtlasTenant, actor.ActorId,
+            new(project.Id, "AcceptanceSource", $"charge-{project.Id:N}", date, "Source drilldown acceptance charge",
+                "EGP", 45_000m, 60_000m, $"fin11-charge-{project.Id:N}"), CancellationToken.None);
+        Assert.Equal(60_000m, billableCharge.BillableAmount);
+        var billingSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "BillingEligible", "Eligible", "EGP", 1, 25, CancellationToken.None);
+        Assert.NotNull(billingSources);
+        var billingSource = Assert.Single(billingSources.Items);
+        Assert.Equal(billableCharge.Id, billingSource.Id);
+        Assert.Equal(60_000m, billingSource.Amount);
+        Assert.Equal("projects", billingSource.SourceModule);
+        Assert.Equal("BillableCharge", billingSource.SourceType);
+
         var costSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
             actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None);
         Assert.NotNull(costSources);
@@ -1196,7 +1209,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             "insert into business_planning.budget_control_policy(tenant_id,id,legal_entity_id,name,mode,basis,threshold_percent,active,control_horizon,carryforward_mode,negative_budget_allowed,shadow_mode,opening_reconciled,effective_from) values($1,$2,$3,$4,'Warn','ActualOpenCommitmentProposed',100,true,'Monthly','None',false,false,true,'2026-01-01')",
             AtlasTenant.Value, policyId, AtlasEntity, policyName);
         await ExecuteAdminAsync(adminConnectionString,
-            "insert into business_planning.budget_control_bucket(tenant_id,id,policy_id,plan_version_id,legal_entity_id,period_start,metric_code,dimension_key,original_budget,currency_code) values($1,$2,$3,$4,$5,'2026-01-01','OPEX','{}'::jsonb,100000,'EGP')",
+            "insert into business_planning.budget_control_bucket(tenant_id,id,policy_id,plan_version_id,legal_entity_id,period_start,metric_code,dimension_key,original_budget,currency_code) values($1,$2,$3,$4,$5,'2026-01-01','OPEX',jsonb_build_object('fixture',$2::text),100000,'EGP')",
             AtlasTenant.Value, bucketId, policyId, planVersionId, AtlasEntity);
         await ExecuteAdminAsync(adminConnectionString,
             "insert into business_planning.budget_control_owner_reconciliation(tenant_id,id,bucket_id,state,source_count,expected_actual,expected_commitment,expected_precommitment,discrepancy_amount,source_watermark,completed_at,requested_by) values($1,$2,$3,'Succeeded',0,0,0,0,0,$4,now(),$5)",
@@ -1214,6 +1227,13 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             new(approvedOrder!.Version, $"pj15-real-invoice:{Guid.NewGuid():N}", new(2026, 1, 15), new(2026, 1, 15), new(2026, 1, 15), $"SUP-PJ15-{Guid.NewGuid():N}", [new(approvedOrder.Lines.Single().Id, 1m)]), Guid.CreateVersion7(), CancellationToken.None);
         var draft = await invoicing.GetDraftAsync(AtlasTenant, AtlasEntity, invoiceId, CancellationToken.None);
         var finalized = await invoicing.FinalizeAsync(AtlasTenant, actor, actor, invoiceId, AtlasEntity, new(draft.Version, $"pj15-real-finalize:{Guid.NewGuid():N}"), Guid.CreateVersion7(), CancellationToken.None);
+        var statementReader = factory.Services.GetRequiredService<ISubledgerInvoiceStatementReader>();
+        var supplierSources = await statementReader.ReadSupplierBillsAsync(AtlasTenant, AtlasEntity, [finalized.InvoiceId], CancellationToken.None);
+        var supplierSource = Assert.Single(supplierSources);
+        Assert.Equal(finalized.InvoiceId, supplierSource.InvoiceId);
+        Assert.Equal("EGP", supplierSource.CurrencyCode);
+        Assert.Equal(500m, supplierSource.InvoicedAmount);
+        Assert.Equal(500m, supplierSource.OpenAmount);
         var message = await ReadOutboxAsync(connectionString, AtlasTenant, "InvoiceFinalizedV1", invoiceId);
         using var payload = JsonDocument.Parse(message.Payload);
         var actualAmount = payload.RootElement.GetProperty("amount").GetDecimal();

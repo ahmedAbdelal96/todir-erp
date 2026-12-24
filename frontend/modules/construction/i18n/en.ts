@@ -15,6 +15,7 @@ export const en = {
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
     contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
     financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
+    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", paymentApplications: "Applied customer payments", paymentNumber: "Payment", appliedAmount: "Applied", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
     reference: "Reference", signedOn: "Signed date", effectiveOn: "Effective date", sourceEstimate: "Source estimate",
     section: "Section", description: "Description", basis: "Pricing basis", unit: "Unit", quantity: "Quantity",
     materialRate: "Material rate", laborRate: "Labor rate", equipmentRate: "Equipment rate", subcontractRate: "Subcontract rate",
@@ -53,19 +54,19 @@ export const en = {
   states: {
     Draft: "Draft", Issued: "Issued", Awarded: "Awarded", Active: "Active", Recorded: "Recorded",
     Certified: "Certified", Disputed: "Disputed", Corrected: "Corrected", Completed: "Completed", Closed: "Closed",
-    Cancelled: "Cancelled", Terminated: "Terminated", Validated: "Validated", Applied: "Applied", Pending: "Pending", Requested: "Requested", Approved: "Approved", Confirmed: "Confirmed", Reversed: "Reversed", ProjectChanged: "Project changed", PartiallyIssued: "Partially issued", PartiallySettled: "Partially settled", Settled: "Settled", IssuancePending: "Issuance pending", Linked: "Linked", NeedsResolution: "Needs resolution", Finalized: "Finalized", Open: "Open", PartiallyActualized: "Partially used", Actualized: "Fully used", Other: "Other status"
+    Cancelled: "Cancelled", Terminated: "Terminated", Validated: "Validated", Applied: "Applied", Pending: "Pending", Requested: "Requested", PartiallyInvoiced: "Partially invoiced", Approved: "Approved", Confirmed: "Confirmed", Reversed: "Reversed", ProjectChanged: "Project changed", PartiallyIssued: "Partially issued", PartiallySettled: "Partially settled", Settled: "Settled", IssuancePending: "Issuance pending", Linked: "Linked", NeedsResolution: "Needs resolution", Finalized: "Finalized", Eligible: "Eligible", Open: "Open", PartiallyActualized: "Partially used", Actualized: "Fully used", Other: "Other status"
   },
   coverage: { Complete: "Complete", Partial: "Partial", Unavailable: "Unavailable" },
   statementKinds: {
     ActivityCount: "Site activity count", ContractValue: "Contract value", ClaimedGross: "Claimed gross", RemainingQuantity: "Remaining quantity", CertifiedGross: "Certified gross",
     CertifiedNet: "Certified net", Retention: "Retention", RetentionRelease: "Retention release", AdvanceRecovery: "Advance recovery",
     Deduction: "Deduction", Addition: "Addition", ManagedSpend: "Managed spend", AllocatedFunding: "Allocated funding",
-    ActualCost: "Actual cost", OpenCommitment: "Open commitments", Forecast: "Forecast", ForecastEtc: "Estimate to complete", ForecastEac: "Estimate at completion", OpenReceivable: "Open receivables",
-    OpenPayable: "Open payables", Invoice: "Invoices", Settlement: "Settlements", Other: "Other source"
+    ActualCost: "Actual cost", OpenCommitment: "Open commitments", BillingEligible: "Eligible billing", Forecast: "Forecast", ForecastEtc: "Estimate to complete", ForecastEac: "Estimate at completion", OpenReceivable: "Open receivables",
+    OpenPayable: "Open payables", SettledPayable: "Settled supplier invoices", Invoice: "Invoices", Settlement: "Settlements", Other: "Other source"
   },
   statementCategories: {
     Measurement: "Work measurement", Labor: "Labor activity", Equipment: "Equipment usage", Material: "Material observation",
-    Note: "Site note", Customer: "Customer", Subcontract: "Subcontractor", Receipt: "Receipt", DirectCost: "Direct cost",
+    Note: "Site note", Customer: "Customer", Subcontract: "Subcontractor", Receipt: "Receipt", Eligible: "Eligible", DirectCost: "Direct cost",
     Advance: "Employee advance", ManagedSpend: "Managed spend", Observation: "External payment observation", Inclusive: "Includes open commitments", Additional: "Additional to open commitments", EAC: "Estimate at completion", Other: "Other"
   },
   issues: {
@@ -75,6 +76,8 @@ export const en = {
     ForecastCommitmentConflict: "The inclusive remaining estimate is below open commitments. Review the project forecast.",
     BillingRestricted: "Billing information is restricted for your role.",
     SettlementRestricted: "Settlement information is restricted for your role.",
+    SupplierInvoiceSourceRestricted: "Supplier invoice details are restricted for your role.",
+    PayableSourceIncomplete: "Some linked supplier invoices have no matching payable record.",
     InvoiceLinkLimit: "Some invoice links could not be included. Open the source records to review them.",
     ReceivableSourceIncomplete: "Some receivable source records are incomplete.",
     PolicyEffectsNotIncluded: "The statement excludes financial policy effects that have not been approved.",
@@ -83,7 +86,7 @@ export const en = {
     Other: "Some source information could not be included."
   },
   sources: { construction: "Construction", projects: "Projects", subledger: "Subledger", expenses: "Expenses", purchasing: "Purchasing", inventory: "Inventory", "fixed-assets": "Fixed Assets", Other: "Other source" },
-  sourceTypes: { CostFact: "Project cost", Commitment: "Project commitment", ApprovedForecast: "Approved forecast", Other: "Source record" },
+  sourceTypes: { CostFact: "Project cost", Commitment: "Project commitment", ApprovedForecast: "Approved forecast", BillableCharge: "Billable charge", Other: "Source record" },
   actions: {
     create: "Add", save: "Save", cancel: "Cancel", back: "Back to list", refresh: "Refresh", retry: "Retry",
     details: "View details", edit: "Edit draft", revise: "Revise", correct: "Record correction", issue: "Issue",
