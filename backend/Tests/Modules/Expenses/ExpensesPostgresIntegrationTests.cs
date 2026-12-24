@@ -1353,7 +1353,7 @@ public sealed class ExpensesPostgresIntegrationTests
         await repository.EvaluatePolicyAsync(new(Delta), entity, expense.Id, default);
         Assert.Equal("NotRequired", submitted.ApprovalState);
         Assert.Null(submitted.ApprovalRequestId);
-        var blockedByLedgerConfiguration = await Assert.ThrowsAsync<Modules.Ledger.Entities.LedgerDomainException>(() =>
+        var blockedByLedgerConfiguration = await Assert.ThrowsAsync<ExpenseRepositoryException>(() =>
             repository.TransitionAsync(new(Delta), entity, expense.Id, new(submitted.Version), "finalize", default));
         Assert.StartsWith("ledger.", blockedByLedgerConfiguration.Code, StringComparison.Ordinal);
         var preserved = await repository.GetAsync(new(Delta), entity, expense.Id, default);

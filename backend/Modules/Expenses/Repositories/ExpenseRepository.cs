@@ -572,7 +572,17 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
             };
             var payload = new ExpenseRecognizedPayload(amount, currency, category, settlementAccountRole, baseAmount, baseCurrency, exchangeRate, financialContext?.ExchangeRate?.ApprovedRateId?.ToString("D"), financialContextJson, taxAmount, taxSnapshotJson);
             var fact = new AccountingFactEnvelope<IAccountingFactPayload>(factId, tenant, new LegalEntityId(entity), AccountingFactTypes.ExpenseRecognized, 1, "expenses", id.ToString("D"), $"expense-finalize:{id:D}", date, date, payload, Guid.CreateVersion7(), Guid.Empty);
-            var posted = await ledgerPosting.PostExpenseAsync(context, fact, payload, token);
+            Shared.Contracts.Ledger.LedgerPostingResult posted;
+            try
+            {
+                posted = await ledgerPosting.PostExpenseAsync(context, fact, payload, token);
+            }
+            catch (Exception ex) when (ex.GetType().Name == "LedgerDomainException" &&
+                                       ex.GetType().GetProperty("Code")?.GetValue(ex)?.ToString() == "ledger.period_locked")
+            {
+                // Keep the module boundary intact while exposing the owner decision to the expense UX.
+                throw new ExpenseRepositoryException("ledger.period_locked");
+            }
             await using (var update = new NpgsqlCommand("update business_expenses.expense set expense_state='Finalized',accounting_state='Posted',accounting_fact_id=$4,ledger_entry_id=$5,settlement_state=case when payment_source='EmployeePaid' then 'ReimbursementPending' else 'NotApplicable' end,policy_state=$6,base_currency_code=$8,base_amount=$9,financial_context_snapshot=$10::jsonb,tax_amount=$11,tax_snapshot=$12::jsonb,version=version+1,finalized_at=now(),updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and id=$3 and version=$7 and expense_state='Submitted' and approval_state in ('Approved','NotRequired')", context.Connection, context.Transaction))
             { Add(update, tenant.Value, entity, id, posted.FactId, posted.JournalEntryId, policyState, request.Version, baseCurrency, baseAmount, (object?)financialContextJson ?? DBNull.Value, taxAmount, (object?)taxSnapshotJson ?? DBNull.Value); if (await update.ExecuteNonQueryAsync(token) == 0) throw new ExpenseRepositoryException("expenses.invalid_transition_or_concurrency"); }
             await using (var history = new NpgsqlCommand("insert into business_expenses.expense_history(tenant_id,id,legal_entity_id,expense_id,action,to_state) values($1,$2,$3,$4,'finalize',jsonb_build_object('expenseState','Finalized','approvalState','Approved','accountingState','Posted','ledgerEntryId',$5::text))", context.Connection, context.Transaction))

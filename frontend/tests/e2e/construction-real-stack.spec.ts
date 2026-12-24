@@ -103,6 +103,62 @@ test.describe("Construction real stack", () => {
     }
   });
 
+  test("expense detail explains a closed posting period and preserves a missing-receipt exception", async ({ page }) => {
+    const expenseApi = "/api/v1/expenses/legal-entities/" + entityId;
+    const ledgerApi = "/api/v1/ledger/legal-entities/" + entityId;
+    const merchant = `W3 U13 ${Date.now()}`;
+    await login(page, "en");
+    const csrf = (await page.request.get("/api/v1/auth/csrf").then(response => response.json())).token as string;
+    const categoriesResponse = await page.request.get(expenseApi + "/categories");
+    expect(categoriesResponse.ok(), await categoriesResponse.text()).toBeTruthy();
+    const categories = await categoriesResponse.json() as Array<{ publishedVersionId?: string | null }>;
+    const categoryVersionId = categories.find(item => item.publishedVersionId)?.publishedVersionId;
+    expect(categoryVersionId).toBeTruthy();
+    const createdResponse = await page.request.post(expenseApi, {
+      headers: { "X-CSRF-TOKEN": csrf },
+      data: { legalEntityId: entityId, merchantName: merchant, expenseDate: "2026-11-10", amount: 137,
+        currencyCode: "EGP", paymentSource: "CompanyPaid", categoryVersionId,
+        businessPurpose: "Late site expense with missing receipt" }
+    });
+    expect(createdResponse.status(), await createdResponse.text()).toBe(201);
+    const expense = await createdResponse.json() as { id: string; version: number; expenseDate: string };
+    const declarationResponse = await page.request.post(`${expenseApi}/${expense.id}/missing-receipt`, {
+      headers: { "X-CSRF-TOKEN": csrf }, data: { reason: "Supplier receipt is still being requested" }
+    });
+    expect(declarationResponse.ok(), await declarationResponse.text()).toBeTruthy();
+    const submitResponse = await page.request.post(`${expenseApi}/${expense.id}/submit`, {
+      headers: { "X-CSRF-TOKEN": csrf }, data: { version: expense.version }
+    });
+    expect(submitResponse.ok(), await submitResponse.text()).toBeTruthy();
+
+    const periodId = executeAcceptanceAdminSql(`select id from finance_ledger.accounting_period where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and legal_entity_id='${entityId}' and start_date='2026-11-01'`);
+    expect(periodId).toMatch(/^[0-9a-f-]{36}$/i);
+    const closeResponse = await page.request.post(`${ledgerApi}/periods/${periodId}/close`, { headers: { "X-CSRF-TOKEN": csrf } });
+    expect(closeResponse.ok(), await closeResponse.text()).toBeTruthy();
+    try {
+      await page.goto("/expenses/review");
+      const search = page.getByRole("textbox", { name: "Search by merchant name or business purpose..." });
+      await search.fill(merchant);
+      await expect(page.getByText(merchant, { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      await page.getByText(merchant, { exact: true }).first().click();
+      const drawer = page.getByRole("dialog").first();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole("button", { name: "Receipts & Documents" }).click();
+      await expect(drawer.getByText("A missing receipt declaration has been submitted for this expense with authorized justification.")).toBeVisible();
+      await drawer.getByRole("button", { name: "Overview" }).click();
+      await drawer.getByRole("button", { name: "Finalize to Ledger" }).click();
+      await expect(drawer.getByRole("alert").filter({ hasText: "The accounting period for this expense date is closed or locked." })).toBeVisible();
+      const currentResponse = await page.request.get(`${expenseApi}/${expense.id}`);
+      const current = await currentResponse.json() as { expenseDate: string; expenseState: string; accountingState: string };
+      expect(current.expenseDate).toContain("2026-11-10");
+      expect(current.expenseState).toBe("Submitted");
+      expect(current.accountingState).not.toBe("Posted");
+      await screenshot(page, "23-closed-period-missing-receipt-en.png");
+    } finally {
+      executeAcceptanceAdminSql(`update finance_ledger.accounting_period set status='Open' where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and legal_entity_id='${entityId}' and id='${periodId}' and status='Closed'`);
+    }
+  });
+
   test("narrow receipt role stays discoverable and revoked site writes fail closed", async ({ page }) => {
     test.setTimeout(120_000);
     const seed = Date.now().toString(36);

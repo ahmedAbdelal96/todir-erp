@@ -172,7 +172,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Guid.CreateVersion7(), CancellationToken.None);
         try
         {
-            var blocked = await Assert.ThrowsAsync<LedgerDomainException>(() => expenses.TransitionAsync(AtlasTenant, AtlasEntity,
+            var blocked = await Assert.ThrowsAsync<ExpenseRepositoryException>(() => expenses.TransitionAsync(AtlasTenant, AtlasEntity,
                 expense.Id, new(submitted.Version), "finalize", CancellationToken.None));
             Assert.StartsWith("ledger.", blocked.Code, StringComparison.Ordinal);
             var preserved = await expenses.GetAsync(AtlasTenant, AtlasEntity, expense.Id, CancellationToken.None);
