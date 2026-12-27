@@ -225,6 +225,9 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
       }, key.current);
     },
     onSuccess: async result => {
+      if ("id" in result && result.id === id) {
+        cache.setQueryData(["construction", scopeKey, collection, "detail", id], result);
+      }
       await cache.invalidateQueries({ queryKey: ["construction", scopeKey] });
       setAction(null);
       if ("id" in result && result.id !== id) navigate("/construction/" + collection + "/" + result.id, { replace: true });

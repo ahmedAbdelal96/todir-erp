@@ -28,6 +28,24 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
             throw new PaymentException("payments.supplier_payment_request_invalid", "A positive amount and valid idempotency key are required.");
         if (!Enum.TryParse<PaymentMethod>(request.Method, true, out var method) || !Enum.IsDefined(method))
             throw new PaymentException("payments.method_invalid", "A supported payment method is required.");
+        // Finalization IDs are a convenience, not authority to settle an unrelated payable.
+        // Validate source identity before creating/completing a payment so a bad list cannot
+        // leave a completed but unapplied supplier payment behind.
+        var requestedOpenItems = new List<Shared.Contracts.Subledger.PartyOpenItemResult>();
+        if (request.PayableOpenItemIds is { Count: > 0 })
+        {
+            foreach (var openItemId in request.PayableOpenItemIds.Distinct())
+            {
+                var item = await subledger.GetOpenItemAsync(tenant, new(request.LegalEntityId), openItemId, cancellationToken);
+                if (item is null || item.SourceType != "Bill"
+                    || item.SourceReference != request.SupplierInvoiceId.ToString("D")
+                    || item.PartyId != request.SupplierPartyId
+                    || item.Direction != SubledgerDirectionContract.Payable
+                    || !string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                    throw new PaymentException("payments.supplier_invoice_balance_unavailable", "The supplier invoice has no matching payable balance for this payment.");
+                requestedOpenItems.Add(item);
+            }
+        }
         var draft = await CreateDraftAsync(tenant, actorId, membershipId, correlationId,
             new CreatePaymentRequest(request.LegalEntityId, request.BranchId, PaymentType.SupplierPayment,
                 request.SupplierPartyId, request.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -43,7 +61,7 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
         var paymentSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant, new(request.LegalEntityId), "Payment", completed.Id, cancellationToken);
         var alreadyApplied = paymentSettlement is null ? 0m : decimal.Parse(paymentSettlement.SettledAmount,
             System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
-        var invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Invoice",
+        var invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Bill",
             request.SupplierInvoiceId,cancellationToken);
         var invoiceFullySettled = invoiceSettlement is not null
             && decimal.TryParse(invoiceSettlement.OpenAmount,System.Globalization.NumberStyles.Number,
@@ -54,25 +72,20 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
           var invoiceItems = new List<Shared.Contracts.Subledger.PartyOpenItemResult>();
           if (request.PayableOpenItemIds is { Count: > 0 })
           {
-              foreach (var openItemId in request.PayableOpenItemIds.Distinct())
-              {
-                  var item = await subledger.GetOpenItemAsync(tenant,new(request.LegalEntityId),openItemId,cancellationToken);
-                  if (item is not null) invoiceItems.Add(item);
-              }
+              invoiceItems.AddRange(requestedOpenItems);
           }
           else
           {
               var openItems = await subledger.ListOpenItemsAsync(tenant, new(new(request.LegalEntityId), request.SupplierPartyId,
                   SubledgerDirectionContract.Payable, true, 200, null, Search: request.SupplierReference,
                   CurrencyCode: request.CurrencyCode, Sort:"dueDateDesc"), cancellationToken);
-              invoiceItems.AddRange(openItems.Items.Where(item => item.SourceType == "Invoice"
+              invoiceItems.AddRange(openItems.Items.Where(item => item.SourceType == "Bill"
                   && item.SourceReference == request.SupplierInvoiceId.ToString("D")
                   && item.PartyId == request.SupplierPartyId
                   && string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)));
           }
-          var finalizationProvidedItems = request.PayableOpenItemIds is { Count: > 0 };
-          var eligibleInvoiceItems = invoiceItems.Where(item => (finalizationProvidedItems || (item.SourceType == "Invoice"
-              && item.SourceReference == request.SupplierInvoiceId.ToString("D")))
+          var eligibleInvoiceItems = invoiceItems.Where(item => item.SourceType == "Bill"
+              && item.SourceReference == request.SupplierInvoiceId.ToString("D")
               && item.PartyId == request.SupplierPartyId
               && item.Direction == SubledgerDirectionContract.Payable
               && string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -97,7 +110,7 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
         await ApplyToPaymentAsync(tenant, actorId, membershipId, correlationId, request.LegalEntityId,
             request.BranchId, completed.Id, new ApplyPaymentRequest(request.PaymentDate, request.PaymentDate, lines),
             request.IdempotencyKey + ":apply", cancellationToken);
-        invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Invoice",
+        invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Bill",
             request.SupplierInvoiceId,cancellationToken);
         var applicationState = invoiceSettlement is not null
             && decimal.TryParse(invoiceSettlement.OpenAmount,System.Globalization.NumberStyles.Number,

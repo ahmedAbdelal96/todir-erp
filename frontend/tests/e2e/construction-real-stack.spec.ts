@@ -1417,6 +1417,15 @@ test.describe("Construction real stack", () => {
     expect(response.status(), await response.text()).toBe(200);
     const created = await response.json() as { state: string; purchaseOrderId: string; receiptIds: string[]; supplierInvoiceId: string; invoiceState: string; paymentId: string; paymentState: string; paymentApplicationState: string };
     expect(created).toMatchObject({ state: "PendingPayment", purchaseOrderId: orderId, invoiceState: "Finalized", paymentState: "Completed", paymentApplicationState: "PartiallyApplied" });
+    const payableItemsResponse = await page.request.get("/api/v1/subledger/open-items?legalEntityId=" + entityId
+      + "&partyId=" + suppliers[0]!.id + "&direction=Payable&openOnly=true&currencyCode=EGP&limit=200");
+    expect(payableItemsResponse.ok(), await payableItemsResponse.text()).toBeTruthy();
+    const payableItems = (await payableItemsResponse.json() as { items: Array<{ sourceType: string; sourceReference: string; originalTransactionAmount: string; settledTransactionAmount: string; openTransactionAmount: string }> }).items;
+    const invoicePayable = payableItems.find(item => item.sourceType === "Bill" && item.sourceReference === created.supplierInvoiceId);
+    expect(invoicePayable).toBeTruthy();
+    expect(Number(invoicePayable!.originalTransactionAmount)).toBeGreaterThan(1);
+    expect(Number(invoicePayable!.settledTransactionAmount)).toBe(1);
+    expect(Number(invoicePayable!.openTransactionAmount)).toBeGreaterThan(0);
     expect(created.receiptIds.length).toBeGreaterThan(0);
     const outcome = page.locator('section[aria-live="polite"]');
     await expect(outcome).toContainText("Payment incomplete");
@@ -1439,6 +1448,105 @@ test.describe("Construction real stack", () => {
       expect.objectContaining({ sourceModule: "purchasing", sourceType: "supplier-invoice", sourceId: created.supplierInvoiceId }),
       ...created.receiptIds.map(sourceId => expect.objectContaining({ sourceModule: "inventory", sourceType: "inventory-operation", sourceId }))
     ]));
+
+    // Keep commercial retention and a separate owner invoice on this site so physical
+    // completion proves it leaves both independently authoritative balances outstanding.
+    const customerResponse = await page.request.get(api + "/references/parties?role=Customer");
+    expect(customerResponse.ok()).toBeTruthy();
+    const customer = (await customerResponse.json() as Array<{ id: string }>)[0];
+    expect(customer).toBeTruthy();
+    const today = new Date().toISOString().slice(0, 10);
+    async function createSiteContract(name: string, amount: number) {
+      const createdContract = await page.request.post(api + "/contracts", {
+        data: { name, projectId: site.projectId, siteId: site.id, details: { direction: "Customer", partyId: customer!.id,
+          currencyCode: "EGP", effectiveOn: today, signedOn: today,
+          lines: [{ description: name, basis: "Fixed", materialResponsibility: "NotApplicable", fixedAmount: amount }] } },
+        headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "handover-contract-" + suffix + "-" + amount }
+      });
+      expect(createdContract.status(), await createdContract.text()).toBe(201);
+      const contract = await createdContract.json() as { id: string; version: number; details: { lines: Array<{ id: string }> } };
+      const agreed = await page.request.post(api + "/contracts/" + contract.id + "/actions/agree", {
+        data: { version: contract.version },
+        headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "handover-agree-" + suffix + "-" + amount }
+      });
+      expect(agreed.ok(), await agreed.text()).toBeTruthy();
+      return { ...contract, details: contract.details };
+    }
+    async function certifySiteContract(contract: { id: string; details: { lines: Array<{ id: string }> } }, name: string,
+      amount: number, retention?: number) {
+      const createdCertificate = await page.request.post(api + "/certificates", {
+        data: { name, projectId: site.projectId, siteId: site.id, contractId: contract.id,
+          details: { periodStart: today, periodEnd: today,
+            lines: [{ contractLineId: contract.details.lines[0]!.id, mode: "Current", requestedAmount: amount, acceptedAmount: amount }],
+            ...(retention ? { adjustments: [{ kind: "Retention", amount: retention }] } : {}) } },
+        headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "handover-cert-" + suffix + "-" + amount }
+      });
+      expect(createdCertificate.status(), await createdCertificate.text()).toBe(201);
+      const certificate = await createdCertificate.json() as { id: string; version: number; details: { netAmount: number } };
+      const certified = await page.request.post(api + "/certificates/" + certificate.id + "/actions/certify", {
+        data: { version: certificate.version },
+        headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "handover-certify-" + suffix + "-" + amount }
+      });
+      expect(certified.ok(), await certified.text()).toBeTruthy();
+      return { ...certificate, ...(await certified.json() as { version: number; details: { netAmount: number } }) };
+    }
+    const retentionContract = await createSiteContract("Handover retained work " + suffix, 1000);
+    const retainedCertificate = await certifySiteContract(retentionContract, "Retained certified work " + suffix, 1000, 100);
+    expect(retainedCertificate.details.netAmount).toBeGreaterThan(0);
+    const invoiceContract = await createSiteContract("Handover billable work " + suffix, 500);
+    const invoiceCertificate = await certifySiteContract(invoiceContract, "Unpaid certified work " + suffix, 500);
+    const handoff = await page.request.post(api + "/certificates/" + invoiceCertificate.id + "/actions/handoff", {
+      data: { version: invoiceCertificate.version, details: { amount: 500 } },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "handover-owner-invoice-" + suffix }
+    });
+    expect(handoff.ok(), await handoff.text()).toBeTruthy();
+    const handed = await handoff.json() as { version: number; details: { ownerInvoiceId: string } };
+    const invoiceUrl = "/api/v1/invoicing/customer-invoices/" + handed.details.ownerInvoiceId + "/detail?legalEntityId=" + entityId;
+    const ownerInvoiceResponse = await page.request.get(invoiceUrl);
+    expect(ownerInvoiceResponse.ok(), await ownerInvoiceResponse.text()).toBeTruthy();
+    const ownerInvoice = await ownerInvoiceResponse.json() as { version: number; lifecycle: string };
+    expect(ownerInvoice.lifecycle).toBe("Draft");
+    const finalizedInvoice = await page.request.post("/api/v1/invoicing/customer-invoices/" + handed.details.ownerInvoiceId + "/finalize?legalEntityId=" + entityId, {
+      data: { version: ownerInvoice.version, idempotencyKey: "handover-finalize-" + suffix },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(finalizedInvoice.ok(), await finalizedInvoice.text()).toBeTruthy();
+    const finalizedInvoiceResult = await finalizedInvoice.json() as { lifecycle: string; totals: { grossAmount: string } };
+    expect(finalizedInvoiceResult.lifecycle).toBe("Finalized");
+    expect(Number(finalizedInvoiceResult.totals.grossAmount)).toBe(500);
+
+    await page.goto("/construction/sites/" + site.id);
+    await page.getByRole("button", { name: "Complete", exact: true }).click();
+    const completeDialog = page.getByRole("dialog");
+    await completeDialog.getByLabel("Handover date", { exact: true }).fill(today);
+    await completeDialog.getByRole("textbox", { name: "Handed-over scope", exact: true }).fill("Certified work physically handed over");
+    await completeDialog.getByLabel("Recipient", { exact: true }).fill("Customer site representative");
+    await completeDialog.getByRole("textbox", { name: "Outstanding contractual obligations", exact: true }).fill("Retention remains governed by the contract");
+    const completionResponse = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname.endsWith("/sites/" + site.id + "/actions/complete"));
+    await completeDialog.getByRole("button", { name: "Complete", exact: true }).click();
+    const completionResult = await completionResponse;
+    expect(completionResult.status(), await completionResult.text()).toBe(200);
+    const completionBody = await completionResult.json() as { id: string; state: string; version: number };
+    expect(completionBody, JSON.stringify(completionBody)).toMatchObject({ id: site.id, state: "Completed" });
+    const completedSite = await page.request.get(api + "/sites/" + site.id);
+    expect(completedSite.ok(), await completedSite.text()).toBeTruthy();
+    await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Owner-backed retention", { exact: true })).toBeVisible();
+    const retainedBalance = page.locator("dd").filter({ hasText: "Withheld" }).first();
+    await expect(retainedBalance).toContainText("Still outstanding");
+    await expect(retainedBalance).toContainText("EGP 100.00");
+    await expect(page.locator("dd").filter({ hasText: "100" }).first()).toBeVisible();
+    await expect(page.getByText("Owner financial obligations", { exact: true })).toBeVisible();
+    await expect(page.getByText("Payable", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("main").last()).toContainText("Receivable");
+    await expect(page.getByRole("main").last()).toContainText("EGP 500.00");
+    const completedBody = await completedSite.json() as { state: string; handover?: { commercialRetentionSources?: Array<{ certificateId: string; outstandingAmount: number }>; financialObligations?: Array<{ invoiceId: string; openAmount: number; settledAmount: number }>; financialObligationCoverage?: string } };
+    expect(completedBody.state).toBe("Completed");
+    expect(completedBody.handover?.commercialRetentionSources).toEqual([expect.objectContaining({ certificateId: retainedCertificate.id, outstandingAmount: 100 })]);
+    expect(completedBody.handover?.financialObligationCoverage).toBe("Complete");
+    expect(completedBody.handover?.financialObligations).toEqual([expect.objectContaining({ invoiceId: handed.details.ownerInvoiceId, openAmount: 500, settledAmount: 0 })]);
+    await screenshot(page, "29-handover-retention-and-unpaid-obligation-en.png");
   });
 
   test("cash goods purchase denies an operator missing an owner permission", async ({ page }) => {

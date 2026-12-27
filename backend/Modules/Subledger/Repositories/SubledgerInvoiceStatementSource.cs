@@ -90,12 +90,14 @@ public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coor
             command.Parameters.AddWithValue(invoiceLinks.Select(link => link.AllocatedAmount).ToArray());
             var values = new List<SubledgerInvoiceStatementValue>();
             var matched = 0;
-            await using var reader = await command.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token))
             {
-                matched = reader.GetInt32(5);
-                values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDecimal(2), reader.GetInt32(3),
-                    reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4)));
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token))
+                {
+                    matched = reader.GetInt32(5);
+                    values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDecimal(2), reader.GetInt32(3),
+                        reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4)));
+                }
             }
             var sources = new List<SubledgerInvoiceStatementSource>();
             await using (var sourceCommand = new NpgsqlCommand("""
