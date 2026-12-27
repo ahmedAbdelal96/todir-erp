@@ -127,6 +127,19 @@ export function ConstructionStatementsPage() {
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}
+          {query.data.fundingPayments?.length ? <section className={styles.stack} aria-label={text("fields.fundingPayments")}>
+            <h2>{text("fields.fundingPayments")}</h2>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.fundingPayments")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
+              <TableHeader><TableRow><TableHead>{text("fields.paymentNumber")}</TableHead><TableHead>{text("fields.kind")}</TableHead>
+                <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.projectAllocatedAmount")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.fundingPayments.map(item => <TableRow key={item.fundingId}>
+                <TableCell><bdi>{item.paymentNumber}</bdi></TableCell><TableCell>{text("choices." + item.fundingKind)}</TableCell>
+                <TableCell><bdi>{formatDateTime(item.paymentDate, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.amount), currency: item.currencyCode }} /></TableCell>
+                <TableCell><MoneyDisplay value={{ amount: String(item.projectAllocatedAmount), currency: item.currencyCode }} /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
           {query.data.siteExpenses?.length ? <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
             <Table density="compact" className={styles.statementTable} aria-label={text("fields.siteExpenses")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>

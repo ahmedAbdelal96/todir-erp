@@ -15,7 +15,7 @@ export const ar = {
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
     contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
     financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
-    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
+    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", fundingPayments: "مدفوعات التمويل المؤكدة", projectAllocatedAmount: "المبلغ المخصص للمشروع", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
     reference: "المرجع", signedOn: "تاريخ التوقيع", effectiveOn: "تاريخ السريان", sourceEstimate: "المقايسة المرتبطة",
     section: "القسم", description: "البيان", basis: "أساس التسعير", unit: "الوحدة", quantity: "الكمية",
     materialRate: "تكلفة الخامات", laborRate: "تكلفة العمالة", equipmentRate: "تكلفة المعدات", subcontractRate: "تكلفة المقاول",

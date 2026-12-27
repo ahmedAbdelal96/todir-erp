@@ -68,7 +68,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var project = (Guid)(await ScalarAsync(connectionString,
             "select id from business_projects.project where tenant_id=$1 and project_number='PRJ-C01'", AtlasTenant.Value))!;
         var statements = factory.Services.GetRequiredService<ConstructionStatements>();
-        var permissions = new ConstructionStatementPermissions(true, true, true, true, true);
+        var permissions = new ConstructionStatementPermissions(true, true, true, true, true, false, false, true);
         var first = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId, permissions, true, CancellationToken.None);
         Assert.NotNull(first);
         await using var sourceConnection = new NpgsqlConnection(connectionString);
@@ -93,6 +93,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
                 Assert.Single(first.Values, v => v.Kind == "CertifiedNet" && v.Category == direction).Amount);
         }
         Assert.Contains(first.Values, v => v.Kind == "OpenCommitment" && v.Amount == 42000m);
+        Assert.NotNull(first.FundingPayments);
         var cached = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId, permissions, false, CancellationToken.None);
         Assert.Equal(first.ReadAt, cached!.ReadAt);
         var restricted = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId,

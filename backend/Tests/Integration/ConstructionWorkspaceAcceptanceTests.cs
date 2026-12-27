@@ -456,6 +456,14 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(admin,
             "select count(distinct document_id) from business_construction.funding where tenant_id=$1 and legal_entity_id=$2 and payment_id=$3",
             tenant.Value, AtlasEntity, payment.Id), CultureInfo.InvariantCulture));
+        var statement = await factory.Services.GetRequiredService<ConstructionStatements>().ReadAsync(tenant, AtlasEntity,
+            projectA, actor.ActorId, actor.MembershipId,
+            new(true, true, true, true, true, false, false, true), true, CancellationToken.None);
+        Assert.NotNull(statement);
+        var paymentSource = Assert.Single(statement.FundingPayments!, item => item.PaymentId == payment.Id);
+        Assert.Equal(250000m, paymentSource.Amount);
+        Assert.Equal(50000m, paymentSource.ProjectAllocatedAmount);
+        Assert.Equal("Incoming", paymentSource.Direction);
     }
 
     [Fact(DisplayName = "Construction site advance association is owner-backed and idempotent")]

@@ -15,7 +15,7 @@ export const en = {
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
     contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
     financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
-    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
+    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", fundingPayments: "Verified funding payments", projectAllocatedAmount: "Project allocation", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
     reference: "Reference", signedOn: "Signed date", effectiveOn: "Effective date", sourceEstimate: "Source estimate",
     section: "Section", description: "Description", basis: "Pricing basis", unit: "Unit", quantity: "Quantity",
     materialRate: "Material rate", laborRate: "Labor rate", equipmentRate: "Equipment rate", subcontractRate: "Subcontract rate",
