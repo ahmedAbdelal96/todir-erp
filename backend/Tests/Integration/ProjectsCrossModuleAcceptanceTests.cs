@@ -200,6 +200,111 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Guid.CreateVersion7(), Guid.CreateVersion7(), "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None));
     }
 
+    [Fact(DisplayName = "Project source reversal reduces actual cost exactly and replays idempotently")]
+    public async Task ProjectSourceReversalReducesActualCostAndReplaysExactly()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"REV-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var sourceId = $"expense-{Guid.CreateVersion7():N}";
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        await projects.RecordCostFactAsync(AtlasTenant, actor.ActorId,
+            new(project.Id, null, "expenses", "Expense", sourceId, null, "Expense", "EGP", 20_000m,
+                "EGP", 20_000m, 1m, date, $"reversal-source-{sourceId}", null, AtlasEntity),
+            Guid.CreateVersion7(), CancellationToken.None);
+
+        var first = await projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id, "expenses", sourceId,
+            10_000m, "EGP", 10_000m, "EGP", date, $"reversal-first-{sourceId}", Guid.CreateVersion7(), CancellationToken.None);
+        Assert.NotNull(first);
+        Assert.Equal(10_000m, first.BaseAmount);
+        var firstTotal = await ScalarAsync(connectionString,
+            "select sum(base_amount) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3 and state='Finalized'",
+            AtlasTenant.Value, project.Id, sourceId);
+        Assert.Equal(10_000m, Convert.ToDecimal(firstTotal, CultureInfo.InvariantCulture));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id,
+            "expenses", sourceId, 15_000m, "EGP", 15_000m, "EGP", date, $"reversal-over-{sourceId}", Guid.CreateVersion7(), CancellationToken.None));
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id,
+            "expenses", sourceId, 1_000m, "USD", 1_000m, "USD", date, $"reversal-currency-{sourceId}", Guid.CreateVersion7(), CancellationToken.None));
+
+        var key = $"reversal-second-{sourceId}";
+        var second = await projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id, "expenses", sourceId,
+            10_000m, "EGP", 10_000m, "EGP", date, key, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.NotNull(second);
+        Assert.Equal(0m, second.BaseAmount);
+        var replay = await projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id, "expenses", sourceId,
+            10_000m, "EGP", 10_000m, "EGP", date, key, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(second.FactId, replay!.FactId);
+        await Assert.ThrowsAsync<ProjectException>(() => projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id,
+            "expenses", sourceId, 9_000m, "EGP", 9_000m, "EGP", date, key, Guid.CreateVersion7(), CancellationToken.None));
+        var finalTotal = await ScalarAsync(connectionString,
+            "select sum(base_amount) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3 and state='Finalized'",
+            AtlasTenant.Value, project.Id, sourceId);
+        Assert.Equal(0m, Convert.ToDecimal(finalTotal, CultureInfo.InvariantCulture));
+    }
+
+    [Fact(DisplayName = "Projects source worker reconciles each Expense reversal as a cost reduction")]
+    public async Task ProjectSourceWorkerAppliesExpenseReversalAmountsExactlyOnce()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"REV-EVENT-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var sourceId = Guid.CreateVersion7().ToString("D");
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        await projects.RecordCostFactAsync(AtlasTenant, actor.ActorId,
+            new(project.Id, null, "expenses", "Expense", sourceId, null, "Expense", "EGP", 20_000m,
+                "EGP", 20_000m, 1m, date, $"reversal-event-source-{sourceId}", null, AtlasEntity),
+            Guid.CreateVersion7(), CancellationToken.None);
+
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IProjectSourceIntegrationCapabilities>(projects)
+            .AddSingleton(new ProjectsIntegrationRepository(dataSource))
+            .AddSingleton<IInboxStore>(new NpgsqlInboxStore(dataSource))
+            .AddMassTransitTestHarness(config => config.AddConsumer<ProjectsSourceEventConsumer>())
+            .BuildServiceProvider(true);
+        var harness = provider.GetRequiredService<ITestHarness>();
+        await harness.Start();
+        try
+        {
+            var firstMessage = ReversalMessage(Guid.CreateVersion7(), project.Id, sourceId, actor.ActorId, DateTimeOffset.UtcNow);
+            await harness.Bus.Publish(firstMessage);
+            await harness.Bus.Publish(firstMessage);
+            Assert.True(await EventuallyAsync(async () => Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select coalesce(sum(base_amount),0) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3 and state='Finalized'",
+                AtlasTenant.Value, project.Id, sourceId), CultureInfo.InvariantCulture) == 10_000m));
+
+            var secondMessage = ReversalMessage(Guid.CreateVersion7(), project.Id, sourceId, actor.ActorId, DateTimeOffset.UtcNow.AddSeconds(2));
+            await harness.Bus.Publish(secondMessage);
+            Assert.True(await EventuallyAsync(async () => Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select coalesce(sum(base_amount),0) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3 and state='Finalized'",
+                AtlasTenant.Value, project.Id, sourceId), CultureInfo.InvariantCulture) == 0m));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
+                AtlasTenant.Value, firstMessage.MessageId), CultureInfo.InvariantCulture));
+            Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
+                "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
+                AtlasTenant.Value, secondMessage.MessageId), CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            await harness.Stop();
+        }
+
+        OutboxPublishedMessage ReversalMessage(Guid messageId, Guid projectId, string expenseId, Guid actorId, DateTimeOffset occurredAt) =>
+            new(messageId, "ExpenseReversedV1", JsonSerializer.Serialize(new
+            {
+                projectId, expenseId, amount = 10_000m, baseAmount = 10_000m, currencyCode = "EGP", baseCurrencyCode = "EGP"
+            }), AtlasTenant, occurredAt, Guid.CreateVersion7(), actorId, "expenses", null);
+    }
+
     [Fact(DisplayName = "Construction customer certificate billing binds source, partial amount and replay")]
     public async Task ConstructionCertificateBillingReservesOnceAndRejectsConflictingIntent()
     {
@@ -913,6 +1018,9 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connectionString,
                 "select count(*) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3 and state='Corrected'",
                 AtlasTenant.Value, project.Id, issue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture) == 1));
+            Assert.Equal(0m, Convert.ToDecimal(await ScalarAsync(connectionString,
+                "select coalesce(sum(base_amount),0) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3 and state='Finalized'",
+                AtlasTenant.Value, project.Id, issue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
                 "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
                 AtlasTenant.Value, reversedMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));

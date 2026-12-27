@@ -99,13 +99,20 @@ public sealed class ProjectsSourceEventConsumer(
                 }
                 else
                 {
-                    // Cost facts are immutable positive facts. Reversals must arrive with a correction reference and are not guessed here.
+                    // Reversals replace the source fact with its exact remaining amount instead of adding a second positive cost.
                     if (message.MessageType is "ExpenseReversedV1" or "StockReversedV1")
                     {
                         var correctionOf = GuidValue(root, "correctionOfFactId");
                         if (correctionOf is null)
                         {
-                            var reversal = await projects.RecordReversalAsync(message.TenantId, message.CausationId, projectId.Value, message.SourceModule, sourceId, Math.Abs(amount.Value), currency, DateOnly.FromDateTime(message.OccurredAt.UtcDateTime), $"projects:{message.MessageType}:{sourceId}", message.CorrelationId, context.CancellationToken);
+                            var originalAmount = Math.Abs(DecimalValue(root, "amount") ?? amount.Value);
+                            var originalCurrency = currency;
+                            var baseAmount = Math.Abs(DecimalValue(root, "baseAmount") ?? amount.Value);
+                            var baseCurrency = StringValue(root, "baseCurrencyCode")?.Trim().ToUpperInvariant() ?? currency;
+                            var reversal = await projects.RecordReversalAsync(message.TenantId, message.CausationId, projectId.Value,
+                                message.SourceModule, sourceId, originalAmount, originalCurrency, baseAmount, baseCurrency,
+                                DateOnly.FromDateTime(message.OccurredAt.UtcDateTime),
+                                $"projects:{message.MessageType}:{sourceId}:{message.MessageId:D}", message.CorrelationId, context.CancellationToken);
                             if (reversal is null)
                             {
                                 evidenceStatus = "Ignored";

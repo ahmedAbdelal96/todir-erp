@@ -185,9 +185,14 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
         string originalInvoiceId, decimal amount, string currencyCode, DateOnly factDate, Guid? legalEntityId, Guid correlationId, CancellationToken cancellationToken = default)
         => repository.ApplySupplierInvoiceCorrectionAsync(tenant, actorId, projectId, purchaseOrderId, correctionInvoiceId, originalInvoiceId, amount, currencyCode, factDate, legalEntityId, correlationId, cancellationToken);
 
-    public async Task<ProjectCostFactContract?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId, string sourceModule, string sourceId, decimal originalCurrencyAmount, string currencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken = default)
+    public async Task<ProjectCostFactContract?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId,
+        string sourceModule, string sourceId, decimal originalCurrencyAmount, string originalCurrencyCode,
+        decimal baseAmount, string baseCurrencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId,
+        CancellationToken cancellationToken = default)
     {
-        var result = await repository.RecordReversalAsync(tenant, actor, projectId, sourceModule, sourceId, originalCurrencyAmount, currencyCode, factDate, idempotencyKey, correlationId, cancellationToken);
+        var result = await repository.RecordReversalAsync(tenant, actor, projectId, sourceModule, sourceId,
+            originalCurrencyAmount, originalCurrencyCode, baseAmount, baseCurrencyCode, factDate, idempotencyKey,
+            correlationId, cancellationToken);
         return result is null ? null : new(result.ProjectId, result.SourceModule, result.SourceType, result.SourceId, result.CostCategory, result.BaseAmount, result.BaseCurrency, factDate, result.Id);
     }
 

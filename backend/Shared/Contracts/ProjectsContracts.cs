@@ -49,7 +49,10 @@ public interface IProjectSourceIntegrationCapabilities
     Task ApplySupplierInvoiceCorrectionAsync(TenantId tenant, Guid actorId, Guid projectId, string purchaseOrderId, string correctionInvoiceId,
         string originalInvoiceId, decimal amount, string currencyCode, DateOnly factDate, Guid? legalEntityId, Guid correlationId,
         CancellationToken cancellationToken = default);
-    Task<ProjectCostFactContract?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId, string sourceModule, string sourceId, decimal originalCurrencyAmount, string currencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken = default);
+    Task<ProjectCostFactContract?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId, string sourceModule,
+        string sourceId, decimal originalCurrencyAmount, string originalCurrencyCode, decimal baseAmount,
+        string baseCurrencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId,
+        CancellationToken cancellationToken = default);
     Task RecordCommitmentAsync(ProjectCommitmentIngress request, CancellationToken cancellationToken = default);
     Task CancelCommitmentAsync(TenantId tenant, Guid projectId, string sourceModule, string sourceId, CancellationToken cancellationToken = default);
     Task CompleteInvoiceAsync(TenantId tenant, Guid projectId, Guid invoiceRequestId, Guid invoiceId, decimal invoicedAmount, string currencyCode, CancellationToken cancellationToken = default);

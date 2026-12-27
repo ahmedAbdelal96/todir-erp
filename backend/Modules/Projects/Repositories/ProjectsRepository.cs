@@ -559,11 +559,35 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
             return null;
         }, ct);
 
-    public Task<CostFactView?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId, string sourceModule, string sourceId, decimal amount, string currencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync<CostFactView?>(tenant, async (context, token) =>
+    public Task<CostFactView?> RecordReversalAsync(TenantId tenant, Guid actor, Guid projectId, string sourceModule,
+        string sourceId, decimal originalCurrencyAmount, string originalCurrencyCode, decimal baseAmount,
+        string baseCurrencyCode, DateOnly factDate, string idempotencyKey, Guid correlationId, CancellationToken ct) => coordinator.ExecuteAsync<CostFactView?>(tenant, async (context, token) =>
     {
+        var prior = await ReadProjectResultIdempotencyAsync(context, tenant.Value, "RecordCostFact", idempotencyKey, "costFactId", token);
+        if (prior is not null)
+        {
+            var correction = await ReadCostAsync(context, tenant.Value, prior.Value.ResultId, token);
+            if (correction?.ProjectId == projectId && correction.SourceModule == sourceModule && correction.SourceId == sourceId && correction.SourceType == "Reversal"
+                && correction.CorrectionOfId is { } parentId)
+            {
+                var parent = await ReadCostAsync(context, tenant.Value, parentId, token);
+                if (parent is not null && parent.OriginalAmount - correction.OriginalAmount == originalCurrencyAmount
+                    && parent.BaseAmount - correction.BaseAmount == baseAmount
+                    && string.Equals(parent.OriginalCurrency, originalCurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(parent.BaseCurrency, baseCurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase)) return correction;
+            }
+            throw new ProjectException("projects.idempotency_conflict");
+        }
         var original = await ReadCostBySourceAsync(context, tenant.Value, projectId, sourceModule, sourceId, token);
         if (original is null) return null;
-        return await RecordCostFactAsync(tenant, actor, new RecordCostFactRequest(projectId, null, sourceModule, "Reversal", sourceId, null, original.CostCategory, currencyCode, amount, currencyCode, amount, null, factDate, idempotencyKey, original.Id), correlationId, token);
+        if (originalCurrencyAmount <= 0m || baseAmount <= 0m
+            || !string.Equals(original.OriginalCurrency, originalCurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(original.BaseCurrency, baseCurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase)
+            || originalCurrencyAmount > original.OriginalAmount || baseAmount > original.BaseAmount)
+            throw new ProjectException("projects.reversal_amount_or_currency_invalid");
+        return await RecordCostFactAsync(tenant, actor, new RecordCostFactRequest(projectId, null, sourceModule, "Reversal", sourceId, null,
+            original.CostCategory, original.OriginalCurrency, original.OriginalAmount - originalCurrencyAmount,
+            original.BaseCurrency, original.BaseAmount - baseAmount, null, factDate, idempotencyKey, original.Id), correlationId, token);
     }, ct);
 
     public Task CancelCommitmentAsync(TenantId tenant, Guid projectId, string sourceModule, string sourceId, CancellationToken ct) => coordinator.ExecuteAsync<object?>(tenant, async (context, token) =>
