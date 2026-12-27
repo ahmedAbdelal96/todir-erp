@@ -269,7 +269,7 @@ public sealed class PurchasingService(
             var orderLine = lineCosts.GetValueOrDefault(line.PurchaseOrderLineId);
             return new Shared.Contracts.Inventory.PurchaseReceiptLine(line.PurchaseOrderLineId, line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity,
                 line.LotId, line.SerialId, initialStatuses.GetValueOrDefault(line.PurchaseOrderLineId, "Available"), orderLine?.UnitPrice, order.CurrencyCode);
-        }).ToArray(), order.SupplierPartyId), ct);
+        }).ToArray(), order.SupplierPartyId, order.ProjectId), ct);
         try
         {
             return await repository.ApplyReceiptAsync(tenant, actor, entity, id, request, result, correlation, ct, payloadHash);

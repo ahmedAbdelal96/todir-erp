@@ -90,6 +90,10 @@ export interface PaymentListQuery {
   readonly toDate?: string | undefined;
   readonly paymentAccountId?: string | undefined;
   readonly currencyCode?: string | undefined;
+  readonly partyId?: string | undefined;
+  readonly type?: PaymentType | undefined;
+  readonly sourceType?: string | undefined;
+  readonly sourceReference?: string | undefined;
 }
 
 export interface PaymentPage {

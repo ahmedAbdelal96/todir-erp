@@ -8,6 +8,8 @@ public sealed record SubledgerInvoiceStatementSource(Guid InvoiceId, string Disp
     DateOnly InvoiceDate, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount, int SourceCount);
 public sealed record SubledgerSupplierInvoiceStatementSource(Guid InvoiceId, string DisplayNumber, string CurrencyCode,
     DateOnly InvoiceDate, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount, int SourceCount);
+public sealed record SubledgerSupplierInvoiceApplicationSource(Guid InvoiceId, Guid PaymentId, string PaymentNumber,
+    string CurrencyCode, decimal AppliedAmount, DateTimeOffset AppliedAt);
 public sealed record SubledgerInvoiceApplicationStatementSource(Guid InvoiceId, Guid PaymentId, string PaymentNumber,
     string CurrencyCode, decimal AppliedAmount, DateTimeOffset AppliedAt);
 public sealed record SubledgerInvoiceStatement(IReadOnlyList<SubledgerInvoiceStatementValue> Values, int MatchedInvoiceCount,
@@ -22,4 +24,6 @@ public interface ISubledgerInvoiceStatementReader
         CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SubledgerSupplierInvoiceStatementSource>> ReadSupplierBillsAsync(TenantId tenantId, Guid legalEntityId,
         IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
+        Guid legalEntityId, Guid invoiceId, CancellationToken cancellationToken = default);
 }

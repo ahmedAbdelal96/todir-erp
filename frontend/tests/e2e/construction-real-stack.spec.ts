@@ -1402,6 +1402,10 @@ test.describe("Construction real stack", () => {
       data: {}, headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
     });
     expect(publishResponse.ok(), await publishResponse.text()).toBeTruthy();
+    const publishedCategoriesResponse = await page.request.get("/api/v1/expenses/legal-entities/" + entityId + "/categories");
+    expect(publishedCategoriesResponse.ok(), await publishedCategoriesResponse.text()).toBeTruthy();
+    const publishedCategories = await publishedCategoriesResponse.json() as Array<{ id: string; publishedVersionId?: string | null }>;
+    expect(publishedCategories).toContainEqual(expect.objectContaining({ id: expenseCategory.id, publishedVersionId: version.id }));
     const csrf = await page.request.get("/api/v1/auth/csrf");
     const { token } = await csrf.json() as { token: string };
     const siteResponse = await page.request.post(api + "/sites", {
@@ -1418,10 +1422,9 @@ test.describe("Construction real stack", () => {
     await page.getByLabel("Date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
     await page.getByLabel("Amount", { exact: true }).fill("25");
     await page.getByLabel("Currency", { exact: true }).fill("EGP");
-    await page.getByRole("button", { name: /Category/ }).click();
-    const category = page.getByRole("listbox").getByRole("option").first();
-    await expect(category).toBeVisible();
-    await category.click();
+    const categorySelect = page.locator(".ui-select").filter({ hasText: /^Category/ }).locator("select");
+    await expect.poll(() => categorySelect.locator("option[value='" + version.id + "']").count()).toBe(1);
+    await categorySelect.selectOption(version.id);
     await page.getByRole("textbox", { name: "Purchase purpose", exact: true }).fill("Independent concrete quality testing");
     const submit = page.getByRole("button", { name: "Record site purchase", exact: true });
     await expect(submit).toBeEnabled();
@@ -1540,11 +1543,9 @@ test.describe("Construction real stack", () => {
     const account = await accountResponse.json() as { id: string; name: string };
 
     await page.goto("/construction/sites/" + site.id + "/cash-purchase");
-    const orderPicker = page.getByRole("button", { name: /Approved purchase order/ });
-    await orderPicker.click();
-    const orderOption = page.getByRole("option").filter({ hasText: `${order.netTotal} EGP` }).first();
-    await expect(orderOption).toBeVisible();
-    await orderOption.click();
+    const orderPicker = page.locator(".ui-select").filter({ hasText: /^Approved purchase order/ }).locator("select");
+    await expect.poll(() => orderPicker.locator("option[value='" + orderId + "']").count()).toBe(1);
+    await orderPicker.selectOption(orderId);
     await expect(page.getByText("Supplier: " + suppliers[0]!.name, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /Receiving warehouse/ }).click();
     await page.getByRole("option", { name: warehouse!.name, exact: true }).click();
@@ -1691,6 +1692,224 @@ test.describe("Construction real stack", () => {
     expect(completedBody.handover?.financialObligationCoverage).toBe("Complete");
     expect(completedBody.handover?.financialObligations).toEqual([expect.objectContaining({ invoiceId: handed.details.ownerInvoiceId, openAmount: 500, settledAmount: 0 })]);
     await screenshot(page, "29-handover-retention-and-unpaid-obligation-en.png");
+  });
+
+  test("direct goods purchase records inventory and reuses owner invoice and payment contracts", async ({ page }) => {
+    test.setTimeout(150_000);
+    page.setDefaultTimeout(12_000);
+    await login(page, "en");
+    const today = new Date().toISOString().slice(0, 10);
+    const suffix = Date.now().toString().slice(-8);
+    const projectResponse = await page.request.get(api + "/references/projects");
+    expect(projectResponse.ok()).toBeTruthy();
+    const project = ((await projectResponse.json()) as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const partyResponse = await page.request.get("/api/v1/directory/parties?role=Supplier&page=1&pageSize=20");
+    expect(partyResponse.ok()).toBeTruthy();
+    const supplier = ((await partyResponse.json()) as { items: Array<{ id: string; displayName: string }> }).items[0];
+    expect(supplier).toBeTruthy();
+    const productResponse = await page.request.get("/api/v1/catalog/products?search=EG-2-0001&page=1&pageSize=10");
+    expect(productResponse.ok()).toBeTruthy();
+    const product = ((await productResponse.json()) as { items: Array<{ id: string; defaultVariantId: string; sku: string }> }).items
+      .find(item => item.sku === "EG-2-0001");
+    expect(product).toBeTruthy();
+    const uomResponse = await page.request.get("/api/v1/catalog/variants/" + product!.defaultVariantId + "/uoms");
+    expect(uomResponse.ok()).toBeTruthy();
+    const uom = ((await uomResponse.json()) as Array<{ uomId: string; unitCode: string; isBase: boolean; status: string }>)
+      .find(item => item.isBase && item.status === "Active");
+    expect(uom).toBeTruthy();
+    const warehouseResponse = await page.request.get("/api/v1/inventory/legal-entities/" + entityId + "/warehouses");
+    expect(warehouseResponse.ok()).toBeTruthy();
+    const warehouse = ((await warehouseResponse.json()) as Array<{ id: string; name: string; status: string }>)
+      .find(item => item.status === "Active");
+    expect(warehouse).toBeTruthy();
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "CDG-" + suffix, displayName: "Direct goods site " + suffix },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "direct-goods-site-" + suffix }
+    });
+    expect(siteResponse.status()).toBe(201);
+    const site = await siteResponse.json() as { id: string; projectId: string };
+    const accountResponse = await page.request.post("/api/v1/payments/legal-entities/" + entityId + "/accounts", {
+      data: { legalEntityId: entityId, branchId: null, code: "CDG-BANK-" + suffix, name: "Direct site payment " + suffix,
+        type: "Bank", currencyPolicy: "SingleCurrency", currencyCode: "EGP", bankName: "Acceptance Bank",
+        accountHolder: "Acceptance Company", maskedIdentifier: "****" + suffix.slice(-4) },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(accountResponse.status(), await accountResponse.text()).toBe(201);
+    const account = await accountResponse.json() as { id: string; name: string };
+
+    await page.goto("/construction/sites/" + site.id + "/cash-purchase");
+    await page.getByRole("button", { name: /Goods purchase route/ }).click();
+    await page.getByRole("option", { name: "Direct delivery without a purchase order", exact: true }).click();
+    const supplierPicker = page.getByRole("combobox", { name: /^Supplier/ });
+    const supplierSearch = page.waitForResponse(response => response.url().includes("/directory/parties?")
+      && response.url().includes("search=") && response.ok());
+    await supplierPicker.fill(supplier!.displayName);
+    await supplierSearch;
+    await supplierPicker.press("ArrowDown");
+    await supplierPicker.press("Enter");
+    await expect(supplierPicker).toHaveValue(supplier!.displayName);
+    const productPicker = page.getByRole("combobox", { name: /^Goods item/ });
+    await productPicker.click();
+    const productSearch = page.waitForResponse(response => response.url().includes("/catalog/products?")
+      && response.url().includes("search=") && response.ok());
+    await productPicker.fill(product!.sku);
+    await productSearch;
+    await productPicker.press("ArrowDown");
+    await productPicker.press("Enter");
+    await page.locator(".ui-select").filter({ hasText: /Unit of measure/ }).locator("select").selectOption(uom!.uomId);
+    await page.getByLabel(/^Quantity/).fill("2");
+    await page.getByLabel(/^Unit cost/).fill("125");
+    await page.locator(".ui-select").filter({ hasText: /Receiving warehouse/ }).locator("select").selectOption(warehouse!.id);
+    await page.getByLabel(/^Currency/).fill("EGP");
+    await page.getByLabel("Actual supplier invoice number", { exact: true }).fill("CDG-INV-" + suffix);
+    await page.getByLabel(/^Payment amount/).fill("250");
+    await page.locator(".ui-select").filter({ hasText: /Payment account/ }).locator("select").selectOption(account.id);
+    const submit = page.getByRole("button", { name: "Record site purchase", exact: true });
+    await screenshot(page, "30-cash-direct-purchase-ready-en.png");
+    await expect(submit).toBeEnabled();
+    const responseWait = page.waitForResponse(response => response.request().method() === "POST"
+      && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
+    await submit.click();
+    const response = await responseWait;
+    expect(response.status(), await response.text()).toBe(200);
+    const request = response.request().postDataJSON() as Record<string, unknown>;
+    const created = await response.json() as { state: string; receiptIds: string[]; supplierInvoiceId: string; invoiceState: string;
+      paymentId: string; paymentState: string; paymentApplicationState: string; receiptDisposition: string;
+      invoiceDisposition: string; paymentDisposition: string };
+    expect(created).toMatchObject({ state: "Paid", invoiceState: "Finalized", paymentState: "Completed",
+      paymentApplicationState: "Applied", receiptDisposition: "Created", invoiceDisposition: "Created", paymentDisposition: "Created" });
+    expect(created.receiptIds).toHaveLength(1);
+    const invoice = await page.request.get("/api/v1/invoicing/supplier-invoices/" + created.supplierInvoiceId + "/detail?legalEntityId=" + entityId);
+    expect(invoice.ok(), await invoice.text()).toBeTruthy();
+    expect(await invoice.json()).toMatchObject({ id: created.supplierInvoiceId, lifecycle: "Finalized", direction: "Payable", partyId: supplier!.id });
+    const payment = await page.request.get("/api/v1/payments/legal-entities/" + entityId + "/" + created.paymentId);
+    expect(payment.ok(), await payment.text()).toBeTruthy();
+    expect(await payment.json()).toMatchObject({ id: created.paymentId, state: "Completed", type: "SupplierPayment", sourceReference: created.supplierInvoiceId });
+    const history = await page.request.get("/api/v1/inventory/legal-entities/" + entityId + "/history?productVariantId="
+      + product!.defaultVariantId + "&warehouseId=" + warehouse!.id + "&limit=100");
+    expect(history.ok(), await history.text()).toBeTruthy();
+    expect((await history.json() as { items: Array<{ operationId: string; movementType: string }> }).items)
+      .toContainEqual(expect.objectContaining({ operationId: created.receiptIds[0], movementType: "Receipt" }));
+    const siteLinks = await page.request.get(api + "/sites/" + site.id + "/owner-source-links");
+    expect(siteLinks.ok(), await siteLinks.text()).toBeTruthy();
+    const linked = await siteLinks.json() as Array<{ sourceId: string }>;
+    expect(linked.filter(item => item.sourceId === created.receiptIds[0])).toHaveLength(1);
+    const replay = await page.request.post(api + "/sites/" + site.id + "/cash-purchases", {
+      data: request, headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(replay.ok(), await replay.text()).toBeTruthy();
+    expect(await replay.json()).toMatchObject({ state: "Paid", receiptIds: created.receiptIds,
+      supplierInvoiceId: created.supplierInvoiceId, paymentId: created.paymentId });
+    const outcome = page.locator('section[aria-live="polite"]');
+    await expect(outcome).toContainText("Paid");
+    await expect(outcome).toContainText("created by this purchase");
+    await outcome.scrollIntoViewIfNeeded();
+    await screenshot(page, "31-cash-direct-purchase-complete-en.png");
+
+    const priceLists = await page.request.get("/api/v1/pricing/price-lists?legalEntityId=" + entityId);
+    expect(priceLists.ok()).toBeTruthy();
+    const purchasePriceList = ((await priceLists.json()) as Array<{ id: string; code: string }>).find(item => item.code === "PURCHASE");
+    expect(purchasePriceList).toBeTruthy();
+    const purchaseOrderResponse = await page.request.post("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders", {
+      data: { legalEntityId: entityId, branchId: null, supplierPartyId: supplier!.id, currencyCode: "EGP",
+        orderDate: today, priceListId: purchasePriceList!.id, approvalRequired: false,
+        lines: [{ productVariantId: product!.defaultVariantId, unitOfMeasureId: uom!.uomId, unitCode: uom!.unitCode,
+          description: "Existing direct purchase receipt " + suffix, quantity: 2, unitPrice: 125,
+          priceOverrideReason: "Acceptance fixture for owner receipt reuse" }], projectId: site.projectId },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "direct-reuse-po-" + suffix }
+    });
+    expect(purchaseOrderResponse.status(), await purchaseOrderResponse.text()).toBe(201);
+    const purchaseOrderId = await purchaseOrderResponse.json() as string;
+    let purchaseOrderDetailResponse = await page.request.get("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + purchaseOrderId);
+    expect(purchaseOrderDetailResponse.ok()).toBeTruthy();
+    let purchaseOrder = await purchaseOrderDetailResponse.json() as { version: number; state: string;
+      lines: Array<{ id: string; productVariantId: string; unitOfMeasureId: string }> };
+    if (purchaseOrder.state !== "Approved") {
+      const approval = await page.request.post("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + purchaseOrderId + "/approve", {
+        data: { version: purchaseOrder.version, idempotencyKey: "direct-reuse-approve-" + suffix },
+        headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+      });
+      expect(approval.ok(), await approval.text()).toBeTruthy();
+      purchaseOrderDetailResponse = await page.request.get("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + purchaseOrderId);
+      purchaseOrder = await purchaseOrderDetailResponse.json() as typeof purchaseOrder;
+    }
+    const purchaseLine = purchaseOrder.lines[0]!;
+    const ownerReceiptResponse = await page.request.post("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + purchaseOrderId + "/receive", {
+      data: { legalEntityId: entityId, version: purchaseOrder.version, idempotencyKey: "direct-reuse-receipt-" + suffix,
+        operationalDate: today, postingDate: today, lines: [{ purchaseOrderLineId: purchaseLine.id,
+          productVariantId: purchaseLine.productVariantId, warehouseId: warehouse!.id,
+          unitOfMeasureId: purchaseLine.unitOfMeasureId, quantity: 2 }] },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(ownerReceiptResponse.status(), await ownerReceiptResponse.text()).toBe(201);
+    const ownerReceipt = await ownerReceiptResponse.json() as { receiptIds: string[] };
+    const supplierInvoicesResponse = await page.request.get("/api/v1/invoicing/supplier-invoices?legalEntityId=" + entityId
+      + "&partyId=" + supplier!.id + "&lifecycle=Finalized&page=1&pageSize=100");
+    expect(supplierInvoicesResponse.ok(), await supplierInvoicesResponse.text()).toBeTruthy();
+    const supplierInvoices = await supplierInvoicesResponse.json() as { items: Array<{ id: string }> };
+    expect(supplierInvoices.items.some(item => item.id === created.supplierInvoiceId),
+      "The finalized direct supplier invoice must remain reusable from the owner invoice list").toBeTruthy();
+    const exactSupplierPayments = await page.request.get("/api/v1/payments/legal-entities/" + entityId
+      + "?page=1&pageSize=100&direction=Outgoing&state=Completed&partyId=" + supplier!.id
+      + "&type=SupplierPayment&sourceType=Invoicing&sourceReference=" + created.supplierInvoiceId);
+    expect(exactSupplierPayments.ok(), await exactSupplierPayments.text()).toBeTruthy();
+    const exactSupplierPaymentPage = await exactSupplierPayments.json() as { items: Array<{ id: string; partyId?: string;
+      type: string; sourceType?: string; sourceReference?: string }> };
+    expect(exactSupplierPaymentPage.items).toContainEqual(expect.objectContaining({ id: created.paymentId,
+      partyId: supplier!.id, type: "SupplierPayment", sourceType: "Invoicing", sourceReference: created.supplierInvoiceId }));
+    const receiptReference = await page.request.get(api + "/references/project-inventory-receipts?projectId=" + site.projectId
+      + "&productVariantId=" + product!.defaultVariantId + "&supplierPartyId=" + supplier!.id);
+    expect(receiptReference.ok(), await receiptReference.text()).toBeTruthy();
+    const receiptOptions = await receiptReference.json() as Array<{ id: string; label: string }>;
+    expect(receiptOptions).toContainEqual(expect.objectContaining({ id: ownerReceipt.receiptIds[0] }));
+
+    await page.goto("/construction/sites/" + site.id + "/cash-purchase");
+    await page.getByRole("button", { name: /Goods purchase route/ }).click();
+    await page.getByRole("option", { name: "Direct delivery without a purchase order", exact: true }).click();
+    const reusedSupplierPicker = page.getByRole("combobox", { name: /^Supplier/ });
+    const reusedSupplierSearch = page.waitForResponse(response => response.url().includes("/directory/parties?")
+      && response.url().includes("search=") && response.ok());
+    await reusedSupplierPicker.fill(supplier!.displayName);
+    await reusedSupplierSearch;
+    await reusedSupplierPicker.press("ArrowDown");
+    await reusedSupplierPicker.press("Enter");
+    const reusedProductPicker = page.getByRole("combobox", { name: /^Goods item/ });
+    await reusedProductPicker.click();
+    const reusedProductSearch = page.waitForResponse(response => response.url().includes("/catalog/products?")
+      && response.url().includes("search=") && response.ok());
+    await reusedProductPicker.fill(product!.sku);
+    await reusedProductSearch;
+    await reusedProductPicker.press("ArrowDown");
+    await reusedProductPicker.press("Enter");
+    const receiptSelect = page.locator(".ui-select").filter({ hasText: /Existing authorized receipt/ }).locator("select");
+    await expect.poll(() => receiptSelect.locator("option[value='" + ownerReceipt.receiptIds[0] + "']").count()).toBe(1);
+    await receiptSelect.selectOption(ownerReceipt.receiptIds[0]!);
+    await page.getByLabel(/^Unit cost/).fill("125");
+    const existingInvoiceSelect = page.locator(".ui-select").filter({ hasText: /Existing supplier invoice/ }).locator("select");
+    await expect.poll(() => existingInvoiceSelect.locator("option[value='" + created.supplierInvoiceId + "']").count()).toBe(1);
+    await existingInvoiceSelect.selectOption(created.supplierInvoiceId);
+    await expect(page.getByLabel(/^Actual supplier invoice number/)).not.toHaveValue("");
+    await expect(page.getByLabel(/^Currency/)).toHaveValue("EGP");
+    const existingPaymentSelect = page.locator(".ui-select").filter({ hasText: /Existing completed payment/ }).locator("select");
+    await expect.poll(() => existingPaymentSelect.locator("option[value='" + created.paymentId + "']").count()).toBe(1);
+    await existingPaymentSelect.selectOption(created.paymentId);
+    await page.getByLabel(/^Payment amount/).fill("250");
+    const reuseSubmit = page.getByRole("button", { name: "Record site purchase", exact: true });
+    await expect(reuseSubmit).toBeEnabled();
+    const reuseResponseWait = page.waitForResponse(response => response.request().method() === "POST"
+      && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
+    await reuseSubmit.click();
+    const reuseResponse = await reuseResponseWait;
+    expect(reuseResponse.status(), await reuseResponse.text()).toBe(200);
+    const reusedResult = await reuseResponse.json() as { state: string; receiptIds: string[]; supplierInvoiceId: string;
+      paymentId: string; receiptDisposition: string; invoiceDisposition: string; paymentDisposition: string };
+    expect(reusedResult).toMatchObject({ state: "Paid", receiptIds: ownerReceipt.receiptIds,
+      supplierInvoiceId: created.supplierInvoiceId, paymentId: created.paymentId,
+      receiptDisposition: "Reused", invoiceDisposition: "Reused", paymentDisposition: "Reused" });
+    await expect(page.locator('section[aria-live="polite"]')).toContainText("Paid");
+    await page.locator('section[aria-live="polite"]').scrollIntoViewIfNeeded();
+    await screenshot(page, "32-cash-direct-purchase-reused-owner-documents-en.png");
   });
 
   test("cash goods purchase denies an operator missing an owner permission", async ({ page }) => {

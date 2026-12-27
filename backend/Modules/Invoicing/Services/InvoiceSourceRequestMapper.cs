@@ -26,7 +26,8 @@ public static class InvoiceSourceRequestMapper
         var direction = request.Direction switch
         {
             "Receivable" when request.SourceModule is "direct" or "sales" or "pos" or "projects" or "service" => InvoiceDirection.Receivable,
-            "Payable" when request.SourceModule == "purchasing" => InvoiceDirection.Payable,
+            "Payable" when request.SourceModule == "purchasing" || request.SourceModule == "direct"
+                && string.Equals(provenanceEvidence, "DirectApi", StringComparison.Ordinal) => InvoiceDirection.Payable,
             _ => throw new InvoiceException("invoicing.source_direction_invalid", "Sales and POS sources create customer invoices; purchasing sources create supplier invoices.")
         };
         if (request.Lines is null || request.Lines.Count is < 1 or > 1000)

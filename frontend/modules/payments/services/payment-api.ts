@@ -87,6 +87,10 @@ export const paymentApi = {
     if (params.branchId) searchParams.set("branchId", params.branchId);
     if (params.paymentAccountId) searchParams.set("paymentAccountId", params.paymentAccountId);
     if (params.currencyCode) searchParams.set("currencyCode", params.currencyCode);
+    if (params.partyId) searchParams.set("partyId", params.partyId);
+    if (params.type) searchParams.set("type", params.type);
+    if (params.sourceType) searchParams.set("sourceType", params.sourceType);
+    if (params.sourceReference) searchParams.set("sourceReference", params.sourceReference);
 
     const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
     const page = await httpClient<PaymentPage>(`/api/v1/payments/legal-entities/${params.legalEntityId}${query}`);

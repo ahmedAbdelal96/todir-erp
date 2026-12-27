@@ -63,6 +63,9 @@ export const constructionApi = {
     businessPurpose: string; idempotencyKey: string; purchaseOrderId?: string; supplierInvoiceNumber?: string;
     supplierInvoiceId?: string; receiptLines?: Array<{ purchaseOrderLineId: string; quantity: number; warehouseId: string; locationId?: string | null }>;
     paymentAccountId?: string; paymentMethod?: string; paymentDate?: string;
+    supplierPartyId?: string; directGoodsLines?: Array<{ productVariantId: string; unitOfMeasureId: string; quantity: number;
+      warehouseId: string; locationId?: string | null; unitCost: number; currencyCode: string }>;
+    existingReceiptIds?: string[]; existingPaymentId?: string;
   }): Promise<{ idempotencyKey: string; state: string; expenseId: string | null; expenseState: string | null; siteExpenseLinkId: string | null;
     amount: number; currencyCode: string; attentionCode: string | null; purchaseOrderId?: string | null; receiptIds?: string[] | null;
     supplierInvoiceId?: string | null; invoiceState?: string | null; paymentId?: string | null; paymentState?: string | null; paymentApplicationState?: string | null }> {
@@ -76,6 +79,13 @@ export const constructionApi = {
   },
   siteOwnerSourceLinks(entityId: string, siteId: string, signal?: AbortSignal): Promise<ConstructionSiteOwnerSourceLink[]> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/owner-source-links", { ...(signal ? { signal } : {}) });
+  },
+  projectInventoryReceipts(entityId: string, projectId: string, productVariantId: string, supplierPartyId: string, signal?: AbortSignal): Promise<Array<{
+    id: string; productVariantId: string; warehouseId: string; locationId: string | null; unitOfMeasureId: string;
+    quantity: number; unitCost: number; currencyCode: string; receiptDate: string; label: string;
+  }>> {
+    const query = new URLSearchParams({ projectId, productVariantId, supplierPartyId });
+    return httpClient(base(entityId) + "/references/project-inventory-receipts?" + query.toString(), { ...(signal ? { signal } : {}) });
   },
   linkSiteOwnerSource(entityId: string, siteId: string, body: { sourceModule: "purchasing" | "inventory"; sourceType: "purchase-order" | "supplier-invoice" | "inventory-operation"; sourceId: string; idempotencyKey: string }): Promise<ConstructionSiteOwnerSourceLink> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/owner-source-links", { ...commandOptions(body.idempotencyKey), body: JSON.stringify(body) });

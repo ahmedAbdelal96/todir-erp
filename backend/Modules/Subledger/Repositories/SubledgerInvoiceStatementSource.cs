@@ -8,6 +8,38 @@ namespace Modules.Subledger.Repositories;
 
 public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coordinator) : ISubledgerInvoiceStatementReader
 {
+    public Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
+        Guid legalEntityId, Guid invoiceId, CancellationToken cancellationToken = default) =>
+        coordinator.ExecuteAsync<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>>(tenantId, async (context, token) =>
+        {
+            var result = new List<SubledgerSupplierInvoiceApplicationSource>();
+            await using var command = new NpgsqlCommand("""
+                select bill.source_reference,payment.source_reference,coalesce(payment.source_display_number,'Payment'),
+                  trim(bill.transaction_currency),sum(a.credit_applied_amount),max(a.created_at)
+                from finance_subledger.party_open_item bill
+                join finance_subledger.open_item_application a on a.tenant_id=bill.tenant_id
+                  and a.legal_entity_id=bill.legal_entity_id and a.credit_item_id=bill.id
+                join finance_subledger.party_open_item payment on payment.tenant_id=a.tenant_id
+                  and payment.legal_entity_id=a.legal_entity_id and payment.id=a.debit_item_id
+                where bill.tenant_id=$1 and bill.legal_entity_id=$2 and bill.source_type='Bill'
+                  and bill.direction='Payable' and bill.polarity='Credit' and lower(bill.source_reference)=lower($3)
+                  and payment.source_type='Payment' and payment.direction='Payable' and payment.polarity='Debit'
+                  and not exists(select 1 from finance_subledger.application_reversal r
+                    where r.tenant_id=a.tenant_id and r.legal_entity_id=a.legal_entity_id and r.original_application_id=a.id)
+                group by bill.source_reference,payment.source_reference,payment.source_display_number,bill.transaction_currency
+                order by max(a.created_at),payment.source_reference
+                """, context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenantId.Value);
+            command.Parameters.AddWithValue(legalEntityId);
+            command.Parameters.AddWithValue(invoiceId.ToString("D"));
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                if (Guid.TryParse(reader.GetString(0), out var sourceInvoiceId) && Guid.TryParse(reader.GetString(1), out var paymentId))
+                    result.Add(new(sourceInvoiceId, paymentId, reader.GetString(2), reader.GetString(3), reader.GetDecimal(4),
+                        reader.GetFieldValue<DateTimeOffset>(5)));
+            return result;
+        }, cancellationToken);
+
     public Task<IReadOnlyList<SubledgerSupplierInvoiceStatementSource>> ReadSupplierBillsAsync(TenantId tenantId,
         Guid legalEntityId, IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default)
     {

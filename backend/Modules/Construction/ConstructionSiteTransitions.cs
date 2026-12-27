@@ -22,7 +22,11 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
     Shared.Contracts.Subledger.ISubledgerInvoiceStatementReader? subledgerInvoices = null,
     Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability? purchaseWorkflow = null,
     Shared.Contracts.Invoicing.IConstructionSupplierInvoiceWorkflowCapability? supplierInvoiceWorkflow = null,
-    Shared.Contracts.Payments.IConstructionSupplierPaymentCapability? supplierPayments = null)
+    Shared.Contracts.Payments.IConstructionSupplierPaymentCapability? supplierPayments = null,
+    Shared.Contracts.Invoicing.IInvoicingSourceCapabilities? invoiceSources = null,
+    Shared.Contracts.Payments.ICompletedPaymentSourceReader? completedPayments = null,
+    Shared.Contracts.Invoicing.IInvoiceComplianceSnapshotCapability? invoiceSnapshots = null,
+    Shared.Contracts.Subledger.ISubledgerCapabilities? subledger = null)
 {
     public async Task<ConstructionCashPurchaseResult> CreateCashPurchaseAsync(TenantId tenant, Guid entity, Guid siteId,
         Guid actor, Guid membership, ConstructionCashPurchaseRequest request, string rawKey, CancellationToken ct)
@@ -41,16 +45,20 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             || string.IsNullOrWhiteSpace(request.MerchantName) || request.MerchantName.Trim().Length > 160
             || request.PaymentSource is not ("CompanyPaid" or "PettyCash")))
             throw new ConstructionException("construction.cash_purchase_invalid");
-        if (!isService && (purchaseWorkflow is null || supplierInvoiceWorkflow is null || supplierPayments is null
-            || purchaseSources is null || request.PurchaseOrderId is null || string.IsNullOrWhiteSpace(request.SupplierInvoiceNumber)
-            || request.SupplierInvoiceNumber.Trim().Length > 100 || request.ReceiptLines is null || request.ReceiptLines.Count == 0
-            || request.PaymentAccountId is null || request.PaymentAccountId == Guid.Empty || request.PaymentDate is null
-            || request.PaymentMethod is not ("Cash" or "BankTransfer" or "Cheque" or "Card" or "PaymentGateway" or "Wallet" or "Other")))
+        if (!isService && (supplierInvoiceWorkflow is null || supplierPayments is null
+            || request.PurchaseOrderId is null && (inventorySources is null || invoiceSources is null || request.SupplierPartyId is null
+                || request.DirectGoodsLines is null || request.DirectGoodsLines.Count == 0)
+            || request.PurchaseOrderId is not null && (purchaseWorkflow is null || purchaseSources is null
+                || request.ReceiptLines is null || request.ReceiptLines.Count == 0)
+            || request.SupplierInvoiceId is null && (string.IsNullOrWhiteSpace(request.SupplierInvoiceNumber)
+                || request.SupplierInvoiceNumber.Trim().Length > 100)
+            || request.ExistingPaymentId is null && (request.PaymentAccountId is null || request.PaymentAccountId == Guid.Empty || request.PaymentDate is null)
+            || request.ExistingPaymentId is null && request.PaymentMethod is not ("Cash" or "BankTransfer" or "Cheque" or "Card" or "PaymentGateway" or "Wallet" or "Other")))
             throw new ConstructionException("construction.cash_purchase_invalid");
         Shared.Contracts.Purchasing.ConstructionPurchaseOrderSnapshot? selectedOrder = null;
-        if (!isService)
+        if (!isService && request.PurchaseOrderId is { } initialOrderId)
         {
-            selectedOrder = await purchaseWorkflow!.GetPurchaseOrderAsync(tenant,entity,request.PurchaseOrderId!.Value,ct)
+            selectedOrder = await purchaseWorkflow!.GetPurchaseOrderAsync(tenant,entity,initialOrderId,ct)
                 ?? throw new ConstructionException("construction.purchase_order_not_found");
             if(selectedOrder.LegalEntityId!=entity || selectedOrder.ProjectId!=site.ProjectId)
                 throw new ConstructionException("construction.purchase_order_scope_invalid");
@@ -94,14 +102,20 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
                 var link = await LinkExpenseAsync(tenant,entity,siteId,expense.ExpenseId,actor,membership,ownerKey + ":site-link",true,ct);
                 await PersistCashPurchaseAsync(tenant,entity,key,"owner_expense_id=$4,state='OwnerCreated',failure_code=null",ct,expense.ExpenseId);
                 var finalized = await cashPurchaseExpenses.FinalizeConstructionCashPurchaseAsync(tenant,entity,expense.ExpenseId,expense.Version,ct);
-                var state = finalized.AccountingState == "Posted" ? "Paid" : finalized.ApprovalState == "Pending" ? "PendingApproval" : "NeedsAttention";
+                // Expense posting records the expense; it does not prove that a supplier or
+                // employee obligation was settled. Only an owner settlement state may say Paid.
+                var state = finalized.AccountingState == "Posted" && finalized.ExpenseState == "Finalized"
+                    ? "Finalized" : finalized.ApprovalState == "Pending" ? "PendingApproval" : "NeedsAttention";
                 await PersistCashPurchaseAsync(tenant,entity,key,"state=$5,failure_code=$6",ct,expense.ExpenseId,state,
-                    finalized.AccountingState == "Posted" ? null : "expenses_finalize_pending");
+                    state == "Finalized" ? null : "expenses_finalize_pending");
                 return new(key,state,expense.ExpenseId,finalized.ExpenseState,link.Id,finalized.Amount,finalized.CurrencyCode,
                     state == "NeedsAttention" ? "expenses_finalize_pending" : null);
             }
 
-            var order = await purchaseWorkflow!.GetPurchaseOrderAsync(tenant,entity,normalized.PurchaseOrderId!.Value,ct)
+            if (normalized.PurchaseOrderId is null)
+                return await CompleteDirectGoodsPurchaseAsync(tenant,entity,siteId,actor,membership,normalized,key,ownerKey,progress,ct);
+
+            var order = await purchaseWorkflow!.GetPurchaseOrderAsync(tenant,entity,normalized.PurchaseOrderId.Value,ct)
                 ?? throw new ConstructionException("construction.purchase_order_not_found");
             var resumableCompletedOrder = order.State == "Completed" && progress.PurchaseOrderId == order.Id;
             if(order.LegalEntityId!=entity || order.ProjectId!=site.ProjectId
@@ -152,14 +166,30 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
                 payableOpenItemIds = finalizedInvoice.OpenItemIds;
             }
             await PersistCashPurchaseAsync(tenant,entity,key,"invoice_state='Finalized',payable_open_item_ids=$5,state='PendingPayment',failure_code=null",ct,invoiceId,payableOpenItemIds.ToArray());
-            var payment=await supplierPayments!.PayInvoiceAsync(tenant,actor,membership,Guid.CreateVersion7(),new(entity,null,order.SupplierPartyId,
-                invoiceId,normalized.PaymentAccountId!.Value,normalized.PaymentMethod!,normalized.Amount,normalized.CurrencyCode,
-                normalized.PaymentDate!.Value,normalized.PaymentDate.Value,normalized.SupplierInvoiceNumber!,ownerKey+":supplier-payment",payableOpenItemIds),ct);
-            var finalState=payment.PaymentState=="Completed" && payment.ApplicationState=="Applied"?"Paid":"PendingPayment";
+            Shared.Contracts.Payments.ConstructionSupplierPaymentResult payment;
+            if (normalized.ExistingPaymentId is { } existingPaymentId)
+            {
+                var ownerPayment = await completedPayments!.FindCompletedPaymentAsync(tenant, entity, existingPaymentId, ct);
+                var applications = await subledgerInvoices!.ReadSupplierBillApplicationsAsync(tenant, entity, invoiceId, ct);
+                var application = applications.SingleOrDefault(item => item.PaymentId == existingPaymentId);
+                if (ownerPayment is null || ownerPayment.PartyId != order.SupplierPartyId || ownerPayment.Direction != "Outgoing"
+                    || !string.Equals(ownerPayment.CurrencyCode, normalized.CurrencyCode, StringComparison.OrdinalIgnoreCase)
+                    || application is null || application.AppliedAmount != ownerPayment.Amount)
+                    throw new ConstructionException("construction.completed_payment_scope_invalid");
+                payment = new(existingPaymentId, "Completed", invoiceId, "Applied", ownerPayment.Amount, ownerPayment.CurrencyCode);
+            }
+            else
+                payment=await supplierPayments!.PayInvoiceAsync(tenant,actor,membership,Guid.CreateVersion7(),new(entity,null,order.SupplierPartyId,
+                    invoiceId,normalized.PaymentAccountId!.Value,normalized.PaymentMethod!,normalized.Amount,normalized.CurrencyCode,
+                    normalized.PaymentDate!.Value,normalized.PaymentDate.Value,normalized.SupplierInvoiceNumber!,ownerKey+":supplier-payment",payableOpenItemIds),ct);
+            var refreshedBills = await subledgerInvoices!.ReadSupplierBillsAsync(tenant, entity, [invoiceId], ct);
+            var refreshedBill = refreshedBills.SingleOrDefault(item => item.InvoiceId == invoiceId);
+            var finalState=payment.PaymentState=="Completed" && refreshedBill?.OpenAmount==0m?"Paid":"PendingPayment";
             await PersistCashPurchaseAsync(tenant,entity,key,"payment_id=$4,payment_state=$5,payment_application_state=$6,state=$7,failure_code=null",ct,
                 payment.PaymentId,payment.PaymentState,payment.ApplicationState,finalState);
             return new(key,finalState,null,null,null,payment.Amount,payment.CurrencyCode,null,order.Id,receipt.ReceiptIds,invoiceId,
-                "Finalized",payment.PaymentId,payment.PaymentState,payment.ApplicationState);
+                "Finalized",payment.PaymentId,payment.PaymentState,payment.ApplicationState,
+                "Created", normalized.SupplierInvoiceId is null ? "Created" : "Reused", normalized.ExistingPaymentId is null ? "Created" : "Reused");
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception)
@@ -188,6 +218,159 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
             await ExecuteAsync(c,t,$"update business_construction.construction_site_cash_purchase set {assignments},updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and request_key=$3",ct,parameters);
             return true;
         },ct);
+
+    private async Task<ConstructionCashPurchaseResult> CompleteDirectGoodsPurchaseAsync(TenantId tenant, Guid entity, Guid siteId,
+        Guid actor, Guid membership, ConstructionCashPurchaseRequest request, string key, string ownerKey,
+        CashPurchaseProgress progress, CancellationToken ct)
+    {
+        var lines = request.DirectGoodsLines!;
+        if (request.SupplierPartyId is null || lines.Any(line => line.ProductVariantId == Guid.Empty || line.UnitOfMeasureId == Guid.Empty
+                || line.Quantity <= 0 || line.WarehouseId == Guid.Empty || line.UnitCost < 0
+                || !string.Equals(line.CurrencyCode, request.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+            || lines.Sum(line => line.Quantity * line.UnitCost) <= 0)
+            throw new ConstructionException("construction.cash_purchase_direct_goods_invalid");
+        if (lines.Select(line => (line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId)).Distinct().Count() != lines.Count)
+            throw new ConstructionException("construction.cash_purchase_direct_goods_invalid");
+
+        var receiptIds = progress.ReceiptIds;
+        if (receiptIds.Length == 0 && request.ExistingReceiptIds is { Count: > 0 })
+        {
+            var existing = new List<Shared.Contracts.Inventory.InventoryOperationSnapshot>();
+            foreach (var id in request.ExistingReceiptIds.Distinct())
+            {
+                var snapshot = await inventorySources!.GetOperationSnapshotAsync(tenant.Value, entity, id, ct);
+                if (snapshot is null || snapshot.LegalEntityId != entity || snapshot.ProjectId != request.ProjectId
+                    || snapshot.Status != "Confirmed" || snapshot.IsReversal || snapshot.OperationType != "Receipt"
+                    || snapshot.CurrencyCode is not null && !string.Equals(snapshot.CurrencyCode, request.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                    throw new ConstructionException("construction.inventory_receipt_scope_invalid");
+                if (snapshot.SourceModule != "purchasing" || snapshot.SourceDocumentId is not { } purchaseOrderId
+                    || purchaseWorkflow is null)
+                    throw new ConstructionException("construction.inventory_receipt_supplier_unverified");
+                var sourceOrder = await purchaseWorkflow.GetPurchaseOrderAsync(tenant, entity, purchaseOrderId, ct);
+                if (sourceOrder is null || sourceOrder.LegalEntityId != entity || sourceOrder.ProjectId != request.ProjectId
+                    || sourceOrder.SupplierPartyId != request.SupplierPartyId)
+                    throw new ConstructionException("construction.inventory_receipt_supplier_unverified");
+                existing.Add(snapshot);
+            }
+            if (existing.Count != lines.Count || existing.Any(item => !lines.Any(line => line.ProductVariantId == item.ProductVariantId
+                    && line.WarehouseId == item.WarehouseId && line.UnitOfMeasureId == item.EnteredUomId
+                    && line.Quantity * (item.ConversionFactorSnapshot ?? 0m) == item.BaseQuantity)))
+                throw new ConstructionException("construction.inventory_receipt_content_mismatch");
+            receiptIds = existing.Select(item => item.OperationId).ToArray();
+            await PersistCashPurchaseAsync(tenant, entity, key, "receipt_ids=$4,state='Received',failure_code=null", ct, receiptIds);
+        }
+        else if (receiptIds.Length == 0)
+        {
+            var sourceId = StableOwnerSourceId(tenant, entity, siteId, key);
+            var created = new List<Guid>(lines.Count);
+            for (var index = 0; index < lines.Count; index++)
+            {
+                var line = lines[index];
+                created.Add(await inventorySources!.ReceiveAsync(tenant.Value, actor,
+                    new Shared.Contracts.Inventory.InventoryMovementRequest(line.ProductVariantId, entity, line.WarehouseId,
+                        line.LocationId, line.Quantity, line.UnitOfMeasureId, null, "construction", sourceId,
+                        ownerKey + ":receipt:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        request.ExpenseDate, request.ExpenseDate, UnitCost: line.UnitCost, CurrencyCode: request.CurrencyCode,
+                        ProjectId: request.ProjectId, SupplierPartyId: request.SupplierPartyId), ct));
+            }
+            receiptIds = created.ToArray();
+            await PersistCashPurchaseAsync(tenant, entity, key, "receipt_ids=$4,state='Received',failure_code=null", ct, receiptIds);
+        }
+        foreach (var receiptId in receiptIds)
+            await LinkOwnerSourceAsync(tenant, entity, siteId, "inventory", "inventory-operation", receiptId, actor, membership,
+                ownerKey + ":receipt-link:" + receiptId.ToString("N"), ct);
+
+        var invoiceId = progress.SupplierInvoiceId;
+        if (invoiceId is null && request.SupplierInvoiceId is { } existingInvoiceId) invoiceId = existingInvoiceId;
+        if (invoiceId is null)
+        {
+            var sourceId = StableOwnerSourceId(tenant, entity, siteId, key);
+            var requestLines = lines.Select(line => new Shared.Contracts.Invoicing.InvoiceSourceLineContract(line.ProductVariantId,
+                line.UnitOfMeasureId, null, "Construction site goods", line.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                line.UnitCost.ToString(System.Globalization.CultureInfo.InvariantCulture), SourceLineReference: line.ProductVariantId.ToString("D"))).ToArray();
+            invoiceId = await invoiceSources!.CreateDraftFromSourceAsync(tenant, actor, membership,
+                new Shared.Contracts.Invoicing.InvoiceSourceDocumentContract("direct", sourceId, "ConstructionSiteSupplierInvoice",
+                    ownerKey + ":supplier-invoice", "Payable", entity, null, request.SupplierPartyId!.Value, null, request.ExpenseDate,
+                    request.ExpenseDate, request.ExpenseDate, null, request.CurrencyCode, "Exclusive", null,
+                    request.SupplierInvoiceNumber!.Trim(), null, requestLines, CreationProvenance: "DirectApi"),
+                Guid.CreateVersion7(), ct);
+        }
+        var invoice = await supplierInvoiceWorkflow!.GetAsync(tenant, entity, invoiceId.Value, ct)
+            ?? throw new ConstructionException("construction.supplier_invoice_not_found");
+        if (invoice.LegalEntityId != entity || invoice.PartyId != request.SupplierPartyId || invoice.Direction != "Payable"
+            || !string.Equals(invoice.CurrencyCode, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)
+            || invoice.Lifecycle is not ("Draft" or "Finalized")
+            || !string.IsNullOrWhiteSpace(request.SupplierInvoiceNumber) && invoice.SupplierInvoiceNumber != request.SupplierInvoiceNumber.Trim())
+            throw new ConstructionException("construction.supplier_invoice_scope_invalid");
+        if (progress.SupplierInvoiceId is null)
+            await PersistCashPurchaseAsync(tenant, entity, key, "supplier_invoice_id=$4,invoice_state='Draft',state='InvoiceDraft',failure_code=null", ct, invoiceId.Value);
+        if (invoice.Lifecycle == "Draft")
+            await supplierInvoiceWorkflow.FinalizeAsync(tenant, actor, membership, entity, invoiceId.Value, invoice.Version,
+                ownerKey + ":invoice-finalize", Guid.CreateVersion7(), ct);
+        var compliance = await invoiceSnapshots!.GetInvoiceComplianceSnapshotAsync(tenant, entity, invoiceId.Value, ct)
+            ?? throw new ConstructionException("construction.supplier_invoice_not_found");
+        if (!decimal.TryParse(compliance.GrossAmount, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out var invoiceAmount) || invoiceAmount != request.Amount
+            || compliance.LegalEntityId != entity || compliance.Direction != "Payable" || compliance.CurrencyCode != request.CurrencyCode)
+            throw new ConstructionException("construction.supplier_invoice_amount_mismatch");
+        await PersistCashPurchaseAsync(tenant, entity, key, "invoice_state='Finalized',state='InvoiceDraft',failure_code=null", ct);
+
+        var bills = await subledgerInvoices!.ReadSupplierBillsAsync(tenant, entity, [invoiceId.Value], ct);
+        var bill = bills.SingleOrDefault(item => item.InvoiceId == invoiceId.Value);
+        if (bill is null || bill.InvoicedAmount != request.Amount || bill.CurrencyCode != request.CurrencyCode)
+            throw new ConstructionException("construction.supplier_invoice_subledger_unavailable");
+        Shared.Contracts.Payments.ConstructionSupplierPaymentResult payment;
+        if (request.ExistingPaymentId is { } existingPaymentId)
+        {
+            var ownerPayment = await completedPayments!.FindCompletedPaymentAsync(tenant, entity, existingPaymentId, ct);
+            var applications = await subledgerInvoices.ReadSupplierBillApplicationsAsync(tenant, entity, invoiceId.Value, ct);
+            var application = applications.SingleOrDefault(item => item.PaymentId == existingPaymentId);
+            if (ownerPayment is null || ownerPayment.PartyId != request.SupplierPartyId
+                || ownerPayment.Direction != "Outgoing"
+                || !string.Equals(ownerPayment.CurrencyCode, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)
+                || application is null || application.AppliedAmount != ownerPayment.Amount)
+                throw new ConstructionException("construction.completed_payment_scope_invalid");
+            payment = new(existingPaymentId, "Completed", invoiceId.Value, bill.OpenAmount == 0 ? "Applied" : "PartiallyApplied",
+                ownerPayment.Amount, ownerPayment.CurrencyCode);
+        }
+        else
+        {
+            var payablePage = await subledger!.ListOpenItemsAsync(tenant,
+                new Shared.Contracts.Subledger.OpenItemListQuery(new Shared.Primitives.Identifiers.LegalEntityId(entity),
+                    request.SupplierPartyId!.Value, Shared.Contracts.Subledger.SubledgerDirectionContract.Payable, true, 200, null,
+                    CurrencyCode: request.CurrencyCode), ct);
+            var payableIds = payablePage.Items.Where(item => item.SourceType == "Bill"
+                    && item.SourceReference == invoiceId.Value.ToString("D") && item.PartyId == request.SupplierPartyId
+                    && item.Direction == Shared.Contracts.Subledger.SubledgerDirectionContract.Payable
+                    && string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Id).ToArray();
+            if (bill.OpenAmount > 0m && payableIds.Length == 0)
+                throw new ConstructionException("construction.supplier_invoice_subledger_unavailable");
+            payment = await supplierPayments!.PayInvoiceAsync(tenant, actor, membership, Guid.CreateVersion7(),
+                new(entity, null, request.SupplierPartyId!.Value, invoiceId.Value, request.PaymentAccountId!.Value,
+                    request.PaymentMethod!, request.Amount, request.CurrencyCode, request.PaymentDate!.Value,
+                    request.PaymentDate.Value, request.SupplierInvoiceNumber ?? invoice.SupplierInvoiceNumber,
+                    ownerKey + ":supplier-payment", payableIds), ct);
+        }
+        var currentBills = await subledgerInvoices.ReadSupplierBillsAsync(tenant, entity, [invoiceId.Value], ct);
+        var currentBill = currentBills.SingleOrDefault(item => item.InvoiceId == invoiceId.Value);
+        var state = payment.PaymentState == "Completed" && currentBill?.OpenAmount == 0m ? "Paid" : "PendingPayment";
+        await PersistCashPurchaseAsync(tenant, entity, key,
+            "payment_id=$4,payment_state=$5,payment_application_state=$6,state=$7,failure_code=null", ct,
+            payment.PaymentId, payment.PaymentState, payment.ApplicationState, state);
+        return new(key, state, null, null, null, payment.Amount, payment.CurrencyCode, null, null, receiptIds,
+            invoiceId, "Finalized", payment.PaymentId, payment.PaymentState, payment.ApplicationState,
+            request.ExistingReceiptIds is { Count: > 0 } ? "Reused" : "Created",
+            request.SupplierInvoiceId is null ? "Created" : "Reused", request.ExistingPaymentId is null ? "Created" : "Reused");
+    }
+
+    private static Guid StableOwnerSourceId(TenantId tenant, Guid entity, Guid siteId, string key)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"construction-cash-purchase|{tenant.Value:D}|{entity:D}|{siteId:D}|{key}"))[..16];
+        bytes[7] = (byte)((bytes[7] & 0x0f) | 0x40);
+        bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
+        return new Guid(bytes);
+    }
 
     private sealed record CashPurchaseProgress(Guid? PurchaseOrderId, long? PurchaseOrderVersion, Guid[] ReceiptIds, Guid[] PayableOpenItemIds, Guid? SupplierInvoiceId,
         Guid? PaymentId, Guid? ExpenseId, string? InvoiceState, string? PaymentState, string? PaymentApplicationState);
@@ -806,8 +989,7 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
 
 public static class ConstructionSiteEndpoints
 {
-    private static readonly string[] CashPurchaseGoodsPermissions = ["purchasing.receipt.request", "purchasing.invoice.create_from_po",
-        "invoicing.supplier_invoice.finalize", "payments.outgoing.create", "payments.complete_manual", "subledger.application.create"];
+    private static readonly string[] CashPurchaseGoodsPermissions = ["invoicing.supplier_invoice.finalize"];
     private static readonly string[] CashPurchaseServicePermissions = ["expenses.create", "expenses.finalize"];
     private static readonly string[] CashPurchaseGoodsModules = ["purchasing", "inventory", "invoicing", "payments", "subledger"];
     private static readonly string[] CashPurchaseServiceModules = ["expenses"];
@@ -833,7 +1015,7 @@ public static class ConstructionSiteEndpoints
         }).RequireModuleRead("construction","construction.site.read");
         group.MapPost("/{id:guid}/cash-purchases",async(Guid legalEntityId,Guid id,ConstructionCashPurchaseRequest request,
             HttpContext http,ConstructionSiteTransitions sites,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,
-            IModuleLifecycleEnforcer lifecycle,CancellationToken ct)=>
+            Shared.Contracts.Inventory.IInventoryWarehouseScopeCapabilities warehouseScopes,IModuleLifecycleEnforcer lifecycle,CancellationToken ct)=>
         {
             var access=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.read",legalEntityId,ct);
             if(access is null) return Results.Unauthorized();
@@ -843,9 +1025,42 @@ public static class ConstructionSiteEndpoints
             if(subject is null) return Results.Unauthorized();
             var scope=PermissionScope.ForLegalEntity(access.Tenant,new LegalEntityId(legalEntityId));
             if(!auth.Authorize(subject,"construction.finance.manage",scope)) return Results.Forbid();
-            var requiredPermissions=request.PurchaseKind=="Goods" ? CashPurchaseGoodsPermissions : CashPurchaseServicePermissions;
+            IReadOnlyList<string> receiptPermissions = request.ExistingReceiptIds is { Count: > 0 }
+                ? ["inventory.history.read"] : ["inventory.receipt.confirm"];
+            IReadOnlyList<string> invoicePermissions = request.SupplierInvoiceId is null
+                ? ["invoicing.supplier_invoice.create"] : [];
+            IReadOnlyList<string> purchaseOrderPermissions = ["purchasing.receipt.request", "purchasing.invoice.create_from_po", "inventory.receipt.confirm"];
+            var requiredPermissions=request.PurchaseKind=="Goods"
+                ? CashPurchaseGoodsPermissions.Concat(request.PurchaseOrderId is null
+                    ? receiptPermissions.Concat(invoicePermissions)
+                    : purchaseOrderPermissions)
+                    .Concat(request.ExistingPaymentId is null
+                        ? ["payments.outgoing.create", "payments.complete_manual", "subledger.application.create"]
+                        : ["payments.read", "subledger.statement.read"])
+                    .ToArray()
+                : CashPurchaseServicePermissions;
             if(requiredPermissions.Any(permission=>!auth.Authorize(subject,permission,scope))) return Results.Forbid();
-            foreach(var module in request.PurchaseKind=="Goods"?CashPurchaseGoodsModules:CashPurchaseServiceModules)
+            if(request.PurchaseKind=="Goods" && request.ExistingReceiptIds is not { Count: > 0 })
+            {
+                var warehouseIds=(request.PurchaseOrderId is null ? request.DirectGoodsLines?.Select(line=>line.WarehouseId)
+                    : request.ReceiptLines?.Select(line=>line.WarehouseId))?.Distinct().ToArray() ?? [];
+                foreach(var warehouseId in warehouseIds)
+                {
+                    var warehouse=await warehouseScopes.GetWarehouseScopeAsync(access.Tenant.Value,legalEntityId,warehouseId,ct);
+                    if(warehouse is null || warehouse.LegalEntityId!=legalEntityId) return Results.Forbid();
+                    var warehousePermissionScope=warehouse.BranchId is { } branch
+                        ? PermissionScope.ForBranch(access.Tenant,new LegalEntityId(legalEntityId),new BranchId(branch)) : scope;
+                    if(!auth.Authorize(subject,"inventory.receipt.confirm",warehousePermissionScope)) return Results.Forbid();
+                    var valued=request.PurchaseOrderId is null
+                        ? request.DirectGoodsLines?.Any(line=>line.WarehouseId==warehouseId && line.UnitCost>0) == true
+                        : false;
+                    if(valued && !auth.Authorize(subject,"inventory.revaluation.manage",warehousePermissionScope)) return Results.Forbid();
+                }
+            }
+            var modules=request.PurchaseKind=="Goods"
+                ? request.PurchaseOrderId is null ? ["inventory", "invoicing", "payments", "subledger"] : CashPurchaseGoodsModules
+                : CashPurchaseServiceModules;
+            foreach(var module in modules)
             {
                 var ownerAccess=await lifecycle.EvaluateAccessAsync(access.Tenant,module,legalEntityId,true,ct);
                 if(!ownerAccess.Allowed) return Results.Conflict(new {code="construction.cash_purchase_owner_unavailable",owner=module});

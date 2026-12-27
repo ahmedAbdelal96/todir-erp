@@ -101,6 +101,34 @@ public static partial class ConstructionWorkspaceEndpoints
                 .Take(100).ToArray();
             return Results.Ok(result);
         });
+        root.MapGet("/references/project-inventory-receipts",async(Guid legalEntityId,Guid projectId,Guid productVariantId,Guid supplierPartyId,HttpContext http,
+            Shared.Contracts.Inventory.IInventoryCapabilities inventory,IConstructionPurchaseWorkflowCapability purchasing,IProjectStatementReader projects,
+            IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"inventory.history.read",legalEntityId,ct))?.Allowed!=true
+                || await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var page=await inventory.ListProjectOperationsAsync(a.Tenant.Value,legalEntityId,projectId,1,100,ct);
+            var result=new List<ConstructionInventoryReceiptOption>();
+            foreach(var operation in page.Items.Where(item=>item.ProjectId==projectId && item.ProductVariantId==productVariantId
+                && item.Status=="Confirmed" && !item.IsReversal && item.OperationType=="Receipt"
+                && item.SourceModule=="purchasing" && item.SourceDocumentId is not null
+                && item.EnteredUomId is not null && item.BaseQuantity>0))
+            {
+                var sourceOrder=await purchasing.GetPurchaseOrderAsync(a.Tenant,legalEntityId,operation.SourceDocumentId!.Value,ct);
+                if(sourceOrder is null || sourceOrder.LegalEntityId!=legalEntityId || sourceOrder.ProjectId!=projectId
+                    || sourceOrder.SupplierPartyId!=supplierPartyId) continue;
+                var factor=operation.ConversionFactorSnapshot??1m;
+                if(factor<=0) continue;
+                var quantity=operation.BaseQuantity/factor;
+                var unitCost=operation.ValuationAmount==0?0:operation.ValuationAmount/operation.BaseQuantity*factor;
+                result.Add(new(operation.OperationId,productVariantId,operation.WarehouseId??Guid.Empty,operation.LocationId,
+                    operation.EnteredUomId!.Value,quantity,unitCost,operation.CurrencyCode??string.Empty,
+                    operation.OperationalDate??DateOnly.MinValue,
+                    $"{operation.OperationalDate:yyyy-MM-dd} · {quantity:0.########} · {operation.CurrencyCode??string.Empty}"));
+            }
+            return Results.Ok(result);
+        });
         root.MapGet("/references/supplier-invoices",async(Guid legalEntityId,Guid projectId,string? search,HttpContext http,
             IPurchasingReadCapabilities purchasing,IProjectStatementReader projects,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>

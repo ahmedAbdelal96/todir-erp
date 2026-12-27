@@ -29,7 +29,7 @@ public sealed class InventoryCapabilityAdapter(InventoryService service) : Share
             new ConfirmStockMovementRequest(receipt.ProductVariantId, receipt.WarehouseId, receipt.LocationId, receipt.EnteredUomId,
                 receipt.Quantity, receipt.OperationalDate, receipt.PostingDate, receipt.IdempotencyKey, receipt.SourceModule,
                 receipt.SourceDocumentId, StockStatus.Available, receipt.LotId, receipt.SerialId, receipt.UnitCost, receipt.CurrencyCode,
-                receipt.ProjectId), Guid.CreateVersion7(), null, cancellationToken);
+                receipt.ProjectId, SupplierPartyId: receipt.SupplierPartyId), Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
     }
 

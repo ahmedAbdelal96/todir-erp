@@ -17,6 +17,7 @@ using Modules.Expenses.DTOs;
 using Modules.Expenses.Repositories;
 using Modules.Projects.Services;
 using Modules.Invoicing.Services;
+using Modules.Purchasing.Services;
 using Modules.Ledger.Entities;
 using Modules.Ledger.Repositories;
 using Npgsql;
@@ -219,6 +220,136 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             true,true,true,CancellationToken.None);
         foreach(var receiptId in first.ReceiptIds!)
             Assert.Contains(sourceLinks,link=>link.SourceModule=="inventory" && link.SourceType=="inventory-operation" && link.SourceId==receiptId);
+    }
+
+    [Fact(DisplayName = "Construction direct goods purchase reuses an authorized supplier invoice and completed payment")]
+    public async Task ConstructionDirectGoodsPurchaseCreatesInventoryReceiptAndReusesExistingDocuments()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var sites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var invoicing = factory.Services.GetRequiredService<Modules.Invoicing.Services.InvoicingService>();
+        var payments = factory.Services.GetRequiredService<PaymentsService>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var project = (Guid)(await ScalarAsync(connection,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var site = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "cash-direct-goods-site-" + suffix, new(project, "CD-" + suffix[^8..], "Direct goods acceptance site"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var supplier = await FindPartyAsync(connection, AtlasTenant, "Supplier");
+        var warehouse = await ReadInventoryWarehouseAsync(connection, AtlasTenant, AtlasEntity);
+        var productVariantId = (Guid)(await ScalarAsync(connection,
+            "select id from foundation_catalog.product_variant where tenant_id=$1 and sku='EG-2-0001' and status='Active'",
+            AtlasTenant.Value))!;
+        var productUom = (Guid)(await ScalarAsync(connection,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value, productVariantId))!;
+        var invoiceNumber = "DIRECT-" + suffix[^10..];
+        var invoiceId = await factory.Services.GetRequiredService<Shared.Contracts.Invoicing.IInvoicingSourceCapabilities>()
+            .CreateDraftFromSourceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+                new Shared.Contracts.Invoicing.InvoiceSourceDocumentContract("direct", Guid.CreateVersion7(),
+                    "ConstructionSiteSupplierInvoice", "cash-direct-invoice-" + suffix, "Payable", AtlasEntity, null,
+                    supplier, null, date, date, date, null, "EGP", "Exclusive", null, invoiceNumber, null,
+                    [new Shared.Contracts.Invoicing.InvoiceSourceLineContract(productVariantId, productUom, null,
+                        "Direct construction materials", "2", "125", SourceLineReference: productVariantId.ToString("D"))],
+                    CreationProvenance: "DirectApi"), Guid.CreateVersion7(), CancellationToken.None);
+        var draft = await invoicing.GetAsync(AtlasTenant, AtlasEntity, invoiceId, CancellationToken.None);
+        Assert.NotNull(draft);
+        await invoicing.FinalizeAsync(AtlasTenant, actor.ActorId, actor.MembershipId, AtlasEntity, invoiceId,
+            draft!.Version, "cash-direct-invoice-finalize-" + suffix, Guid.CreateVersion7(), CancellationToken.None);
+        var compliance = await factory.Services.GetRequiredService<Shared.Contracts.Invoicing.IInvoiceComplianceSnapshotCapability>()
+            .GetInvoiceComplianceSnapshotAsync(AtlasTenant, AtlasEntity, invoiceId, CancellationToken.None);
+        Assert.NotNull(compliance);
+        var total = decimal.Parse(compliance!.GrossAmount, CultureInfo.InvariantCulture);
+        var account = await payments.CreateAccountAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, null, "CD-BANK-" + suffix[^8..], "Direct purchase account", PaymentAccountType.Bank,
+                "SingleCurrency", "EGP", "Acceptance bank", "Acceptance account", "****1234", null),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var subledger = factory.Services.GetRequiredService<Shared.Contracts.Subledger.ISubledgerCapabilities>();
+        var payableItems = await subledger.ListOpenItemsAsync(AtlasTenant,
+            new Shared.Contracts.Subledger.OpenItemListQuery(new Shared.Primitives.Identifiers.LegalEntityId(AtlasEntity), supplier,
+                Shared.Contracts.Subledger.SubledgerDirectionContract.Payable, true, 200, null, CurrencyCode: "EGP"),
+            CancellationToken.None);
+        var invoiceOpenItemIds = payableItems.Items.Where(item => item.SourceType == "Bill"
+            && item.SourceReference == invoiceId.ToString("D") && item.PartyId == supplier)
+            .Select(item => item.Id).ToArray();
+        Assert.NotEmpty(invoiceOpenItemIds);
+        var completedPayment = await payments.PayInvoiceAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            Guid.CreateVersion7(), new(AtlasEntity, null, supplier, invoiceId, account.Id, "BankTransfer", total, "EGP",
+                date, date, invoiceNumber, "cash-direct-payment-" + suffix, invoiceOpenItemIds), CancellationToken.None);
+        Assert.Equal("Completed", completedPayment.PaymentState);
+        Assert.Equal("Applied", completedPayment.ApplicationState);
+
+        var key = "cash-direct-site-purchase-" + suffix;
+        var request = new ConstructionCashPurchaseRequest("Goods", project, null, "Direct supplier goods purchase", date,
+            total, "EGP", "SupplierPayment", "Direct site delivery without a purchase order", key,
+            SupplierInvoiceNumber: invoiceNumber, SupplierInvoiceId: invoiceId, PaymentAccountId: account.Id,
+            PaymentMethod: "BankTransfer", PaymentDate: date, SupplierPartyId: supplier,
+            DirectGoodsLines: [new(productVariantId, productUom, 2m, warehouse.WarehouseId, warehouse.LocationId, 125m, "EGP")],
+            ExistingPaymentId: completedPayment.PaymentId);
+        var first = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        Assert.Equal("Paid", first.State);
+        Assert.Equal(invoiceId, first.SupplierInvoiceId);
+        Assert.Equal(completedPayment.PaymentId, first.PaymentId);
+        var receiptId = Assert.Single(first.ReceiptIds!);
+        var receipt = await factory.Services.GetRequiredService<Shared.Contracts.Inventory.IInventoryCapabilities>()
+            .GetOperationSnapshotAsync(AtlasTenant.Value, AtlasEntity, receiptId, CancellationToken.None);
+        Assert.NotNull(receipt);
+        Assert.Equal(project, receipt!.ProjectId);
+        Assert.Equal("Confirmed", receipt.Status);
+        Assert.Equal("Receipt", receipt.OperationType);
+        var replay = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        Assert.Equal(first.ReceiptIds, replay.ReceiptIds);
+        Assert.Equal(invoiceId, replay.SupplierInvoiceId);
+        Assert.Equal(completedPayment.PaymentId, replay.PaymentId);
+        Assert.Equal("Paid", replay.State);
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(*) from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and id=$3",
+            AtlasTenant.Value, AtlasEntity, receiptId));
+
+        var purchasing = factory.Services.GetRequiredService<PurchasingService>();
+        var purchaseOrderId = await purchasing.CreateAsync(AtlasTenant, actor.ActorId,
+            new Modules.Purchasing.DTOs.CreatePurchaseOrderRequest(AtlasEntity, null, supplier, "EGP", date, null, false,
+                [new Modules.Purchasing.DTOs.PurchaseOrderLineRequest(productVariantId, productUom, null,
+                    "Existing authorized direct receipt", 2m, 125m, "Acceptance fixture for existing receipt reuse")], ProjectId: project),
+            canOverridePrice: true, Guid.CreateVersion7(), CancellationToken.None);
+        var purchaseOrder = await factory.Services.GetRequiredService<Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability>()
+            .GetPurchaseOrderAsync(AtlasTenant, AtlasEntity, purchaseOrderId, CancellationToken.None);
+        Assert.NotNull(purchaseOrder);
+        if (purchaseOrder!.State is not ("Approved" or "Sent" or "Open" or "PartiallyCompleted"))
+        {
+            var orderForApproval = await purchasing.GetAsync(AtlasTenant, AtlasEntity, purchaseOrderId, true, CancellationToken.None);
+            Assert.NotNull(orderForApproval);
+            await purchasing.ApproveAsync(AtlasTenant, actor.ActorId, AtlasEntity, purchaseOrderId,
+                new(orderForApproval!.Version, "cash-direct-existing-receipt-approve:" + suffix), Guid.CreateVersion7(), CancellationToken.None);
+            purchaseOrder = await factory.Services.GetRequiredService<Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability>()
+                .GetPurchaseOrderAsync(AtlasTenant, AtlasEntity, purchaseOrderId, CancellationToken.None);
+        }
+        Assert.NotNull(purchaseOrder);
+        var poLine = Assert.Single(purchaseOrder!.Lines);
+        var existingReceipt = await factory.Services.GetRequiredService<Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability>()
+            .ReceiveAsync(AtlasTenant, actor.ActorId, AtlasEntity,
+                new(AtlasEntity, purchaseOrderId, purchaseOrder.Version, "cash-direct-existing-receipt:" + suffix, date, date,
+                    [new(poLine.Id, productVariantId, warehouse.WarehouseId, warehouse.LocationId, productUom, 2m)]),
+                Guid.CreateVersion7(), CancellationToken.None);
+        var reuseRequest = request with
+        {
+            IdempotencyKey = "cash-direct-existing-documents-" + suffix,
+            ExistingReceiptIds = existingReceipt.ReceiptIds
+        };
+        var reused = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, reuseRequest, reuseRequest.IdempotencyKey, CancellationToken.None);
+        Assert.Equal("Paid", reused.State);
+        Assert.Equal(existingReceipt.ReceiptIds, reused.ReceiptIds);
+        Assert.Equal("Reused", reused.ReceiptDisposition);
+        Assert.Equal("Reused", reused.InvoiceDisposition);
+        Assert.Equal("Reused", reused.PaymentDisposition);
     }
 
     [Fact(DisplayName = "Shared contract handover excludes unscoped retention when two sites have linked certificates")]

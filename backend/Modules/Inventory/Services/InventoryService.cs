@@ -375,7 +375,8 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
             new ConfirmStockMovementRequest(receipt.ProductVariantId, receipt.WarehouseId, receipt.LocationId, receipt.EnteredUomId,
                 receipt.Quantity, receipt.OperationalDate, receipt.PostingDate, receipt.IdempotencyKey, receipt.SourceModule,
                 receipt.SourceDocumentId, StockStatus.Available, receipt.LotId, receipt.SerialId, receipt.UnitCost, receipt.CurrencyCode,
-                ProjectId: receipt.ProjectId, ExpectedConversionFactorSnapshot: receipt.ConversionFactorSnapshot), Guid.CreateVersion7(), null, cancellationToken);
+                ProjectId: receipt.ProjectId, SupplierPartyId: receipt.SupplierPartyId,
+                ExpectedConversionFactorSnapshot: receipt.ConversionFactorSnapshot), Guid.CreateVersion7(), null, cancellationToken);
         return result.OperationId;
     }
     public async Task<Shared.Contracts.Inventory.PurchaseReceiptResult> ReceivePurchaseAsync(Guid tenantId, Guid actorId, Shared.Contracts.Inventory.PurchaseReceiptRequest request, CancellationToken cancellationToken = default)
@@ -390,7 +391,8 @@ public sealed class InventoryService(InventoryRepository repository, ILedgerPost
                 throw new InventoryException("inventory.receipt_status_invalid");
             return new ConfirmStockMovementRequest(line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity,
                 request.OperationalDate, request.PostingDate, request.IdempotencyKey + ":" + line.PurchaseOrderLineId.ToString("D"), "purchasing", request.PurchaseOrderId,
-                status, line.LotId, line.SerialId, line.UnitCost, line.CurrencyCode, SupplierPartyId: request.SupplierPartyId);
+                status, line.LotId, line.SerialId, line.UnitCost, line.CurrencyCode,
+                ProjectId: request.ProjectId, SupplierPartyId: request.SupplierPartyId);
         }).ToArray();
         var results = await repository.ReceiveBatchAsync(new TenantId(tenantId), actorId, request.LegalEntityId,
             requests, Guid.CreateVersion7(), cancellationToken);
