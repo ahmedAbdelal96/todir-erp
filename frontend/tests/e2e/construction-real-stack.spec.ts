@@ -1285,13 +1285,28 @@ test.describe("Construction real stack", () => {
     await expect(submit).toBeEnabled();
     await page.getByRole("textbox", { name: "Merchant or provider Merchant or provider", exact: true }).scrollIntoViewIfNeeded();
     await screenshot(page, "25-cash-service-purchase-en.png");
+    const operationRoute = "**/sites/" + site.id + "/cash-purchases";
+    let firstRequest: Record<string, unknown> | undefined;
+    let committedOwnerResult: { state: string; expenseId: string; siteExpenseLinkId: string } | undefined;
+    await page.route(operationRoute, async route => {
+      firstRequest = route.request().postDataJSON() as Record<string, unknown>;
+      const ownerResponse = await route.fetch();
+      expect(ownerResponse.status()).toBe(200);
+      committedOwnerResult = await ownerResponse.json() as { state: string; expenseId: string; siteExpenseLinkId: string };
+      await route.abort("failed");
+    });
+    await submit.click();
+    await expect(page.getByRole("alert")).toContainText("The purchase could not be confirmed");
+    await page.unroute(operationRoute);
     const responseWait = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
     await submit.click();
     const response = await responseWait;
     expect(response.status()).toBe(200);
     const request = response.request().postDataJSON() as Record<string, unknown>;
-    const created = await response.json() as { state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string; expenseState: string };
+    const created = await response.json() as { idempotencyKey: string; state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string; expenseState: string };
     expect(created).toMatchObject({ state: "Paid", expenseState: "Finalized", amount: 25, currencyCode: "EGP" });
+    expect(firstRequest).toMatchObject({ idempotencyKey: created.idempotencyKey });
+    expect(committedOwnerResult).toMatchObject({ state: "Paid", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
 
     const linksResponse = await page.request.get(api + "/sites/" + site.id + "/expense-links");
     expect(linksResponse.ok()).toBeTruthy();
