@@ -29,6 +29,7 @@ public static class ExpensesModuleExtensions
         services.AddSingleton<Shared.Contracts.Planning.IPlanningOwnerReconciliationSource>(provider => provider.GetRequiredService<ExpensesOwnerReconciliationSource>());
         services.AddSingleton<ExpenseService>();
         services.AddSingleton<Shared.Contracts.Expenses.IExpenseConstructionSourceReader>(provider => provider.GetRequiredService<ExpenseService>());
+        services.AddSingleton<Shared.Contracts.Expenses.IExpenseConstructionPurchaseCapability>(provider => provider.GetRequiredService<ExpenseService>());
         services.AddSingleton<Shared.Contracts.Expenses.IExpenseFixedAssetCapabilities>(provider => provider.GetRequiredService<ExpenseService>());
         return services;
     }

@@ -22,6 +22,106 @@ namespace KernelIntegrationTests;
 
 public sealed partial class ProjectsCrossModuleAcceptanceTests
 {
+    [Fact(DisplayName = "Construction cash service purchase resumes the Expenses owner command exactly once")]
+    public async Task ConstructionCashServicePurchaseIsDurableAndIdempotent()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var sites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var project = (Guid)(await ScalarAsync(connection,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var site = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "cash-service-site-" + Guid.CreateVersion7().ToString("N"),
+            new(project, "CS-" + Guid.CreateVersion7().ToString("N")[..8], "Cash service acceptance site"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var category = (Guid)(await ScalarAsync(connection, "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1", AtlasTenant.Value, AtlasEntity))!;
+        var key = "cash-service-" + Guid.CreateVersion7().ToString("N");
+        var request = new ConstructionCashPurchaseRequest("ServiceExpense", project, category, "Concrete test service",
+            DateOnly.FromDateTime(DateTime.UtcNow), 875.25m, "EGP", "PettyCash", "Concrete quality testing", key);
+        var first = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        var replay = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        Assert.Equal("OwnerCreated", first.State);
+        Assert.Equal(first.ExpenseId, replay.ExpenseId);
+        Assert.Equal(first.SiteExpenseLinkId, replay.SiteExpenseLinkId);
+        Assert.Equal(875.25m, replay.Amount);
+        Assert.Equal("EGP", replay.CurrencyCode);
+        var links = await transitions.ListExpenseLinksAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, true, CancellationToken.None);
+        Assert.Single(links, item => item.ExpenseId == first.ExpenseId && item.Amount == 875.25m);
+        var conflict = await Assert.ThrowsAsync<ConstructionException>(() => transitions.CreateCashPurchaseAsync(AtlasTenant,
+            AtlasEntity, site.Id, actor.ActorId, actor.MembershipId, request with { Amount = 876m }, key, CancellationToken.None));
+        Assert.Equal("construction.idempotency_conflict", conflict.Code);
+    }
+
+    [Fact(DisplayName = "Shared contract handover excludes unscoped retention when two sites have linked certificates")]
+    public async Task SharedContractHandoverDoesNotAttributeUnscopedRetentionAcrossSites()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        var sites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var workspace = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        var project = (Guid)(await ScalarAsync(connection,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var party = await FindPartyAsync(connection, AtlasTenant);
+        var suffix = Guid.CreateVersion7().ToString("N");
+        static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
+        var first = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "shared-retention-first-" + suffix, new(project, "SR-A-" + suffix[..8], "Shared retention site A"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var second = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "shared-retention-second-" + suffix, new(project, "SR-B-" + suffix[..8], "Shared retention site B"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        var contract = await workspace.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
+            new("Shared site retention contract", project, null, null, Json(new { direction="Customer", partyId=party,
+                currencyCode="EGP", effectiveOn=date, signedOn=date,
+                lines=new[] { new { description="Shared site scope", basis="Fixed", materialResponsibility="Company", fixedAmount=1000m } } })),
+            "shared-retention-contract-" + suffix, CancellationToken.None);
+        contract = await workspace.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts", contract.Id,
+            "agree", new(contract.Version, null, null), "shared-retention-agree-" + suffix, Guid.CreateVersion7(), CancellationToken.None);
+        var lineId = contract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        async Task Certify(Guid? siteId, string key, decimal accepted, decimal? retention)
+        {
+            var adjustments = retention.HasValue ? new[] { new { kind="Retention", amount=retention.Value } } : Array.Empty<object>();
+            var certificate = await workspace.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
+                new("Shared contract certificate", project, siteId, contract.Id, Json(new { periodStart=date, periodEnd=date,
+                    lines=new[] { new { contractLineId=lineId, mode="Current", requestedAmount=accepted, acceptedAmount=accepted } },
+                    adjustments })), "shared-retention-certificate-" + key, CancellationToken.None);
+            await workspace.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates", certificate.Id,
+                "certify", new(certificate.Version, null, null), "shared-retention-certify-" + key, Guid.CreateVersion7(), CancellationToken.None);
+        }
+        await Certify(first.Id, "site-a", 100m, 5m);
+        await Certify(second.Id, "site-b", 100m, null);
+        await Certify(null, "unscoped", 100m, 7m);
+        foreach (var site in new[] { first, second })
+            await transitions.TransitionAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId, actor.MembershipId, "complete",
+                new(site.Version, null, Json(new ConstructionSiteHandoverRequest(date, "Completed physical scope", "Site representative",
+                    [], ["Retention remains subject to the contract"], []))), "shared-retention-handover-" + site.Id.ToString("N"), CancellationToken.None);
+        var firstDetail = await transitions.GetAsync(AtlasTenant, AtlasEntity, first.Id, actor.ActorId, actor.MembershipId,
+            CancellationToken.None, includeCommercialRetention: true);
+        var secondDetail = await transitions.GetAsync(AtlasTenant, AtlasEntity, second.Id, actor.ActorId, actor.MembershipId,
+            CancellationToken.None, includeCommercialRetention: true);
+        Assert.Equal("Completed", firstDetail!.State);
+        Assert.Equal("Completed", secondDetail!.State);
+        Assert.Equal(["Retention remains subject to the contract"], firstDetail.Handover!.OutstandingContractualObligations);
+        Assert.Equal(["Retention remains subject to the contract"], secondDetail.Handover!.OutstandingContractualObligations);
+        Assert.Collection(firstDetail.Handover.CommercialRetentionSources!, source =>
+        {
+            Assert.Equal(contract.Id, source.ContractId);
+            Assert.Equal(5m, source.WithheldAmount);
+            Assert.Equal(5m, source.OutstandingAmount);
+        });
+        Assert.Empty(secondDetail.Handover.CommercialRetentionSources!);
+    }
+
     [Fact(DisplayName = "Completed site handover does not attribute unlinked project retention to a site")]
     public async Task CompletedSiteHandoverDoesNotInheritUnlinkedProjectRetention()
     {

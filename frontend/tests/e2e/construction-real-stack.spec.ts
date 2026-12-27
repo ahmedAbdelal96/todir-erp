@@ -1225,6 +1225,63 @@ test.describe("Construction real stack", () => {
     await screenshot(page, "21-work-package-capacity-warning-en.png");
   });
 
+  test("cash service purchase persists one Expenses owner source and safely replays", async ({ page }) => {
+    await login(page, "en");
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const projects = await projectsResponse.json() as Array<{ id: string; code: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const csrf = await page.request.get("/api/v1/auth/csrf");
+    const { token } = await csrf.json() as { token: string };
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "CSP-" + suffix, displayName: "Cash service acceptance " + suffix },
+      headers: { "X-CSRF-TOKEN": token, "Idempotency-Key": "cash-service-site-" + suffix }
+    });
+    expect(siteResponse.status()).toBe(201);
+    const site = await siteResponse.json() as { id: string; projectId: string };
+
+    await page.goto("/construction/sites/" + site.id);
+    await page.getByRole("button", { name: "Record cash service purchase", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Merchant or provider", { exact: true }).fill("Concrete testing service");
+    await dialog.getByLabel("Date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
+    await dialog.getByLabel("Amount", { exact: true }).fill("875.25");
+    await dialog.getByLabel("Currency", { exact: true }).fill("EGP");
+    await dialog.getByRole("button", { name: /Select an option.*Category/ }).click();
+    const category = page.getByRole("listbox", { name: "Category*" }).getByRole("option").first();
+    await expect(category).toBeVisible();
+    await category.click();
+    await page.getByRole("textbox", { name: "Purchase purpose", exact: true }).fill("Independent concrete quality testing");
+    const submit = dialog.getByRole("button", { name: "Record cash service purchase", exact: true });
+    await expect(submit).toBeEnabled();
+    await dialog.getByRole("textbox", { name: "Merchant or provider Merchant or provider", exact: true }).scrollIntoViewIfNeeded();
+    await screenshot(page, "25-cash-service-purchase-en.png");
+    const responseWait = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
+    await submit.click();
+    const response = await responseWait;
+    expect(response.status()).toBe(200);
+    const request = response.request().postDataJSON() as Record<string, unknown>;
+    const created = await response.json() as { state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string };
+    expect(created).toMatchObject({ state: "OwnerCreated", amount: 875.25, currencyCode: "EGP" });
+
+    const linksResponse = await page.request.get(api + "/sites/" + site.id + "/expense-links");
+    expect(linksResponse.ok()).toBeTruthy();
+    const links = await linksResponse.json() as Array<{ expenseId: string; projectId: string; amount: number; currencyCode: string }>;
+    expect(links.filter(item => item.expenseId === created.expenseId)).toEqual([
+      expect.objectContaining({ expenseId: created.expenseId, projectId: site.projectId, amount: 875.25, currencyCode: "EGP" })
+    ]);
+    const replayCsrf = await page.request.get("/api/v1/auth/csrf");
+    const { token: replayToken } = await replayCsrf.json() as { token: string };
+    const replay = await page.request.post(api + "/sites/" + site.id + "/cash-purchases", {
+      data: request, headers: { "X-CSRF-TOKEN": replayToken }
+    });
+    expect(replay.ok(), await replay.text()).toBeTruthy();
+    expect(await replay.json()).toMatchObject({ state: "OwnerCreated", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
+    await expect(page.getByRole("row").filter({ hasText: "Concrete testing service" })).toBeVisible();
+  });
+
   test("site funding detail shows the owner receipt allocation remainder", async ({ page }) => {
     await login(page, "en");
     const fundingId = executeAcceptanceAdminSql(`

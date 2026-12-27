@@ -11,7 +11,7 @@ export const en = {
     activities: "Site activity", certificates: "Certificate", funding: "Funding record", "opening-batches": "Opening batch"
   },
   fields: {
-    name: "Name", number: "Number", state: "Status", project: "Project", site: "Site", contract: "Contract",
+    name: "Name", number: "Number", state: "Status", project: "Project", site: "Site", contract: "Contract", businessPurpose: "Purchase purpose",
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
     contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
     financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
@@ -38,7 +38,7 @@ export const en = {
     allocations: "Project allocations", handoffAmount: "Amount to invoice", importFile: "CSV or tab-separated file", unitCode: "Unit code",
     handoverDate: "Handover date", handedOverScope: "Handed-over scope", recipient: "Recipient", unresolvedItems: "Unresolved items",
     outstandingObligations: "Outstanding contractual obligations", retentionSources: "Owner-backed retention", withheldRetention: "Withheld", releasedRetention: "Released", outstandingRetention: "Still outstanding", handoverDocuments: "Handover documents", handoverDocument: "Handover document", correctionReason: "Correction reason",
-    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteOperations: "Record site operations", siteExpenses: "Expenses recorded for this site", siteAdvances: "Advances linked to this site", ownerSources: "Purchasing and inventory sources", sourceType: "Source type", sourceRecord: "Source record", linkedAt: "Linked on", materialProduct: "Stock item", merchant: "Merchant or provider", purpose: "Purpose", issuedAmount: "Issued amount", appliedAmount: "Applied amount", returnedAmount: "Returned amount", targetSite: "Site in the current project"
+    sites: "Sites", activePackages: "Active work packages", recordedActivities: "Recorded activities", certifiedDocuments: "Certified documents", projectName: "New project name", awardedOn: "Award date", quoteDate: "Quotation date", validUntil: "Valid until", ownerBatch: "Finalized Subledger batch", siteOperations: "Record site operations", siteExpenses: "Expenses recorded for this site", siteAdvances: "Advances linked to this site", ownerSources: "Purchasing and inventory sources", sourceType: "Source type", sourceRecord: "Source record", linkedAt: "Linked on", materialProduct: "Stock item", merchant: "Merchant or provider", purpose: "Purpose", issuedAmount: "Issued amount", appliedAmount: "Applied amount", returnedAmount: "Returned amount", targetSite: "Site in the current project", paymentSource: "How it was paid"
   },
   choices: {
     Customer: "Customer", Subcontract: "Subcontractor", UnitRate: "Unit rate", Fixed: "Fixed price",
@@ -49,7 +49,7 @@ export const en = {
     Retention: "Retention", RetentionRelease: "Retention release", AdvanceRecovery: "Advance recovery", Deduction: "Deduction", Addition: "Addition",
     Receipt: "Receipt attribution", Advance: "Employee advance reference", ManagedSpend: "Managed spend", Observation: "External payment observation",
     ContractLine: "Contract line", CertifiedQuantity: "Previously certified quantity", CertifiedValue: "Previously certified value",
-    Receivable: "Receivable", Payable: "Payable", AdvanceReference: "Historical advance reference", PurchaseOrder: "Approved purchase order", SupplierInvoice: "Supplier invoice", InventoryOperation: "Confirmed stock movement"
+    Receivable: "Receivable", Payable: "Payable", AdvanceReference: "Historical advance reference", PurchaseOrder: "Approved purchase order", SupplierInvoice: "Supplier invoice", InventoryOperation: "Confirmed stock movement", PettyCash: "Petty cash", CompanyPaid: "Company paid"
   },
   states: {
     Draft: "Draft", Issued: "Issued", Awarded: "Awarded", Active: "Active", Recorded: "Recorded",
@@ -96,7 +96,7 @@ export const en = {
     addAdjustment: "Add adjustment", addRow: "Add row", search: "Search", clear: "Clear filters", select: "Select",
     print: "Print certificate", load: "Show statement", allocate: "Allocate to projects", pasteOpening: "Paste opening rows",
     selectProject: "Select existing project", createProject: "Create project", linkProject: "Link project",
-    openPayments: "Open Payments", openExpenses: "Open Expenses", recordSiteExpense: "Record site expense", requestSiteAdvance: "Request site advance", recordSiteFunding: "Record site funding", collectForSite: "Collect for site", payForSite: "Pay for site", linkOwnerSource: "Link purchase or stock record", newPurchaseOrder: "Create project purchase order", receiveSiteMaterial: "Receive site materials", issueSiteMaterial: "Issue materials to site work", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation", correctExpenseLink: "Correct expense site",
+    openPayments: "Open Payments", openExpenses: "Open Expenses", recordSiteExpense: "Record site expense", recordCashPurchase: "Record cash service purchase", requestSiteAdvance: "Request site advance", recordSiteFunding: "Record site funding", collectForSite: "Collect for site", payForSite: "Pay for site", linkOwnerSource: "Link purchase or stock record", newPurchaseOrder: "Create project purchase order", receiveSiteMaterial: "Receive site materials", issueSiteMaterial: "Issue materials to site work", reconcileOwner: "Reconcile with Subledger", quote: "Create quotation", correctExpenseLink: "Correct expense site",
     releaseOnly: "Release retention only", includeWorkLines: "Include work lines", viewSources: "View sources", nextPage: "Next page", previousPage: "Previous page"
   },
   messages: {
@@ -121,7 +121,7 @@ export const en = {
     external: "Record the actual external reference. Do not enter an invented number.", noSiteExpenses: "No expenses are linked to this site yet.", noSiteAdvances: "No advances are linked to this site yet.", noOwnerSources: "No approved purchase orders, supplier invoices or confirmed stock movements are linked yet.", ownerSourceHelp: "Select an approved purchase order, a supplier invoice already linked to a purchase order for this project, or a confirmed stock movement for a stock item. This links the existing owner record and creates no financial or stock transaction.", ownerSourceLinkFailed: "The owner record could not be linked. Check its current state, project and permissions, then retry.",
     expenseProjectChanged: "This expense now belongs to a different project. Correct its site association to keep the site history accurate.",
     expenseCorrectionHelp: "Choose a site in the expense's current project and record why the association changed.",
-    expenseCorrectionFailed: "The association could not be corrected. Refresh the source and try again.",
+    expenseCorrectionFailed: "The association could not be corrected. Refresh the source and try again.", cashPurchaseServiceOnly: "Records a non-stock service expense through Expenses and links the resulting owner record to this site. The draft does not record a payment or post accounting.", cashPurchaseFailed: "The purchase could not be confirmed. Retry with the same details to resume safely.", cashPurchaseNeedsAttention: "The owner record is still being confirmed. Retry to resume. No payment or accounting posting is claimed.",
     openingPasteHint: "Paste tab-separated rows in this order. Source row reference, type, quantity, amount, currency, reference. Use Contract line, Previously certified quantity, Previously certified value or Managed spend for the type. Map contract lines after import.",
     loading: "Loading", noValue: "Unavailable", source: "Source", updated: "Updated",
     statementEmpty: "No source values are available for this project.", noStatementSources: "No source records are available for this value.", confirm: "Confirm this action.",

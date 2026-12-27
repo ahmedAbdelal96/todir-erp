@@ -4,8 +4,17 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.Expenses.Services;
 
-public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contracts.Expenses.IExpenseFixedAssetCapabilities, Shared.Contracts.Expenses.IExpenseConstructionSourceReader
+public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contracts.Expenses.IExpenseFixedAssetCapabilities, Shared.Contracts.Expenses.IExpenseConstructionSourceReader, Shared.Contracts.Expenses.IExpenseConstructionPurchaseCapability
 {
+    public async Task<Shared.Contracts.Expenses.ConstructionCashPurchaseExpenseResult> CreateConstructionCashPurchaseAsync(TenantId tenant, Guid actorId,
+        Shared.Contracts.Expenses.ConstructionCashPurchaseExpenseRequest request, CancellationToken cancellationToken = default)
+    {
+        var expense = await repository.CreateAsync(tenant, new CreateExpenseRequest(request.LegalEntityId, null,
+            request.MerchantName, request.ExpenseDate, request.Amount, request.CurrencyCode, request.PaymentSource,
+            request.CategoryVersionId, request.BusinessPurpose, "Construction cash purchase", request.ProjectId,
+            null, "ConstructionCashPurchase", false, null, request.IdempotencyKey), cancellationToken);
+        return new(expense.Id, expense.ExpenseState, expense.Version, expense.Amount, expense.CurrencyCode);
+    }
     public async Task<Shared.Contracts.Expenses.ExpenseConstructionSourceReference?> FindAsync(TenantId tenantId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)
     {
         var expense = await repository.GetAsync(tenantId, legalEntityId, expenseId, cancellationToken);

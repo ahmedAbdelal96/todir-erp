@@ -11,7 +11,7 @@ export const ar = {
     activities: "نشاط موقع", certificates: "مستخلص", funding: "سجل تمويل", "opening-batches": "دفعة أرصدة افتتاحية"
   },
   fields: {
-    name: "الاسم", number: "الرقم", state: "الحالة", project: "المشروع", site: "الموقع", contract: "العقد",
+    name: "الاسم", number: "الرقم", state: "الحالة", project: "المشروع", site: "الموقع", contract: "العقد", businessPurpose: "الغرض من الشراء",
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
     contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
     financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
@@ -38,7 +38,7 @@ export const ar = {
     allocations: "توزيع المشروعات", handoffAmount: "القيمة المراد فوترتها", importFile: "ملف CSV أو نص مفصول بعلامات الجدولة", unitCode: "كود الوحدة",
     handoverDate: "تاريخ التسليم الفعلي", handedOverScope: "نطاق الأعمال المسلّمة", recipient: "المستلم", unresolvedItems: "الملاحظات غير المعالجة",
     outstandingObligations: "الالتزامات التعاقدية المتبقية", retentionSources: "الاحتجازات المرتبطة بالعقد", withheldRetention: "المحتجز", releasedRetention: "المفرج عنه", outstandingRetention: "المتبقي", handoverDocuments: "مستندات التسليم", handoverDocument: "مستند التسليم", correctionReason: "سبب التصحيح",
-    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteOperations: "تسجيل عمليات الموقع", siteExpenses: "المصروفات المسجلة لهذا الموقع", siteAdvances: "السلف المرتبطة بهذا الموقع", ownerSources: "مصادر المشتريات والمخزون", sourceType: "نوع المصدر", sourceRecord: "السجل المصدر", linkedAt: "تاريخ الربط", materialProduct: "الصنف المخزني", merchant: "التاجر أو مقدم الخدمة", purpose: "الغرض", issuedAmount: "المبلغ المصروف", appliedAmount: "المبلغ المسوّى", returnedAmount: "المبلغ المرتد", targetSite: "الموقع ضمن المشروع الحالي"
+    sites: "المواقع", activePackages: "حزم العمل النشطة", recordedActivities: "الأنشطة المسجلة", certifiedDocuments: "المستخلصات المعتمدة", projectName: "اسم المشروع الجديد", awardedOn: "تاريخ الإسناد", quoteDate: "تاريخ عرض الأسعار", validUntil: "صالح حتى", ownerBatch: "دفعة دفتر الأستاذ المساعد المعتمدة", siteOperations: "تسجيل عمليات الموقع", siteExpenses: "المصروفات المسجلة لهذا الموقع", siteAdvances: "السلف المرتبطة بهذا الموقع", ownerSources: "مصادر المشتريات والمخزون", sourceType: "نوع المصدر", sourceRecord: "السجل المصدر", linkedAt: "تاريخ الربط", materialProduct: "الصنف المخزني", merchant: "التاجر أو مقدم الخدمة", purpose: "الغرض", issuedAmount: "المبلغ المصروف", appliedAmount: "المبلغ المسوّى", returnedAmount: "المبلغ المرتد", targetSite: "الموقع ضمن المشروع الحالي", paymentSource: "طريقة السداد"
   },
   choices: {
     Customer: "عميل", Subcontract: "مقاول من الباطن", UnitRate: "سعر الوحدة", Fixed: "قيمة مقطوعة",
@@ -49,7 +49,7 @@ export const ar = {
     Retention: "احتجاز", RetentionRelease: "رد المحتجزات", AdvanceRecovery: "استرداد دفعة مقدمة", Deduction: "خصم", Addition: "إضافة",
     Receipt: "تخصيص مقبوضات", Advance: "مرجع عهدة موظف", ManagedSpend: "مصروفات لحساب المالك", Observation: "رصد سداد خارجي",
     ContractLine: "بند عقد", CertifiedQuantity: "كمية سبق اعتمادها", CertifiedValue: "قيمة سبق اعتمادها",
-    Receivable: "مستحق لدى العميل", Payable: "مستحق للمورد", AdvanceReference: "مرجع عهدة تاريخي", PurchaseOrder: "أمر شراء معتمد", SupplierInvoice: "فاتورة مورد", InventoryOperation: "حركة مخزنية مؤكدة"
+    Receivable: "مستحق لدى العميل", Payable: "مستحق للمورد", AdvanceReference: "مرجع عهدة تاريخي", PurchaseOrder: "أمر شراء معتمد", SupplierInvoice: "فاتورة مورد", InventoryOperation: "حركة مخزنية مؤكدة", PettyCash: "عهدة نقدية", CompanyPaid: "سداد من الشركة"
   },
   states: {
     Draft: "مسودة", Issued: "صادرة", Awarded: "تم الإسناد", Active: "نشط", Recorded: "مسجل",
@@ -96,7 +96,7 @@ export const ar = {
     addAdjustment: "إضافة تسوية", addRow: "إضافة صف", search: "بحث", clear: "مسح التصفية", select: "اختيار",
     print: "طباعة المستخلص", load: "عرض الكشف", allocate: "توزيع على المشروعات", pasteOpening: "لصق الأرصدة الافتتاحية",
     selectProject: "اختيار مشروع قائم", createProject: "إنشاء مشروع", linkProject: "ربط المشروع",
-    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", recordSiteExpense: "تسجيل مصروف للموقع", requestSiteAdvance: "طلب سلفة للموقع", recordSiteFunding: "تسجيل تمويل للموقع", collectForSite: "تسجيل تحصيل للموقع", payForSite: "تسجيل سداد للموقع", linkOwnerSource: "ربط سجل مشتريات أو مخزون", newPurchaseOrder: "إنشاء أمر شراء للمشروع", receiveSiteMaterial: "إذن استلام مواد الموقع", issueSiteMaterial: "صرف مواد لأعمال الموقع", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار", correctExpenseLink: "تصحيح ربط المصروف بالموقع",
+    openPayments: "فتح المدفوعات", openExpenses: "فتح المصروفات", recordSiteExpense: "تسجيل مصروف للموقع", recordCashPurchase: "تسجيل شراء نقدي لخدمة", requestSiteAdvance: "طلب سلفة للموقع", recordSiteFunding: "تسجيل تمويل للموقع", collectForSite: "تسجيل تحصيل للموقع", payForSite: "تسجيل سداد للموقع", linkOwnerSource: "ربط سجل مشتريات أو مخزون", newPurchaseOrder: "إنشاء أمر شراء للمشروع", receiveSiteMaterial: "إذن استلام مواد الموقع", issueSiteMaterial: "صرف مواد لأعمال الموقع", reconcileOwner: "مطابقة دفتر الأستاذ المساعد", quote: "إنشاء عرض أسعار", correctExpenseLink: "تصحيح ربط المصروف بالموقع",
     releaseOnly: "رد المحتجزات فقط", includeWorkLines: "إضافة بنود أعمال", viewSources: "عرض المصادر", nextPage: "الصفحة التالية", previousPage: "الصفحة السابقة"
   },
   messages: {
@@ -121,7 +121,7 @@ export const ar = {
     external: "أدخل المرجع الخارجي الفعلي دون اختلاق رقم.", noSiteExpenses: "لا توجد مصروفات مرتبطة بهذا الموقع حتى الآن.", noSiteAdvances: "لا توجد سلف مرتبطة بهذا الموقع حتى الآن.", noOwnerSources: "لا توجد أوامر شراء معتمدة أو فواتير مورد أو حركات مخزنية مؤكدة مرتبطة بالموقع.", ownerSourceHelp: "اختر أمر شراء معتمدًا أو فاتورة مورد مرتبطة بأمر شراء للمشروع أو حركة مخزنية مؤكدة لصنف. يربط هذا الإجراء سجل المصدر القائم ولا ينشئ معاملة مالية أو حركة مخزنية.", ownerSourceLinkFailed: "تعذر ربط سجل المصدر. تحقق من حالته الحالية ومشروعه وصلاحياتك ثم أعد المحاولة.",
     expenseProjectChanged: "أصبح هذا المصروف تابعًا لمشروع آخر. صحح ربطه بالموقع حتى يبقى سجل الموقع دقيقًا.",
     expenseCorrectionHelp: "اختر موقعًا ضمن المشروع الحالي للمصروف، ثم اذكر سبب تغيير الربط.",
-    expenseCorrectionFailed: "تعذر تصحيح الربط. حدّث المصدر ثم حاول مرة أخرى.",
+    expenseCorrectionFailed: "تعذر تصحيح الربط. حدّث المصدر ثم حاول مرة أخرى.", cashPurchaseServiceOnly: "يسجل مصروف خدمة غير مخزنية من خلال وحدة المصروفات ويربط سجلها المملوك بالموقع. المسودة لا تسجل دفعة ولا ترحل قيداً.", cashPurchaseFailed: "تعذر تأكيد الشراء. أعد المحاولة بالتفاصيل نفسها لاستكماله بأمان.", cashPurchaseNeedsAttention: "ما زال تأكيد سجل المالك جارياً. أعد المحاولة للاستكمال. لم يتم تأكيد دفعة أو ترحيل محاسبي.",
     openingPasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. مرجع الصف، النوع، الكمية، المبلغ، العملة، المرجع. الأنواع هي بند عقد أو كمية سبق اعتمادها أو قيمة سبق اعتمادها أو مصروفات لحساب المالك. اربط بنود العقد بعد الاستيراد.",
     loading: "جارٍ التحميل", noValue: "غير متاح", source: "المصدر", updated: "آخر تحديث",
     statementEmpty: "لا تتوفر قيم مصدرية لهذا المشروع.", noStatementSources: "لا توجد سجلات مصدرية لهذه القيمة.", confirm: "أكد تنفيذ هذا الإجراء.",

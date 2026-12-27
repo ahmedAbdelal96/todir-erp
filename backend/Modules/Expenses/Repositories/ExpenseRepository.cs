@@ -169,10 +169,29 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
     public async Task<ExpenseDto> CreateAsync(TenantId tenant, CreateExpenseRequest request, CancellationToken ct)
     {
         if (request.Amount <= 0 || string.IsNullOrWhiteSpace(request.MerchantName) || string.IsNullOrWhiteSpace(request.CurrencyCode)) throw new ExpenseRepositoryException("expenses.invalid_amount");
+        if (request.IdempotencyKey is { Length: > 200 } || (request.IdempotencyKey is not null && string.IsNullOrWhiteSpace(request.IdempotencyKey))) throw new ExpenseRepositoryException("expenses.idempotency_key_invalid");
         await EnsureEmployeeScopeAsync(tenant, request.EmployeeId, request.LegalEntityId, ct);
         await EnsureProjectScopeAsync(tenant, request.LegalEntityId, request.ProjectId, request.TaskId, ct);
         await using var scope = await OpenAsync(tenant, ct);
         await EnsureUsableCategoryVersionAsync(scope.Connection, scope.Transaction, tenant, request.LegalEntityId, request.CategoryVersionId, ct);
+        var payloadHash = request.IdempotencyKey is null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(request with { IdempotencyKey = null })))).ToLowerInvariant();
+        if (request.IdempotencyKey is not null)
+        {
+            await using var lockCommand = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))", scope.Connection, scope.Transaction);
+            Add(lockCommand, $"expense:{tenant.Value:D}:{request.LegalEntityId:D}:{request.IdempotencyKey.Trim()}");
+            await lockCommand.ExecuteNonQueryAsync(ct);
+            await using var prior = new NpgsqlCommand("select id,source_payload_hash from business_expenses.expense where tenant_id=$1 and legal_entity_id=$2 and idempotency_key=$3", scope.Connection, scope.Transaction);
+            Add(prior, tenant.Value, request.LegalEntityId, request.IdempotencyKey.Trim());
+            await using var reader = await prior.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                var existingId = reader.GetGuid(0);
+                if (!string.Equals(reader.GetString(1), payloadHash, StringComparison.Ordinal)) throw new ExpenseRepositoryException("expenses.idempotency_conflict");
+                await reader.CloseAsync();
+                await scope.Transaction.CommitAsync(ct);
+                return (await GetAsync(tenant, request.LegalEntityId, existingId, ct))!;
+            }
+        }
         var id = Guid.CreateVersion7();
         if (budgetControl is not null)
         {
@@ -186,8 +205,8 @@ public sealed class ExpenseRepository(NpgsqlDataSource dataSource, ITransactionC
                 if (control.Decision == "RequireApproval") throw new PlanningBudgetControlException("planning.budget_approval_required");
             }
         }
-        await using var cmd = new NpgsqlCommand("insert into business_expenses.expense(tenant_id,id,legal_entity_id,employee_id,merchant_name,expense_date,amount,currency_code,payment_source,category_version_id,expense_state,approval_state,accounting_state,settlement_state,evidence_state,policy_state,business_purpose,description,project_id,task_id,cost_category,billable,version,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Draft','Pending','NotFinalized','NotSettled','Missing','NotEvaluated',$11,$12,$13,$14,$15,$16,1,now(),now())", scope.Connection, scope.Transaction);
-        Add(cmd, tenant.Value, id, request.LegalEntityId, Db(request.EmployeeId), request.MerchantName.Trim(), request.ExpenseDate, request.Amount, request.CurrencyCode.Trim().ToUpperInvariant(), request.PaymentSource.Trim(), request.CategoryVersionId, Db(request.BusinessPurpose), Db(request.Description), Db(request.ProjectId), Db(request.TaskId), Db(request.CostCategory), request.Billable);
+        await using var cmd = new NpgsqlCommand("insert into business_expenses.expense(tenant_id,id,legal_entity_id,employee_id,merchant_name,expense_date,amount,currency_code,payment_source,category_version_id,expense_state,approval_state,accounting_state,settlement_state,evidence_state,policy_state,business_purpose,description,project_id,task_id,cost_category,billable,idempotency_key,source_payload_hash,version,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Draft','Pending','NotFinalized','NotSettled','Missing','NotEvaluated',$11,$12,$13,$14,$15,$16,$17,$18,1,now(),now())", scope.Connection, scope.Transaction);
+        Add(cmd, tenant.Value, id, request.LegalEntityId, Db(request.EmployeeId), request.MerchantName.Trim(), request.ExpenseDate, request.Amount, request.CurrencyCode.Trim().ToUpperInvariant(), request.PaymentSource.Trim(), request.CategoryVersionId, Db(request.BusinessPurpose), Db(request.Description), Db(request.ProjectId), Db(request.TaskId), Db(request.CostCategory), request.Billable, Db(request.IdempotencyKey?.Trim()), Db(payloadHash));
         await cmd.ExecuteNonQueryAsync(ct);
         await scope.Transaction.CommitAsync(ct);
         return (await GetAsync(tenant, request.LegalEntityId, id, ct))!;

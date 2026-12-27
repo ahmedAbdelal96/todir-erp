@@ -57,6 +57,9 @@ export const constructionApi = {
   siteExpenseLinks(entityId: string, siteId: string, signal?: AbortSignal): Promise<ConstructionSiteExpenseLink[]> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/expense-links", { ...(signal ? { signal } : {}) });
   },
+  createCashPurchase(entityId: string, siteId: string, body: { purchaseKind: "ServiceExpense"; projectId: string; categoryVersionId: string; merchantName: string; expenseDate: string; amount: number; currencyCode: string; paymentSource: "CompanyPaid" | "PettyCash"; businessPurpose: string; idempotencyKey: string }): Promise<{ idempotencyKey: string; state: "OwnerCreated" | "NeedsAttention"; expenseId: string | null; expenseState: string | null; siteExpenseLinkId: string | null; amount: number; currencyCode: string; attentionCode: string | null }> {
+    return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/cash-purchases", { ...commandOptions(body.idempotencyKey), body: JSON.stringify(body) });
+  },
   correctSiteExpenseLink(entityId: string, originSiteId: string, body: { expenseId: string; targetSiteId: string; idempotencyKey: string; reason: string }): Promise<ConstructionSiteExpenseLink> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(originSiteId) + "/expense-links/correct", { ...commandOptions(body.idempotencyKey), body: JSON.stringify(body) });
   },

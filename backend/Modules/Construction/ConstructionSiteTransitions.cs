@@ -17,8 +17,68 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
     Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null,
     Shared.Contracts.Purchasing.IPurchasingReadCapabilities? purchaseSources = null,
     Shared.Contracts.Inventory.IInventoryCapabilities? inventorySources = null,
-    Shared.Contracts.Catalog.ICatalogCapabilities? catalog = null)
+    Shared.Contracts.Catalog.ICatalogCapabilities? catalog = null,
+    Shared.Contracts.Expenses.IExpenseConstructionPurchaseCapability? cashPurchaseExpenses = null)
 {
+    public async Task<ConstructionCashPurchaseResult> CreateCashPurchaseAsync(TenantId tenant, Guid entity, Guid siteId,
+        Guid actor, Guid membership, ConstructionCashPurchaseRequest request, string rawKey, CancellationToken ct)
+    {
+        if (cashPurchaseExpenses is null) throw new ConstructionException("construction.cash_purchase_unavailable");
+        if (request.PurchaseKind != "ServiceExpense" || request.Amount <= 0 || request.CategoryVersionId == Guid.Empty
+            || request.ProjectId == Guid.Empty || string.IsNullOrWhiteSpace(request.MerchantName)
+            || request.MerchantName.Trim().Length > 160 || request.CurrencyCode.Trim().Length != 3
+            || request.PaymentSource is not ("CompanyPaid" or "PettyCash"))
+            throw new ConstructionException("construction.cash_purchase_invalid");
+        var site = await GetAsync(tenant, entity, siteId, actor, membership, ct);
+        if (site is null) throw new ConstructionException("construction.site_not_found");
+        if (site.State is not ("Draft" or "Active")) throw new ConstructionException("construction.site_not_operational");
+        if (site.ProjectId != request.ProjectId || await projects.FindAsync(tenant, entity, request.ProjectId, actor, membership, ct) is null)
+            throw new ConstructionException("construction.cash_purchase_project_scope_invalid");
+        var key = Key(rawKey);
+        var normalized = request with { MerchantName = request.MerchantName.Trim(), CurrencyCode = request.CurrencyCode.Trim().ToUpperInvariant(), BusinessPurpose = request.BusinessPurpose?.Trim() };
+        var hash = Hash(normalized);
+        await store.InScopeAsync(tenant, entity, true, async (c,t) =>
+        {
+            await ExecuteAsync(c,t,"""
+                insert into business_construction.construction_site_cash_purchase
+                  (tenant_id,id,legal_entity_id,site_id,request_key,payload_hash,purchase_kind,project_id,category_version_id,
+                   merchant_name,expense_date,amount,currency_code,payment_source,business_purpose,actor_id)
+                values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                on conflict (tenant_id,legal_entity_id,request_key) do nothing
+                """,ct,tenant.Value,Guid.CreateVersion7(),entity,siteId,key,hash,normalized.PurchaseKind,normalized.ProjectId,
+                normalized.CategoryVersionId,normalized.MerchantName,normalized.ExpenseDate,normalized.Amount,normalized.CurrencyCode,
+                normalized.PaymentSource,(object?)normalized.BusinessPurpose??DBNull.Value,actor);
+            await using var prior = Command(c,t,"select payload_hash from business_construction.construction_site_cash_purchase where tenant_id=$1 and legal_entity_id=$2 and request_key=$3",tenant.Value,entity,key);
+            var persistedHash = (string?)await prior.ExecuteScalarAsync(ct);
+            if (!string.Equals(persistedHash, hash, StringComparison.Ordinal))
+                throw new ConstructionException("construction.idempotency_conflict");
+            return true;
+        },ct);
+        var ownerKey = "construction-cash-purchase:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key + "|" + hash))).ToLowerInvariant();
+        try
+        {
+            var expense = await cashPurchaseExpenses.CreateConstructionCashPurchaseAsync(tenant, actor,
+                new(entity, normalized.CategoryVersionId, normalized.MerchantName, normalized.ExpenseDate, normalized.Amount,
+                    normalized.CurrencyCode, normalized.PaymentSource, normalized.ProjectId, normalized.BusinessPurpose, ownerKey), ct);
+            var link = await LinkExpenseAsync(tenant,entity,siteId,expense.ExpenseId,actor,membership,ownerKey + ":site-link",true,ct);
+            await store.InScopeAsync(tenant,entity,true,async(c,t) =>
+            {
+                await ExecuteAsync(c,t,"update business_construction.construction_site_cash_purchase set owner_expense_id=$4,state='OwnerCreated',failure_code=null,updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and request_key=$3",ct,tenant.Value,entity,key,expense.ExpenseId);
+                return true;
+            },ct);
+            return new(key,"OwnerCreated",expense.ExpenseId,expense.ExpenseState,link.Id,expense.Amount,expense.CurrencyCode,null);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            await store.InScopeAsync(tenant,entity,true,async(c,t) =>
+            {
+                await ExecuteAsync(c,t,"update business_construction.construction_site_cash_purchase set state='NeedsAttention',failure_code='owner_operation_pending',updated_at=now() where tenant_id=$1 and legal_entity_id=$2 and request_key=$3 and state<>'OwnerCreated'",ct,tenant.Value,entity,key);
+                return true;
+            },ct);
+            return new(key,"NeedsAttention",null,null,null,normalized.Amount,normalized.CurrencyCode,"owner_operation_pending");
+        }
+    }
     private static DateTimeOffset ReadUtcTimestamp(Npgsql.NpgsqlDataReader reader,int ordinal) =>
         new(DateTime.SpecifyKind(reader.GetDateTime(ordinal),DateTimeKind.Utc));
 
@@ -79,7 +139,7 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
                   join business_construction.contract_revision r on r.tenant_id=d.tenant_id and r.legal_entity_id=d.legal_entity_id
                     and r.document_id=d.contract_id and r.revision=certificate.contract_revision
                   where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$4 and d.state='Certified'
-                    and (d.site_id=$3 or d.site_id is null) and a.kind in ('Retention','RetentionRelease')
+                    and d.site_id=$3 and a.kind in ('Retention','RetentionRelease')
                   group by d.id,d.contract_id,a.kind,r.currency_code
                 )
                 select (array_agg(a.certificate_id order by a.certificate_id) filter(where a.kind='Retention'))[1],a.contract_id,c.number,a.currency_code,
@@ -576,6 +636,31 @@ public static class ConstructionSiteEndpoints
             var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct,canReadFinance);
             return site is null ? Results.NotFound() : Results.Ok(site);
         }).RequireModuleRead("construction","construction.site.read");
+        group.MapPost("/{id:guid}/cash-purchases",async(Guid legalEntityId,Guid id,ConstructionCashPurchaseRequest request,
+            HttpContext http,ConstructionSiteTransitions sites,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,
+            IModuleLifecycleEnforcer lifecycle,CancellationToken ct)=>
+        {
+            var access=await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.site.read",legalEntityId,ct);
+            if(access is null) return Results.Unauthorized();
+            if(!access.Allowed) return Results.Forbid();
+            if(string.IsNullOrWhiteSpace(request.IdempotencyKey)) return Results.BadRequest(new {code="construction.idempotency_key_required"});
+            var subject=await subjects.LoadAsync(access.Tenant,access.MembershipId,ct);
+            if(subject is null) return Results.Unauthorized();
+            var scope=PermissionScope.ForLegalEntity(access.Tenant,new LegalEntityId(legalEntityId));
+            if(!auth.Authorize(subject,"construction.finance.manage",scope) || !auth.Authorize(subject,"expenses.create",scope)) return Results.Forbid();
+            var ownerAccess=await lifecycle.EvaluateAccessAsync(access.Tenant,"expenses",legalEntityId,true,ct);
+            if(!ownerAccess.Allowed) return Results.Conflict(new {code="construction.cash_purchase_owner_unavailable"});
+            try
+            {
+                var result=await sites.CreateCashPurchaseAsync(access.Tenant,legalEntityId,id,access.ActorId,access.MembershipId,request,request.IdempotencyKey,ct);
+                return result.State=="OwnerCreated" ? Results.Ok(result) : Results.Accepted(value:result);
+            }
+            catch(ConstructionException e)
+            {
+                var status=e.Code.Contains("conflict",StringComparison.Ordinal) ? 409 : e.Code.Contains("not_found",StringComparison.Ordinal) ? 404 : 400;
+                return Results.Problem(statusCode:status,title:e.Code,extensions:new Dictionary<string,object?>{{"code",e.Code}});
+            }
+        }).RequireModuleMutation("construction","construction.finance.manage");
         group.MapGet("/{id:guid}/owner-source-links",async(Guid legalEntityId,Guid id,HttpContext http,ConstructionSiteTransitions sites,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
         {
