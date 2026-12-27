@@ -66,7 +66,7 @@ function commandDetails(collection: ConstructionCollection, details: Constructio
     "work-packages": ["contractLineId", "assignment", "subcontractId", "subcontractLineId", "quantity"],
     activities: ["workPackageId", "kind", "occurredOn", "quantity", "unitId", "sourceReference", "notes", "evidenceReference"],
     certificates: ["periodStart", "periodEnd", "evidenceReference", "externalReference"],
-    funding: ["kind", "paymentId", "amount", "currencyCode", "occurredOn", "reference", "notes"],
+    funding: ["kind", "paymentId", "amount", "currencyCode", "occurredOn", "reference", "notes", "projectCostFactId"],
     "opening-batches": ["sourceName"]
   };
   const result = pick(details, fields[collection]);
@@ -399,6 +399,9 @@ function EditorForm({ collection, record, action, initialProjectId, initialSiteI
             <Choice label={text("fields.kind")} value={details.kind ?? "Receipt"} values={["Receipt", "Advance", "ManagedSpend", "Observation"]} onChange={value => change("kind", value)} />
             {(details.kind === "Receipt" || details.kind === "Advance") &&
               ref("payments", "paymentId", details.paymentId ?? "", value => change("paymentId", value), true)}
+            {details.kind === "ManagedSpend" && <ReferencePicker kind="project-cost-facts" label={text("fields.projectCostSource")}
+              value={details.projectCostFactId ?? ""} onChange={value => change("projectCostFactId", value)}
+              {...(projectId ? { projectId } : {})} />}
             {field("occurredOn", "date", true)}{decimal("amount", true)}{field("reference")}
           </>}
           {collection === "opening-batches" && field("sourceName", undefined, true)}

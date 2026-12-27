@@ -101,6 +101,7 @@ export interface ConstructionDetails {
   amount?: Decimal;
   unallocatedAmount?: Decimal;
   paymentId?: string;
+  projectCostFactId?: string;
   sourceName?: string;
   rows?: Array<{ rowKey: string; kind: string; contractLineId?: string; quantity?: Decimal; amount?: Decimal; currencyCode?: string; reference?: string }>;
   ownerInvoiceId?: string;
@@ -146,6 +147,8 @@ export interface ConstructionSiteHandover {
   recordedBy: string;
   correctionReason?: string | null;
   commercialRetentionSources?: Array<{ certificateId: string; contractId: string; contractNumber: string; currencyCode: string; withheldAmount: Decimal; releasedAmount: Decimal; outstandingAmount: Decimal }> | null;
+  financialObligations?: Array<{ certificateId: string; contractId: string; direction: string; invoiceId: string; displayNumber: string; invoiceDate: string; currencyCode: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal }> | null;
+  financialObligationCoverage?: "Complete" | "Partial" | "Unavailable" | null;
 }
 
 export interface ConstructionCommand {
@@ -176,6 +179,7 @@ export interface ConstructionStatement {
   siteAdvances?: ConstructionSiteAdvanceStatementSource[] | null;
   fundingPayments?: Array<{ fundingId: string; siteId?: string | null; paymentId: string; fundingKind: string; paymentNumber: string; direction: string; paymentDate: string; amount: Decimal; projectAllocatedAmount: Decimal; currencyCode: string }> | null;
   inventoryOperations?: Array<{ operationId: string; operationType: string; operationalDate?: string | null; status: string; sourceModule: string; sourceDocumentId?: string | null; quantity: Decimal; valuationAmount?: Decimal | null; currencyCode?: string | null; isReversal: boolean }> | null;
+  operationalActivities?: Array<{ activityId: string; siteId: string; siteName: string; activityName: string; activityType: string; occurredOn: string; quantity: Decimal; sourceReference?: string | null }> | null;
     invoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number; applications?: Array<{ paymentId: string; paymentNumber: string; currencyCode: string; appliedAmount: Decimal; appliedAt: string }> | null }> | null;
     supplierInvoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number }> | null;
 }

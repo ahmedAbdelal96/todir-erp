@@ -18,7 +18,8 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
     Shared.Contracts.Purchasing.IPurchasingReadCapabilities? purchaseSources = null,
     Shared.Contracts.Inventory.IInventoryCapabilities? inventorySources = null,
     Shared.Contracts.Catalog.ICatalogCapabilities? catalog = null,
-    Shared.Contracts.Expenses.IExpenseConstructionPurchaseCapability? cashPurchaseExpenses = null)
+    Shared.Contracts.Expenses.IExpenseConstructionPurchaseCapability? cashPurchaseExpenses = null,
+    Shared.Contracts.Subledger.ISubledgerInvoiceStatementReader? subledgerInvoices = null)
 {
     public async Task<ConstructionCashPurchaseResult> CreateCashPurchaseAsync(TenantId tenant, Guid entity, Guid siteId,
         Guid actor, Guid membership, ConstructionCashPurchaseRequest request, string rawKey, CancellationToken ct)
@@ -112,13 +113,15 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
         return site with { Handover=details };
     }
     public async Task<ConstructionSiteDto?> GetAsync(TenantId tenant,Guid entity,Guid id,Guid actor,Guid membership,CancellationToken ct,
-        bool includeCommercialRetention = false) =>
+        bool includeCommercialRetention = false, bool includeReceivables = false, bool includePayables = false) =>
         await store.InScopeAsync(tenant,entity,false,async(c,t)=>
         {
             var site=await ReadAsync(c,t,tenant,entity,id,ct);
             if(site is null || await projects.FindAsync(tenant,entity,site.ProjectId,actor,membership,ct) is null) return null;
-            if(!includeCommercialRetention || site.Handover is null) return site;
+            if((!includeCommercialRetention && !includeReceivables && !includePayables) || site.Handover is null) return site;
             var retained = new List<ConstructionSiteRetentionSource>();
+            if (includeCommercialRetention)
+            {
             await using var command = Command(c,t,"""
                 with relevant_contracts as (
                   select distinct d.id,d.number
@@ -156,7 +159,68 @@ public sealed class ConstructionSiteTransitions(ConstructionStore store,IProject
                 var released=reader.IsDBNull(5)?0m:reader.GetDecimal(5);
                 retained.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),reader.GetString(3),withheld,released,Math.Max(0,withheld-released)));
             }
-            return site with { Handover=site.Handover with { CommercialRetentionSources=retained } };
+            }
+            IReadOnlyList<ConstructionSiteFinancialObligation>? obligations = null;
+            string? obligationCoverage = null;
+            if (includeReceivables || includePayables)
+            {
+                if (subledgerInvoices is null) obligationCoverage = "Unavailable";
+                else
+                {
+                    var refs = new List<(Guid CertificateId, Guid ContractId, string Direction, Guid InvoiceId, string Currency, decimal Amount)>();
+                    await using (var query = Command(c,t,"""
+                        select d.id,d.contract_id,cr.direction,h.owner_id,trim(cr.currency_code),h.amount
+                        from business_construction.construction_document d
+                        join business_construction.certificate cert on cert.tenant_id=d.tenant_id and cert.legal_entity_id=d.legal_entity_id
+                          and cert.document_id=d.id and cert.revision=d.revision
+                        join business_construction.contract_revision cr on cr.tenant_id=d.tenant_id and cr.legal_entity_id=d.legal_entity_id
+                          and cr.document_id=d.contract_id and cr.revision=cert.contract_revision
+                        join business_construction.owner_handoff h on h.tenant_id=d.tenant_id and h.legal_entity_id=d.legal_entity_id
+                          and h.document_id=d.id and h.state='Completed'
+                        where d.tenant_id=$1 and d.legal_entity_id=$2 and d.site_id=$3 and d.kind='certificates'
+                          and d.state in ('Certified','Completed') and cr.direction in ('Customer','Supplier')
+                        order by d.id,h.owner_id
+                        """,tenant.Value,entity,id))
+                    await using (var handoffReader=await query.ExecuteReaderAsync(ct))
+                        while(await handoffReader.ReadAsync(ct)) refs.Add((handoffReader.GetGuid(0),handoffReader.GetGuid(1),handoffReader.GetString(2),
+                            handoffReader.GetGuid(3),handoffReader.GetString(4),handoffReader.GetDecimal(5)));
+                    var rows = new List<ConstructionSiteFinancialObligation>();
+                    var complete = true;
+                    foreach (var group in refs.GroupBy(item => item.Direction))
+                    {
+                        if (group.Key == "Customer")
+                        {
+                            if (!includeReceivables) { complete=false; continue; }
+                            var links=group.Select(item=>new Shared.Contracts.Projects.ProjectInvoiceStatementLink(item.InvoiceId,item.Currency,item.Amount)).ToArray();
+                            var ownerRows=await subledgerInvoices.ReadAsync(tenant,entity,links,ct);
+                            if(ownerRows.MatchedInvoiceCount!=links.Length) complete=false;
+                            foreach(var source in ownerRows.Sources??[])
+                            {
+                                var reference=group.First(item=>item.InvoiceId==source.InvoiceId);
+                                rows.Add(new(reference.CertificateId,reference.ContractId,"Customer",source.InvoiceId,source.DisplayNumber,
+                                    source.InvoiceDate,source.CurrencyCode,source.InvoicedAmount,source.SettledAmount,source.OpenAmount));
+                            }
+                        }
+                        else
+                        {
+                            if (!includePayables) { complete=false; continue; }
+                            var invoiceIds=group.Select(item=>item.InvoiceId).Distinct().ToArray();
+                            var ownerRows=await subledgerInvoices.ReadSupplierBillsAsync(tenant,entity,invoiceIds,ct);
+                            if(ownerRows.Count!=invoiceIds.Length) complete=false;
+                            foreach(var source in ownerRows)
+                            {
+                                var reference=group.First(item=>item.InvoiceId==source.InvoiceId);
+                                rows.Add(new(reference.CertificateId,reference.ContractId,"Supplier",source.InvoiceId,source.DisplayNumber,
+                                    source.InvoiceDate,source.CurrencyCode,source.InvoicedAmount,source.SettledAmount,source.OpenAmount));
+                            }
+                        }
+                    }
+                    obligations=rows;
+                    obligationCoverage=complete?"Complete":"Partial";
+                }
+            }
+            return site with { Handover=site.Handover with { CommercialRetentionSources=includeCommercialRetention?retained:null,
+                FinancialObligations=obligations,FinancialObligationCoverage=obligationCoverage } };
         },ct);
 
     public async Task<ConstructionSiteExpenseLinkDto> LinkExpenseAsync(TenantId tenant,Guid entity,Guid siteId,Guid expenseId,
@@ -633,7 +697,12 @@ public static class ConstructionSiteEndpoints
             if(!a.Allowed) return Results.Forbid();
             var subject=await subjects.LoadAsync(a.Tenant,a.MembershipId,ct);
             var canReadFinance=subject is not null && auth.Authorize(subject,"construction.finance.read",PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId)));
-            var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct,canReadFinance);
+            var financialScope=PermissionScope.ForLegalEntity(a.Tenant,new LegalEntityId(legalEntityId));
+            var canReadSubledger=subject is not null && canReadFinance && auth.Authorize(subject,"subledger.statement.read",financialScope);
+            var canReadReceivables=subject is not null && canReadSubledger && auth.Authorize(subject,"invoicing.customer_invoice.read",financialScope);
+            var canReadPayables=subject is not null && canReadSubledger && auth.Authorize(subject,"purchasing.po.read",financialScope)
+                && auth.Authorize(subject,"invoicing.supplier_invoice.read",financialScope);
+            var site=await sites.GetAsync(a.Tenant,legalEntityId,id,a.ActorId,a.MembershipId,ct,canReadFinance,canReadReceivables,canReadPayables);
             return site is null ? Results.NotFound() : Results.Ok(site);
         }).RequireModuleRead("construction","construction.site.read");
         group.MapPost("/{id:guid}/cash-purchases",async(Guid legalEntityId,Guid id,ConstructionCashPurchaseRequest request,

@@ -155,6 +155,20 @@ export function ConstructionStatementsPage() {
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}
+          {query.data.operationalActivities?.length ? <section className={styles.stack} aria-label={text("fields.operationalActivities")}>
+            <h2>{text("fields.operationalActivities")}</h2>
+            <p>{text("messages.operationalActivitiesDetail")}</p>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.operationalActivities")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
+              <TableHeader><TableRow><TableHead>{text("fields.site")}</TableHead><TableHead>{text("fields.kind")}</TableHead>
+                <TableHead>{text("fields.occurredOn")}</TableHead><TableHead>{text("fields.quantity")}</TableHead><TableHead>{text("fields.sourceReference")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.operationalActivities.map(item => <TableRow key={item.activityId}>
+                <TableCell><Link to={"/construction/activities/" + item.activityId}>{item.activityName}</Link><br /><span>{item.siteName}</span></TableCell>
+                <TableCell>{translate("choices." + (["Labor", "Equipment", "Measurement", "Material", "Note"].includes(item.activityType) ? item.activityType : "Other"))}</TableCell>
+                <TableCell><bdi>{formatDateTime(item.occurredOn, { locale: currentIntlLocale() })}</bdi></TableCell>
+                <TableCell><bdi>{item.quantity}</bdi></TableCell><TableCell>{item.sourceReference ? <bdi>{item.sourceReference}</bdi> : "—"}</TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
           {query.data.siteExpenses?.length ? <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
             <Table density="compact" className={styles.statementTable} aria-label={text("fields.siteExpenses")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>

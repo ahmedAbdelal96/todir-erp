@@ -209,7 +209,7 @@ public sealed class ConstructionStore(NpgsqlDataSource dataSource)
             case "funding":
             {
                 var d=ConstructionJson.Read<FundingDetails>(details);
-                await ExecuteAsync(c,t,"insert into business_construction.funding values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",ct,tenant,entity,id,revision,d.Kind,d.PaymentId,d.Amount,d.CurrencyCode,d.OccurredOn,d.Reference,d.Notes);
+                await ExecuteAsync(c,t,"insert into business_construction.funding(tenant_id,legal_entity_id,document_id,revision,kind,payment_id,amount,currency_code,occurred_on,reference,notes,project_cost_fact_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",ct,tenant,entity,id,revision,d.Kind,d.PaymentId,d.Amount,d.CurrencyCode,d.OccurredOn,d.Reference,d.Notes,d.ProjectCostFactId??(object)DBNull.Value);
                 foreach(var a in d.Allocations??[])
                     await ExecuteAsync(c,t,"insert into business_construction.funding_allocation values($1,$2,$3,$4,$5,$6)",ct,tenant,entity,id,revision,a.ProjectId,a.Amount);
                 break;

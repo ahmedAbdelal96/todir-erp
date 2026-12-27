@@ -533,18 +533,23 @@ test.describe("Construction real stack", () => {
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
     await expect(page.locator("dd").filter({ hasText: "Retention release remains subject to contract" })).toBeVisible();
     await expect(page.locator("dd").filter({ hasText: "Final paint inspection" })).toBeVisible();
-    await page.locator("dd").filter({ hasText: "Retention release remains subject to contract" }).scrollIntoViewIfNeeded();
+    await expect(page.getByText("Owner financial obligations", { exact: true })).toBeVisible();
+    await expect(page.getByText("Complete", { exact: true })).toBeVisible();
+    await expect(page.getByText("No linked owner invoice balance was found for this site.", { exact: true })).toBeVisible();
+    await page.locator("dd").filter({ hasText: "No linked owner invoice balance was found for this site." }).scrollIntoViewIfNeeded();
     await screenshot(page, "17-site-retention-obligation-visible-en.png");
     await expect(page.getByRole("link", { name: "Record site expense", exact: true })).toHaveCount(0);
     const saved = await page.request.get(api + "/sites/" + id);
     expect(saved.ok()).toBeTruthy();
-    const savedSite = await saved.json() as { state: string; handover?: { handedOverOn: string; recipient: string; workScope: string; evidenceFileRefs: string[]; unresolvedItems: string[]; outstandingContractualObligations: string[] } };
+    const savedSite = await saved.json() as { state: string; handover?: { handedOverOn: string; recipient: string; workScope: string; evidenceFileRefs: string[]; unresolvedItems: string[]; outstandingContractualObligations: string[]; financialObligations?: unknown[]; financialObligationCoverage?: string } };
     expect(savedSite.state).toBe("Completed");
     expect(savedSite.handover?.recipient).toBe("Client site representative");
     expect(savedSite.handover?.workScope).toBe("Completed foundation and structural work");
     expect(savedSite.handover?.evidenceFileRefs).toHaveLength(1);
     expect(savedSite.handover?.unresolvedItems).toContain("Final paint inspection");
     expect(savedSite.handover?.outstandingContractualObligations).toContain("Retention release remains subject to contract");
+    expect(savedSite.handover?.financialObligationCoverage).toBe("Complete");
+    expect(savedSite.handover?.financialObligations).toEqual([]);
     const evidenceDownload = await page.request.get(api + "/sites/" + id + "/handover-evidence/" + savedSite.handover!.evidenceFileRefs[0] + "/download");
     expect(evidenceDownload.ok()).toBeTruthy();
     expect(await evidenceDownload.text()).toContain("Synthetic development handover evidence");
@@ -1484,11 +1489,19 @@ test.describe("Construction real stack", () => {
     expect(activityList.items.filter(item => activityIds.includes(item.id) && item.projectId === project!.projectId && item.siteId === site!.id).map(item => item.details.kind).sort()).toEqual(["Equipment", "Labor"]);
     const activityStatement = await page.request.get(api + "/statements?projectId=" + project!.projectId + "&refresh=true");
     expect(activityStatement.ok()).toBeTruthy();
-    const activityStatementBody = await activityStatement.json() as { values: Array<{ kind: string; category: string; sourceModule: string }> };
+    const activityStatementBody = await activityStatement.json() as { values: Array<{ kind: string; category: string; sourceModule: string }>; operationalActivities?: Array<{ activityId: string; activityName: string; activityType: string; quantity: number }> };
     expect(activityStatementBody.values).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "ActivityCount", category: "Labor", sourceModule: "construction" }),
       expect.objectContaining({ kind: "ActivityCount", category: "Equipment", sourceModule: "construction" })
     ]));
+    expect(activityStatementBody.operationalActivities).toEqual(expect.arrayContaining([
+      expect.objectContaining({ activityId: activityIds[0], activityName: "Daily labor " + suffix, activityType: "Labor", quantity: 147.5 }),
+      expect.objectContaining({ activityId: activityIds[1], activityName: "Equipment hours " + suffix, activityType: "Equipment", quantity: 8 })
+    ]));
+    await page.goto("/construction/statements?projectId=" + project!.projectId);
+    await expect(page.getByRole("heading", { name: "Site labor and equipment activity", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Daily labor " + suffix, exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Equipment hours " + suffix, exact: true })).toBeVisible();
 
     const siteAfterOrderResponse = page.waitForResponse(response => response.request().method() === "GET" && response.url().endsWith("/sites/" + site!.id));
     await page.goto("/construction/sites/" + site!.id);

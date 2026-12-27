@@ -12,7 +12,8 @@ namespace Modules.Construction;
 
 public sealed partial class ConstructionWorkspaceService(ConstructionStore store, IProjectStatementReader projects,
     IDirectoryPartyRoleCapabilities roles, ICatalogUnitReader units,
-    ICompletedPaymentSourceReader payments, IPurchasingReadCapabilities purchasing, IServiceProvider services)
+    ICompletedPaymentSourceReader payments, IPurchasingReadCapabilities purchasing, IServiceProvider services,
+    IProjectCostFactReader? projectCosts = null)
 {
     private static readonly HashSet<string> Bases = ["UnitRate","Fixed","Milestone","TimeRate","EligibleCostPlus","FeeOnly"];
     private static readonly HashSet<string> Responsibilities = ["Company","Counterparty","Shared","NotApplicable"];
@@ -339,6 +340,20 @@ public sealed partial class ConstructionWorkspaceService(ConstructionStore store
                     Require(duplicate is not true,"payment_already_attributed");
                 }
                 else Require(d.PaymentId is null && !string.IsNullOrWhiteSpace(d.Reference),"observation_evidence_required");
+                if (d.ProjectCostFactId is { } sourceFactId)
+                {
+                    if (d.Kind != "ManagedSpend" || projectCosts is null || project is null)
+                        throw new ConstructionException("construction.managed_spend_source_invalid");
+                    var source = (await projectCosts.ListAsync(tenant, project.Value, null, null, ct))
+                        .SingleOrDefault(fact => fact.FactId == sourceFactId);
+                    if (source is null || source.SourceModule is not ("expenses" or "inventory")
+                        || source.SourceType is not ("ExpenseFinalizedV1" or "StockIssuedV1" or "Reversal")
+                        || (source.SourceType == "Reversal" && source.CorrectionOfFactId is null)
+                        || (source.SourceType != "Reversal" && source.CorrectionOfFactId is not null)
+                        || source.BaseAmount <= 0 || source.OriginalAmount != d.Amount || source.OriginalCurrency != currency
+                        || source.BaseCurrency != currency)
+                        throw new ConstructionException("construction.managed_spend_source_invalid");
+                }
                 return ConstructionJson.Element(d with {CurrencyCode=currency,Allocations=[],UnallocatedAmount=d.Amount});
             }
             case "opening-batches":

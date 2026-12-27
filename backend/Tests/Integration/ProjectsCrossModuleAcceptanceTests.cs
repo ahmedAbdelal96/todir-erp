@@ -111,6 +111,57 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             && p.CertifiedDocuments == Convert.ToInt32(portfolioCount, CultureInfo.InvariantCulture));
     }
 
+    [Fact(DisplayName = "Construction statement exposes site labor and equipment source detail without adding it to costs")]
+    public async Task ConstructionStatementDrillsIntoOperationalActivitiesWithoutFinancialDuplication()
+    {
+        var connectionString = RequireConnection();
+        using var factory = CreateFactory(connectionString);
+        var actor = await FindAdminActorMembershipAsync(connectionString, AtlasTenant);
+        var projectService = factory.Services.GetRequiredService<ProjectService>();
+        var project = await projectService.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"U16-ACT-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode: "EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var siteService = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var site = await siteService.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "u16-activity-site-" + project.Id.ToString("N"), new(project.Id, "U16-" + project.Id.ToString("N")[..8], "U16 activity site"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var unitId = (Guid)(await ScalarAsync(connectionString,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value))!;
+        var workspace = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var party = await FindPartyAsync(connectionString, AtlasTenant);
+        var contract = await workspace.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
+            new("U16 activity contract", project.Id, site.Id, null, Json(new { direction="Customer", partyId=party,
+                currencyCode="EGP", effectiveOn=date, signedOn=date, lines=new[] { new { description="Measured work",
+                    basis="UnitRate", unitId, unitCode="EA", quantity=20m, rate=100m, materialResponsibility="Company" } } })),
+            "u16-activity-contract-" + project.Id.ToString("N"), CancellationToken.None);
+        contract = await workspace.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts", contract.Id,
+            "agree", new(contract.Version, null, null), "u16-activity-agree-" + project.Id.ToString("N"), Guid.CreateVersion7(), CancellationToken.None);
+        var lineId = contract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var workPackage = await workspace.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "work-packages",
+            new("U16 activity work package", project.Id, site.Id, contract.Id, Json(new { contractLineId=lineId, assignment="Self", quantity=20m })),
+            "u16-activity-work-package-" + project.Id.ToString("N"), CancellationToken.None);
+        var activityIds = new List<Guid>();
+        foreach (var (kind, quantity) in new[] { ("Labor", 8m), ("Equipment", 3m) })
+        {
+            var activity = await workspace.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "activities",
+                new("U16 " + kind, project.Id, site.Id, null, Json(new ActivityDetails(workPackage.Id, kind, date, quantity, unitId,
+                    "u16-source-" + kind.ToLowerInvariant()))), "u16-activity-" + kind + "-" + project.Id.ToString("N"), CancellationToken.None);
+            activityIds.Add(activity.Id);
+        }
+        var statements = factory.Services.GetRequiredService<ConstructionStatements>();
+        var result = await statements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor.ActorId, actor.MembershipId,
+            new ConstructionStatementPermissions(false, false, false, false, false, Execution: true), true, CancellationToken.None);
+        Assert.NotNull(result);
+        Assert.Equal(2, result.OperationalActivities!.Count);
+        Assert.Contains(result.OperationalActivities, row => row.ActivityId == activityIds[0] && row.ActivityType == "Labor" && row.Quantity == 8m);
+        Assert.Contains(result.OperationalActivities, row => row.ActivityId == activityIds[1] && row.ActivityType == "Equipment" && row.Quantity == 3m);
+        Assert.All(result.Values, value => Assert.Equal("ActivityCount", value.Kind));
+        Assert.DoesNotContain(result.Values, value => value.SourceModule == "construction" && value.Kind != "ActivityCount");
+    }
+
     [Fact(DisplayName = "Construction FIN11 reports owner ETC and EAC without double-counting commitments")]
     public async Task ConstructionFin11ForecastTreatmentIsSourceAware()
     {

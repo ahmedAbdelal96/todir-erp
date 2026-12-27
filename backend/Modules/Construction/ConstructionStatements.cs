@@ -24,7 +24,8 @@ public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, D
     IReadOnlyList<ConstructionInvoiceStatementSource>? InvoiceSources = null,
     IReadOnlyList<ConstructionInvoiceStatementSource>? SupplierInvoiceSources = null,
     IReadOnlyList<ConstructionFundingPaymentStatementSource>? FundingPayments = null,
-    IReadOnlyList<ConstructionInventoryOperationStatementSource>? InventoryOperations = null);
+    IReadOnlyList<ConstructionInventoryOperationStatementSource>? InventoryOperations = null,
+    IReadOnlyList<ConstructionActivityStatementSource>? OperationalActivities = null);
 public sealed record ConstructionInvoiceStatementSource(Guid InvoiceId, string DisplayNumber, string CurrencyCode,
     DateOnly InvoiceDate, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount, int SourceCount,
     IReadOnlyList<ConstructionInvoiceApplicationStatementSource>? Applications = null);
@@ -41,6 +42,8 @@ public sealed record ConstructionFundingPaymentStatementSource(Guid FundingId, G
 public sealed record ConstructionInventoryOperationStatementSource(Guid OperationId, string OperationType,
     DateOnly? OperationalDate, string Status, string SourceModule, Guid? SourceDocumentId, decimal Quantity,
     decimal? ValuationAmount, string? CurrencyCode, bool IsReversal);
+public sealed record ConstructionActivityStatementSource(Guid ActivityId, Guid SiteId, string SiteName, string ActivityName,
+    string ActivityType, DateOnly OccurredOn, decimal Quantity, string? SourceReference);
 public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
     string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
 public sealed record ConstructionPortfolioFinancialValue(string Direction, string CurrencyCode, decimal? ContractValue,
@@ -81,7 +84,7 @@ public static class ConstructionStatementsExtensions
                 Allowed("projects.cost.read"), Allowed("projects.forecast.read"), Allowed("projects.billing.read"),
                 Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"),
                 Allowed("purchasing.po.read") && Allowed("invoicing.supplier_invoice.read"), Allowed("payments.read"),
-                Allowed("inventory.history.read"), Allowed("inventory.cost.read"));
+                Allowed("inventory.history.read"), Allowed("inventory.cost.read"), Allowed("construction.execution.read"));
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireModuleRead("construction", "construction.statement.read");
@@ -140,7 +143,7 @@ public static class ConstructionStatementsExtensions
 
 public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger,
     bool ExpenseSources = false, bool Purchasing = false, bool Payments = false, bool InventoryHistory = false,
-    bool InventoryCosts = false);
+    bool InventoryCosts = false, bool Execution = false);
 
 public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
     ISubledgerInvoiceStatementReader subledger, IPurchasingReadCapabilities purchasing, IMemoryCache cache,
@@ -445,6 +448,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         IReadOnlyList<ConstructionSiteAdvanceStatementSource> siteAdvances = [];
         IReadOnlyList<ConstructionFundingPaymentStatementSource> fundingPayments = [];
         IReadOnlyList<ConstructionInventoryOperationStatementSource> inventoryOperations = [];
+        IReadOnlyList<ConstructionActivityStatementSource> operationalActivities = [];
         if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null)
         {
             var references = await coordinator.ExecuteAsync(tenant, async (context, token) =>
@@ -571,11 +575,38 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             if (inventoryOperations.Any(operation => operation.ValuationAmount is null) && permissions.Finance && permissions.InventoryCosts)
                 issues.Add("InventoryValuationIncomplete");
         }
+        if (permissions.Execution)
+        {
+            operationalActivities = await coordinator.ExecuteAsync(tenant, async (context, token) =>
+            {
+                await using var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction);
+                scope.Parameters.AddWithValue(entity.ToString("D"));
+                await scope.ExecuteNonQueryAsync(token);
+                await using var command = new NpgsqlCommand("""
+                    select d.id,d.site_id,s.display_name,d.name,a.kind,a.occurred_on,a.quantity,a.source_reference
+                    from business_construction.construction_document d
+                    join business_construction.activity a on a.tenant_id=d.tenant_id and a.legal_entity_id=d.legal_entity_id
+                      and a.document_id=d.id and a.revision=d.revision
+                    join business_construction.construction_site s on s.tenant_id=d.tenant_id and s.legal_entity_id=d.legal_entity_id
+                      and s.id=d.site_id
+                    where d.tenant_id=$1 and d.legal_entity_id=$2 and d.project_id=$3 and d.kind='activities'
+                      and d.state in ('Recorded','Completed')
+                    order by a.occurred_on,d.id
+                    """, context.Connection, context.Transaction);
+                command.Parameters.AddWithValue(tenant.Value); command.Parameters.AddWithValue(entity); command.Parameters.AddWithValue(project);
+                var rows = new List<ConstructionActivityStatementSource>();
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token)) rows.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),reader.GetString(3),
+                    reader.GetString(4),reader.GetFieldValue<DateOnly>(5),reader.GetDecimal(6),reader.IsDBNull(7)?null:reader.GetString(7)));
+                return rows;
+            }, ct);
+        }
         // Owner reads are taken separately. Missing links or unapproved policy effects remain visible.
         if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
         if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
         return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues,
             Contracts: local.Contracts, SiteExpenses: siteExpenses, SiteAdvances: siteAdvances, InvoiceSources: invoiceSources,
-            SupplierInvoiceSources: supplierInvoiceSources, FundingPayments: fundingPayments, InventoryOperations: inventoryOperations);
+            SupplierInvoiceSources: supplierInvoiceSources, FundingPayments: fundingPayments, InventoryOperations: inventoryOperations,
+            OperationalActivities: operationalActivities);
     }
 }

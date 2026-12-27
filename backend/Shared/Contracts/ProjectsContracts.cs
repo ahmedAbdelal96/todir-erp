@@ -19,7 +19,9 @@ public interface IProjectReferenceReader
     Task<bool> ContainsTaskAsync(TenantId tenantId, Guid projectId, Guid taskId, CancellationToken cancellationToken = default);
 }
 
-public sealed record ProjectCostFactContract(Guid ProjectId, string SourceModule, string SourceType, string SourceId, string CostCategory, decimal BaseAmount, string BaseCurrency, DateOnly FactDate, Guid FactId);
+public sealed record ProjectCostFactContract(Guid ProjectId, string SourceModule, string SourceType, string SourceId, string CostCategory,
+    decimal BaseAmount, string BaseCurrency, DateOnly FactDate, Guid FactId, Guid? CorrectionOfFactId = null,
+    decimal? OriginalAmount = null, string? OriginalCurrency = null);
 public sealed record ProjectCostFactIngress(TenantId TenantId, Guid ActorId, Guid ProjectId, Guid? TaskId, string SourceModule, string SourceType, string SourceId, string? SourceLineRef, string CostCategory, string OriginalCurrency, decimal OriginalAmount, string BaseCurrency, decimal BaseAmount, decimal? ExchangeRate, DateOnly FactDate, string IdempotencyKey, Guid? CorrectionOfId = null, Guid? LegalEntityId = null);
 public interface IProjectCostFactReader
 {

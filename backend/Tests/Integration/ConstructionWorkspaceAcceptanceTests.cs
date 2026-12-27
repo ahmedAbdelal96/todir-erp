@@ -16,6 +16,7 @@ using Modules.Ledger.Repositories;
 using Npgsql;
 using Shared.Primitives.Identifiers;
 using Shared.Contracts.Construction;
+using Shared.Contracts.Projects;
 using Xunit;
 
 namespace KernelIntegrationTests;
@@ -120,34 +121,6 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(5m, source.OutstandingAmount);
         });
         Assert.Empty(secondDetail.Handover.CommercialRetentionSources!);
-    }
-
-    [Fact(DisplayName = "Completed site handover does not attribute unlinked project retention to a site")]
-    public async Task CompletedSiteHandoverDoesNotInheritUnlinkedProjectRetention()
-    {
-        var connectionString = RequireConnection();
-        var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION") ?? connectionString;
-        using var factory = CreateFactory(connectionString);
-        var actor = await FindAdminActorMembershipAsync(adminConnectionString, AtlasTenant);
-        var siteId = (Guid)(await ScalarAsync(adminConnectionString, """
-            select s.id from business_construction.construction_site s
-            join business_construction.construction_site_handover h on h.tenant_id=s.tenant_id
-              and h.legal_entity_id=s.legal_entity_id and h.site_id=s.id
-            where s.tenant_id=$1 and s.legal_entity_id=$2 and s.state='Completed'
-              and exists(select 1 from business_construction.construction_document d
-                join business_construction.certificate_adjustment a on a.tenant_id=d.tenant_id
-                  and a.legal_entity_id=d.legal_entity_id and a.document_id=d.id and a.revision=d.revision
-                where d.tenant_id=s.tenant_id and d.legal_entity_id=s.legal_entity_id and d.project_id=s.project_id
-                  and d.kind='certificates' and d.state='Certified' and (d.site_id=s.id or d.site_id is null)
-                  and a.kind='Retention')
-            order by s.id limit 1
-            """, AtlasTenant.Value, AtlasEntity))!;
-        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
-        var site = await transitions.GetAsync(AtlasTenant, AtlasEntity, siteId, actor.ActorId, actor.MembershipId,
-            CancellationToken.None, includeCommercialRetention: true);
-        Assert.NotNull(site?.Handover);
-        Assert.Empty(site!.Handover!.CommercialRetentionSources!);
-        Assert.Equal("Completed", site.State);
     }
 
     [Fact(DisplayName = "Construction site advance application leaves the exact U01 balance")]
@@ -1163,6 +1136,76 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             new { contractLineId = fixedLine, mode = "Current", requestedAmount = 100m, acceptedAmount = 100m }
         ]);
         Assert.Equal(300m, current.Details.GetProperty("grossAmount").GetDecimal());
+    }
+
+    [Fact(DisplayName = "Construction fee correction traces a Projects owner reversal and preserves the exact negative delta")]
+    public async Task ConstructionProjectCostReversalReducesFeeByExactOwnerBackedDelta()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        var projects = factory.Services.GetRequiredService<ProjectService>();
+        var service = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, $"FIN05-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
+                DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode:"EGP"), Guid.CreateVersion7(), CancellationToken.None);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var ownerSourceId = "expense-" + Guid.CreateVersion7().ToString("N");
+        var originalCost = await projects.RecordCostFactAsync(AtlasTenant, actor.ActorId,
+            new(project.Id, null, "expenses", "ExpenseFinalizedV1", ownerSourceId, null, "ManagedSpend", "EGP", 20000m,
+                "EGP", 20000m, 1m, date, "fin05-original-cost-" + ownerSourceId, null, AtlasEntity),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var party = await FindPartyAsync(connection, AtlasTenant);
+        var contract = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
+            new("Owner-backed fee correction", project.Id, null, null, JsonSerializer.SerializeToElement(new { direction="Customer", partyId=party,
+                currencyCode="EGP", effectiveOn=date, signedOn=date, lines=new[] { new { description="Management fee",
+                    basis="FeeOnly", materialResponsibility="NotApplicable", feePercent=5m } } })),
+            "fin05-contract-" + ownerSourceId, CancellationToken.None);
+        contract = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts", contract.Id,
+            "agree", new(contract.Version, null, null), "fin05-agree-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+        var lineId = contract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var sourceFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
+            new("Original owner-backed spend", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
+                "ManagedSpend", 20000m, "EGP", date, Reference:"Original expense source", ProjectCostFactId:originalCost.Id))),
+            "fin05-original-funding-" + ownerSourceId, CancellationToken.None);
+        var originalCertificate = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
+            new("Original fee", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new { periodStart=date, periodEnd=date,
+                lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { sourceFunding.Id } } } })),
+            "fin05-original-certificate-" + ownerSourceId, CancellationToken.None);
+        Assert.Equal(1000m, originalCertificate.Details.GetProperty("netAmount").GetDecimal());
+        originalCertificate = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
+            originalCertificate.Id, "certify", new(originalCertificate.Version, null, null), "fin05-certify-original-" + ownerSourceId,
+            Guid.CreateVersion7(), CancellationToken.None);
+
+        var reversal = await projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id, "expenses", ownerSourceId,
+            10000m, "EGP", 10000m, "EGP", date, "fin05-reversal-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.NotNull(reversal);
+        Assert.Equal(10000m, reversal.BaseAmount);
+        var reversalFact = Assert.Single(await factory.Services.GetRequiredService<IProjectCostFactReader>()
+            .ListAsync(AtlasTenant, project.Id, cancellationToken:CancellationToken.None), fact => fact.SourceType == "Reversal"
+                && fact.CorrectionOfFactId == originalCost.Id);
+        var correctedFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
+            new("Corrected owner-backed spend", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
+                "ManagedSpend", 10000m, "EGP", date, Reference:"Remaining after exact source reversal", ProjectCostFactId:reversalFact.FactId))),
+            "fin05-corrected-funding-" + ownerSourceId, CancellationToken.None);
+        var correctedBasis = correctedFunding.Details.GetProperty("projectCostFactId").GetGuid();
+        Assert.Equal(reversalFact.FactId, correctedBasis);
+
+        var correction = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
+            originalCertificate.Id, "correct", new(originalCertificate.Version, "Owner reversed EGP 10,000 of eligible source cost",
+                JsonSerializer.SerializeToElement(new { periodStart=date, periodEnd=date,
+                    lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { correctedFunding.Id } } } })),
+            "fin05-create-correction-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(originalCertificate.Id, correction.CorrectionOfId);
+        Assert.Equal(500m, correction.Details.GetProperty("netAmount").GetDecimal());
+        correction = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates", correction.Id,
+            "certify", new(correction.Version, null, null), "fin05-certify-correction-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal("Certified", correction.State);
+        Assert.Equal(-500m, correction.Details.GetProperty("netAmount").GetDecimal()
+            - originalCertificate.Details.GetProperty("netAmount").GetDecimal());
+        Assert.Equal(0L, (long)(await ScalarAsync(connection,
+            "select count(*) from business_construction.owner_handoff where tenant_id=$1 and legal_entity_id=$2 and document_id=$3",
+            AtlasTenant.Value, AtlasEntity, correction.Id))!);
     }
 
     [Fact(DisplayName = "Construction paper certificate evidence is required only when an external reference is recorded")]

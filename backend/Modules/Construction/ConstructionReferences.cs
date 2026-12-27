@@ -83,6 +83,24 @@ public static partial class ConstructionWorkspaceEndpoints
             var page=await purchasing.SearchApprovedProjectOrdersAsync(a.Tenant,legalEntityId,projectId,search,1,100,ct);
             return Results.Ok(page.Items.Select(x=>new ConstructionReference(x.PurchaseOrderId,x.OrderDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),x.Description)));
         });
+        root.MapGet("/references/project-cost-facts",async(Guid legalEntityId,Guid projectId,string? search,HttpContext http,
+            IProjectCostFactReader projectCosts,IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.finance.read",legalEntityId,ct))?.Allowed!=true
+                || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"projects.cost.read",legalEntityId,ct))?.Allowed!=true
+                || await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var term=search?.Trim();
+            var facts=await projectCosts.ListAsync(a.Tenant,projectId,cancellationToken:ct);
+            var result=facts.Where(fact=>fact.SourceModule is "expenses" or "inventory"
+                    && fact.SourceType is "ExpenseFinalizedV1" or "StockIssuedV1" or "Reversal"
+                    && fact.BaseAmount>0 && (fact.SourceType!="Reversal" || fact.CorrectionOfFactId is not null))
+                .Select(fact=>new ConstructionReference(fact.FactId,fact.BaseCurrency,
+                    $"{fact.SourceModule} · {fact.SourceType} · {fact.OriginalAmount:0.####} {fact.OriginalCurrency} · {fact.FactDate:yyyy-MM-dd}"))
+                .Where(item=>string.IsNullOrWhiteSpace(term) || item.Name.Contains(term,StringComparison.OrdinalIgnoreCase))
+                .Take(100).ToArray();
+            return Results.Ok(result);
+        });
         root.MapGet("/references/supplier-invoices",async(Guid legalEntityId,Guid projectId,string? search,HttpContext http,
             IPurchasingReadCapabilities purchasing,IProjectStatementReader projects,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>

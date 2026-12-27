@@ -11,9 +11,12 @@ public sealed record ConstructionSiteHandoverRequest(DateOnly HandedOverOn, stri
 public sealed record ConstructionSiteHandoverDto(int Revision, DateOnly HandedOverOn, string WorkScope, string Recipient,
     IReadOnlyList<string> UnresolvedItems, IReadOnlyList<string> OutstandingContractualObligations,
     IReadOnlyList<Guid> EvidenceFileRefs, DateTimeOffset RecordedAt, Guid RecordedBy, string? CorrectionReason = null,
-    IReadOnlyList<ConstructionSiteRetentionSource>? CommercialRetentionSources = null);
+    IReadOnlyList<ConstructionSiteRetentionSource>? CommercialRetentionSources = null,
+    IReadOnlyList<ConstructionSiteFinancialObligation>? FinancialObligations = null, string? FinancialObligationCoverage = null);
 public sealed record ConstructionSiteRetentionSource(Guid CertificateId, Guid ContractId, string ContractNumber,
     string CurrencyCode, decimal WithheldAmount, decimal ReleasedAmount, decimal OutstandingAmount);
+public sealed record ConstructionSiteFinancialObligation(Guid CertificateId, Guid ContractId, string Direction, Guid InvoiceId,
+    string DisplayNumber, DateOnly InvoiceDate, string CurrencyCode, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount);
 public sealed record ConstructionSiteHandoverUploadRequest(string FileName, string ContentType, long SizeBytes);
 public sealed record ConstructionSiteExpenseLinkRequest(Guid ExpenseId, string IdempotencyKey);
 public sealed record ConstructionSiteExpenseLinkDto(Guid Id, Guid SiteId, Guid ProjectId, Guid ExpenseId,
@@ -60,7 +63,7 @@ public sealed record CertificateLine(Guid ContractLineId, string Mode, decimal? 
 public sealed record CertificateAdjustment(string Kind, decimal Amount);
 public sealed record FundingDetails(string Kind, decimal Amount, string CurrencyCode, DateOnly OccurredOn,
     Guid? PaymentId = null, string? Reference = null, string? Notes = null,
-    IReadOnlyList<FundingAllocation>? Allocations = null, decimal UnallocatedAmount = 0);
+    IReadOnlyList<FundingAllocation>? Allocations = null, decimal UnallocatedAmount = 0, Guid? ProjectCostFactId = null);
 public sealed record FundingAllocation(Guid ProjectId, decimal Amount);
 public sealed record OpeningDetails(string SourceName, IReadOnlyList<OpeningRow> Rows);
 public sealed record OpeningRow(string RowKey, string Kind, Guid? ContractLineId = null, decimal? Quantity = null,

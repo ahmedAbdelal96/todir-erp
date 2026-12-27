@@ -300,6 +300,15 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
                   <span> · {text("fields.outstandingRetention")} </span><MoneyDisplay value={{ amount: String(source.outstandingAmount), currency: source.currencyCode }} />
                 </div>)}
               </div></dd></div> : null}
+              {siteHandover.financialObligationCoverage ? <div><dt>{text("fields.ownerFinancialObligations")}</dt><dd>
+                <p>{text("coverage." + siteHandover.financialObligationCoverage)}</p>
+                {siteHandover.financialObligations?.length ? <div className={styles.stack}>
+                  {siteHandover.financialObligations.map(item => <div key={item.invoiceId}>
+                    <bdi>{item.displayNumber}</bdi> · {text("choices." + (item.direction === "Customer" ? "Receivable" : "Payable"))} ·
+                    <MoneyDisplay value={{ amount: String(item.openAmount), currency: item.currencyCode }} />
+                  </div>)}
+                </div> : <span>{text("messages.noOwnerFinancialObligations")}</span>}
+              </dd></div> : null}
               <div><dt>{text("fields.handoverDocuments")}</dt><dd>{siteHandover.evidenceFileRefs.length
                 ? siteHandover.evidenceFileRefs.map((fileRef, index) => <React.Fragment key={fileRef}>{index > 0 ? " · " : ""}<a href={`/api/v1/construction/legal-entities/${encodeURIComponent(entityId)}/sites/${encodeURIComponent(id)}/handover-evidence/${encodeURIComponent(fileRef)}/download`}>{text("fields.handoverDocument")} {index + 1}</a></React.Fragment>)
                 : text("messages.noHandoverDocuments")}</dd></div>

@@ -6,7 +6,7 @@ import { constructionApi } from "../services/construction-api.ts";
 import type { ConstructionReference } from "../types.ts";
 import { useConstructionScope, useConstructionText } from "./workspace.tsx";
 
-export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations";
+export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations" | "project-cost-facts";
 
 export function ReferencePicker({
   kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, required = false, validationBehavior
@@ -27,6 +27,7 @@ export function ReferencePicker({
   const enabled = Boolean(entityId) && (kind !== "contract-lines" || Boolean(contractId)) &&
     (kind !== "purchase-order-lines" || Boolean(purchaseOrderId)) &&
     (kind !== "supplier-invoices" || Boolean(projectId)) &&
+    (kind !== "project-cost-facts" || Boolean(projectId)) &&
     (kind !== "inventory-operations" || Boolean(productVariantId && projectId));
   const query = useQuery({
     queryKey: ["construction", scopeKey, "references", kind, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, debouncedSearch],
