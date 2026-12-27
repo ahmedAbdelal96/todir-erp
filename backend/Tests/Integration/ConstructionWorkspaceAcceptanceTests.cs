@@ -1,3 +1,8 @@
+extern alias WorkerAssembly;
+
+using Core.Messaging;
+using MassTransit;
+using MassTransit.Testing;
 using System.Net;
 using System.Globalization;
 using System.Text.Json;
@@ -1319,66 +1324,131 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
         var projects = factory.Services.GetRequiredService<ProjectService>();
         var service = factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        var expenses = factory.Services.GetRequiredService<ExpenseRepository>();
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
         var project = await projects.CreateAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
             new(AtlasEntity, $"FIN05-{Guid.CreateVersion7():N}"[..20], "InternalProject", null, null,
                 DateOnly.FromDateTime(DateTime.UtcNow.Date), null, CurrencyCode:"EGP"), Guid.CreateVersion7(), CancellationToken.None);
         var date = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var ownerSourceId = "expense-" + Guid.CreateVersion7().ToString("N");
-        var originalCost = await projects.RecordCostFactAsync(AtlasTenant, actor.ActorId,
-            new(project.Id, null, "expenses", "ExpenseFinalizedV1", ownerSourceId, null, "ManagedSpend", "EGP", 20000m,
-                "EGP", 20000m, 1m, date, "fin05-original-cost-" + ownerSourceId, null, AtlasEntity),
+        var site = await factory.Services.GetRequiredService<ConstructionSiteService>().CreateAsync(AtlasTenant, AtlasEntity,
+            actor.ActorId, actor.MembershipId, "fin05-site-" + Guid.CreateVersion7().ToString("N"),
+            new(project.Id, "F05-" + Guid.CreateVersion7().ToString("N")[..8], "Fee reversal acceptance site"),
             Guid.CreateVersion7(), CancellationToken.None);
-        var party = await FindPartyAsync(connection, AtlasTenant);
-        var contract = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
+        var category = await expenses.CreateCategoryAsync(AtlasTenant,
+            new CreateExpenseCategoryRequest(AtlasEntity, "FIN05-" + Guid.CreateVersion7().ToString("N")[..12], "Fee basis service", false), CancellationToken.None);
+        var categoryVersion = await expenses.CreateCategoryVersionAsync(AtlasTenant, AtlasEntity, category.Id,
+            new CreateExpenseCategoryVersionRequest(false, null, date, null), CancellationToken.None);
+        categoryVersion = await expenses.PublishCategoryVersionAsync(AtlasTenant, AtlasEntity, categoryVersion.Id,
+            new PublishExpenseCategoryVersionRequest(), CancellationToken.None);
+
+        var projectService = projects;
+        await using var dataSource = NpgsqlDataSource.Create(connection);
+        var evidence = new Modules.Projects.Repositories.ProjectsIntegrationRepository(dataSource);
+        var inbox = new Core.Messaging.NpgsqlInboxStore(dataSource);
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IProjectSourceIntegrationCapabilities>(projectService)
+            .AddSingleton(evidence)
+            .AddSingleton<IInboxStore>(inbox)
+            .AddMassTransitTestHarness(config => config.AddConsumer<WorkerAssembly::Worker.ProjectsSourceEventConsumer>())
+            .BuildServiceProvider(true);
+        var harness = provider.GetRequiredService<ITestHarness>();
+        await harness.Start();
+        try
+        {
+            async Task<(Guid ExpenseId, Guid MessageId, Guid CostFactId)> CreateOwnerBasis(string suffix)
+            {
+                var key = "fin05-owner-expense-" + project.Id.ToString("N") + "-" + suffix;
+                var created = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+                    actor.MembershipId, new("ServiceExpense", project.Id, categoryVersion.Id, "Fee basis service " + suffix,
+                        date, 10000m, "EGP", "PettyCash", "Owner-backed project fee basis", key), key, CancellationToken.None);
+                Assert.Equal("Finalized", created.State);
+                var message = await ReadOutboxAsync(connection, AtlasTenant, "ExpenseFinalizedV1", created.ExpenseId!.Value);
+                await harness.Bus.Publish(message);
+                Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connection,
+                    "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2 and status='Applied'",
+                    AtlasTenant.Value, message.MessageId), CultureInfo.InvariantCulture) == 1));
+                var factId = (Guid)(await ScalarAsync(connection,
+                    "select id from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and source_id=$3 and state='Finalized'",
+                    AtlasTenant.Value, project.Id, created.ExpenseId.Value.ToString("D")))!;
+                return (created.ExpenseId.Value, message.MessageId, factId);
+            }
+
+            var firstSource = await CreateOwnerBasis("first");
+            var remainingSource = await CreateOwnerBasis("remaining");
+            Assert.Equal(20000m, Convert.ToDecimal(await ScalarAsync(connection,
+                "select sum(base_amount) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and state='Finalized' and source_id in ($3,$4)",
+                AtlasTenant.Value, project.Id, firstSource.ExpenseId.ToString("D"), remainingSource.ExpenseId.ToString("D")), CultureInfo.InvariantCulture));
+            var party = await FindPartyAsync(connection, AtlasTenant);
+            var contract = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts",
             new("Owner-backed fee correction", project.Id, null, null, JsonSerializer.SerializeToElement(new { direction="Customer", partyId=party,
                 currencyCode="EGP", effectiveOn=date, signedOn=date, lines=new[] { new { description="Management fee",
                     basis="FeeOnly", materialResponsibility="NotApplicable", feePercent=5m } } })),
-            "fin05-contract-" + ownerSourceId, CancellationToken.None);
-        contract = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts", contract.Id,
-            "agree", new(contract.Version, null, null), "fin05-agree-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
-        var lineId = contract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
-        var sourceFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
-            new("Original owner-backed spend", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
-                "ManagedSpend", 20000m, "EGP", date, Reference:"Original expense source", ProjectCostFactId:originalCost.Id))),
-            "fin05-original-funding-" + ownerSourceId, CancellationToken.None);
-        var originalCertificate = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
+            "fin05-contract-" + firstSource.ExpenseId, CancellationToken.None);
+            contract = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "contracts", contract.Id,
+                "agree", new(contract.Version, null, null), "fin05-agree-" + firstSource.ExpenseId, Guid.CreateVersion7(), CancellationToken.None);
+            var lineId = contract.Details.GetProperty("lines")[0].GetProperty("id").GetGuid();
+            var firstFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
+                new("Owner expense first", project.Id, site.Id, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
+                    "ManagedSpend", 10000m, "EGP", date, Reference: "Expense " + firstSource.ExpenseId.ToString("D"), ProjectCostFactId: firstSource.CostFactId))),
+                "fin05-funding-" + firstSource.ExpenseId, CancellationToken.None);
+            var remainingFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
+                new("Owner expense remaining", project.Id, site.Id, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
+                    "ManagedSpend", 10000m, "EGP", date, Reference: "Expense " + remainingSource.ExpenseId.ToString("D"), ProjectCostFactId: remainingSource.CostFactId))),
+                "fin05-funding-" + remainingSource.ExpenseId, CancellationToken.None);
+            var originalCertificate = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
             new("Original fee", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new { periodStart=date, periodEnd=date,
-                lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { sourceFunding.Id } } } })),
-            "fin05-original-certificate-" + ownerSourceId, CancellationToken.None);
+                lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { firstFunding.Id, remainingFunding.Id } } } })),
+            "fin05-original-certificate-" + firstSource.ExpenseId, CancellationToken.None);
         Assert.Equal(1000m, originalCertificate.Details.GetProperty("netAmount").GetDecimal());
         originalCertificate = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
-            originalCertificate.Id, "certify", new(originalCertificate.Version, null, null), "fin05-certify-original-" + ownerSourceId,
+            originalCertificate.Id, "certify", new(originalCertificate.Version, null, null), "fin05-certify-original-" + firstSource.ExpenseId,
             Guid.CreateVersion7(), CancellationToken.None);
 
-        var reversal = await projects.RecordReversalAsync(AtlasTenant, actor.ActorId, project.Id, "expenses", ownerSourceId,
-            10000m, "EGP", 10000m, "EGP", date, "fin05-reversal-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
-        Assert.NotNull(reversal);
-        Assert.Equal(10000m, reversal.BaseAmount);
-        var reversalFact = Assert.Single(await factory.Services.GetRequiredService<IProjectCostFactReader>()
-            .ListAsync(AtlasTenant, project.Id, cancellationToken:CancellationToken.None), fact => fact.SourceType == "Reversal"
-                && fact.CorrectionOfFactId == originalCost.Id);
-        var correctedFunding = await service.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "funding",
-            new("Corrected owner-backed spend", project.Id, null, contract.Id, JsonSerializer.SerializeToElement(new FundingDetails(
-                "ManagedSpend", 10000m, "EGP", date, Reference:"Remaining after exact source reversal", ProjectCostFactId:reversalFact.FactId))),
-            "fin05-corrected-funding-" + ownerSourceId, CancellationToken.None);
-        var correctedBasis = correctedFunding.Details.GetProperty("projectCostFactId").GetGuid();
-        Assert.Equal(reversalFact.FactId, correctedBasis);
+        var ownerExpense = await expenses.GetAsync(AtlasTenant, AtlasEntity, firstSource.ExpenseId, CancellationToken.None);
+        Assert.NotNull(ownerExpense);
+        var ownerReversal = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, firstSource.ExpenseId,
+            new(ownerExpense!.Version, "Supplier cost was reversed by the source owner"), "reverse", CancellationToken.None);
+        Assert.Equal("Reversed", ownerReversal.ExpenseState);
+        var reversalMessage = await ReadOutboxAsync(connection, AtlasTenant, "ExpenseReversedV1", firstSource.ExpenseId);
+        await harness.Bus.Publish(reversalMessage);
+        Assert.True(await EventuallyAsync(async () => Convert.ToInt64(await ScalarAsync(connection,
+            "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2 and status='Applied'",
+            AtlasTenant.Value, reversalMessage.MessageId), CultureInfo.InvariantCulture) == 1));
+        var reversedFacts = await factory.Services.GetRequiredService<IProjectCostFactReader>()
+            .ListAsync(AtlasTenant, project.Id, cancellationToken: CancellationToken.None);
+        Assert.Contains(reversedFacts, fact => fact.FactId == firstSource.CostFactId);
+        Assert.Equal("Corrected", (string)(await ScalarAsync(connection,
+            "select state from business_projects.project_cost_fact where tenant_id=$1 and id=$2", AtlasTenant.Value, firstSource.CostFactId))!);
+        var zeroRemainder = Assert.Single(reversedFacts, fact => fact.SourceType == "Reversal"
+            && fact.CorrectionOfFactId == firstSource.CostFactId);
+        Assert.Equal(0m, zeroRemainder.BaseAmount);
+        Assert.Equal(10000m, Convert.ToDecimal(await ScalarAsync(connection,
+            "select sum(base_amount) from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='expenses' and state='Finalized'",
+            AtlasTenant.Value, project.Id), CultureInfo.InvariantCulture));
+        var ownerReplay = await expenses.TransitionAsync(AtlasTenant, AtlasEntity, firstSource.ExpenseId,
+            new(ownerReversal.Version, "Supplier cost was reversed by the source owner"), "reverse", CancellationToken.None);
+        Assert.Equal(ownerReversal.Id, ownerReplay.Id);
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(*) from platform.outbox_message where tenant_id=$1 and causation_id=$2 and message_type='ExpenseReversedV1'",
+            AtlasTenant.Value, firstSource.ExpenseId));
 
         var correction = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates",
             originalCertificate.Id, "correct", new(originalCertificate.Version, "Owner reversed EGP 10,000 of eligible source cost",
                 JsonSerializer.SerializeToElement(new { periodStart=date, periodEnd=date,
-                    lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { correctedFunding.Id } } } })),
-            "fin05-create-correction-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+                    lines=new[] { new { contractLineId=lineId, mode="Current", eligibleFundingIds=new[] { remainingFunding.Id } } } })),
+            "fin05-create-correction-" + firstSource.ExpenseId, Guid.CreateVersion7(), CancellationToken.None);
         Assert.Equal(originalCertificate.Id, correction.CorrectionOfId);
         Assert.Equal(500m, correction.Details.GetProperty("netAmount").GetDecimal());
         correction = await service.ActAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "certificates", correction.Id,
-            "certify", new(correction.Version, null, null), "fin05-certify-correction-" + ownerSourceId, Guid.CreateVersion7(), CancellationToken.None);
+            "certify", new(correction.Version, null, null), "fin05-certify-correction-" + firstSource.ExpenseId, Guid.CreateVersion7(), CancellationToken.None);
         Assert.Equal("Certified", correction.State);
         Assert.Equal(-500m, correction.Details.GetProperty("netAmount").GetDecimal()
             - originalCertificate.Details.GetProperty("netAmount").GetDecimal());
         Assert.Equal(0L, (long)(await ScalarAsync(connection,
             "select count(*) from business_construction.owner_handoff where tenant_id=$1 and legal_entity_id=$2 and document_id=$3",
             AtlasTenant.Value, AtlasEntity, correction.Id))!);
+        }
+        finally { await harness.Stop(); }
     }
 
     [Fact(DisplayName = "Construction paper certificate evidence is required only when an external reference is recorded")]

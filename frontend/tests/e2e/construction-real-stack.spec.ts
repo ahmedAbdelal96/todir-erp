@@ -791,7 +791,7 @@ test.describe("Construction real stack", () => {
   });
 
   test("fee-only certificate selects exact eligible managed spend without posting finance", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await login(page, "en");
     async function csrfToken(): Promise<string> {
       const response = await page.request.get("/api/v1/auth/csrf");
@@ -833,19 +833,74 @@ test.describe("Construction real stack", () => {
     expect(activeContractsResponse.ok()).toBeTruthy();
     expect((await activeContractsResponse.json() as Array<{ id: string; name: string }>).some(item => item.id === contract.id && item.name === contractName)).toBe(true);
 
-    const eligibleName = "Eligible site materials " + suffix;
-    const excludedName = "Excluded owner charge " + suffix;
+    const expenseApi = "/api/v1/expenses/legal-entities/" + entityId;
+    const categoryResponse = await page.request.post(expenseApi + "/categories", {
+      data: { legalEntityId: entityId, code: "FEE-" + suffix, name: "Fee basis service " + suffix, requiresReceipt: false },
+      headers: { "X-CSRF-TOKEN": await csrfToken() }
+    });
+    expect(categoryResponse.status(), await categoryResponse.text()).toBe(201);
+    const category = await categoryResponse.json() as { id: string };
+    const categoryVersionResponse = await page.request.post(expenseApi + "/categories/" + category.id + "/versions", {
+      data: { requiresReceipt: false, effectiveFrom: date, effectiveTo: null },
+      headers: { "X-CSRF-TOKEN": await csrfToken() }
+    });
+    expect(categoryVersionResponse.status(), await categoryVersionResponse.text()).toBe(201);
+    const categoryVersion = await categoryVersionResponse.json() as { id: string };
+    const categoryPublishResponse = await page.request.post(expenseApi + "/category-versions/" + categoryVersion.id + "/publish", {
+      data: {}, headers: { "X-CSRF-TOKEN": await csrfToken() }
+    });
+    expect(categoryPublishResponse.ok(), await categoryPublishResponse.text()).toBeTruthy();
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "FEE-" + suffix, displayName: "Fee reversal source " + suffix },
+      headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": "fee-reversal-site-" + suffix }
+    });
+    expect(siteResponse.status(), await siteResponse.text()).toBe(201);
+    const site = await siteResponse.json() as { id: string };
+    const factsUrl = api + "/references/project-cost-facts?projectId=" + encodeURIComponent(project!.id);
+    const beforeFactsResponse = await page.request.get(factsUrl);
+    expect(beforeFactsResponse.ok(), await beforeFactsResponse.text()).toBeTruthy();
+    const beforeFactIds = new Set((await beforeFactsResponse.json() as Array<{ id: string }>).map(item => item.id));
+    async function createExpensePurchase(label: string) {
+      const key = "fee-owner-purchase-" + label + "-" + suffix;
+      const response = await page.request.post(api + "/sites/" + site.id + "/cash-purchases", {
+        data: { purchaseKind: "ServiceExpense", projectId: project!.id, categoryVersionId: categoryVersion.id,
+          merchantName: "Verified fee basis service " + label + " " + suffix, expenseDate: date, amount: 10000,
+          currencyCode: "EGP", paymentSource: "PettyCash", businessPurpose: "Owner-backed project fee basis",
+          idempotencyKey: key },
+        headers: { "X-CSRF-TOKEN": await csrfToken(), "Idempotency-Key": key }
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      const purchase = await response.json() as { expenseId: string; state: string; amount: number; currencyCode: string };
+      expect(purchase).toMatchObject({ state: "Finalized", amount: 10000, currencyCode: "EGP" });
+      let fact: { id: string; name: string } | undefined;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const factsResponse = await page.request.get(factsUrl);
+        expect(factsResponse.ok(), await factsResponse.text()).toBeTruthy();
+        fact = (await factsResponse.json() as Array<{ id: string; name: string }>)
+          .find(item => !beforeFactIds.has(item.id) && item.name.includes("ExpenseFinalizedV1") && item.name.includes("10000 EGP"));
+        if (fact) break;
+        await page.waitForTimeout(500);
+      }
+      expect(fact, "Owner expense did not reach the authorized Projects source picker").toBeTruthy();
+      beforeFactIds.add(fact!.id);
+      return { ...purchase, factId: fact!.id };
+    }
+    const firstOwnerPurchase = await createExpensePurchase("first");
+    const remainingOwnerPurchase = await createExpensePurchase("remaining");
+    const eligibleName = "Eligible owner expense " + suffix;
+    const remainingName = "Remaining owner expense " + suffix;
     const eligibleResponse = await createDocument("funding", {
       name: eligibleName, projectId: project!.id, contractId: contract.id,
-      details: { kind: "ManagedSpend", amount: 80000, currencyCode: "EGP", occurredOn: date, reference: eligibleName }
-    }, "fee-basis-eligible-" + suffix);
+      details: { kind: "ManagedSpend", amount: 10000, currencyCode: "EGP", occurredOn: date, reference: firstOwnerPurchase.expenseId, projectCostFactId: firstOwnerPurchase.factId }
+    }, "fee-basis-first-" + suffix);
     expect(eligibleResponse.status(), await eligibleResponse.text()).toBe(201);
     const eligible = await eligibleResponse.json() as { id: string };
-    const excludedResponse = await createDocument("funding", {
-      name: excludedName, projectId: project!.id, contractId: contract.id,
-      details: { kind: "ManagedSpend", amount: 20000, currencyCode: "EGP", occurredOn: date, reference: excludedName }
-    }, "fee-basis-excluded-" + suffix);
-    expect(excludedResponse.status(), await excludedResponse.text()).toBe(201);
+    const remainingResponse = await createDocument("funding", {
+      name: remainingName, projectId: project!.id, contractId: contract.id,
+      details: { kind: "ManagedSpend", amount: 10000, currencyCode: "EGP", occurredOn: date, reference: remainingOwnerPurchase.expenseId, projectCostFactId: remainingOwnerPurchase.factId }
+    }, "fee-basis-remaining-" + suffix);
+    expect(remainingResponse.status(), await remainingResponse.text()).toBe(201);
+    const remaining = await remainingResponse.json() as { id: string };
 
     await page.goto("/construction/certificates/new?projectId=" + encodeURIComponent(project!.id));
     await page.getByLabel("Name", { exact: true }).fill("Fee certificate " + suffix);
@@ -875,15 +930,18 @@ test.describe("Construction real stack", () => {
     await page.getByRole("option", { name: /^Management fee(?:\s|$)/ }).click();
     await expect(page.getByText("Eligible managed cost sources", { exact: true })).toBeVisible();
     const eligibleSource = page.getByRole("checkbox", { name: new RegExp(eligibleName) });
-    const excludedSource = page.getByRole("checkbox", { name: new RegExp(excludedName) });
+    const remainingSource = page.getByRole("checkbox", { name: new RegExp(remainingName) });
     await expect(eligibleSource).toBeVisible();
-    await expect(excludedSource).toBeVisible();
+    await expect(remainingSource).toBeVisible();
     await expect(page.getByLabel("Requested quantity", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("Accepted quantity", { exact: true })).toHaveCount(0);
     await screenshot(page, "14-fee-basis-sources-en.png");
     await eligibleSource.focus();
     await eligibleSource.press("Space");
     await expect(eligibleSource).toBeChecked();
+    await remainingSource.focus();
+    await remainingSource.press("Space");
+    await expect(remainingSource).toBeChecked();
     await page.getByLabel("Period start", { exact: true }).fill(date);
     await page.getByLabel("Period end", { exact: true }).fill(date);
     const saveResponse = page.waitForResponse(response => response.request().method() === "POST" &&
@@ -899,8 +957,8 @@ test.describe("Construction real stack", () => {
     expect(draftResponse.ok(), `${draftResponse.status()} ${await draftResponse.text()}`).toBeTruthy();
     const draft = await draftResponse.json() as { version: number; state: string; details: { grossAmount: number; lines: Array<{ eligibleFundingIds?: string[] }> } };
     expect(draft.state).toBe("Draft");
-    expect(draft.details.grossAmount).toBe(4000);
-    expect(draft.details.lines[0]?.eligibleFundingIds).toEqual([eligible.id]);
+    expect(draft.details.grossAmount).toBe(1000);
+    expect(draft.details.lines[0]?.eligibleFundingIds).toEqual(expect.arrayContaining([eligible.id, remaining.id]));
     await page.getByRole("button", { name: "Certify", exact: true }).click();
     const certifyDialog = page.getByRole("dialog", { name: "Certify" });
     await certifyDialog.getByRole("button", { name: "Certify", exact: true }).click();
@@ -909,8 +967,92 @@ test.describe("Construction real stack", () => {
     expect(certifiedResponse.ok()).toBeTruthy();
     const certified = await certifiedResponse.json() as { state: string; details: { grossAmount: number; ownerInvoiceId?: string | null } };
     expect(certified.state).toBe("Certified");
-    expect(certified.details.grossAmount).toBe(4000);
+    expect(certified.details.grossAmount).toBe(1000);
     expect(certified.details.ownerInvoiceId ?? null).toBeNull();
+
+    const expenseDetailResponse = await page.request.get(expenseApi + "/" + firstOwnerPurchase.expenseId);
+    expect(expenseDetailResponse.ok(), await expenseDetailResponse.text()).toBeTruthy();
+    const expenseDetail = await expenseDetailResponse.json() as { version: number; expenseState: string; accountingState: string };
+    expect(expenseDetail).toMatchObject({ expenseState: "Finalized", accountingState: "Posted" });
+    const noReverseEmail = "fin05-no-reverse-" + suffix + "@atlas.com";
+    const noReverseRole = provisionW3Role(noReverseEmail, ["expenses.read"]);
+    const browser = page.context().browser();
+    expect(browser).toBeTruthy();
+    const restrictedContext = await browser!.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL });
+    try {
+      const restrictedPage = await restrictedContext.newPage();
+      await login(restrictedPage, "en", noReverseEmail);
+      const deniedReverse = await restrictedPage.request.post(expenseApi + "/" + remainingOwnerPurchase.expenseId + "/reverse", {
+        data: { version: 1, reason: "Permission boundary acceptance" }, headers: { "X-CSRF-TOKEN": await getCsrfToken(restrictedPage) }
+      });
+      expect(deniedReverse.status()).toBe(403);
+    } finally {
+      await restrictedContext.close();
+      removeW3Role(noReverseEmail, noReverseRole);
+    }
+    const reverseRequest = { version: expenseDetail.version, reason: "Owner confirmed the EGP 10,000 supplier cost reversal" };
+    const reverseHeaders = { "X-CSRF-TOKEN": await csrfToken() };
+    const reverseResponse = await page.request.post(expenseApi + "/" + firstOwnerPurchase.expenseId + "/reverse", {
+      data: reverseRequest, headers: reverseHeaders
+    });
+    expect(reverseResponse.ok(), await reverseResponse.text()).toBeTruthy();
+    const reversedExpense = await reverseResponse.json() as { id: string; version: number; expenseState: string; accountingState: string };
+    expect(reversedExpense).toMatchObject({ id: firstOwnerPurchase.expenseId, expenseState: "Reversed", accountingState: "Reversed" });
+    const replayResponse = await page.request.post(expenseApi + "/" + firstOwnerPurchase.expenseId + "/reverse", {
+      data: { ...reverseRequest, version: reversedExpense.version }, headers: reverseHeaders
+    });
+    expect(replayResponse.ok(), await replayResponse.text()).toBeTruthy();
+    expect((await replayResponse.json() as { id: string }).id).toBe(firstOwnerPurchase.expenseId);
+    expect(executeAcceptanceAdminSql(`select count(*) from platform.outbox_message where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and causation_id='${firstOwnerPurchase.expenseId}' and message_type='ExpenseReversedV1';`)).toBe("1");
+    let correctedSources: Array<{ id: string; name: string }> = [];
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const response = await page.request.get(factsUrl);
+      expect(response.ok(), await response.text()).toBeTruthy();
+      correctedSources = await response.json() as Array<{ id: string; name: string }>;
+      if (correctedSources.some(item => item.id === remainingOwnerPurchase.factId)
+        && !correctedSources.some(item => item.id === firstOwnerPurchase.factId)) break;
+      await page.waitForTimeout(500);
+    }
+    expect(correctedSources.some(item => item.id === remainingOwnerPurchase.factId)).toBeTruthy();
+    expect(correctedSources.some(item => item.id === firstOwnerPurchase.factId)).toBeFalsy();
+
+    await page.getByRole("button", { name: "Record correction", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp("/construction/certificates/" + certificateId + "/edit\\?action=correct"));
+    await page.getByRole("textbox", { name: "Reason", exact: true }).fill("Projects confirmed the EGP 10,000 source reversal; reduce the eligible basis by that amount");
+    const originalSource = page.getByRole("checkbox", { name: new RegExp(eligibleName) });
+    await expect(originalSource).toBeVisible();
+    const correctedSource = page.getByRole("checkbox", { name: new RegExp(remainingName) });
+    await expect(correctedSource).toBeVisible();
+    if (await originalSource.isChecked()) {
+      await originalSource.focus();
+      await originalSource.press("Space");
+    }
+    if (!(await correctedSource.isChecked())) {
+      await correctedSource.focus();
+      await correctedSource.press("Space");
+    }
+    await expect(originalSource).not.toBeChecked();
+    await expect(correctedSource).toBeChecked();
+    const correctionSaveResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/certificates/" + certificateId + "/actions/correct"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const correctionSaved = await correctionSaveResponse;
+    expect(correctionSaved.status(), await correctionSaved.text()).toBe(200);
+    const correctionDraft = await correctionSaved.json() as { id: string; correctionOfId: string; details: { netAmount: number } };
+    expect(correctionDraft.correctionOfId).toBe(certificateId);
+    expect(correctionDraft.details.netAmount).toBe(500);
+    await page.waitForURL(url => url.pathname.endsWith("/certificates/" + correctionDraft.id));
+    await page.getByRole("button", { name: "Certify", exact: true }).click();
+    const correctionConfirm = page.getByRole("dialog", { name: "Certify" });
+    await correctionConfirm.getByRole("button", { name: "Certify", exact: true }).click();
+    await expect(page.getByText("Certified", { exact: true })).toBeVisible();
+    const correctedResponse = await page.request.get(api + "/certificates/" + correctionDraft.id);
+    expect(correctedResponse.ok()).toBeTruthy();
+    const correctedCertificate = await correctedResponse.json() as { correctionOfId: string; state: string; details: { netAmount: number } };
+    expect(correctedCertificate).toMatchObject({ correctionOfId: certificateId, state: "Certified", details: { netAmount: 500 } });
+    expect(correctedCertificate.details.netAmount - certified.details.grossAmount).toBe(-500);
+    expect(correctedCertificate.details.ownerInvoiceId ?? null).toBeNull();
+    await screenshot(page, "30-fee-correction-negative-500-en.png");
   });
 
   test("small contractor records an awarded subcontract and paper certificate without tender or portal", async ({ page }) => {
@@ -1304,9 +1446,10 @@ test.describe("Construction real stack", () => {
     expect(response.status()).toBe(200);
     const request = response.request().postDataJSON() as Record<string, unknown>;
     const created = await response.json() as { idempotencyKey: string; state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string; expenseState: string };
-    expect(created).toMatchObject({ state: "Paid", expenseState: "Finalized", amount: 25, currencyCode: "EGP" });
+    expect(created).toMatchObject({ state: "Finalized", expenseState: "Finalized", amount: 25, currencyCode: "EGP" });
+    expect(created.state).not.toBe("Paid");
     expect(firstRequest).toMatchObject({ idempotencyKey: created.idempotencyKey });
-    expect(committedOwnerResult).toMatchObject({ state: "Paid", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
+    expect(committedOwnerResult).toMatchObject({ state: "Finalized", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
 
     const linksResponse = await page.request.get(api + "/sites/" + site.id + "/expense-links");
     expect(linksResponse.ok()).toBeTruthy();
@@ -1320,13 +1463,14 @@ test.describe("Construction real stack", () => {
       data: request, headers: { "X-CSRF-TOKEN": replayToken }
     });
     expect(replay.ok(), await replay.text()).toBeTruthy();
-    expect(await replay.json()).toMatchObject({ state: "Paid", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
+    expect(await replay.json()).toMatchObject({ state: "Finalized", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
     const outcome = page.locator('section[aria-live="polite"]');
-    await expect(outcome).toContainText("Paid");
+    await expect(outcome).toContainText("Finalized");
     await screenshot(page, "25-cash-service-purchase-complete-en.png");
   });
 
   test("cash goods purchase completes receipt, supplier invoice and payment in the site workflow", async ({ page }) => {
+    test.setTimeout(180_000);
     await login(page, "en");
     const csrfTokenValue = await getCsrfToken(page);
     const projectsResponse = await page.request.get(api + "/references/projects");
@@ -1405,7 +1549,7 @@ test.describe("Construction real stack", () => {
     await page.getByRole("button", { name: /Receiving warehouse/ }).click();
     await page.getByRole("option", { name: warehouse!.name, exact: true }).click();
     await page.getByLabel("Actual supplier invoice number", { exact: true }).fill("CGS-INV-" + suffix);
-    await page.getByLabel("Payment amount", { exact: true }).fill(String(order.netTotal));
+    await page.getByLabel("Payment amount", { exact: true }).fill("1");
     await page.getByRole("button", { name: /Payment account/ }).click();
     await page.getByRole("option").filter({ hasText: account.name }).click();
     const submit = page.getByRole("button", { name: "Record site purchase", exact: true });

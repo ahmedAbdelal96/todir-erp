@@ -174,7 +174,7 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
                 request.CostCategory, request.OriginalCurrency, request.OriginalAmount, request.BaseCurrency, request.BaseAmount, request.ExchangeRate,
                 request.FactDate, request.IdempotencyKey, request.CorrectionOfId, request.LegalEntityId), correlationId, cancellationToken);
         return new(result.ProjectId, result.SourceModule, result.SourceType, result.SourceId, result.CostCategory, result.BaseAmount, result.BaseCurrency,
-            request.FactDate, result.Id);
+            request.FactDate, result.Id, result.CorrectionOfId, result.OriginalAmount, result.OriginalCurrency, result.State);
     }
 
     public Task<ProjectCostFactContract> RecordCostAsync(ProjectCostFactIngress request, Guid correlationId, CancellationToken cancellationToken = default) => RecordAsync(request, correlationId, cancellationToken);
@@ -193,7 +193,8 @@ public sealed class ProjectService(ProjectsRepository repository, IInvoicingSour
         var result = await repository.RecordReversalAsync(tenant, actor, projectId, sourceModule, sourceId,
             originalCurrencyAmount, originalCurrencyCode, baseAmount, baseCurrencyCode, factDate, idempotencyKey,
             correlationId, cancellationToken);
-        return result is null ? null : new(result.ProjectId, result.SourceModule, result.SourceType, result.SourceId, result.CostCategory, result.BaseAmount, result.BaseCurrency, factDate, result.Id);
+        return result is null ? null : new(result.ProjectId, result.SourceModule, result.SourceType, result.SourceId, result.CostCategory,
+            result.BaseAmount, result.BaseCurrency, factDate, result.Id, result.CorrectionOfId, result.OriginalAmount, result.OriginalCurrency, result.State);
     }
 
     public async Task RecordCommitmentAsync(ProjectCommitmentIngress request, CancellationToken cancellationToken = default)

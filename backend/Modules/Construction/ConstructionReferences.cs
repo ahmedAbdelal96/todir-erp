@@ -92,8 +92,8 @@ public static partial class ConstructionWorkspaceEndpoints
                 || await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
             var term=search?.Trim();
             var facts=await projectCosts.ListAsync(a.Tenant,projectId,cancellationToken:ct);
-            var result=facts.Where(fact=>fact.SourceModule is "expenses" or "inventory"
-                    && fact.SourceType is "ExpenseFinalizedV1" or "StockIssuedV1" or "Reversal"
+            var result=facts.Where(fact=>fact.State=="Finalized" && (fact.SourceModule is "expenses" or "inventory")
+                    && (fact.SourceType is "ExpenseFinalizedV1" or "StockIssuedV1" or "Reversal")
                     && fact.BaseAmount>0 && (fact.SourceType!="Reversal" || fact.CorrectionOfFactId is not null))
                 .Select(fact=>new ConstructionReference(fact.FactId,fact.BaseCurrency,
                     $"{fact.SourceModule} · {fact.SourceType} · {fact.OriginalAmount:0.####} {fact.OriginalCurrency} · {fact.FactDate:yyyy-MM-dd}"))

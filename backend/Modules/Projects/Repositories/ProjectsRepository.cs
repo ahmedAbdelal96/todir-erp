@@ -982,9 +982,9 @@ public sealed class ProjectsRepository(ITransactionCoordinator coordinator, ITra
     public Task<IReadOnlyList<ProjectCostFactContract>> ListCostFactsAsync(TenantId tenant, Guid projectId, DateOnly? from, DateOnly? to, CancellationToken ct) => coordinator.ExecuteAsync<IReadOnlyList<ProjectCostFactContract>>(tenant, async (context, token) =>
     {
         var result = new List<ProjectCostFactContract>();
-        await using var command = Command(context, "select id,source_module,source_type,source_id,cost_category,base_amount,base_currency,fact_date,correction_of_id,original_amount,original_currency from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and ($3::date is null or fact_date >= $3) and ($4::date is null or fact_date <= $4) order by fact_date,id", tenant.Value, projectId, Db(from), Db(to));
+        await using var command = Command(context, "select id,source_module,source_type,source_id,cost_category,base_amount,base_currency,fact_date,correction_of_id,original_amount,original_currency,state from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and ($3::date is null or fact_date >= $3) and ($4::date is null or fact_date <= $4) order by fact_date,id", tenant.Value, projectId, Db(from), Db(to));
         await using var reader = await command.ExecuteReaderAsync(token);
-        while (await reader.ReadAsync(token)) result.Add(new(projectId, reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetDecimal(5), reader.GetString(6).Trim(), reader.GetFieldValue<DateOnly>(7), reader.GetGuid(0), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetDecimal(9), reader.GetString(10).Trim()));
+        while (await reader.ReadAsync(token)) result.Add(new(projectId, reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetDecimal(5), reader.GetString(6).Trim(), reader.GetFieldValue<DateOnly>(7), reader.GetGuid(0), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.GetDecimal(9), reader.GetString(10).Trim(), reader.GetString(11)));
         return result;
     }, ct);
 
