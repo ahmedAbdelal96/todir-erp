@@ -151,6 +151,7 @@ export interface ExpenseCategoryDto {
   readonly name: string;
   readonly status: "Active" | "Archived" | string;
   readonly publishedVersionId?: string | null;
+  readonly requiresReceipt?: boolean;
 }
 
 export interface CreateExpenseCategoryRequest {

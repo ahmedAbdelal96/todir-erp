@@ -21,6 +21,19 @@ public interface IInvoicingSourceCapabilities
         Guid correlationId, CancellationToken cancellationToken = default);
 }
 
+public sealed record ConstructionSupplierInvoiceState(Guid InvoiceId, Guid LegalEntityId, Guid PartyId, Guid? BranchId,
+    string Direction, string Lifecycle, long Version, string CurrencyCode, string SupplierInvoiceNumber);
+public sealed record ConstructionSupplierInvoiceFinalization(Guid InvoiceId, string Lifecycle, string DocumentNumber,
+    Guid JournalEntryId, IReadOnlyList<Guid> OpenItemIds);
+public interface IConstructionSupplierInvoiceWorkflowCapability
+{
+    Task<ConstructionSupplierInvoiceState?> GetAsync(TenantId tenant, Guid legalEntityId, Guid invoiceId,
+        CancellationToken cancellationToken = default);
+    Task<ConstructionSupplierInvoiceFinalization> FinalizeAsync(TenantId tenant, Guid actorId, Guid membershipId,
+        Guid legalEntityId, Guid invoiceId, long version, string idempotencyKey, Guid correlationId,
+        CancellationToken cancellationToken = default);
+}
+
 public sealed record ServiceInvoiceState(Guid InvoiceId, Guid LegalEntityId, Guid PartyId, string CurrencyCode,
     string Direction, string Lifecycle, Guid? SourceDocumentId, string? SourceModule, string? SourcePurpose = null,
     string? SourceProvenanceState = null);

@@ -26,7 +26,6 @@ import { DecimalField } from "../components/decimal-field.tsx";
 import { isNonnegativeDecimal } from "../boq-import.ts";
 import { ProductPicker } from "../../catalog/public.ts";
 import type { ProductPickerSelection } from "../../catalog/public.ts";
-import { CashPurchaseDialog } from "../components/cash-purchase-dialog.tsx";
 import type { ConstructionCollection, ConstructionDetails, ConstructionDocument, ConstructionSiteExpenseLink, EstimateLine, ContractLine, CertificateLine } from "../types.ts";
 import styles from "../construction.module.css";
 
@@ -127,7 +126,6 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
   const [expenseCorrection, setExpenseCorrection] = useState<ConstructionSiteExpenseLink | null>(null);
   const [targetExpenseSiteId, setTargetExpenseSiteId] = useState("");
   const [ownerSourceDialogOpen, setOwnerSourceDialogOpen] = useState(false);
-  const [cashPurchaseOpen, setCashPurchaseOpen] = useState(false);
   const [ownerSourceKind, setOwnerSourceKind] = useState<"purchase-order" | "supplier-invoice" | "inventory-operation">("purchase-order");
   const [ownerSourceProduct, setOwnerSourceProduct] = useState<ProductPickerSelection | null>(null);
   const [ownerSourceId, setOwnerSourceId] = useState("");
@@ -366,7 +364,7 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
               <Button variant="secondary" onPress={() => { setOwnerSourceId(""); setOwnerSourceProduct(null); setOwnerSourceDialogOpen(true); }}>
                 {text("actions.linkOwnerSource")}
               </Button>}
-            {canAll("construction.finance.manage", "expenses.create") && <Button variant="secondary" onPress={() => setCashPurchaseOpen(true)}>{text("actions.recordCashPurchase")}</Button>}
+            {can("construction.finance.manage") && <Button variant="secondary" onPress={() => navigate(`/construction/sites/${encodeURIComponent(record.id)}/cash-purchase`)}>{text("actions.recordCashPurchase")}</Button>}
             {can("construction.site.create") && EXPENSES_DESTINATIONS.filter(destination => destination.id === "expenses-self-service" && isDestinationPermitted(destination, access)).map(destination => {
               const expenseParams = new URLSearchParams({ action: "new-expense", projectId: record.projectId!, constructionSiteId: record.id, constructionContext: record.name });
               return <Link key={destination.id} to={destination.path + "?" + expenseParams.toString()}>{text("actions.recordSiteExpense")}</Link>;
@@ -565,8 +563,6 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
           {linkOwnerSourceMutation.isError ? <p role="alert" className={styles.notice}>{text("messages.ownerSourceLinkFailed")}</p> : null}
         </div>
       </Dialog>
-      {collection === "sites" && record?.projectId ? <CashPurchaseDialog open={cashPurchaseOpen} onClose={() => setCashPurchaseOpen(false)}
-        entityId={entityId} siteId={id} projectId={record.projectId} scopeKey={scopeKey} /> : null}
     </ConstructionFrame>
   );
 }

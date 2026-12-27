@@ -12,7 +12,7 @@ public sealed record ExpenseActionRequest(long Version, string? Reason = null);
 public sealed record ExpenseApprovalRequest(string? Reason = null);
 public sealed record ExpenseApprovalDecisionRequest(Guid RequestId, string Decision, string? Reason = null);
 public sealed record ExpenseApprovalDto(Guid RequestId, Guid ExpenseId, string State, Guid LegalEntityId, long ResourceVersion, Guid? PolicyVersionId, Guid? DecidedBy, string? DecisionReason, DateTimeOffset CreatedAt, DateTimeOffset? DecidedAt);
-public sealed record ExpenseCategoryDto(Guid Id, Guid LegalEntityId, string Code, string Name, string Status, Guid? PublishedVersionId);
+public sealed record ExpenseCategoryDto(Guid Id, Guid LegalEntityId, string Code, string Name, string Status, Guid? PublishedVersionId, bool RequiresReceipt = true);
 public sealed record CreateExpenseCategoryRequest(Guid LegalEntityId, string Code, string Name, bool RequiresReceipt = true);
 public sealed record ExpenseCategoryVersionDto(Guid Id, Guid CategoryId, int Version, string Status, bool RequiresReceipt, decimal? ReceiptThreshold, DateOnly EffectiveFrom, DateOnly? EffectiveTo);
 public sealed record CreateExpenseCategoryVersionRequest(bool RequiresReceipt, decimal? ReceiptThreshold, DateOnly EffectiveFrom, DateOnly? EffectiveTo);

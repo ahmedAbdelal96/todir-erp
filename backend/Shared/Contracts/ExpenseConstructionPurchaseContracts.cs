@@ -9,8 +9,13 @@ public sealed record ConstructionCashPurchaseExpenseRequest(Guid LegalEntityId, 
 public sealed record ConstructionCashPurchaseExpenseResult(Guid ExpenseId, string ExpenseState, long Version,
     decimal Amount, string CurrencyCode);
 
+public sealed record ConstructionCashPurchaseExpenseFinalization(Guid ExpenseId, string ExpenseState,
+    string AccountingState, string ApprovalState, long Version, decimal Amount, string CurrencyCode);
+
 public interface IExpenseConstructionPurchaseCapability
 {
     Task<ConstructionCashPurchaseExpenseResult> CreateConstructionCashPurchaseAsync(TenantId tenant, Guid actorId,
         ConstructionCashPurchaseExpenseRequest request, CancellationToken cancellationToken = default);
+    Task<ConstructionCashPurchaseExpenseFinalization> FinalizeConstructionCashPurchaseAsync(TenantId tenant,
+        Guid legalEntityId, Guid expenseId, long version, CancellationToken cancellationToken = default);
 }

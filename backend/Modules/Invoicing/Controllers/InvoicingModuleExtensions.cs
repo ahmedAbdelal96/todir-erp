@@ -26,6 +26,7 @@ public static class InvoicingModuleExtensions
         services.AddSingleton<InvoicingSalesAnalysisSource>();
         services.AddSingleton<Shared.Contracts.Analysis.ICommercialSalesAnalysisReadCapability>(provider => provider.GetRequiredService<InvoicingSalesAnalysisSource>());
         services.AddSingleton<Shared.Contracts.Invoicing.IInvoicingSourceCapabilities>(provider => provider.GetRequiredService<InvoicingService>());
+        services.AddSingleton<Shared.Contracts.Invoicing.IConstructionSupplierInvoiceWorkflowCapability>(provider => provider.GetRequiredService<InvoicingService>());
         services.AddSingleton<Shared.Contracts.Invoicing.IServiceInvoiceReadCapability>(provider => provider.GetRequiredService<InvoicingService>());
         services.AddSingleton<Shared.Contracts.Invoicing.IPosInvoicingCapabilities>(provider => provider.GetRequiredService<InvoicingService>());
         services.AddSingleton<Shared.Contracts.Invoicing.IInvoicingCorrectionCapabilities>(provider => provider.GetRequiredService<InvoicingService>());

@@ -236,6 +236,7 @@ export interface PurchaseOrderView {
   lines: PurchaseOrderLineView[];
   createdAt: string;
   updatedAt: string;
+  projectId?: string | null;
 }
 
 export interface PurchaseOrderListItem {

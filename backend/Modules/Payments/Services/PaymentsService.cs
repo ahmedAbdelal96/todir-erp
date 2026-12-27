@@ -19,8 +19,93 @@ namespace Modules.Payments.Services;
 
 public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCapabilities directory,
     IFinanceBaseCapabilities financeBase, IPlatformOrganizationCapabilities organization, ISubledgerCapabilities subledger,
-    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability, IPaymentsSupportHandoffCapability, ICompletedPaymentSourceReader
+    IDirectoryPartyRoleCapabilities partyRoles, IReferencePaymentProvider referenceProvider, IProviderSecretResolver providerSecrets) : IPosPaymentCapabilities, IInternalTransferCapability, IPaymentChequeReadCapability, IBankOriginatedPaymentCapability, ITransactionalPaymentReconciliationReadCapability, ITransactionalPaymentAccountCompatibilityCapability, IPaymentsSupportHandoffCapability, ICompletedPaymentSourceReader, IConstructionSupplierPaymentCapability
 {
+    public async Task<ConstructionSupplierPaymentResult> PayInvoiceAsync(TenantId tenant, Guid actorId, Guid membershipId,
+        Guid correlationId, ConstructionSupplierPaymentRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Amount <= 0m || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 180)
+            throw new PaymentException("payments.supplier_payment_request_invalid", "A positive amount and valid idempotency key are required.");
+        if (!Enum.TryParse<PaymentMethod>(request.Method, true, out var method) || !Enum.IsDefined(method))
+            throw new PaymentException("payments.method_invalid", "A supported payment method is required.");
+        var draft = await CreateDraftAsync(tenant, actorId, membershipId, correlationId,
+            new CreatePaymentRequest(request.LegalEntityId, request.BranchId, PaymentType.SupplierPayment,
+                request.SupplierPartyId, request.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                request.CurrencyCode, method, request.PaymentAccountId, request.PaymentDate, request.PostingDate, null,
+                null, null, request.SupplierReference, "Invoicing", request.SupplierInvoiceId.ToString("D")),
+            request.IdempotencyKey, cancellationToken);
+        var completed = draft.State == PaymentBusinessState.Completed ? draft
+            : await CompleteManualAsync(tenant, actorId, membershipId, request.LegalEntityId, draft.Id,
+                request.IdempotencyKey + ":complete", correlationId, cancellationToken);
+        if (completed.Type != PaymentType.SupplierPayment || completed.PartyId != request.SupplierPartyId
+            || completed.SourceType != "Invoicing" || completed.SourceReference != request.SupplierInvoiceId.ToString("D"))
+            throw new PaymentException("payments.idempotency_conflict", "This payment key is already bound to another supplier invoice.");
+        var paymentSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant, new(request.LegalEntityId), "Payment", completed.Id, cancellationToken);
+        var alreadyApplied = paymentSettlement is null ? 0m : decimal.Parse(paymentSettlement.SettledAmount,
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
+        var invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Invoice",
+            request.SupplierInvoiceId,cancellationToken);
+        var invoiceFullySettled = invoiceSettlement is not null
+            && decimal.TryParse(invoiceSettlement.OpenAmount,System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture,out var currentInvoiceOpen) && currentInvoiceOpen == 0m;
+        if (alreadyApplied >= request.Amount)
+            return new(completed.Id, completed.State.ToString(), request.SupplierInvoiceId,
+                invoiceFullySettled ? "Applied" : "PartiallyApplied", completed.Amount, completed.CurrencyCode);
+          var invoiceItems = new List<Shared.Contracts.Subledger.PartyOpenItemResult>();
+          if (request.PayableOpenItemIds is { Count: > 0 })
+          {
+              foreach (var openItemId in request.PayableOpenItemIds.Distinct())
+              {
+                  var item = await subledger.GetOpenItemAsync(tenant,new(request.LegalEntityId),openItemId,cancellationToken);
+                  if (item is not null) invoiceItems.Add(item);
+              }
+          }
+          else
+          {
+              var openItems = await subledger.ListOpenItemsAsync(tenant, new(new(request.LegalEntityId), request.SupplierPartyId,
+                  SubledgerDirectionContract.Payable, true, 200, null, Search: request.SupplierReference,
+                  CurrencyCode: request.CurrencyCode, Sort:"dueDateDesc"), cancellationToken);
+              invoiceItems.AddRange(openItems.Items.Where(item => item.SourceType == "Invoice"
+                  && item.SourceReference == request.SupplierInvoiceId.ToString("D")
+                  && item.PartyId == request.SupplierPartyId
+                  && string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)));
+          }
+          var finalizationProvidedItems = request.PayableOpenItemIds is { Count: > 0 };
+          var eligibleInvoiceItems = invoiceItems.Where(item => (finalizationProvidedItems || (item.SourceType == "Invoice"
+              && item.SourceReference == request.SupplierInvoiceId.ToString("D")))
+              && item.PartyId == request.SupplierPartyId
+              && item.Direction == SubledgerDirectionContract.Payable
+              && string.Equals(item.TransactionCurrency, request.CurrencyCode, StringComparison.OrdinalIgnoreCase)).ToArray();
+          var remaining = eligibleInvoiceItems.Sum(item => decimal.Parse(item.OpenTransactionAmount,
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture));
+        var toApply = request.Amount - alreadyApplied;
+          if (eligibleInvoiceItems.Length == 0 || remaining <= 0m || toApply > remaining)
+            throw new PaymentException("payments.supplier_invoice_balance_unavailable", "The supplier invoice has no matching payable balance for this payment.");
+        var unapplied = toApply;
+        var lines = new List<ApplyPaymentLineRequest>();
+          foreach (var item in eligibleInvoiceItems.OrderBy(item => item.DueDate).ThenBy(item => item.Id))
+        {
+            if (unapplied <= 0m) break;
+            var available = decimal.Parse(item.OpenTransactionAmount, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture);
+            var applied = Math.Min(unapplied, available);
+            if (applied <= 0m) continue;
+            lines.Add(new(item.Id, applied.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            unapplied -= applied;
+        }
+        if (unapplied != 0m) throw new PaymentException("payments.supplier_invoice_balance_changed", "The supplier invoice balance changed during payment. Refresh before retrying.");
+        await ApplyToPaymentAsync(tenant, actorId, membershipId, correlationId, request.LegalEntityId,
+            request.BranchId, completed.Id, new ApplyPaymentRequest(request.PaymentDate, request.PaymentDate, lines),
+            request.IdempotencyKey + ":apply", cancellationToken);
+        invoiceSettlement = await subledger.GetSourceSettlementSummaryAsync(tenant,new(request.LegalEntityId),"Invoice",
+            request.SupplierInvoiceId,cancellationToken);
+        var applicationState = invoiceSettlement is not null
+            && decimal.TryParse(invoiceSettlement.OpenAmount,System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture,out var invoiceOpen) && invoiceOpen == 0m
+            ? "Applied" : "PartiallyApplied";
+        return new(completed.Id, completed.State.ToString(), request.SupplierInvoiceId,
+            applicationState, completed.Amount, completed.CurrencyCode);
+    }
     public Task<CompletedPaymentPage> SearchCompletedReceiptsAsync(TenantId tenant, Guid legalEntityId, Guid? partyId,
         string? search, int page, int pageSize, CancellationToken cancellationToken = default)
         => repository.SearchCompletedReceiptsAsync(tenant, legalEntityId, partyId, search, page, pageSize, cancellationToken);

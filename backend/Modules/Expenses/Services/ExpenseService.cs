@@ -15,6 +15,22 @@ public sealed class ExpenseService(ExpenseRepository repository) : Shared.Contra
             null, "ConstructionCashPurchase", false, null, request.IdempotencyKey), cancellationToken);
         return new(expense.Id, expense.ExpenseState, expense.Version, expense.Amount, expense.CurrencyCode);
     }
+    public async Task<Shared.Contracts.Expenses.ConstructionCashPurchaseExpenseFinalization> FinalizeConstructionCashPurchaseAsync(
+        TenantId tenant, Guid legalEntityId, Guid expenseId, long version, CancellationToken cancellationToken = default)
+    {
+        var expense = await repository.GetAsync(tenant, legalEntityId, expenseId, cancellationToken)
+            ?? throw new ExpenseRepositoryException("expenses.expense_not_found");
+        if (expense.ProjectId is null || expense.EmployeeId is not null)
+            throw new ExpenseRepositoryException("expenses.construction_purchase_scope_invalid");
+        if (expense.ExpenseState == "Draft")
+            expense = await repository.TransitionAsync(tenant, legalEntityId, expenseId,
+                new ExpenseActionRequest(version), "submit", cancellationToken);
+        if (expense.ExpenseState == "Submitted" && expense.ApprovalState is "Approved" or "NotRequired")
+            expense = await repository.TransitionAsync(tenant, legalEntityId, expenseId,
+                new ExpenseActionRequest(expense.Version), "finalize", cancellationToken);
+        return new(expense.Id, expense.ExpenseState, expense.AccountingState, expense.ApprovalState,
+            expense.Version, expense.Amount, expense.CurrencyCode);
+    }
     public async Task<Shared.Contracts.Expenses.ExpenseConstructionSourceReference?> FindAsync(TenantId tenantId, Guid legalEntityId, Guid expenseId, CancellationToken cancellationToken = default)
     {
         var expense = await repository.GetAsync(tenantId, legalEntityId, expenseId, cancellationToken);

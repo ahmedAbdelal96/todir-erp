@@ -32,8 +32,25 @@ public sealed class InvoicingService(
     ITransactionalSubledgerOpenItemCapability subledgerPosting,
     IPlatformOrganizationCapabilities organization,
         TimeProvider clock,
-    ITransactionalPlanningBudgetControlCapability? budgetControl = null) : IInvoicingSourceCapabilities, IServiceInvoiceReadCapability, IPosInvoicingCapabilities, IInvoicingCorrectionCapabilities, IInvoiceComplianceSnapshotCapability, IInvoiceFileReferenceCapability
+    ITransactionalPlanningBudgetControlCapability? budgetControl = null) : IInvoicingSourceCapabilities, IServiceInvoiceReadCapability, IPosInvoicingCapabilities, IInvoicingCorrectionCapabilities, IInvoiceComplianceSnapshotCapability, IInvoiceFileReferenceCapability, IConstructionSupplierInvoiceWorkflowCapability
 {
+    public async Task<ConstructionSupplierInvoiceState?> GetAsync(TenantId tenant, Guid legalEntityId, Guid invoiceId,
+        CancellationToken cancellationToken = default)
+    {
+        var invoice = await repository.GetAggregateAsync(tenant, legalEntityId, invoiceId, cancellationToken);
+        return invoice is null ? null : new(invoice.Id, invoice.LegalEntityId, invoice.PartyId, invoice.BranchId,
+            invoice.Direction.ToString(), invoice.Lifecycle.ToString(), invoice.Version, invoice.CurrencyCode,
+            invoice.SupplierInvoiceNumber ?? string.Empty);
+    }
+
+    public async Task<ConstructionSupplierInvoiceFinalization> FinalizeAsync(TenantId tenant, Guid actorId, Guid membershipId,
+        Guid legalEntityId, Guid invoiceId, long version, string idempotencyKey, Guid correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await FinalizeAsync(tenant, actorId, membershipId, invoiceId, legalEntityId,
+            new InvoiceFinalizationRequest(version, idempotencyKey), correlationId, cancellationToken);
+        return new(result.InvoiceId, result.Lifecycle, result.DocumentNumber, result.JournalEntryId, result.OpenItemIds);
+    }
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     public async Task<Guid> CreateDraftAsync(TenantId tenant, Guid actorId, Guid membershipId, CreateInvoiceDraftRequest request, InvoiceDirection direction, Guid correlationId, CancellationToken ct)
         => await CreateDraftCoreAsync(tenant, actorId, membershipId, request, direction, null, correlationId, ct);

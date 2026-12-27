@@ -11,6 +11,7 @@ const DocumentPage = lazyNamed(() => import("./pages/document-page.tsx"), "Const
 const EditorPage = lazyNamed(() => import("./pages/editor-page.tsx"), "ConstructionEditorPage");
 const StatementsPage = lazyNamed(() => import("./pages/statements-page.tsx"), "ConstructionStatementsPage");
 const PortfolioPage = lazyNamed(() => import("./pages/portfolio-page.tsx"), "ConstructionPortfolioPage");
+const CashPurchaseWorkspace = lazyNamed(() => import("./pages/cash-purchase-workspace.tsx"), "ConstructionCashPurchaseWorkspace");
 
 const navigation = {
   id: "construction", moduleIds: ["construction"], path: "/construction", navigationKey: "construction",
@@ -45,6 +46,7 @@ export const constructionRoutes: ModuleRouteRegistration = {
     { path: "construction", element: <ModuleRootRoute module={navigation} overviewPermission={collectionPermissions.sites.read} defaultElement={<RegisterPage collection="sites" />} /> },
     { path: "construction/statements", element: guard(<StatementsPage />, { allOf: ["construction.statement.read", "projects.read"] }, "read") },
     { path: "construction/portfolio", element: guard(<PortfolioPage />, { allOf: ["construction.statement.read", "projects.read"] }, "read") },
+    { path: "construction/sites/:id/cash-purchase", element: guard(<CashPurchaseWorkspace />, "construction.finance.manage", "mutation") },
     ...constructionCollections.flatMap(collection => {
       const permissions = collectionPermissions[collection];
       const path = "construction/" + collection;

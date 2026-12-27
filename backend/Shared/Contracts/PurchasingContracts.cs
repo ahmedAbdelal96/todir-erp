@@ -43,6 +43,29 @@ public interface IPurchasingReadCapabilities
         string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 }
 
+public sealed record ConstructionPurchaseOrderLine(Guid Id, Guid? ProductVariantId, Guid? UnitOfMeasureId,
+    string? UnitCode, string Description, decimal OrderedQuantity, decimal ReceivedQuantity, decimal UnitPrice);
+public sealed record ConstructionPurchaseOrderSnapshot(Guid Id, Guid LegalEntityId, Guid? ProjectId, Guid SupplierPartyId,
+    string CurrencyCode, string State, string ReceiptState, long Version, IReadOnlyList<ConstructionPurchaseOrderLine> Lines);
+public sealed record ConstructionReceiptLine(Guid PurchaseOrderLineId, Guid ProductVariantId, Guid WarehouseId,
+    Guid? LocationId, Guid UnitOfMeasureId, decimal Quantity);
+public sealed record ConstructionReceiptRequest(Guid LegalEntityId, Guid PurchaseOrderId, long Version, string IdempotencyKey,
+    DateOnly OperationalDate, DateOnly PostingDate, IReadOnlyList<ConstructionReceiptLine> Lines);
+public sealed record ConstructionReceiptResult(Guid PurchaseOrderId, IReadOnlyList<Guid> ReceiptIds, long Version, string ReceiptState);
+public sealed record ConstructionSupplierInvoiceRequest(Guid LegalEntityId, Guid PurchaseOrderId, long Version,
+    string IdempotencyKey, DateOnly DocumentDate, string SupplierInvoiceNumber, IReadOnlyList<(Guid PurchaseOrderLineId, decimal Quantity)> Lines);
+
+/// <summary>Purchasing-owned commands used by the Construction site cash-purchase workflow.</summary>
+public interface IConstructionPurchaseWorkflowCapability
+{
+    Task<ConstructionPurchaseOrderSnapshot?> GetPurchaseOrderAsync(TenantId tenant, Guid legalEntityId, Guid purchaseOrderId,
+        CancellationToken cancellationToken = default);
+    Task<ConstructionReceiptResult> ReceiveAsync(TenantId tenant, Guid actorId, Guid legalEntityId,
+        ConstructionReceiptRequest request, Guid correlationId, CancellationToken cancellationToken = default);
+    Task<Guid> CreateSupplierInvoiceAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid legalEntityId,
+        ConstructionSupplierInvoiceRequest request, Guid correlationId, CancellationToken cancellationToken = default);
+}
+
 public sealed record ApprovedPurchaseOrderSource(Guid PurchaseOrderId, Guid LegalEntityId, Guid? ProjectId, Guid SupplierPartyId,
     string CurrencyCode, IReadOnlyList<ApprovedPurchaseOrderSourceLine> Lines);
 public sealed record LinkedPurchaseInvoiceSource(Guid InvoiceId, Guid PurchaseOrderId, Guid LegalEntityId, Guid? ProjectId,

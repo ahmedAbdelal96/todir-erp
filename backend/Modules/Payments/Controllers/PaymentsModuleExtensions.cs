@@ -24,6 +24,7 @@ public static class PaymentsModuleExtensions
         services.AddSingleton<PaymentsRepository>();
         services.AddSingleton<PaymentsService>();
         services.AddSingleton<Shared.Contracts.Support.IPaymentsSupportHandoffCapability>(provider => provider.GetRequiredService<PaymentsService>());
+        services.AddSingleton<IConstructionSupplierPaymentCapability>(provider => provider.GetRequiredService<PaymentsService>());
         services.AddSingleton<IPosPaymentCapabilities>(provider => provider.GetRequiredService<PaymentsService>());
         services.AddSingleton<IPaymentChequeReadCapability>(provider => provider.GetRequiredService<PaymentsService>());
         services.AddSingleton<ICompletedPaymentSourceReader>(provider => provider.GetRequiredService<PaymentsService>());

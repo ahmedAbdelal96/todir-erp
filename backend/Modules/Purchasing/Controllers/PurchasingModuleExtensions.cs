@@ -23,6 +23,7 @@ public static class PurchasingModuleExtensions
         services.AddSingleton<Shared.Contracts.Planning.IPlanningOwnerReconciliationSource>(p => p.GetRequiredService<Repositories.PurchasingOwnerReconciliationSource>());
         services.AddSingleton<PurchasingService>();
         services.AddSingleton<Shared.Contracts.Purchasing.IPurchasingSourceCapabilities>(p => p.GetRequiredService<PurchasingService>());
+        services.AddSingleton<Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability>(p => p.GetRequiredService<PurchasingService>());
         services.AddSingleton<Shared.Contracts.Purchasing.IPurchasingFixedAssetCapabilities>(p => p.GetRequiredService<PurchasingService>());
         services.AddSingleton<Shared.Contracts.Purchasing.IPurchasingReadCapabilities>(p => p.GetRequiredService<PurchasingService>());
         services.AddSingleton<Shared.Contracts.Purchasing.IManufacturingSubcontractSourceCapabilities>(p => p.GetRequiredService<PurchasingService>());

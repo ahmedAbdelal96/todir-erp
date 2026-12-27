@@ -26,8 +26,39 @@ public sealed class PurchasingService(
     IInventoryPurchasingCapabilities? inventory = null,
   Shared.Contracts.Quality.IQualityReceivingCapabilities? quality = null,
     IInvoicingCorrectionCapabilities? corrections = null,
-    IConstructionCertificateSourceReader? construction = null) : Shared.Contracts.Purchasing.IPurchasingSourceCapabilities, Shared.Contracts.Purchasing.IPurchasingFixedAssetCapabilities, Shared.Contracts.Purchasing.IPurchasingReadCapabilities, Shared.Contracts.Purchasing.IPurchasingLandedCostCapabilities, Shared.Contracts.Purchasing.IManufacturingSubcontractSourceCapabilities, Shared.Contracts.ManufacturingPlanning.IManufacturingSupplyCapabilities
+    IConstructionCertificateSourceReader? construction = null) : Shared.Contracts.Purchasing.IPurchasingSourceCapabilities, Shared.Contracts.Purchasing.IPurchasingFixedAssetCapabilities, Shared.Contracts.Purchasing.IPurchasingReadCapabilities, Shared.Contracts.Purchasing.IPurchasingLandedCostCapabilities, Shared.Contracts.Purchasing.IManufacturingSubcontractSourceCapabilities, Shared.Contracts.ManufacturingPlanning.IManufacturingSupplyCapabilities, Shared.Contracts.Purchasing.IConstructionPurchaseWorkflowCapability
 {
+    public async Task<Shared.Contracts.Purchasing.ConstructionPurchaseOrderSnapshot?> GetPurchaseOrderAsync(TenantId tenant,
+        Guid legalEntityId, Guid purchaseOrderId, CancellationToken cancellationToken = default)
+    {
+        var order = await repository.GetAsync(tenant, legalEntityId, purchaseOrderId, true, cancellationToken);
+        if (order is null) return null;
+        return new(order.Id, order.LegalEntityId, order.ProjectId, order.SupplierPartyId, order.CurrencyCode, order.State,
+            order.ReceiptState, order.Version, order.Lines.Select(line => new Shared.Contracts.Purchasing.ConstructionPurchaseOrderLine(
+                line.Id, line.ProductVariantId, line.UnitOfMeasureId, line.UnitCode, line.Description, line.OrderedQuantity,
+                line.ReceivedQuantity, line.UnitPrice)).ToArray());
+    }
+
+    public async Task<Shared.Contracts.Purchasing.ConstructionReceiptResult> ReceiveAsync(TenantId tenant, Guid actorId,
+        Guid legalEntityId, Shared.Contracts.Purchasing.ConstructionReceiptRequest request, Guid correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await ReceiveAsync(tenant, actorId, legalEntityId, request.PurchaseOrderId,
+            new ReceivePurchaseOrderRequest(legalEntityId, request.Version, request.IdempotencyKey, request.OperationalDate,
+                request.PostingDate, request.Lines.Select(line => new PurchaseReceiptLineRequest(line.PurchaseOrderLineId,
+                    line.ProductVariantId, line.WarehouseId, line.LocationId, line.UnitOfMeasureId, line.Quantity)).ToArray()),
+            correlationId, cancellationToken);
+        return new(result.PurchaseOrderId, result.ReceiptIds, result.Version, result.ReceiptState);
+    }
+
+    public Task<Guid> CreateSupplierInvoiceAsync(TenantId tenant, Guid actorId, Guid membershipId, Guid legalEntityId,
+        Shared.Contracts.Purchasing.ConstructionSupplierInvoiceRequest request, Guid correlationId,
+        CancellationToken cancellationToken = default) => CreateSupplierInvoiceAsync(tenant, actorId, membershipId,
+        legalEntityId, request.PurchaseOrderId, new CreateSupplierInvoiceRequest(request.Version, request.IdempotencyKey,
+            request.DocumentDate, request.DocumentDate, request.DocumentDate, request.SupplierInvoiceNumber,
+            request.Lines.Select(line => new PurchaseInvoiceLineRequest(line.PurchaseOrderLineId, line.Quantity)).ToArray()),
+        correlationId, cancellationToken);
+
     public Task<Shared.Contracts.Purchasing.ApprovedPurchaseOrderPage> SearchApprovedProjectOrdersAsync(TenantId tenantId,
         Guid legalEntityId, Guid projectId, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
         => repository.SearchApprovedProjectOrdersAsync(tenantId, legalEntityId, projectId, search, page, pageSize, cancellationToken);

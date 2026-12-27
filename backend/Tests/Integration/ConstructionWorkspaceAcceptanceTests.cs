@@ -38,25 +38,120 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             "cash-service-site-" + Guid.CreateVersion7().ToString("N"),
             new(project, "CS-" + Guid.CreateVersion7().ToString("N")[..8], "Cash service acceptance site"),
             Guid.CreateVersion7(), CancellationToken.None);
-        var category = (Guid)(await ScalarAsync(connection, "select v.id from business_expenses.expense_category_version v join business_expenses.expense_category c on c.tenant_id=v.tenant_id and c.id=v.category_id where v.tenant_id=$1 and c.legal_entity_id=$2 and v.status='Published' order by v.effective_from desc limit 1", AtlasTenant.Value, AtlasEntity))!;
+        var expenses = factory.Services.GetRequiredService<ExpenseRepository>();
+        var category = await expenses.CreateCategoryAsync(AtlasTenant,
+            new CreateExpenseCategoryRequest(AtlasEntity,"UX10-SVC-"+Guid.CreateVersion7().ToString("N")[..8],"UX10 service purchase",false),CancellationToken.None);
+        var categoryVersion = await expenses.CreateCategoryVersionAsync(AtlasTenant,AtlasEntity,category.Id,
+            new CreateExpenseCategoryVersionRequest(false,null,DateOnly.FromDateTime(DateTime.UtcNow.Date),null),CancellationToken.None);
+        categoryVersion = await expenses.PublishCategoryVersionAsync(AtlasTenant,AtlasEntity,categoryVersion.Id,
+            new PublishExpenseCategoryVersionRequest(),CancellationToken.None);
         var key = "cash-service-" + Guid.CreateVersion7().ToString("N");
-        var request = new ConstructionCashPurchaseRequest("ServiceExpense", project, category, "Concrete test service",
+        var request = new ConstructionCashPurchaseRequest("ServiceExpense", project, categoryVersion.Id, "Concrete test service",
             DateOnly.FromDateTime(DateTime.UtcNow), 875.25m, "EGP", "PettyCash", "Concrete quality testing", key);
         var first = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
             actor.MembershipId, request, key, CancellationToken.None);
+        Assert.Equal("Paid", first.State);
         var replay = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
             actor.MembershipId, request, key, CancellationToken.None);
-        Assert.Equal("OwnerCreated", first.State);
+        Assert.Equal("Paid", first.State);
+        Assert.Equal("Finalized", first.ExpenseState);
         Assert.Equal(first.ExpenseId, replay.ExpenseId);
         Assert.Equal(first.SiteExpenseLinkId, replay.SiteExpenseLinkId);
         Assert.Equal(875.25m, replay.Amount);
         Assert.Equal("EGP", replay.CurrencyCode);
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(*) from business_expenses.expense where tenant_id=$1 and legal_entity_id=$2 and id=$3 and expense_state='Finalized' and accounting_state='Posted'",
+            AtlasTenant.Value, AtlasEntity, first.ExpenseId!.Value));
         var links = await transitions.ListExpenseLinksAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
             actor.MembershipId, true, CancellationToken.None);
         Assert.Single(links, item => item.ExpenseId == first.ExpenseId && item.Amount == 875.25m);
         var conflict = await Assert.ThrowsAsync<ConstructionException>(() => transitions.CreateCashPurchaseAsync(AtlasTenant,
             AtlasEntity, site.Id, actor.ActorId, actor.MembershipId, request with { Amount = 876m }, key, CancellationToken.None));
         Assert.Equal("construction.idempotency_conflict", conflict.Code);
+        var otherSite = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "cash-service-other-site-" + Guid.CreateVersion7().ToString("N"), new(project, "CO-" + Guid.CreateVersion7().ToString("N")[..8], "Other cash service site"),
+            Guid.CreateVersion7(), CancellationToken.None);
+        var crossSite = await Assert.ThrowsAsync<ConstructionException>(() => transitions.CreateCashPurchaseAsync(AtlasTenant,
+            AtlasEntity, otherSite.Id, actor.ActorId, actor.MembershipId, request, key, CancellationToken.None));
+        Assert.Equal("construction.idempotency_site_conflict", crossSite.Code);
+    }
+
+    [Fact(DisplayName = "Construction goods cash purchase resumes receipt, supplier invoice and supplier payment once")]
+    public async Task ConstructionGoodsCashPurchaseCompletesOwnerChainAndReplays()
+    {
+        var connection = RequireConnection();
+        using var factory = CreateFactory(connection);
+        var actor = await FindAdminActorMembershipAsync(connection, AtlasTenant);
+        var transitions = factory.Services.GetRequiredService<ConstructionSiteTransitions>();
+        var sites = factory.Services.GetRequiredService<ConstructionSiteService>();
+        var purchasing = factory.Services.GetRequiredService<Modules.Purchasing.Services.PurchasingService>();
+        var payments = factory.Services.GetRequiredService<PaymentsService>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var project = (Guid)(await ScalarAsync(connection,
+            "select id from business_projects.project where tenant_id=$1 and legal_entity_id=$2 and project_number='PRJ-C01'",
+            AtlasTenant.Value, AtlasEntity))!;
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var site = await sites.CreateAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId,
+            "cash-goods-site-" + suffix, new(project, "CG-" + suffix[..8], "Cash goods acceptance site"), Guid.CreateVersion7(), CancellationToken.None);
+        var supplier = await FindPartyAsync(connection, AtlasTenant, "Supplier");
+        var warehouse = await ReadInventoryWarehouseAsync(connection, AtlasTenant, AtlasEntity);
+        var productVariantId = (Guid)(await ScalarAsync(connection,
+            "select id from foundation_catalog.product_variant where tenant_id=$1 and sku='EG-2-0001' and status='Active'",
+            AtlasTenant.Value))!;
+        var productUom = (Guid)(await ScalarAsync(connection,
+            "select uom_id from foundation_catalog.product_uom where tenant_id=$1 and variant_id=$2 and is_base and status='Active' order by effective_from desc limit 1",
+            AtlasTenant.Value,productVariantId))!;
+        var productUnitCode = (string)(await ScalarAsync(connection,
+            "select code from foundation_catalog.uom where tenant_id=$1 and id=$2 and status='Active'",
+            AtlasTenant.Value,productUom))!;
+        var orderId = await purchasing.CreateAsync(AtlasTenant, actor.ActorId,
+            new Modules.Purchasing.DTOs.CreatePurchaseOrderRequest(AtlasEntity, null, supplier, "EGP", today, null, false,
+                [new Modules.Purchasing.DTOs.PurchaseOrderLineRequest(productVariantId, productUom, productUnitCode, "Construction site materials", 2m, 125m, "Approved construction goods cost")],
+                ProjectId: project), true, Guid.CreateVersion7(), CancellationToken.None);
+        var order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.NotNull(order);
+        await purchasing.ApproveAsync(AtlasTenant,actor.ActorId,AtlasEntity,orderId,
+            new Modules.Purchasing.DTOs.PurchaseOrderCommandRequest(order!.Version,"ux10-approve-"+suffix),Guid.CreateVersion7(),CancellationToken.None);
+        order = await purchasing.GetAsync(AtlasTenant, AtlasEntity, orderId, true, CancellationToken.None);
+        Assert.Equal("Approved",order!.State);
+        var account = await payments.CreateAccountAsync(AtlasTenant, actor.ActorId, actor.MembershipId,
+            new(AtlasEntity, null, "CG-BANK-" + suffix[..8], "Construction goods payment account", PaymentAccountType.Bank,
+                "SingleCurrency", "EGP", "Acceptance bank", "Acceptance account", "****1234", null), Guid.CreateVersion7(), CancellationToken.None);
+        var key = "cash-goods-" + suffix;
+        var request = new ConstructionCashPurchaseRequest("Goods", project, null, "Supplier goods purchase", today,
+            250m, "EGP", "SupplierPayment", "Construction materials", key, orderId, "CG-INV-" + suffix[..10], null,
+            [new(order!.Lines.Single().Id, 2m, warehouse.WarehouseId, warehouse.LocationId)], account.Id, "BankTransfer", today);
+        var first = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        Assert.True(first.State == "PendingPayment", $"Goods purchase stopped at {first.State} with {first.AttentionCode}; receipt={first.ReceiptIds?.Count}; invoice={first.InvoiceState}; payment={first.PaymentState}");
+        Assert.Equal("Completed",first.PaymentState);
+        Assert.Equal("PartiallyApplied",first.PaymentApplicationState);
+        var replay = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
+            actor.MembershipId, request, key, CancellationToken.None);
+        Assert.True(replay.State == "PendingPayment",$"Replay stopped at {replay.State} with {replay.AttentionCode}");
+        Assert.Equal("PendingPayment", first.State);
+        Assert.Equal("Finalized", first.InvoiceState);
+        Assert.Equal("Completed", first.PaymentState);
+        Assert.NotNull(first.SupplierInvoiceId);
+        Assert.NotNull(first.PaymentId);
+        Assert.NotEmpty(first.ReceiptIds!);
+        Assert.Equal(first.PaymentId, replay.PaymentId);
+        Assert.Equal(first.PaymentApplicationState,replay.PaymentApplicationState);
+        Assert.Equal(first.SupplierInvoiceId, replay.SupplierInvoiceId);
+        Assert.Equal(first.ReceiptIds, replay.ReceiptIds);
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(*) from finance_payments.payment where tenant_id=$1 and legal_entity_id=$2 and id=$3 and payment_type='SupplierPayment' and business_state='Completed' and source_type='Invoicing' and source_reference=$4",
+            AtlasTenant.Value, AtlasEntity, first.PaymentId!.Value, first.SupplierInvoiceId!.Value.ToString("D")));
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(*) from business_invoicing.invoice where tenant_id=$1 and legal_entity_id=$2 and id=$3 and lifecycle_state='Finalized' and supplier_invoice_number=$4",
+            AtlasTenant.Value, AtlasEntity, first.SupplierInvoiceId!.Value, request.SupplierInvoiceNumber!));
+        Assert.Equal(1L, await ScalarAsync(connection,
+            "select count(distinct receipt_id) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3",
+            AtlasTenant.Value, AtlasEntity, orderId));
+        var sourceLinks = await transitions.ListOwnerSourceLinksAsync(AtlasTenant,AtlasEntity,site.Id,actor.ActorId,actor.MembershipId,
+            true,true,true,CancellationToken.None);
+        foreach(var receiptId in first.ReceiptIds!)
+            Assert.Contains(sourceLinks,link=>link.SourceModule=="inventory" && link.SourceType=="inventory-operation" && link.SourceId==receiptId);
     }
 
     [Fact(DisplayName = "Shared contract handover excludes unscoped retention when two sites have linked certificates")]

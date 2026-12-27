@@ -27,6 +27,12 @@ async function login(page: Page, language: "ar" | "en", email = "admin@atlas.com
   expect(response.status()).toBe(200);
 }
 
+async function getCsrfToken(page: Page): Promise<string> {
+  const response = await page.request.get("/api/v1/auth/csrf");
+  const { token } = await response.json() as { token: string };
+  return token;
+}
+
 function executeAcceptanceAdminSql(sql: string): string {
   const connection = process.env.TODIR_P04_ADMIN_CONNECTION;
   const container = process.env.TODIR_ACCEPTANCE_TEST_CONTAINER;
@@ -1238,6 +1244,22 @@ test.describe("Construction real stack", () => {
     const project = projects.find(item => item.code === "PRJ-C01");
     expect(project).toBeTruthy();
     const suffix = Date.now().toString().slice(-8);
+    const categoryResponse = await page.request.post("/api/v1/expenses/legal-entities/" + entityId + "/categories", {
+      data: { legalEntityId: entityId, code: "UX10-SVC-" + suffix, name: "Cash service " + suffix, requiresReceipt: false },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(categoryResponse.status(), await categoryResponse.text()).toBe(201);
+    const expenseCategory = await categoryResponse.json() as { id: string };
+    const versionResponse = await page.request.post("/api/v1/expenses/legal-entities/" + entityId + "/categories/" + expenseCategory.id + "/versions", {
+      data: { requiresReceipt: false, receiptThreshold: null, effectiveFrom: new Date().toISOString().slice(0, 10), effectiveTo: null },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(versionResponse.status(), await versionResponse.text()).toBe(201);
+    const version = await versionResponse.json() as { id: string };
+    const publishResponse = await page.request.post("/api/v1/expenses/legal-entities/" + entityId + "/category-versions/" + version.id + "/publish", {
+      data: {}, headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(publishResponse.ok(), await publishResponse.text()).toBeTruthy();
     const csrf = await page.request.get("/api/v1/auth/csrf");
     const { token } = await csrf.json() as { token: string };
     const siteResponse = await page.request.post(api + "/sites", {
@@ -1247,35 +1269,35 @@ test.describe("Construction real stack", () => {
     expect(siteResponse.status()).toBe(201);
     const site = await siteResponse.json() as { id: string; projectId: string };
 
-    await page.goto("/construction/sites/" + site.id);
-    await page.getByRole("button", { name: "Record cash service purchase", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Merchant or provider", { exact: true }).fill("Concrete testing service");
-    await dialog.getByLabel("Date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
-    await dialog.getByLabel("Amount", { exact: true }).fill("875.25");
-    await dialog.getByLabel("Currency", { exact: true }).fill("EGP");
-    await dialog.getByRole("button", { name: /Select an option.*Category/ }).click();
-    const category = page.getByRole("listbox", { name: "Category*" }).getByRole("option").first();
+    await page.goto("/construction/sites/" + site.id + "/cash-purchase");
+    await page.getByRole("button", { name: "Goods purchase Purchase type", exact: true }).click();
+    await page.getByRole("option", { name: "Non-stock service", exact: true }).click();
+    await page.getByLabel("Merchant or provider", { exact: true }).fill("Concrete testing service");
+    await page.getByLabel("Date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
+    await page.getByLabel("Amount", { exact: true }).fill("25");
+    await page.getByLabel("Currency", { exact: true }).fill("EGP");
+    await page.getByRole("button", { name: /Category/ }).click();
+    const category = page.getByRole("listbox").getByRole("option").first();
     await expect(category).toBeVisible();
     await category.click();
     await page.getByRole("textbox", { name: "Purchase purpose", exact: true }).fill("Independent concrete quality testing");
-    const submit = dialog.getByRole("button", { name: "Record cash service purchase", exact: true });
+    const submit = page.getByRole("button", { name: "Record site purchase", exact: true });
     await expect(submit).toBeEnabled();
-    await dialog.getByRole("textbox", { name: "Merchant or provider Merchant or provider", exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole("textbox", { name: "Merchant or provider Merchant or provider", exact: true }).scrollIntoViewIfNeeded();
     await screenshot(page, "25-cash-service-purchase-en.png");
     const responseWait = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
     await submit.click();
     const response = await responseWait;
     expect(response.status()).toBe(200);
     const request = response.request().postDataJSON() as Record<string, unknown>;
-    const created = await response.json() as { state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string };
-    expect(created).toMatchObject({ state: "OwnerCreated", amount: 875.25, currencyCode: "EGP" });
+    const created = await response.json() as { state: string; expenseId: string; siteExpenseLinkId: string; amount: number; currencyCode: string; expenseState: string };
+    expect(created).toMatchObject({ state: "Paid", expenseState: "Finalized", amount: 25, currencyCode: "EGP" });
 
     const linksResponse = await page.request.get(api + "/sites/" + site.id + "/expense-links");
     expect(linksResponse.ok()).toBeTruthy();
     const links = await linksResponse.json() as Array<{ expenseId: string; projectId: string; amount: number; currencyCode: string }>;
     expect(links.filter(item => item.expenseId === created.expenseId)).toEqual([
-      expect.objectContaining({ expenseId: created.expenseId, projectId: site.projectId, amount: 875.25, currencyCode: "EGP" })
+      expect.objectContaining({ expenseId: created.expenseId, projectId: site.projectId, amount: 25, currencyCode: "EGP" })
     ]);
     const replayCsrf = await page.request.get("/api/v1/auth/csrf");
     const { token: replayToken } = await replayCsrf.json() as { token: string };
@@ -1283,8 +1305,185 @@ test.describe("Construction real stack", () => {
       data: request, headers: { "X-CSRF-TOKEN": replayToken }
     });
     expect(replay.ok(), await replay.text()).toBeTruthy();
-    expect(await replay.json()).toMatchObject({ state: "OwnerCreated", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
-    await expect(page.getByRole("row").filter({ hasText: "Concrete testing service" })).toBeVisible();
+    expect(await replay.json()).toMatchObject({ state: "Paid", expenseId: created.expenseId, siteExpenseLinkId: created.siteExpenseLinkId });
+    const outcome = page.locator('section[aria-live="polite"]');
+    await expect(outcome).toContainText("Paid");
+    await screenshot(page, "25-cash-service-purchase-complete-en.png");
+  });
+
+  test("cash goods purchase completes receipt, supplier invoice and payment in the site workflow", async ({ page }) => {
+    await login(page, "en");
+    const csrfTokenValue = await getCsrfToken(page);
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const projects = await projectsResponse.json() as Array<{ id: string; code: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suppliersResponse = await page.request.get(api + "/references/parties?role=Supplier");
+    expect(suppliersResponse.ok()).toBeTruthy();
+    const suppliers = await suppliersResponse.json() as Array<{ id: string; name: string }>;
+    expect(suppliers.length).toBeGreaterThan(0);
+    const productResponse = await page.request.get("/api/v1/catalog/products?search=EG-2-0001&page=1&pageSize=10");
+    expect(productResponse.ok()).toBeTruthy();
+    const products = await productResponse.json() as { items: Array<{ id: string; defaultVariantId: string; sku: string }> };
+    const product = products.items.find(item => item.sku === "EG-2-0001");
+    expect(product).toBeTruthy();
+    const uomResponse = await page.request.get("/api/v1/catalog/variants/" + product!.defaultVariantId + "/uoms");
+    expect(uomResponse.ok()).toBeTruthy();
+    const uoms = await uomResponse.json() as Array<{ uomId: string; unitCode: string; isBase: boolean; status: string }>;
+    const uom = uoms.find(item => item.isBase && item.status === "Active");
+    expect(uom).toBeTruthy();
+    const priceListsResponse = await page.request.get("/api/v1/pricing/price-lists?legalEntityId=" + entityId);
+    expect(priceListsResponse.ok()).toBeTruthy();
+    const buyingPriceList = ((await priceListsResponse.json()) as Array<{ id: string; code: string }>).find(item => item.code === "PURCHASE");
+    expect(buyingPriceList).toBeTruthy();
+    const warehouseResponse = await page.request.get("/api/v1/inventory/legal-entities/" + entityId + "/warehouses");
+    expect(warehouseResponse.ok()).toBeTruthy();
+    const warehouses = await warehouseResponse.json() as Array<{ id: string; name: string; status: string; defaultLocationId?: string }>;
+    const warehouse = warehouses.find(item => item.status === "Active");
+    expect(warehouse).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "CGS-" + suffix, displayName: "Cash goods acceptance " + suffix },
+      headers: { "X-CSRF-TOKEN": csrfTokenValue, "Idempotency-Key": "cash-goods-site-" + suffix }
+    });
+    expect(siteResponse.status()).toBe(201);
+    const site = await siteResponse.json() as { id: string; projectId: string };
+    const orderResponse = await page.request.post("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders", {
+      data: { legalEntityId: entityId, branchId: null, supplierPartyId: suppliers[0]!.id, currencyCode: "EGP",
+        orderDate: new Date().toISOString().slice(0, 10), priceListId: buyingPriceList!.id, approvalRequired: false,
+        lines: [{ productVariantId: product!.defaultVariantId, productTemplateId: product!.id, unitOfMeasureId: uom!.uomId, unitCode: uom!.unitCode,
+          description: "Construction cash materials " + suffix, quantity: 1 }], projectId: site.projectId },
+      headers: { "X-CSRF-TOKEN": csrfTokenValue, "Idempotency-Key": "cash-goods-po-" + suffix }
+    });
+    expect(orderResponse.status(), await orderResponse.text()).toBe(201);
+    const orderId = await orderResponse.json() as string;
+    let orderDetailResponse = await page.request.get("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + orderId);
+    expect(orderDetailResponse.ok()).toBeTruthy();
+    let order = await orderDetailResponse.json() as { id: string; version: number; state: string; netTotal: number; lines: Array<{ id: string; orderedQuantity: number }> };
+    expect(order.lines).toHaveLength(1);
+    if (order.state !== "Approved") {
+      const approve = await page.request.post("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + orderId + "/approve", {
+        data: { version: order.version, idempotencyKey: "cash-goods-approve-" + suffix }, headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+      });
+      expect(approve.ok(), await approve.text()).toBeTruthy();
+      orderDetailResponse = await page.request.get("/api/v1/purchasing/legal-entities/" + entityId + "/purchase-orders/" + orderId);
+      order = await orderDetailResponse.json() as typeof order;
+    }
+    expect(order.state).toBe("Approved");
+    const accountResponse = await page.request.post("/api/v1/payments/legal-entities/" + entityId + "/accounts", {
+      data: { legalEntityId: entityId, branchId: null, code: "CGS-BANK-" + suffix, name: "Construction site bank " + suffix,
+        type: "Bank", currencyPolicy: "SingleCurrency", currencyCode: "EGP", bankName: "Acceptance Bank",
+        accountHolder: "Acceptance Company", maskedIdentifier: "****" + suffix.slice(-4) },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page) }
+    });
+    expect(accountResponse.status(), await accountResponse.text()).toBe(201);
+    const account = await accountResponse.json() as { id: string; name: string };
+
+    await page.goto("/construction/sites/" + site.id + "/cash-purchase");
+    const orderPicker = page.getByRole("button", { name: /Approved purchase order/ });
+    await orderPicker.click();
+    const orderOption = page.getByRole("option").filter({ hasText: `${order.netTotal} EGP` }).first();
+    await expect(orderOption).toBeVisible();
+    await orderOption.click();
+    await expect(page.getByText("Supplier: " + suppliers[0]!.name, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Receiving warehouse/ }).click();
+    await page.getByRole("option", { name: warehouse!.name, exact: true }).click();
+    await page.getByLabel("Actual supplier invoice number", { exact: true }).fill("CGS-INV-" + suffix);
+    await page.getByLabel("Payment amount", { exact: true }).fill(String(order.netTotal));
+    await page.getByRole("button", { name: /Payment account/ }).click();
+    await page.getByRole("option").filter({ hasText: account.name }).click();
+    const submit = page.getByRole("button", { name: "Record site purchase", exact: true });
+    await expect(submit).toBeEnabled();
+    await screenshot(page, "26-cash-goods-purchase-ready-en.png");
+    const responseWait = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/sites/" + site.id + "/cash-purchases"));
+    await submit.click();
+    const response = await responseWait;
+    expect(response.status(), await response.text()).toBe(200);
+    const created = await response.json() as { state: string; purchaseOrderId: string; receiptIds: string[]; supplierInvoiceId: string; invoiceState: string; paymentId: string; paymentState: string; paymentApplicationState: string };
+    expect(created).toMatchObject({ state: "PendingPayment", purchaseOrderId: orderId, invoiceState: "Finalized", paymentState: "Completed", paymentApplicationState: "PartiallyApplied" });
+    expect(created.receiptIds.length).toBeGreaterThan(0);
+    const outcome = page.locator('section[aria-live="polite"]');
+    await expect(outcome).toContainText("Payment incomplete");
+    await expect(outcome).toContainText("Supplier invoice: Finalized");
+    await expect(outcome).toContainText("Partially applied (Completed)");
+    await expect(outcome).toContainText("Construction cash materials");
+    await screenshot(page, "27-cash-goods-purchase-paid-en.png");
+    const replayCsrf = await page.request.get("/api/v1/auth/csrf");
+    const { token: replayToken } = await replayCsrf.json() as { token: string };
+    const replay = await page.request.post(api + "/sites/" + site.id + "/cash-purchases", {
+      data: response.request().postDataJSON(), headers: { "X-CSRF-TOKEN": replayToken }
+    });
+    expect(replay.ok(), await replay.text()).toBeTruthy();
+    expect(await replay.json()).toMatchObject({ state: "PendingPayment", purchaseOrderId: orderId, supplierInvoiceId: created.supplierInvoiceId, paymentId: created.paymentId, paymentApplicationState: "PartiallyApplied" });
+    const linksResponse = await page.request.get(api + "/sites/" + site.id + "/owner-source-links");
+    expect(linksResponse.ok()).toBeTruthy();
+    const links = await linksResponse.json() as Array<{ sourceModule: string; sourceType: string; sourceId: string }>;
+    expect(links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceModule: "purchasing", sourceType: "purchase-order", sourceId: orderId }),
+      expect.objectContaining({ sourceModule: "purchasing", sourceType: "supplier-invoice", sourceId: created.supplierInvoiceId }),
+      ...created.receiptIds.map(sourceId => expect.objectContaining({ sourceModule: "inventory", sourceType: "inventory-operation", sourceId }))
+    ]));
+  });
+
+  test("cash goods purchase denies an operator missing an owner permission", async ({ page }) => {
+    await login(page, "en");
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const projects = await projectsResponse.json() as Array<{ id: string; code: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const csrf = await getCsrfToken(page);
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "CGP-" + suffix, displayName: "Restricted cash purchase " + suffix },
+      headers: { "X-CSRF-TOKEN": csrf, "Idempotency-Key": "cash-goods-permission-site-" + suffix }
+    });
+    expect(siteResponse.status()).toBe(201);
+    const site = await siteResponse.json() as { id: string; projectId: string };
+    const email = `cash-purchase-restricted-${suffix}@atlas.com`;
+    const roleCode = provisionW3Role(email, ["construction.site.read", "construction.finance.manage"]);
+    const restrictedPage = await page.context().newPage();
+    try {
+      await login(restrictedPage, "en", email);
+      const restrictedCsrf = await restrictedPage.request.get("/api/v1/auth/csrf");
+      const { token } = await restrictedCsrf.json() as { token: string };
+      const denied = await restrictedPage.request.post(api + "/sites/" + site.id + "/cash-purchases", {
+        data: { purchaseKind: "Goods", projectId: site.projectId, categoryVersionId: null, merchantName: "Supplier goods purchase",
+          expenseDate: new Date().toISOString().slice(0, 10), amount: 100, currencyCode: "EGP", paymentSource: "SupplierPayment",
+          businessPurpose: "Restricted operator authorization acceptance", idempotencyKey: "restricted-cash-purchase-" + suffix },
+        headers: { "X-CSRF-TOKEN": token }
+      });
+      expect(denied.status()).toBe(403);
+      expect(executeAcceptanceAdminSql(`select count(*) from business_construction.construction_site_cash_purchase where tenant_id='c9fea3c8-249d-f150-a53a-84f5a891c82b' and legal_entity_id='${entityId}' and site_id='${site.id}'`)).toBe("0");
+    } finally {
+      await restrictedPage.close();
+      removeW3Role(email, roleCode);
+    }
+  });
+
+  test("cash purchase Arabic form stays RTL on a narrow screen", async ({ page }) => {
+    await login(page, "ar");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const projectsResponse = await page.request.get(api + "/references/projects");
+    expect(projectsResponse.ok()).toBeTruthy();
+    const projects = await projectsResponse.json() as Array<{ id: string; code: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const suffix = Date.now().toString().slice(-8);
+    const siteResponse = await page.request.post(api + "/sites", {
+      data: { projectId: project!.id, siteCode: "CAR-" + suffix, displayName: "شراء موقع " + suffix },
+      headers: { "X-CSRF-TOKEN": await getCsrfToken(page), "Idempotency-Key": "cash-arabic-site-" + suffix }
+    });
+    expect(siteResponse.status()).toBe(201);
+    const site = await siteResponse.json() as { id: string };
+    await page.goto("/construction/sites/" + site.id + "/cash-purchase");
+    await expect(page.getByRole("heading", { name: "تسجيل شراء للموقع", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /شراء بضاعة/ })).toBeVisible();
+    await expect(page.locator(".shell")).toHaveAttribute("dir", "rtl");
+    const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+    expect(horizontalOverflow).toBe(false);
+    await screenshot(page, "28-cash-purchase-rtl-mobile-ar.png");
   });
 
   test("site funding detail shows the owner receipt allocation remainder", async ({ page }) => {

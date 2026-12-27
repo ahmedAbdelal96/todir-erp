@@ -103,10 +103,16 @@ public sealed class ConstructionModuleManifestProvider : IModuleManifestProvider
 
 public sealed record CreateConstructionSiteRequest(Guid ProjectId, string SiteCode, string DisplayName);
 public sealed record ConstructionSiteDto(Guid Id, Guid LegalEntityId, Guid ProjectId, string SiteCode, string DisplayName, string State, Guid CreatedBy, Guid UpdatedBy, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, ConstructionSiteHandoverDto? Handover = null);
-public sealed record ConstructionCashPurchaseRequest(string PurchaseKind, Guid ProjectId, Guid CategoryVersionId, string MerchantName,
-    DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string PaymentSource, string? BusinessPurpose, string IdempotencyKey);
+public sealed record ConstructionCashPurchaseRequest(string PurchaseKind, Guid ProjectId, Guid? CategoryVersionId, string MerchantName,
+    DateOnly ExpenseDate, decimal Amount, string CurrencyCode, string PaymentSource, string? BusinessPurpose, string IdempotencyKey,
+    Guid? PurchaseOrderId = null, string? SupplierInvoiceNumber = null, Guid? SupplierInvoiceId = null,
+    IReadOnlyList<ConstructionCashPurchaseReceiptLine>? ReceiptLines = null, Guid? PaymentAccountId = null,
+    string? PaymentMethod = null, DateOnly? PaymentDate = null);
+public sealed record ConstructionCashPurchaseReceiptLine(Guid PurchaseOrderLineId, decimal Quantity, Guid WarehouseId, Guid? LocationId = null);
 public sealed record ConstructionCashPurchaseResult(string IdempotencyKey, string State, Guid? ExpenseId, string? ExpenseState,
-    Guid? SiteExpenseLinkId, decimal Amount, string CurrencyCode, string? AttentionCode);
+    Guid? SiteExpenseLinkId, decimal Amount, string CurrencyCode, string? AttentionCode, Guid? PurchaseOrderId = null,
+    IReadOnlyList<Guid>? ReceiptIds = null, Guid? SupplierInvoiceId = null, string? InvoiceState = null,
+    Guid? PaymentId = null, string? PaymentState = null, string? PaymentApplicationState = null);
 public sealed class ConstructionSiteException(string code) : Exception(code) { public string Code { get; } = code; }
 
 public sealed class ConstructionSiteService(Npgsql.NpgsqlDataSource dataSource, IAuditWriter auditWriter, IModuleLifecycleEnforcer lifecycle, IProjectReferenceReader projects) : IIndustryProfileOwnerSetup
