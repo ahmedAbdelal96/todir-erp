@@ -305,7 +305,7 @@ export function ConstructionDocumentPage({ collection }: { collection: Construct
                 <p>{text("coverage." + siteHandover.financialObligationCoverage)}</p>
                 {siteHandover.financialObligations?.length ? <div className={styles.stack}>
                   {siteHandover.financialObligations.map(item => <div key={item.invoiceId}>
-                    <bdi>{item.displayNumber}</bdi> · {text("choices." + (item.direction === "Customer" ? "Receivable" : "Payable"))} ·
+                    <bdi>{item.displayNumber}</bdi> · {text(item.direction === "Customer" ? "choices.Receivable" : "choices.Payable")} ·
                     <MoneyDisplay value={{ amount: String(item.openAmount), currency: item.currencyCode }} />
                   </div>)}
                 </div> : <span>{text("messages.noOwnerFinancialObligations")}</span>}
