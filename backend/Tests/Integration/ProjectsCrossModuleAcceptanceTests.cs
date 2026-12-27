@@ -1024,6 +1024,16 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
                 "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
                 AtlasTenant.Value, reversedMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
+            var constructionStatements = factory.Services.GetRequiredService<Modules.Construction.ConstructionStatements>();
+            var statement = await constructionStatements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor,
+                actorMembership.MembershipId, new Modules.Construction.ConstructionStatementPermissions(true, true, true,
+                    true, true, InventoryHistory: true, InventoryCosts: true), true, CancellationToken.None);
+            Assert.NotNull(statement);
+            Assert.Contains(statement.InventoryOperations!, operation => operation.OperationId == issue.OperationId
+                && operation.OperationType == "Issue" && operation.ValuationAmount == inventoryIssueValue
+                && operation.CurrencyCode == "EGP");
+            Assert.DoesNotContain(statement.Values, value => value.SourceModule == "inventory"
+                && value.Amount == inventoryIssueValue);
         }
         finally
         {

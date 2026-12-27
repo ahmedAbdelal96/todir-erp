@@ -54,6 +54,9 @@ public sealed class InventoryCapabilityAdapter(InventoryService service) : Share
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> GetOperationSnapshotAsync(Guid tenantId, Guid legalEntityId, Guid operationId,
         CancellationToken cancellationToken = default) => service.GetOperationSnapshotAsync(tenantId, legalEntityId, operationId, cancellationToken);
 
+    public Task<Shared.Contracts.Inventory.InventoryProjectOperationPage> ListProjectOperationsAsync(Guid tenantId, Guid legalEntityId, Guid projectId,
+        int page, int pageSize, CancellationToken cancellationToken = default) => service.ListProjectOperationsAsync(tenantId, legalEntityId, projectId, page, pageSize, cancellationToken);
+
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> FindOperationBySourceAsync(Guid tenantId, Guid legalEntityId, string sourceModule,
         Guid sourceDocumentId, string idempotencyKey, CancellationToken cancellationToken = default) => service.FindOperationBySourceAsync(tenantId, legalEntityId, sourceModule, sourceDocumentId, idempotencyKey, cancellationToken);
 

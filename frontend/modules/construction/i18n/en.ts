@@ -15,7 +15,7 @@ export const en = {
     siteCode: "Site code", currency: "Currency", direction: "Contract direction", party: "Counterparty",
     contractValue: "Contract value", certifiedGross: "Certified gross", certifiedNet: "Certified net",
     financialSummary: "Contract and certified work", financialNoRecords: "No contracts or certificates recorded",
-    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", fundingPayments: "Verified funding payments", projectAllocatedAmount: "Project allocation", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance",
+    invoiceSources: "Customer invoice obligations", supplierInvoiceSources: "Supplier invoice obligations", fundingPayments: "Verified funding payments", inventoryOperations: "Inventory movements", projectAllocatedAmount: "Project allocation", invoiceNumber: "Invoice", invoicedAmount: "Invoiced", settledAmount: "Settled", openAmount: "Open balance", reversal: "Reversal",
     reference: "Reference", signedOn: "Signed date", effectiveOn: "Effective date", sourceEstimate: "Source estimate",
     section: "Section", description: "Description", basis: "Pricing basis", unit: "Unit", quantity: "Quantity",
     materialRate: "Material rate", laborRate: "Labor rate", equipmentRate: "Equipment rate", subcontractRate: "Subcontract rate",
@@ -56,6 +56,7 @@ export const en = {
     Certified: "Certified", Disputed: "Disputed", Corrected: "Corrected", Completed: "Completed", Closed: "Closed",
     Cancelled: "Cancelled", Terminated: "Terminated", Validated: "Validated", Applied: "Applied", Pending: "Pending", Requested: "Requested", PartiallyInvoiced: "Partially invoiced", Approved: "Approved", Confirmed: "Confirmed", Reversed: "Reversed", ProjectChanged: "Project changed", PartiallyIssued: "Partially issued", PartiallySettled: "Partially settled", Settled: "Settled", IssuancePending: "Issuance pending", Linked: "Linked", NeedsResolution: "Needs resolution", Finalized: "Finalized", Eligible: "Eligible", Open: "Open", PartiallyActualized: "Partially used", Actualized: "Fully used", Other: "Other status"
   },
+  inventoryOperationTypes: { Receipt: "Receipt", Issue: "Issue", Transfer: "Transfer", Return: "Return", Adjustment: "Adjustment", Reversal: "Reversal", Other: "Stock movement" },
   coverage: { Complete: "Complete", Partial: "Partial", Unavailable: "Unavailable" },
   statementKinds: {
     ActivityCount: "Site activity count", ContractValue: "Contract value", ClaimedGross: "Claimed gross", RemainingQuantity: "Remaining quantity", CertifiedGross: "Certified gross",
@@ -83,6 +84,8 @@ export const en = {
     PolicyEffectsNotIncluded: "The statement excludes financial policy effects that have not been approved.",
     InvoiceCorrectionsNotIncluded: "Invoice corrections are not included. Review the source invoices.",
     ExpenseSourceIncomplete: "Some linked site expenses could not be reconciled with their current owner records.",
+    InventorySourcePageIncomplete: "Only the first page of inventory movements is shown. Refine the project period or open Inventory for the full history.",
+    InventoryValuationIncomplete: "Some inventory movements do not have a confirmed valuation.",
     Other: "Some source information could not be included."
   },
   sources: { construction: "Construction", projects: "Projects", subledger: "Subledger", expenses: "Expenses", purchasing: "Purchasing", inventory: "Inventory", "fixed-assets": "Fixed Assets", Other: "Other source" },
@@ -124,7 +127,7 @@ export const en = {
     expenseCorrectionFailed: "The association could not be corrected. Refresh the source and try again.", cashPurchaseServiceOnly: "Records a non-stock service expense through Expenses and links the resulting owner record to this site. The draft does not record a payment or post accounting.", cashPurchaseFailed: "The purchase could not be confirmed. Retry with the same details to resume safely.", cashPurchaseNeedsAttention: "The owner record is still being confirmed. Retry to resume. No payment or accounting posting is claimed.",
     openingPasteHint: "Paste tab-separated rows in this order. Source row reference, type, quantity, amount, currency, reference. Use Contract line, Previously certified quantity, Previously certified value or Managed spend for the type. Map contract lines after import.",
     loading: "Loading", noValue: "Unavailable", source: "Source", updated: "Updated",
-    statementEmpty: "No source values are available for this project.", noStatementSources: "No source records are available for this value.", confirm: "Confirm this action.",
+    statementEmpty: "No source values are available for this project.", noStatementSources: "No source records are available for this value.", inventoryOperationsDetail: "Movement detail only. These records are not added to the project cost totals.", confirm: "Confirm this action.",
     importFileError: "Choose a CSV, TSV or text file smaller than 1 MB.",
     importHint: "Paste rows with a header, or select a CSV or tab-separated file. Map each field to its source column before validation.",
     importRowError: "Check this row and its mapped values.", importRowValid: "Valid", noColumn: "No column",

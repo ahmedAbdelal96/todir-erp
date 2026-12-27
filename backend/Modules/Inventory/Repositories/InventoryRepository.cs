@@ -1292,6 +1292,28 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
 
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> GetOperationSnapshotAsync(TenantId tenant, Guid entity, Guid operationId, CancellationToken ct) => ReadOperationSnapshotAsync(tenant, entity, operationId, null, null, null, ct);
 
+    public async Task<Shared.Contracts.Inventory.InventoryProjectOperationPage> ListProjectOperationsAsync(TenantId tenant,
+        Guid entity, Guid projectId, int page, int pageSize, CancellationToken ct)
+    {
+        if (entity == Guid.Empty || projectId == Guid.Empty || page < 1 || pageSize is < 1 or > 100)
+            throw new InventoryException("inventory.project_operation_query_invalid");
+        await using var connection = await OpenTenantAsync(tenant, ct);
+        await using var command = new NpgsqlCommand("select id from business_inventory.inventory_operation where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and status in ('Confirmed','Reversed') order by operational_date desc,id desc limit $4 offset $5", connection);
+        Add(command, tenant.Value, entity, projectId, pageSize + 1, (page - 1) * pageSize);
+        var ids = new List<Guid>(pageSize + 1);
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct)) ids.Add(reader.GetGuid(0));
+        var hasMore = ids.Count > pageSize;
+        if (hasMore) ids.RemoveAt(ids.Count - 1);
+        var items = new List<Shared.Contracts.Inventory.InventoryOperationSnapshot>(ids.Count);
+        foreach (var id in ids)
+        {
+            var item = await ReadOperationSnapshotAsync(tenant, entity, id, null, null, null, ct);
+            if (item is not null && item.ProjectId == projectId) items.Add(item);
+        }
+        return new(items, page, pageSize, hasMore);
+    }
+
     public Task<Shared.Contracts.Inventory.InventoryOperationSnapshot?> FindOperationBySourceAsync(TenantId tenant, Guid entity, string sourceModule, Guid sourceDocumentId, string idempotencyKey, CancellationToken ct) => ReadOperationSnapshotAsync(tenant, entity, null, sourceModule, sourceDocumentId, idempotencyKey, ct);
 
     public async Task<Shared.Contracts.Inventory.InventoryLotSnapshot?> GetLotSnapshotAsync(TenantId tenant, Guid entity, Guid lotId, CancellationToken ct)
@@ -1313,13 +1335,13 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
                    (array_agg(m.product_variant_id order by m.sequence))[1],(array_agg(m.warehouse_id order by m.sequence))[1],
                    (array_agg(m.location_id order by m.sequence))[1],(array_agg(m.entered_uom_id order by m.sequence))[1],
                    (array_agg(m.conversion_factor_snapshot order by m.sequence))[1],(array_agg(m.lot_id order by m.sequence))[1],
-                   (array_agg(m.serial_id order by m.sequence))[1],o.project_id
+                   (array_agg(m.serial_id order by m.sequence))[1],o.project_id,o.operation_type,o.operational_date
             from business_inventory.inventory_operation o
             left join business_inventory.stock_movement_entry m on m.tenant_id=o.tenant_id and m.legal_entity_id=o.legal_entity_id and m.operation_id=o.id
             left join business_inventory.valuation_entry v on v.tenant_id=m.tenant_id and v.legal_entity_id=m.legal_entity_id and v.movement_id=m.id
             where o.tenant_id=$1 and o.legal_entity_id=$2
               and (($3::uuid is not null and o.id=$3) or ($3::uuid is null and o.source_module=$4 and o.source_document_id=$5 and o.idempotency_key=$6))
-            group by o.id,o.legal_entity_id,o.status,o.source_module,o.source_document_id,o.idempotency_key,o.idempotency_hash,o.operation_type,o.project_id
+            group by o.id,o.legal_entity_id,o.status,o.source_module,o.source_document_id,o.idempotency_key,o.idempotency_hash,o.operation_type,o.project_id,o.operational_date
             limit 1
             """;
         await using var command = new NpgsqlCommand(sql, connection);
@@ -1331,7 +1353,8 @@ public sealed class InventoryRepository(NpgsqlDataSource dataSource, ITransactio
             reader.GetString(3), NullGuid(reader, 4), reader.GetString(5), reader.GetString(6).Trim(), reader.GetDecimal(7),
             reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetString(9).Trim(), reader.GetBoolean(10),
             NullGuid(reader, 11), NullGuid(reader, 12), NullGuid(reader, 13), NullGuid(reader, 14),
-            reader.IsDBNull(15) ? null : reader.GetDecimal(15), NullGuid(reader, 16), NullGuid(reader, 17), NullGuid(reader,18));
+            reader.IsDBNull(15) ? null : reader.GetDecimal(15), NullGuid(reader, 16), NullGuid(reader, 17), NullGuid(reader,18),
+            reader.GetString(19), reader.GetFieldValue<DateOnly>(20));
     }
 
     public async Task<InventoryValuationTotal?> GetValuationTotalAsync(TenantId tenant, Guid entity, DateOnly asOfDate, CancellationToken ct)

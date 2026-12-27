@@ -15,7 +15,7 @@ export const ar = {
     siteCode: "كود الموقع", currency: "العملة", direction: "طرف العقد", party: "الطرف المتعاقد",
     contractValue: "قيمة العقد", certifiedGross: "إجمالي المستخلصات المعتمدة", certifiedNet: "صافي المستخلصات المعتمدة",
     financialSummary: "قيمة العقود والأعمال المعتمدة", financialNoRecords: "لا توجد عقود أو مستخلصات مسجلة للعرض",
-    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", fundingPayments: "مدفوعات التمويل المؤكدة", projectAllocatedAmount: "المبلغ المخصص للمشروع", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح",
+    invoiceSources: "التزامات فواتير العملاء", supplierInvoiceSources: "التزامات فواتير الموردين", fundingPayments: "مدفوعات التمويل المؤكدة", inventoryOperations: "حركات المخزون", projectAllocatedAmount: "المبلغ المخصص للمشروع", invoiceNumber: "الفاتورة", invoicedAmount: "المفوترة", settledAmount: "المسددة", openAmount: "الرصيد المفتوح", reversal: "قيد عكسي",
     reference: "المرجع", signedOn: "تاريخ التوقيع", effectiveOn: "تاريخ السريان", sourceEstimate: "المقايسة المرتبطة",
     section: "القسم", description: "البيان", basis: "أساس التسعير", unit: "الوحدة", quantity: "الكمية",
     materialRate: "تكلفة الخامات", laborRate: "تكلفة العمالة", equipmentRate: "تكلفة المعدات", subcontractRate: "تكلفة المقاول",
@@ -56,6 +56,7 @@ export const ar = {
     Certified: "معتمد", Disputed: "محل نزاع", Corrected: "تم تصحيحه", Completed: "مكتمل", Closed: "مغلق",
     Cancelled: "ملغى", Terminated: "منتهٍ بالفسخ", Validated: "تم التحقق", Applied: "تم التطبيق", Pending: "قيد الانتظار", Requested: "مطلوبة", PartiallyInvoiced: "تمت فوترته جزئياً", Approved: "معتمدة", Confirmed: "مؤكدة", Reversed: "قيد عكسي", ProjectChanged: "تغير المشروع", PartiallyIssued: "مصروفة جزئياً", PartiallySettled: "مسوّاة جزئياً", Settled: "تمت التسوية", IssuancePending: "الصرف قيد التنفيذ", Linked: "مرتبط", NeedsResolution: "يحتاج إلى معالجة", Finalized: "مكتمل", Eligible: "مستحق", Open: "مفتوح", PartiallyActualized: "مستنفد جزئياً", Actualized: "مستنفد بالكامل", Other: "حالة أخرى"
   },
+  inventoryOperationTypes: { Receipt: "استلام", Issue: "صرف", Transfer: "تحويل", Return: "مرتجع", Adjustment: "تسوية مخزنية", Reversal: "قيد عكسي", Other: "حركة مخزنية" },
   coverage: { Complete: "مكتملة", Partial: "جزئية", Unavailable: "غير متاحة" },
   statementKinds: {
     ActivityCount: "عدد أنشطة الموقع", ContractValue: "قيمة العقد", ClaimedGross: "إجمالي الأعمال المطالب بها", RemainingQuantity: "الكمية المتبقية", CertifiedGross: "إجمالي الأعمال المعتمدة",
@@ -83,6 +84,8 @@ export const ar = {
     PolicyEffectsNotIncluded: "لا يتضمن الكشف الآثار المالية التي لم تُعتمد سياستها.",
     InvoiceCorrectionsNotIncluded: "لا يتضمن الكشف تصحيحات الفواتير. راجع الفواتير المصدرية.",
     ExpenseSourceIncomplete: "تعذر مطابقة بعض مصروفات المواقع المرتبطة مع سجلاتها الحالية لدى المالك.",
+    InventorySourcePageIncomplete: "يُعرض جزء من حركات المخزون فقط. افتح وحدة المخزون لعرض السجل كاملًا.",
+    InventoryValuationIncomplete: "لا تتوفر قيمة مخزنية مؤكدة لبعض الحركات.",
     Other: "تعذر تضمين بعض بيانات المصادر."
   },
   sources: { construction: "المقاولات", projects: "المشاريع", subledger: "دفتر الأستاذ المساعد", expenses: "المصروفات", purchasing: "المشتريات", inventory: "المخزون", "fixed-assets": "الأصول الثابتة", Other: "مصدر آخر" },
@@ -124,7 +127,7 @@ export const ar = {
     expenseCorrectionFailed: "تعذر تصحيح الربط. حدّث المصدر ثم حاول مرة أخرى.", cashPurchaseServiceOnly: "يسجل مصروف خدمة غير مخزنية من خلال وحدة المصروفات ويربط سجلها المملوك بالموقع. المسودة لا تسجل دفعة ولا ترحل قيداً.", cashPurchaseFailed: "تعذر تأكيد الشراء. أعد المحاولة بالتفاصيل نفسها لاستكماله بأمان.", cashPurchaseNeedsAttention: "ما زال تأكيد سجل المالك جارياً. أعد المحاولة للاستكمال. لم يتم تأكيد دفعة أو ترحيل محاسبي.",
     openingPasteHint: "الصق الصفوف المفصولة بعلامة الجدولة بالترتيب التالي. مرجع الصف، النوع، الكمية، المبلغ، العملة، المرجع. الأنواع هي بند عقد أو كمية سبق اعتمادها أو قيمة سبق اعتمادها أو مصروفات لحساب المالك. اربط بنود العقد بعد الاستيراد.",
     loading: "جارٍ التحميل", noValue: "غير متاح", source: "المصدر", updated: "آخر تحديث",
-    statementEmpty: "لا تتوفر قيم مصدرية لهذا المشروع.", noStatementSources: "لا توجد سجلات مصدرية لهذه القيمة.", confirm: "أكد تنفيذ هذا الإجراء.",
+    statementEmpty: "لا تتوفر قيم مصدرية لهذا المشروع.", noStatementSources: "لا توجد سجلات مصدرية لهذه القيمة.", inventoryOperationsDetail: "تفاصيل للحركات فقط، ولا تُضاف هذه السجلات مرة أخرى إلى إجمالي تكلفة المشروع.", confirm: "أكد تنفيذ هذا الإجراء.",
     importFileError: "اختر ملف CSV أو TSV أو نصًا بحجم أقل من ١ ميجابايت.",
     importHint: "الصق الصفوف مع عناوين الأعمدة أو اختر ملف CSV أو ملفًا مفصولًا بعلامات الجدولة. اربط كل حقل بعموده قبل التحقق.",
     importRowError: "راجع هذا الصف والقيم المرتبطة به.", importRowValid: "صالح", noColumn: "دون عمود",

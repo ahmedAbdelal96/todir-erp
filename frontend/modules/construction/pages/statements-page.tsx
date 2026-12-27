@@ -140,6 +140,21 @@ export function ConstructionStatementsPage() {
               </TableRow>)}</TableBody>
             </Table>
           </section> : null}
+          {query.data.inventoryOperations?.length ? <section className={styles.stack} aria-label={text("fields.inventoryOperations")}>
+            <h2>{text("fields.inventoryOperations")}</h2>
+            <p>{text("messages.inventoryOperationsDetail")}</p>
+            <Table density="compact" className={styles.statementTable} aria-label={text("fields.inventoryOperations")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>
+              <TableHeader><TableRow><TableHead>{text("fields.kind")}</TableHead><TableHead>{text("fields.occurredOn")}</TableHead>
+                <TableHead>{text("fields.quantity")}</TableHead><TableHead>{text("fields.amount")}</TableHead><TableHead>{text("fields.state")}</TableHead></TableRow></TableHeader>
+              <TableBody>{query.data.inventoryOperations.map(item => <TableRow key={item.operationId}>
+                <TableCell>{translate("inventoryOperationTypes." + (["Receipt", "Issue", "Transfer", "Return", "Adjustment", "Reversal"].includes(item.operationType) ? item.operationType : "Other"))}{item.isReversal ? " · " + text("fields.reversal") : ""}</TableCell>
+                <TableCell><bdi>{item.operationalDate ? formatDateTime(item.operationalDate, { locale: currentIntlLocale() }) : "—"}</bdi></TableCell>
+                <TableCell><bdi>{item.quantity}</bdi></TableCell>
+                <TableCell>{item.valuationAmount != null && item.currencyCode ? <MoneyDisplay value={{ amount: String(item.valuationAmount), currency: item.currencyCode }} /> : "—"}</TableCell>
+                <TableCell>{translate("states." + (["Confirmed", "Completed", "Reversed"].includes(item.status) ? item.status : "Other"))}</TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
+          </section> : null}
           {query.data.siteExpenses?.length ? <section className={styles.stack} aria-label={text("fields.siteExpenses")}>
             <h2>{text("fields.siteExpenses")}</h2>
             <Table density="compact" className={styles.statementTable} aria-label={text("fields.siteExpenses")} style={{ width: "100%", minWidth: "760px", tableLayout: "auto" }}>

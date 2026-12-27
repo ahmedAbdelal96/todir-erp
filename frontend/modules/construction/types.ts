@@ -175,6 +175,7 @@ export interface ConstructionStatement {
   siteExpenses?: ConstructionSiteExpenseStatementSource[] | null;
   siteAdvances?: ConstructionSiteAdvanceStatementSource[] | null;
   fundingPayments?: Array<{ fundingId: string; siteId?: string | null; paymentId: string; fundingKind: string; paymentNumber: string; direction: string; paymentDate: string; amount: Decimal; projectAllocatedAmount: Decimal; currencyCode: string }> | null;
+  inventoryOperations?: Array<{ operationId: string; operationType: string; operationalDate?: string | null; status: string; sourceModule: string; sourceDocumentId?: string | null; quantity: Decimal; valuationAmount?: Decimal | null; currencyCode?: string | null; isReversal: boolean }> | null;
     invoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number; applications?: Array<{ paymentId: string; paymentNumber: string; currencyCode: string; appliedAmount: Decimal; appliedAt: string }> | null }> | null;
     supplierInvoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number }> | null;
 }

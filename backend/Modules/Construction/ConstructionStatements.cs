@@ -23,7 +23,8 @@ public sealed record ConstructionStatement(Guid ProjectId, Guid LegalEntityId, D
     IReadOnlyList<ConstructionSiteAdvanceStatementSource>? SiteAdvances = null,
     IReadOnlyList<ConstructionInvoiceStatementSource>? InvoiceSources = null,
     IReadOnlyList<ConstructionInvoiceStatementSource>? SupplierInvoiceSources = null,
-    IReadOnlyList<ConstructionFundingPaymentStatementSource>? FundingPayments = null);
+    IReadOnlyList<ConstructionFundingPaymentStatementSource>? FundingPayments = null,
+    IReadOnlyList<ConstructionInventoryOperationStatementSource>? InventoryOperations = null);
 public sealed record ConstructionInvoiceStatementSource(Guid InvoiceId, string DisplayNumber, string CurrencyCode,
     DateOnly InvoiceDate, decimal InvoicedAmount, decimal SettledAmount, decimal OpenAmount, int SourceCount,
     IReadOnlyList<ConstructionInvoiceApplicationStatementSource>? Applications = null);
@@ -37,6 +38,9 @@ public sealed record ConstructionSiteAdvanceStatementSource(Guid LinkId, Guid Si
 public sealed record ConstructionFundingPaymentStatementSource(Guid FundingId, Guid? SiteId, Guid PaymentId,
     string FundingKind, string PaymentNumber, string Direction, DateOnly PaymentDate, decimal Amount,
     decimal ProjectAllocatedAmount, string CurrencyCode);
+public sealed record ConstructionInventoryOperationStatementSource(Guid OperationId, string OperationType,
+    DateOnly? OperationalDate, string Status, string SourceModule, Guid? SourceDocumentId, decimal Quantity,
+    decimal? ValuationAmount, string? CurrencyCode, bool IsReversal);
 public sealed record ConstructionContractStatement(Guid ContractId, string Number, string Name, string Direction, Guid PartyId,
     string CurrencyCode, decimal? ContractValue, decimal CertifiedGross, decimal CertifiedNet);
 public sealed record ConstructionPortfolioFinancialValue(string Direction, string CurrencyCode, decimal? ContractValue,
@@ -76,7 +80,8 @@ public static class ConstructionStatementsExtensions
             var permissions = new ConstructionStatementPermissions(Allowed("construction.finance.read"),
                 Allowed("projects.cost.read"), Allowed("projects.forecast.read"), Allowed("projects.billing.read"),
                 Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"),
-                Allowed("purchasing.po.read") && Allowed("invoicing.supplier_invoice.read"), Allowed("payments.read"));
+                Allowed("purchasing.po.read") && Allowed("invoicing.supplier_invoice.read"), Allowed("payments.read"),
+                Allowed("inventory.history.read"), Allowed("inventory.cost.read"));
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, refresh == true, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireModuleRead("construction", "construction.statement.read");
@@ -134,12 +139,14 @@ public static class ConstructionStatementsExtensions
 }
 
 public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger,
-    bool ExpenseSources = false, bool Purchasing = false, bool Payments = false);
+    bool ExpenseSources = false, bool Purchasing = false, bool Payments = false, bool InventoryHistory = false,
+    bool InventoryCosts = false);
 
 public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
     ISubledgerInvoiceStatementReader subledger, IPurchasingReadCapabilities purchasing, IMemoryCache cache,
     Shared.Contracts.Expenses.IExpenseConstructionSourceReader? expenseSources = null,
-    Shared.Contracts.Payments.ICompletedPaymentSourceReader? payments = null)
+    Shared.Contracts.Payments.ICompletedPaymentSourceReader? payments = null,
+    Shared.Contracts.Inventory.IInventoryCapabilities? inventory = null)
 {
     public async Task<ConstructionStatement?> ReadAsync(TenantId tenant, Guid entity, Guid project, Guid actor,
         Guid membership, ConstructionStatementPermissions permissions, bool refresh, CancellationToken ct)
@@ -437,6 +444,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         IReadOnlyList<ConstructionSiteExpenseStatementSource> siteExpenses = [];
         IReadOnlyList<ConstructionSiteAdvanceStatementSource> siteAdvances = [];
         IReadOnlyList<ConstructionFundingPaymentStatementSource> fundingPayments = [];
+        IReadOnlyList<ConstructionInventoryOperationStatementSource> inventoryOperations = [];
         if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null)
         {
             var references = await coordinator.ExecuteAsync(tenant, async (context, token) =>
@@ -551,11 +559,23 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             }
             fundingPayments = verified;
         }
+        if (permissions.InventoryHistory && inventory is not null)
+        {
+            var page = await inventory.ListProjectOperationsAsync(tenant.Value, entity, project, 1, 100, ct);
+            if (page.HasMore) issues.Add("InventorySourcePageIncomplete");
+            inventoryOperations = page.Items.Select(operation => new ConstructionInventoryOperationStatementSource(
+                operation.OperationId, operation.OperationType ?? "StockMovement", operation.OperationalDate, operation.Status,
+                operation.SourceModule, operation.SourceDocumentId, operation.BaseQuantity,
+                permissions.Finance && permissions.InventoryCosts ? operation.ValuationAmount : null,
+                permissions.Finance && permissions.InventoryCosts ? operation.CurrencyCode : null, operation.IsReversal)).ToArray();
+            if (inventoryOperations.Any(operation => operation.ValuationAmount is null) && permissions.Finance && permissions.InventoryCosts)
+                issues.Add("InventoryValuationIncomplete");
+        }
         // Owner reads are taken separately. Missing links or unapproved policy effects remain visible.
         if (permissions.Finance && local.Rows.Any(value => value.Kind == "ContractValue")) issues.Add("PolicyEffectsNotIncluded");
         if (local.Contracts.Any(c => c.ContractValue is null)) issues.Add("ContractValueIncomplete");
         return new(project, entity, snapshot.ReadAt, issues.Count == 0 ? "Complete" : "Partial", values, issues,
             Contracts: local.Contracts, SiteExpenses: siteExpenses, SiteAdvances: siteAdvances, InvoiceSources: invoiceSources,
-            SupplierInvoiceSources: supplierInvoiceSources, FundingPayments: fundingPayments);
+            SupplierInvoiceSources: supplierInvoiceSources, FundingPayments: fundingPayments, InventoryOperations: inventoryOperations);
     }
 }
