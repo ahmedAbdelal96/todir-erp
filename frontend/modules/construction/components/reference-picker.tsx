@@ -6,14 +6,14 @@ import { constructionApi } from "../services/construction-api.ts";
 import type { ConstructionReference } from "../types.ts";
 import { useConstructionScope, useConstructionText } from "./workspace.tsx";
 
-export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations" | "project-cost-facts";
+export type ReferenceKind = "projects" | "parties" | "units" | "sites" | "contracts" | "contract-lines" | "work-packages" | "estimates" | "payments" | "purchase-orders" | "purchase-order-lines" | "supplier-invoices" | "inventory-operations" | "project-cost-facts" | "project-owner-sources";
 
 export function ReferencePicker({
-  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, required = false, validationBehavior
+  kind, label, value, onChange, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, sourceModule, required = false, validationBehavior
 }: {
   kind: ReferenceKind; label: string; value: string; onChange: (value: string) => void;
   role?: "Customer" | "Supplier"; projectId?: string; siteId?: string; contractId?: string; purchaseOrderId?: string; productVariantId?: string; required?: boolean;
-  validationBehavior?: "native" | "aria";
+  sourceModule?: "expenses" | "inventory"; validationBehavior?: "native" | "aria";
 }) {
   const { entityId, scopeKey } = useConstructionScope();
   const text = useConstructionText();
@@ -28,10 +28,11 @@ export function ReferencePicker({
     (kind !== "purchase-order-lines" || Boolean(purchaseOrderId)) &&
     (kind !== "supplier-invoices" || Boolean(projectId)) &&
     (kind !== "project-cost-facts" || Boolean(projectId)) &&
+    (kind !== "project-owner-sources" || Boolean(projectId && sourceModule)) &&
     (kind !== "inventory-operations" || Boolean(productVariantId && projectId));
   const query = useQuery({
-    queryKey: ["construction", scopeKey, "references", kind, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, debouncedSearch],
-    queryFn: ({ signal }) => constructionApi.references(entityId, kind, debouncedSearch, { role, projectId, siteId, contractId, purchaseOrderId, productVariantId }, signal),
+    queryKey: ["construction", scopeKey, "references", kind, role, projectId, siteId, contractId, purchaseOrderId, productVariantId, sourceModule, debouncedSearch],
+    queryFn: ({ signal }) => constructionApi.references(entityId, kind, debouncedSearch, { role, projectId, siteId, contractId, purchaseOrderId, productVariantId, sourceModule }, signal),
     enabled
   });
   const options = [...(query.data ?? [])];

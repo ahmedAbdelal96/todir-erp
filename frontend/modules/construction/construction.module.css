@@ -30,6 +30,6 @@
   .actions { justify-content: stretch; }
 }
 @media print {
-  .nav, .actions { display: none; }
+  .nav, .actions, .statementFilters { display: none !important; }
   .page { padding: 0; }
 }

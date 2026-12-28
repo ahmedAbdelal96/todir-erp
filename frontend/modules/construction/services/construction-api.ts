@@ -1,5 +1,5 @@
 import { httpClient } from "../../../core/api/http-client.ts";
-import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioItem, ConstructionReference, ConstructionSite, ConstructionSiteAdvanceLink, ConstructionSiteExpenseLink, ConstructionSiteOwnerSourceLink, ConstructionStatement, ConstructionStatementSourcePage, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
+import type { ConstructionCollection, ConstructionCommand, ConstructionDocument, ConstructionPage, ConstructionPortfolioPage, ConstructionReference, ConstructionSite, ConstructionSiteAdvanceLink, ConstructionSiteExpenseLink, ConstructionSiteOwnerSourceLink, ConstructionStatement, ConstructionStatementSourcePage, Decimal, OpeningOwnerBatch, OpeningOwnerRow } from "../types.ts";
 
 function base(entityId: string): string {
   return "/api/v1/construction/legal-entities/" + encodeURIComponent(entityId);
@@ -28,8 +28,8 @@ export const constructionApi = {
   reconcileOwner(entityId: string, id: string, body: { version: number; subledgerBatchId: string; rows: Array<{ rowKey: string; ownerRowKey: string }> }, key: string): Promise<{ linkedRows: number }> {
     return httpClient(base(entityId) + "/opening-batches/" + encodeURIComponent(id) + "/reconcile-owner", { ...commandOptions(key), body: JSON.stringify(body) });
   },
-  portfolio(entityId: string, search: string, signal?: AbortSignal): Promise<ConstructionPortfolioItem[]> {
-    return httpClient(base(entityId) + "/portfolio" + queryString({ search }), { ...(signal ? { signal } : {}) });
+  portfolio(entityId: string, filters: Record<string, string | undefined>, page: number, pageSize: number, signal?: AbortSignal): Promise<ConstructionPortfolioPage> {
+    return httpClient(base(entityId) + "/portfolio" + queryString({ ...filters, page: String(page), pageSize: String(pageSize) }), { ...(signal ? { signal } : {}) });
   },
   previewImport(entityId: string, body: { kind: "boq" | "opening"; text: string; columns: Record<string, string>; projectId?: string; contractId?: string }): Promise<{ headers: string[]; rows: Array<{ rowNumber: number; values: Record<string, string | null>; errors: string[] }> }> {
     return httpClient(base(entityId) + "/imports/preview", { method: "POST", body: JSON.stringify(body) });
@@ -87,7 +87,7 @@ export const constructionApi = {
     const query = new URLSearchParams({ projectId, productVariantId, supplierPartyId });
     return httpClient(base(entityId) + "/references/project-inventory-receipts?" + query.toString(), { ...(signal ? { signal } : {}) });
   },
-  linkSiteOwnerSource(entityId: string, siteId: string, body: { sourceModule: "purchasing" | "inventory"; sourceType: "purchase-order" | "supplier-invoice" | "inventory-operation"; sourceId: string; idempotencyKey: string }): Promise<ConstructionSiteOwnerSourceLink> {
+  linkSiteOwnerSource(entityId: string, siteId: string, body: { sourceModule: "expenses" | "purchasing" | "inventory"; sourceType: "expense" | "purchase-order" | "supplier-invoice" | "inventory-operation"; sourceId: string; contractId?: string; idempotencyKey: string }): Promise<ConstructionSiteOwnerSourceLink> {
     return httpClient(base(entityId) + "/sites/" + encodeURIComponent(siteId) + "/owner-source-links", { ...commandOptions(body.idempotencyKey), body: JSON.stringify(body) });
   },
   create(entityId: string, collection: ConstructionCollection, body: ConstructionCommand | { projectId: string; siteCode: string; displayName: string }, key: string): Promise<ConstructionDocument | ConstructionSite> {
@@ -112,7 +112,7 @@ export const constructionApi = {
       "/handover-evidence/uploads/" + encodeURIComponent(intent.fileRef) + "/complete", { method: "POST", body: "{}" });
     return intent.fileRef;
   },
-  async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined; productVariantId?: string | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
+  async references(entityId: string, kind: string, search: string, filters: { role?: "Customer" | "Supplier" | undefined; projectId?: string | undefined; siteId?: string | undefined; contractId?: string | undefined; purchaseOrderId?: string | undefined; productVariantId?: string | undefined; sourceModule?: "expenses" | "inventory" | undefined }, signal?: AbortSignal): Promise<ConstructionReference[]> {
     if (kind === "sites") {
       const sites = await httpClient<ConstructionSite[]>(base(entityId) + "/sites", { ...(signal ? { signal } : {}) });
       return sites.filter(site => (!filters.projectId || site.projectId === filters.projectId) &&
@@ -124,7 +124,13 @@ export const constructionApi = {
   statements(entityId: string, filters: Record<string, string | undefined>, signal?: AbortSignal): Promise<ConstructionStatement> {
     return httpClient(base(entityId) + "/statements" + queryString(filters), { ...(signal ? { signal } : {}) });
   },
-  statementSources(entityId: string, filters: { projectId: string; kind: string; category: string; currencyCode: string; page: number; pageSize: number }, signal?: AbortSignal): Promise<ConstructionStatementSourcePage> {
+  statementSources(entityId: string, filters: { projectId: string; kind: string; category: string; currencyCode: string; page: number; pageSize: number;
+    siteId?: string; contractId?: string; partyId?: string; fromDate?: string; toDate?: string; state?: string }, signal?: AbortSignal): Promise<ConstructionStatementSourcePage> {
     return httpClient(base(entityId) + "/statement-sources" + queryString(filters), { ...(signal ? { signal } : {}) });
+  },
+  statementOwnerSourceDetail(entityId: string, filters: { projectId: string; sourceModule: string; sourceType: string; sourceId: string }, signal?: AbortSignal): Promise<{
+    sourceModule: string; sourceType: string; displayName: string; state: string; effectiveDate?: string | null; amount?: Decimal | null; currencyCode?: string | null; quantity?: Decimal | null;
+  }> {
+    return httpClient(base(entityId) + "/statement-owner-source" + queryString(filters), { ...(signal ? { signal } : {}) });
   }
 };

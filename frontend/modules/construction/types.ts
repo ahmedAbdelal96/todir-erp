@@ -171,6 +171,7 @@ export interface ConstructionStatement {
   legalEntityId: string;
   readAt: string;
   coverage: string;
+  categoryCoverage?: Array<{ category: string; status: "Complete" | "Partial" | "Restricted" | "Unavailable" | "Stale" | "NotApplicable"; sourceModule: string; reason?: string | null }> | null;
   isStale: boolean;
   values: Array<{ kind: string; category: string; currencyCode?: string | null; amount?: Decimal | null; sourceCount: number; sourceUpdatedAt?: string | null; sourceModule?: string }>;
   issues: string[];
@@ -181,7 +182,7 @@ export interface ConstructionStatement {
   inventoryOperations?: Array<{ operationId: string; operationType: string; operationalDate?: string | null; status: string; sourceModule: string; sourceDocumentId?: string | null; quantity: Decimal; valuationAmount?: Decimal | null; currencyCode?: string | null; isReversal: boolean }> | null;
   operationalActivities?: Array<{ activityId: string; siteId: string; siteName: string; activityName: string; activityType: string; occurredOn: string; quantity: Decimal; sourceReference?: string | null }> | null;
     invoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number; applications?: Array<{ paymentId: string; paymentNumber: string; currencyCode: string; appliedAmount: Decimal; appliedAt: string }> | null }> | null;
-    supplierInvoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number }> | null;
+    supplierInvoiceSources?: Array<{ invoiceId: string; displayNumber: string; currencyCode: string; invoiceDate: string; invoicedAmount: Decimal; settledAmount: Decimal; openAmount: Decimal; sourceCount: number; applications?: Array<{ paymentId: string; paymentNumber: string; currencyCode: string; appliedAmount: Decimal; appliedAt: string }> | null }> | null;
 }
 
 export interface ConstructionStatementSourceFact {
@@ -194,6 +195,7 @@ export interface ConstructionStatementSourceFact {
   state: string;
   sourceModule: string;
   sourceType: string;
+    sourceId: string;
   versionNumber?: number | null;
 }
 
@@ -202,6 +204,8 @@ export interface ConstructionStatementSourcePage {
   hasMore: boolean;
   page: number;
   pageSize: number;
+  coverage?: string;
+  issues?: string[];
 }
 
 export interface ConstructionSiteExpenseStatementSource {
@@ -254,12 +258,13 @@ export interface ConstructionSiteOwnerSourceLink {
   id: string;
   siteId: string;
   projectId: string;
-  sourceModule: "purchasing" | "inventory";
-  sourceType: "purchase-order" | "supplier-invoice" | "inventory-operation";
+  sourceModule: "expenses" | "purchasing" | "inventory";
+  sourceType: "expense" | "purchase-order" | "supplier-invoice" | "inventory-operation";
   sourceId: string;
   displayName: string;
   state: string;
   linkedAt: string;
+  contractId?: string | null;
 }
 
 export interface ConstructionSiteAdvanceStatementSource {
@@ -301,6 +306,19 @@ export interface ConstructionPortfolioItem {
   certifiedDocuments: number;
   financialAccess: boolean;
   financialValues?: ConstructionPortfolioFinancialValue[] | null;
+  statementValues?: ConstructionStatement["values"] | null;
+  categoryCoverage?: ConstructionStatement["categoryCoverage"];
+  coverage: string;
+  issues?: string[] | null;
+}
+
+export interface ConstructionPortfolioPage {
+  items: ConstructionPortfolioItem[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  coverage: string;
+  issues: string[];
 }
 
 export interface ConstructionPortfolioFinancialValue {
