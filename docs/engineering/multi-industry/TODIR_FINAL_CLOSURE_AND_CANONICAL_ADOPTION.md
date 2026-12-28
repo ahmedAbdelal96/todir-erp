@@ -554,6 +554,8 @@ The shared `ConstructionState` renderer also now recognizes localized `Confirmed
 
 P means implemented or evidenced in part, with the stated proof outstanding. G means a specific positive effect remains gated. Neither disposition is a full scenario PASS. PostgreSQL evidence is in the Construction workspace and Projects cross-module acceptance tests. Browser evidence is in construction-real-stack.spec.ts and the five W3 screenshots.
 
+**Canonical ledger total: 39 PASS / 0 P / 28 G.** All 28 specialist-dependent gates remain open and unchanged.
+
 | ID | Disposition and evidence boundary |
 |---|---|
 | BM01 | **PASS:** authenticated real-stack workflow persists 400 m³ self / 350 m³ subcontract A / 250 m³ subcontract B on a 1,000 m³ customer line, records each assigned measurement at its project and site, and certifies without a portal. |
@@ -570,7 +572,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | FIN02 | G · ordinary expense owner operations available; custody-to-AP requires G-F1 |
 | FIN03 | G · lawful noncash offset awaits G-F1 |
 | FIN04 | G · owner-managed spend observation supported; accounting classification awaits G-F1/G-F4 |
-| FIN05 | P · the actual Expenses-to-Projects event pipeline is unresolved. The authenticated owner-source picker returned no eligible fact after a finalized Expenses purchase even with the isolated Worker and Projects consumer enabled. A previously drafted Projects reversal endpoint was found to accept arbitrary user-entered reversals for owner facts and has been removed without shipment. No owner reversal, synthetic source, accounting handoff or posting is certified; G-F2 remains active. |
+| FIN05 | **PASS for owner-backed commercial fee correction:** two finalized owner expenses establish EGP 20,000 eligible basis and EGP 1,000 at 5%; one genuine EGP 10,000 Expenses reversal leaves EGP 10,000 eligible basis, EGP 500 corrected cumulative fee, and a linked -EGP 500 commercial correction. Exact source/event lineage, authenticated owner drilldown, permission denial and replay are verified. No fee-related accounting consequence is inferred; G-F2 remains active. |
 | FIN06 | G · commercial adjustments supported; financial classification and schedule await G-F2 |
 | FIN07 | G · partial owner billing supported; settlement and retention financial vector await G-F2 |
 | FIN08 | G · retention cap and release tested; accounting release and recovery await G-F2 |
@@ -591,7 +593,7 @@ P means implemented or evidenced in part, with the stated proof outstanding. G m
 | UX07 | **PASS for ordinary owner expense attribution and correction:** typed expense references and durable site-owner links validate project/entity/member scope; browser evidence covers two sites, exactly-once replay, reload and statement refresh; owner acceptance proves reassignment correction history. Personal reimbursement is closed under U02; exceptional custody settlement remains G-F1 |
 | UX08 | **PASS:** existing owner-backed FIN01/U05 proof is 250,000 = 50,000 + 180,000 + 20,000 unallocated. Real browser detail now shows the owner payment number and the 20,000 EGP remainder; screenshot `artifacts/test-results/w3-r3/22-site-funding-remainder-en.png` was inspected. |
 | UX09 | G · ordinary Expenses operations linked; custody-to-AP awaits G-F1 |
-| UX10 | P · the approved-PO goods and nonstock service journeys, owner persistence, partial outcome, replay, source identity and permission denial are verified. The Construction Pack §5.3 direct receipt without a PO and selecting/reusing an already existing receipt, supplier invoice and payment are not implemented or proven by the coordinator. The current PO requirement must not be treated as the complete UX10 boundary. |
+| UX10 | **PASS for goods and service cash-purchase journeys:** authenticated acceptance verifies PO-based and permitted direct goods receipt, nonstock service expense, reuse of existing receipt/supplier invoice/completed payment, persisted step outcomes, safe recovery, exact owner references, site-bound replay and permission denial. Owner invoice/payment identity and applied settlement are verified without duplicate stock, cost or cash effects. |
 | UX11 | G · activity capture available; automated labor/equipment costing awaits G-F6 |
 | UX12 | **PASS:** authenticated browser records an uncontracted site measurement, corrects it with a reason, preserves the original as Corrected, and verifies the new Recorded correction remains linked with the updated quantity and no financial claim. |
 | UX13 | G · source-aware Projects billing supported; regulated effects await G-F2/G-F3 |
