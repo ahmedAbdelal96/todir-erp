@@ -46,8 +46,8 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                       and ($7::date is null or c.commitment_date >= $7) and ($8::date is null or c.commitment_date <= $8)
                       and ($9::text is null or trim(c.currency_code)=$9)
                       and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
-                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
                       and ($12::text[] is null or c.source_module=any($12))
+                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
                     group by c.currency_code
                     union all
                     select 'ForecastEtc', case when f.includes_open_commitments then 'Inclusive' else 'Additional' end,
@@ -75,8 +75,9 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     where c.tenant_id=$1 and $6 and c.state in ('Eligible','Requested','PartiallyInvoiced')
                       and ($7::date is null or c.charge_date >= $7) and ($8::date is null or c.charge_date <= $8)
                       and ($9::text is null or trim(c.currency_code)=$9)
-                      and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
-                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
+                      and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.id::text=any($11))
+                      and ($12::text[] is null or 'projects'=any($12))
+                      and ($13::text[] is null or ('projects:' || c.id::text)=any($13))
                     group by c.currency_code
                 )
                 select p.id, p.legal_entity_id, now(), f.kind, f.category, f.currency, f.amount, f.source_count, f.updated_at
@@ -131,8 +132,8 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     where a.tenant_id=$1 and p.legal_entity_id=$2 and r.project_id=$3 and a.invoice_id is not null and a.allocated_amount>0
                       and ($4::date is null or c.charge_date >= $4) and ($5::date is null or c.charge_date <= $5)
                       and ($6::text is null or trim(r.currency_code)=$6)
-                      and ($7::text[] is null or c.state=any($7)) and ($8::text[] is null or c.source_id=any($8))
-                      and ($9::text[] is null or (c.source_module || ':' || c.source_id)=any($9))
+                      and ($7::text[] is null or c.state=any($7)) and ($8::text[] is null or c.id::text=any($8))
+                      and ($9::text[] is null or ('projects:' || c.id::text)=any($9))
                     group by a.invoice_id,r.currency_code order by a.invoice_id limit 501
                     """, context.Connection, context.Transaction);
                 links.Parameters.AddWithValue(tenantId.Value);
@@ -168,9 +169,9 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                         and ($5::date is null or c.commitment_date >= $5) and ($6::date is null or c.commitment_date <= $6)
                         and ($7::text is null or trim(c.currency_code)=$7)
                       union
-                      select c.source_module,c.source_id from business_projects.project_billable_charge c
+                      select 'projects'::text,c.id::text from business_projects.project_billable_charge c
                       join scoped p on p.id=c.project_id
-                      where c.tenant_id=$1 and $8 and ($9::text[] is null or c.source_module=any($9))
+                      where c.tenant_id=$1 and $8 and ($9::text[] is null or 'projects'=any($9))
                         and c.state in ('Eligible','Requested','PartiallyInvoiced')
                         and greatest(c.billable_amount-c.invoiced_amount,0)>0
                         and ($5::date is null or c.charge_date >= $5) and ($6::date is null or c.charge_date <= $6)
@@ -265,14 +266,14 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     and $13::text[] is null
                   union all
                   select c.id,'BillingEligible','Eligible',trim(c.currency_code),greatest(c.billable_amount-c.invoiced_amount,0),
-                    c.charge_date,c.state,'projects','BillableCharge',c.source_id,null::int
+                    c.charge_date,c.state,'projects','BillableCharge',c.id::text,null::int
                   from business_projects.project_billable_charge c join scoped p on p.id=c.project_id
                   where c.tenant_id=$1 and c.state in ('Eligible','Requested','PartiallyInvoiced')
                     and greatest(c.billable_amount-c.invoiced_amount,0)>0
                     and ($9::date is null or c.charge_date >= $9) and ($10::date is null or c.charge_date <= $10)
                     and ($12::text is null or trim(c.currency_code)=$12)
-                    and ($13::text[] is null or c.source_id=any($13))
-                    and ($15::text[] is null or (c.source_module || ':' || c.source_id)=any($15))
+                    and ($13::text[] is null or c.id::text=any($13))
+                    and ($15::text[] is null or ('projects:' || c.id::text)=any($15))
                 )
                 select id,kind,category,currency,amount,effective_date,state,source_module,source_type,source_id,version_number
                 from sources where kind=$4 and category=$5 and currency=$6 and ($11::text[] is null or state=any($11))

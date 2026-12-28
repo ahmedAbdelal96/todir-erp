@@ -228,6 +228,13 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(60_000m, billingSource.Amount);
         Assert.Equal("projects", billingSource.SourceModule);
         Assert.Equal("BillableCharge", billingSource.SourceType);
+        Assert.Equal(billableCharge.Id.ToString("D"), billingSource.SourceId);
+        var scopedBilling = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "BillingEligible", "Eligible", "EGP", 1, 25,
+            new ProjectStatementScope(date, date, "EGP", ["Eligible"], [billableCharge.Id.ToString("D")], ["projects"],
+                [new("projects", billableCharge.Id.ToString("D"))]), CancellationToken.None);
+        Assert.NotNull(scopedBilling);
+        Assert.Equal(billableCharge.Id, Assert.Single(scopedBilling.Items).Id);
 
         var costSources = await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
             actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None);

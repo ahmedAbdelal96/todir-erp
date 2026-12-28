@@ -345,12 +345,12 @@ test.describe("Construction real stack", () => {
       const actualProject = (await actualProjectResponse.json() as Array<{ id: string; code: string }>).find(item => item.code === "PRJ-C01");
       expect(actualProject).toBeTruthy();
       await page.goto("/construction/statements?projectId=" + actualProject!.id);
-      await expect(page.getByText("Financial figures are restricted for your role.", { exact: true })).toBeVisible();
-      await expect(page.getByText("Partial", { exact: true })).toBeVisible();
+      await expect(page.getByRole("status").getByText("Financial figures are restricted for your role.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Restricted", { exact: true }).first()).toBeVisible();
       const statementDataResponse = await page.request.get(api + "/statements?projectId=" + actualProject!.id + "&refresh=true");
       expect(statementDataResponse.ok()).toBeTruthy();
       const restrictedStatement = await statementDataResponse.json() as { coverage: string; issues: string[]; values: Array<{ kind: string }> };
-      expect(restrictedStatement.coverage).toBe("Partial");
+      expect(restrictedStatement.coverage).toBe("Restricted");
       expect(restrictedStatement.issues).toContain("FinancialFiguresRestricted");
       expect(restrictedStatement.values.every(value => value.kind === "ActivityCount")).toBe(true);
       const deniedSources = await page.request.get(api + "/statement-sources?projectId=" + actualProject!.id +
@@ -438,7 +438,8 @@ test.describe("Construction real stack", () => {
     const refreshed = page.waitForResponse(r => r.url().includes("/statements?") && r.url().includes("refresh=true"));
     await refresh.click();
     expect((await refreshed).ok()).toBeTruthy();
-    const sourceAction = page.getByRole("button", { name: "عرض المصادر", exact: true }).first();
+    const statementTable = page.getByRole("table", { name: "كشوف الحساب والمتابعة" });
+    const sourceAction = statementTable.getByRole("button", { name: "عرض المصادر", exact: true }).first();
     await expect(sourceAction).toBeVisible();
     const sourceResponse = page.waitForResponse(response => response.request().method() === "GET" && response.url().includes("/statement-sources?"));
     await sourceAction.click();
@@ -451,7 +452,6 @@ test.describe("Construction real stack", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("h1")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-    const statementTable = page.getByRole("table", { name: "كشوف الحساب والمتابعة" });
     const statementTableWidth = await statementTable.evaluate(table => table.getBoundingClientRect().width);
     const statementCellTextFlow = await statementTable.locator("tbody td").first().evaluate(cell => getComputedStyle(cell).whiteSpace);
     expect(statementTableWidth).toBeGreaterThanOrEqual(760);
