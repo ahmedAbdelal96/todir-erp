@@ -424,7 +424,7 @@ test.describe("Construction real stack", () => {
     await expect(page.locator("h1")).toHaveText("محفظة المقاولات");
     const portfolio = await page.request.get(api + "/portfolio");
     expect(portfolio.ok()).toBeTruthy();
-    const projects = await portfolio.json() as Array<{ projectId: string; number: string; name: string }>;
+    const projects = (await portfolio.json() as { items: Array<{ projectId: string; number: string; name: string }> }).items;
     expect(projects.length).toBeGreaterThan(0);
     const project = projects.find(p => p.number === "PRJ-C01");
     expect(project).toBeTruthy();
@@ -457,6 +457,66 @@ test.describe("Construction real stack", () => {
     expect(statementTableWidth).toBeGreaterThanOrEqual(760);
     expect(statementCellTextFlow).toBe("nowrap");
     await screenshot(page, "03-statement-mobile-ar.png");
+  });
+
+  test("scoped statement filters reconcile and print the authorized report", async ({ page }) => {
+    await login(page, "en");
+    const projectResponse = await page.request.get(api + "/references/projects");
+    expect(projectResponse.ok(), await projectResponse.text()).toBeTruthy();
+    const projects = await projectResponse.json() as Array<{ id: string; code: string }>;
+    const project = projects.find(item => item.code === "PRJ-C01");
+    expect(project).toBeTruthy();
+    const siteResponse = await page.request.get(api + "/sites");
+    expect(siteResponse.ok(), await siteResponse.text()).toBeTruthy();
+    const sites = await siteResponse.json() as Array<{ id: string; projectId: string; displayName: string }>;
+    const site = sites.find(item => item.projectId === project!.id);
+    expect(site).toBeTruthy();
+    const contractsResponse = await page.request.get(api + "/references/contracts?projectId=" + project!.id);
+    expect(contractsResponse.ok(), await contractsResponse.text()).toBeTruthy();
+    const contracts = await contractsResponse.json() as Array<{ id: string }>;
+    const contract = contracts[0];
+    expect(contract).toBeTruthy();
+    const contractResponse = await page.request.get(api + "/contracts/" + contract!.id);
+    expect(contractResponse.ok(), await contractResponse.text()).toBeTruthy();
+    const contractDetails = await contractResponse.json() as { details?: { partyId?: string } };
+    expect(contractDetails.details?.partyId).toBeTruthy();
+    const params = new URLSearchParams({ projectId: project!.id, siteId: site!.id, contractId: contract!.id,
+      partyId: contractDetails.details!.partyId!, fromDate: "2026-01-01", toDate: "2026-12-31", currencyCode: "EGP", state: "Certified" });
+    const scoped = await page.request.get(api + "/statements?" + params.toString());
+    expect(scoped.ok(), await scoped.text()).toBeTruthy();
+    const statement = await scoped.json() as { coverage: string; issues: string[]; values: Array<{ currencyCode?: string | null }>; categoryCoverage?: Array<{ category: string; status: string }> };
+    expect(["Complete", "Partial"]).toContain(statement.coverage);
+    expect(statement.values.every(value => value.currencyCode == null || value.currencyCode === "EGP")).toBe(true);
+    expect(statement.categoryCoverage?.map(item => item.category)).toEqual(expect.arrayContaining(["projectCosts", "customerInvoices", "supplierInvoices", "inventory"]));
+    params.set("search", project!.code);
+    const portfolioResponse = await page.request.get(api + "/portfolio?" + params.toString());
+    expect(portfolioResponse.ok(), await portfolioResponse.text()).toBeTruthy();
+    const portfolio = await portfolioResponse.json() as { items: Array<{ projectId: string; statementValues: Array<{ kind: string; category: string; currencyCode?: string | null; amount: number; sourceCount: number }> }> };
+    const portfolioProject = portfolio.items.find(item => item.projectId === project!.id);
+    expect(portfolioProject).toBeTruthy();
+    expect(portfolioProject!.statementValues).toEqual(statement.values);
+    await page.goto("/construction/statements?" + params.toString());
+    await expect(page.getByRole("heading", { name: "Statements and follow-up", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Site", exact: true })).toHaveValue(site!.displayName);
+    await expect(page.getByRole("combobox", { name: "Contract", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Counterparty", exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder("2026-01-01").nth(0)).toHaveValue("2026-01-01");
+    await expect(page.getByPlaceholder("2026-01-01").nth(1)).toHaveValue("2026-12-31");
+    await expect(page.getByRole("textbox").nth(2)).toHaveValue("EGP");
+    await expect(page.getByRole("button", { name: "Certified Construction record status", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Print this statement", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Export this page", exact: true })).toBeVisible();
+    const statementDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export this page", exact: true }).click();
+    expect((await statementDownload).suggestedFilename()).toBe("construction-statement.csv");
+    await screenshot(page, "w3-scoped-statement-en.png");
+    await login(page, "ar");
+    await page.goto("/construction/statements?" + params.toString());
+    await expect(page.getByRole("combobox", { name: "الموقع", exact: true })).toHaveValue(site!.displayName);
+    await expect(page.getByRole("combobox", { name: "العقد", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "معتمد حالة سجل المقاولات", exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder("2026-01-01").nth(0)).toHaveValue("2026-01-01");
+    await screenshot(page, "w3-scoped-statement-ar.png");
   });
 
   test("English site creation and completion persist", async ({ page }) => {
@@ -2097,7 +2157,7 @@ test.describe("Construction real stack", () => {
     expect(suppliers.length).toBeGreaterThan(0);
     const portfolioResponse = await page.request.get(api + "/portfolio");
     expect(portfolioResponse.ok()).toBeTruthy();
-    const project = (await portfolioResponse.json() as Array<{ projectId: string; number: string }>).find(item => item.number === "PRJ-C01");
+    const project = ((await portfolioResponse.json() as { items: Array<{ projectId: string; number: string }> }).items).find(item => item.number === "PRJ-C01");
     expect(project).toBeTruthy();
     const sitesResponse = await page.request.get(api + "/sites");
     expect(sitesResponse.ok()).toBeTruthy();
