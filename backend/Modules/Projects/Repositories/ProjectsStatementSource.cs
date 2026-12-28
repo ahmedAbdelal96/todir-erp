@@ -7,9 +7,14 @@ namespace Modules.Projects.Repositories;
 
 public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator, ProjectsRepository projects) : IProjectStatementReader
 {
-    public async Task<ProjectStatementSnapshot?> ReadAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
+    public Task<ProjectStatementSnapshot?> ReadAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
         Guid actorId, Guid membershipId, bool includeCosts, bool includeForecast, bool includeBilling,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ReadScopedAsync(tenantId, legalEntityId, projectId, actorId,
+            membershipId, includeCosts, includeForecast, includeBilling, new(), cancellationToken);
+
+    public async Task<ProjectStatementSnapshot?> ReadScopedAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
+        Guid actorId, Guid membershipId, bool includeCosts, bool includeForecast, bool includeBilling,
+        ProjectStatementScope scope, CancellationToken cancellationToken = default)
     {
         if (!await projects.CanAccessProjectAsync(tenantId, projectId, actorId, membershipId, "projects.read", cancellationToken))
             return null;
@@ -28,11 +33,19 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                            sum(c.base_amount) amount, count(*)::int source_count, max(c.created_at) updated_at
                     from business_projects.project_cost_fact c join scoped p on p.id=c.project_id
                     where c.tenant_id=$1 and $4 and c.state='Finalized'
+                      and ($7::date is null or c.fact_date >= $7) and ($8::date is null or c.fact_date <= $8)
+                      and ($9::text is null or trim(c.base_currency)=$9)
+                      and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
+                      and ($12::text[] is null or c.source_module=any($12))
                     group by c.cost_category, c.base_currency
                     union all
                     select 'OpenCommitment', 'Commitment', trim(c.currency_code), sum(c.open_amount), count(*)::int, max(c.updated_at)
                     from business_projects.project_commitment c join scoped p on p.id=c.project_id
                     where c.tenant_id=$1 and $4 and c.state in ('Open','PartiallyActualized')
+                      and ($7::date is null or c.commitment_date >= $7) and ($8::date is null or c.commitment_date <= $8)
+                      and ($9::text is null or trim(c.currency_code)=$9)
+                      and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
+                      and ($12::text[] is null or c.source_module=any($12))
                     group by c.currency_code
                     union all
                     select 'ForecastEtc', case when f.includes_open_commitments then 'Inclusive' else 'Additional' end,
@@ -41,17 +54,26 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                         select * from business_projects.project_forecast where tenant_id=$1 and project_id=p.id and state='Approved'
                         order by version_no desc limit 1
                     ) f on true where $5 and p.currency_code is not null
+                      and ($7::date is null or f.created_at::date >= $7) and ($8::date is null or f.created_at::date <= $8)
+                      and ($9::text is null or trim(p.currency_code)=$9)
+                      and ($10::text[] is null or f.state=any($10)) and $11::text[] is null
                     union all
                     select 'ForecastEac', 'EAC', trim(p.currency_code), f.eac_amount, 1, f.created_at
                     from scoped p join lateral (
                         select * from business_projects.project_forecast where tenant_id=$1 and project_id=p.id and state='Approved'
                         order by version_no desc limit 1
                     ) f on true where $5 and p.currency_code is not null
+                      and ($7::date is null or f.created_at::date >= $7) and ($8::date is null or f.created_at::date <= $8)
+                      and ($9::text is null or trim(p.currency_code)=$9)
+                      and ($10::text[] is null or f.state=any($10)) and $11::text[] is null
                     union all
                     select 'BillingEligible', 'Eligible', trim(c.currency_code), sum(greatest(c.billable_amount-c.invoiced_amount,0)),
                            count(*)::int, max(c.created_at)
                     from business_projects.project_billable_charge c join scoped p on p.id=c.project_id
                     where c.tenant_id=$1 and $6 and c.state in ('Eligible','Requested','PartiallyInvoiced')
+                      and ($7::date is null or c.charge_date >= $7) and ($8::date is null or c.charge_date <= $8)
+                      and ($9::text is null or trim(c.currency_code)=$9)
+                      and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
                     group by c.currency_code
                 )
                 select p.id, p.legal_entity_id, now(), f.kind, f.category, f.currency, f.amount, f.source_count, f.updated_at
@@ -63,6 +85,12 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
             command.Parameters.AddWithValue(includeCosts);
             command.Parameters.AddWithValue(includeForecast);
             command.Parameters.AddWithValue(includeBilling);
+            command.Parameters.AddWithValue(scope.FromDate is null ? DBNull.Value : scope.FromDate.Value);
+            command.Parameters.AddWithValue(scope.ToDate is null ? DBNull.Value : scope.ToDate.Value);
+            command.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
+            command.Parameters.AddWithValue(scope.States is null ? DBNull.Value : scope.States.ToArray());
+            command.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
+            command.Parameters.AddWithValue(scope.SourceModules is null ? DBNull.Value : scope.SourceModules.ToArray());
             var values = new List<ProjectStatementValue>();
             DateTimeOffset? readAt = null;
             await using (var reader = await command.ExecuteReaderAsync(token))
@@ -93,12 +121,21 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     select a.invoice_id,trim(r.currency_code),sum(a.allocated_amount) from business_projects.project_invoice_allocation a
                     join business_projects.project_invoice_request r on r.tenant_id=a.tenant_id and r.id=a.invoice_request_id
                     join business_projects.project p on p.tenant_id=r.tenant_id and p.id=r.project_id
+                    join business_projects.project_billable_charge c on c.tenant_id=a.tenant_id and c.id=a.charge_id
                     where a.tenant_id=$1 and p.legal_entity_id=$2 and r.project_id=$3 and a.invoice_id is not null and a.allocated_amount>0
+                      and ($4::date is null or c.charge_date >= $4) and ($5::date is null or c.charge_date <= $5)
+                      and ($6::text is null or trim(r.currency_code)=$6)
+                      and ($7::text[] is null or c.state=any($7)) and ($8::text[] is null or c.source_id=any($8))
                     group by a.invoice_id,r.currency_code order by a.invoice_id limit 501
                     """, context.Connection, context.Transaction);
                 links.Parameters.AddWithValue(tenantId.Value);
                 links.Parameters.AddWithValue(legalEntityId);
                 links.Parameters.AddWithValue(projectId);
+                links.Parameters.AddWithValue(scope.FromDate is null ? DBNull.Value : scope.FromDate.Value);
+                links.Parameters.AddWithValue(scope.ToDate is null ? DBNull.Value : scope.ToDate.Value);
+                links.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
+                links.Parameters.AddWithValue(scope.States is null ? DBNull.Value : scope.States.ToArray());
+                links.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
                 await using var linkReader = await links.ExecuteReaderAsync(token);
                 while (await linkReader.ReadAsync(token)) invoiceLinks.Add(new(linkReader.GetGuid(0), linkReader.GetString(1), linkReader.GetDecimal(2)));
             }
@@ -107,9 +144,15 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
         }, cancellationToken);
     }
 
-    public async Task<ProjectStatementSourcePage?> ReadStatementSourcesAsync(TenantId tenantId, Guid legalEntityId,
+    public Task<ProjectStatementSourcePage?> ReadStatementSourcesAsync(TenantId tenantId, Guid legalEntityId,
         Guid projectId, Guid actorId, Guid membershipId, string kind, string category, string currencyCode,
-        int page, int pageSize, CancellationToken cancellationToken = default)
+        int page, int pageSize, CancellationToken cancellationToken = default) =>
+        ReadStatementSourcesScopedAsync(tenantId, legalEntityId, projectId, actorId, membershipId, kind, category,
+            currencyCode, page, pageSize, new(), cancellationToken);
+
+    public async Task<ProjectStatementSourcePage?> ReadStatementSourcesScopedAsync(TenantId tenantId, Guid legalEntityId,
+        Guid projectId, Guid actorId, Guid membershipId, string kind, string category, string currencyCode,
+        int page, int pageSize, ProjectStatementScope scope, CancellationToken cancellationToken = default)
     {
         var permission = kind switch
         {
@@ -133,37 +176,53 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                   where tenant_id=$1 and legal_entity_id=$2 and id=$3
                 ), sources as (
                   select c.id,'ActualCost'::text kind,c.cost_category::text category,trim(c.base_currency)::text currency,
-                    c.base_amount amount,c.fact_date effective_date,c.state,c.source_module,c.source_type,null::int version_number
+                    c.base_amount amount,c.fact_date effective_date,c.state,c.source_module,c.source_type,c.source_id,null::int version_number
                   from business_projects.project_cost_fact c join scoped p on p.id=c.project_id
                   where c.tenant_id=$1 and c.state='Finalized'
+                    and ($9::date is null or c.fact_date >= $9) and ($10::date is null or c.fact_date <= $10)
+                    and ($12::text is null or trim(c.base_currency)=$12)
+                    and ($13::text[] is null or c.source_id=any($13))
                   union all
                   select c.id,'OpenCommitment','Commitment',trim(c.currency_code),c.open_amount,c.commitment_date,c.state,
-                    c.source_module,'Commitment',null::int
+                    c.source_module,'Commitment',c.source_id,null::int
                   from business_projects.project_commitment c join scoped p on p.id=c.project_id
                   where c.tenant_id=$1 and c.state in ('Open','PartiallyActualized') and c.open_amount>0
+                    and ($9::date is null or c.commitment_date >= $9) and ($10::date is null or c.commitment_date <= $10)
+                    and ($12::text is null or trim(c.currency_code)=$12)
+                    and ($13::text[] is null or c.source_id=any($13))
                   union all
                   select f.id,'ForecastEtc',case when f.includes_open_commitments then 'Inclusive' else 'Additional' end,
-                    trim(p.currency_code),f.etc_amount,f.created_at::date,f.state,'projects','ApprovedForecast',f.version_no
+                    trim(p.currency_code),f.etc_amount,f.created_at::date,f.state,'projects','ApprovedForecast',f.id::text,f.version_no
                   from business_projects.project_forecast f join scoped p on p.id=f.project_id
                   where f.tenant_id=$1 and f.state='Approved'
                     and f.version_no=(select max(current.version_no) from business_projects.project_forecast current
                       where current.tenant_id=f.tenant_id and current.project_id=f.project_id and current.state='Approved')
+                    and ($9::date is null or f.created_at::date >= $9) and ($10::date is null or f.created_at::date <= $10)
+                    and ($12::text is null or trim(p.currency_code)=$12)
+                    and $13::text[] is null
                   union all
                   select f.id,'ForecastEac','EAC',trim(p.currency_code),f.eac_amount,f.created_at::date,f.state,
-                    'projects','ApprovedForecast',f.version_no
+                    'projects','ApprovedForecast',f.id::text,f.version_no
                   from business_projects.project_forecast f join scoped p on p.id=f.project_id
                   where f.tenant_id=$1 and f.state='Approved'
                     and f.version_no=(select max(current.version_no) from business_projects.project_forecast current
                       where current.tenant_id=f.tenant_id and current.project_id=f.project_id and current.state='Approved')
+                    and ($9::date is null or f.created_at::date >= $9) and ($10::date is null or f.created_at::date <= $10)
+                    and ($12::text is null or trim(p.currency_code)=$12)
+                    and $13::text[] is null
                   union all
                   select c.id,'BillingEligible','Eligible',trim(c.currency_code),greatest(c.billable_amount-c.invoiced_amount,0),
-                    c.charge_date,c.state,'projects','BillableCharge',null::int
+                    c.charge_date,c.state,'projects','BillableCharge',c.source_id,null::int
                   from business_projects.project_billable_charge c join scoped p on p.id=c.project_id
                   where c.tenant_id=$1 and c.state in ('Eligible','Requested','PartiallyInvoiced')
                     and greatest(c.billable_amount-c.invoiced_amount,0)>0
+                    and ($9::date is null or c.charge_date >= $9) and ($10::date is null or c.charge_date <= $10)
+                    and ($12::text is null or trim(c.currency_code)=$12)
+                    and ($13::text[] is null or c.source_id=any($13))
                 )
-                select id,kind,category,currency,amount,effective_date,state,source_module,source_type,version_number
-                from sources where kind=$4 and category=$5 and currency=$6
+                select id,kind,category,currency,amount,effective_date,state,source_module,source_type,source_id,version_number
+                from sources where kind=$4 and category=$5 and currency=$6 and ($11::text[] is null or state=any($11))
+                  and ($14::text[] is null or source_module=any($14))
                 order by effective_date desc,id desc limit $7 offset $8
                 """, context.Connection, context.Transaction);
             command.Parameters.AddWithValue(tenantId.Value);
@@ -174,44 +233,63 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
             command.Parameters.AddWithValue(currencyCode.Trim().ToUpperInvariant());
             command.Parameters.AddWithValue(boundedPageSize + 1);
             command.Parameters.AddWithValue(offset);
+            command.Parameters.AddWithValue(scope.FromDate is null ? DBNull.Value : scope.FromDate.Value);
+            command.Parameters.AddWithValue(scope.ToDate is null ? DBNull.Value : scope.ToDate.Value);
+            command.Parameters.AddWithValue(scope.States is null ? DBNull.Value : scope.States.ToArray());
+            command.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
+            command.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
+            command.Parameters.AddWithValue(scope.SourceModules is null ? DBNull.Value : scope.SourceModules.ToArray());
             var rows = new List<ProjectStatementSourceFact>(boundedPageSize + 1);
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
                 rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
                     reader.GetDecimal(4), reader.GetFieldValue<DateOnly>(5), reader.GetString(6), reader.GetString(7),
-                    reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetInt32(9)));
+                    reader.GetString(8), reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetInt32(10)));
             var hasMore = rows.Count > boundedPageSize;
             if (hasMore) rows.RemoveAt(rows.Count - 1);
             return new(rows, hasMore, boundedPage, boundedPageSize);
         }, cancellationToken);
     }
 
-    public Task<IReadOnlyList<ProjectSelectionReference>> SearchAsync(TenantId tenantId, Guid legalEntityId, Guid actorId,
+    public async Task<IReadOnlyList<ProjectSelectionReference>> SearchAsync(TenantId tenantId, Guid legalEntityId, Guid actorId,
         Guid membershipId, string? search, int limit, CancellationToken cancellationToken = default) =>
-        coordinator.ExecuteAsync<IReadOnlyList<ProjectSelectionReference>>(tenantId, async (context, token) =>
+        (await SearchPageAsync(tenantId, legalEntityId, actorId, membershipId, search, 1,
+            Math.Clamp(limit, 1, 100), cancellationToken)).Items;
+
+    public Task<ProjectSelectionPage> SearchPageAsync(TenantId tenantId, Guid legalEntityId, Guid actorId,
+        Guid membershipId, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var boundedPageSize=Math.Clamp(pageSize,1,100);
+        var boundedPage=Math.Clamp(page,1,int.MaxValue/boundedPageSize);
+        var offset=checked((boundedPage-1)*boundedPageSize);
+        return coordinator.ExecuteAsync<ProjectSelectionPage>(tenantId, async (context, token) =>
         {
             await using var command = new NpgsqlCommand("""
                 select p.id,p.project_number,p.name,p.lifecycle_state from business_projects.project p
-                where p.tenant_id=$1 and p.legal_entity_id=$2 and p.lifecycle_state in ('Active','ExecutionCompleted')
+                where p.tenant_id=$1 and p.legal_entity_id=$2
                   and ($5::text is null or position(lower($5) in lower(p.name))>0 or position(lower($5) in lower(p.project_number))>0)
                   and (exists(select 1 from business_projects.project_team_member t where t.tenant_id=p.tenant_id and t.project_id=p.id
                          and t.user_id=$3 and t.active_from<=current_date and (t.active_to is null or t.active_to>=current_date))
                        or exists(select 1 from platform.membership_role_assignment a join platform.role_permission r
                          on r.tenant_id=a.tenant_id and r.role_id=a.role_id where a.tenant_id=p.tenant_id and a.membership_id=$4
                          and r.permission_code='projects.read' and (a.scope_type='Tenant' or (a.scope_type='LegalEntity' and a.scope_id=p.legal_entity_id))))
-                order by p.project_number,p.id limit $6
+                order by p.project_number,p.id limit $6 offset $7
                 """, context.Connection, context.Transaction);
             command.Parameters.AddWithValue(tenantId.Value);
             command.Parameters.AddWithValue(legalEntityId);
             command.Parameters.AddWithValue(actorId);
             command.Parameters.AddWithValue(membershipId);
             command.Parameters.AddWithValue(string.IsNullOrWhiteSpace(search) ? (object)DBNull.Value : search.Trim()[..Math.Min(search.Trim().Length, 100)]);
-            command.Parameters.AddWithValue(Math.Clamp(limit, 1, 100));
-            var items = new List<ProjectSelectionReference>();
+            command.Parameters.AddWithValue(boundedPageSize+1);
+            command.Parameters.AddWithValue(offset);
+            var items = new List<ProjectSelectionReference>(boundedPageSize+1);
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token)) items.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
-            return items;
+            var hasMore=items.Count>boundedPageSize;
+            if(hasMore) items.RemoveAt(items.Count-1);
+            return new ProjectSelectionPage(items,boundedPage,boundedPageSize,hasMore);
         }, cancellationToken);
+    }
 
     public async Task<ProjectSelectionReference?> FindAsync(TenantId tenantId, Guid legalEntityId, Guid projectId,
         Guid actorId, Guid membershipId, CancellationToken cancellationToken = default)

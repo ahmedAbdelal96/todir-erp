@@ -26,4 +26,6 @@ public interface ISubledgerInvoiceStatementReader
         IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
         Guid legalEntityId, Guid invoiceId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
+        Guid legalEntityId, IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default);
 }

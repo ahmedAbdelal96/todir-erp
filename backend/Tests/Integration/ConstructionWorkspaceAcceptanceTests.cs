@@ -217,7 +217,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             "select count(distinct receipt_id) from business_purchasing.purchase_order_receipt_link where tenant_id=$1 and legal_entity_id=$2 and purchase_order_id=$3",
             AtlasTenant.Value, AtlasEntity, orderId));
         var sourceLinks = await transitions.ListOwnerSourceLinksAsync(AtlasTenant,AtlasEntity,site.Id,actor.ActorId,actor.MembershipId,
-            true,true,true,CancellationToken.None);
+            true,true,true,true,true,CancellationToken.None);
         foreach(var receiptId in first.ReceiptIds!)
             Assert.Contains(sourceLinks,link=>link.SourceModule=="inventory" && link.SourceType=="inventory-operation" && link.SourceId==receiptId);
     }
@@ -303,6 +303,29 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(project, receipt!.ProjectId);
         Assert.Equal("Confirmed", receipt.Status);
         Assert.Equal("Receipt", receipt.OperationType);
+        var statements = factory.Services.GetRequiredService<ConstructionStatements>();
+        var statement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId,
+            new ConstructionStatementPermissions(true, true, true, true, true, InventoryHistory: true,
+                Payments: true, InventoryCosts: true, OwnerSourceModules: ["projects", "purchasing", "inventory"], SupplierInvoices: true),
+            new(SiteId: site.Id, FromDate: date, ToDate: date, CurrencyCode: "EGP"), true, CancellationToken.None);
+        var supplierStatement = Assert.Single(statement!.SupplierInvoiceSources!, source => source.InvoiceId == invoiceId);
+        Assert.Contains(supplierStatement.Applications!, application => application.PaymentId == completedPayment.PaymentId
+            && application.AppliedAmount == total);
+        var inventoryProjectPage = await factory.Services.GetRequiredService<Shared.Contracts.Inventory.IInventoryCapabilities>()
+            .ListProjectOperationsAsync(AtlasTenant.Value, AtlasEntity, project, 1, 100, CancellationToken.None);
+        Assert.Contains(inventoryProjectPage.Items, operation => operation.OperationId == receiptId);
+        Assert.True(statement.InventoryOperations!.Any(operation => operation.OperationId == receiptId
+                && operation.OperationType == "Receipt"),
+            $"Statement inventory={string.Join(',', statement.InventoryOperations!.Select(operation => operation.OperationId + ":" + operation.OperationType + ":" + operation.OperationalDate))}; issues={string.Join(',', statement.Issues)}");
+        var receiptStatement = Assert.Single(statement.InventoryOperations!, operation => operation.OperationId == receiptId);
+        Assert.Null(receiptStatement.ValuationAmount);
+        Assert.Equal("Partial", Assert.Single(statement.CategoryCoverage!, item => item.Category == "inventory").Status);
+        var paymentRestricted = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId, actor.MembershipId,
+            new ConstructionStatementPermissions(true, true, true, true, true, InventoryHistory: true,
+                InventoryCosts: true, OwnerSourceModules: ["projects", "purchasing", "inventory"], SupplierInvoices: true),
+            new(SiteId: site.Id, FromDate: date, ToDate: date, CurrencyCode: "EGP"), true, CancellationToken.None);
+        Assert.All(paymentRestricted!.SupplierInvoiceSources!, source => Assert.Empty(source.Applications!));
+        Assert.Equal("Restricted", Assert.Single(paymentRestricted.CategoryCoverage!, item => item.Category == "payments").Status);
         var replay = await transitions.CreateCashPurchaseAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId,
             actor.MembershipId, request, key, CancellationToken.None);
         Assert.Equal(first.ReceiptIds, replay.ReceiptIds);
@@ -404,6 +427,18 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var invoiceDraft = await invoicing.GetDetailAsync(AtlasTenant, AtlasEntity, invoiceId, CancellationToken.None);
         await invoicing.FinalizeAsync(AtlasTenant, actor.ActorId, actor.MembershipId, invoiceId, AtlasEntity,
             new(invoiceDraft.Version, "shared-retention-invoice-finalize-" + suffix), Guid.CreateVersion7(), CancellationToken.None);
+        var statements = factory.Services.GetRequiredService<ConstructionStatements>();
+        var statementPermissions = new ConstructionStatementPermissions(true, true, true, true, true,
+            OwnerSourceModules: ["projects"], SupplierInvoices: true);
+        var firstStatement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId,
+            actor.MembershipId, statementPermissions,
+            new(SiteId: first.Id, ContractId: contract.Id, PartyId: party), true, CancellationToken.None);
+        Assert.Contains(firstStatement!.InvoiceSources!, source => source.InvoiceId == invoiceId
+            && source.InvoicedAmount == 100m && source.OpenAmount == 100m);
+        var secondStatement = await statements.ReadAsync(AtlasTenant, AtlasEntity, project, actor.ActorId,
+            actor.MembershipId, statementPermissions,
+            new(SiteId: second.Id, ContractId: contract.Id, PartyId: party), true, CancellationToken.None);
+        Assert.DoesNotContain(secondStatement!.InvoiceSources!, source => source.InvoiceId == invoiceId);
         foreach (var site in new[] { first, second })
             await transitions.TransitionAsync(AtlasTenant, AtlasEntity, site.Id, actor.ActorId, actor.MembershipId, "complete",
                 new(site.Version, null, Json(new ConstructionSiteHandoverRequest(date, "Completed physical scope", "Site representative",
@@ -1044,13 +1079,14 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Equal(12m, Assert.Single(returnedBalances.Items).OnHandBaseQuantity);
 
         var links = await transitions.ListOwnerSourceLinksAsync(tenant, AtlasEntity, site.Id, actor.ActorId, actor.MembershipId,
-            canReadPurchaseOrders: true, canReadInventory: true, canReadSupplierInvoices: true, CancellationToken.None);
+            canReadPurchaseOrders: true, canReadInventory: true, canReadSupplierInvoices: true, canReadExpenses: true,
+            canReadContracts: true, CancellationToken.None);
         Assert.Contains(links, link => link.Id == purchaseLink.Id && link.SourceId == orderId && link.State == "Approved");
         Assert.Contains(links, link => link.Id == invoiceLink.Id && link.SourceId == invoiceId && link.State == "Linked" &&
             link.DisplayName.Contains("Construction site service", StringComparison.Ordinal));
         var linksWithoutInvoicePermission = await transitions.ListOwnerSourceLinksAsync(tenant, AtlasEntity, site.Id,
             actor.ActorId, actor.MembershipId, canReadPurchaseOrders: true, canReadInventory: true,
-            canReadSupplierInvoices: false, CancellationToken.None);
+            canReadSupplierInvoices: false, canReadExpenses: true, canReadContracts: false, CancellationToken.None);
         Assert.DoesNotContain(linksWithoutInvoicePermission, link => link.SourceId == invoiceId);
         Assert.Contains(links, link => link.Id == stockLink.Id && link.SourceId == receiptId && link.State == "Confirmed");
         Assert.Contains(links, link => link.Id == issueLink.Id && link.SourceId == issue.OperationId && link.State == "Reversed");

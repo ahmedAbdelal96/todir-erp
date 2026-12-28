@@ -102,12 +102,14 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         Assert.Contains("FinancialFiguresRestricted", restricted.Issues);
         Assert.All(restricted.Values, v => Assert.Equal("ActivityCount", v.Kind));
         Assert.Null(await statements.ReadAsync(AtlasTenant, Guid.NewGuid(), project, actor.ActorId, actor.MembershipId, permissions, true, CancellationToken.None));
-        var portfolio = await statements.PortfolioAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "PRJ-C01", false, CancellationToken.None);
+        var portfolio = await statements.PortfolioAsync(AtlasTenant, AtlasEntity, actor.ActorId, actor.MembershipId, "PRJ-C01",
+            new Modules.Construction.ConstructionStatementScope(), new Modules.Construction.ConstructionStatementPermissions(true,true,true,true,true),
+            1,25,CancellationToken.None);
         var portfolioCount = await ScalarAsync(sourceConnection, """
             select count(*) from business_construction.construction_document
             where tenant_id=$1 and legal_entity_id=$2 and project_id=$3 and kind='certificates' and state='Certified'
             """, AtlasTenant.Value, AtlasEntity, project);
-        Assert.Contains(portfolio, p => p.ProjectId == project && p.Sites >= 1
+        Assert.Contains(portfolio.Items, p => p.ProjectId == project && p.Sites >= 1
             && p.CertifiedDocuments == Convert.ToInt32(portfolioCount, CultureInfo.InvariantCulture));
     }
 
@@ -246,6 +248,20 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
         var forecastSource = Assert.Single(forecastSources.Items);
         Assert.Equal(170_000m, forecastSource.Amount);
         Assert.Equal(inconsistent.VersionNo, forecastSource.VersionNumber);
+        Assert.False(string.IsNullOrWhiteSpace(forecastSource.SourceId));
+
+        var scopedCosts = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25,
+            new ProjectStatementScope(date, date, "EGP", ["Finalized"], [costSource.SourceId]), CancellationToken.None);
+        Assert.NotNull(scopedCosts);
+        Assert.Equal(costSource.SourceId, Assert.Single(scopedCosts.Items).SourceId);
+        Assert.Equal(100_000m, scopedCosts.Items[0].Amount);
+
+        var excludedScopedCosts = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25,
+            new ProjectStatementScope(date.AddDays(1), date.AddDays(1), "EGP"), CancellationToken.None);
+        Assert.NotNull(excludedScopedCosts);
+        Assert.Empty(excludedScopedCosts.Items);
 
         Assert.Null(await sourceReader.ReadStatementSourcesAsync(AtlasTenant, AtlasEntity, project.Id,
             Guid.CreateVersion7(), Guid.CreateVersion7(), "ActualCost", "DirectCost", "EGP", 1, 25, CancellationToken.None));
@@ -1031,6 +1047,23 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             new ConfirmStockMovementRequest(variantId, warehouse.WarehouseId, warehouse.LocationId, unitId, 1m, date, date,
                 $"pj45-inventory-issue:{project.Id:D}:{Guid.NewGuid():N}", "projects", project.Id, ProjectId: project.Id, CostCategory: "Material"),
             Guid.CreateVersion7(), null, CancellationToken.None);
+        var reportSiteCode="PJ45-"+project.Id.ToString("N")[24..32];
+        var site = await factory.Services.GetRequiredService<ConstructionSiteService>().CreateAsync(AtlasTenant, AtlasEntity,
+            actor, actorMembership.MembershipId, $"pj45-report-site:{project.Id:N}",
+            new(project.Id, reportSiteCode, "Inventory report site"), Guid.CreateVersion7(), CancellationToken.None);
+        var partyId=await FindPartyAsync(connectionString,AtlasTenant);
+        var workspace=factory.Services.GetRequiredService<ConstructionWorkspaceService>();
+        static JsonElement ReportJson(object value)=>JsonSerializer.SerializeToElement(value);
+        var contract=await workspace.CreateAsync(AtlasTenant,AtlasEntity,actor,actorMembership.MembershipId,"contracts",
+            new("Inventory report contract",project.Id,site.Id,null,ReportJson(new {direction="Customer",partyId,
+                currencyCode="EGP",effectiveOn=date,signedOn=date,lines=new[] {new {description="Inventory-linked works",
+                    basis="UnitRate",unitId,unitCode="EA",quantity=10m,rate=100m,materialResponsibility="Company"}}})),
+            $"pj45-report-contract:{project.Id:N}",CancellationToken.None);
+        contract=await workspace.ActAsync(AtlasTenant,AtlasEntity,actor,actorMembership.MembershipId,"contracts",contract.Id,
+            "agree",new(contract.Version,null,null),$"pj45-report-contract-agree:{project.Id:N}",Guid.CreateVersion7(),CancellationToken.None);
+        await factory.Services.GetRequiredService<ConstructionSiteTransitions>().LinkOwnerSourceAsync(AtlasTenant, AtlasEntity,
+            site.Id, "inventory", "inventory-operation", issue.OperationId, actor, actorMembership.MembershipId,
+            $"pj45-report-link:{issue.OperationId:N}", CancellationToken.None,contract.Id);
         var issuedMessage = await ReadOutboxAsync(connectionString, AtlasTenant, "StockIssuedV1", issue.OperationId);
         using var issuedPayload = JsonDocument.Parse(issuedMessage.Payload);
         var issuedCost = issuedPayload.RootElement.GetProperty("costAmount").GetDecimal();
@@ -1061,6 +1094,20 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(issuedCost, Convert.ToDecimal(await ScalarAsync(connectionString,
                 "select base_amount from business_projects.project_cost_fact where tenant_id=$1 and project_id=$2 and source_module='inventory' and source_id=$3",
                 AtlasTenant.Value, project.Id, issue.OperationId.ToString("D")), System.Globalization.CultureInfo.InvariantCulture));
+            var statementService=factory.Services.GetRequiredService<Modules.Construction.ConstructionStatements>();
+            var exactOwnerSources=await statementService.ReadProjectSourcePageAsync(AtlasTenant,AtlasEntity,project.Id,actor,
+                actorMembership.MembershipId,"ActualCost","Material","EGP",1,25,
+                new Modules.Construction.ConstructionStatementScope(SiteId:site.Id,ContractId:contract.Id,PartyId:partyId),
+                ["inventory"],[],CancellationToken.None);
+            Assert.NotNull(exactOwnerSources);
+            Assert.Contains(exactOwnerSources.Items,item=>item.SourceId==issue.OperationId.ToString("D") && item.SourceModule=="inventory");
+            Assert.Equal("Complete",exactOwnerSources.Coverage);
+            var costReader=factory.Services.GetRequiredService<IProjectStatementReader>();
+            var projectOnlyCosts=await costReader.ReadScopedAsync(AtlasTenant,AtlasEntity,project.Id,actor,
+                actorMembership.MembershipId,true,false,false,new Shared.Contracts.Projects.ProjectStatementScope(SourceModules:["projects"]),
+                CancellationToken.None);
+            Assert.NotNull(projectOnlyCosts);
+            Assert.DoesNotContain(projectOnlyCosts.Values,value=>value.Kind=="ActualCost" && value.Category=="Material");
 
             var reversal = await inventory.ReverseOperationAsync(AtlasTenant.Value, actor, AtlasEntity, issue.OperationId, date, date,
                 $"pj45-inventory-reversal:{issue.OperationId:D}", CancellationToken.None);
@@ -1075,7 +1122,7 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Equal(1L, Convert.ToInt64(await ScalarAsync(connectionString,
                 "select count(*) from business_projects.project_integration_event where tenant_id=$1 and message_id=$2",
                 AtlasTenant.Value, reversedMessage.MessageId), System.Globalization.CultureInfo.InvariantCulture));
-            var constructionStatements = factory.Services.GetRequiredService<Modules.Construction.ConstructionStatements>();
+            var constructionStatements = statementService;
             var statement = await constructionStatements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor,
                 actorMembership.MembershipId, new Modules.Construction.ConstructionStatementPermissions(true, true, true,
                     true, true, InventoryHistory: true, InventoryCosts: true), true, CancellationToken.None);
@@ -1083,6 +1130,22 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.Contains(statement.InventoryOperations!, operation => operation.OperationId == issue.OperationId
                 && operation.OperationType == "Issue" && operation.ValuationAmount == inventoryIssueValue
                 && operation.CurrencyCode == "EGP");
+            var siteScopedStatement = await constructionStatements.ReadAsync(AtlasTenant, AtlasEntity, project.Id, actor,
+                actorMembership.MembershipId, new Modules.Construction.ConstructionStatementPermissions(true, true, true,
+                    true, true, InventoryHistory: true, InventoryCosts: true),
+                new Modules.Construction.ConstructionStatementScope(SiteId: site.Id,ContractId:contract.Id,PartyId:partyId), true, CancellationToken.None);
+            Assert.NotNull(siteScopedStatement);
+            Assert.Contains(siteScopedStatement.InventoryOperations!, operation => operation.OperationId == issue.OperationId);
+            Assert.All(siteScopedStatement.InventoryOperations!, operation => Assert.True(operation.OperationId == issue.OperationId
+                || operation.IsReversal && operation.SourceDocumentId == issue.OperationId));
+            var scopedPortfolio=await constructionStatements.PortfolioAsync(AtlasTenant,AtlasEntity,actor,actorMembership.MembershipId,
+                project.ProjectNumber,new Modules.Construction.ConstructionStatementScope(SiteId:site.Id,ContractId:contract.Id,PartyId:partyId),
+                new Modules.Construction.ConstructionStatementPermissions(true,true,true,true,true,InventoryHistory:true,InventoryCosts:true),
+                1,25,CancellationToken.None);
+            var portfolioItem=Assert.Single(scopedPortfolio.Items,item=>item.ProjectId==project.Id);
+            Assert.Equal(siteScopedStatement.Values,portfolioItem.StatementValues);
+            Assert.Equal(siteScopedStatement.Coverage,portfolioItem.Coverage);
+            Assert.Equal(siteScopedStatement.Issues,portfolioItem.Issues);
             Assert.DoesNotContain(statement.Values, value => value.SourceModule == "inventory"
                 && value.Amount == inventoryIssueValue);
         }

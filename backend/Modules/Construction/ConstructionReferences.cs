@@ -101,6 +101,31 @@ public static partial class ConstructionWorkspaceEndpoints
                 .Take(100).ToArray();
             return Results.Ok(result);
         });
+        root.MapGet("/references/project-owner-sources",async(Guid legalEntityId,Guid projectId,string sourceModule,string? search,HttpContext http,
+            IProjectCostFactReader projectCosts,IProjectStatementReader projects,IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>
+        {
+            var a=await ReferenceAccessAsync(http,subjects,auth,legalEntityId,ct);
+            if(a is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"construction.finance.read",legalEntityId,ct))?.Allowed!=true
+                || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,"projects.cost.read",legalEntityId,ct))?.Allowed!=true
+                || await projects.FindAsync(a.Tenant,legalEntityId,projectId,a.ActorId,a.MembershipId,ct) is null) return Results.Forbid();
+            var ownerPermission=sourceModule switch
+            {
+                "expenses" => "expenses.read",
+                "inventory" => "inventory.history.read",
+                _ => null
+            };
+            if(ownerPermission is null || (await ConstructionAccess.AuthorizeAsync(http,subjects,auth,ownerPermission,legalEntityId,ct))?.Allowed!=true)
+                return Results.Forbid();
+            var facts=await projectCosts.ListAsync(a.Tenant,projectId,cancellationToken:ct);
+            var result=facts.Where(fact=>fact.State=="Finalized" && fact.SourceModule==sourceModule
+                    && fact.BaseAmount>0 && Guid.TryParse(fact.SourceId,out _))
+                .GroupBy(fact=>fact.SourceId,StringComparer.OrdinalIgnoreCase).Select(group=>group.OrderByDescending(fact=>fact.FactDate).First())
+                .Select(fact=>new ConstructionReference(Guid.Parse(fact.SourceId),fact.SourceType,
+                    $"{fact.CostCategory} · {fact.BaseAmount:0.####} {fact.BaseCurrency} · {fact.FactDate:yyyy-MM-dd}"))
+                .Where(item=>string.IsNullOrWhiteSpace(search) || item.Name.Contains(search.Trim(),StringComparison.OrdinalIgnoreCase))
+                .Take(100).ToArray();
+            return Results.Ok(result);
+        });
         root.MapGet("/references/project-inventory-receipts",async(Guid legalEntityId,Guid projectId,Guid productVariantId,Guid supplierPartyId,HttpContext http,
             Shared.Contracts.Inventory.IInventoryCapabilities inventory,IConstructionPurchaseWorkflowCapability purchasing,IProjectStatementReader projects,
             IAuthorizationSubjectStore subjects,IPermissionAuthorizer auth,CancellationToken ct)=>

@@ -10,7 +10,14 @@ public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coor
 {
     public Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
         Guid legalEntityId, Guid invoiceId, CancellationToken cancellationToken = default) =>
-        coordinator.ExecuteAsync<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>>(tenantId, async (context, token) =>
+        ReadSupplierBillApplicationsAsync(tenantId, legalEntityId, [invoiceId], cancellationToken);
+
+    public Task<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>> ReadSupplierBillApplicationsAsync(TenantId tenantId,
+        Guid legalEntityId, IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default)
+    {
+        if (invoiceIds.Count > 500) throw new ArgumentOutOfRangeException(nameof(invoiceIds));
+        if (invoiceIds.Count == 0) return Task.FromResult<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>>([]);
+        return coordinator.ExecuteAsync<IReadOnlyList<SubledgerSupplierInvoiceApplicationSource>>(tenantId, async (context, token) =>
         {
             var result = new List<SubledgerSupplierInvoiceApplicationSource>();
             await using var command = new NpgsqlCommand("""
@@ -22,7 +29,7 @@ public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coor
                 join finance_subledger.party_open_item payment on payment.tenant_id=a.tenant_id
                   and payment.legal_entity_id=a.legal_entity_id and payment.id=a.debit_item_id
                 where bill.tenant_id=$1 and bill.legal_entity_id=$2 and bill.source_type='Bill'
-                  and bill.direction='Payable' and bill.polarity='Credit' and lower(bill.source_reference)=lower($3)
+                  and bill.direction='Payable' and bill.polarity='Credit' and lower(bill.source_reference)=any($3::text[])
                   and payment.source_type='Payment' and payment.direction='Payable' and payment.polarity='Debit'
                   and not exists(select 1 from finance_subledger.application_reversal r
                     where r.tenant_id=a.tenant_id and r.legal_entity_id=a.legal_entity_id and r.original_application_id=a.id)
@@ -31,7 +38,7 @@ public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coor
                 """, context.Connection, context.Transaction);
             command.Parameters.AddWithValue(tenantId.Value);
             command.Parameters.AddWithValue(legalEntityId);
-            command.Parameters.AddWithValue(invoiceId.ToString("D"));
+            command.Parameters.AddWithValue(invoiceIds.Select(id => id.ToString("D")).ToArray());
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
                 if (Guid.TryParse(reader.GetString(0), out var sourceInvoiceId) && Guid.TryParse(reader.GetString(1), out var paymentId))
@@ -39,6 +46,7 @@ public sealed class SubledgerInvoiceStatementReader(ITransactionCoordinator coor
                         reader.GetFieldValue<DateTimeOffset>(5)));
             return result;
         }, cancellationToken);
+    }
 
     public Task<IReadOnlyList<SubledgerSupplierInvoiceStatementSource>> ReadSupplierBillsAsync(TenantId tenantId,
         Guid legalEntityId, IReadOnlyList<Guid> invoiceIds, CancellationToken cancellationToken = default)
