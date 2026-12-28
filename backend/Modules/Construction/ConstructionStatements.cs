@@ -71,7 +71,7 @@ public static class ConstructionStatementsExtensions
         if (allowed("expenses.read") || allowed("expenses.audit.read")) modules.Add("expenses");
         if (allowed("inventory.cost.read")) modules.Add("inventory");
         if (allowed("purchasing.po.read")) modules.Add("purchasing");
-        if (allowed("invoicing.supplier_invoice.read")) modules.Add("invoicing");
+        if (allowed("invoicing.customer_invoice.read") || allowed("invoicing.supplier_invoice.read")) modules.Add("invoicing");
         return modules;
     }
 
@@ -111,7 +111,7 @@ public static class ConstructionStatementsExtensions
                 Allowed("subledger.statement.read"), Allowed("expenses.read") || Allowed("expenses.audit.read"),
                 Allowed("purchasing.po.read"), Allowed("payments.read"),
                 Allowed("inventory.history.read"), Allowed("inventory.cost.read"), Allowed("construction.execution.read"),
-                AllowedProjectOwnerModules(Allowed), Allowed("invoicing.supplier_invoice.read"));
+                AllowedProjectOwnerModules(Allowed), Allowed("invoicing.supplier_invoice.read"), Allowed("invoicing.customer_invoice.read"));
             var scope = new ConstructionStatementScope(siteId, contractId, partyId, fromDate, toDate,
                 currencyCode?.Trim().ToUpperInvariant(), state);
             var result = await statements.ReadAsync(tenant, legalEntityId, projectId, actor, membership, permissions, scope, refresh == true, ct);
@@ -159,11 +159,11 @@ public static class ConstructionStatementsExtensions
                     ("expenses", ["expenses.read", "expenses.audit.read"]),
                     ("inventory", ["inventory.cost.read"]),
                     ("purchasing", ["purchasing.po.read"]),
-                    ("invoicing", ["invoicing.supplier_invoice.read"])
+                    ("invoicing", ["invoicing.supplier_invoice.read", "invoicing.customer_invoice.read"])
                 };
                 foreach (var owner in ownerSourcePermissions)
                 {
-                    var canReadOwner = owner.Module == "expenses"
+                    var canReadOwner = owner.Module is "expenses" or "invoicing"
                         ? owner.Permissions.Any(Allowed)
                         : owner.Permissions.All(Allowed);
                     if (canReadOwner) sourceModules.Add(owner.Module);
@@ -190,7 +190,7 @@ public static class ConstructionStatementsExtensions
             if(subject is null) return Results.Unauthorized();
             bool Allowed(string permission)=>authorizer.Authorize(subject,permission,PermissionScope.ForLegalEntity(tenant,new LegalEntityId(legalEntityId)))
                 || authorizer.Authorize(subject,permission,PermissionScope.ForTenant(tenant));
-            if(!Allowed("construction.statement.read") || !Allowed("construction.finance.read") || !Allowed("projects.cost.read")) return Results.Forbid();
+            if(!Allowed("construction.statement.read") || !Allowed("construction.finance.read")) return Results.Forbid();
             var detail=await statements.ReadAuthorizedOwnerSourceAsync(tenant,legalEntityId,projectId,actor,membership,
                 sourceModule,sourceType,sourceId,Allowed,ct);
             return detail is null ? Results.NotFound() : Results.Ok(detail);
@@ -217,7 +217,7 @@ public static class ConstructionStatementsExtensions
                 Allowed("projects.forecast.read"),Allowed("projects.billing.read"),Allowed("subledger.statement.read"),
                 Allowed("expenses.read")||Allowed("expenses.audit.read"),Allowed("purchasing.po.read"),
                 Allowed("payments.read"),Allowed("inventory.history.read"),Allowed("inventory.cost.read"),Allowed("construction.execution.read"),
-                AllowedProjectOwnerModules(Allowed),Allowed("invoicing.supplier_invoice.read"));
+                AllowedProjectOwnerModules(Allowed),Allowed("invoicing.supplier_invoice.read"),Allowed("invoicing.customer_invoice.read"));
             var scope=new ConstructionStatementScope(siteId,contractId,partyId,fromDate,toDate,currencyCode?.Trim().ToUpperInvariant(),state);
             return Results.Ok(await statements.PortfolioAsync(tenant,legalEntityId,actor,membership,search,scope,permissions,
                 page??1,pageSize??25,ct));
@@ -229,7 +229,7 @@ public static class ConstructionStatementsExtensions
 public sealed record ConstructionStatementPermissions(bool Finance, bool Costs, bool Forecast, bool Billing, bool Subledger,
     bool ExpenseSources = false, bool Purchasing = false, bool Payments = false, bool InventoryHistory = false,
     bool InventoryCosts = false, bool Execution = false, IReadOnlyList<string>? OwnerSourceModules = null,
-    bool SupplierInvoices = false);
+    bool SupplierInvoices = false, bool CustomerInvoices = false);
 
 public sealed class ConstructionStatements(ITransactionCoordinator coordinator, IProjectStatementReader projects,
     ISubledgerInvoiceStatementReader subledger, IPurchasingReadCapabilities purchasing, IMemoryCache cache,
@@ -389,14 +389,16 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         Guid actor, Guid membership, string kind, string category, string currencyCode, int page, int pageSize,
         ConstructionStatementScope scope, IReadOnlyList<string> sourceModules, IReadOnlyList<string> sourceIssues, CancellationToken ct)
     {
-        var sourceIds = await ReadOwnerSourceIdsAsync(tenant, entity, project, scope, ct);
-        if ((scope.SiteId is not null || scope.ContractId is not null || scope.PartyId is not null)
+        var hasOwnerScope = scope.SiteId is not null || scope.ContractId is not null || scope.PartyId is not null;
+        var sourceReferences = hasOwnerScope ? await ReadOwnerSourceReferencesAsync(tenant, entity, project, scope, ct) : null;
+        var sourceIds = sourceReferences?.Select(reference => reference.SourceId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (hasOwnerScope
             && (sourceIds is null || sourceIds.Length == 0))
             return new([], false, Math.Max(1, page), Math.Clamp(pageSize, 1, 100), "Partial", ["ProjectOwnerScopeUnavailable"]);
         return await projects.ReadStatementSourcesScopedAsync(tenant, entity, project, actor, membership,
             kind, category, currencyCode, page, pageSize,
             new ProjectStatementScope(scope.FromDate, scope.ToDate, scope.CurrencyCode,
-                null, sourceIds, sourceModules), ct) is { } result
+                null, sourceIds, sourceModules, sourceReferences), ct) is { } result
             ? sourceIssues.Count == 0 ? result : result with
             {
                 Coverage = "Partial",
@@ -409,30 +411,40 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         Guid membership, ConstructionStatementPermissions permissions, ConstructionStatementScope scope, CancellationToken ct)
     {
         var hasOwnerScope=scope.SiteId is not null || scope.ContractId is not null || scope.PartyId is not null;
-        var ownerSourceIds = hasOwnerScope ? await ReadOwnerSourceIdsAsync(tenant, entity, project, scope, ct) : null;
+        var ownerSourceReferences = hasOwnerScope ? await ReadOwnerSourceReferencesAsync(tenant, entity, project, scope, ct) : null;
+        var ownerSourceIds = ownerSourceReferences?.Select(reference => reference.SourceId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var projectScope = new ProjectStatementScope(scope.FromDate, scope.ToDate, scope.CurrencyCode,
-            null, ownerSourceIds, permissions.OwnerSourceModules);
+            null, ownerSourceIds, permissions.OwnerSourceModules, ownerSourceReferences);
         var snapshot = await projects.ReadScopedAsync(tenant, entity, project, actor, membership,
             permissions.Finance && permissions.Costs, permissions.Finance && permissions.Forecast,
             permissions.Finance && permissions.Billing, projectScope, ct);
         if (snapshot is null) return null;
 
-        ProjectStatementSnapshot? unscopedOwnerSnapshot = null;
-        if (hasOwnerScope)
-            unscopedOwnerSnapshot = await projects.ReadScopedAsync(tenant, entity, project, actor, membership,
-                permissions.Finance && permissions.Costs, permissions.Finance && permissions.Forecast,
-                permissions.Finance && permissions.Billing, projectScope with { SourceIds = null }, ct);
-
         var values = snapshot.Values.Select(value => new ConstructionStatementValue(value.Kind, value.Category,
             value.CurrencyCode, value.Amount, value.SourceCount, value.SourceUpdatedAt, "projects")).ToList();
         var issues = new List<string>();
-        var projectOwnerScopeIncomplete = unscopedOwnerSnapshot?.Values
-            .Where(value => value.Kind is not ("ForecastEtc" or "ForecastEac"))
-            .Any(value => !snapshot.Values.Any(scoped => scoped.Kind == value.Kind && scoped.Category == value.Category
-                && scoped.CurrencyCode == value.CurrencyCode && scoped.Amount == value.Amount && scoped.SourceCount == value.SourceCount)) == true;
+        var allSiteSourceLinks = hasOwnerScope
+            ? await ReadOwnerSourceAssociationsAsync(tenant, entity, project, ct)
+            : [];
+        var projectOwnerScopeIncomplete = snapshot.SourceReferences?.Any(reference =>
+        {
+            var matchingLinks = allSiteSourceLinks.Where(link => link.SourceModule == reference.SourceModule
+                && link.SourceId.Equals(reference.SourceId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matchingLinks.Length == 0) return true;
+            if (scope.SiteId is { } selectedSite)
+            {
+                var siteLinks = matchingLinks.Where(link => link.SiteId == selectedSite).ToArray();
+                if (siteLinks.Length == 0) return false;
+                if (scope.ContractId is not null || scope.PartyId is not null)
+                    return siteLinks.Any(link => link.ContractId is null);
+                return false;
+            }
+            return (scope.ContractId is not null || scope.PartyId is not null)
+                && matchingLinks.Any(link => link.ContractId is null);
+        }) == true;
         if (projectOwnerScopeIncomplete)
         {
-            issues.Add(ownerSourceIds is null or { Length: 0 } ? "ProjectOwnerScopeUnavailable" : "SiteOwnerSourceCoveragePartial");
+            issues.Add("OwnerSourceAttributionMissing");
         }
         if (hasOwnerScope) values.RemoveAll(value => value.Kind is "ForecastEtc" or "ForecastEac");
         if (scope.FromDate is not null || scope.ToDate is not null)
@@ -445,17 +457,20 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         if (!permissions.Finance) issues.Add("FinancialFiguresRestricted");
         if (permissions.Finance && !permissions.Costs) issues.Add("ProjectCostsRestricted");
         if (permissions.Finance && !permissions.Forecast) issues.Add("ForecastRestricted");
-        else if (permissions.Finance && !hasOwnerScope && !snapshot.HasApprovedForecast) issues.Add("ForecastUnavailable");
+        else if (permissions.Finance && !hasOwnerScope && !snapshot.HasApprovedForecast) issues.Add("ForecastNotConfigured");
         if (permissions.Finance && !permissions.Billing) issues.Add("BillingRestricted");
         if (permissions.ExpenseSources && expenseSources is null) issues.Add("ExpenseSourceUnavailable");
         if (permissions.Payments && payments is null) issues.Add("PaymentSourceUnavailable");
         if (!permissions.Payments) issues.Add("PaymentSourceRestricted");
         if (permissions.InventoryHistory && inventory is null) issues.Add("InventorySourceUnavailable");
+        if (permissions.Finance && permissions.Billing && !permissions.CustomerInvoices) issues.Add("CustomerInvoiceSourceRestricted");
+        if (permissions.Finance && permissions.Billing && permissions.SupplierInvoices && supplierInvoiceWorkflow is null)
+            issues.Add("SupplierInvoiceSourceUnavailable");
         if (permissions.Finance && permissions.Billing)
         {
             var certifiedInvoiceLinks = await ReadCertifiedInvoiceLinksAsync(tenant, entity, project, scope, ct);
             var invoiceLinkGroups = snapshot.InvoiceLinks
-                .Where(link => !hasOwnerScope || ownerSourceIds?.Contains(link.InvoiceId.ToString("D"), StringComparer.OrdinalIgnoreCase) == true)
+                .Where(_ => !hasOwnerScope)
                 .Concat(certifiedInvoiceLinks)
                 .GroupBy(link => (link.InvoiceId, CurrencyCode: link.CurrencyCode.Trim().ToUpperInvariant())).ToArray();
             if (invoiceLinkGroups.Any(group => group.Select(link => link.AllocatedAmount).Distinct().Count() > 1))
@@ -465,12 +480,12 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
                 .Select(group => group.First() with { CurrencyCode = group.Key.CurrencyCode })
                 .ToArray();
             if (!permissions.Subledger) issues.Add("SettlementRestricted");
-            if (!permissions.SupplierInvoices) issues.Add("SupplierInvoiceSourceRestricted");
+            if (!permissions.CustomerInvoices) issues.Add("CustomerInvoiceSourceRestricted");
             if (snapshot.HasInvoiceCorrections) issues.Add("InvoiceCorrectionsNotIncluded");
             else if (!snapshot.HasCompleteInvoiceLinks) issues.Add("InvoiceLinkLimit");
             else if (hasOwnerScope && ownerSourceIds is not { Length: > 0 } && certifiedInvoiceLinks.Count == 0)
                 issues.Add("InvoiceScopeUnavailable");
-            else if (permissions.Subledger && candidateInvoiceLinks.Length > 0)
+            else if (permissions.Subledger && permissions.CustomerInvoices && candidateInvoiceLinks.Length > 0)
             {
                 var receivables = await subledger.ReadAsync(tenant, entity, candidateInvoiceLinks, ct);
                 if (receivables.MatchedInvoiceCount != candidateInvoiceLinks.Length) issues.Add("ReceivableSourceIncomplete");
@@ -756,15 +771,24 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
                     await entityScope.ExecuteNonQueryAsync(token);
                 }
                 await using var command = new NpgsqlCommand("""
-                    select l.id,l.site_id,s.display_name,l.source_id
-                    from business_construction.construction_site_owner_source_link l
-                    join business_construction.construction_site s on s.tenant_id=l.tenant_id
-                      and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
-                    where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
-                      and l.source_module='expenses' and l.source_type='expense'
-                      and ($4::uuid is null or l.site_id=$4)
-                      and ($5::text[] is null or l.source_id::text=any($5))
-                    order by l.linked_at,l.id
+                    with refs as (
+                      select l.id link_id,l.site_id,s.display_name,l.source_id,l.linked_at
+                      from business_construction.construction_site_owner_source_link l
+                      join business_construction.construction_site s on s.tenant_id=l.tenant_id
+                        and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
+                      where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
+                        and l.source_module='expenses' and l.source_type='expense'
+                      union all
+                      select cp.id,cp.site_id,s.display_name,cp.owner_expense_id,cp.created_at
+                      from business_construction.construction_site_cash_purchase cp
+                      join business_construction.construction_site s on s.tenant_id=cp.tenant_id
+                        and s.legal_entity_id=cp.legal_entity_id and s.id=cp.site_id
+                      where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3 and cp.owner_expense_id is not null
+                    )
+                    select distinct on (source_id) link_id,site_id,display_name,source_id
+                    from refs where ($4::uuid is null or site_id=$4)
+                      and ($5::text[] is null or source_id::text=any($5))
+                    order by source_id,linked_at,link_id
                     """, context.Connection, context.Transaction);
                 command.Parameters.AddWithValue(tenant.Value);
                 command.Parameters.AddWithValue(entity);
@@ -835,8 +859,6 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         }
         else if (permissions.Finance && permissions.ExpenseSources && expenseSources is not null && hasOwnerScope)
             issues.Add("ExpenseSourceScopeUnavailable");
-        if (scope.ContractId is not null || scope.PartyId is not null)
-            issues.Add("AdvanceSourceScopeUnavailable");
         if ((scope.FromDate is not null || scope.ToDate is not null) && siteAdvances.Count > 0)
         {
             siteAdvances = [];
@@ -998,7 +1020,8 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         static ConstructionStatementCategoryCoverage Item(string category, string module, string status, string? issue = null) =>
             new(category, status, module, issue);
         var restrictedFinancial = !permissions.Finance;
-        var projectCoverageIssue = issues.FirstOrDefault(issue => issue is "ProjectOwnerScopeUnavailable" or "SiteOwnerSourceCoveragePartial");
+        var projectCoverageIssue = issues.FirstOrDefault(issue => issue is "ProjectOwnerScopeUnavailable" or "SiteOwnerSourceCoveragePartial"
+            or "OwnerSourceAttributionMissing");
         var invoiceIssue = issues.FirstOrDefault(issue => issue is "InvoiceLinkLimit" or "InvoiceScopeUnavailable"
             or "InvoiceCorrectionsNotIncluded" or "InvoiceSourceConflict" or "ReceivableSourceIncomplete");
         var supplierIssue = issues.FirstOrDefault(issue => issue is "SupplierInvoiceScopeUnavailable" or "PayableSourceIncomplete"
@@ -1007,48 +1030,48 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
         {
             Item("projectCosts", "projects", restrictedFinancial || !permissions.Costs ? "Restricted"
                 : projectCoverageIssue is not null ? "Partial"
-                : values.Any(value => value.Kind == "ActualCost") ? "Complete" : "NotApplicable",
+                : "Complete",
                 restrictedFinancial || !permissions.Costs ? "ProjectCostsRestricted" : projectCoverageIssue),
             Item("commitments", "projects", restrictedFinancial || !permissions.Costs ? "Restricted"
                 : projectCoverageIssue is not null ? "Partial"
-                : values.Any(value => value.Kind == "OpenCommitment") ? "Complete" : "NotApplicable",
+                : "Complete",
                 restrictedFinancial || !permissions.Costs ? "ProjectCostsRestricted" : projectCoverageIssue),
             Item("forecast", "projects", restrictedFinancial || !permissions.Forecast ? "Restricted"
                 : hasOwnerScope ? "NotApplicable"
-                : !snapshot.HasApprovedForecast ? "Unavailable"
+                : !snapshot.HasApprovedForecast ? "Complete"
                 : issues.Contains("ForecastCommitmentConflict") ? "Partial" : "Complete",
                 restrictedFinancial || !permissions.Forecast ? "ForecastRestricted"
                     : hasOwnerScope ? "ForecastProjectScoped"
-                    : !snapshot.HasApprovedForecast ? "ForecastUnavailable"
+                    : !snapshot.HasApprovedForecast ? "ForecastNotConfigured"
                     : issues.Contains("ForecastCommitmentConflict") ? "ForecastCommitmentConflict" : null),
-            Item("customerInvoices", "subledger", restrictedFinancial || !permissions.Billing || !permissions.Subledger ? "Restricted"
+            Item("customerInvoices", "subledger", restrictedFinancial || !permissions.Billing || !permissions.Subledger || !permissions.CustomerInvoices ? "Restricted"
                 : invoiceIssue is not null ? "Partial"
-                : customerInvoices.Count == 0 ? "NotApplicable" : "Complete",
-                restrictedFinancial || !permissions.Billing ? "BillingRestricted" : !permissions.Subledger ? "SettlementRestricted" : invoiceIssue),
+                : "Complete",
+                restrictedFinancial || !permissions.Billing ? "BillingRestricted" : !permissions.Subledger ? "SettlementRestricted"
+                    : !permissions.CustomerInvoices ? "CustomerInvoiceSourceRestricted" : invoiceIssue),
             Item("supplierInvoices", "subledger", restrictedFinancial || !permissions.Billing || !permissions.Subledger || !permissions.SupplierInvoices ? "Restricted"
                 : supplierIssue == "SupplierInvoiceSourceUnavailable" ? "Unavailable"
                 : supplierIssue is not null ? "Partial"
-                : supplierInvoices.Count == 0 ? "NotApplicable" : "Complete",
+                : "Complete",
                 restrictedFinancial || !permissions.Billing ? "BillingRestricted"
                     : !permissions.Subledger ? "SettlementRestricted"
                     : !permissions.SupplierInvoices ? "SupplierInvoiceSourceRestricted" : supplierIssue),
             Item("payments", "subledger", restrictedFinancial || !permissions.Subledger || !permissions.Payments ? "Restricted"
                 : HasIssue(issues, "PaymentSourceUnavailable") ? "Unavailable"
                 : HasIssue(issues, "ReceivableSourceIncomplete", "PayableSourceIncomplete", "FundingPaymentSourceIncomplete") ? "Partial"
-                : customerInvoices.Any(source => source.Applications is { Count: > 0 })
-                    || supplierInvoices.Any(source => source.Applications is { Count: > 0 }) || fundingPayments.Count > 0 ? "Complete" : "NotApplicable",
+                : "Complete",
                 restrictedFinancial || !permissions.Subledger ? "SettlementRestricted" : !permissions.Payments ? "PaymentSourceRestricted"
                     : issues.FirstOrDefault(issue => issue is "ReceivableSourceIncomplete" or "PayableSourceIncomplete" or "FundingPaymentSourceIncomplete")),
             Item("expenses", "expenses", restrictedFinancial || !permissions.ExpenseSources ? "Restricted"
                 : HasIssue(issues, "ExpenseSourceUnavailable") ? "Unavailable"
                 : HasIssue(issues, "ExpenseSourceIncomplete", "ExpenseSourceScopeUnavailable", "AdvanceSourceIncomplete", "AdvanceSourceScopeUnavailable") ? "Partial"
-                : expenses.Count > 0 || advances.Count > 0 ? "Complete" : "NotApplicable",
+                : "Complete",
                 restrictedFinancial || !permissions.ExpenseSources ? "OwnerSourceRestricted"
                     : issues.FirstOrDefault(issue => issue is "ExpenseSourceUnavailable" or "ExpenseSourceIncomplete" or "ExpenseSourceScopeUnavailable" or "AdvanceSourceIncomplete" or "AdvanceSourceScopeUnavailable")),
             Item("inventory", "inventory", !permissions.InventoryHistory ? "Restricted"
                 : HasIssue(issues, "InventorySourceUnavailable") ? "Unavailable"
                 : HasIssue(issues, "InventorySourceScopeUnavailable", "InventorySourceDateUnavailable", "InventorySourcePageIncomplete", "InventoryValuationIncomplete") ? "Partial"
-                : inventoryOperations.Count > 0 ? "Complete" : "NotApplicable",
+                : "Complete",
                 !permissions.InventoryHistory ? "OwnerSourceRestricted"
                 : issues.FirstOrDefault(issue => issue is "InventorySourceUnavailable" or "InventorySourceScopeUnavailable" or "InventorySourceDateUnavailable" or "InventorySourcePageIncomplete" or "InventoryValuationIncomplete")),
             Item("commercial", "construction", restrictedFinancial ? "Restricted"
@@ -1056,7 +1079,7 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
                 : contracts.Count > 0 || values.Any(value => value.SourceModule == "construction") ? "Complete" : "NotApplicable",
                 restrictedFinancial ? "FinancialFiguresRestricted" : issues.FirstOrDefault(issue => issue is "PolicyEffectsNotIncluded" or "ContractValueIncomplete")),
             Item("activities", "construction", !permissions.Execution ? "Restricted"
-                : activities.Count > 0 ? "Complete" : "NotApplicable",
+                : "Complete",
                 !permissions.Execution ? "OwnerSourceRestricted" : null)
         };
         return coverage;
@@ -1173,29 +1196,49 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             return result.ToArray();
         }, ct);
 
-    private Task<string[]?> ReadOwnerSourceIdsAsync(TenantId tenant, Guid entity, Guid project,
+    private Task<Shared.Contracts.Projects.ProjectStatementSourceReference[]?> ReadOwnerSourceReferencesAsync(TenantId tenant, Guid entity, Guid project,
         ConstructionStatementScope scope, CancellationToken ct) =>
-        coordinator.ExecuteAsync<string[]?>(tenant, async (context, token) =>
+        coordinator.ExecuteAsync<Shared.Contracts.Projects.ProjectStatementSourceReference[]?>(tenant, async (context, token) =>
         {
             await using var entityScope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction);
             entityScope.Parameters.AddWithValue(entity.ToString("D"));
             await entityScope.ExecuteNonQueryAsync(token);
             await using var command = new NpgsqlCommand("""
-                select distinct l.source_id::text
-                from business_construction.construction_site_owner_source_link l
-                join business_construction.construction_site s on s.tenant_id=l.tenant_id
-                  and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
-                where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
-                  and ($4::uuid is null or l.site_id=$4)
-                  and ($5::uuid is null or l.contract_id=$5)
-                  and ($6::uuid is null or exists(
-                    select 1 from business_construction.construction_document contract_doc
-                    join business_construction.contract_revision cr on cr.tenant_id=contract_doc.tenant_id
-                      and cr.legal_entity_id=contract_doc.legal_entity_id and cr.document_id=contract_doc.id
-                      and cr.revision=contract_doc.revision
-                    where contract_doc.tenant_id=l.tenant_id and contract_doc.legal_entity_id=l.legal_entity_id
-                      and contract_doc.kind='contracts' and contract_doc.id=l.contract_id and cr.party_id=$6))
-                order by l.source_id::text
+                with refs as (
+                  select l.source_module,l.source_id::text source_id,l.site_id,l.contract_id
+                  from business_construction.construction_site_owner_source_link l
+                  join business_construction.construction_site s on s.tenant_id=l.tenant_id
+                    and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
+                  where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
+                    and ($4::uuid is null or l.site_id=$4)
+                    and ($5::uuid is null or l.contract_id=$5)
+                    and ($6::uuid is null or exists(
+                      select 1 from business_construction.construction_document contract_doc
+                      join business_construction.contract_revision cr on cr.tenant_id=contract_doc.tenant_id
+                        and cr.legal_entity_id=contract_doc.legal_entity_id and cr.document_id=contract_doc.id
+                        and cr.revision=contract_doc.revision
+                      where contract_doc.tenant_id=l.tenant_id and contract_doc.legal_entity_id=l.legal_entity_id
+                        and contract_doc.kind='contracts' and contract_doc.id=l.contract_id and cr.party_id=$6))
+                  union all
+                  select 'invoicing',cp.supplier_invoice_id::text,cp.site_id,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3
+                    and cp.supplier_invoice_id is not null and cp.invoice_state='Finalized'
+                    and ($4::uuid is null or cp.site_id=$4) and $5::uuid is null and $6::uuid is null
+                  union all
+                  select 'inventory',receipt.operation_id::text,cp.site_id,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  cross join lateral unnest(cp.receipt_ids) receipt(operation_id)
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3
+                    and ($4::uuid is null or cp.site_id=$4) and $5::uuid is null and $6::uuid is null
+                  union all
+                  select 'expenses',cp.owner_expense_id::text,cp.site_id,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3 and cp.owner_expense_id is not null
+                    and ($4::uuid is null or cp.site_id=$4) and $5::uuid is null and $6::uuid is null
+                )
+                select distinct source_module,source_id from refs
+                order by source_module,source_id
                 """, context.Connection, context.Transaction);
             command.Parameters.AddWithValue(tenant.Value);
             command.Parameters.AddWithValue(entity);
@@ -1203,9 +1246,56 @@ public sealed class ConstructionStatements(ITransactionCoordinator coordinator, 
             command.Parameters.AddWithValue(scope.SiteId is null ? DBNull.Value : scope.SiteId.Value);
             command.Parameters.AddWithValue(scope.ContractId is null ? DBNull.Value : scope.ContractId.Value);
             command.Parameters.AddWithValue(scope.PartyId is null ? DBNull.Value : scope.PartyId.Value);
-            var values = new List<string>();
+            var values = new List<Shared.Contracts.Projects.ProjectStatementSourceReference>();
             await using var reader = await command.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token)) values.Add(reader.GetString(0));
+            while (await reader.ReadAsync(token)) values.Add(new(reader.GetString(0), reader.GetString(1)));
             return values.ToArray();
         }, ct);
+
+    private Task<OwnerSourceAssociation[]> ReadOwnerSourceAssociationsAsync(TenantId tenant, Guid entity, Guid project,
+        CancellationToken ct) => coordinator.ExecuteAsync<OwnerSourceAssociation[]>(tenant, async (context, token) =>
+        {
+            await using var entityScope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)", context.Connection, context.Transaction);
+            entityScope.Parameters.AddWithValue(entity.ToString("D"));
+            await entityScope.ExecuteNonQueryAsync(token);
+            await using var command = new NpgsqlCommand("""
+                with refs as (
+                  select l.source_module,l.source_id::text source_id,l.site_id,l.contract_id,cr.party_id
+                  from business_construction.construction_site_owner_source_link l
+                  join business_construction.construction_site s on s.tenant_id=l.tenant_id
+                    and s.legal_entity_id=l.legal_entity_id and s.id=l.site_id
+                  left join business_construction.construction_document d on d.tenant_id=l.tenant_id
+                    and d.legal_entity_id=l.legal_entity_id and d.id=l.contract_id and d.kind='contracts'
+                  left join business_construction.contract_revision cr on cr.tenant_id=d.tenant_id
+                    and cr.legal_entity_id=d.legal_entity_id and cr.document_id=d.id and cr.revision=d.revision
+                  where l.tenant_id=$1 and l.legal_entity_id=$2 and l.project_id=$3
+                  union all
+                  select 'invoicing',cp.supplier_invoice_id::text,cp.site_id,null::uuid,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3
+                    and cp.supplier_invoice_id is not null and cp.invoice_state='Finalized'
+                  union all
+                  select 'inventory',receipt.operation_id::text,cp.site_id,null::uuid,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  cross join lateral unnest(cp.receipt_ids) receipt(operation_id)
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3
+                  union all
+                  select 'expenses',cp.owner_expense_id::text,cp.site_id,null::uuid,null::uuid
+                  from business_construction.construction_site_cash_purchase cp
+                  where cp.tenant_id=$1 and cp.legal_entity_id=$2 and cp.project_id=$3 and cp.owner_expense_id is not null
+                )
+                select distinct source_module,source_id,site_id,contract_id,party_id from refs
+                order by source_module,source_id,site_id,contract_id,party_id
+                """, context.Connection, context.Transaction);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(entity);
+            command.Parameters.AddWithValue(project);
+            var values = new List<OwnerSourceAssociation>();
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token)) values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetGuid(2),
+                reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetGuid(4)));
+            return values.ToArray();
+        }, ct);
+
+    private sealed record OwnerSourceAssociation(string SourceModule, string SourceId, Guid SiteId, Guid? ContractId, Guid? PartyId);
 }

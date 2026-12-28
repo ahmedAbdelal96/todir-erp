@@ -7,11 +7,14 @@ public sealed record ProjectStatementValue(string Kind, string Category, string 
 
 public sealed record ProjectStatementScope(DateOnly? FromDate = null, DateOnly? ToDate = null,
     string? CurrencyCode = null, IReadOnlyList<string>? States = null, IReadOnlyList<string>? SourceIds = null,
-    IReadOnlyList<string>? SourceModules = null);
+    IReadOnlyList<string>? SourceModules = null, IReadOnlyList<ProjectStatementSourceReference>? SourceReferences = null);
+
+public sealed record ProjectStatementSourceReference(string SourceModule, string SourceId);
 
 public sealed record ProjectStatementSnapshot(Guid ProjectId, Guid LegalEntityId, DateTimeOffset ReadAt,
     IReadOnlyList<ProjectStatementValue> Values, bool HasApprovedForecast, IReadOnlyList<ProjectInvoiceStatementLink> InvoiceLinks,
-    bool HasCompleteInvoiceLinks, bool HasInvoiceCorrections);
+    bool HasCompleteInvoiceLinks, bool HasInvoiceCorrections,
+    IReadOnlyList<ProjectStatementSourceReference>? SourceReferences = null);
 
 public sealed record ProjectInvoiceStatementLink(Guid InvoiceId, string CurrencyCode, decimal AllocatedAmount);
 

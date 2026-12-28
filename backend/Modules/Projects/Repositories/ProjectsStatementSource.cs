@@ -36,6 +36,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                       and ($7::date is null or c.fact_date >= $7) and ($8::date is null or c.fact_date <= $8)
                       and ($9::text is null or trim(c.base_currency)=$9)
                       and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
+                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
                       and ($12::text[] is null or c.source_module=any($12))
                     group by c.cost_category, c.base_currency
                     union all
@@ -45,6 +46,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                       and ($7::date is null or c.commitment_date >= $7) and ($8::date is null or c.commitment_date <= $8)
                       and ($9::text is null or trim(c.currency_code)=$9)
                       and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
+                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
                       and ($12::text[] is null or c.source_module=any($12))
                     group by c.currency_code
                     union all
@@ -74,6 +76,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                       and ($7::date is null or c.charge_date >= $7) and ($8::date is null or c.charge_date <= $8)
                       and ($9::text is null or trim(c.currency_code)=$9)
                       and ($10::text[] is null or c.state=any($10)) and ($11::text[] is null or c.source_id=any($11))
+                      and ($13::text[] is null or (c.source_module || ':' || c.source_id)=any($13))
                     group by c.currency_code
                 )
                 select p.id, p.legal_entity_id, now(), f.kind, f.category, f.currency, f.amount, f.source_count, f.updated_at
@@ -91,6 +94,8 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
             command.Parameters.AddWithValue(scope.States is null ? DBNull.Value : scope.States.ToArray());
             command.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
             command.Parameters.AddWithValue(scope.SourceModules is null ? DBNull.Value : scope.SourceModules.ToArray());
+            command.Parameters.AddWithValue(scope.SourceReferences is null ? DBNull.Value : scope.SourceReferences
+                .Select(reference => $"{reference.SourceModule}:{reference.SourceId}").ToArray());
             var values = new List<ProjectStatementValue>();
             DateTimeOffset? readAt = null;
             await using (var reader = await command.ExecuteReaderAsync(token))
@@ -105,6 +110,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
             }
             if (readAt is null) return null;
             var invoiceLinks = new List<ProjectInvoiceStatementLink>();
+            var sourceReferences = new List<ProjectStatementSourceReference>();
             var hasCorrections = false;
             if (includeBilling)
             {
@@ -126,6 +132,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                       and ($4::date is null or c.charge_date >= $4) and ($5::date is null or c.charge_date <= $5)
                       and ($6::text is null or trim(r.currency_code)=$6)
                       and ($7::text[] is null or c.state=any($7)) and ($8::text[] is null or c.source_id=any($8))
+                      and ($9::text[] is null or (c.source_module || ':' || c.source_id)=any($9))
                     group by a.invoice_id,r.currency_code order by a.invoice_id limit 501
                     """, context.Connection, context.Transaction);
                 links.Parameters.AddWithValue(tenantId.Value);
@@ -136,11 +143,55 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                 links.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
                 links.Parameters.AddWithValue(scope.States is null ? DBNull.Value : scope.States.ToArray());
                 links.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
+                links.Parameters.AddWithValue(scope.SourceReferences is null ? DBNull.Value : scope.SourceReferences
+                    .Select(reference => $"{reference.SourceModule}:{reference.SourceId}").ToArray());
                 await using var linkReader = await links.ExecuteReaderAsync(token);
                 while (await linkReader.ReadAsync(token)) invoiceLinks.Add(new(linkReader.GetGuid(0), linkReader.GetString(1), linkReader.GetDecimal(2)));
             }
+            if (includeCosts || includeBilling)
+            {
+                await using var ownerReferences = new NpgsqlCommand("""
+                    with scoped as (select id from business_projects.project
+                      where tenant_id=$1 and legal_entity_id=$2 and id=$3)
+                    select distinct source_module,source_id from (
+                      select c.source_module,c.source_id from business_projects.project_cost_fact c
+                      join scoped p on p.id=c.project_id
+                      where c.tenant_id=$1 and $4 and ($9::text[] is null or c.source_module=any($9))
+                        and c.state='Finalized'
+                        and ($5::date is null or c.fact_date >= $5) and ($6::date is null or c.fact_date <= $6)
+                        and ($7::text is null or trim(c.base_currency)=$7)
+                      union
+                      select c.source_module,c.source_id from business_projects.project_commitment c
+                      join scoped p on p.id=c.project_id
+                      where c.tenant_id=$1 and $4 and ($9::text[] is null or c.source_module=any($9))
+                        and c.state in ('Open','PartiallyActualized') and c.open_amount>0
+                        and ($5::date is null or c.commitment_date >= $5) and ($6::date is null or c.commitment_date <= $6)
+                        and ($7::text is null or trim(c.currency_code)=$7)
+                      union
+                      select c.source_module,c.source_id from business_projects.project_billable_charge c
+                      join scoped p on p.id=c.project_id
+                      where c.tenant_id=$1 and $8 and ($9::text[] is null or c.source_module=any($9))
+                        and c.state in ('Eligible','Requested','PartiallyInvoiced')
+                        and greatest(c.billable_amount-c.invoiced_amount,0)>0
+                        and ($5::date is null or c.charge_date >= $5) and ($6::date is null or c.charge_date <= $6)
+                        and ($7::text is null or trim(c.currency_code)=$7)
+                    ) owner_sources order by source_module,source_id
+                    """, context.Connection, context.Transaction);
+                ownerReferences.Parameters.AddWithValue(tenantId.Value);
+                ownerReferences.Parameters.AddWithValue(legalEntityId);
+                ownerReferences.Parameters.AddWithValue(projectId);
+                ownerReferences.Parameters.AddWithValue(includeCosts);
+                ownerReferences.Parameters.AddWithValue(scope.FromDate is null ? DBNull.Value : scope.FromDate.Value);
+                ownerReferences.Parameters.AddWithValue(scope.ToDate is null ? DBNull.Value : scope.ToDate.Value);
+                ownerReferences.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
+                ownerReferences.Parameters.AddWithValue(includeBilling);
+                ownerReferences.Parameters.AddWithValue(scope.SourceModules is null ? DBNull.Value : scope.SourceModules.ToArray());
+                await using var referenceReader = await ownerReferences.ExecuteReaderAsync(token);
+                while (await referenceReader.ReadAsync(token))
+                    sourceReferences.Add(new(referenceReader.GetString(0), referenceReader.GetString(1)));
+            }
             return new(projectId, legalEntityId, readAt.Value, values, values.Any(value => value.Kind == "ForecastEac"),
-                invoiceLinks.Take(500).ToArray(), invoiceLinks.Count <= 500, hasCorrections);
+                invoiceLinks.Take(500).ToArray(), invoiceLinks.Count <= 500, hasCorrections, sourceReferences);
         }, cancellationToken);
     }
 
@@ -182,6 +233,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     and ($9::date is null or c.fact_date >= $9) and ($10::date is null or c.fact_date <= $10)
                     and ($12::text is null or trim(c.base_currency)=$12)
                     and ($13::text[] is null or c.source_id=any($13))
+                    and ($15::text[] is null or (c.source_module || ':' || c.source_id)=any($15))
                   union all
                   select c.id,'OpenCommitment','Commitment',trim(c.currency_code),c.open_amount,c.commitment_date,c.state,
                     c.source_module,'Commitment',c.source_id,null::int
@@ -190,6 +242,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     and ($9::date is null or c.commitment_date >= $9) and ($10::date is null or c.commitment_date <= $10)
                     and ($12::text is null or trim(c.currency_code)=$12)
                     and ($13::text[] is null or c.source_id=any($13))
+                    and ($15::text[] is null or (c.source_module || ':' || c.source_id)=any($15))
                   union all
                   select f.id,'ForecastEtc',case when f.includes_open_commitments then 'Inclusive' else 'Additional' end,
                     trim(p.currency_code),f.etc_amount,f.created_at::date,f.state,'projects','ApprovedForecast',f.id::text,f.version_no
@@ -219,6 +272,7 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
                     and ($9::date is null or c.charge_date >= $9) and ($10::date is null or c.charge_date <= $10)
                     and ($12::text is null or trim(c.currency_code)=$12)
                     and ($13::text[] is null or c.source_id=any($13))
+                    and ($15::text[] is null or (c.source_module || ':' || c.source_id)=any($15))
                 )
                 select id,kind,category,currency,amount,effective_date,state,source_module,source_type,source_id,version_number
                 from sources where kind=$4 and category=$5 and currency=$6 and ($11::text[] is null or state=any($11))
@@ -239,6 +293,8 @@ public sealed class ProjectsStatementSource(ITransactionCoordinator coordinator,
             command.Parameters.AddWithValue(scope.CurrencyCode is null ? DBNull.Value : scope.CurrencyCode.Trim().ToUpperInvariant());
             command.Parameters.AddWithValue(scope.SourceIds is null ? DBNull.Value : scope.SourceIds.ToArray());
             command.Parameters.AddWithValue(scope.SourceModules is null ? DBNull.Value : scope.SourceModules.ToArray());
+            command.Parameters.AddWithValue(scope.SourceReferences is null ? DBNull.Value : scope.SourceReferences
+                .Select(reference => $"{reference.SourceModule}:{reference.SourceId}").ToArray());
             var rows = new List<ProjectStatementSourceFact>(boundedPageSize + 1);
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))

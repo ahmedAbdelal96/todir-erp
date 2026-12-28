@@ -252,10 +252,25 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
 
         var scopedCosts = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
             actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25,
-            new ProjectStatementScope(date, date, "EGP", ["Finalized"], [costSource.SourceId]), CancellationToken.None);
+            new ProjectStatementScope(date, date, "EGP", ["Finalized"], [costSource.SourceId], ["construction"],
+                [new("construction", costSource.SourceId)]), CancellationToken.None);
         Assert.NotNull(scopedCosts);
         Assert.Equal(costSource.SourceId, Assert.Single(scopedCosts.Items).SourceId);
         Assert.Equal(100_000m, scopedCosts.Items[0].Amount);
+
+        var collidingOwnerSource = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25,
+            new ProjectStatementScope(date, date, "EGP", ["Finalized"], [costSource.SourceId], ["construction"],
+                [new("inventory", costSource.SourceId)]), CancellationToken.None);
+        Assert.NotNull(collidingOwnerSource);
+        Assert.Empty(collidingOwnerSource.Items);
+
+        var collidingSnapshot = await sourceReader.ReadScopedAsync(AtlasTenant, AtlasEntity, project.Id,
+            actor.ActorId, actor.MembershipId, true, false, false,
+            new ProjectStatementScope(date, date, "EGP", ["Finalized"], [costSource.SourceId], ["construction"],
+                [new("inventory", costSource.SourceId)]), CancellationToken.None);
+        Assert.NotNull(collidingSnapshot);
+        Assert.DoesNotContain(collidingSnapshot.Values, value => value.Kind == "ActualCost");
 
         var excludedScopedCosts = await sourceReader.ReadStatementSourcesScopedAsync(AtlasTenant, AtlasEntity, project.Id,
             actor.ActorId, actor.MembershipId, "ActualCost", "DirectCost", "EGP", 1, 25,
@@ -1102,6 +1117,12 @@ public sealed partial class ProjectsCrossModuleAcceptanceTests
             Assert.NotNull(exactOwnerSources);
             Assert.Contains(exactOwnerSources.Items,item=>item.SourceId==issue.OperationId.ToString("D") && item.SourceModule=="inventory");
             Assert.Equal("Complete",exactOwnerSources.Coverage);
+            var projectOwnerSources=await statementService.ReadProjectSourcePageAsync(AtlasTenant,AtlasEntity,project.Id,actor,
+                actorMembership.MembershipId,"ActualCost","Material","EGP",1,25,new Modules.Construction.ConstructionStatementScope(),
+                ["inventory"],[],CancellationToken.None);
+            Assert.NotNull(projectOwnerSources);
+            Assert.Contains(projectOwnerSources.Items,item=>item.SourceId==issue.OperationId.ToString("D") && item.SourceModule=="inventory");
+            Assert.Equal("Complete",projectOwnerSources.Coverage);
             var costReader=factory.Services.GetRequiredService<IProjectStatementReader>();
             var projectOnlyCosts=await costReader.ReadScopedAsync(AtlasTenant,AtlasEntity,project.Id,actor,
                 actorMembership.MembershipId,true,false,false,new Shared.Contracts.Projects.ProjectStatementScope(SourceModules:["projects"]),
