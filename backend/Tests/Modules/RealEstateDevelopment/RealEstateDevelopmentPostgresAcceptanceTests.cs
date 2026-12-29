@@ -11,6 +11,44 @@ namespace Tests.Modules.RealEstateDevelopment;
 
 public sealed class RealEstateDevelopmentPostgresAcceptanceTests
 {
+    [Fact]
+    public async Task CollectionSeedIsUnlinkedAndScopedWithoutInventingReceivables()
+    {
+        await using var database = OpenDatabase();
+        var tenant = Stable("tenant:atlas");
+        var entity = Stable($"{tenant:D}:legal-entity");
+        await using var connection = await database.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await SetScopeAsync(connection,transaction,tenant,entity);
+        await using var command = new NpgsqlCommand("""
+            select c.legal_effect_state,c.finance_effect_state,v.total_consideration,v.schedule_snapshot->2->>'DueDateBasis',
+                (select count(*) from business_real_estate.issued_obligation o where o.tenant_id=c.tenant_id and o.contract_id=c.id)
+            from business_real_estate.sale_contract c join business_real_estate.sale_contract_revision v
+                on v.tenant_id=c.tenant_id and v.contract_id=c.id and v.revision=1
+            where c.contract_number='NILE-2026-302'
+            """,connection,transaction);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal("PendingReview",reader.GetString(0));
+            Assert.Equal("NotRequested",reader.GetString(1));
+            Assert.Equal(1200000m,reader.GetDecimal(2));
+            Assert.Equal("EventTriggered",reader.GetString(3));
+            Assert.Equal(0L,reader.GetInt64(4));
+        }
+        await SetScopeAsync(connection,transaction,tenant,Guid.NewGuid());
+        Assert.Null(await command.ExecuteScalarAsync());
+        await SetScopeAsync(connection,transaction,Guid.NewGuid(),entity);
+        Assert.Null(await command.ExecuteScalarAsync());
+        await using var guard = new NpgsqlCommand("""
+            select count(*) from pg_class where oid in ('business_real_estate.issued_obligation'::regclass,
+                'business_real_estate.contract_amendment'::regclass,'business_real_estate.schedule_event'::regclass,
+                'finance_payments.instrument_event'::regclass) and relrowsecurity and relforcerowsecurity
+                and not has_table_privilege(current_user,oid,'UPDATE, DELETE, TRUNCATE')
+            """,connection,transaction);
+        Assert.Equal(4L,await guard.ExecuteScalarAsync());
+    }
+
     [Theory]
     [InlineData(2028, 31, 1, "SameDayOrLast", 2, 29)]
     [InlineData(2027, 30, 1, "SameDayOrLast", 2, 28)]

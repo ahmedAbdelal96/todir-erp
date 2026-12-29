@@ -14,6 +14,27 @@ namespace KernelIntegrationTests;
 public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
     [Fact]
+    public async Task CollectionRoutesHaveOpenApiContractsAndRequireAuthentication()
+    {
+        var (runtime,_) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var anonymous = await client.GetAsync($"/api/v1/real-estate-development/legal-entities/{AtlasEntity}/collections?agingDate=2026-12-29");
+        Assert.Equal(HttpStatusCode.Unauthorized,anonymous.StatusCode);
+        using var response = await client.GetAsync("/openapi/v1.json");
+        response.EnsureSuccessStatusCode();
+        var paths = (await ReadJsonAsync(response)).GetProperty("paths");
+        const string root = "/api/v1/real-estate-development/legal-entities/{legalEntityId}";
+        foreach (var route in new[] { "/issued-obligations","/receipt-applications","/contracts/{contractId}/schedule-events",
+            "/contracts/{contractId}/amendments/preview","/contracts/{contractId}/amendments" })
+            Assert.True(paths.GetProperty(root + route).GetProperty("post").TryGetProperty("requestBody",out _));
+        foreach (var route in new[] { "/collections","/collections/customers/{buyerId}/sources","/contracts/{contractId}/issued-obligations",
+            "/contracts/{contractId}/amendments","/contracts/{contractId}/amendments/{reviewId}/refund" })
+            Assert.True(paths.GetProperty(root + route).GetProperty("get").GetProperty("responses").TryGetProperty("200",out _));
+        Assert.True(paths.GetProperty("/api/v1/payments/legal-entities/{entityId}/instruments/{seriesId}/events").TryGetProperty("post",out _));
+    }
+
+    [Fact]
     public async Task T07IssuedObligationsExcludeUnprovenEventsFromAging()
     {
         var (runtime,admin) = RequireConnections();
@@ -54,8 +75,10 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         Assert.Equal(HttpStatusCode.Forbidden,other.StatusCode);
     }
 
-    [Fact]
-    public async Task T07IssuedObligationsReconcileWithOneSplitReceiptAndRetainedCredit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task T07IssuedObligationsReconcileWithOneSplitReceiptAndRetainedCredit(bool separateContracts)
     {
         var (runtime, admin) = RequireConnections();
         using var factory = CreateFactory(runtime);
@@ -92,12 +115,27 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         {
             reservationId,
             developmentId = development, propertyRightId = right, contractNumber = Key(), signedOn = today,
-            evidenceReference = "SIGNED-T07", currencyCode = "EGP", totalConsideration = 160000m,
+            evidenceReference = "SIGNED-T07", currencyCode = "EGP", totalConsideration = separateContracts ? 80000m : 160000m,
             parties = new[] { new { partyId = f.PartyId, roleCode = "Buyer", ownershipShare = 100m, liabilityBasis = "Individual" } },
-            schedule = Enumerable.Range(1,2).Select(i => new { sequence = i, amount = 80000m, currencyCode = "EGP",
+            schedule = Enumerable.Range(1,separateContracts ? 1 : 2).Select(i => new { sequence = i, amount = 80000m, currencyCode = "EGP",
                 dueDateBasis = "FixedDate", dueDate = today.AddDays((i-1)*30), componentCode = "INSTALLMENT" })
         },Key());
         var contractId = contract.GetProperty("id").GetGuid();
+        var secondContractId = contractId;
+        if (separateContracts)
+        {
+            var (otherDev,_,_,otherRight,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T07B");
+            var second = await Send("/contracts",new
+            {
+                developmentId = otherDev,propertyRightId = otherRight,contractNumber = Key(),signedOn = today,
+                evidenceReference = "SIGNED-T07B",currencyCode = "EGP",totalConsideration = 80000m,
+                parties = new[] { new { partyId = f.PartyId,roleCode = "Buyer",ownershipShare = 100m,liabilityBasis = "Individual" } },
+                schedule = new[] { new { sequence = 1,amount = 80000m,currencyCode = "EGP",dueDateBasis = "FixedDate",
+                    dueDate = today.AddDays(30),componentCode = "INSTALLMENT" } }
+            },Key());
+            secondContractId = second.GetProperty("id").GetGuid();
+            Assert.NotEqual(contractId,secondContractId);
+        }
         Assert.Equal(deposit,contract.GetProperty("depositPaymentId").GetGuid());
         var draftId = await invoicing.CreateDraftAsync(AtlasTenant,f.ActorId,f.MembershipId,
             new(AtlasEntity,null,f.PartyId,null,today,today,today,null,"EGP",term,null,
@@ -110,7 +148,8 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         foreach (var id in invoice.OpenItemIds)
         {
             var item = (await ledger.GetOpenItemAsync(AtlasTenant,new(AtlasEntity),id,ct))!;
-            var link = new { contractId, revision = 1, sequence = item.DueDate == today ? 1 : 2, invoiceId = draftId,
+            var link = new { contractId = item.DueDate == today ? contractId : secondContractId, revision = 1,
+                sequence = item.DueDate == today || separateContracts ? 1 : 2, invoiceId = draftId,
                 openItemId = id, buyerId = f.PartyId, evidence = "Signed invoice schedule reconciliation" };
             var key = Key();
             await Send("/issued-obligations",link,key);
@@ -128,7 +167,8 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
             await Send($"{paymentUrl}/{id}/complete",new {},Key());
             return id;
         }
-        object Target(int sequence,decimal amount) => new { contractId,revision = 1,sequence,amount };
+        object Target(int sequence,decimal amount) => new { contractId = sequence == 1 ? contractId : secondContractId,
+            revision = 1,sequence = separateContracts ? 1 : sequence,amount };
         async Task<JsonElement> Positions()
         {
             using var response = await client.GetAsync($"{url}/contracts/{contractId}/issued-obligations");
@@ -154,6 +194,19 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         Assert.Equal(HttpStatusCode.Conflict,overdraw.StatusCode);
         var rows = await Positions();
         Assert.Equal(0m,rows[0].GetProperty("outstanding").GetDecimal());
+        if (separateContracts)
+        {
+            using var secondRead = await client.GetAsync($"{url}/contracts/{secondContractId}/issued-obligations");
+            var other = await ReadJsonAsync(secondRead);
+            Assert.Equal(20000m,other[0].GetProperty("outstanding").GetDecimal());
+            var linked = new[] { rows[0],other[0] }.SelectMany(r => r.GetProperty("applications").EnumerateArray())
+                .Where(a => a.GetProperty("creditReference").GetGuid() == split).ToArray();
+            Assert.Equal(2,linked.Length);
+            Assert.Single(linked.Select(a => a.GetProperty("creditItemId").GetGuid()).Distinct());
+            Assert.Equal(90000m,linked.Sum(a => a.GetProperty("applied").GetDecimal()));
+            Assert.All(linked,a => Assert.Equal(10000m,a.GetProperty("creditRemaining").GetDecimal()));
+            return;
+        }
         Assert.Equal(20000m,rows[1].GetProperty("outstanding").GetDecimal());
         var sources = rows.EnumerateArray().SelectMany(r => r.GetProperty("applications").EnumerateArray())
             .Where(a => a.GetProperty("creditReference").GetGuid() == split).ToArray();

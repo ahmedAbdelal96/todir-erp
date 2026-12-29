@@ -530,15 +530,21 @@ public sealed class ExpensesPostgresIntegrationTests
         var repositoryWithAdvancePayments = new ExpenseRepository(dataSource, coordinator, new LedgerTransactionCapability(new LedgerRepository(dataSource, coordinator, new NpgsqlLegalEntityFinancialReadStore(dataSource), TimeProvider.System)), advancePayments: new TestAdvancePaymentCapability(), approvals: new TestApprovalCapability());
         var advance = await repositoryWithAdvancePayments.CreateAdvanceAsync(new(Atlas), new(entity, employee, "سلفة رحلة", 500m), default);
         advance = await repositoryWithAdvancePayments.TransitionAdvanceAsync(new(Atlas), entity, advance.Id, advance.Version, "approve", default);
-        advance = await repositoryWithAdvancePayments.IssueAdvanceAsync(new(Atlas), entity, advance.Id, Guid.NewGuid(), Guid.NewGuid(), new(Guid.NewGuid(), "BankTransfer", 500m, new(2026, 10, 14), new(2026, 10, 14), advance.Version), default);
-        var advanceExpense = await repositoryWithAdvancePayments.CreateAsync(new(Atlas), new(entity, employee, "Advance expense", new(2026, 10, 14), 300m, "EGP", "EmployeePaid", categoryVersion), default);
+        var advanceAccount = Guid.NewGuid();
+        advance = await repositoryWithAdvancePayments.IssueAdvanceAsync(new(Atlas), entity, advance.Id, Guid.NewGuid(), Guid.NewGuid(), new(advanceAccount, "BankTransfer", 500m, new(2026, 10, 14), new(2026, 10, 14), advance.Version), default);
+        var merchant = $"Advance expense {advance.Id:N}";
+        var policy = await repository.CreatePolicyAsync(new(Atlas), new(entity, $"ADV-{advance.Id:N}", "Advance approval"), default);
+        using var rules = JsonDocument.Parse(JsonSerializer.Serialize(new { requiresApproval = true, merchantNames = new[] { merchant } }));
+        var policyVersion = await repository.CreatePolicyVersionAsync(new(Atlas), entity, policy.Id, new(rules.RootElement.Clone(), new(2026, 10, 14)), default);
+        await repository.PublishPolicyVersionAsync(new(Atlas), entity, policyVersion.Id, new(), default);
+        var advanceExpense = await repositoryWithAdvancePayments.CreateAsync(new(Atlas), new(entity, employee, merchant, new(2026, 10, 14), 300m, "EGP", "Advance", categoryVersion), default);
         await repositoryWithAdvancePayments.AddEvidenceAsync(new(Atlas), entity, advanceExpense.Id, new("Receipt", "file://expenses/advance"), default);
         var submitted = await repositoryWithAdvancePayments.TransitionAsync(new(Atlas), entity, advanceExpense.Id, new(advanceExpense.Version), "submit", default);
         await ApproveAsync(repositoryWithAdvancePayments, new(Atlas), entity, advanceExpense.Id, submitted.Version);
         advance = await repositoryWithAdvancePayments.ApplyAdvanceAsync(new(Atlas), entity, advance.Id, new(advanceExpense.Id, 300m), default);
         Assert.Equal(300m, advance.AppliedAmount);
         advance = await repositoryWithAdvancePayments.ReturnAdvanceAsync(new(Atlas), Guid.CreateVersion7(), Guid.CreateVersion7(), entity,
-            advance.Id, new(200m, advance.Version), default);
+            advance.Id, new(200m, advance.Version, advanceAccount, "BankTransfer", new(2026, 10, 14), new(2026, 10, 14)), default);
         Assert.Equal("Settled", advance.State);
         var advancePage = await repository.ListAdvancesAsync(new(Atlas), entity, "Settled", employee, false, 1, 10, default);
         Assert.True(advancePage.TotalCount >= 1);

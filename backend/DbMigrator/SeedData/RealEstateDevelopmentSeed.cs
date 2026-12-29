@@ -2,7 +2,7 @@ namespace DbMigrator.SeedData;
 
 public static class RealEstateDevelopmentSeed
 {
-    // The seed demonstrates setup and identity without asserting statutory seller authority or a sale.
+    // Keep the original authority fixture independent from historical collection review.
     public static async Task SeedAsync(SeedContext context, CancellationToken ct)
     {
         if (context.Tenant.Id != SeedIds.AtlasTenant) return;
@@ -36,6 +36,84 @@ public static class RealEstateDevelopmentSeed
         await context.ExecuteAsync("insert into business_real_estate.property_right(tenant_id,id,legal_entity_id,development_id,unit_id,right_code,right_kind,is_exclusive) values($1,$2,$3,$4,$5,'UNIT-SEED-001','Unit',true) on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, right, context.EntityId, development, unit);
         await context.ExecuteAsync("insert into business_real_estate.right_conflict_atom(tenant_id,id,legal_entity_id,development_id,unit_id,atom_code) values($1,$2,$3,$4,$5,'APT-001') on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, atom, context.EntityId, development, unit);
         await context.ExecuteAsync("insert into business_real_estate.property_right_atom(tenant_id,legal_entity_id,development_id,property_right_id,atom_id) values($1,$2,$3,$4,$5) on conflict(tenant_id,property_right_id,atom_id) do nothing", ct, context.Tenant.Id, context.EntityId, development, right, atom);
+        await SeedCollectionReviewAsync(context,project,seller,ct);
+    }
+
+    private static async Task SeedCollectionReviewAsync(SeedContext context, Guid project, Guid seller, CancellationToken ct)
+    {
+        var tenant = context.Tenant.Id;
+        Guid Id(string kind) => SeedIds.Child(tenant,"collection-review-" + kind,1);
+        var entity = context.EntityId;
+        var actor = context.AdministratorId;
+        var dev = Id("development");
+        var unit = Id("unit");
+        var right = Id("right");
+        var atom = Id("atom");
+        var contract = Id("contract");
+        var buyer = SeedIds.Party(tenant,1);
+        var claim = Id("claim");
+        // The imported agreement blocks resale. It supplies no statutory approval, invoice or cash.
+        var created = await context.ExecuteAsync("""
+            insert into business_real_estate.development(tenant_id,id,legal_entity_id,development_code,display_name,
+                legal_seller_party_id,jurisdiction_code,authority_state,state,created_by,updated_by)
+            values($1,$2,$3,'DEV-ATLAS-02','حدائق النيل',$4,'EG','EvidenceRecorded','Restricted',$5,$5)
+            on conflict(tenant_id,id) do nothing
+            """,ct,tenant,dev,entity,seller,actor);
+        if (created == 0) return;
+        await context.ExecuteAsync("""
+            insert into business_real_estate.development_project_scope(tenant_id,legal_entity_id,development_id,project_id,scope_role,created_by)
+            values($1,$2,$3,$4,'Both',$5)
+            """,ct,tenant,entity,dev,project,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.property_unit(tenant_id,id,legal_entity_id,development_id,unit_code,unit_type,purpose,
+                planned_area,area_unit_code,measurement_basis,release_state,operational_state,created_by,updated_by)
+            values($1,$2,$3,$4,'NILE-302','Apartment','Residential',130,'M2','Planned','Unreleased','Active',$5,$5)
+            """,ct,tenant,unit,entity,dev,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.property_unit_revision(tenant_id,id,legal_entity_id,development_id,unit_id,revision,
+                specification_reference,attributes,planned_area,measurement_basis,reason,created_by)
+            values($1,$2,$3,$4,$5,1,'NILE-302','{}',130,'Planned','Imported agreement',$6)
+            """,ct,tenant,Id("unit-revision"),entity,dev,unit,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.property_right(tenant_id,id,legal_entity_id,development_id,unit_id,right_code,right_kind)
+            values($1,$2,$3,$4,$5,'NILE-302','Unit')
+            """,ct,tenant,right,entity,dev,unit);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.right_conflict_atom(tenant_id,id,legal_entity_id,development_id,unit_id,atom_code)
+            values($1,$2,$3,$4,$5,'NILE-302')
+            """,ct,tenant,atom,entity,dev,unit);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.property_right_atom(tenant_id,legal_entity_id,development_id,property_right_id,atom_id)
+            values($1,$2,$3,$4,$5)
+            """,ct,tenant,entity,dev,right,atom);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.sale_contract(tenant_id,id,legal_entity_id,development_id,contract_number,legal_seller_party_id,
+                property_right_id,state,legal_effect_state,finance_effect_state,signed_on,evidence_reference,created_by)
+            values($1,$2,$3,$4,'NILE-2026-302',$5,$6,'Recorded','PendingReview','NotRequested','2026-12-29','IMPORT-302',$7)
+            """,ct,tenant,contract,entity,dev,seller,right,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.sale_contract_revision(tenant_id,id,legal_entity_id,contract_id,revision,currency_code,
+                total_consideration,commercial_snapshot,schedule_snapshot,reason,created_by)
+            values($1,$2,$3,$4,1,'EGP',1200000,'{"evidenceReference":"IMPORT-302"}',
+                '[{"Sequence":1,"Amount":240000,"CurrencyCode":"EGP","DueDateBasis":"ContractDate","ComponentCode":"DOWNPAYMENT"},
+                  {"Sequence":2,"Amount":80000,"CurrencyCode":"EGP","DueDateBasis":"FixedDate","DueDate":"2027-01-31","ComponentCode":"INSTALLMENT"},
+                  {"Sequence":3,"Amount":880000,"CurrencyCode":"EGP","DueDateBasis":"EventTriggered","TriggerReference":"CERT-302","ComponentCode":"INSTALLMENT"}]',
+                'Imported schedule pending reconciliation',$5)
+            """,ct,tenant,Id("revision"),entity,contract,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.contract_party_role(tenant_id,id,legal_entity_id,contract_id,party_id,role_code,ownership_share,
+                liability_basis,party_name_snapshot,created_by) values($1,$2,$3,$4,$5,'Buyer',100,'Individual','أحمد محمود عبدالسلام',$6)
+            """,ct,tenant,Id("buyer"),entity,contract,buyer,actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.property_claim(tenant_id,id,legal_entity_id,development_id,claim_kind,claim_state,
+                customer_party_id,disputed,source_reference,created_by) values($1,$2,$3,$4,'DisputedBlock','Disputed',$5,true,$6,$7)
+            """,ct,tenant,claim,entity,dev,buyer,contract.ToString("D"),actor);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.claim_atom(tenant_id,legal_entity_id,development_id,claim_id,atom_id) values($1,$2,$3,$4,$5)
+            """,ct,tenant,entity,dev,claim,atom);
+        await context.ExecuteAsync("""
+            insert into business_real_estate.active_right_slot(tenant_id,legal_entity_id,development_id,claim_id,atom_id) values($1,$2,$3,$4,$5)
+            """,ct,tenant,entity,dev,claim,atom);
     }
 
     private static Task<int> SeedLocation(SeedContext context, Guid id, Guid development, Guid? parent, string kind, string code, string name, CancellationToken ct) =>

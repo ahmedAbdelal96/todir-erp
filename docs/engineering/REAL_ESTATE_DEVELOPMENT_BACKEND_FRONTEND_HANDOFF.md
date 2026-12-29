@@ -1,9 +1,9 @@
-# Real Estate Development (R01–R04) Backend → Frontend Handoff
+# Real Estate Development (R01–R06) Backend → Frontend Handoff
 
 Canonical pack: `docs/modules/34_ERP_SAAS_REAL_ESTATE_DEVELOPMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 
 Scope: **R01–R04 Backend & PostgreSQL (`BACKEND COMPLETE — R01–R04 API HANDOFF`)**.
-R05–R10 and specialist-gated legal effectiveness / financial billing issuance remain gated (`PendingReview` / `NotRequested` / `Blocked`) until specialist sign-off.
+Sections below extend the baseline through R05–R06 collections and amendment evidence. Legal effectiveness, property billing issuance, cheque recognition, concession posting, release and refund liability require specialist decisions. R07–R10 are outside this handoff.
 
 ---
 
@@ -192,6 +192,8 @@ Response (`200 OK`):
 - **Tenant**: `شركة أطلس للتجارة` (`atlas.com`, `admin@atlas.com`) has `real-estate-development` entitled and `Active`. `delta.com` does NOT have `real-estate-development` enabled (isolation verified).
 - **Seeded Development**: `DEV-ATLAS-01` (`مشروع تطوير تجريبي - الصلاحية قيد التحقق`, `authorityState: "Unverified"`) with Parcel `P-01` → Phase `PH-01` → Building `B-01` → Floor `F-01` and unreleased unit `APT-001` (`UNIT-SEED-001`).
 
+## R05–R06 collection and amendment routes
+
 ### Signed schedule maturity (R05 prerequisite)
 
 For POST /contracts (realestate.contract.manage), supply a date only for FixedDate. In the returned contract and GET /contracts/{contractId}, schedule[].dueDate for ContractDate is the recorded signedOn date plus optional daysAfterBasis (0–36500 calendar days). GET /contracts/{contractId}/installments returns the same calculation in installments[].dueDate. Both reads require realestate.contract.read. Signing on 2026-12-29 yields 2026-12-29 for a down payment with no offset and 2027-01-03 with five days. FixedDate retains its original date. EventTriggered remains null without qualifying evidence. Do not derive delinquency from null or infer collection authority, legal effect or outstanding debt from these dates.
@@ -239,3 +241,58 @@ Use the amendment routes for Assignment with newBuyerId and optional privateCons
 Record Cancellation through the amendment routes. Termination and Refund require the Cancellation record ID in priorActionId. Release requires the Termination record ID. These are separate evidence records. Restricted never frees a right or creates a payable. Refund also takes refundRequested against the existing converted deposit. No fee is inferred from a difference.
 
 GET /contracts/{contractId}/amendments/{reviewId}/refund reads a RefundPosition. Independently authorized Payments refunds for that original receipt use the correlation reason RE- followed by the review UUID without hyphens. Use the Payments refund draft and completion APIs with separate stable keys, payments.refund.create and payments.complete_manual. Draft payments are pending, completed outflows are paid. RemainingRequested compares the request with actual payments. It is not authorization to pay or an accounting liability. An excess needs reconciliation.
+
+### Route and recovery index
+
+The following paths are relative to the Real Estate prefix unless the owner is named. All mutating commands require the session CSRF token. The preview has no side effects. Supply a stable Idempotency-Key for all writes. A mutation returns HTTP 200 with the object shown below. A 409 requires checking the original operation and current owner state before changing intent. Do not retry rejected validation as a new cash movement.
+
+| Journey | Method and path | Request → successful result |
+| --- | --- | --- |
+| RE-UX06 | POST /issued-obligations | IssuedObligation → IssuedObligation |
+| RE-UX06 | POST /receipt-applications | ApplyInstallmentReceipt → SubledgerApplicationResult |
+| RE-UX06, 16 | GET /contracts/{contractId}/issued-obligations | CollectionPosition[] |
+| RE-UX07 | Payments POST /instruments/{seriesId}/events | InstrumentCommand → InstrumentEvent |
+| RE-UX07 | Payments GET /instruments/{seriesId}/events | afterVersion → InstrumentEvent[] |
+| RE-UX08, 16 | GET /collections | agingDate, contractId?, buyerId?, page?, pageSize? → CollectionStatement |
+| RE-UX08, 16 | GET /collections/customers/{buyerId}/sources | page?, pageSize? → CustomerCollectionSources |
+| RE-UX08 | POST /contracts/{contractId}/schedule-events | ScheduleEvent → ScheduleEvent |
+| RE-UX09a–11b | POST /contracts/{contractId}/amendments/preview | AmendmentTerms → AmendmentPreview |
+| RE-UX09a–11b | POST /contracts/{contractId}/amendments | RecordAmendment → AmendmentRecord |
+| RE-UX09a–11b | GET /contracts/{contractId}/amendments | page? → AmendmentRecord[] |
+| RE-UX10 | GET /contracts/{contractId}/amendments/{reviewId}/refund | RefundPosition |
+
+Payments prefix is /api/v1/payments/legal-entities/{entityId}. POST /incoming uses CreatePaymentRequest and payments.incoming.create. POST /{paymentId}/complete uses payments.complete_manual. POST /{paymentId}/refunds uses CreateRefundRequest and payments.refund.create. Cash requires payments.cashbox.use. Reverse a confirmed misallocation through POST /api/v1/subledger/applications/{applicationId}/reverse with subledger.application.reverse. Only an actual cash correction uses Payments POST /{paymentId}/reverse with payments.reverse.
+
+### Example interaction from authenticated acceptance
+
+Use IDs returned by the preceding owner calls. The UUIDs below illustrate their positions. This request allocates one completed EGP 100,000 receipt.
+
+```json
+{
+  "paymentId": "10000000-0000-4000-8000-000000000001",
+  "applicationDate": "2026-12-29",
+  "settlementDate": "2026-12-29",
+  "lines": [
+    { "contractId": "20000000-0000-4000-8000-000000000001", "revision": 1, "sequence": 1, "amount": 30000 },
+    { "contractId": "20000000-0000-4000-8000-000000000002", "revision": 1, "sequence": 1, "amount": 60000 }
+  ]
+}
+```
+
+The response identifies one batch and two application IDs. On replay alreadyApplied is true. The credit remains 10,000 once. Unlinked obligations cannot consume that credit here. No pre-issue earmark exists. In Development Seed, NILE-2026-302 is an imported 1,200,000 EGP agreement pending reconciliation. It has a 240,000 signature installment, an 80,000 fixed installment, and an 880,000 conditional installment. The financial amounts are unknown until mapped. This seed is distinct from the settled acceptance fixtures.
+
+For a settlement preview send the following terms. Recording uses the exact same terms object and the returned previewToken.
+
+```json
+{
+  "kind": "EarlySettlement",
+  "expectedRevision": 2,
+  "effectiveOn": "2026-12-29",
+  "reason": "Review settlement offer",
+  "authorityReference": "Review-02",
+  "evidenceReference": "Offer-02",
+  "concession": 20000
+}
+```
+
+On the verified 1,200,000 schedule, applied is 290,000, commercialRemaining is 910,000, confirmedOpen is 30,000 and proposedRemaining is 890,000. An imported schedule with incomplete linkage has no verified customer balance. Never treat commercialRemaining as an issued receivable or use it for automatic collection notices.
