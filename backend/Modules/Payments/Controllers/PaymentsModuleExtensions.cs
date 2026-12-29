@@ -16,13 +16,15 @@ using Core.Transactions;
 
 namespace Modules.Payments;
 
-public static class PaymentsModuleExtensions
+public static partial class PaymentsModuleExtensions
 {
     public static IServiceCollection AddPaymentsModule(this IServiceCollection services)
     {
         services.AddSingleton<IModuleManifestProvider, PaymentsModuleManifestProvider>();
         services.AddSingleton<PaymentsRepository>();
         services.AddSingleton<PaymentsService>();
+        services.AddSingleton<InstrumentService>();
+        services.AddSingleton<InstrumentRepository>();
         services.AddSingleton<Shared.Contracts.Payments.ICustomerReceiptApplications, CustomerReceiptApplications>();
         services.AddSingleton<Shared.Contracts.Support.IPaymentsSupportHandoffCapability>(provider => provider.GetRequiredService<PaymentsService>());
         services.AddSingleton<IConstructionSupplierPaymentCapability>(provider => provider.GetRequiredService<PaymentsService>());
@@ -45,6 +47,7 @@ public static class PaymentsModuleExtensions
     public static WebApplication MapPaymentsModule(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/payments").WithTags("Payments").RequireAuthorization().RequireRateLimiting("api");
+        MapInstruments(group);
         group.MapGet("/legal-entities/{entityId:guid}/accounts", async (Guid entityId, Guid? branchId, HttpContext http, PaymentsService service,
             IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
@@ -419,7 +422,7 @@ public static class PaymentsModuleExtensions
         var status = exception.Code switch
         {
             "payments.payment_not_found" or "payments.account_not_found" or "payments.refund_original_unavailable" => 404,
-            "payments.idempotency_conflict" or "payments.account_inactive" or "payments.account_archived" or "payments.refund_exceeds_refundable_amount" or "payments.refund_state_invalid"
+            "payments.instrument_conflict" or "payments.idempotency_conflict" or "payments.account_inactive" or "payments.account_archived" or "payments.refund_exceeds_refundable_amount" or "payments.refund_state_invalid"
                 or "payments.reversal_not_available" or "payments.reversal_has_applications" or "payments.reversal_already_exists" or "payments.reversal_refund_exists"
                 or "payments.link_request_unavailable" or "payments.link_not_cancellable" => 409,
             "payments.request_not_found" => 404,
@@ -436,7 +439,7 @@ public sealed class PaymentsModuleManifestProvider : IModuleManifestProvider
 {
     public ModuleManifest Manifest { get; } = new("payments", "1.0.0", 1, "L3", "module", false, "tenant",
         new(["platform-kernel", "directory", "finbase", "ledger", "subledger"], ["platform.files"]),
-        new("finance_payments", ["payment", "payment_account", "payment_method_config", "payment_request", "payment_attempt", "payment_fee", "payment_fee_disposition", "payment_refund", "payment_reversal", "payment_relationship", "internal_transfer", "provider_config", "provider_operation", "provider_webhook_inbox", "payment_attachment_ref", "payment_list_projection", "payment_idempotency", "payment_link"]),
+        new("finance_payments", ["payment", "payment_account", "payment_method_config", "payment_request", "payment_attempt", "payment_fee", "payment_fee_disposition", "payment_refund", "payment_reversal", "payment_relationship", "internal_transfer", "provider_config", "provider_operation", "provider_webhook_inbox", "payment_attachment_ref", "payment_list_projection", "payment_idempotency", "payment_link", "instrument_event"]),
         ["payments.read", "payments.incoming.create", "payments.outgoing.create", "payments.internal_transfer.create", "payments.complete_manual", "payments.cancel_pending", "payments.reverse", "payments.refund.create", "payments.refund.approve", "payments.account.read", "payments.account.manage", "payments.provider.read", "payments.provider.manage", "payments.provider.retry", "payments.provider.reconcile", "payments.cashbox.read", "payments.cashbox.use", "payments.cashbox.manage", "payments.fee.override", "payments.fx.override", "payments.date.override", "payments.audit.view"],
         new(["payments.money-movement", "payments.payment-accounts", "payments.provider-adapter", "payments.provider-webhooks", "payments.refunds", "payments.internal-transfers", "payments.payment-links", "payments.payment-read-model"], ["directory.party", "finbase.money", "finbase.exchange-rate", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox", "platform.files"]),
         new(["PaymentCompletedV1", "PaymentReversedV1", "PaymentRefundedV1", "InternalTransferCompletedV1", "PaymentProviderOperationRequestedV1"], []), new(false, "blocked_if_dependents"));

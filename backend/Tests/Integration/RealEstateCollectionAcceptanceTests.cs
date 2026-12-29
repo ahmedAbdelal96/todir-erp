@@ -137,5 +137,31 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         var final = (await Positions())[0];
         Assert.Equal(30000m,final.GetProperty("outstanding").GetDecimal());
         Assert.Single(final.GetProperty("applications").EnumerateArray(),a => a.GetProperty("creditReference").GetGuid() == deposit);
+
+        var series = Guid.NewGuid();
+        var instrumentRoute = $"{paymentUrl}/instruments/{series}/events";
+        var face = new ChequeFace(series,f.PartyId,"Atlas","Bank","1001",today,30000m,"EGP");
+        var received = new InstrumentCommand("Received",0,today.AddDays(-1),"Safe A","receipt-1",face);
+        var receiptKey = Key();
+        var paper = await Send(instrumentRoute,received,receiptKey);
+        Assert.Equal("PendingMaturity",paper.GetProperty("state").GetString());
+        using var early = await PostAsync(client,instrumentRoute,Key(),new InstrumentCommand("Presented",1,today.AddDays(-1),"Bank","early"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,early.StatusCode);
+        await Send(instrumentRoute,new InstrumentCommand("Transferred",1,today,"Treasury","handoff-1"),Key());
+        await Send(instrumentRoute,new InstrumentCommand("Presented",2,today,"Bank","submission-1"),Key());
+        await Send(instrumentRoute,new InstrumentCommand("Returned",3,today,"Treasury","return-1"),Key());
+        var replacement = face with { InstrumentId = Guid.NewGuid(),NumberLastFour = "1002" };
+        var replaced = await Send(instrumentRoute,new InstrumentCommand("Replaced",4,today,"Treasury","replacement-1",replacement),Key());
+        Assert.Equal(series,replaced.GetProperty("replacedInstrumentId").GetGuid());
+        await Send(instrumentRoute,new InstrumentCommand("Presented",5,today,"Bank","submission-2"),Key());
+        var reported = await Send(instrumentRoute,new InstrumentCommand("ClearanceReported",6,today,"Bank","bank-reference-2"),Key());
+        Assert.Equal("AwaitingBankVerification",reported.GetProperty("state").GetString());
+        Assert.Equal("Restricted",reported.GetProperty("financialEffect").GetString());
+        Assert.Equal(1,(await Send(instrumentRoute,received,receiptKey)).GetProperty("version").GetInt32());
+        using var stale = await PostAsync(client,instrumentRoute,Key(),new InstrumentCommand("Returned",6,today,"Treasury","stale"));
+        Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        using var history = await client.GetAsync(instrumentRoute);
+        Assert.Equal(7,(await ReadJsonAsync(history)).GetArrayLength());
+        Assert.Equal(final.GetRawText(),(await Positions())[0].GetRawText());
     }
 }
