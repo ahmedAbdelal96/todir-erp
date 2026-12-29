@@ -12,7 +12,7 @@ R05–R10 and specialist-gated legal effectiveness / financial billing issuance 
 - **Base prefix**: `/api/v1/real-estate-development/legal-entities/{legalEntityId:guid}`
 - **Authentication**: Cookie session + `X-CSRF-TOKEN` header (obtained from `GET /api/v1/auth/csrf` and `POST /api/v1/auth/login`).
 - **Module Lifecycle Enforcement**: All routes enforce `real-estate-development` entitlement and tenant/legal-entity activation (`403 realestate.module_unavailable` when disabled/unentitled).
-- **Idempotency**: All mutating `POST` commands (except `/offers/preview` and `/holds/expire`) require `Idempotency-Key` header (1–200 chars). Replaying the same key + payload returns the persisted result without re-executing; reusing a key with a different payload returns `409 realestate.idempotency_conflict`.
+- **Idempotency**: All mutating `POST` commands (except `/identities`, `/offers/preview`, and `/holds/expire`) require `Idempotency-Key` header (1–200 chars). Replaying the same key + payload returns the persisted result without re-executing; reusing a key with a different payload returns `409 realestate.idempotency_conflict`.
 - **Optimistic Concurrency**: Versioned mutations (`verify-authority`, `release`, `properties/{unitId}/revisions`, `holds`, `reservations`, `claims/{id}/release`, `reservations/{id}/deposit`, `reservations/{id}/cancel`, `reservations/{id}/dispute`, `holds/{id}/confirm`, `offers/{id}/revisions`, `offers/{id}/withdraw`) require `expectedVersion` / `expectedRevision` / `expectedDevelopmentVersion` / `expectedSnapshotFingerprint` and return `409 realestate.stale_version` or `409 realestate.offer_preview_stale` on mismatch.
 
 ---
@@ -21,7 +21,7 @@ R05–R10 and specialist-gated legal effectiveness / financial billing issuance 
 
 | Journey | Scenario | Primary Backend Endpoints |
 |---|---|---|
-| `RE-UX01` | T01 — Development & Property Setup | `GET/POST /developments`, `GET /developments/{id}`, `GET/POST /developments/{id}/locations`, `POST /developments/{id}/properties`, `GET/POST .../properties/{unitId}/revisions`, `POST .../verify-authority`, `POST .../release`, `GET/POST /property-rights` |
+| `RE-UX01` | T01 — Development & Property Setup | `GET/POST /developments`, `GET /developments/{id}`, `GET/POST /developments/{id}/locations`, `POST /developments/{id}/properties`, `GET/POST .../properties/{unitId}/revisions`, `POST .../verify-authority`, `POST .../release`, `GET .../properties/{unitId}/rights`, `POST /property-rights` |
 | `RE-UX02` | T02 — Find Available Property | `GET /properties/availability`, `GET /properties/{unitId}` |
 | `RE-UX03` | T03 — Pricing, Payment Plans & Offers | `GET/POST /price-lists`, `GET /price-lists/{id}`, `POST /price-lists/{id}/revisions`, `POST /price-lists/{id}/publish`, `GET/POST /payment-plan-templates`, `GET /payment-plan-templates/{id}`, `POST /payment-plan-templates/{id}/revisions`, `POST /payment-plan-templates/{id}/publish`, `POST /offers/preview`, `GET/POST /offers`, `GET /offers/{id}`, `POST /offers/{id}/revisions`, `POST /offers/{id}/issue`, `POST /offers/{id}/withdraw` |
 | `RE-UX04a` | T04 — Customer Inquiry & EOI | `GET/POST /interests`, `GET /interests/{id}`, `POST /interests/{id}/qualify`, `POST /interests/{id}/close` |
