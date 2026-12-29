@@ -1,0 +1,193 @@
+# Real Estate Development (R01–R04) Backend → Frontend Handoff
+
+Canonical pack: `docs/modules/34_ERP_SAAS_REAL_ESTATE_DEVELOPMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
+
+Scope: **R01–R04 Backend & PostgreSQL (`BACKEND COMPLETE — R01–R04 API HANDOFF`)**.
+R05–R10 and specialist-gated legal effectiveness / financial billing issuance remain gated (`PendingReview` / `NotRequested` / `Blocked`) until specialist sign-off.
+
+---
+
+## 1. Base Route, Authentication, Idempotency & Concurrency
+
+- **Base prefix**: `/api/v1/real-estate-development/legal-entities/{legalEntityId:guid}`
+- **Authentication**: Cookie session + `X-CSRF-TOKEN` header (obtained from `GET /api/v1/auth/csrf` and `POST /api/v1/auth/login`).
+- **Module Lifecycle Enforcement**: All routes enforce `real-estate-development` entitlement and tenant/legal-entity activation (`403 realestate.module_unavailable` when disabled/unentitled).
+- **Idempotency**: All mutating `POST` commands (except `/offers/preview` and `/holds/expire`) require `Idempotency-Key` header (1–200 chars). Replaying the same key + payload returns the persisted result without re-executing; reusing a key with a different payload returns `409 realestate.idempotency_conflict`.
+- **Optimistic Concurrency**: Versioned mutations (`verify-authority`, `release`, `properties/{unitId}/revisions`, `holds`, `reservations`, `claims/{id}/release`, `reservations/{id}/deposit`, `reservations/{id}/cancel`, `reservations/{id}/dispute`, `holds/{id}/confirm`, `offers/{id}/revisions`, `offers/{id}/withdraw`) require `expectedVersion` / `expectedRevision` / `expectedDevelopmentVersion` / `expectedSnapshotFingerprint` and return `409 realestate.stale_version` or `409 realestate.offer_preview_stale` on mismatch.
+
+---
+
+## 2. Mapping to Frontend Journeys (RE-UX01 – RE-UX05)
+
+| Journey | Scenario | Primary Backend Endpoints |
+|---|---|---|
+| `RE-UX01` | T01 — Development & Property Setup | `GET/POST /developments`, `GET /developments/{id}`, `GET/POST /developments/{id}/locations`, `POST /developments/{id}/properties`, `GET/POST .../properties/{unitId}/revisions`, `POST .../verify-authority`, `POST .../release`, `GET/POST /property-rights` |
+| `RE-UX02` | T02 — Find Available Property | `GET /properties/availability`, `GET /properties/{unitId}` |
+| `RE-UX03` | T03 — Pricing, Payment Plans & Offers | `GET/POST /price-lists`, `GET /price-lists/{id}`, `POST /price-lists/{id}/revisions`, `POST /price-lists/{id}/publish`, `GET/POST /payment-plan-templates`, `GET /payment-plan-templates/{id}`, `POST /payment-plan-templates/{id}/revisions`, `POST /payment-plan-templates/{id}/publish`, `POST /offers/preview`, `GET/POST /offers`, `GET /offers/{id}`, `POST /offers/{id}/revisions`, `POST /offers/{id}/issue`, `POST /offers/{id}/withdraw` |
+| `RE-UX04a` | T04 — Customer Inquiry & EOI | `GET/POST /interests`, `GET /interests/{id}`, `POST /interests/{id}/qualify`, `POST /interests/{id}/close` |
+| `RE-UX04b` | T05 — Reservation & Deposit | `POST /holds`, `GET /holds/{claimId}`, `POST /holds/{claimId}/confirm`, `POST /holds/expire`, `GET/POST /reservations`, `GET /reservations/{id}`, `POST /reservations/{id}/deposit`, `POST /reservations/{id}/cancel`, `POST /reservations/{id}/dispute`, `POST /claims`, `POST /claims/{claimId}/release` |
+| `RE-UX05` | T06 — Sales Contract Registration | `GET/POST /contracts`, `GET /contracts/{id}`, `GET /contracts/{id}/installments` |
+
+---
+
+## 3. Authoritative Endpoints & Contracts
+
+### 3.1 R01 — Developments, Hierarchy, Properties, Specifications, Authority & Release
+
+| Method & Path | Permission | Query / Request | Response (`200`/`201`) |
+|---|---|---|---|
+| `GET /identities` | `realestate.development.read` | — | `DevelopmentIdentityDto[]` |
+| `POST /identities` | `realestate.development.create` | `CreateDevelopmentIdentityRequest` | `DevelopmentIdentityDto` |
+| `GET /developments` | `realestate.development.read` | — | `RealEstateDevelopmentDto[]` (bounded 201) |
+| `POST /developments` | `realestate.development.manage` | `CreateRealEstateDevelopmentRequest` | `RealEstateDevelopmentDto` (`201`) |
+| `GET /developments/{developmentId}` | `realestate.development.read` | — | `RealEstateDevelopmentDto` |
+| `GET /developments/{developmentId}/locations` | `realestate.property.read` | — | `PropertyLocationDto[]` |
+| `POST /developments/{developmentId}/locations` | `realestate.property.manage` | `CreatePropertyLocationRequest` | `PropertyLocationDto` (`201`) |
+| `POST /developments/{developmentId}/properties` | `realestate.property.manage` | `CreatePropertyUnitRequest` | `PropertyUnitDto` (`201`) |
+| `GET /properties/{unitId}` | `realestate.property.read` | — | `PropertyDetailDto` (no customer PII) |
+| `GET /developments/{developmentId}/properties/{unitId}/revisions` | `realestate.property.read` | — | `PropertyUnitRevisionDto[]` |
+| `POST /developments/{developmentId}/properties/{unitId}/revisions` | `realestate.property.manage` | `RevisePropertySpecificationRequest` | `PropertyUnitDto` |
+| `POST /developments/{developmentId}/properties/{unitId}/verify-authority` | `realestate.authority.verify` | `VerifyPropertyAuthorityRequest` | `PropertyUnitDto` |
+| `POST /developments/{developmentId}/properties/{unitId}/release` | `realestate.property.release` | `ChangePropertyReleaseRequest` | `PropertyUnitDto` |
+| `GET /developments/{developmentId}/properties/{unitId}/rights` | `realestate.property.read` | — | `PropertyRightDetailDto[]` |
+| `POST /property-rights` | `realestate.property.manage` (+ `realestate.authority.verify` if `independenceVerified=true`) | `CreatePropertyRightRequest` | `CreatePropertyRightResult` (`201`) |
+
+### 3.2 R01 — Authoritative Property Availability Search (T02)
+
+- `GET /properties/availability` (`realestate.property.read`)
+  - **Query parameters**: `developmentId`, `projectId`, `unitType` (`Apartment|Villa|Commercial|Plot|Building|LandParcel|Other`), `releaseState` (`Unreleased|Released|Withdrawn|Blocked`), `availabilityStatus` (`Unreleased|Available|Held|Reserved|Contracted|Disputed|Withdrawn|Blocked`), `locationId`, `minArea`, `maxArea`, `search` (unitCode ilike, max 120 chars), `sortBy` (`unitCode|area|deliveryDate`), `sortDir` (`asc|desc`), `page` (default `1`), `pageSize` (default `50`, max `200`).
+  - **Response**: `PropertyAvailabilityPage { items: PropertyUnitDto[], page, pageSize, hasMore }`.
+  - **Server-derived `availabilityStatus`**: Derived from `release_state`, `operational_state`, `active_right_slot`, and `property_claim` (ignoring elapsed unpaid undisputed `TemporaryHold`). Never exposes `customerPartyId`, buyer names, or contract IDs.
+
+### 3.3 R02 — Pricing, Payment Plans & Commercial Offers (T03)
+
+| Method & Path | Permission | Query / Request | Response |
+|---|---|---|---|
+| `GET /price-lists` | `realestate.pricing.read` | `developmentId`, `state`, `page`, `pageSize` | `PriceListPage` |
+| `GET /price-lists/{priceListId}` | `realestate.pricing.read` | — | `PriceListDto` |
+| `POST /price-lists` | `realestate.pricing.manage` | `CreatePriceListRequest` | `{ id, state: "Draft" }` (`201`) |
+| `POST /price-lists/{priceListId}/revisions` | `realestate.pricing.manage` | `CreatePriceListRevisionRequest` | `PriceListVersionDto` (`201`) |
+| `POST /price-lists/{priceListId}/publish` | `realestate.pricing.manage` | — | `{ id, state: "Published" }` |
+| `GET /payment-plan-templates` | `realestate.pricing.read` | `developmentId`, `state`, `page`, `pageSize` | `PaymentPlanPage` |
+| `GET /payment-plan-templates/{planId}` | `realestate.pricing.read` | — | `PaymentPlanDto` |
+| `POST /payment-plan-templates` | `realestate.pricing.manage` | `CreatePaymentPlanRequest` | `{ id, state: "Draft" }` (`201`) |
+| `POST /payment-plan-templates/{planId}/revisions` | `realestate.pricing.manage` | `CreatePaymentPlanRevisionRequest` | `PaymentPlanVersionDto` (`201`) |
+| `POST /payment-plan-templates/{planId}/publish` | `realestate.pricing.manage` | — | `{ id, state: "Published" }` |
+| `POST /offers/preview` | `realestate.pricing.read` (+ `realestate.price.override` if `discountAmount > 0`) | `OfferPreviewRequest` | `OfferPreviewResult` |
+| `GET /offers` | `realestate.offer.manage` | `developmentId`, `propertyRightId`, `customerPartyId`, `state`, `page`, `pageSize` | `OfferPage` |
+| `POST /offers` | `realestate.offer.manage` (+ `realestate.price.override` if `discountAmount > 0`) | `CreateOfferRequest` | `OfferDto` (`201`) |
+| `GET /offers/{offerId}` | `realestate.offer.manage` | — | `OfferDto` |
+| `POST /offers/{offerId}/revisions` | `realestate.offer.manage` (+ `realestate.price.override` if `discountAmount > 0`) | `ReviseOfferRequest` | `OfferDto` |
+| `POST /offers/{offerId}/issue` | `realestate.offer.manage` | `{}` | `OfferDto` |
+| `POST /offers/{offerId}/withdraw` | `realestate.offer.manage` | `WithdrawOfferRequest` | `OfferDto` |
+
+- **Server-calculated fields**: `basePrice`, `negotiatedPrice`, `schedule[].amount`, `schedule[].dueDate` (for `FixedDate` and `ContractDate` + `daysAfterBasis`; `null` for `Handover`/`CustomEvent`), `snapshotFingerprint`, `propertyVersion`, `priceListRevision`, `paymentPlanRevision`.
+- **Pricing precedence**: `Unit` (4) > `Location` (3, closest ancestor in `property_location` tree) > `UnitType` (2) > `Development` (1). Ambiguous equal-priority matches fail with `409 realestate.price_rule_ambiguous`.
+
+### 3.4 R03 — Inquiries (EOI), Holds, Reservations & Deposits (T04–T05)
+
+| Method & Path | Permission | Query / Request | Response |
+|---|---|---|---|
+| `GET /interests` | `realestate.inquiry.manage` | `developmentId`, `customerPartyId`, `state`, `crmLeadId`, `crmOpportunityId`, `page`, `pageSize` | `InquiryPage` |
+| `GET /interests/{inquiryId}` | `realestate.inquiry.manage` | — | `InquiryDto` |
+| `POST /interests` | `realestate.inquiry.manage` | `CreateInquiryRequest` | `InquiryDto` (`201`) |
+| `POST /interests/{inquiryId}/qualify` | `realestate.inquiry.manage` | `QualifyInquiryRequest` | `InquiryDto` |
+| `POST /interests/{inquiryId}/close` | `realestate.inquiry.manage` | `CloseInquiryRequest` | `InquiryDto` |
+| `POST /holds` | `realestate.reservation.manage` | `CreateHoldRequest` (`holdMinutes`: 5..1440) | `PropertyClaimResult` (`201`/`200` replay) |
+| `GET /holds/{claimId}` | `realestate.reservation.manage` | — | `PropertyClaimResult` |
+| `POST /holds/{claimId}/confirm` | `realestate.reservation.manage` | `ConfirmHoldRequest` | `PropertyClaimResult` |
+| `POST /holds/expire` | `realestate.reservation.manage` | `{}` | `ExpireHoldsResult { expiredCount }` |
+| `GET /reservations` | `realestate.reservation.manage` | `developmentId`, `state`, `customerPartyId`, `depositState`, `page`, `pageSize` | `ReservationPage` |
+| `POST /reservations` | `realestate.reservation.manage` | `CreateReservationRequest` | `PropertyClaimResult` (`201`/`200` replay) |
+| `GET /reservations/{reservationId}` | `realestate.reservation.manage` | — | `ReservationDetailDto` |
+| `POST /reservations/{reservationId}/deposit` | `realestate.reservation.manage` + `payments.read` | `LinkReservationDepositRequest` | `PropertyClaimResult` |
+| `POST /reservations/{reservationId}/cancel` | `realestate.reservation.manage` | `ReleasePropertyClaimRequest` | `ReservationDetailDto` |
+| `POST /reservations/{reservationId}/dispute` | `realestate.reservation.manage` | `DisputeReservationRequest` | `ReservationDetailDto` |
+| `POST /claims` | `realestate.reservation.manage` | `AcquirePropertyClaimRequest` | `PropertyClaimResult` |
+| `POST /claims/{claimId}/release` | `realestate.reservation.manage` | `ReleasePropertyClaimRequest` | `PropertyClaimResult` |
+
+### 3.5 R04 — Sales Contract Registration (T06)
+
+| Method & Path | Permission | Query / Request | Response |
+|---|---|---|---|
+| `GET /contracts` | `realestate.contract.read` | `developmentId`, `state`, `legalEffectState`, `financeEffectState`, `propertyRightId`, `page`, `pageSize` | `SaleContractPage` |
+| `POST /contracts` | `realestate.contract.manage` | `CreateSaleContractRequest` | `SaleContractDto` (`201` Recorded, `202` Disputed) |
+| `GET /contracts/{contractId}` | `realestate.contract.read` | — | `SaleContractDto` |
+| `GET /contracts/{contractId}/installments` | `realestate.contract.read` | — | `ContractInstallmentsDto` |
+
+---
+
+## 4. Reference & Lookup Endpoints (Owner Modules)
+
+Do not duplicate master data in Real Estate:
+- **Projects**: `GET /api/v1/projects`
+- **Directory (Seller & Buyer Parties)**: `GET /api/v1/directory/parties`
+- **CRM (Leads & Opportunities)**: `GET /api/v1/crm/leads`, `GET /api/v1/crm/opportunities`
+- **Payments (Completed Deposit Receipts)**: `GET /api/v1/payments/legal-entities/{entityId}?direction=Incoming&state=Completed`
+
+---
+
+## 5. Status Values, Transitions & Specialist Gates
+
+- **Development `authorityState`**: `Unverified` → `EvidenceRecorded` → `Verified` (or `Rejected`).
+- **Property `releaseState`**: `Unreleased` → `Released` ↔ `Withdrawn` / `Blocked` (Blocked/Withdrawn forbidden while an active claim occupies any atom).
+- **Offer `state`**: `Draft` → `Issued` → `Withdrawn` / `Expired` / `Accepted` (revisions return to `Draft` with incremented `revision`).
+- **Inquiry `state`**: `Open` → `Qualified` → `Closed`; competing attribution creates `Disputed`.
+- **Reservation `state`**: `Reserved` → `Converted` | `Released` | `Disputed` | `Expired`. Paid (`depositPaymentId != null`) and `Disputed` reservations cannot be cancelled/released via normal release.
+- **SaleContract orthogonal states**:
+  - `state`: `Recorded` | `Disputed` | `Terminated` | `Superseded`
+  - `legalEffectState`: `PendingReview` (when clean) | `Blocked` (when conflicting/unverified authority). **Specialist gate**: `Effective` is not auto-activated.
+  - `financeEffectState`: `NotRequested` (**Specialist gate**: Invoicing/GL/cash effects remain gated).
+  - `possessionState`: `NotDelivered`
+
+---
+
+## 6. Key Error Codes (`ProblemDetails.extensions.code`)
+
+- `400`: `realestate.idempotency_key_required`, `realestate.code_invalid`, `realestate.display_name_invalid`, `realestate.property_type_invalid`, `realestate.property_area_invalid`, `realestate.discount_exceeds_price`, `realestate.contract_ownership_shares_invalid`, `realestate.contract_schedule_total_mismatch`, `realestate.customer_party_unavailable`, `realestate.crm_reference_ambiguous`
+- `403`: `realestate.module_unavailable`
+- `404`: `realestate.development_not_found`, `realestate.property_not_found`, `realestate.property_right_not_found`, `realestate.price_list_not_found`, `realestate.payment_plan_not_found`, `realestate.offer_not_found`, `realestate.inquiry_not_found`, `realestate.reservation_not_found`, `realestate.sale_contract_not_found`, `realestate.crm_reference_unavailable`
+- `409`: `realestate.idempotency_conflict`, `realestate.stale_version`, `realestate.development_code_conflict`, `realestate.property_code_conflict`, `realestate.seller_authority_unverified`, `realestate.property_right_unverified`, `realestate.property_has_active_claim`, `realestate.property_unavailable`, `realestate.property_not_released`, `realestate.price_rule_ambiguous`, `realestate.offer_preview_stale`, `realestate.paid_reservation_not_releasable`, `realestate.claim_release_requires_resolution`, `realestate.deposit_already_linked`, `realestate.deposit_party_mismatch`, `realestate.hold_expired`, `realestate.contract_number_or_reservation_conflict`
+
+---
+
+## 7. Request & Response Examples
+
+### Offer Preview (`POST /offers/preview`)
+```json
+{
+  "propertyRightId": "019b...",
+  "priceListVersionId": "019b...",
+  "paymentPlanVersionId": "019b...",
+  "customerPartyId": "1379eb43-eb26-0d5c-aad2-0ccb5dca4654",
+  "priceDate": "2026-12-15",
+  "validUntil": "2026-12-30",
+  "discountAmount": 50000,
+  "discountReason": "Early bird discount"
+}
+```
+Response (`200 OK`):
+```json
+{
+  "propertyRightId": "019b...",
+  "propertyUnitId": "019b...",
+  "unitCode": "U-T03",
+  "basePrice": 1200000,
+  "discountAmount": 50000,
+  "negotiatedPrice": 1150000,
+  "currencyCode": "EGP",
+  "snapshotFingerprint": "a1b2c3...",
+  "schedule": [
+    { "sequence": 1, "componentCode": "DOWNPAYMENT", "allocationKind": "Percentage", "amount": 230000, "currencyCode": "EGP", "dueDate": "2026-12-15", "dueDateBasis": "ContractDate" },
+    { "sequence": 2, "componentCode": "INSTALLMENT", "allocationKind": "FixedAmount", "amount": 100000, "currencyCode": "EGP", "dueDate": "2027-01-15", "dueDateBasis": "FixedDate" },
+    { "sequence": 3, "componentCode": "HANDOVER", "allocationKind": "Residual", "amount": 820000, "currencyCode": "EGP", "dueDate": null, "dueDateBasis": "Handover" }
+  ]
+}
+```
+
+---
+
+## 8. Development Seed Data
+
+- **Tenant**: `شركة أطلس للتجارة` (`atlas.com`, `admin@atlas.com`) has `real-estate-development` entitled and `Active`. `delta.com` does NOT have `real-estate-development` enabled (isolation verified).
+- **Seeded Development**: `DEV-ATLAS-01` (`مشروع تطوير تجريبي - الصلاحية قيد التحقق`, `authorityState: "Unverified"`) with Parcel `P-01` → Phase `PH-01` → Building `B-01` → Floor `F-01` and unreleased unit `APT-001` (`UNIT-SEED-001`).

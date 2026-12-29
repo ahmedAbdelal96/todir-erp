@@ -10,7 +10,10 @@ public static class IdentitySeed
     [
         "platform.identity.read", "platform.identity.manage", "platform.tenancy.read", "platform.tenancy.manage", "platform.organization.read",
         "platform.role.manage", "platform.module.view", "platform.settings.read", "platform.settings.manage", "platform.audit.view",
-        "construction.site.read", "construction.site.create", "realestate.development.read", "realestate.development.create",
+        "construction.site.read", "construction.site.create", "realestate.development.read", "realestate.development.create", "realestate.development.manage",
+        "realestate.property.read", "realestate.property.manage", "realestate.property.release", "realestate.authority.verify",
+        "realestate.reservation.manage", "realestate.pricing.read", "realestate.pricing.manage", "realestate.price.override", "realestate.offer.manage", "realestate.inquiry.manage",
+        "realestate.contract.read", "realestate.contract.manage",
         "construction.commercial.read", "construction.commercial.manage", "construction.execution.read", "construction.execution.manage",
         "construction.certificate.read", "construction.certificate.manage", "construction.funding.read", "construction.funding.manage",
         "construction.opening.read", "construction.opening.manage", "construction.statement.read", "construction.finance.read", "construction.finance.manage",
@@ -93,6 +96,10 @@ public static class IdentitySeed
         var roleDefinitions = new (string Code, string Name, string[] Permissions)[]
         {
             ("administrator", "مدير النظام", Permissions),
+            ("realestate_property_manager", "مسؤول سجل العقارات", ["platform.organization.read", "realestate.development.read", "realestate.development.manage", "realestate.property.read", "realestate.property.manage", "realestate.property.release", "realestate.pricing.read", "realestate.pricing.manage", "realestate.price.override", "realestate.offer.manage"]),
+            ("realestate_authority_reviewer", "مراجع صلاحية التصرف العقاري", ["platform.organization.read", "realestate.development.read", "realestate.property.read", "realestate.authority.verify"]),
+            ("realestate_sales", "مسؤول مبيعات العقارات", ["platform.organization.read", "directory.party.read", "realestate.development.read", "realestate.property.read", "realestate.pricing.read", "realestate.offer.manage", "realestate.inquiry.manage", "realestate.reservation.manage"]),
+            ("realestate_contract_specialist", "مسؤول تسجيل العقود العقارية", ["platform.organization.read", "directory.party.read", "realestate.development.read", "realestate.property.read", "realestate.contract.read", "realestate.contract.manage"]),
             ("construction_site_operator", "مسؤول تنفيذ الموقع", ["platform.organization.read", "projects.read", "construction.site.read", "construction.execution.read", "construction.execution.manage", "construction.statement.read"]),
             ("pos_cashier", "أمين صندوق", ["platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "pricing.read", "pos.register.read", "pos.session.open", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.offline.sync"]),
             ("pos_supervisor", "مشرف نقطة البيع", ["platform.organization.read", "directory.party.read", "catalog.product.read", "finbase.currency.read", "pricing.read", "pos.register.read", "pos.session.open", "pos.session.close", "pos.cart.manage", "pos.checkout.create", "pos.return.create", "pos.exchange.create", "pos.cash.manage", "pos.report.read", "pos.offline.sync", "pos.override.approve"]),

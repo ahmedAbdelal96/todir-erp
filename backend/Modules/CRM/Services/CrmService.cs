@@ -10,8 +10,28 @@ using Todir.Sales.Contracts;
 
 namespace Modules.CRM.Services;
 
-public sealed class CrmService(CrmRepository repository, IDirectoryCapabilities directory, IDirectoryPartyWriteCapabilities directoryWrite, IAuditWriter auditWriter, ISalesQuotationCapabilities? sales = null) : Shared.Contracts.ManufacturingPlanning.IManufacturingDemandCapabilities, ICrmSupportHandoffCapability
+public sealed class CrmService(CrmRepository repository, IDirectoryCapabilities directory, IDirectoryPartyWriteCapabilities directoryWrite, IAuditWriter auditWriter, ISalesQuotationCapabilities? sales = null) : Shared.Contracts.ManufacturingPlanning.IManufacturingDemandCapabilities, ICrmSupportHandoffCapability, Shared.Contracts.Crm.ICrmRealEstateContextReader
 {
+    public async Task<Shared.Contracts.Crm.CrmRealEstateContext?> ReadLeadContextAsync(TenantId tenant, Guid legalEntityId, Guid leadId, Guid actorId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var lead = await GetLeadAsync(tenant, legalEntityId, leadId, actorId, false, cancellationToken);
+            return lead is null ? null : new(lead.LegalEntityId, lead.Id, "Lead", lead.PartyId, lead.Status);
+        }
+        catch (CrmException exception) when (exception.Code is "crm.record_forbidden" or "crm.lead_not_found") { return null; }
+    }
+
+    public async Task<Shared.Contracts.Crm.CrmRealEstateContext?> ReadOpportunityContextAsync(TenantId tenant, Guid legalEntityId, Guid opportunityId, Guid actorId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var opportunity = await GetOpportunityAsync(tenant, legalEntityId, opportunityId, actorId, false, cancellationToken);
+            return opportunity is null ? null : new(opportunity.LegalEntityId, opportunity.Id, "Opportunity", opportunity.PartyId, opportunity.Status);
+        }
+        catch (CrmException exception) when (exception.Code is "crm.record_forbidden" or "crm.opportunity_not_found") { return null; }
+    }
+
     public async Task<SupportHandoffOwnerResult> CreateReferralFromSupportAsync(TenantId tenantId, Guid actorId,
         SupportHandoffOwnerRequest request, SupportCommercialReferralRequest referralRequest, CancellationToken cancellationToken = default)
     {
