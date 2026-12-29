@@ -8,6 +8,35 @@ namespace Modules.RealEstateDevelopment.Repositories;
 
 public sealed class AmendmentRepository(ITransactionCoordinator transactions)
 {
+    public Task<string> CheckRightsAsync(TenantId tenant, Guid entity, Guid contract, Guid target, CancellationToken ct) =>
+        transactions.ExecuteAsync<string>(tenant,async (context,token) =>
+        {
+            await ScopeAsync(context,entity,token);
+            return await TargetAsync(context,tenant,entity,contract,target,token);
+        },ct);
+
+    private static async Task<string> TargetAsync(ITransactionContext context,TenantId tenant,Guid entity,Guid contract,Guid target,CancellationToken ct)
+    {
+        await using var rights = Command(context,"""
+            select concat(r.version,':',p.version,':',d.version,':',a.version)
+            from business_real_estate.sale_contract c
+            join business_real_estate.property_right a on a.tenant_id=c.tenant_id and a.legal_entity_id=c.legal_entity_id and a.id=c.property_right_id
+            join business_real_estate.property_right r on r.tenant_id=c.tenant_id and r.legal_entity_id=c.legal_entity_id and r.id=$4
+            join business_real_estate.property_unit p on p.tenant_id=r.tenant_id and p.legal_entity_id=r.legal_entity_id and p.id=r.unit_id
+            join business_real_estate.development d on d.tenant_id=r.tenant_id and d.legal_entity_id=r.legal_entity_id and d.id=r.development_id
+            where c.tenant_id=$1 and c.legal_entity_id=$2 and c.id=$3 and a.active and r.active and r.id<>a.id
+              and d.legal_seller_party_id=c.legal_seller_party_id and d.authority_state='Verified'
+              and p.release_state='Released' and p.operational_state='Active'
+              and exists(select from business_real_estate.property_right_atom t
+                where t.tenant_id=$1 and t.legal_entity_id=$2 and t.property_right_id=$4)
+              and not exists(select from business_real_estate.property_right_atom t
+                join business_real_estate.active_right_slot s on s.tenant_id=t.tenant_id and s.legal_entity_id=t.legal_entity_id and s.atom_id=t.atom_id
+                where t.tenant_id=$1 and t.legal_entity_id=$2 and t.property_right_id=$4)
+            for share of r,p,d,a
+            """,tenant.Value,entity,contract,target);
+        return await rights.ExecuteScalarAsync(ct) as string ?? throw new RealEstateDevelopmentException("realestate.swap_target_unavailable",409);
+    }
+
     private static NpgsqlCommand Command(ITransactionContext context, string sql, params object[] args)
     {
         var command = new NpgsqlCommand(sql,context.Connection,context.Transaction);
@@ -59,6 +88,11 @@ public sealed class AmendmentRepository(ITransactionCoordinator transactions)
             }
             if (preview == null) return null;
             var terms = preview.Terms;
+            // Use the same claim serialization boundary as hold, conversion and direct sale.
+            await using var rightsGate = Command(context,"select pg_advisory_xact_lock(hashtextextended($1,0))",$"{tenant.Value:D}:{entity:D}");
+            await rightsGate.ExecuteNonQueryAsync(token);
+            if (terms.TargetRightId is Guid target && preview.RightsVersion != await TargetAsync(context,tenant,entity,contract,target,token))
+                throw new RealEstateDevelopmentException("realestate.amendment_stale",409);
             await using var locked = Command(context,"""
                 select current_revision from business_real_estate.sale_contract where tenant_id=$1 and legal_entity_id=$2
                     and id=$3 and state='Recorded' and legal_effect_state not in ('Blocked','Rejected') for update

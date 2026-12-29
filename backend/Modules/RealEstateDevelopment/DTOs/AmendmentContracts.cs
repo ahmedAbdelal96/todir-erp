@@ -10,5 +10,6 @@ public sealed record AmendmentPreview(Guid ContractId, string Currency, Amendmen
     int ResultRevision, decimal OriginalConsideration, decimal Applied, decimal CommercialRemaining,
     decimal ProposedRemaining, decimal? ConfirmedOpen, IReadOnlyList<ContractScheduleInput> Before,
     IReadOnlyList<ContractScheduleInput> Proposed, IReadOnlyList<CollectionPosition> Issued,
-    IReadOnlyList<Guid> Buyers, Guid OriginalRightId, string PreviewToken);
+    IReadOnlyList<Guid> Buyers, Guid OriginalRightId, string PreviewToken, string? ProposedBuyerName = null,
+    decimal? PriceDifference = null, string? RightsVersion = null);
 public sealed record AmendmentRecord(Guid Id, AmendmentPreview Preview);

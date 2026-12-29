@@ -464,6 +464,8 @@ T07 issued-obligation checkpoint on feature/multi-industry-erp. The authenticate
 
 T08–09 focused acceptance after the amendments migration passed 3/3 (artifacts/tmp/amendment-acceptance.log). Authenticated EGP 1,200,000 sale, 240,000 and 80,000 invoiced, 290,000 applied. Issued row protected. 880,000 replaced by eight 110,000 rows at revision 2. PostgreSQL confirmed 30,000 issued open, 910,000 commercial remaining, 890,000 proposed after 20,000 concession, no additional receipt and no legal or financial waiver. Next check buyer and replacement-right proposals under RE-G02.
 
+T10–11 RE-G02 review path verified in the focused 4/4 batch (artifacts/tmp/assignment-swap.log). A 350,000 private transfer leaves 900,000 commercial remaining and no seller receipt. Swap proposal from 900,000 to 950,000 shows 50,000 difference. Competing sale on target B rejects a later recording, A remains protected against resale. Effective transfer, liability movement and legal release remain unsupported. Next verify T12 factual cancellation and Payments refunds.
+
 Open queue includes RE-A09–15, RE2-A16–24 and related Appendix B financial, permission, concurrency and recovery cases. Full T07, T15 and T08–12 acceptance remains outstanding. Handoff, seed, migrations and final engineering gates remain open.
 
 ## Appendix A. Preserved operational journey and Pre-Code requirements

@@ -2,12 +2,14 @@ using Modules.RealEstateDevelopment.DTOs;
 using Modules.RealEstateDevelopment.Repositories;
 using Shared.Contracts.Payments;
 using Shared.Contracts.FinanceBase;
+using Shared.Contracts.Directory;
 using Shared.Primitives.Identifiers;
 
 namespace Modules.RealEstateDevelopment.Services;
 
 public sealed class AmendmentService(RealEstateDevelopmentService contracts, CollectionService collections,
-    AmendmentRepository repository, ICustomerInstrumentReader instruments, IFinanceBaseCapabilities finance, TimeProvider clock)
+    AmendmentRepository repository, ICustomerInstrumentReader instruments, IFinanceBaseCapabilities finance, TimeProvider clock,
+    IDirectoryCapabilities directory)
 {
     public async Task<AmendmentPreview> PreviewAsync(TenantId tenant, Guid entity, Guid id, AmendmentTerms terms, CancellationToken ct)
     {
@@ -32,8 +34,12 @@ public sealed class AmendmentService(RealEstateDevelopmentService contracts, Col
         var remaining = sale.TotalConsideration - applied;
         var state = "PendingReview";
         var proposed = sale.Schedule;
-        if (terms.NewBuyerId != null || terms.TargetRightId != null || terms.ReplacementPrice != null ||
-            terms.PrivateConsideration != null || terms.RefundRequested != null) throw Invalid();
+        string? proposedBuyer = null;
+        string? rightsVersion = null;
+        if ((terms.Kind != "Assignment" && (terms.NewBuyerId != null || terms.PrivateConsideration != null)) ||
+            (terms.Kind != "Swap" && (terms.TargetRightId != null || terms.ReplacementPrice != null)) ||
+            (terms.Kind != "Reschedule" && (terms.Sequences != null || terms.Replacements != null)) ||
+            (terms.Kind != "EarlySettlement" && terms.Concession != 0) || terms.RefundRequested != null) throw Invalid();
         switch (terms.Kind)
         {
             case "Reschedule":
@@ -64,11 +70,24 @@ public sealed class AmendmentService(RealEstateDevelopmentService contracts, Col
                 if (terms.Replacements != null || terms.Sequences != null || terms.Concession < 0 || terms.Concession > remaining ||
                     decimal.Round(terms.Concession,scale) != terms.Concession || remaining <= 0) throw Invalid();
                 break;
+            case "Assignment":
+                if (terms.NewBuyerId is not Guid buyerId || buyers.Contains(buyerId) ||
+                    terms.PrivateConsideration is { } amount && (amount < 0 || decimal.Round(amount,scale) != amount) ||
+                    !await directory.IsActivePartyAsync(tenant,buyerId,entity,ct)) throw Invalid();
+                var names = await directory.ReadVisiblePartyDisplayNamesAsync(tenant,[buyerId],entity,ct);
+                if (!names.TryGetValue(buyerId,out proposedBuyer)) throw Invalid();
+                break;
+            case "Swap":
+                if (terms.TargetRightId is not Guid target || target == sale.PropertyRightId ||
+                    terms.ReplacementPrice is not decimal price || price <= 0 || decimal.Round(price,scale) != price) throw Invalid();
+                rightsVersion = await repository.CheckRightsAsync(tenant,entity,id,target,ct);
+                break;
             default: throw Invalid();
         }
         var preview = new AmendmentPreview(id,sale.CurrencyCode,terms,state,terms.ExpectedRevision + (state == "CommercialRevision" ? 1 : 0),
-            sale.TotalConsideration,applied,remaining,remaining - terms.Concession,issued.Count == 0 ? null : issued.Sum(i => i.Outstanding),
-            sale.Schedule,proposed,issued,buyers,sale.PropertyRightId,"");
+            sale.TotalConsideration,applied,remaining,(terms.ReplacementPrice ?? sale.TotalConsideration) - applied - terms.Concession,
+            issued.Count == 0 ? null : issued.Sum(i => i.Outstanding),sale.Schedule,proposed,issued,buyers,sale.PropertyRightId,"",
+            proposedBuyer,terms.ReplacementPrice - sale.TotalConsideration,rightsVersion);
         return preview with { PreviewToken = RealEstateCommercialRules.Hash(preview) };
     }
 

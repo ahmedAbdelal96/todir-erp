@@ -13,6 +13,66 @@ namespace KernelIntegrationTests;
 public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
     [Fact]
+    public async Task T07IssuedObligationsStayWithOriginalPartyAndRightDuringT10T11Review()
+    {
+        var (runtime,admin) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(admin,client,AtlasTenant,"admin@atlas.com");
+        var buyer = (await PaymentsPostgresIntegrationTests.ReadFixtureAsync(admin)).PartyId;
+        var nextBuyer = (Guid)(await ScalarAsync(admin,AtlasTenant,
+            "select party_id from foundation_directory.party_role where tenant_id=$1 and role_code='Customer' and status='Active' and party_id<>$2 limit 1",
+            AtlasTenant.Value,buyer))!;
+        var (dev,_,_,right,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T10");
+        var (targetDev,_,_,target,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T11");
+        var url = $"/api/v1/real-estate-development/legal-entities/{AtlasEntity:D}";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        static string Key() => $"t10-{Guid.NewGuid():N}";
+        async Task<JsonElement> Send(string route,object payload)
+        {
+            using var response = await PostAsync(client,route,Key(),payload);
+            Assert.True(response.IsSuccessStatusCode,$"{route} {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return await ReadJsonAsync(response);
+        }
+        object Sale(Guid developmentId,Guid propertyRightId,Guid partyId) => new
+        {
+            developmentId,propertyRightId,contractNumber = Key(),signedOn = today,evidenceReference = "Signed agreement",
+            currencyCode = "EGP",totalConsideration = 900000m,
+            parties = new[] { new { partyId,roleCode = "Buyer",ownershipShare = 100m,liabilityBasis = "Individual" } },
+            schedule = new[] { new { sequence = 1,amount = 900000m,currencyCode = "EGP",dueDateBasis = "FixedDate",
+                dueDate = today.AddDays(90),componentCode = "INSTALLMENT" } }
+        };
+        var sale = await Send(url + "/contracts",Sale(dev,right,buyer));
+        var contract = $"{url}/contracts/{sale.GetProperty("id").GetGuid()}";
+        var path = contract + "/amendments";
+        var assignment = new { kind = "Assignment",expectedRevision = 1,effectiveOn = today,reason = "Private transfer proposal",
+            authorityReference = "AUTH-T10",evidenceReference = "TRANSFER-T10",newBuyerId = nextBuyer,privateConsideration = 350000m };
+        var proposed = await Send(path + "/preview",assignment);
+        var recorded = await Send(path,new { terms = assignment,previewToken = proposed.GetProperty("previewToken").GetString() });
+        Assert.Equal("PendingReview",recorded.GetProperty("preview").GetProperty("state").GetString());
+        Assert.Equal(900000m,proposed.GetProperty("proposedRemaining").GetDecimal());
+        Assert.Equal(0m,proposed.GetProperty("applied").GetDecimal());
+        var swap = new { kind = "Swap",expectedRevision = 1,effectiveOn = today,reason = "Request replacement apartment",
+            authorityReference = "AUTH-T11",evidenceReference = "SWAP-T11",targetRightId = target,replacementPrice = 950000m };
+        var preview = await Send(path + "/preview",swap);
+        Assert.Equal(50000m,preview.GetProperty("priceDifference").GetDecimal());
+        var request = new { terms = swap,previewToken = preview.GetProperty("previewToken").GetString() };
+        var reviewed = await Send(path,request);
+        Assert.Equal("PendingReview",reviewed.GetProperty("preview").GetProperty("state").GetString());
+        var competing = await Send(url + "/contracts",Sale(targetDev,target,nextBuyer));
+        Assert.Equal("Recorded",competing.GetProperty("state").GetString());
+        using var lost = await PostAsync(client,path,Key(),request);
+        Assert.Equal(HttpStatusCode.Conflict,lost.StatusCode);
+        using var unchanged = await client.GetAsync(contract);
+        var original = await ReadJsonAsync(unchanged);
+        Assert.Equal(right,original.GetProperty("propertyRightId").GetGuid());
+        Assert.Equal(buyer,original.GetProperty("parties")[0].GetProperty("partyId").GetGuid());
+        Assert.Equal("Recorded",original.GetProperty("state").GetString());
+        var collision = await Send(url + "/contracts",Sale(dev,right,nextBuyer));
+        Assert.Equal("Disputed",collision.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task T07IssuedObligationsSurviveT08RescheduleAndT09ConcessionReview()
     {
         var (runtime,admin) = RequireConnections();
