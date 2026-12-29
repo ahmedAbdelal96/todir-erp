@@ -19,6 +19,7 @@ public static class SubledgerModuleExtensions
         services.AddSingleton<ISubledgerCapabilities>(provider => provider.GetRequiredService<SubledgerService>());
         services.AddSingleton<ISubledgerInvoiceStatementReader, SubledgerInvoiceStatementReader>();
         services.AddSingleton<IReceivableEvidenceReader, ReceivableEvidenceReader>();
+        services.AddSingleton<Shared.Contracts.Payments.ICustomerCreditReader, CustomerCreditReader>();
         services.AddSingleton<SubledgerPlanningOwnerSource>();
         services.AddSingleton<SubledgerCollectionsAnalysisSource>();
         services.AddSingleton<Shared.Contracts.Analysis.ICollectionsAnalysisReadCapability>(provider => provider.GetRequiredService<SubledgerCollectionsAnalysisSource>());

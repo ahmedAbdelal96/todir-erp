@@ -8,8 +8,79 @@ using Shared.Primitives.Identifiers;
 namespace Modules.RealEstateDevelopment.Services;
 
 public sealed class CollectionService(CollectionRepository links, RealEstateDevelopmentService contracts,
-    IReceivableEvidenceReader receivables, ICustomerReceiptApplications payments, IModuleLifecycleEnforcer lifecycle)
+    IReceivableEvidenceReader receivables, ICustomerReceiptApplications payments, IModuleLifecycleEnforcer lifecycle,
+    ICustomerCreditReader credits, ICustomerInstrumentReader instruments, TimeProvider clock, IReceiptStatusReader receipts)
 {
+    public async Task<ScheduleEvent> RecordEventAsync(TenantId tenant, Guid entity, Guid contract, Guid actor,
+        string key, ScheduleEvent input, CancellationToken ct)
+    {
+        var sale = await contracts.GetSaleContractAsync(tenant,entity,contract,ct);
+        var line = sale.Schedule.SingleOrDefault(l => l.Sequence == input.Sequence);
+        if (sale.Revision != input.Revision || line is not { DueDateBasis: "EventTriggered", TriggerReference: not null } ||
+            line.TriggerReference != input.TriggerReference || input.OccurrenceDate < sale.SignedOn ||
+            input.OccurrenceDate > DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime))
+            throw new RealEstateDevelopmentException("realestate.trigger_mismatch",409);
+        input = input with { EvidenceReference = RealEstateCommercialRules.NormalizeReference(input.EvidenceReference,500,"realestate.evidence_required") };
+        if (!await links.RecordEventAsync(tenant,entity,contract,actor,RealEstateCommercialRules.NormalizeKey(key),input,ct))
+            throw new RealEstateDevelopmentException("realestate.trigger_conflict",409);
+        return input;
+    }
+
+    public async Task<CustomerCollectionSources> SourcesAsync(TenantId tenant, Guid entity, Guid buyer, int page, int size, CancellationToken ct)
+    {
+        await CheckAsync(tenant,entity,false,ct);
+        var offset = Offset(page,size);
+        if ((await links.ScheduleAsync(tenant,entity,null,buyer,0,1,ct)).Count == 0)
+            throw new RealEstateDevelopmentException("realestate.contract_unavailable",404);
+        var credit = await credits.ReadAsync(tenant,entity,buyer,offset,size+1,ct);
+        var paper = await instruments.ReadAsync(tenant,entity,buyer,offset,size+1,ct);
+        var ids = credit.Where(c => c.PaymentId.HasValue).Select(c => c.PaymentId!.Value).Distinct().ToArray();
+        var sources = (await receipts.ReadReceiptsAsync(tenant,entity,ids,ct)).ToDictionary(p => p.PaymentId);
+        var positions = credit.Take(size).Select(c =>
+        {
+            var source = c.PaymentId is Guid id ? sources.GetValueOrDefault(id) : null;
+            var matched = source != null && source.PartyId == buyer && source.Currency == c.Currency &&
+                source.Amount == c.Original && source.CreditItemId == c.CreditItemId;
+            var usable = matched && source is { State: "Completed", Method: "Cash" or "BankTransfer" };
+            return new CreditPosition(c.PaymentId,c.CreditItemId,c.Currency,c.Original,usable ? c.Remaining : null,
+                c.SourceReference,matched ? source!.State : "Unverified");
+        }).ToArray();
+        return new(positions,credit.Count > size,paper.Take(size).ToArray(),paper.Count > size);
+    }
+
+    private static int Offset(int page, int size) => page is >= 1 and <= 10000 && size is >= 1 and <= 100
+        ? (page-1)*size : throw new RealEstateDevelopmentException("realestate.page_invalid");
+
+    public async Task<CollectionStatement> StatementAsync(TenantId tenant, Guid entity, Guid? contract, Guid? buyer,
+        DateOnly agingDate, int page, int size, CancellationToken ct)
+    {
+        await CheckAsync(tenant,entity,false,ct);
+        if (agingDate == default) throw new RealEstateDevelopmentException("realestate.aging_date_required");
+        var rows = await links.ScheduleAsync(tenant,entity,contract,buyer,Offset(page,size),size+1,ct);
+        var ids = rows.Take(size).Where(r => r.Link != null).Select(r => r.Link!.OpenItemId).ToArray();
+        var items = (await receivables.ReadAsync(tenant,entity,ids,ct)).ToDictionary(i => i.ItemId);
+        var result = new List<StatementInstallment>();
+        foreach (var r in rows.Take(size))
+        {
+            var line = RealEstateCommercialRules.ResolveSignedMaturity(r.Line,r.SignedOn);
+            CollectionPosition? position = null;
+            if (r.Link is { } m && items.TryGetValue(m.OpenItemId,out var item) && item.InvoiceId == m.InvoiceId &&
+                item.BuyerId == m.BuyerId && item.Currency == line.CurrencyCode && item.Original == line.Amount && item.DueDate == line.DueDate)
+                position = new(m,item.Currency,item.Original,item.Settled,item.Outstanding,item.DueDate,item.ScheduleReference,item.Version,item.Applications);
+            var coverage = position is not null ? "Verified" : r.Link is null ? "Unlinked" : "Unavailable";
+            var maturity = line.DueDate is null ? "Conditional" : position?.Outstanding == 0m ? "Settled" :
+                line.DueDate > agingDate ? "Future" : line.DueDate == agingDate ? "Due" :
+                position is null ? "PastDateUnverified" : "Overdue";
+            result.Add(new(r.ContractId,r.Number,r.Revision,line.Sequence,line.ComponentCode,line.Amount,line.CurrencyCode,
+                line.DueDate,maturity,coverage,position?.Outstanding,position));
+        }
+        var paymentIds = items.Values.SelectMany(i => i.Applications).Where(a => a.CreditType == "Payment")
+            .Select(a => Guid.TryParse(a.CreditReference,out var id) ? id : Guid.Empty).Distinct().ToArray();
+        var evidence = await receipts.ReadReceiptsAsync(tenant,entity,paymentIds,ct);
+        return new(agingDate,result,rows.Count > size,result.Count == 0 ? "NoData" :
+            result.All(r => r.Source != null) && evidence.Count == paymentIds.Length ? "VerifiedPage" : "Incomplete",evidence);
+    }
+
     private async Task CheckAsync(TenantId tenant, Guid entity, bool write, CancellationToken ct)
     {
         foreach (var module in new[] { "real-estate-development", "payments", "subledger", "invoicing" })

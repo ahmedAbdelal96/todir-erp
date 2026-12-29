@@ -12,6 +12,42 @@ public static partial class RealEstateDevelopmentEndpoints
 {
     private static void MapCollections(RouteGroupBuilder group)
     {
+        group.MapPost("/contracts/{contractId:guid}/schedule-events", async (Guid legalEntityId, Guid contractId, ScheduleEvent request,
+            HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.manage",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed || !await HasPermissionAsync(access,subjects,authorizer,"realestate.authority.verify",legalEntityId,ct)) return Results.Forbid();
+            var key = IdempotencyKey(http);
+            if (key is null) return IdempotencyProblem();
+            try { return Results.Ok(await service.RecordEventAsync(access.Tenant,legalEntityId,contractId,access.ActorId,key,request,ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleMutation("real-estate-development","realestate.contract.manage").Produces<ScheduleEvent>();
+
+        group.MapGet("/collections", async (Guid legalEntityId, Guid? contractId, Guid? buyerId, DateOnly agingDate,
+            int? page, int? pageSize, HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.read",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct) ||
+                !await HasPermissionAsync(access,subjects,authorizer,"subledger.statement.read",legalEntityId,ct)) return Results.Forbid();
+            try { return Results.Ok(await service.StatementAsync(access.Tenant,legalEntityId,contractId,buyerId,agingDate,page ?? 1,pageSize ?? 50,ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleRead("real-estate-development","realestate.contract.read").Produces<CollectionStatement>();
+
+        group.MapGet("/collections/customers/{buyerId:guid}/sources", async (Guid legalEntityId, Guid buyerId,
+            int? page, int? pageSize, HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects,
+            IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.read",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct) ||
+                !await HasPermissionAsync(access,subjects,authorizer,"subledger.statement.read",legalEntityId,ct)) return Results.Forbid();
+            try { return Results.Ok(await service.SourcesAsync(access.Tenant,legalEntityId,buyerId,page ?? 1,pageSize ?? 50,ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleRead("real-estate-development","realestate.contract.read").Produces<CustomerCollectionSources>();
+
         group.MapPost("/issued-obligations", async (Guid legalEntityId, IssuedObligation request, HttpContext http,
             CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

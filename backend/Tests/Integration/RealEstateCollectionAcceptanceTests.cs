@@ -14,6 +14,47 @@ namespace KernelIntegrationTests;
 public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
     [Fact]
+    public async Task T07IssuedObligationsExcludeUnprovenEventsFromAging()
+    {
+        var (runtime,admin) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(admin,client,AtlasTenant,"admin@atlas.com");
+        var (development,_,_,right,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"EVENT");
+        var buyer = (await PaymentsPostgresIntegrationTests.ReadFixtureAsync(admin)).PartyId;
+        var url = $"/api/v1/real-estate-development/legal-entities/{AtlasEntity:D}";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var sale = await PostAsync(client,url + "/contracts",Guid.NewGuid().ToString(),new
+        {
+            developmentId = development,propertyRightId = right,contractNumber = $"EV-{Guid.NewGuid():N}",
+            signedOn = today,evidenceReference = "Signed trigger agreement",currencyCode = "EGP",totalConsideration = 80000m,
+            parties = new[] { new { partyId = buyer,roleCode = "Buyer",ownershipShare = 100m,liabilityBasis = "Individual" } },
+            schedule = new[] { new { sequence = 1,amount = 80000m,currencyCode = "EGP",dueDateBasis = "EventTriggered",
+                componentCode = "INSTALLMENT",triggerReference = "CERTIFICATE-07" } }
+        });
+        sale.EnsureSuccessStatusCode();
+        var id = (await ReadJsonAsync(sale)).GetProperty("id").GetGuid();
+        var path = $"{url}/contracts/{id}/schedule-events";
+        using var before = await client.GetAsync($"{url}/collections?contractId={id}&agingDate={today.AddDays(30):yyyy-MM-dd}");
+        var row = (await ReadJsonAsync(before)).GetProperty("items")[0];
+        Assert.Equal("Conditional",row.GetProperty("maturity").GetString());
+        Assert.Equal(JsonValueKind.Null,row.GetProperty("outstanding").ValueKind);
+        var key = Guid.NewGuid().ToString();
+        object Occurrence(string trigger) => new { revision = 1,sequence = 1,occurrenceDate = today,triggerReference = trigger,evidenceReference = "Signed certificate 07" };
+        using var invalid = await PostAsync(client,path,key,Occurrence("CERTIFICATE-08"));
+        Assert.Equal(HttpStatusCode.Conflict,invalid.StatusCode);
+        using var valid = await PostAsync(client,path,key,Occurrence("CERTIFICATE-07"));
+        valid.EnsureSuccessStatusCode();
+        using var replay = await PostAsync(client,path,key,Occurrence("CERTIFICATE-07"));
+        replay.EnsureSuccessStatusCode();
+        using var after = await client.GetAsync($"{url}/contracts/{id}/installments");
+        Assert.Equal(today,(await ReadJsonAsync(after)).GetProperty("installments")[0].GetProperty("dueDate").Deserialize<DateOnly>());
+        using var other = await client.GetAsync(url.Replace(AtlasEntity.ToString(),DeltaEntity.ToString(),StringComparison.Ordinal) +
+            $"/collections?contractId={id}&agingDate={today:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.Forbidden,other.StatusCode);
+    }
+
+    [Fact]
     public async Task T07IssuedObligationsReconcileWithOneSplitReceiptAndRetainedCredit()
     {
         var (runtime, admin) = RequireConnections();
@@ -163,5 +204,27 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         using var history = await client.GetAsync(instrumentRoute);
         Assert.Equal(7,(await ReadJsonAsync(history)).GetArrayLength());
         Assert.Equal(final.GetRawText(),(await Positions())[0].GetRawText());
+        using var statement = await client.GetAsync($"{url}/collections?contractId={contractId}&buyerId={f.PartyId}&agingDate={today:yyyy-MM-dd}");
+        statement.EnsureSuccessStatusCode();
+        var report = await ReadJsonAsync(statement);
+        Assert.Equal("VerifiedPage",report.GetProperty("coverage").GetString());
+        Assert.Contains(report.GetProperty("receipts").EnumerateArray(),p => p.GetProperty("paymentId").GetGuid() == first &&
+            p.GetProperty("state").GetString() == "Reversed");
+        var lines = report.GetProperty("items");
+        Assert.Equal(2,lines.GetArrayLength());
+        Assert.Equal("Due",lines[0].GetProperty("maturity").GetString());
+        Assert.Equal("Future",lines[1].GetProperty("maturity").GetString());
+        Assert.Equal(50000m,lines.EnumerateArray().Sum(l => l.GetProperty("outstanding").GetDecimal()));
+        using var customer = await client.GetAsync($"{url}/collections/customers/{f.PartyId}/sources?pageSize=100");
+        customer.EnsureSuccessStatusCode();
+        var overview = await ReadJsonAsync(customer);
+        Assert.DoesNotContain(overview.GetProperty("credits").EnumerateArray(),c =>
+            c.GetProperty("paymentId").Deserialize<Guid?>() == first && c.GetProperty("remaining").ValueKind != JsonValueKind.Null);
+        Assert.Contains(overview.GetProperty("credits").EnumerateArray(),c =>
+            c.GetProperty("paymentId").Deserialize<Guid?>() == split && c.GetProperty("remaining").GetDecimal() == 10000m);
+        Assert.Contains(overview.GetProperty("credits").EnumerateArray(),c =>
+            c.GetProperty("paymentId").ValueKind == JsonValueKind.Null && c.GetProperty("sourceReference").GetString() == "PAY-DEV-1001");
+        Assert.Contains(overview.GetProperty("instruments").EnumerateArray(),i =>
+            i.GetProperty("seriesId").GetGuid() == series && i.GetProperty("previouslyReturned").GetBoolean());
     }
 }

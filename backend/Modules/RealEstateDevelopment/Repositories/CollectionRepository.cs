@@ -6,6 +6,67 @@ namespace Modules.RealEstateDevelopment.Repositories;
 
 public sealed class CollectionRepository(NpgsqlDataSource source)
 {
+    public Task<bool> RecordEventAsync(TenantId tenant, Guid entity, Guid contract, Guid actor, string key, ScheduleEvent input,
+        CancellationToken ct) => ScopedAsync(tenant,entity,async (db,tx) =>
+    {
+        await using var insert = new NpgsqlCommand("""
+            with current_contract as (
+                select id from business_real_estate.sale_contract
+                where tenant_id=$1 and legal_entity_id=$2 and id=$3 and current_revision=$4 and state='Recorded'
+                    and legal_effect_state not in ('Rejected','Blocked') for update
+            )
+            insert into business_real_estate.schedule_event
+                (tenant_id,legal_entity_id,contract_id,revision,sequence_no,occurrence_date,trigger_reference,evidence_reference,actor_id,operation_key)
+            select $1,$2,id,$4,$5,$6,$7,$8,$9,$10 from current_contract on conflict do nothing
+            """,db,tx);
+        object[] args = [tenant.Value,entity,contract,input.Revision,input.Sequence,input.OccurrenceDate,input.TriggerReference,input.EvidenceReference,actor,key];
+        foreach (var arg in args) insert.Parameters.AddWithValue(arg);
+        if (await insert.ExecuteNonQueryAsync(ct) == 1) return true;
+        await using var replay = new NpgsqlCommand("""
+            select exists(select from business_real_estate.schedule_event where tenant_id=$1 and legal_entity_id=$2
+              and contract_id=$3 and revision=$4 and sequence_no=$5 and occurrence_date=$6 and trigger_reference=$7
+              and evidence_reference=$8 and actor_id=$9 and operation_key=$10)
+            """,db,tx);
+        foreach (var arg in args) replay.Parameters.AddWithValue(arg);
+        return (bool)(await replay.ExecuteScalarAsync(ct))!;
+    },ct);
+
+    public Task<List<CollectionScheduleRow>> ScheduleAsync(TenantId tenant, Guid entity, Guid? contract, Guid? buyer,
+        int offset, int limit, CancellationToken ct) => ScopedAsync(tenant,entity,async (db,tx) =>
+    {
+        await using var query = new NpgsqlCommand("""
+            select c.id,c.contract_number,c.current_revision,c.signed_on,s.line::text,
+                   o.sequence_no,o.invoice_id,o.open_item_id,o.buyer_id,o.evidence,e.occurrence_date
+            from business_real_estate.sale_contract c
+            join business_real_estate.sale_contract_revision v on v.tenant_id=c.tenant_id and v.legal_entity_id=c.legal_entity_id
+                and v.contract_id=c.id and v.revision=c.current_revision
+            cross join lateral jsonb_array_elements(v.schedule_snapshot) with ordinality s(line,ordinal)
+            left join business_real_estate.schedule_event e on e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id
+                and e.contract_id=c.id and e.revision=v.revision and e.sequence_no=(s.line->>'Sequence')::integer
+            left join business_real_estate.issued_obligation o on o.tenant_id=c.tenant_id and o.legal_entity_id=c.legal_entity_id
+                and o.contract_id=c.id and o.revision=v.revision and o.sequence_no=(s.line->>'Sequence')::integer
+            where c.tenant_id=$1 and c.legal_entity_id=$2 and ($3::uuid is null or c.id=$3)
+                and c.state='Recorded' and c.legal_effect_state not in ('Blocked','Rejected')
+                and ($4::uuid is null or exists(select from business_real_estate.contract_party_role p
+                    where p.tenant_id=c.tenant_id and p.legal_entity_id=c.legal_entity_id and p.contract_id=c.id
+                        and p.party_id=$4 and p.role_code in ('Buyer','CoBuyer')))
+            order by c.signed_on desc,c.id,s.ordinal limit $5 offset $6
+            """,db,tx);
+        object[] args = [tenant.Value,entity,(object?)contract ?? DBNull.Value,(object?)buyer ?? DBNull.Value,limit,offset];
+        foreach (var arg in args) query.Parameters.AddWithValue(arg);
+        var rows = new List<CollectionScheduleRow>();
+        await using var r = await query.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var line = System.Text.Json.JsonSerializer.Deserialize<ContractScheduleInput>(r.GetString(4))
+                ?? throw new RealEstateDevelopmentException("realestate.contract_snapshot_unavailable",409);
+            if (!r.IsDBNull(10) && line.DueDateBasis == "EventTriggered") line = line with { DueDate = r.GetFieldValue<DateOnly>(10) };
+            rows.Add(new(r.GetGuid(0),r.GetString(1),r.GetInt32(2),r.GetFieldValue<DateOnly>(3),line,
+                r.IsDBNull(5) ? null : new(r.GetGuid(0),r.GetInt32(2),r.GetInt32(5),r.GetGuid(6),r.GetGuid(7),r.GetGuid(8),r.GetString(9))));
+        }
+        return rows;
+    },ct);
+
     private async Task<T> ScopedAsync<T>(TenantId tenant, Guid entity, Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> action, CancellationToken ct)
     {
         await using var db = await source.OpenConnectionAsync(ct);

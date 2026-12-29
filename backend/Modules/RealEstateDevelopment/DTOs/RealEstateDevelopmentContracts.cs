@@ -271,7 +271,8 @@ public sealed record ContractScheduleInput(
     string ComponentCode,
     // Omit absent offsets so legacy command hashes and signed snapshot shapes remain stable.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DaysAfterBasis = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractCalendarOccurrence? Calendar = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractCalendarOccurrence? Calendar = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TriggerReference = null);
 
 public sealed record ContractCalendarOccurrence(int MonthsFromSignature, string RollRule);
 

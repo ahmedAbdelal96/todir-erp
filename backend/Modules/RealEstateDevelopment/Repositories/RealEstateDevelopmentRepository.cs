@@ -3271,13 +3271,16 @@ public sealed class RealEstateDevelopmentRepository(NpgsqlDataSource dataSource,
         decimal total;
         int revision;
         string scheduleJson;
+        Dictionary<int,DateOnly>? events;
         Guid? depositPaymentId = null;
         decimal? depositAmount = null;
         string? depositCurrencyCode = null;
         await using (var command = new NpgsqlCommand("""
             select c.id,c.contract_number,c.development_id,c.property_right_id,c.reservation_id,c.offer_id,c.state,c.legal_effect_state,
                    c.finance_effect_state,c.signed_on,c.effective_on,r.currency_code,r.total_consideration,c.current_revision,r.schedule_snapshot::text,
-                   res.deposit_payment_id, res.deposit_amount, res.deposit_currency_code
+                   res.deposit_payment_id, res.deposit_amount, res.deposit_currency_code,
+                   (select jsonb_object_agg(e.sequence_no,e.occurrence_date)::text from business_real_estate.schedule_event e
+                    where e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id and e.contract_id=c.id and e.revision=c.current_revision)
             from business_real_estate.sale_contract c
             join business_real_estate.sale_contract_revision r on r.tenant_id=c.tenant_id and r.contract_id=c.id and r.revision=c.current_revision
             left join business_real_estate.reservation res on res.tenant_id=c.tenant_id and res.legal_entity_id=c.legal_entity_id and res.id=c.reservation_id
@@ -3307,6 +3310,7 @@ public sealed class RealEstateDevelopmentRepository(NpgsqlDataSource dataSource,
             depositPaymentId = reader.IsDBNull(15) ? null : reader.GetGuid(15);
             depositAmount = reader.IsDBNull(16) ? null : reader.GetDecimal(16);
             depositCurrencyCode = reader.IsDBNull(17) ? null : reader.GetString(17);
+            events = reader.IsDBNull(18) ? null : JsonSerializer.Deserialize<Dictionary<int,DateOnly>>(reader.GetString(18));
         }
 
         var parties = new List<SaleContractPartyDto>();
@@ -3324,7 +3328,8 @@ public sealed class RealEstateDevelopmentRepository(NpgsqlDataSource dataSource,
             ?? throw new RealEstateDevelopmentException("realestate.contract_snapshot_unavailable", 409);
         return new(contractId, number, developmentId, propertyRightId, reservationId, offerId, state, legalState, financeState,
             signedOn, effectiveOn, currency, total, parties,
-            schedule.Select(line => RealEstateCommercialRules.ResolveSignedMaturity(line, signedOn)).ToArray(),
+            schedule.Select(line => line.DueDateBasis == "EventTriggered" && events != null && events.TryGetValue(line.Sequence,out var date)
+                ? line with { DueDate = date } : RealEstateCommercialRules.ResolveSignedMaturity(line, signedOn)).ToArray(),
             revision, depositPaymentId, depositAmount, depositCurrencyCode, "NotDelivered");
     }
 

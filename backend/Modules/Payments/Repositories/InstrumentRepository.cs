@@ -5,11 +5,40 @@ using Modules.Payments.DTOs;
 using Modules.Payments.Entities;
 using Npgsql;
 using Shared.Primitives.Identifiers;
+using Shared.Contracts.Payments;
 
 namespace Modules.Payments.Repositories;
 
-public sealed class InstrumentRepository(ITransactionCoordinator transactions)
+public sealed class InstrumentRepository(ITransactionCoordinator transactions) : ICustomerInstrumentReader
 {
+    public Task<IReadOnlyList<CustomerInstrument>> ReadAsync(TenantId tenant, Guid entity, Guid buyer, int offset, int limit, CancellationToken ct) =>
+        transactions.ExecuteAsync<IReadOnlyList<CustomerInstrument>>(tenant,async (context,token) =>
+        {
+            await using var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)",context.Connection,context.Transaction);
+            scope.Parameters.AddWithValue(entity.ToString("D"));
+            await scope.ExecuteNonQueryAsync(token);
+            await using var query = new NpgsqlCommand("""
+                select distinct on (series_id) snapshot::text,
+                    bool_or(event_type='Returned') over (partition by series_id)
+                from finance_payments.instrument_event
+                where tenant_id=$1 and legal_entity_id=$2 and party_id=$3
+                order by series_id,version desc limit $4 offset $5
+                """,context.Connection,context.Transaction);
+            query.Parameters.AddWithValue(tenant.Value);
+            query.Parameters.AddWithValue(entity);
+            query.Parameters.AddWithValue(buyer);
+            query.Parameters.AddWithValue(Math.Clamp(limit,1,101));
+            query.Parameters.AddWithValue(offset);
+            var rows = new List<CustomerInstrument>();
+            await using var reader = await query.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var e = JsonSerializer.Deserialize<InstrumentEvent>(reader.GetString(0))!;
+                rows.Add(new(e.SeriesId,e.Face.InstrumentId,e.Version,e.State,e.Face.Maturity,e.Face.Currency,e.Face.Amount,reader.GetBoolean(1)));
+            }
+            return rows;
+        },ct);
+
     public Task<InstrumentEvent> RecordAsync(TenantId tenant, Guid entity, Guid series, Guid actor, string key,
         InstrumentCommand input, CancellationToken ct) => transactions.ExecuteAsync<InstrumentEvent>(tenant,async (context,token) =>
     {

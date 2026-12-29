@@ -25,6 +25,8 @@ public static partial class PaymentsModuleExtensions
         services.AddSingleton<PaymentsService>();
         services.AddSingleton<InstrumentService>();
         services.AddSingleton<InstrumentRepository>();
+        services.AddSingleton<ICustomerInstrumentReader>(provider => provider.GetRequiredService<InstrumentRepository>());
+        services.AddSingleton<IReceiptStatusReader, ReceiptStatusReader>();
         services.AddSingleton<Shared.Contracts.Payments.ICustomerReceiptApplications, CustomerReceiptApplications>();
         services.AddSingleton<Shared.Contracts.Support.IPaymentsSupportHandoffCapability>(provider => provider.GetRequiredService<PaymentsService>());
         services.AddSingleton<IConstructionSupplierPaymentCapability>(provider => provider.GetRequiredService<PaymentsService>());

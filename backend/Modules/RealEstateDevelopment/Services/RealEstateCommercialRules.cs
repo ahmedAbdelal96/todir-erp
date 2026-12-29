@@ -197,6 +197,11 @@ public static class RealEstateCommercialRules
         var basis = (line.DueDateBasis ?? "").Trim();
         if (basis is not ("FixedDate" or "ContractDate" or "EventTriggered" or "RecurringCalendar"))
             throw new RealEstateDevelopmentException("realestate.contract_schedule_due_basis_invalid");
+        if (line.TriggerReference != null)
+        {
+            if (basis != "EventTriggered") throw new RealEstateDevelopmentException("realestate.contract_schedule_due_basis_invalid");
+            line = line with { TriggerReference = NormalizeReference(line.TriggerReference,200,"realestate.trigger_required") };
+        }
         if ((basis == "RecurringCalendar") != (line.Calendar is not null) ||
             line.Calendar is { MonthsFromSignature: < 0 or > 1200 } or { RollRule: not ("MonthEnd" or "SameDayOrLast") })
             throw new RealEstateDevelopmentException("realestate.contract_schedule_due_date_invalid");
