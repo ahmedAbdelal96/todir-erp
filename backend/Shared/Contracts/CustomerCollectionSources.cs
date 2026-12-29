@@ -6,10 +6,13 @@ public sealed record CustomerInstrument(Guid SeriesId, Guid InstrumentId, int Ve
     DateOnly Maturity, string Currency, decimal Amount, bool PreviouslyReturned);
 public sealed record CustomerCredit(Guid? PaymentId, Guid CreditItemId, string Currency, decimal Original, decimal Remaining, string SourceReference);
 public sealed record ReceiptStatus(Guid PaymentId, Guid PartyId, string PaymentNumber, DateOnly PaymentDate,
-    string State, string Method, decimal Amount, string Currency, Guid? CreditItemId);
+    string State, string Method, decimal Amount, string Currency, Guid? CreditItemId, bool RefundRestricted);
+public sealed record RefundEvidence(Guid RefundPaymentId,string PaymentNumber,decimal Amount,string Currency,
+    string State,DateOnly PaymentDate);
 public interface IReceiptStatusReader
 {
     Task<IReadOnlyList<ReceiptStatus>> ReadReceiptsAsync(TenantId tenant, Guid entity, Guid[] ids, CancellationToken ct);
+    Task<IReadOnlyList<RefundEvidence>> ReadRefundsAsync(TenantId tenant,Guid entity,Guid receipt,Guid review,CancellationToken ct);
 }
 public interface ICustomerInstrumentReader
 {

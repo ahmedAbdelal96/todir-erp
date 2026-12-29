@@ -233,3 +233,9 @@ CommercialRevision changes the commercial schedule only. Restricted preserves th
 ### RE-UX11a and RE-UX11b
 
 Use the amendment routes for Assignment with newBuyerId and optional privateConsideration, or Swap with targetRightId and replacementPrice. PendingReview preserves all original parties, receipts and claims. Private consideration never enters developer cash. Swap validates active released rights under the same legal seller and rechecks availability inside the claim lock. A competing claim returns realestate.swap_target_unavailable. No reservation or release is implied by a preview or a recorded proposal. No authorized legal transfer path is active under RE-G02.
+
+### RE-UX10 cancellation and refund
+
+Record Cancellation through the amendment routes. Termination and Refund require the Cancellation record ID in priorActionId. Release requires the Termination record ID. These are separate evidence records. Restricted never frees a right or creates a payable. Refund also takes refundRequested against the existing converted deposit. No fee is inferred from a difference.
+
+GET /contracts/{contractId}/amendments/{reviewId}/refund reads a RefundPosition. Independently authorized Payments refunds for that original receipt use the correlation reason RE- followed by the review UUID without hyphens. Use the Payments refund draft and completion APIs with separate stable keys, payments.refund.create and payments.complete_manual. Draft payments are pending, completed outflows are paid. RemainingRequested compares the request with actual payments. It is not authorization to pay or an accounting liability. An excess needs reconciliation.

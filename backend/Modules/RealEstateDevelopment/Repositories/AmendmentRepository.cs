@@ -8,6 +8,18 @@ namespace Modules.RealEstateDevelopment.Repositories;
 
 public sealed class AmendmentRepository(ITransactionCoordinator transactions)
 {
+    public Task<AmendmentRecord> ActionAsync(TenantId tenant,Guid entity,Guid contract,Guid action,CancellationToken ct) =>
+        transactions.ExecuteAsync<AmendmentRecord>(tenant,async (context,token) =>
+        {
+            await ScopeAsync(context,entity,token);
+            await using var query = Command(context,"""
+                select snapshot::text from business_real_estate.contract_amendment
+                where tenant_id=$1 and legal_entity_id=$2 and contract_id=$3 and id=$4
+                """,tenant.Value,entity,contract,action);
+            return await query.ExecuteScalarAsync(token) is string value ? JsonSerializer.Deserialize<AmendmentRecord>(value)! :
+                throw new RealEstateDevelopmentException("realestate.amendment_missing",404);
+        },ct);
+
     public Task<string> CheckRightsAsync(TenantId tenant, Guid entity, Guid contract, Guid target, CancellationToken ct) =>
         transactions.ExecuteAsync<string>(tenant,async (context,token) =>
         {
@@ -99,6 +111,15 @@ public sealed class AmendmentRepository(ITransactionCoordinator transactions)
                 """,tenant.Value,entity,contract);
             if ((await locked.ExecuteScalarAsync(token)) is not int revision || revision != terms.ExpectedRevision)
                 throw new RealEstateDevelopmentException("realestate.amendment_stale",409);
+            if (terms.Kind is "Cancellation" or "Termination" or "Release" or "Refund")
+            {
+                await using var duplicate = Command(context,"""
+                    select exists(select from business_real_estate.contract_amendment
+                        where tenant_id=$1 and legal_entity_id=$2 and contract_id=$3 and kind=$4 and prior_revision=$5)
+                    """,tenant.Value,entity,contract,terms.Kind,revision);
+                if ((bool)(await duplicate.ExecuteScalarAsync(token))!)
+                    throw new RealEstateDevelopmentException("realestate.action_already_recorded",409);
+            }
             var record = new AmendmentRecord(Guid.CreateVersion7(),preview);
             if (preview.State == "CommercialRevision")
             {

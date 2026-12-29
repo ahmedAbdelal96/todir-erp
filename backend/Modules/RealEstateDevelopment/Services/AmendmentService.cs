@@ -9,7 +9,7 @@ namespace Modules.RealEstateDevelopment.Services;
 
 public sealed class AmendmentService(RealEstateDevelopmentService contracts, CollectionService collections,
     AmendmentRepository repository, ICustomerInstrumentReader instruments, IFinanceBaseCapabilities finance, TimeProvider clock,
-    IDirectoryCapabilities directory)
+    IDirectoryCapabilities directory, IReceiptStatusReader receiptReader)
 {
     public async Task<AmendmentPreview> PreviewAsync(TenantId tenant, Guid entity, Guid id, AmendmentTerms terms, CancellationToken ct)
     {
@@ -39,7 +39,9 @@ public sealed class AmendmentService(RealEstateDevelopmentService contracts, Col
         if ((terms.Kind != "Assignment" && (terms.NewBuyerId != null || terms.PrivateConsideration != null)) ||
             (terms.Kind != "Swap" && (terms.TargetRightId != null || terms.ReplacementPrice != null)) ||
             (terms.Kind != "Reschedule" && (terms.Sequences != null || terms.Replacements != null)) ||
-            (terms.Kind != "EarlySettlement" && terms.Concession != 0) || terms.RefundRequested != null) throw Invalid();
+            (terms.Kind != "EarlySettlement" && terms.Concession != 0) ||
+            (terms.Kind != "Refund" && terms.RefundRequested != null) ||
+            ((terms.Kind is "Termination" or "Release" or "Refund") != terms.PriorActionId.HasValue)) throw Invalid();
         switch (terms.Kind)
         {
             case "Reschedule":
@@ -82,6 +84,26 @@ public sealed class AmendmentService(RealEstateDevelopmentService contracts, Col
                     terms.ReplacementPrice is not decimal price || price <= 0 || decimal.Round(price,scale) != price) throw Invalid();
                 rightsVersion = await repository.CheckRightsAsync(tenant,entity,id,target,ct);
                 break;
+            case "Cancellation":
+                break;
+            case "Termination":
+            case "Release":
+            case "Refund":
+                var prior = await repository.ActionAsync(tenant,entity,id,terms.PriorActionId!.Value,ct);
+                if (prior.Preview.ResultRevision != sale.Revision || prior.Preview.Terms.EffectiveOn > terms.EffectiveOn ||
+                    prior.Preview.Terms.Kind != (terms.Kind == "Release" ? "Termination" : "Cancellation")) throw Invalid();
+                if (terms.Kind == "Refund")
+                {
+                    if (terms.RefundRequested is not decimal refund || refund <= 0 || decimal.Round(refund,scale) != refund ||
+                        sale.DepositPaymentId is not Guid receipt || sale.DepositCurrencyCode != sale.CurrencyCode) throw Invalid();
+                    var original = (await receiptReader.ReadReceiptsAsync(tenant,entity,[receipt],ct)).SingleOrDefault();
+                    if (original is not { State: "Completed", Method: "BankTransfer" or "Cash" } ||
+                        !buyers.Contains(original.PartyId) || original.Currency != sale.CurrencyCode || refund > original.Amount)
+                        throw new RealEstateDevelopmentException("realestate.refund_source_unavailable",409);
+                }
+                // An evidenced request cannot by itself terminate the sale, free a right or create a payable.
+                state = "Restricted";
+                break;
             default: throw Invalid();
         }
         var preview = new AmendmentPreview(id,sale.CurrencyCode,terms,state,terms.ExpectedRevision + (state == "CommercialRevision" ? 1 : 0),
@@ -104,6 +126,22 @@ public sealed class AmendmentService(RealEstateDevelopmentService contracts, Col
 
     public Task<IReadOnlyList<AmendmentRecord>> HistoryAsync(TenantId tenant,Guid entity,Guid contract,int page,CancellationToken ct) =>
         page is < 1 or > 10000 ? throw Invalid() : repository.HistoryAsync(tenant,entity,contract,(page-1)*20,ct);
+
+    public async Task<RefundPosition> RefundAsync(TenantId tenant, Guid entity, Guid contract, Guid review, CancellationToken ct)
+    {
+        var sale = await contracts.GetSaleContractAsync(tenant,entity,contract,ct);
+        var record = await repository.ActionAsync(tenant,entity,contract,review,ct);
+        if (record.Preview.Terms is not { Kind: "Refund", RefundRequested: decimal requested } ||
+            sale.DepositPaymentId is not Guid receipt) throw Invalid();
+        var rows = await receiptReader.ReadRefundsAsync(tenant,entity,receipt,review,ct);
+        if (rows.Count > 200 || rows.Any(r => r.Currency != sale.CurrencyCode))
+            throw new RealEstateDevelopmentException("realestate.refund_evidence_incomplete",409);
+        var paid = rows.Where(r => r.State == "Paid").Sum(r => r.Amount);
+        var pending = rows.Where(r => r.State == "Pending").Sum(r => r.Amount);
+        return new(review,receipt,sale.CurrencyCode,requested,paid,pending,Math.Max(0,requested-paid),
+            paid+pending > requested ? "ReconciliationRequired" : paid == requested ? "Paid" :
+            paid > 0 ? "PartiallyPaid" : pending > 0 ? "PaymentPending" : "Requested",rows);
+    }
 
     private static RealEstateDevelopmentException Invalid() => new("realestate.amendment_invalid",422);
 }

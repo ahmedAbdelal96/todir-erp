@@ -41,7 +41,7 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
             var source = c.PaymentId is Guid id ? sources.GetValueOrDefault(id) : null;
             var matched = source != null && source.PartyId == buyer && source.Currency == c.Currency &&
                 source.Amount == c.Original && source.CreditItemId == c.CreditItemId;
-            var usable = matched && source is { State: "Completed", Method: "Cash" or "BankTransfer" };
+            var usable = matched && source is { State: "Completed", Method: "Cash" or "BankTransfer", RefundRestricted: false };
             return new CreditPosition(c.PaymentId,c.CreditItemId,c.Currency,c.Original,usable ? c.Remaining : null,
                 c.SourceReference,matched ? source!.State : "Unverified");
         }).ToArray();

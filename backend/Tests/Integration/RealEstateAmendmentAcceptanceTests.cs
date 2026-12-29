@@ -13,6 +13,90 @@ namespace KernelIntegrationTests;
 public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
     [Fact]
+    public async Task T07IssuedObligationsKeepT12RefundAndReleaseSeparate()
+    {
+        var (runtime,admin) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(admin,client,AtlasTenant,"admin@atlas.com");
+        var f = await PaymentsPostgresIntegrationTests.ReadFixtureAsync(admin);
+        var (dev,version,_,right,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T12");
+        var url = $"/api/v1/real-estate-development/legal-entities/{AtlasEntity:D}";
+        var payments = $"/api/v1/payments/legal-entities/{AtlasEntity:D}";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        static string Key() => $"t12-{Guid.NewGuid():N}";
+        async Task<JsonElement> Send(string route,object payload,string? key = null)
+        {
+            using var response = await PostAsync(client,route,key ?? Key(),payload);
+            Assert.True(response.IsSuccessStatusCode,$"{route} {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return await ReadJsonAsync(response);
+        }
+        var hold = await Send(url + "/holds",new { developmentId = dev,propertyRightIds = new[] { right },customerPartyId = f.PartyId,
+            holdMinutes = 60,sourceReference = "T12",expectedDevelopmentVersion = version });
+        await Send($"{url}/holds/{hold.GetProperty("claimId").GetGuid()}/confirm",new { reservationNumber = Key(),expectedVersion = 1L });
+        using var list = await client.GetAsync($"{url}/reservations?developmentId={dev}");
+        var reservationId = (await ReadJsonAsync(list)).GetProperty("items")[0].GetProperty("id").GetGuid();
+        var draft = await Send(payments + "/incoming",new CreatePaymentRequest(AtlasEntity,null,PaymentType.CustomerReceipt,f.PartyId,
+            "20000.00","EGP",PaymentMethod.BankTransfer,f.PaymentAccountId,today,today,null,null,null,null,null,null));
+        var receipt = draft.GetProperty("id").GetGuid();
+        await Send($"{payments}/{receipt}/complete",new {});
+        await Send($"{url}/reservations/{reservationId}/deposit",new { paymentId = receipt,expectedVersion = 1L });
+        var sale = await Send(url + "/contracts",new
+        {
+            developmentId = dev,propertyRightId = right,reservationId,contractNumber = Key(),signedOn = today,evidenceReference = "T12 contract",
+            currencyCode = "EGP",totalConsideration = 900000m,
+            parties = new[] { new { partyId = f.PartyId,roleCode = "Buyer",ownershipShare = 100m,liabilityBasis = "Individual" } },
+            schedule = new[] { new { sequence = 1,amount = 900000m,currencyCode = "EGP",dueDateBasis = "FixedDate",
+                dueDate = today.AddDays(90),componentCode = "INSTALLMENT" } }
+        });
+        var contract = $"{url}/contracts/{sale.GetProperty("id").GetGuid()}";
+        var path = contract + "/amendments";
+        async Task<Guid> Record(string kind,Guid? priorActionId = null,decimal? refundRequested = null)
+        {
+            var terms = new { kind,priorActionId,refundRequested,expectedRevision = 1,effectiveOn = today,
+                reason = "Customer request",authorityReference = "REVIEW-T12",evidenceReference = "REQUEST-T12" };
+            var preview = await Send(path + "/preview",terms);
+            var command = new { terms,previewToken = preview.GetProperty("previewToken").GetString() };
+            var key = Key();
+            var saved = await Send(path,command,key);
+            Assert.Equal(kind == "Cancellation" ? "PendingReview" : "Restricted",saved.GetProperty("preview").GetProperty("state").GetString());
+            var id = saved.GetProperty("id").GetGuid();
+            Assert.Equal(id,(await Send(path,command,key)).GetProperty("id").GetGuid());
+            using var duplicate = await PostAsync(client,path,Key(),command);
+            Assert.Equal(HttpStatusCode.Conflict,duplicate.StatusCode);
+            return id;
+        }
+        var cancellation = await Record("Cancellation");
+        var termination = await Record("Termination",cancellation);
+        await Record("Release",termination);
+        var review = await Record("Refund",cancellation,18000m);
+        async Task<JsonElement> Status()
+        {
+            using var result = await client.GetAsync($"{path}/{review}/refund");
+            result.EnsureSuccessStatusCode();
+            return await ReadJsonAsync(result);
+        }
+        Assert.Equal(18000m,(await Status()).GetProperty("remainingRequested").GetDecimal());
+        var refund = new CreateRefundRequest(f.PaymentAccountId,PaymentMethod.BankTransfer,"10000.00",today,today,null,$"RE-{review:N}",null);
+        var refundKey = Key();
+        var refundPath = $"{payments}/{receipt}/refunds";
+        var payoutId = (await Send(refundPath,refund,refundKey)).GetProperty("id").GetGuid();
+        Assert.Equal(payoutId,(await Send(refundPath,refund,refundKey)).GetProperty("id").GetGuid());
+        var pending = await Status();
+        Assert.Equal(0m,pending.GetProperty("paid").GetDecimal());
+        Assert.Equal(10000m,pending.GetProperty("pending").GetDecimal());
+        var completeKey = Key();
+        await Send($"{payments}/{payoutId}/complete",new {},completeKey);
+        await Send($"{payments}/{payoutId}/complete",new {},completeKey);
+        var paid = await Status();
+        Assert.Equal(10000m,paid.GetProperty("paid").GetDecimal());
+        Assert.Equal(8000m,paid.GetProperty("remainingRequested").GetDecimal());
+        Assert.Equal(1,paid.GetProperty("payments").GetArrayLength());
+        using var current = await client.GetAsync(contract);
+        Assert.Equal("Recorded",(await ReadJsonAsync(current)).GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task T07IssuedObligationsStayWithOriginalPartyAndRightDuringT10T11Review()
     {
         var (runtime,admin) = RequireConnections();

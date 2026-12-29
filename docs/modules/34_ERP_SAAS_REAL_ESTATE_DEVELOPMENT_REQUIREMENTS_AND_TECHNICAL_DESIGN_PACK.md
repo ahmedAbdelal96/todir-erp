@@ -466,6 +466,8 @@ T08–09 focused acceptance after the amendments migration passed 3/3 (artifacts
 
 T10–11 RE-G02 review path verified in the focused 4/4 batch (artifacts/tmp/assignment-swap.log). A 350,000 private transfer leaves 900,000 commercial remaining and no seller receipt. Swap proposal from 900,000 to 950,000 shows 50,000 difference. Competing sale on target B rejects a later recording, A remains protected against resale. Effective transfer, liability movement and legal release remain unsupported. Next verify T12 factual cancellation and Payments refunds.
 
+T12 restricted actions and actual owner-payout evidence passed 5/5 focused authenticated tests (artifacts/tmp/refund-acceptance.log). The 20,000 deposit, 18,000 requested amount, 10,000 completed once, and 8,000 unfulfilled request were verified. No default 2,000 fee or refund payable was booked. Cancellation was recorded, termination and release were restricted and the contract remained Recorded. Owner payments were independently authorized in the test. Next complete fresh migration, architecture, API and evidence checks.
+
 Open queue includes RE-A09–15, RE2-A16–24 and related Appendix B financial, permission, concurrency and recovery cases. Full T07, T15 and T08–12 acceptance remains outstanding. Handoff, seed, migrations and final engineering gates remain open.
 
 ## Appendix A. Preserved operational journey and Pre-Code requirements
