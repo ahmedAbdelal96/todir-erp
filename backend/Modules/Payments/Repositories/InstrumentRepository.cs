@@ -34,7 +34,39 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions) :
             while (await reader.ReadAsync(token))
             {
                 var e = JsonSerializer.Deserialize<InstrumentEvent>(reader.GetString(0))!;
-                rows.Add(new(e.SeriesId,e.Face.InstrumentId,e.Version,e.State,e.Face.Maturity,e.Face.Currency,e.Face.Amount,reader.GetBoolean(1)));
+                rows.Add(new(e.SeriesId,e.Face.InstrumentId,e.Version,e.State,e.Face.Maturity,e.Face.Currency,e.Face.Amount,reader.GetBoolean(1),e.Face.Allocations));
+            }
+            return rows;
+        },ct);
+
+    public Task<IReadOnlyList<InstrumentCoverage>> CoverageAsync(TenantId tenant, Guid entity, Guid[] items, CancellationToken ct) =>
+        transactions.ExecuteAsync<IReadOnlyList<InstrumentCoverage>>(tenant,async (context,token) =>
+        {
+            var rows = new List<InstrumentCoverage>();
+            if (items.Length == 0) return rows;
+            await using var scope = new NpgsqlCommand("select set_config('app.legal_entity_id',$1,true)",context.Connection,context.Transaction);
+            scope.Parameters.AddWithValue(entity.ToString("D"));
+            await scope.ExecuteNonQueryAsync(token);
+            // Filter after selecting the current face so a replacement cannot revive its predecessor.
+            await using var query = new NpgsqlCommand("""
+                select snapshot::text from (
+                    select distinct on (series_id) series_id,snapshot from finance_payments.instrument_event
+                    where tenant_id=$1 and legal_entity_id=$2 order by series_id,version desc
+                ) current_face
+                where exists (select from jsonb_array_elements(snapshot->'Face'->'Allocations') a
+                              where a->>'OpenItemId'=any($3))
+                order by series_id
+                """,context.Connection,context.Transaction);
+            query.Parameters.AddWithValue(tenant.Value);
+            query.Parameters.AddWithValue(entity);
+            query.Parameters.AddWithValue(items.Select(i => i.ToString("D")).ToArray());
+            await using var reader = await query.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var e = JsonSerializer.Deserialize<InstrumentEvent>(reader.GetString(0))!;
+                foreach (var line in e.Face.Allocations!.Where(l => items.Contains(l.OpenItemId)))
+                    rows.Add(new(e.SeriesId,e.Face.InstrumentId,line.OpenItemId,e.Face.PartyId,e.Face.Currency,e.State,
+                        e.Face.Maturity,line.Amount,e.State is "Returned" or "Cancelled" ? 0m : line.Amount));
             }
             return rows;
         },ct);

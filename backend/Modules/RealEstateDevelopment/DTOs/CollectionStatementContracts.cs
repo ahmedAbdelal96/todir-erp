@@ -4,7 +4,8 @@ public sealed record ScheduleEvent(int Revision, int Sequence, DateOnly Occurren
 
 public sealed record StatementInstallment(Guid ContractId, string ContractNumber, int Revision, int Sequence,
     string Component, decimal ContractAmount, string Currency, DateOnly? DueDate, string Maturity,
-    string Coverage, decimal? Outstanding, CollectionPosition? Source);
+    string Coverage, decimal? Outstanding, CollectionPosition? Source,
+    IReadOnlyList<Shared.Contracts.Payments.InstrumentCoverage> Instruments);
 public sealed record CollectionStatement(DateOnly AgingDate, IReadOnlyList<StatementInstallment> Items,
     bool HasMore, string Coverage, IReadOnlyList<Shared.Contracts.Payments.ReceiptStatus> Receipts);
 public sealed record CreditPosition(Guid? PaymentId, Guid CreditItemId, string Currency, decimal Original,

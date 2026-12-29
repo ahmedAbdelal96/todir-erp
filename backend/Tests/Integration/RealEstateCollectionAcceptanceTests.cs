@@ -234,21 +234,45 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 
         var series = Guid.NewGuid();
         var instrumentRoute = $"{paymentUrl}/instruments/{series}/events";
-        var face = new ChequeFace(series,f.PartyId,"Atlas","Bank","1001",today,30000m,"EGP");
+        var debt = final.GetProperty("obligation").GetProperty("openItemId").GetGuid();
+        var face = new ChequeFace(series,f.PartyId,"Atlas","Bank","1001",today,30000m,"EGP",[new(debt,30000m)]);
+        async Task CheckPaper(string state, decimal amount)
+        {
+            using var response = await client.GetAsync($"{url}/collections?contractId={contractId}&buyerId={f.PartyId}&agingDate={today:yyyy-MM-dd}");
+            response.EnsureSuccessStatusCode();
+            var items = (await ReadJsonAsync(response)).GetProperty("items");
+            Assert.Equal(30000m,items[0].GetProperty("outstanding").GetDecimal());
+            var instrument = Assert.Single(items[0].GetProperty("instruments").EnumerateArray());
+            Assert.Equal(series,instrument.GetProperty("seriesId").GetGuid());
+            Assert.Equal(state,instrument.GetProperty("state").GetString());
+            Assert.Equal(amount,instrument.GetProperty("activeCoverage").GetDecimal());
+            Assert.Empty(items[1].GetProperty("instruments").EnumerateArray());
+        }
         var received = new InstrumentCommand("Received",0,today.AddDays(-1),"Safe A","receipt-1",face);
+        foreach (var invalid in new[] { face with { Allocations = [new(debt,30001m)] },
+            face with { Allocations = [new(Guid.NewGuid(),30000m)] },
+            face with { Allocations = [new(debt,10000m),new(debt,20000m)] } })
+        {
+            using var rejected = await PostAsync(client,instrumentRoute,Key(),received with { Face = invalid });
+            Assert.False(rejected.IsSuccessStatusCode);
+            Assert.Contains("payments.instrument_allocation_invalid",await rejected.Content.ReadAsStringAsync());
+        }
         var receiptKey = Key();
         var paper = await Send(instrumentRoute,received,receiptKey);
         Assert.Equal("PendingMaturity",paper.GetProperty("state").GetString());
+        await CheckPaper("PendingMaturity",30000m);
         using var early = await PostAsync(client,instrumentRoute,Key(),new InstrumentCommand("Presented",1,today.AddDays(-1),"Bank","early"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity,early.StatusCode);
         await Send(instrumentRoute,new InstrumentCommand("Transferred",1,today,"Treasury","handoff-1"),Key());
         await Send(instrumentRoute,new InstrumentCommand("Presented",2,today,"Bank","submission-1"),Key());
         await Send(instrumentRoute,new InstrumentCommand("Returned",3,today,"Treasury","return-1"),Key());
+        await CheckPaper("Returned",0m);
         var replacement = face with { InstrumentId = Guid.NewGuid(),NumberLastFour = "1002" };
         var replaced = await Send(instrumentRoute,new InstrumentCommand("Replaced",4,today,"Treasury","replacement-1",replacement),Key());
         Assert.Equal(series,replaced.GetProperty("replacedInstrumentId").GetGuid());
         await Send(instrumentRoute,new InstrumentCommand("Presented",5,today,"Bank","submission-2"),Key());
         var reported = await Send(instrumentRoute,new InstrumentCommand("ClearanceReported",6,today,"Bank","bank-reference-2"),Key());
+        await CheckPaper("AwaitingBankVerification",30000m);
         Assert.Equal("AwaitingBankVerification",reported.GetProperty("state").GetString());
         Assert.Equal("Restricted",reported.GetProperty("financialEffect").GetString());
         Assert.Equal(1,(await Send(instrumentRoute,received,receiptKey)).GetProperty("version").GetInt32());

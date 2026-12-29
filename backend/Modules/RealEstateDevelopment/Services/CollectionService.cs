@@ -60,6 +60,7 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
         var ids = rows.Take(size).Where(r => r.Link != null).Select(r => r.Link!.OpenItemId).ToArray();
         var items = (await receivables.ReadAsync(tenant,entity,ids,ct)).ToDictionary(i => i.ItemId);
         var result = new List<StatementInstallment>();
+        var paper = (await instruments.CoverageAsync(tenant,entity,ids,ct)).ToLookup(i => i.OpenItemId);
         foreach (var r in rows.Take(size))
         {
             var line = RealEstateCommercialRules.ResolveSignedMaturity(r.Line,r.SignedOn);
@@ -72,7 +73,9 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
                 line.DueDate > agingDate ? "Future" : line.DueDate == agingDate ? "Due" :
                 position is null ? "PastDateUnverified" : "Overdue";
             result.Add(new(r.ContractId,r.Number,r.Revision,line.Sequence,line.ComponentCode,line.Amount,line.CurrencyCode,
-                line.DueDate,maturity,coverage,position?.Outstanding,position));
+                line.DueDate,maturity,coverage,position?.Outstanding,position,
+                position is null ? [] : paper[position.Obligation.OpenItemId]
+                    .Where(i => i.BuyerId == position.Obligation.BuyerId && i.Currency == position.Currency).ToArray()));
         }
         var paymentIds = items.Values.SelectMany(i => i.Applications).Where(a => a.CreditType == "Payment")
             .Select(a => Guid.TryParse(a.CreditReference,out var id) ? id : Guid.Empty).Distinct().ToArray();

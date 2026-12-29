@@ -27,6 +27,9 @@ public static partial class PaymentsModuleExtensions
             if (access is null) return Results.Unauthorized();
             if (!access.Allowed || (Guid.TryParse(http.User.FindFirst("legal_entity_id")?.Value,out var claim) && claim != entityId))
                 return Results.Forbid();
+            if (input.Face?.Allocations is not null &&
+                (await AuthorizeAsync(http,subjects,authorizer,"subledger.statement.read",entityId,null,ct))?.Allowed != true)
+                return Results.Forbid();
             try
             {
                 return Results.Ok(await service.RecordAsync(access.Tenant,entityId,seriesId,access.ActorId,
