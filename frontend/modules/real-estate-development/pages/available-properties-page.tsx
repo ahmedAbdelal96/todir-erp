@@ -8,7 +8,7 @@ import { Button } from "../../../components/primitives/button.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { Pagination } from "../../../components/primitives/pagination.tsx";
-import { QuickPeekDrawer } from "../../../components/primitives/quick-peek-drawer.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
@@ -162,11 +162,12 @@ export function AvailablePropertiesPage(): React.JSX.Element {
         </Surface>
       </ListPage>
 
-      <QuickPeekDrawer
-        isOpen={Boolean(selectedUnit)}
+      <Dialog
+        isOpen={Boolean(selectedUnit) && !claimModalMode}
         onClose={() => setSelectedUnit(null)}
         title={selectedUnit?.unitCode ?? t("tasks.units")}
-        subtitle={selectedUnit ? t(`enums.unitType.${selectedUnit.unitType}`, { defaultValue: selectedUnit.unitType }) : undefined}
+        description={selectedUnit ? t(`enums.unitType.${selectedUnit.unitType}`, { defaultValue: selectedUnit.unitType }) : undefined}
+        size="large"
       >
         {selectedUnit && (
           <div className={styles.stack}>
@@ -218,7 +219,7 @@ export function AvailablePropertiesPage(): React.JSX.Element {
             ) : null}
           </div>
         )}
-      </QuickPeekDrawer>
+      </Dialog>
 
       {selectedUnit && claimModalMode && (
         <ReserveOrHoldUnitDialog

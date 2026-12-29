@@ -5,7 +5,7 @@ import { RecordPage } from "../../../components/pages/record-page.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
 import { Button } from "../../../components/primitives/button.tsx";
-import { QuickPeekDrawer } from "../../../components/primitives/quick-peek-drawer.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
@@ -120,10 +120,11 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
         </div>
       </RecordPage>
 
-      <QuickPeekDrawer
-        isOpen={Boolean(selectedUnit)}
+      <Dialog
+        isOpen={Boolean(selectedUnit) && !unitAction}
         onClose={() => setSelectedUnit(null)}
         title={selectedUnit?.unitCode ?? t("tasks.units")}
+        size="large"
       >
         {selectedUnit && (
           <div className={styles.stack}>
@@ -161,7 +162,7 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
             )}
           </div>
         )}
-      </QuickPeekDrawer>
+      </Dialog>
 
       <CreateLocationDialog entityId={scope.entityId} developmentId={id} locations={locations ?? []} isOpen={locOpen} onClose={() => setLocOpen(false)} />
       <CreateUnitDialog entityId={scope.entityId} developmentId={id} locations={locations ?? []} isOpen={unitOpen} onClose={() => setUnitOpen(false)} />

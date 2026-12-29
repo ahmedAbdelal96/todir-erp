@@ -83,7 +83,7 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     // Open Unit Drawer -> Verify Authority -> Release for Sale
     await page.getByText(unitCode).click();
     await page.getByRole("button", { name: "توثيق مستند الصلاحية" }).click();
-    const authDialog = page.locator(".ui-dialog");
+    const authDialog = page.getByRole("dialog", { name: "توثيق مستند الصلاحية" });
     await authDialog.getByLabel(/مرجع الصلاحية/).fill(`AUTH-${suffix}`);
     await authDialog.getByLabel(/مرجع المستند المؤيد/).fill(`DEED-U-${suffix}`);
     await authDialog.getByLabel(/السبب/).fill("توثيق أولي");
@@ -91,7 +91,7 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     await expect(authDialog).toBeHidden({ timeout: 15_000 });
 
     await page.getByRole("button", { name: "تغيير حالة الطرح" }).click();
-    const relDialog = page.locator(".ui-dialog");
+    const relDialog = page.getByRole("dialog", { name: "تغيير حالة الطرح" });
     await relDialog.getByLabel(/مرجع الصلاحية/).fill(`REL-AUTH-${suffix}`);
     await relDialog.getByLabel(/مرجع المستند المؤيد/).fill(`REL-DOC-${suffix}`);
     await relDialog.getByLabel(/السبب/).fill("جاهزة للطرح");
@@ -159,7 +159,7 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     await page.getByPlaceholder("بحث بكود الوحدة...").fill(unitCode);
     await page.getByText(unitCode).click();
     await page.getByRole("button", { name: "حجز الوحدة" }).click();
-    const resDialog = page.locator(".ui-dialog");
+    const resDialog = page.getByRole("dialog", { name: "حجز الوحدة" });
     await resDialog.getByLabel(/مرجع المصدر/).fill(`RES-SRC-${suffix}`);
     await resDialog.getByRole("button", { name: "حجز الوحدة" }).click();
     await expect(resDialog).toBeHidden({ timeout: 15_000 });

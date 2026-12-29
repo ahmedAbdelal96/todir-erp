@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Button } from "../../../components/primitives/button.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { Pagination } from "../../../components/primitives/pagination.tsx";
-import { QuickPeekDrawer } from "../../../components/primitives/quick-peek-drawer.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
@@ -109,10 +109,11 @@ export function InquiriesPage(): React.JSX.Element {
         </Surface>
       </ListPage>
 
-      <QuickPeekDrawer
-        isOpen={Boolean(selected)}
+      <Dialog
+        isOpen={Boolean(selected) && !action}
         onClose={() => setSelected(null)}
         title={selected ? t(`enums.channelCode.${selected.channelCode}` as never, { defaultValue: selected.channelCode }) : t("tasks.inquiries")}
+        size="medium"
       >
         {selected && (
           <div className={styles.stack}>
@@ -131,7 +132,7 @@ export function InquiriesPage(): React.JSX.Element {
             )}
           </div>
         )}
-      </QuickPeekDrawer>
+      </Dialog>
 
       <CreateInquiryDialog entityId={scope.entityId} isOpen={createOpen} onClose={() => setCreateOpen(false)} />
       {selected && action === "qualify" && (

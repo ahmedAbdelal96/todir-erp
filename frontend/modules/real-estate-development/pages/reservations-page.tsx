@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Button } from "../../../components/primitives/button.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { Pagination } from "../../../components/primitives/pagination.tsx";
-import { QuickPeekDrawer } from "../../../components/primitives/quick-peek-drawer.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
@@ -134,10 +134,11 @@ export function ReservationsPage(): React.JSX.Element {
         </div>
       </ListPage>
 
-      <QuickPeekDrawer
-        isOpen={Boolean(selected)}
+      <Dialog
+        isOpen={Boolean(selected) && !dialogMode}
         onClose={() => setSelected(null)}
         title={selected?.reservationNumber ?? t("tasks.reservations")}
+        size="medium"
       >
         {selected && (
           <div className={styles.stack}>
@@ -175,7 +176,7 @@ export function ReservationsPage(): React.JSX.Element {
             </div>
           </div>
         )}
-      </QuickPeekDrawer>
+      </Dialog>
 
       {selected && dialogMode === "deposit" && (
         <LinkDepositDialog entityId={scope.entityId} reservation={selected} isOpen onClose={() => { setDialogMode(null); setSelected(null); }} />
