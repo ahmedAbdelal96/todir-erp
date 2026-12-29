@@ -2,7 +2,7 @@ export const en = {
   title: "Real Estate Development",
   description: "Manage developments, properties, pricing, offers, inquiries, reservations, and sales contracts",
   tasks: {
-    units: "Available Properties",
+    units: "Properties",
     developments: "Developments & Setup",
     pricing: "Price Lists & Payment Plans",
     offers: "Commercial Offers",
@@ -11,9 +11,15 @@ export const en = {
     contracts: "Sales Contracts"
   },
   nav: {
-    allUnits: "All available properties",
+    allUnits: "All properties",
     newOffer: "New commercial offer",
     newContract: "Record sales contract"
+  },
+  filters: {
+    allDevelopments: "All developments",
+    allUnitTypes: "All property types",
+    allStatuses: "All statuses",
+    toggleFilters: "Filters"
   },
   actions: {
     createDevelopment: "New Development",
@@ -38,6 +44,10 @@ export const en = {
     reviseOffer: "Revise Offer",
     issueOffer: "Issue Offer",
     withdrawOffer: "Withdraw Offer",
+    confirmWithdraw: "Confirm Withdrawal",
+    prepareRevision: "Prepare Revision",
+    cancelRevision: "Cancel Revision",
+    reserveWithOffer: "Reserve Unit with Offer",
     compareOffer: "Compare Alternative",
     createInquiry: "Register Inquiry",
     qualifyInquiry: "Qualify Inquiry",
@@ -132,7 +142,9 @@ export const en = {
     percentLabel: "{{value}}%",
     state: "Status",
     channelCode: "Channel",
-    sourceReference: "Source / Broker Ref",
+    sourceReference: "Channel / Broker Reference",
+    inquiryDate: "Inquiry Date",
+    crmLink: "CRM Reference",
     notes: "Notes",
     crmLead: "CRM Lead",
     crmOpportunity: "CRM Opportunity",
@@ -142,13 +154,21 @@ export const en = {
     depositPayment: "Verified Deposit Receipt",
     depositState: "Deposit Status",
     depositAmount: "Deposit Amount",
+    depositReference: "Verified Deposit Carried Forward",
+    linkedOffer: "Originating Offer",
+    unitContext: "Property & Development",
     expiresAt: "Expires At",
+    saleContract: "Sales Contract",
     contractNumber: "Contract Number",
     reservation: "Linked Reservation",
     signedOn: "Signed Date",
     effectiveOn: "Effective Date",
     totalConsideration: "Total Consideration",
     commercialTermsReference: "Commercial Terms Ref",
+    contractMode: "Registration Path",
+    contractParties: "Contract Parties",
+    paymentSchedule: "Payment Schedule",
+    governanceStates: "Lifecycle & Specialist States",
     partyRole: "Party Role",
     ownershipShare: "Ownership Share %",
     liabilityBasis: "Financial Liability",
@@ -325,10 +345,25 @@ export const en = {
     sortDir: {
       asc: "Ascending",
       desc: "Descending"
+    },
+    areaUnit: {
+      SQM: "m²",
+      M2: "m²",
+      SQFT: "sq ft"
+    },
+    systemRevisionReason: {
+      initialpropertyregistration: "Initial property registration"
     }
   },
   messages: {
     loading: "Loading real estate data...",
+    initialPropertyRegistration: "Initial property registration",
+    anonymousInquiry: "Walk-in / Unregistered Customer",
+    crmLinked: "Linked to CRM",
+    noDepositLinkedYet: "No verified deposit linked yet",
+    conversionFromReservation: "Conversion from Reservation (carrying offer, deposit & schedule)",
+    directContractPath: "Direct Signed Contract Registration",
+    destructiveActionWarning: "This action changes the reservation state and requires a documented reason.",
     emptyUnits: "No properties match your current filters.",
     emptyDevelopments: "No real estate developments are registered for this legal entity.",
     emptyPriceLists: "No price lists have been created yet.",
@@ -375,6 +410,7 @@ export const en = {
       deposit_party_mismatch: "The payment receipt customer does not match the reservation customer.",
       hold_expired: "The temporary hold has expired.",
       contract_number_or_reservation_conflict: "Contract number or reservation is already used in another contract.",
+      contract_schedule_due_date_invalid: "Due date is required only for Fixed Date basis and must be empty for other bases.",
       contract_ownership_shares_invalid: "Total ownership shares across owner parties must equal 100%.",
       contract_schedule_total_mismatch: "Installment schedule total does not match total consideration.",
       discount_exceeds_price: "Discount amount exceeds the base price.",

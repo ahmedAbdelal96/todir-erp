@@ -1,5 +1,5 @@
 import React from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { RecordPage } from "../../../components/pages/record-page.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
@@ -8,9 +8,16 @@ import { Alert } from "../../../components/primitives/alert.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
-import { useContract, useContractInstallments , useRealEstateScope } from "../hooks/use-real-estate-queries.ts";
 import {
-  ContractBadge,
+  useAvailabilitySearch,
+  useContract,
+  useContractInstallments,
+  useDevelopments,
+  useOffer,
+  useRealEstateScope,
+  useReservation
+} from "../hooks/use-real-estate-queries.ts";
+import {
   FinanceEffectBadge,
   LegalEffectBadge,
   PossessionBadge,
@@ -28,19 +35,28 @@ export function ContractDetailPage(): React.JSX.Element {
 
   const { data: contract, isLoading, isError, error, refetch } = useContract(scope.entityId, id);
   const { data: installments } = useContractInstallments(scope.entityId, id);
+  const { data: devs } = useDevelopments(scope.entityId);
+  const { data: unitsPage } = useAvailabilitySearch(scope.entityId, { page: 1, pageSize: 100 });
+  const { data: linkedReservation } = useReservation(scope.entityId, contract?.reservationId ?? null);
+  const { data: linkedOffer } = useOffer(scope.entityId, contract?.offerId ?? null);
 
   if (isLoading) return <LoadingState message={t("messages.loading")} />;
   if (isError || !contract) return <ErrorState title={t("messages.errorTitle")} message={getErrorMessage(error)} onRetry={() => refetch()} />;
 
+  const dev = (devs ?? []).find(d => d.id === contract.developmentId);
+  const unit = (unitsPage?.items ?? []).find(u => u.propertyRightId === contract.propertyRightId);
+  const primaryBuyer = contract.parties.find(p => p.roleCode === "Buyer") ?? contract.parties[0];
+  const depositAmount = contract.depositAmount ?? installments?.depositAmount ?? null;
+  const depositCurrency = contract.depositCurrencyCode ?? installments?.depositCurrencyCode ?? contract.currencyCode;
+
   return (
     <RecordPage
-      title={t("tasks.contracts")}
+      title={t("fields.saleContract")}
       recordCode={contract.contractNumber}
       status="info"
       statusLabel={t(`enums.contractState.${contract.state}` as never, { defaultValue: contract.state })}
       headerActions={
         <div className={styles.row}>
-          <ContractBadge status={contract.state} />
           <LegalEffectBadge status={contract.legalEffectState} />
           <FinanceEffectBadge status={contract.financeEffectState} />
           <PossessionBadge status={contract.possessionState} />
@@ -52,6 +68,20 @@ export function ContractDetailPage(): React.JSX.Element {
 
         <div className={styles.summaryStrip}>
           <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t("fields.development")}</span>
+            <span className={styles.summaryValue}>{dev ? `${dev.developmentCode} — ${dev.displayName}` : "—"}</span>
+          </div>
+          <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t("fields.unit")}</span>
+            <span className={styles.summaryValue}>
+              {unit ? `${unit.unitCode} (${t(`enums.unitType.${unit.unitType}`, { defaultValue: unit.unitType })})` : "—"}
+            </span>
+          </div>
+          <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t("fields.customer")}</span>
+            <span className={styles.summaryValue}>{primaryBuyer?.partyNameSnapshot ?? "—"}</span>
+          </div>
+          <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>{t("fields.signedOn")}</span>
             <span className={styles.summaryValue}><RealEstateDate value={contract.signedOn} /></span>
           </div>
@@ -60,57 +90,85 @@ export function ContractDetailPage(): React.JSX.Element {
             <span className={styles.summaryValue}><RealEstateMoney amount={contract.totalConsideration} currencyCode={contract.currencyCode} /></span>
           </div>
           <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>{t("fields.depositAmount")}</span>
-            <span className={styles.summaryValue}><RealEstateMoney amount={contract.depositAmount} currencyCode={contract.depositCurrencyCode} /></span>
+            <span className={styles.summaryLabel}>{t("fields.depositReference")}</span>
+            <span className={styles.summaryValue}>
+              {depositAmount !== null ? (
+                <RealEstateMoney amount={depositAmount} currencyCode={depositCurrency} />
+              ) : (
+                t("messages.noDepositLinkedYet")
+              )}
+            </span>
           </div>
+          {linkedReservation && (
+            <div className={styles.summaryItem}>
+              <span className={styles.summaryLabel}>{t("fields.reservation")}</span>
+              <span className={styles.summaryValue}>
+                <Link to="/real-estate-development/reservations"><BidiText>{linkedReservation.reservationNumber}</BidiText></Link>
+              </span>
+            </div>
+          )}
+          {linkedOffer && (
+            <div className={styles.summaryItem}>
+              <span className={styles.summaryLabel}>{t("fields.linkedOffer")}</span>
+              <span className={styles.summaryValue}>
+                <Link to={`/real-estate-development/offers/${encodeURIComponent(linkedOffer.id)}`}>
+                  <BidiText>{`${linkedOffer.terms.unitCode} — ${t("fields.versionLabel", { value: linkedOffer.revision })}`}</BidiText>
+                </Link>
+              </span>
+            </div>
+          )}
         </div>
 
-        <Surface title={t("fields.partyRole")} padding="none">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("fields.customer")}</TableHead>
-                <TableHead>{t("fields.partyRole")}</TableHead>
-                <TableHead>{t("fields.ownershipShare")}</TableHead>
-                <TableHead>{t("fields.liabilityBasis")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {contract.parties.map((p, idx) => (
-                <TableRow key={`${p.partyId}-${idx}`}>
-                  <TableCell>{p.partyNameSnapshot}</TableCell>
-                  <TableCell>{t(`enums.partyRole.${p.roleCode}`, { defaultValue: p.roleCode })}</TableCell>
-                  <TableCell>{p.ownershipShare !== null ? <BidiText>{t("fields.percentLabel", { value: p.ownershipShare })}</BidiText> : "—"}</TableCell>
-                  <TableCell>{t(`enums.liabilityBasis.${p.liabilityBasis}`, { defaultValue: p.liabilityBasis })}</TableCell>
+        <Surface title={t("fields.contractParties")} padding="none">
+          <div className={styles.tableWrap}>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("fields.customer")}</TableHead>
+                  <TableHead>{t("fields.partyRole")}</TableHead>
+                  <TableHead>{t("fields.ownershipShare")}</TableHead>
+                  <TableHead>{t("fields.liabilityBasis")}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {contract.parties.map((p, idx) => (
+                  <TableRow key={`${p.partyId}-${idx}`}>
+                    <TableCell>{p.partyNameSnapshot}</TableCell>
+                    <TableCell>{t(`enums.partyRole.${p.roleCode}`, { defaultValue: p.roleCode })}</TableCell>
+                    <TableCell>{p.ownershipShare !== null ? <BidiText>{t("fields.percentLabel", { value: p.ownershipShare })}</BidiText> : "—"}</TableCell>
+                    <TableCell>{t(`enums.liabilityBasis.${p.liabilityBasis}`, { defaultValue: p.liabilityBasis })}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </Surface>
 
-        <Surface title={t("fields.paymentPlan")} padding="none">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("fields.sequence")}</TableHead>
-                <TableHead>{t("fields.componentCode")}</TableHead>
-                <TableHead>{t("fields.dueDateBasis")}</TableHead>
-                <TableHead>{t("fields.dueDate")}</TableHead>
-                <TableHead>{t("fields.amount")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(installments?.installments ?? contract.schedule).map(line => (
-                <TableRow key={line.sequence}>
-                  <TableCell><BidiText>{line.sequence}</BidiText></TableCell>
-                  <TableCell>{t(`enums.componentCode.${line.componentCode}`, { defaultValue: line.componentCode })}</TableCell>
-                  <TableCell>{t(`enums.dueDateBasis.${line.dueDateBasis}`, { defaultValue: line.dueDateBasis })}</TableCell>
-                  <TableCell><RealEstateDate value={line.dueDate} /></TableCell>
-                  <TableCell><RealEstateMoney amount={line.amount} currencyCode={line.currencyCode} /></TableCell>
+        <Surface title={t("fields.paymentSchedule")} padding="none">
+          <div className={styles.tableWrap}>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("fields.sequence")}</TableHead>
+                  <TableHead>{t("fields.componentCode")}</TableHead>
+                  <TableHead>{t("fields.dueDateBasis")}</TableHead>
+                  <TableHead>{t("fields.dueDate")}</TableHead>
+                  <TableHead>{t("fields.amount")}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {(installments?.installments ?? contract.schedule).map(line => (
+                  <TableRow key={line.sequence}>
+                    <TableCell><BidiText>{line.sequence}</BidiText></TableCell>
+                    <TableCell>{t(`enums.componentCode.${line.componentCode}`, { defaultValue: line.componentCode })}</TableCell>
+                    <TableCell>{t(`enums.dueDateBasis.${line.dueDateBasis}`, { defaultValue: line.dueDateBasis })}</TableCell>
+                    <TableCell><RealEstateDate value={line.dueDate} /></TableCell>
+                    <TableCell><RealEstateMoney amount={line.amount} currencyCode={line.currencyCode} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </Surface>
       </div>
     </RecordPage>

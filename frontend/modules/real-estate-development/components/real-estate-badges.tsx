@@ -5,6 +5,7 @@ import { MoneyDisplay } from "../../../components/fields/money-display.tsx";
 import { LocalDateDisplay } from "../../../components/fields/local-date-display.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { extractRealEstateErrorCode } from "../services/real-estate-api.ts";
+import { normalizeRevisionReasonKey, realEstateErrorKey } from "../hooks/real-estate-keys.ts";
 
 function intentForAvailability(status: string): StatusIntent {
   switch (status) {
@@ -210,12 +211,39 @@ export function RealEstateDate({ value }: { readonly value: string | null | unde
   );
 }
 
-export function useRealEstateErrorMessage() {
+export function RealEstateArea({
+  area,
+  areaUnitCode
+}: {
+  readonly area: number | null | undefined;
+  readonly areaUnitCode: string | null | undefined;
+}): React.JSX.Element {
   const { t } = useTranslation("realEstateDevelopment");
+  if (area === null || area === undefined) {
+    return <span>—</span>;
+  }
+  const normalized = (areaUnitCode ?? "SQM").trim().toUpperCase();
+  const unitLabel = t(`enums.areaUnit.${normalized}` as never, { defaultValue: areaUnitCode ?? "" });
+  return <BidiText>{`${area} ${unitLabel}`.trim()}</BidiText>;
+}
+
+export function useRealEstateRevisionReason() {
+  const { t } = useTranslation("realEstateDevelopment");
+  return (reason: string): string => {
+    const key = normalizeRevisionReasonKey(reason);
+    return t(`enums.systemRevisionReason.${key}` as never, { defaultValue: reason });
+  };
+}
+
+export function useRealEstateErrorMessage() {
+  const { t, i18n } = useTranslation("realEstateDevelopment");
   return (error: unknown): string => {
     const code = extractRealEstateErrorCode(error);
     if (code) {
-      return t(`errors.${code}` as never, { defaultValue: t("messages.errorTitle") });
+      const key = realEstateErrorKey(code);
+      if (i18n.exists(key, { ns: "realEstateDevelopment" })) {
+        return t(key as never);
+      }
     }
     return t("messages.errorTitle");
   };

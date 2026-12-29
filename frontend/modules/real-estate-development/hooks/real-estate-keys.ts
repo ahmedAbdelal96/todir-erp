@@ -1,5 +1,13 @@
 import type { PropertyAvailabilityQuery } from "../types.ts";
 
+export function normalizeRevisionReasonKey(reason: string): string {
+  return reason.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export function realEstateErrorKey(code: string): string {
+  return `errors.${code}`;
+}
+
 export const realEstateKeys = {
   all: (entityId: string) => ["real-estate-development", entityId] as const,
   developments: (entityId: string) => ["real-estate-development", entityId, "developments"] as const,

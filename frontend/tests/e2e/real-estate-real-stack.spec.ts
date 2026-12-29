@@ -103,9 +103,9 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     // 3. RE-UX02: Available Properties Search & Inspector
     await page.goto("/real-estate-development");
     await page.getByPlaceholder("بحث بكود الوحدة...").fill(unitCode);
-    await expect(page.getByText(unitCode)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("متاحة").first()).toBeVisible();
-    await page.getByText(unitCode).click();
+    await expect(page.locator("table").getByText(unitCode)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("table").getByText("متاحة").first()).toBeVisible();
+    await page.locator("table").getByText(unitCode).click();
     await expect(page.getByRole("dialog", { name: unitCode }).getByText("نوع الحق")).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "re-ux02-ar-desktop.png"), fullPage: true });
 
@@ -133,51 +133,65 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     await ppPublishBtn.click();
     await expect(ppPublishBtn).toBeHidden({ timeout: 15_000 });
 
-    // Prepare & Preview Offer
-    await page.goto("/real-estate-development/offers/new");
+    // Prepare & Preview Offer from unit context
+    await page.goto("/real-estate-development");
+    await page.getByPlaceholder("بحث بكود الوحدة...").fill(unitCode);
+    await expect(page.locator("table").getByText(unitCode)).toBeVisible({ timeout: 15_000 });
+    await page.locator("table").getByText(unitCode).click();
+    await page.getByRole("button", { name: "إعداد عرض أسعار" }).click();
+    await expect(page).toHaveURL(/\/real-estate-development\/offers\/new.+/);
     await page.getByRole("button", { name: "حساب ومعاينة العرض" }).click();
     await expect(page.getByText(/1,000,000/).first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "حفظ عرض الأسعار" }).click();
     await expect(page).toHaveURL(/\/real-estate-development\/offers\/(?!new).+/);
     await page.getByRole("button", { name: "إصدار العرض للعميل" }).click();
     await expect(page.getByText("صادر للعميل")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "حجز الوحدة بهذا العرض" })).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "re-ux03-offer-ar.png"), fullPage: true });
 
     // 5. RE-UX04a: Customer Inquiry
     await page.goto("/real-estate-development/inquiries");
     await page.getByRole("button", { name: "تسجيل طلب اهتمام" }).first().click();
     const inqDialog = page.getByRole("dialog");
-    await inqDialog.getByLabel(/مرجع المصدر/).fill(`LEAD-${suffix}`);
+    await inqDialog.getByLabel(/مرجع القناة/).fill(`LEAD-${suffix}`);
     await inqDialog.getByRole("button", { name: "تسجيل طلب اهتمام" }).click();
     await expect(inqDialog).toBeHidden({ timeout: 15_000 });
     await expect(page.getByText(`LEAD-${suffix}`)).toBeVisible();
     await expect(page.getByText("النص غير متاح")).toHaveCount(0);
     await page.screenshot({ path: path.join(artifacts, "re-ux04a-inquiries-ar.png"), fullPage: true });
 
-    // 6. RE-UX04b: Reserve Unit
-    await page.goto("/real-estate-development");
-    await page.getByPlaceholder("بحث بكود الوحدة...").fill(unitCode);
-    await page.getByText(unitCode).click();
-    await page.getByRole("button", { name: "حجز الوحدة" }).click();
+    // 6. RE-UX04b: Reserve Unit directly from Issued Offer (Offer -> Reservation continuity)
+    await page.goto("/real-estate-development/offers");
+    await page.getByText(unitCode).first().click();
+    await expect(page.getByRole("button", { name: "حجز الوحدة بهذا العرض" })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "حجز الوحدة بهذا العرض" }).click();
     const resDialog = page.getByRole("dialog", { name: "حجز الوحدة" });
-    await resDialog.getByLabel(/مرجع المصدر/).fill(`RES-SRC-${suffix}`);
+    await resDialog.getByLabel(/مرجع القناة/).fill(`RES-SRC-${suffix}`);
     await resDialog.getByRole("button", { name: "حجز الوحدة" }).click();
     await expect(resDialog).toBeHidden({ timeout: 15_000 });
 
-    await page.goto("/real-estate-development/reservations");
-    await expect(page.locator("table").getByText("محجوز").first()).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: "عرض التفاصيل" }).first().click();
+    await expect(page).toHaveURL(/\/real-estate-development\/reservations/);
+    await expect(page.locator("table").getByText(devCode).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("row", { name: new RegExp(devCode) }).first().getByRole("button", { name: "عرض التفاصيل" }).click();
+    await expect(page.getByText("لم يتم ربط إيصال دفعة موثق بعد")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("النص غير متاح")).toHaveCount(0);
     await page.screenshot({ path: path.join(artifacts, "re-ux04b-reservations-ar.png"), fullPage: true });
 
-    // 7. RE-UX05: Convert Reservation to Sales Contract
+    // 7. RE-UX05: Convert Reservation to Sales Contract (preserving Offer 2-row schedule)
     await page.getByRole("button", { name: "تحويل إلى عقد بيع" }).click();
     await expect(page).toHaveURL(/\/real-estate-development\/contracts\/new\?reservationId=.+/);
+    await expect(page.getByText("تحويل من حجز قائم")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("input[value='200000']").first()).toBeVisible({ timeout: 15_000 });
     await page.getByLabel(/رقم العقد/).fill(contractNo);
     await page.getByLabel(/مرجع المستند المؤيد/).fill(`SIGN-DOC-${suffix}`);
     await page.getByRole("button", { name: "تسجيل عقد البيع" }).click();
     await expect(page).toHaveURL(/\/real-estate-development\/contracts\/(?!new).+/);
     await expect(page.getByText(contractNo)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "عقد بيع" })).toBeVisible();
+    await expect(page.getByText("أطراف العقد")).toBeVisible();
+    await expect(page.getByText("جدول السداد")).toBeVisible();
+    await expect(page.getByText(/200,000/).first()).toBeVisible();
+    await expect(page.getByText(/800,000/).first()).toBeVisible();
     await expect(page.getByText("قيد المراجعة القانونية")).toBeVisible();
     await expect(page.getByText("غير مطلوب مالياً")).toBeVisible();
     await expect(page.getByText("لم يُسلّم")).toBeVisible();
@@ -187,7 +201,7 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/real-estate-development");
     await expect(page.getByRole("heading", { name: "الوحدات العقارية" })).toBeVisible();
-    await expect(page.locator("table").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "عرض التفاصيل" }).first()).toBeVisible({ timeout: 15_000 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
     expect(overflow).toBe(false);
     await page.screenshot({ path: path.join(artifacts, "re-ux02-ar-mobile.png"), fullPage: true });
@@ -197,13 +211,17 @@ test.describe("Real Estate Development R01-R04 Real-Stack Acceptance", () => {
     await login(page, "en");
     await page.goto("/real-estate-development");
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
-    await expect(page.getByRole("heading", { name: "Available Properties" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Properties" })).toBeVisible();
+    await expect(page.locator("table").first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "re-ux02-en-desktop.png"), fullPage: true });
 
     await page.goto("/real-estate-development/contracts");
     await page.getByText(contractNo).click();
     await expect(page).toHaveURL(/\/real-estate-development\/contracts\/.+/);
-    await expect(page.getByText("Pending Legal Review").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Sales Contract" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Contract Parties")).toBeVisible();
+    await expect(page.getByText("Payment Schedule")).toBeVisible();
+    await expect(page.getByText("Pending Legal Review").first()).toBeVisible();
     await expect(page.getByText("Not Financially Posted").first()).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "re-ux05-contract-en.png"), fullPage: true });
   });

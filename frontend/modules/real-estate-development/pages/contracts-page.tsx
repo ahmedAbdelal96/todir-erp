@@ -58,19 +58,19 @@ export function ContractsPage(): React.JSX.Element {
               label={t("fields.development")}
               selectedKey={developmentId || "__all__"}
               onSelectionChange={k => { setDevelopmentId(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-              options={[{ id: "__all__", label: "—" }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
+              options={[{ id: "__all__", label: t("filters.allDevelopments") }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
             />
             <Select
               label={t("fields.state")}
               selectedKey={state || "__all__"}
               onSelectionChange={k => { setState(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-              options={[{ id: "__all__", label: "—" }, ...CONTRACT_STATES.map(s => ({ id: s, label: t(`enums.contractState.${s}`) }))]}
+              options={[{ id: "__all__", label: t("filters.allStatuses") }, ...CONTRACT_STATES.map(s => ({ id: s, label: t(`enums.contractState.${s}`) }))]}
             />
             <Select
               label={t("fields.legalEffectState")}
               selectedKey={legalEffectState || "__all__"}
               onSelectionChange={k => { setLegalEffectState(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-              options={[{ id: "__all__", label: "—" }, ...LEGAL_STATES.map(s => ({ id: s, label: t(`enums.legalEffectState.${s}`) }))]}
+              options={[{ id: "__all__", label: t("filters.allStatuses") }, ...LEGAL_STATES.map(s => ({ id: s, label: t(`enums.legalEffectState.${s}`) }))]}
             />
           </div>
         </div>

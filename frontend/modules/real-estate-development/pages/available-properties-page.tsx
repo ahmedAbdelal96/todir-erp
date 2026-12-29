@@ -15,7 +15,7 @@ import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { useAvailabilitySearch, useDevelopments, usePropertyDetail , useRealEstateScope } from "../hooks/use-real-estate-queries.ts";
-import { AvailabilityBadge, RealEstateDate, ReleaseBadge, useRealEstateErrorMessage } from "../components/real-estate-badges.tsx";
+import { AvailabilityBadge, RealEstateArea, RealEstateDate, ReleaseBadge, useRealEstateErrorMessage } from "../components/real-estate-badges.tsx";
 import { ReserveOrHoldUnitDialog } from "../components/commercial-dialogs.tsx";
 import type { PropertyUnitDto } from "../types.ts";
 import styles from "../real-estate.module.css";
@@ -37,11 +37,13 @@ export function AvailablePropertiesPage(): React.JSX.Element {
   const [page, setPage] = useState(1);
   const [selectedUnit, setSelectedUnit] = useState<PropertyUnitDto | null>(null);
   const [claimModalMode, setClaimModalMode] = useState<"hold" | "reserve" | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const canOffer = scope.can("realestate.offer.manage") || scope.can("realestate.pricing.read");
   const canReserve = scope.can("realestate.reservation.manage");
 
   const { data: devs } = useDevelopments(scope.entityId);
+  const devMap = new Map((devs ?? []).map(d => [d.id, `${d.developmentCode} — ${d.displayName}`]));
   const { data, isLoading, isError, error, refetch } = useAvailabilitySearch(scope.entityId, {
     ...(developmentId ? { developmentId } : {}),
     ...(unitType ? { unitType } : {}),
@@ -57,24 +59,30 @@ export function AvailablePropertiesPage(): React.JSX.Element {
 
   const filterBar = (
     <div className={styles.filterCard}>
-      <div className={styles.grid3}>
+      <div className={styles.mobileFilterToggle}>
+        <strong>{t("filters.toggleFilters")}</strong>
+        <Button variant="secondary" size="small" onPress={() => setMobileFiltersOpen(prev => !prev)}>
+          {t("filters.toggleFilters")}
+        </Button>
+      </div>
+      <div className={`${styles.grid3} ${mobileFiltersOpen ? "" : styles.filterFieldsCollapsed}`}>
         <Select
           label={t("fields.development")}
           selectedKey={developmentId || "__all__"}
           onSelectionChange={k => { setDevelopmentId(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-          options={[{ id: "__all__", label: "—" }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
+          options={[{ id: "__all__", label: t("filters.allDevelopments") }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
         />
         <Select
           label={t("fields.unitType")}
           selectedKey={unitType || "__all__"}
           onSelectionChange={k => { setUnitType(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-          options={[{ id: "__all__", label: "—" }, ...UNIT_TYPES.map(u => ({ id: u, label: t(`enums.unitType.${u}`) }))]}
+          options={[{ id: "__all__", label: t("filters.allUnitTypes") }, ...UNIT_TYPES.map(u => ({ id: u, label: t(`enums.unitType.${u}`) }))]}
         />
         <Select
           label={t("fields.availabilityStatus")}
           selectedKey={availabilityStatus || "__all__"}
           onSelectionChange={k => { setAvailabilityStatus(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-          options={[{ id: "__all__", label: "—" }, ...AVAIL_STATUSES.map(s => ({ id: s, label: t(`enums.availabilityStatus.${s}`) }))]}
+          options={[{ id: "__all__", label: t("filters.allStatuses") }, ...AVAIL_STATUSES.map(s => ({ id: s, label: t(`enums.availabilityStatus.${s}`) }))]}
         />
         <TextField label={t("fields.unitCode")} placeholder={t("fields.search")} value={search} onChange={v => { setSearch(v); setPage(1); }} inputDir="ltr" />
         <Select
@@ -95,7 +103,6 @@ export function AvailablePropertiesPage(): React.JSX.Element {
     <>
       <ListPage
         title={t("tasks.units")}
-        subtitle={t("messages.noBuyerPiiNotice")}
         secondaryActions={
           <Button variant="secondary" onPress={() => refetch()}>
             {t("actions.refresh")}
@@ -120,44 +127,69 @@ export function AvailablePropertiesPage(): React.JSX.Element {
           ) : !data || data.items.length === 0 ? (
             <EmptyState title={t("messages.emptyUnits")} />
           ) : (
-            <div className={styles.tableWrap}>
-              <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("fields.unitCode")}</TableHead>
-                  <TableHead>{t("fields.unitType")}</TableHead>
-                  <TableHead>{t("fields.purpose")}</TableHead>
-                  <TableHead>{t("fields.plannedArea")}</TableHead>
-                  <TableHead>{t("fields.expectedDeliveryDate")}</TableHead>
-                  <TableHead>{t("fields.releaseState")}</TableHead>
-                  <TableHead>{t("fields.availabilityStatus")}</TableHead>
-                  <TableHead>{t("actions.inspect")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            <>
+              <div className={`${styles.tableWrap} ${styles.desktopOnly}`}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("fields.unitCode")}</TableHead>
+                      <TableHead>{t("fields.development")}</TableHead>
+                      <TableHead>{t("fields.unitType")}</TableHead>
+                      <TableHead>{t("fields.purpose")}</TableHead>
+                      <TableHead>{t("fields.plannedArea")}</TableHead>
+                      <TableHead>{t("fields.expectedDeliveryDate")}</TableHead>
+                      <TableHead>{t("fields.releaseState")}</TableHead>
+                      <TableHead>{t("fields.availabilityStatus")}</TableHead>
+                      <TableHead>{t("actions.inspect")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.items.map(unit => (
+                      <TableRow key={unit.id} onClick={() => setSelectedUnit(unit)} style={{ cursor: "pointer" }}>
+                        <TableCell><BidiText>{unit.unitCode}</BidiText></TableCell>
+                        <TableCell>{devMap.get(unit.developmentId) ?? "—"}</TableCell>
+                        <TableCell>{t(`enums.unitType.${unit.unitType}`, { defaultValue: unit.unitType })}</TableCell>
+                        <TableCell>{t(`enums.purpose.${unit.purpose}`, { defaultValue: unit.purpose })}</TableCell>
+                        <TableCell><RealEstateArea area={unit.plannedArea} areaUnitCode={unit.areaUnitCode} /></TableCell>
+                        <TableCell><RealEstateDate value={unit.expectedDeliveryDate} /></TableCell>
+                        <TableCell><ReleaseBadge status={unit.releaseState} /></TableCell>
+                        <TableCell><AvailabilityBadge status={unit.availabilityStatus} /></TableCell>
+                        <TableCell>
+                          <Button variant="secondary" size="small" onPress={() => setSelectedUnit(unit)}>
+                            {t("actions.viewDetails")}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className={styles.mobileCardList}>
                 {data.items.map(unit => (
-                  <TableRow key={unit.id} onClick={() => setSelectedUnit(unit)} style={{ cursor: "pointer" }}>
-                    <TableCell><BidiText>{unit.unitCode}</BidiText></TableCell>
-                    <TableCell>{t(`enums.unitType.${unit.unitType}`, { defaultValue: unit.unitType })}</TableCell>
-                    <TableCell>{t(`enums.purpose.${unit.purpose}`, { defaultValue: unit.purpose })}</TableCell>
-                    <TableCell>
-                      {unit.plannedArea !== null ? (
-                        <BidiText>{`${unit.plannedArea} ${unit.areaUnitCode ?? ""}`.trim()}</BidiText>
-                      ) : "—"}
-                    </TableCell>
-                    <TableCell><RealEstateDate value={unit.expectedDeliveryDate} /></TableCell>
-                    <TableCell><ReleaseBadge status={unit.releaseState} /></TableCell>
-                    <TableCell><AvailabilityBadge status={unit.availabilityStatus} /></TableCell>
-                    <TableCell>
+                  <div key={unit.id} className={styles.mobileCard}>
+                    <div className={styles.mobileCardHeader}>
+                      <strong><BidiText>{unit.unitCode}</BidiText></strong>
+                      <AvailabilityBadge status={unit.availabilityStatus} />
+                    </div>
+                    <div className={styles.mobileCardMeta}>
+                      <span>{devMap.get(unit.developmentId) ?? "—"}</span>
+                      <span>{t(`enums.unitType.${unit.unitType}`, { defaultValue: unit.unitType })}</span>
+                      <RealEstateArea area={unit.plannedArea} areaUnitCode={unit.areaUnitCode} />
+                    </div>
+                    <div className={styles.mobileCardActions}>
+                      {unit.availabilityStatus === "Available" && canReserve && (
+                        <Button variant="primary" size="small" onPress={() => { setSelectedUnit(unit); setClaimModalMode("reserve"); }}>
+                          {t("actions.createReservation")}
+                        </Button>
+                      )}
                       <Button variant="secondary" size="small" onPress={() => setSelectedUnit(unit)}>
                         {t("actions.viewDetails")}
                       </Button>
-                    </TableCell>
-                  </TableRow>
+                    </div>
+                  </div>
                 ))}
-              </TableBody>
-            </Table>
-            </div>
+              </div>
+            </>
           )}
         </Surface>
       </ListPage>
@@ -175,7 +207,19 @@ export function AvailablePropertiesPage(): React.JSX.Element {
               <AvailabilityBadge status={selectedUnit.availabilityStatus} />
               <ReleaseBadge status={selectedUnit.releaseState} />
             </div>
-            <Alert variant="info">{t("messages.noBuyerPiiNotice")}</Alert>
+            {(selectedUnit.availabilityStatus === "Held" || selectedUnit.availabilityStatus === "Reserved" || selectedUnit.availabilityStatus === "Contracted" || selectedUnit.availabilityStatus === "Disputed") && (
+              <Alert variant="info">{t("messages.noBuyerPiiNotice")}</Alert>
+            )}
+            <div className={styles.summaryStrip}>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.development")}</span>
+                <span className={styles.summaryValue}>{devMap.get(selectedUnit.developmentId) ?? "—"}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.plannedArea")}</span>
+                <span className={styles.summaryValue}><RealEstateArea area={selectedUnit.plannedArea} areaUnitCode={selectedUnit.areaUnitCode} /></span>
+              </div>
+            </div>
             {detailLoading ? (
               <LoadingState message={t("messages.loading")} />
             ) : detail ? (
@@ -192,7 +236,7 @@ export function AvailablePropertiesPage(): React.JSX.Element {
                   <strong>{t("fields.rightKind")}</strong>
                   {detail.rights.map(r => (
                     <div key={r.propertyRightId} className={styles.listItem}>
-                      <span><BidiText>{r.rightCode}</BidiText> — {t(`enums.rightKind.${r.rightKind}`, { defaultValue: r.rightKind })}</span>
+                      <span>{t(`enums.rightKind.${r.rightKind}`, { defaultValue: r.rightKind })}</span>
                       <AvailabilityBadge status={r.availabilityStatus} />
                     </div>
                   ))}

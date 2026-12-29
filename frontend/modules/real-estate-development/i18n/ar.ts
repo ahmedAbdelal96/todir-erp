@@ -11,9 +11,15 @@ export const ar = {
     contracts: "عقود البيع"
   },
   nav: {
-    allUnits: "جميع الوحدات المتاحة",
+    allUnits: "جميع الوحدات العقارية",
     newOffer: "إعداد عرض أسعار جديد",
     newContract: "تسجيل عقد بيع"
+  },
+  filters: {
+    allDevelopments: "كل المشروعات",
+    allUnitTypes: "كل أنواع الوحدات",
+    allStatuses: "كل الحالات",
+    toggleFilters: "تصفية النتائج"
   },
   actions: {
     createDevelopment: "إضافة مشروع عقاري",
@@ -38,6 +44,10 @@ export const ar = {
     reviseOffer: "تعديل وإصدار نسخة جديدة",
     issueOffer: "إصدار العرض للعميل",
     withdrawOffer: "سحب العرض",
+    confirmWithdraw: "تأكيد سحب العرض",
+    prepareRevision: "إعداد نسخة معدّلة",
+    cancelRevision: "إلغاء التعديل",
+    reserveWithOffer: "حجز الوحدة بهذا العرض",
     compareOffer: "مقارنة مع بديل آخر",
     createInquiry: "تسجيل طلب اهتمام",
     qualifyInquiry: "تأهيل الطلب",
@@ -132,7 +142,9 @@ export const ar = {
     percentLabel: "{{value}}%",
     state: "الحالة",
     channelCode: "قناة التواصل",
-    sourceReference: "مرجع المصدر / الوسيط",
+    sourceReference: "مرجع القناة / الوسيط",
+    inquiryDate: "تاريخ الطلب",
+    crmLink: "سجل CRM",
     notes: "ملاحظات",
     crmLead: "العميل المحتمل (CRM)",
     crmOpportunity: "فرصة المبيعات (CRM)",
@@ -142,13 +154,21 @@ export const ar = {
     depositPayment: "إيصال الدفعة الموثق",
     depositState: "حالة العربون / الدفعة",
     depositAmount: "مبلغ الدفعة",
+    depositReference: "الدفعة الموثقة المرحّلة",
+    linkedOffer: "عرض الأسعار المرتبط",
+    unitContext: "الوحدة والمشروع",
     expiresAt: "ينتهي في",
+    saleContract: "عقد بيع",
     contractNumber: "رقم العقد",
     reservation: "الحجز المرتبط",
     signedOn: "تاريخ التوقيع",
     effectiveOn: "تاريخ السريان الفعلي",
     totalConsideration: "إجمالي قيمة التعاقد",
     commercialTermsReference: "مرجع الشروط التجارية",
+    contractMode: "مسار التسجيل",
+    contractParties: "أطراف العقد",
+    paymentSchedule: "جدول السداد",
+    governanceStates: "حالات الاعتماد والتنفيذ",
     partyRole: "دور الطرف",
     ownershipShare: "حصة الملكية ٪",
     liabilityBasis: "أساس الالتزام المالي",
@@ -325,10 +345,25 @@ export const ar = {
     sortDir: {
       asc: "تصاعدي",
       desc: "تنازلي"
+    },
+    areaUnit: {
+      SQM: "م²",
+      M2: "م²",
+      SQFT: "قدم²"
+    },
+    systemRevisionReason: {
+      initialpropertyregistration: "التسجيل الأولي للوحدة العقارية"
     }
   },
   messages: {
     loading: "جارٍ تحميل بيانات التطوير العقاري...",
+    initialPropertyRegistration: "التسجيل الأولي للوحدة العقارية",
+    anonymousInquiry: "عميل غير مسجل (استفسار مبدئي)",
+    crmLinked: "مرتبط بسجل CRM",
+    noDepositLinkedYet: "لم يتم ربط إيصال دفعة موثق بعد",
+    conversionFromReservation: "تحويل من حجز قائم (مع نقل العرض والدفعة وجدول السداد)",
+    directContractPath: "تسجيل عقد موقّع مباشرة",
+    destructiveActionWarning: "هذا الإجراء يغير حالة الحجز ويتطلب توثيق السبب قبل التأكيد.",
     emptyUnits: "لا توجد وحدات تطابق معايير البحث الحالية.",
     emptyDevelopments: "لا توجد مشروعات تطوير عقاري مسجلة لهذه الجهة القانونية.",
     emptyPriceLists: "لا توجد قوائم أسعار مسجلة بعد.",
@@ -375,6 +410,7 @@ export const ar = {
       deposit_party_mismatch: "العميل في إيصال الدفعة لا يطابق عميل الحجز.",
       hold_expired: "انتهت صلاحية الحجز المؤقت.",
       contract_number_or_reservation_conflict: "رقم العقد أو الحجز مستخدم بالفعل في عقد آخر.",
+      contract_schedule_due_date_invalid: "يجب تحديد تاريخ الاستحقاق لأساس التاريخ المحدد فقط، وتركه فارغاً لباقي الأسس.",
       contract_ownership_shares_invalid: "مجموع حصص الملكية للأطراف المالكة يجب أن يكون 100%.",
       contract_schedule_total_mismatch: "مجموع جدول الأقساط لا يطابق إجمالي قيمة التعاقد.",
       discount_exceeds_price: "قيمة الخصم تتجاوز السعر الأساسي للوحدة.",

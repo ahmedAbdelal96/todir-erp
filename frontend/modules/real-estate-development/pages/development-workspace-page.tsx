@@ -11,7 +11,7 @@ import { EmptyState } from "../../../components/primitives/empty-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import { useAvailabilitySearch, useDevelopment, useLocations, usePropertyDetail , useRealEstateScope } from "../hooks/use-real-estate-queries.ts";
-import { AuthorityBadge, AvailabilityBadge, RealEstateDate, ReleaseBadge, useRealEstateErrorMessage } from "../components/real-estate-badges.tsx";
+import { AuthorityBadge, AvailabilityBadge, RealEstateArea, RealEstateDate, ReleaseBadge, useRealEstateErrorMessage, useRealEstateRevisionReason } from "../components/real-estate-badges.tsx";
 import {
   BulkUnitsDialog,
   CreateLocationDialog,
@@ -29,6 +29,7 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
   const { t } = useTranslation("realEstateDevelopment");
   const scope = useRealEstateScope();
   const getErrorMessage = useRealEstateErrorMessage();
+  const formatRevisionReason = useRealEstateRevisionReason();
 
   const canManageProp = scope.can("realestate.property.manage");
   const canVerify = scope.can("realestate.authority.verify");
@@ -105,7 +106,7 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
                     <TableRow key={u.id} onClick={() => setSelectedUnit(u)} style={{ cursor: "pointer" }}>
                       <TableCell><BidiText>{u.unitCode}</BidiText></TableCell>
                       <TableCell>{t(`enums.unitType.${u.unitType}`, { defaultValue: u.unitType })}</TableCell>
-                      <TableCell>{u.plannedArea ?? "—"}</TableCell>
+                      <TableCell><RealEstateArea area={u.plannedArea} areaUnitCode={u.areaUnitCode} /></TableCell>
                       <TableCell><ReleaseBadge status={u.releaseState} /></TableCell>
                       <TableCell><AvailabilityBadge status={u.availabilityStatus} /></TableCell>
                       <TableCell>
@@ -144,7 +145,7 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
                   <strong>{t("fields.rightKind")}</strong>
                   {detail.rights.map(r => (
                     <div key={r.propertyRightId} className={styles.listItem}>
-                      <span><BidiText>{r.rightCode}</BidiText> — {t(`enums.rightKind.${r.rightKind}`, { defaultValue: r.rightKind })}</span>
+                      <span>{t(`enums.rightKind.${r.rightKind}`, { defaultValue: r.rightKind })}</span>
                       <AvailabilityBadge status={r.availabilityStatus} />
                     </div>
                   ))}
@@ -153,7 +154,7 @@ export function DevelopmentWorkspacePage(): React.JSX.Element {
                   <strong>{t("fields.revision")}</strong>
                   {detail.revisions.map(rev => (
                     <div key={rev.id} className={styles.listItem}>
-                      <span>{t("fields.versionLabel", { value: rev.revision })}: {rev.reason}</span>
+                      <span>{t("fields.versionLabel", { value: rev.revision })}: {formatRevisionReason(rev.reason)}</span>
                       <RealEstateDate value={rev.createdAt.slice(0, 10)} />
                     </div>
                   ))}

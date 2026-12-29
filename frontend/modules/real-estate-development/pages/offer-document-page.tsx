@@ -9,6 +9,7 @@ import { Button } from "../../../components/primitives/button.tsx";
 import { TextField } from "../../../components/primitives/text-field.tsx";
 import { Select } from "../../../components/primitives/select.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
+import { Dialog } from "../../../components/primitives/dialog.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { BidiText } from "../../../components/primitives/bidi-text.tsx";
 import {
@@ -16,9 +17,11 @@ import {
   useOffer,
   usePaymentPlans,
   usePriceLists,
-  useRealEstateMutations
-, useRealEstateScope } from "../hooks/use-real-estate-queries.ts";
+  useRealEstateMutations,
+  useRealEstateScope
+} from "../hooks/use-real-estate-queries.ts";
 import { OfferBadge, RealEstateDate, RealEstateMoney, useRealEstateErrorMessage } from "../components/real-estate-badges.tsx";
+import { ReserveOrHoldUnitDialog } from "../components/commercial-dialogs.tsx";
 import type { OfferPreviewResult } from "../types.ts";
 import styles from "../real-estate.module.css";
 
@@ -33,10 +36,11 @@ export function OfferDocumentPage(): React.JSX.Element {
 
   const isNew = !id || id === "new";
   const canManage = scope.can("realestate.offer.manage");
+  const canReserve = scope.can("realestate.reservation.manage");
   const canOverridePrice = scope.can("realestate.price.override");
 
   const { data: existingOffer, isLoading: offerLoading } = useOffer(scope.entityId, isNew ? null : id);
-  const { data: units } = useAvailabilitySearch(scope.entityId, { availabilityStatus: "Available", page: 1, pageSize: 100 });
+  const { data: units } = useAvailabilitySearch(scope.entityId, { page: 1, pageSize: 100 });
   const { data: priceLists } = usePriceLists(scope.entityId, { state: "Published", page: 1, pageSize: 50 });
   const { data: paymentPlans } = usePaymentPlans(scope.entityId, { state: "Published", page: 1, pageSize: 50 });
   const { data: parties } = usePartyList({ page: 1, pageSize: 50, status: "Active" });
@@ -51,6 +55,9 @@ export function OfferDocumentPage(): React.JSX.Element {
   const [discountAmount, setDiscountAmount] = useState("0");
   const [discountReason, setDiscountReason] = useState("");
   const [withdrawReason, setWithdrawReason] = useState("");
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [reserveOpen, setReserveOpen] = useState(false);
+  const [isEditingRevision, setIsEditingRevision] = useState(false);
   const [preview, setPreview] = useState<OfferPreviewResult | null>(null);
   const [comparePreview, setComparePreview] = useState<OfferPreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +138,7 @@ export function OfferDocumentPage(): React.JSX.Element {
           }
         });
         setPreview(revised.terms);
+        setIsEditingRevision(false);
       }
     } catch (e) {
       setError(getErrorMessage(e));
@@ -155,32 +163,64 @@ export function OfferDocumentPage(): React.JSX.Element {
         offerId: existingOffer.id,
         body: { reason: withdrawReason.trim(), expectedRevision: existingOffer.revision }
       });
+      setWithdrawOpen(false);
+      setWithdrawReason("");
     } catch (e) {
       setError(getErrorMessage(e));
     }
   };
 
   const activeTerms = preview ?? existingOffer?.terms ?? null;
+  const isEditable = isNew || existingOffer?.state === "Draft" || isEditingRevision;
+  const matchedUnit = (units?.items ?? []).find(u => u.propertyRightId === (activeTerms?.propertyRightId ?? propertyRightId));
+  const partyMap = new Map((parties?.items ?? []).map(p => [p.id, p.displayName]));
+  const priceListLabel = (priceLists?.items ?? []).find(p => p.currentVersionId === priceListVersionId)?.displayName ?? "—";
+  const paymentPlanLabel = (paymentPlans?.items ?? []).find(p => p.currentVersionId === paymentPlanVersionId)?.displayName ?? "—";
 
   return (
+    <>
     <DocumentPage
       documentType={t("fields.offer")}
-      documentNumber={existingOffer ? `v${existingOffer.revision}` : t("nav.newOffer")}
+      documentNumber={existingOffer ? `${existingOffer.terms.unitCode} — ${t("fields.versionLabel", { value: existingOffer.revision })}` : t("nav.newOffer")}
       headerActions={
         <div className={styles.row}>
           {existingOffer && <OfferBadge status={existingOffer.state} />}
-          <Button variant="secondary" onPress={handlePreview} isDisabled={mutations.previewOffer.isPending || !propertyRightId || !priceListVersionId || !paymentPlanVersionId}>
-            {t("actions.previewOffer")}
-          </Button>
-          {canManage && (
-            <Button variant="primary" onPress={handleSave} isDisabled={!preview || mutations.createOffer.isPending || mutations.reviseOffer.isPending}>
-              {isNew ? t("actions.saveOffer") : t("actions.reviseOffer")}
+          {isEditable && (
+            <>
+              <Button variant="secondary" onPress={handlePreview} isDisabled={mutations.previewOffer.isPending || !propertyRightId || !priceListVersionId || !paymentPlanVersionId}>
+                {t("actions.previewOffer")}
+              </Button>
+              {canManage && (
+                <Button variant="primary" onPress={handleSave} isDisabled={!preview || mutations.createOffer.isPending || mutations.reviseOffer.isPending}>
+                  {isNew ? t("actions.saveOffer") : t("actions.reviseOffer")}
+                </Button>
+              )}
+              {isEditingRevision && (
+                <Button variant="secondary" onPress={() => { setIsEditingRevision(false); setPreview(existingOffer?.terms ?? null); }}>
+                  {t("actions.cancelRevision")}
+                </Button>
+              )}
+            </>
+          )}
+          {!isEditable && existingOffer?.state === "Issued" && canReserve && matchedUnit && (
+            <Button variant="primary" onPress={() => setReserveOpen(true)}>
+              {t("actions.reserveWithOffer")}
             </Button>
           )}
-          {canManage && existingOffer?.state === "Draft" && (
+          {canManage && existingOffer?.state === "Draft" && !isEditingRevision && (
             <Button variant="primary" onPress={handleIssue} isDisabled={mutations.issueOffer.isPending}>
               {t("actions.issueOffer")}
             </Button>
+          )}
+          {!isEditable && canManage && existingOffer && (existingOffer.state === "Draft" || existingOffer.state === "Issued") && (
+            <>
+              <Button variant="secondary" onPress={() => setIsEditingRevision(true)}>
+                {t("actions.prepareRevision")}
+              </Button>
+              <Button variant="danger" onPress={() => setWithdrawOpen(true)}>
+                {t("actions.withdrawOffer")}
+              </Button>
+            </>
           )}
         </div>
       }
@@ -197,114 +237,170 @@ export function OfferDocumentPage(): React.JSX.Element {
         <div className={styles.stack}>
           {error && <Alert variant="danger" title={t("messages.errorTitle")}>{error}</Alert>}
           <Alert variant="info">{t("messages.offerImmutableNotice")}</Alert>
-          <div className={styles.grid3}>
-            <Select
-              label={t("fields.unit")}
-              selectedKey={propertyRightId || null}
-              onSelectionChange={k => { setPropertyRightId(String(k ?? "")); setPreview(null); }}
-              options={(units?.items ?? []).map(u => ({ id: u.propertyRightId, label: `${u.unitCode} (${t(`enums.unitType.${u.unitType}`, { defaultValue: u.unitType })})` }))}
-              isDisabled={!isNew}
-            />
-            <Select
-              label={t("fields.priceList")}
-              selectedKey={priceListVersionId || null}
-              onSelectionChange={k => { setPriceListVersionId(String(k ?? "")); setPreview(null); }}
-              options={(priceLists?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName} (v${p.currentRevision})` }))}
-            />
-            <Select
-              label={t("fields.paymentPlan")}
-              selectedKey={paymentPlanVersionId || null}
-              onSelectionChange={k => { setPaymentPlanVersionId(String(k ?? "")); setPreview(null); }}
-              options={(paymentPlans?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName} (v${p.currentRevision})` }))}
-            />
-            <Select
-              label={t("fields.customer")}
-              selectedKey={customerPartyId || "__none__"}
-              onSelectionChange={k => setCustomerPartyId(k === "__none__" ? "" : String(k ?? ""))}
-              options={[{ id: "__none__", label: "—" }, ...(parties?.items ?? []).map(p => ({ id: p.id, label: p.displayName }))]}
-            />
-            <TextField label={t("fields.priceDate")} type="date" value={priceDate} onChange={v => { setPriceDate(v); setPreview(null); }} inputDir="ltr" />
-            <TextField label={t("fields.validUntil")} type="date" value={validUntil} onChange={v => { setValidUntil(v); setPreview(null); }} inputDir="ltr" />
-            {canOverridePrice && (
-              <>
-                <TextField label={t("fields.discountAmount")} value={discountAmount} onChange={v => { setDiscountAmount(v); setPreview(null); }} inputDir="ltr" />
-                <TextField label={t("fields.discountReason")} value={discountReason} onChange={setDiscountReason} />
-              </>
-            )}
-          </div>
-          {canManage && existingOffer && (existingOffer.state === "Draft" || existingOffer.state === "Issued") && (
-            <div className={styles.row}>
-              <TextField label={t("fields.reason")} value={withdrawReason} onChange={setWithdrawReason} />
-              <Button variant="danger" onPress={handleWithdraw} isDisabled={!withdrawReason.trim() || mutations.withdrawOffer.isPending}>
-                {t("actions.withdrawOffer")}
-              </Button>
+          {isEditable ? (
+            <div className={styles.grid3}>
+              <Select
+                label={t("fields.unit")}
+                selectedKey={propertyRightId || null}
+                onSelectionChange={k => { setPropertyRightId(String(k ?? "")); setPreview(null); }}
+                options={(units?.items ?? []).filter(u => isNew ? u.availabilityStatus === "Available" : true).map(u => ({ id: u.propertyRightId, label: `${u.unitCode} (${t(`enums.unitType.${u.unitType}`, { defaultValue: u.unitType })})` }))}
+                isDisabled={!isNew}
+              />
+              <Select
+                label={t("fields.priceList")}
+                selectedKey={priceListVersionId || null}
+                onSelectionChange={k => { setPriceListVersionId(String(k ?? "")); setPreview(null); }}
+                options={(priceLists?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName} (${t("fields.versionLabel", { value: p.currentRevision })})` }))}
+              />
+              <Select
+                label={t("fields.paymentPlan")}
+                selectedKey={paymentPlanVersionId || null}
+                onSelectionChange={k => { setPaymentPlanVersionId(String(k ?? "")); setPreview(null); }}
+                options={(paymentPlans?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName} (${t("fields.versionLabel", { value: p.currentRevision })})` }))}
+              />
+              <Select
+                label={t("fields.customer")}
+                selectedKey={customerPartyId || "__none__"}
+                onSelectionChange={k => setCustomerPartyId(k === "__none__" ? "" : String(k ?? ""))}
+                options={[{ id: "__none__", label: "—" }, ...(parties?.items ?? []).map(p => ({ id: p.id, label: p.displayName }))]}
+              />
+              <TextField label={t("fields.priceDate")} type="date" value={priceDate} onChange={v => { setPriceDate(v); setPreview(null); }} inputDir="ltr" />
+              <TextField label={t("fields.validUntil")} type="date" value={validUntil} onChange={v => { setValidUntil(v); setPreview(null); }} inputDir="ltr" />
+              {canOverridePrice && (
+                <>
+                  <TextField label={t("fields.discountAmount")} value={discountAmount} onChange={v => { setDiscountAmount(v); setPreview(null); }} inputDir="ltr" />
+                  <TextField label={t("fields.discountReason")} value={discountReason} onChange={setDiscountReason} />
+                </>
+              )}
             </div>
-          )}
+          ) : activeTerms ? (
+            <div className={styles.summaryStrip}>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.unit")}</span>
+                <span className={styles.summaryValue}><BidiText>{activeTerms.unitCode}</BidiText></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.priceList")}</span>
+                <span className={styles.summaryValue}>{priceListLabel}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.paymentPlan")}</span>
+                <span className={styles.summaryValue}>{paymentPlanLabel}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.customer")}</span>
+                <span className={styles.summaryValue}>{customerPartyId ? (partyMap.get(customerPartyId) ?? "—") : "—"}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.priceDate")}</span>
+                <span className={styles.summaryValue}><RealEstateDate value={activeTerms.priceDate} /></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.validUntil")}</span>
+                <span className={styles.summaryValue}><RealEstateDate value={activeTerms.validUntil} /></span>
+              </div>
+            </div>
+          ) : null}
         </div>
       }
       linesSection={
         <div className={styles.stack}>
           {activeTerms ? (
-            <Surface title={t("fields.paymentPlan")} padding="none">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("fields.sequence")}</TableHead>
-                    <TableHead>{t("fields.componentCode")}</TableHead>
-                    <TableHead>{t("fields.allocationKind")}</TableHead>
-                    <TableHead>{t("fields.dueDateBasis")}</TableHead>
-                    <TableHead>{t("fields.dueDate")}</TableHead>
-                    <TableHead>{t("fields.amount")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activeTerms.schedule.map(line => (
-                    <TableRow key={line.sequence}>
-                      <TableCell><BidiText>{line.sequence}</BidiText></TableCell>
-                      <TableCell>{t(`enums.componentCode.${line.componentCode}`, { defaultValue: line.componentCode })}</TableCell>
-                      <TableCell>{t(`enums.allocationKind.${line.allocationKind}`, { defaultValue: line.allocationKind })}</TableCell>
-                      <TableCell>{t(`enums.dueDateBasis.${line.dueDateBasis}`, { defaultValue: line.dueDateBasis })}</TableCell>
-                      <TableCell><RealEstateDate value={line.dueDate} /></TableCell>
-                      <TableCell><RealEstateMoney amount={line.amount} currencyCode={line.currencyCode} /></TableCell>
+            <Surface title={t("fields.paymentSchedule")} padding="none">
+              <div className={styles.tableWrap}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("fields.sequence")}</TableHead>
+                      <TableHead>{t("fields.componentCode")}</TableHead>
+                      <TableHead>{t("fields.allocationKind")}</TableHead>
+                      <TableHead>{t("fields.dueDateBasis")}</TableHead>
+                      <TableHead>{t("fields.dueDate")}</TableHead>
+                      <TableHead>{t("fields.amount")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {activeTerms.schedule.map(line => (
+                      <TableRow key={line.sequence}>
+                        <TableCell><BidiText>{line.sequence}</BidiText></TableCell>
+                        <TableCell>{t(`enums.componentCode.${line.componentCode}`, { defaultValue: line.componentCode })}</TableCell>
+                        <TableCell>{t(`enums.allocationKind.${line.allocationKind}`, { defaultValue: line.allocationKind })}</TableCell>
+                        <TableCell>{t(`enums.dueDateBasis.${line.dueDateBasis}`, { defaultValue: line.dueDateBasis })}</TableCell>
+                        <TableCell><RealEstateDate value={line.dueDate} /></TableCell>
+                        <TableCell><RealEstateMoney amount={line.amount} currencyCode={line.currencyCode} /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </Surface>
           ) : (
             <Alert variant="info">{t("messages.previewRequired")}</Alert>
           )}
 
-          <Surface title={t("actions.compareOffer")} padding="normal">
-            <div className={styles.stack}>
-              <span className={styles.mutedText}>{t("messages.comparisonHint")}</span>
-              <div className={styles.row}>
-                <Select
-                  label={t("fields.paymentPlan")}
-                  selectedKey={comparePlanVersionId || null}
-                  onSelectionChange={k => setComparePlanVersionId(String(k ?? ""))}
-                  options={(paymentPlans?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName}` }))}
-                />
-                <Button variant="secondary" onPress={handleCompare} isDisabled={!comparePlanVersionId || !propertyRightId || !priceListVersionId}>
-                  {t("actions.compareOffer")}
-                </Button>
-              </div>
-              {comparePreview && (
-                <div className={styles.summaryStrip}>
-                  <div className={styles.summaryItem}>
-                    <span className={styles.summaryLabel}>{t("fields.negotiatedPrice")}</span>
-                    <span className={styles.summaryValue}><RealEstateMoney amount={comparePreview.negotiatedPrice} currencyCode={comparePreview.currencyCode} /></span>
-                  </div>
-                  <div className={styles.summaryItem}>
-                    <span className={styles.summaryLabel}>{t("fields.sequence")}</span>
-                    <span className={styles.summaryValue}><BidiText>{comparePreview.schedule.length}</BidiText></span>
-                  </div>
+          {isEditable && (
+            <Surface title={t("actions.compareOffer")} padding="normal">
+              <div className={styles.stack}>
+                <span className={styles.mutedText}>{t("messages.comparisonHint")}</span>
+                <div className={styles.row}>
+                  <Select
+                    label={t("fields.paymentPlan")}
+                    selectedKey={comparePlanVersionId || null}
+                    onSelectionChange={k => setComparePlanVersionId(String(k ?? ""))}
+                    options={(paymentPlans?.items ?? []).map(p => ({ id: p.currentVersionId, label: `${p.code} — ${p.displayName}` }))}
+                  />
+                  <Button variant="secondary" onPress={handleCompare} isDisabled={!comparePlanVersionId || !propertyRightId || !priceListVersionId}>
+                    {t("actions.compareOffer")}
+                  </Button>
                 </div>
-              )}
-            </div>
-          </Surface>
+                {comparePreview && (
+                  <div className={styles.summaryStrip}>
+                    <div className={styles.summaryItem}>
+                      <span className={styles.summaryLabel}>{t("fields.negotiatedPrice")}</span>
+                      <span className={styles.summaryValue}><RealEstateMoney amount={comparePreview.negotiatedPrice} currencyCode={comparePreview.currencyCode} /></span>
+                    </div>
+                    <div className={styles.summaryItem}>
+                      <span className={styles.summaryLabel}>{t("fields.sequence")}</span>
+                      <span className={styles.summaryValue}><BidiText>{comparePreview.schedule.length}</BidiText></span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </Surface>
+          )}
         </div>
       }
     />
+
+    <Dialog
+      isOpen={withdrawOpen}
+      onClose={() => setWithdrawOpen(false)}
+      title={t("actions.withdrawOffer")}
+      size="small"
+      footer={
+        <div className={styles.row}>
+          <Button variant="secondary" onPress={() => setWithdrawOpen(false)}>{t("actions.cancel")}</Button>
+          <Button variant="danger" isDisabled={!withdrawReason.trim() || mutations.withdrawOffer.isPending} onPress={handleWithdraw}>
+            {t("actions.confirmWithdraw")}
+          </Button>
+        </div>
+      }
+    >
+      <div className={styles.stack}>
+        <TextField label={t("fields.reason")} value={withdrawReason} onChange={setWithdrawReason} isRequired />
+      </div>
+    </Dialog>
+
+    {existingOffer && matchedUnit && reserveOpen && (
+      <ReserveOrHoldUnitDialog
+        entityId={scope.entityId}
+        mode="reserve"
+        unit={matchedUnit}
+        defaultOfferId={existingOffer.id}
+        isOpen
+        onClose={() => { setReserveOpen(false); navigate("/real-estate-development/reservations"); }}
+      />
+    )}
+    </>
   );
 }

@@ -35,12 +35,12 @@ export function ContractDocumentPage(): React.JSX.Element {
   const mutations = useRealEstateMutations(scope.entityId);
 
   const initialResId = searchParams.get("reservationId") ?? "";
+  const [reservationId, setReservationId] = useState(initialResId);
   const { data: devs } = useDevelopments(scope.entityId);
   const { data: reservations } = useReservations(scope.entityId, { state: "Reserved", page: 1, pageSize: 50 });
-  const { data: selectedReservation } = useReservation(scope.entityId, initialResId || null);
+  const { data: selectedReservation } = useReservation(scope.entityId, reservationId || null);
   const { data: partiesLookup } = usePartyList({ page: 1, pageSize: 50, status: "Active" });
 
-  const [reservationId, setReservationId] = useState(initialResId);
   const [developmentId, setDevelopmentId] = useState("");
   const [propertyRightId, setPropertyRightId] = useState("");
   const [offerId, setOfferId] = useState("");
@@ -78,24 +78,27 @@ export function ContractDocumentPage(): React.JSX.Element {
       setCurrencyCode(activeOffer.terms.currencyCode);
       setTotalConsideration(activeOffer.terms.negotiatedPrice.toString());
       setSchedule(
-        activeOffer.terms.schedule.map(s => ({
-          sequence: s.sequence,
-          amount: s.amount,
-          currencyCode: s.currencyCode,
-          dueDateBasis: s.dueDateBasis === "FixedDate" || s.dueDateBasis === "ContractDate" ? s.dueDateBasis : "EventTriggered",
-          dueDate: s.dueDate,
-          componentCode: s.componentCode
-        }))
+        activeOffer.terms.schedule.map(s => {
+          const basis = s.dueDateBasis === "FixedDate" || s.dueDateBasis === "ContractDate" ? s.dueDateBasis : "EventTriggered";
+          return {
+            sequence: s.sequence,
+            amount: s.amount,
+            currencyCode: s.currencyCode,
+            dueDateBasis: basis,
+            dueDate: basis === "FixedDate" ? s.dueDate : null,
+            componentCode: s.componentCode
+          };
+        })
       );
     }
   }, [activeOffer]);
 
   useEffect(() => {
-    if (!developmentId && devs?.[0]) setDevelopmentId(devs[0].id);
+    if (!reservationId && !developmentId && devs?.[0]) setDevelopmentId(devs[0].id);
     if (!parties[0]?.partyId && partiesLookup?.items[0]) {
       setParties(prev => prev.map((p, i) => (i === 0 ? { ...p, partyId: partiesLookup.items[0]!.id } : p)));
     }
-  }, [devs, partiesLookup, developmentId, parties]);
+  }, [devs, partiesLookup, reservationId, developmentId, parties]);
 
   const handleSubmit = async () => {
     setError(null);
@@ -129,7 +132,7 @@ export function ContractDocumentPage(): React.JSX.Element {
 
   return (
     <DocumentPage
-      documentType={t("tasks.contracts")}
+      documentType={t("fields.saleContract")}
       documentNumber={contractNumber || t("nav.newContract")}
       headerActions={
         <Button variant="primary" isDisabled={mutations.createContract.isPending} onPress={handleSubmit}>
@@ -137,6 +140,10 @@ export function ContractDocumentPage(): React.JSX.Element {
         </Button>
       }
       summaryItems={[
+        { label: t("fields.contractMode"), value: reservationId ? t("messages.conversionFromReservation") : t("messages.directContractPath") },
+        ...(selectedReservation?.depositPaymentId
+          ? [{ label: t("fields.depositReference"), value: <RealEstateMoney amount={selectedReservation.depositAmount} currencyCode={selectedReservation.depositCurrencyCode} /> }]
+          : []),
         { label: t("fields.totalConsideration"), value: <RealEstateMoney amount={Number(totalConsideration) || 0} currencyCode={currencyCode} />, isEmphasized: true }
       ]}
       metadataSection={

@@ -1,5 +1,7 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { usePartyList } from "../../directory/public.ts";
 import { ListPage } from "../../../components/pages/list-page.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
@@ -21,6 +23,7 @@ const INQUIRY_STATES = ["Open", "Qualified", "Closed", "Disputed"] as const;
 
 export function InquiriesPage(): React.JSX.Element {
   const { t } = useTranslation("realEstateDevelopment");
+  const navigate = useNavigate();
   const scope = useRealEstateScope();
   const getErrorMessage = useRealEstateErrorMessage();
 
@@ -32,7 +35,11 @@ export function InquiriesPage(): React.JSX.Element {
   const [action, setAction] = useState<"qualify" | "close" | null>(null);
 
   const canManage = scope.can("realestate.inquiry.manage");
+  const canOffer = scope.can("realestate.offer.manage");
   const { data: devs } = useDevelopments(scope.entityId);
+  const { data: parties } = usePartyList({ page: 1, pageSize: 100, status: "Active" });
+  const devMap = new Map((devs ?? []).map(d => [d.id, `${d.developmentCode} — ${d.displayName}`]));
+  const partyMap = new Map((parties?.items ?? []).map(p => [p.id, p.displayName]));
   const { data, isLoading, isError, error, refetch } = useInquiries(scope.entityId, {
     ...(developmentId ? { developmentId } : {}),
     ...(state ? { state } : {}),
@@ -53,13 +60,13 @@ export function InquiriesPage(): React.JSX.Element {
                 label={t("fields.development")}
                 selectedKey={developmentId || "__all__"}
                 onSelectionChange={k => { setDevelopmentId(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-                options={[{ id: "__all__", label: "—" }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
+                options={[{ id: "__all__", label: t("filters.allDevelopments") }, ...(devs ?? []).map(d => ({ id: d.id, label: `${d.developmentCode} — ${d.displayName}` }))]}
               />
               <Select
                 label={t("fields.state")}
                 selectedKey={state || "__all__"}
                 onSelectionChange={k => { setState(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-                options={[{ id: "__all__", label: "—" }, ...INQUIRY_STATES.map(s => ({ id: s, label: t(`enums.inquiryState.${s}`) }))]}
+                options={[{ id: "__all__", label: t("filters.allStatuses") }, ...INQUIRY_STATES.map(s => ({ id: s, label: t(`enums.inquiryState.${s}`) }))]}
               />
             </div>
           </div>
@@ -81,30 +88,38 @@ export function InquiriesPage(): React.JSX.Element {
               action={canManage ? <Button variant="primary" onPress={() => setCreateOpen(true)}>{t("actions.createInquiry")}</Button> : undefined}
             />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("fields.channelCode")}</TableHead>
-                  <TableHead>{t("fields.sourceReference")}</TableHead>
-                  <TableHead>{t("fields.signedOn")}</TableHead>
-                  <TableHead>{t("fields.state")}</TableHead>
-                  <TableHead>{t("actions.inspect")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.items.map(inq => (
-                  <TableRow key={inq.id} onClick={() => setSelected(inq)} style={{ cursor: "pointer" }}>
-                    <TableCell>{t(`enums.channelCode.${inq.channelCode}`, { defaultValue: inq.channelCode })}</TableCell>
-                    <TableCell>{inq.sourceReference ? <BidiText>{inq.sourceReference}</BidiText> : "—"}</TableCell>
-                    <TableCell><RealEstateDate value={inq.createdAt.slice(0, 10)} /></TableCell>
-                    <TableCell><InquiryBadge status={inq.state} /></TableCell>
-                    <TableCell>
-                      <Button variant="secondary" size="small" onPress={() => setSelected(inq)}>{t("actions.viewDetails")}</Button>
-                    </TableCell>
+            <div className={styles.tableWrap}>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("fields.customer")}</TableHead>
+                    <TableHead>{t("fields.development")}</TableHead>
+                    <TableHead>{t("fields.channelCode")}</TableHead>
+                    <TableHead>{t("fields.sourceReference")}</TableHead>
+                    <TableHead>{t("fields.inquiryDate")}</TableHead>
+                    <TableHead>{t("fields.state")}</TableHead>
+                    <TableHead>{t("actions.inspect")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {data.items.map(inq => (
+                    <TableRow key={inq.id} onClick={() => setSelected(inq)} style={{ cursor: "pointer" }}>
+                      <TableCell>
+                        {inq.customerPartyId ? (partyMap.get(inq.customerPartyId) ?? "—") : t("messages.anonymousInquiry")}
+                      </TableCell>
+                      <TableCell>{devMap.get(inq.developmentId) ?? "—"}</TableCell>
+                      <TableCell>{t(`enums.channelCode.${inq.channelCode}`, { defaultValue: inq.channelCode })}</TableCell>
+                      <TableCell>{inq.sourceReference ? <BidiText>{inq.sourceReference}</BidiText> : "—"}</TableCell>
+                      <TableCell><RealEstateDate value={inq.createdAt.slice(0, 10)} /></TableCell>
+                      <TableCell><InquiryBadge status={inq.state} /></TableCell>
+                      <TableCell>
+                        <Button variant="secondary" size="small" onPress={() => setSelected(inq)}>{t("actions.viewDetails")}</Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </Surface>
       </ListPage>
@@ -112,24 +127,47 @@ export function InquiriesPage(): React.JSX.Element {
       <Dialog
         isOpen={Boolean(selected) && !action}
         onClose={() => setSelected(null)}
-        title={selected ? t(`enums.channelCode.${selected.channelCode}` as never, { defaultValue: selected.channelCode }) : t("tasks.inquiries")}
+        title={selected ? (selected.customerPartyId ? (partyMap.get(selected.customerPartyId) ?? t("tasks.inquiries")) : t("messages.anonymousInquiry")) : t("tasks.inquiries")}
         size="medium"
       >
         {selected && (
           <div className={styles.stack}>
             <InquiryBadge status={selected.state} />
+            <div className={styles.summaryStrip}>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.development")}</span>
+                <span className={styles.summaryValue}>{devMap.get(selected.developmentId) ?? "—"}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.channelCode")}</span>
+                <span className={styles.summaryValue}>{t(`enums.channelCode.${selected.channelCode}` as never, { defaultValue: selected.channelCode })}</span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.inquiryDate")}</span>
+                <span className={styles.summaryValue}><RealEstateDate value={selected.createdAt.slice(0, 10)} /></span>
+              </div>
+            </div>
             <div className={styles.drawerSection}>
               <span className={styles.summaryLabel}>{t("fields.sourceReference")}</span>
               <span>{selected.sourceReference ? <BidiText>{selected.sourceReference}</BidiText> : "—"}</span>
             </div>
-            {canManage && selected.state !== "Closed" && (
-              <div className={styles.row}>
-                {selected.state === "Open" && (
-                  <Button variant="primary" onPress={() => setAction("qualify")}>{t("actions.qualifyInquiry")}</Button>
-                )}
-                <Button variant="secondary" onPress={() => setAction("close")}>{t("actions.closeInquiry")}</Button>
+            {(selected.crmLeadId || selected.crmOpportunityId) && (
+              <div className={styles.drawerSection}>
+                <span className={styles.summaryLabel}>{t("fields.crmLink")}</span>
+                <span>{t("messages.crmLinked")}</span>
               </div>
             )}
+            <div className={styles.row}>
+              {canManage && selected.state === "Open" && (
+                <Button variant="primary" onPress={() => setAction("qualify")}>{t("actions.qualifyInquiry")}</Button>
+              )}
+              {canOffer && selected.state !== "Closed" && (
+                <Button variant="secondary" onPress={() => navigate("/real-estate-development/offers/new")}>{t("actions.prepareOffer")}</Button>
+              )}
+              {canManage && selected.state !== "Closed" && (
+                <Button variant="secondary" onPress={() => setAction("close")}>{t("actions.closeInquiry")}</Button>
+              )}
+            </div>
           </div>
         )}
       </Dialog>
