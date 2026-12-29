@@ -1,0 +1,90 @@
+using Modules.RealEstateDevelopment.DTOs;
+using Modules.RealEstateDevelopment.Repositories;
+using Shared.Contracts.Payments;
+using Shared.Contracts.FinanceBase;
+using Shared.Primitives.Identifiers;
+
+namespace Modules.RealEstateDevelopment.Services;
+
+public sealed class AmendmentService(RealEstateDevelopmentService contracts, CollectionService collections,
+    AmendmentRepository repository, ICustomerInstrumentReader instruments, IFinanceBaseCapabilities finance, TimeProvider clock)
+{
+    public async Task<AmendmentPreview> PreviewAsync(TenantId tenant, Guid entity, Guid id, AmendmentTerms terms, CancellationToken ct)
+    {
+        if (terms == null) throw Invalid();
+        var sale = await contracts.GetSaleContractAsync(tenant,entity,id,ct);
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        if (sale.State != "Recorded" || sale.LegalEffectState is "Blocked" or "Rejected" || sale.Revision != terms.ExpectedRevision)
+            throw new RealEstateDevelopmentException("realestate.amendment_stale",409);
+        if (terms.EffectiveOn < sale.SignedOn || terms.EffectiveOn > today) throw Invalid();
+        terms = terms with
+        {
+            Reason = RealEstateCommercialRules.NormalizeReason(terms.Reason),
+            AuthorityReference = RealEstateCommercialRules.NormalizeReference(terms.AuthorityReference,200,"realestate.authority_required"),
+            EvidenceReference = RealEstateCommercialRules.NormalizeReference(terms.EvidenceReference,500,"realestate.evidence_required")
+        };
+        var context = await finance.ResolveCalculationContextAsync(tenant,new(entity),sale.CurrencyCode,
+            FinancialCalculationPurpose.Accounting,terms.EffectiveOn,ct) ?? throw Invalid();
+        var scale = context.RoundingPolicy.MoneyScale;
+        var issued = await collections.PositionsAsync(tenant,entity,id,ct);
+        var buyers = sale.Parties.Where(p => p.RoleCode is "Buyer" or "CoBuyer").Select(p => p.PartyId).Order().ToArray();
+        var applied = issued.Sum(i => i.Settled);
+        var remaining = sale.TotalConsideration - applied;
+        var state = "PendingReview";
+        var proposed = sale.Schedule;
+        if (terms.NewBuyerId != null || terms.TargetRightId != null || terms.ReplacementPrice != null ||
+            terms.PrivateConsideration != null || terms.RefundRequested != null) throw Invalid();
+        switch (terms.Kind)
+        {
+            case "Reschedule":
+                if (terms.Sequences is not { Count: > 0 and <= 200 } selected || terms.Replacements is not { Count: > 0 and <= 200 } replacements ||
+                    terms.Concession != 0 || selected.Distinct().Count() != selected.Count || replacements.Any(l => l == null)) throw Invalid();
+                var old = sale.Schedule.Where(l => selected.Contains(l.Sequence)).ToArray();
+                var revised = replacements.Select(RealEstateCommercialRules.NormalizeContractSchedule).OrderBy(l => l.Sequence).ToArray();
+                if (old.Length != selected.Count || sale.Schedule.Count - old.Length + revised.Length > 200 ||
+                    revised.Select(l => l.Sequence).Distinct().Count() != revised.Length ||
+                    revised.Any(l => l.Sequence <= sale.Schedule.Max(r => r.Sequence) || l.CurrencyCode != sale.CurrencyCode ||
+                        l.DueDateBasis != "FixedDate" || l.DueDate <= today || l.Amount <= 0 || decimal.Round(l.Amount,scale) != l.Amount) ||
+                    old.Concat(revised).GroupBy(l => l.ComponentCode).Any(g =>
+                        old.Where(l => l.ComponentCode == g.Key).Sum(l => l.Amount) != revised.Where(l => l.ComponentCode == g.Key).Sum(l => l.Amount)))
+                    throw Invalid();
+                terms = terms with { Replacements = revised };
+                proposed = sale.Schedule.Except(old).Concat(revised).ToArray();
+                var used = old.Any(l => l.DueDate is null || l.DueDate <= today || l.DueDateBasis == "EventTriggered") ||
+                    issued.Any(i => selected.Contains(i.Obligation.Sequence));
+                // Until explicit coverage is available, do not amend around a potentially committed instrument.
+                foreach (var buyer in buyers)
+                {
+                    var paper = await instruments.ReadAsync(tenant,entity,buyer,0,101,ct);
+                    used |= paper.Count > 100 || paper.Any(p => p.State != "Cancelled");
+                }
+                state = used ? "Restricted" : "CommercialRevision";
+                break;
+            case "EarlySettlement":
+                if (terms.Replacements != null || terms.Sequences != null || terms.Concession < 0 || terms.Concession > remaining ||
+                    decimal.Round(terms.Concession,scale) != terms.Concession || remaining <= 0) throw Invalid();
+                break;
+            default: throw Invalid();
+        }
+        var preview = new AmendmentPreview(id,sale.CurrencyCode,terms,state,terms.ExpectedRevision + (state == "CommercialRevision" ? 1 : 0),
+            sale.TotalConsideration,applied,remaining,remaining - terms.Concession,issued.Count == 0 ? null : issued.Sum(i => i.Outstanding),
+            sale.Schedule,proposed,issued,buyers,sale.PropertyRightId,"");
+        return preview with { PreviewToken = RealEstateCommercialRules.Hash(preview) };
+    }
+
+    public async Task<AmendmentRecord> RecordAsync(TenantId tenant, Guid entity, Guid id, Guid actor, string key, RecordAmendment request, CancellationToken ct)
+    {
+        key = RealEstateCommercialRules.NormalizeKey(key);
+        var hash = RealEstateCommercialRules.Hash(new { actor,id,request });
+        var existing = await repository.SaveAsync(tenant,entity,actor,id,key,hash,null,ct);
+        if (existing != null) return existing;
+        var preview = await PreviewAsync(tenant,entity,id,request.Terms,ct);
+        if (preview.PreviewToken != request.PreviewToken) throw new RealEstateDevelopmentException("realestate.amendment_stale",409);
+        return (await repository.SaveAsync(tenant,entity,actor,id,key,hash,preview,ct))!;
+    }
+
+    public Task<IReadOnlyList<AmendmentRecord>> HistoryAsync(TenantId tenant,Guid entity,Guid contract,int page,CancellationToken ct) =>
+        page is < 1 or > 10000 ? throw Invalid() : repository.HistoryAsync(tenant,entity,contract,(page-1)*20,ct);
+
+    private static RealEstateDevelopmentException Invalid() => new("realestate.amendment_invalid",422);
+}

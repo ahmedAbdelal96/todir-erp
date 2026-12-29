@@ -12,6 +12,7 @@ public static partial class RealEstateDevelopmentEndpoints
 {
     private static void MapCollections(RouteGroupBuilder group)
     {
+        MapAmendments(group);
         group.MapPost("/contracts/{contractId:guid}/schedule-events", async (Guid legalEntityId, Guid contractId, ScheduleEvent request,
             HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

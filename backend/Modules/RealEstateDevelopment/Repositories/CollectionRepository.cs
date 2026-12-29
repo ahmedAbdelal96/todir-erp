@@ -42,9 +42,9 @@ public sealed class CollectionRepository(NpgsqlDataSource source)
                 and v.contract_id=c.id and v.revision=c.current_revision
             cross join lateral jsonb_array_elements(v.schedule_snapshot) with ordinality s(line,ordinal)
             left join business_real_estate.schedule_event e on e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id
-                and e.contract_id=c.id and e.revision=v.revision and e.sequence_no=(s.line->>'Sequence')::integer
+                and e.contract_id=c.id and e.revision<=v.revision and e.sequence_no=(s.line->>'Sequence')::integer
             left join business_real_estate.issued_obligation o on o.tenant_id=c.tenant_id and o.legal_entity_id=c.legal_entity_id
-                and o.contract_id=c.id and o.revision=v.revision and o.sequence_no=(s.line->>'Sequence')::integer
+                and o.contract_id=c.id and o.revision<=v.revision and o.sequence_no=(s.line->>'Sequence')::integer
             where c.tenant_id=$1 and c.legal_entity_id=$2 and ($3::uuid is null or c.id=$3)
                 and c.state='Recorded' and c.legal_effect_state not in ('Blocked','Rejected')
                 and ($4::uuid is null or exists(select from business_real_estate.contract_party_role p
@@ -109,10 +109,10 @@ public sealed class CollectionRepository(NpgsqlDataSource source)
         ScopedAsync(tenant, entity, async (db, tx) =>
         {
             await using var command = new NpgsqlCommand("""
-                select o.contract_id,o.revision,o.sequence_no,o.invoice_id,o.open_item_id,o.buyer_id,o.evidence
+                select o.contract_id,c.current_revision,o.sequence_no,o.invoice_id,o.open_item_id,o.buyer_id,o.evidence
                 from business_real_estate.issued_obligation o
                 join business_real_estate.sale_contract c on c.tenant_id=o.tenant_id and c.legal_entity_id=o.legal_entity_id
-                  and c.id=o.contract_id and c.current_revision=o.revision
+                  and c.id=o.contract_id and c.current_revision>=o.revision
                 where o.tenant_id=$1 and o.legal_entity_id=$2 and o.contract_id=any($3)
                   and c.state='Recorded' and c.legal_effect_state not in ('Rejected','Blocked')
                   and not exists (

@@ -3280,7 +3280,7 @@ public sealed class RealEstateDevelopmentRepository(NpgsqlDataSource dataSource,
                    c.finance_effect_state,c.signed_on,c.effective_on,r.currency_code,r.total_consideration,c.current_revision,r.schedule_snapshot::text,
                    res.deposit_payment_id, res.deposit_amount, res.deposit_currency_code,
                    (select jsonb_object_agg(e.sequence_no,e.occurrence_date)::text from business_real_estate.schedule_event e
-                    where e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id and e.contract_id=c.id and e.revision=c.current_revision)
+                    where e.tenant_id=c.tenant_id and e.legal_entity_id=c.legal_entity_id and e.contract_id=c.id and e.revision<=c.current_revision)
             from business_real_estate.sale_contract c
             join business_real_estate.sale_contract_revision r on r.tenant_id=c.tenant_id and r.contract_id=c.id and r.revision=c.current_revision
             left join business_real_estate.reservation res on res.tenant_id=c.tenant_id and res.legal_entity_id=c.legal_entity_id and res.id=c.reservation_id

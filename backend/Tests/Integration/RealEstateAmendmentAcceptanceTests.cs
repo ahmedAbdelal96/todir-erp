@@ -1,0 +1,117 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Invoicing.Entities;
+using Modules.Invoicing.Services;
+using Modules.Payments.DTOs;
+using Modules.Payments.Entities;
+using Xunit;
+
+namespace KernelIntegrationTests;
+
+public sealed partial class RealEstateDevelopmentApiAcceptanceTests
+{
+    [Fact]
+    public async Task T07IssuedObligationsSurviveT08RescheduleAndT09ConcessionReview()
+    {
+        var (runtime,admin) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(admin,client,AtlasTenant,"admin@atlas.com");
+        var f = await PaymentsPostgresIntegrationTests.ReadFixtureAsync(admin);
+        var buyer = (Guid)(await ScalarAsync(admin,AtlasTenant,"""
+            select i.party_id from business_invoicing.invoice i
+            join foundation_directory.party_role r on i.tenant_id=r.tenant_id and r.party_id=i.party_id and r.role_code='Customer' and r.status='Active'
+            where i.tenant_id=$1 and i.legal_entity_id=$2 and i.lifecycle_state='Draft' and i.direction='Receivable'
+              and i.party_id<>$3 order by i.party_id limit 1
+            """,f.TenantId,AtlasEntity,f.PartyId))!;
+        var (development,_,_,right,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T08");
+        var url = $"/api/v1/real-estate-development/legal-entities/{AtlasEntity:D}";
+        var paymentUrl = $"/api/v1/payments/legal-entities/{AtlasEntity:D}";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var ct = CancellationToken.None;
+        static string Key() => $"t08-{Guid.NewGuid():N}";
+        async Task<JsonElement> Send(string route, object body, string? key = null)
+        {
+            using var response = await PostAsync(client,route,key ?? Key(),body);
+            Assert.True(response.IsSuccessStatusCode,$"{route} {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return await ReadJsonAsync(response);
+        }
+        object Row(int sequence,decimal amount,int days) => new { sequence,amount,currencyCode = "EGP",
+            dueDateBasis = "FixedDate",dueDate = today.AddDays(days),componentCode = "INSTALLMENT" };
+        var sale = await Send(url + "/contracts",new
+        {
+            developmentId = development,propertyRightId = right,contractNumber = Key(),signedOn = today,
+            evidenceReference = "T08 Signed agreement",currencyCode = "EGP",totalConsideration = 1200000m,
+            parties = new[] { new { partyId = buyer,roleCode = "Buyer",ownershipShare = 100m,liabilityBasis = "Individual" } },
+            schedule = new[] { Row(1,240000m,0),Row(2,80000m,0),Row(3,880000m,365) }
+        });
+        var contractId = sale.GetProperty("id").GetGuid();
+        var invoicing = factory.Services.GetRequiredService<InvoicingService>();
+        var product = await PaymentsPostgresIntegrationTests.ReadInvoiceLineFixtureAsync(admin,f.TenantId,buyer);
+        var term = (Guid)(await ScalarAsync(admin,AtlasTenant,
+            "select id from foundation_finbase.payment_term where tenant_id=$1 and code='CASH' and status='Active'",f.TenantId))!;
+        async Task Issue(int sequence,string amount)
+        {
+            var draftId = await invoicing.CreateDraftAsync(AtlasTenant,f.ActorId,f.MembershipId,
+                new(AtlasEntity,null,buyer,null,today,today,today,null,"EGP",term,null,
+                    [new(product.ProductVariantId,product.UnitOfMeasureId,product.UnitCode,"Issued agreement","1",amount,"0",null,"Approved price")]),
+                InvoiceDirection.Receivable,Guid.NewGuid(),ct);
+            var draft = await invoicing.GetDraftAsync(AtlasTenant,AtlasEntity,draftId,ct);
+            var invoice = await invoicing.FinalizeAsync(AtlasTenant,f.ActorId,f.MembershipId,draftId,AtlasEntity,
+                new(draft.Version,Key()),Guid.NewGuid(),ct);
+            await Send(url + "/issued-obligations",new { contractId,revision = 1,sequence,invoiceId = draftId,
+                openItemId = Assert.Single(invoice.OpenItemIds),buyerId = buyer,evidence = "Signed T08 invoice reconciliation" });
+        }
+        await Issue(1,"240000.00");
+        await Issue(2,"80000.00");
+        var receipt = await Send(paymentUrl + "/incoming",new CreatePaymentRequest(AtlasEntity,null,PaymentType.CustomerReceipt,buyer,
+            "290000.00","EGP",PaymentMethod.BankTransfer,f.PaymentAccountId,today,today,null,null,null,null,null,null));
+        var paymentId = receipt.GetProperty("id").GetGuid();
+        await Send($"{paymentUrl}/{paymentId}/complete",new {});
+        await Send(url + "/receipt-applications",new { paymentId,applicationDate = today,settlementDate = today,
+            lines = new[] { new { contractId,revision = 1,sequence = 1,amount = 240000m },new { contractId,revision = 1,sequence = 2,amount = 50000m } } });
+        var path = $"{url}/contracts/{contractId}/amendments";
+        var protectedRow = new { kind = "Reschedule",expectedRevision = 1,effectiveOn = today,reason = "Issued row protection",
+            authorityReference = "Agreement-01",evidenceReference = "Signed-01",sequences = new[] { 2 },
+            replacements = new[] { Row(4,80000m,30) } };
+        var denied = await Send(path + "/preview",protectedRow);
+        Assert.Equal("Restricted",denied.GetProperty("state").GetString());
+        var terms = new { kind = "Reschedule",expectedRevision = 1,effectiveOn = today,reason = "Customer requested monthly schedule",
+            authorityReference = "Agreement-01",evidenceReference = "Signed-01",sequences = new[] { 3 },
+            replacements = Enumerable.Range(1,8).Select(i => Row(3+i,110000m,i*30)) };
+        var preview = await Send(path + "/preview",terms);
+        Assert.Equal("CommercialRevision",preview.GetProperty("state").GetString());
+        Assert.Equal(290000m,preview.GetProperty("applied").GetDecimal());
+        Assert.Equal(30000m,preview.GetProperty("confirmedOpen").GetDecimal());
+        var key = Key();
+        var command = new { terms,previewToken = preview.GetProperty("previewToken").GetString() };
+        var change = await Send(path,command,key);
+        var replay = await Send(path,command,key);
+        Assert.Equal(change.GetProperty("id").GetGuid(),replay.GetProperty("id").GetGuid());
+        using var stale = await PostAsync(client,path,Key(),command);
+        Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        var early = new { kind = "EarlySettlement",expectedRevision = 2,effectiveOn = today,reason = "Review settlement offer",
+            authorityReference = "Review-02",evidenceReference = "Offer-02",concession = 20000m };
+        var offer = await Send(path + "/preview",early);
+        Assert.Equal(890000m,offer.GetProperty("proposedRemaining").GetDecimal());
+        Assert.Equal(30000m,offer.GetProperty("confirmedOpen").GetDecimal());
+        var pending = await Send(path,new { terms = early,previewToken = offer.GetProperty("previewToken").GetString() });
+        Assert.Equal("PendingReview",pending.GetProperty("preview").GetProperty("state").GetString());
+        using var current = await client.GetAsync($"{url}/contracts/{contractId}");
+        var latest = await ReadJsonAsync(current);
+        Assert.Equal(2,latest.GetProperty("revision").GetInt32());
+        Assert.Equal(10,latest.GetProperty("schedule").GetArrayLength());
+        Assert.All(latest.GetProperty("schedule").EnumerateArray().Skip(2),l => Assert.Equal(110000m,l.GetProperty("amount").GetDecimal()));
+        using var history = await client.GetAsync(path);
+        var records = await ReadJsonAsync(history);
+        Assert.Equal(2,records.GetArrayLength());
+        Assert.Equal(880000m,records[1].GetProperty("preview").GetProperty("before")[2].GetProperty("amount").GetDecimal());
+        using var evidence = await client.GetAsync($"{url}/collections?contractId={contractId}&agingDate={today:yyyy-MM-dd}");
+        var statement = await ReadJsonAsync(evidence);
+        Assert.Equal(1,statement.GetProperty("receipts").GetArrayLength());
+        Assert.Equal(290000m,statement.GetProperty("receipts")[0].GetProperty("amount").GetDecimal());
+        Assert.Equal(30000m,statement.GetProperty("items")[1].GetProperty("outstanding").GetDecimal());
+    }
+}
