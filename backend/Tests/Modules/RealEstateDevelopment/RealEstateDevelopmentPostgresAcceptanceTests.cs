@@ -11,6 +11,38 @@ namespace Tests.Modules.RealEstateDevelopment;
 
 public sealed class RealEstateDevelopmentPostgresAcceptanceTests
 {
+    [Theory]
+    [InlineData(2028, 31, 1, "SameDayOrLast", 2, 29)]
+    [InlineData(2027, 30, 1, "SameDayOrLast", 2, 28)]
+    [InlineData(2027, 30, 2, "SameDayOrLast", 3, 30)]
+    [InlineData(2027, 15, 2, "MonthEnd", 3, 31)]
+    public void CalendarRowsUseTheOriginalLocalSignature(int year, int day, int offset, string rule, int month, int expectedDay)
+    {
+        var row = new ContractScheduleInput(2, 80_000m, "EGP", "RecurringCalendar", null, "INSTALLMENT",
+            Calendar: new(offset, rule));
+        var normalized = RealEstateCommercialRules.NormalizeContractSchedule(row);
+        Assert.Equal(new DateOnly(year, month, expectedDay),
+            RealEstateCommercialRules.ResolveSignedMaturity(normalized, new DateOnly(year, 1, day)).DueDate);
+        Assert.Throws<RealEstateDevelopmentException>(() => RealEstateCommercialRules.NormalizeContractSchedule(row with { Calendar = null }));
+        Assert.Throws<RealEstateDevelopmentException>(() => RealEstateCommercialRules.NormalizeContractSchedule(row with { DaysAfterBasis = 1 }));
+    }
+
+    [Fact]
+    public void SignedMaturityPreservesSnapshotFixedDatesAndConditionalRows()
+    {
+        var signed = new DateOnly(2026, 12, 29);
+        var down = new ContractScheduleInput(1, 240_000m, "EGP", "ContractDate", null, "DOWNPAYMENT");
+        var fixedRow = down with { DueDateBasis = "FixedDate", DueDate = new DateOnly(2027, 1, 31) };
+        var conditional = down with { DueDateBasis = "EventTriggered" };
+        Assert.Equal(down with { DueDate = signed }, RealEstateCommercialRules.ResolveSignedMaturity(down, signed));
+        Assert.Null(down.DueDate);
+        Assert.Equal(new DateOnly(2027, 1, 3), RealEstateCommercialRules.ResolveSignedMaturity(down with { DaysAfterBasis = 5 }, signed).DueDate);
+        Assert.Throws<RealEstateDevelopmentException>(() => RealEstateCommercialRules.NormalizeContractSchedule(fixedRow with { DaysAfterBasis = 1 }));
+        Assert.Throws<RealEstateDevelopmentException>(() => RealEstateCommercialRules.NormalizeContractSchedule(down with { DaysAfterBasis = -1 }));
+        Assert.Equal(fixedRow, RealEstateCommercialRules.ResolveSignedMaturity(fixedRow, signed));
+        Assert.Equal(conditional, RealEstateCommercialRules.ResolveSignedMaturity(conditional, signed));
+    }
+
     [Fact]
     public void PaymentPlanRequiresAResidualUnlessPercentageRowsReconcileExactly()
     {

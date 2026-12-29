@@ -191,3 +191,19 @@ Response (`200 OK`):
 
 - **Tenant**: `شركة أطلس للتجارة` (`atlas.com`, `admin@atlas.com`) has `real-estate-development` entitled and `Active`. `delta.com` does NOT have `real-estate-development` enabled (isolation verified).
 - **Seeded Development**: `DEV-ATLAS-01` (`مشروع تطوير تجريبي - الصلاحية قيد التحقق`, `authorityState: "Unverified"`) with Parcel `P-01` → Phase `PH-01` → Building `B-01` → Floor `F-01` and unreleased unit `APT-001` (`UNIT-SEED-001`).
+
+### Signed schedule maturity (R05 prerequisite)
+
+For POST /contracts (realestate.contract.manage), supply a date only for FixedDate. In the returned contract and GET /contracts/{contractId}, schedule[].dueDate for ContractDate is the recorded signedOn date plus optional daysAfterBasis (0–36500 calendar days). GET /contracts/{contractId}/installments returns the same calculation in installments[].dueDate. Both reads require realestate.contract.read. Signing on 2026-12-29 yields 2026-12-29 for a down payment with no offset and 2027-01-03 with five days. FixedDate retains its original date. EventTriggered remains null without qualifying evidence. Do not derive delinquency from null or infer collection authority, legal effect or outstanding debt from these dates.
+
+RecurringCalendar requires one signed row per occurrence with calendar.monthsFromSignature (0–1200) and calendar.rollRule. MonthEnd selects the final day of the target Gregorian month. SameDayOrLast selects the signature day capped at that month's last day. Each calculation starts at signedOn. No weekend or holiday adjustment is implied. Incompatible basis, calendar and offset combinations return realestate.contract_schedule_due_date_invalid. Offer projections based on priceDate cannot establish signed terms. Reading leaves the stored revision unchanged.
+
+### RE-UX06 issued items and receipt applications
+
+Under the entity route, POST /issued-obligations accepts IssuedObligation (contractId, revision, sequence, invoiceId, openItemId, buyerId, evidence). This is a factual match to a pre-existing invoice debit. The amount, party, date, currency, entity, active revision and invoice identity must match. A pending specialist decision stays pending. The operation cannot issue a legal receivable or reserve future credit.
+
+POST /receipt-applications accepts ApplyInstallmentReceipt (paymentId, applicationDate, settlementDate, lines of contractId, revision, sequence, amount). Supply 1–50 distinct mapped targets for one buyer and currency. Use Payments incoming and complete commands once for cash or bank transfers. Reuse an existing completed receipt, including a converted reservation deposit. Keep the same Idempotency-Key and body on timeout. The owner returns batchId, applicationIds and alreadyApplied. A changed payload conflicts. Retry only the allocation when the receipt exists. An unallocated balance stays with the payment.
+
+GET /contracts/{contractId}/issued-obligations returns the mapped subset in sequence order, bounded by the signed schedule. Empty does not imply zero due. Each CollectionPosition includes original, settled, outstanding, currency, dueDate, scheduleReference, ownerVersion and application history. Deduplicate creditRemaining by creditItemId. ReversedOn records a correction. Use the owner's current outstanding amount. A reversed application does not imply a cash reversal.
+
+All three require subledger.read, payments.read and invoicing.customer_invoice.read. Reads require realestate.contract.read. Commands require realestate.contract.manage, subledger.application.create and Idempotency-Key. Errors include realestate.issued_item_mismatch, realestate.obligation_link_conflict, realestate.issued_item_required, payments.idempotency_conflict and payments.application_over_available. Refresh owner records before any corrected allocation.

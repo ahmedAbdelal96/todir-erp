@@ -15,7 +15,7 @@ using Xunit;
 namespace KernelIntegrationTests;
 
 [Collection("database-integration")]
-public sealed class RealEstateDevelopmentApiAcceptanceTests
+public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
     private static readonly TenantId AtlasTenant = new(Stable("tenant:atlas"));
     private static readonly TenantId DeltaTenant = new(Stable("tenant:delta"));
@@ -501,6 +501,8 @@ public sealed class RealEstateDevelopmentApiAcceptanceTests
         Assert.Equal(HttpStatusCode.Created, cntRes.StatusCode);
         var cntJson = await ReadJsonAsync(cntRes);
         var contractId = cntJson.GetProperty("id").GetGuid();
+        Assert.Equal(cntJson.GetProperty("signedOn").GetString(), cntJson.GetProperty("schedule")[0].GetProperty("dueDate").GetString());
+        Assert.Equal("2027-06-01", cntJson.GetProperty("schedule")[1].GetProperty("dueDate").GetString());
         Assert.Equal("Recorded", cntJson.GetProperty("state").GetString());
         Assert.Equal("PendingReview", cntJson.GetProperty("legalEffectState").GetString());
         Assert.Equal("NotRequested", cntJson.GetProperty("financeEffectState").GetString());
@@ -513,6 +515,15 @@ public sealed class RealEstateDevelopmentApiAcceptanceTests
         var instJson = await ReadJsonAsync(instRes);
         Assert.Equal(1_000_000m, instJson.GetProperty("totalConsideration").GetDecimal());
         Assert.Equal(2, instJson.GetProperty("installments").GetArrayLength());
+        Assert.Equal(cntJson.GetProperty("signedOn").GetString(), instJson.GetProperty("installments")[0].GetProperty("dueDate").GetString());
+        Assert.Equal("2027-06-01", instJson.GetProperty("installments")[1].GetProperty("dueDate").GetString());
+        Assert.True((bool)(await ScalarAsync(adminConn, AtlasTenant, """
+            select schedule_snapshot->0->>'DueDateBasis' = 'ContractDate'
+               and schedule_snapshot->0->'DueDate' = 'null'::jsonb
+               and schedule_snapshot->1->>'DueDate' = '2027-06-01'
+            from business_real_estate.sale_contract_revision
+            where tenant_id=$1 and legal_entity_id=$2 and contract_id=$3 and revision=1
+            """, AtlasTenant.Value, AtlasEntity, contractId))!);
 
         // Direct SaleContract registration on second unit
         var directNo = "CNT-DIR-" + Guid.CreateVersion7().ToString("N")[..8].ToUpperInvariant();
@@ -534,11 +545,20 @@ public sealed class RealEstateDevelopmentApiAcceptanceTests
             },
             schedule = new object[]
             {
-                new { sequence = 1, amount = 850_000m, currencyCode = "EGP", dueDateBasis = "ContractDate", dueDate = (DateOnly?)null, componentCode = "CASH" }
+                new { sequence = 1, amount = 650_000m, currencyCode = "EGP", dueDateBasis = "ContractDate", daysAfterBasis = 5, dueDate = (DateOnly?)null, componentCode = "CASH" },
+                new { sequence = 2, amount = 100_000m, currencyCode = "EGP", dueDateBasis = "RecurringCalendar", calendar = new { monthsFromSignature = 2, rollRule = "MonthEnd" }, componentCode = "INSTALLMENT" },
+                new { sequence = 3, amount = 100_000m, currencyCode = "EGP", dueDateBasis = "EventTriggered", componentCode = "HANDOVER" }
             },
             commercialTermsReference = "DIRECT-2026"
         });
         Assert.Equal(HttpStatusCode.Created, directRes.StatusCode);
+        var directJson = await ReadJsonAsync(directRes);
+        Assert.Equal(directJson.GetProperty("signedOn").Deserialize<DateOnly>().AddDays(5),
+            directJson.GetProperty("schedule")[0].GetProperty("dueDate").Deserialize<DateOnly>());
+        var targetMonth = directJson.GetProperty("signedOn").Deserialize<DateOnly>().AddMonths(2);
+        Assert.Equal(new DateOnly(targetMonth.Year, targetMonth.Month, DateTime.DaysInMonth(targetMonth.Year, targetMonth.Month)),
+            directJson.GetProperty("schedule")[1].GetProperty("dueDate").Deserialize<DateOnly>());
+        Assert.Equal(JsonValueKind.Null, directJson.GetProperty("schedule")[2].GetProperty("dueDate").ValueKind);
 
         // Conflicting direct contract on already-contracted unit -> 202 Accepted Disputed & Blocked
         var conflictNo = "CNT-CONF-" + Guid.CreateVersion7().ToString("N")[..8].ToUpperInvariant();

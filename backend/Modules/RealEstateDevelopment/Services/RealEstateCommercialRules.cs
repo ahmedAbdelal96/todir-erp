@@ -9,6 +9,29 @@ namespace Modules.RealEstateDevelopment.Services;
 
 public static class RealEstateCommercialRules
 {
+    public static ContractScheduleInput ResolveSignedMaturity(ContractScheduleInput line, DateOnly signedOn)
+    {
+        if (line.Calendar is { } calendar)
+        {
+            // Anchor each occurrence independently so February cannot shift subsequent installments.
+            if (calendar.MonthsFromSignature > (9999 - signedOn.Year) * 12 + 12 - signedOn.Month)
+                throw new RealEstateDevelopmentException("realestate.contract_schedule_due_date_invalid");
+            var date = signedOn.AddMonths(calendar.MonthsFromSignature);
+            return line with
+            {
+                DueDate = calendar.RollRule == "MonthEnd"
+                    ? new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month))
+                    : date
+            };
+        }
+        // The signed snapshot stores the basis. An offer's price date is not a contract date.
+        if (line.DueDateBasis != "ContractDate" || line.DueDate.HasValue) return line;
+        var days = line.DaysAfterBasis ?? 0;
+        if (days is < 0 or > 36500 || days > DateOnly.MaxValue.DayNumber - signedOn.DayNumber)
+            throw new RealEstateDevelopmentException("realestate.contract_schedule_due_date_invalid");
+        return line with { DueDate = signedOn.AddDays(days) };
+    }
+
     public static readonly HashSet<string> SupportedUnitTypes =
         ["Apartment", "Villa", "Commercial", "Plot", "Building", "LandParcel", "Other"];
 
@@ -172,9 +195,13 @@ public static class RealEstateCommercialRules
         if (line.Sequence < 1 || line.Amount < 0)
             throw new RealEstateDevelopmentException("realestate.contract_schedule_invalid");
         var basis = (line.DueDateBasis ?? "").Trim();
-        if (basis is not ("FixedDate" or "ContractDate" or "EventTriggered"))
+        if (basis is not ("FixedDate" or "ContractDate" or "EventTriggered" or "RecurringCalendar"))
             throw new RealEstateDevelopmentException("realestate.contract_schedule_due_basis_invalid");
-        if ((basis == "FixedDate") != line.DueDate.HasValue)
+        if ((basis == "RecurringCalendar") != (line.Calendar is not null) ||
+            line.Calendar is { MonthsFromSignature: < 0 or > 1200 } or { RollRule: not ("MonthEnd" or "SameDayOrLast") })
+            throw new RealEstateDevelopmentException("realestate.contract_schedule_due_date_invalid");
+        if ((basis == "FixedDate") != line.DueDate.HasValue ||
+            line.DaysAfterBasis is < 0 or > 36500 || (basis != "ContractDate" && line.DaysAfterBasis.HasValue))
             throw new RealEstateDevelopmentException("realestate.contract_schedule_due_date_invalid");
         var component = NormalizeCode(line.ComponentCode);
         return line with { CurrencyCode = NormalizeCurrency(line.CurrencyCode), DueDateBasis = basis, ComponentCode = component };

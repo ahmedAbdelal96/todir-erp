@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.RealEstateDevelopment.DTOs;
 
 public sealed record CreateDevelopmentIdentityRequest(string DevelopmentCode, string DisplayName);
@@ -266,7 +268,12 @@ public sealed record ContractScheduleInput(
     string CurrencyCode,
     string DueDateBasis,
     DateOnly? DueDate,
-    string ComponentCode);
+    string ComponentCode,
+    // Omit absent offsets so legacy command hashes and signed snapshot shapes remain stable.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DaysAfterBasis = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractCalendarOccurrence? Calendar = null);
+
+public sealed record ContractCalendarOccurrence(int MonthsFromSignature, string RollRule);
 
 public sealed record CreateSaleContractRequest(
     Guid DevelopmentId,

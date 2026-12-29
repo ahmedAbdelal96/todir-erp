@@ -1,0 +1,74 @@
+using Modules.RealEstateDevelopment.DTOs;
+using Npgsql;
+using Shared.Primitives.Identifiers;
+
+namespace Modules.RealEstateDevelopment.Repositories;
+
+public sealed class CollectionRepository(NpgsqlDataSource source)
+{
+    private async Task<T> ScopedAsync<T>(TenantId tenant, Guid entity, Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> action, CancellationToken ct)
+    {
+        await using var db = await source.OpenConnectionAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await using var scope = new NpgsqlCommand("select set_config('app.tenant_id',$1,true),set_config('app.legal_entity_id',$2,true)", db, tx);
+        scope.Parameters.AddWithValue(tenant.Value.ToString("D"));
+        scope.Parameters.AddWithValue(entity.ToString("D"));
+        await scope.ExecuteNonQueryAsync(ct);
+        var result = await action(db, tx);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    public Task<bool> LinkAsync(TenantId tenant, Guid entity, Guid actor, string key, IssuedObligation link, CancellationToken ct) =>
+        ScopedAsync(tenant, entity, async (db, tx) =>
+        {
+            await using var insert = new NpgsqlCommand("""
+                with eligible as (
+                  select id from business_real_estate.sale_contract
+                  where tenant_id=$1 and legal_entity_id=$2 and id=$3 and current_revision=$4
+                    and state='Recorded' and legal_effect_state not in ('Rejected','Blocked') for update
+                )
+                insert into business_real_estate.issued_obligation
+                  (tenant_id,legal_entity_id,contract_id,revision,sequence_no,invoice_id,open_item_id,buyer_id,evidence,operation_key,actor_id)
+                select $1,$2,id,$4,$5,$6,$7,$8,$9,$10,$11 from eligible on conflict do nothing
+                """, db, tx);
+            object[] args = [tenant.Value,entity,link.ContractId,link.Revision,link.Sequence,link.InvoiceId,link.OpenItemId,link.BuyerId,link.Evidence,key,actor];
+            foreach (var value in args) insert.Parameters.AddWithValue(value);
+            if (await insert.ExecuteNonQueryAsync(ct) == 1) return true;
+            await using var replay = new NpgsqlCommand("""
+                select exists(select from business_real_estate.issued_obligation
+                where tenant_id=$1 and legal_entity_id=$2 and contract_id=$3 and revision=$4 and sequence_no=$5
+                  and invoice_id=$6 and open_item_id=$7 and buyer_id=$8 and evidence=$9 and operation_key=$10 and actor_id=$11)
+                """, db, tx);
+            foreach (var value in args) replay.Parameters.AddWithValue(value);
+            return (bool)(await replay.ExecuteScalarAsync(ct))!;
+        }, ct);
+
+    public Task<List<IssuedObligation>> ReadAsync(TenantId tenant, Guid entity, Guid[] contracts, CancellationToken ct, Guid? receipt = null) =>
+        ScopedAsync(tenant, entity, async (db, tx) =>
+        {
+            await using var command = new NpgsqlCommand("""
+                select o.contract_id,o.revision,o.sequence_no,o.invoice_id,o.open_item_id,o.buyer_id,o.evidence
+                from business_real_estate.issued_obligation o
+                join business_real_estate.sale_contract c on c.tenant_id=o.tenant_id and c.legal_entity_id=o.legal_entity_id
+                  and c.id=o.contract_id and c.current_revision=o.revision
+                where o.tenant_id=$1 and o.legal_entity_id=$2 and o.contract_id=any($3)
+                  and c.state='Recorded' and c.legal_effect_state not in ('Rejected','Blocked')
+                  and not exists (
+                    select from business_real_estate.reservation r
+                    where r.tenant_id=c.tenant_id and r.legal_entity_id=c.legal_entity_id and r.deposit_payment_id=$4::uuid
+                      and (r.id is distinct from c.reservation_id or r.state <> 'Converted'
+                        or r.deposit_state not in ('VerifiedPending','VerifiedCleared')))
+                order by o.contract_id,o.sequence_no
+                """, db, tx);
+            command.Parameters.AddWithValue(tenant.Value);
+            command.Parameters.AddWithValue(entity);
+            command.Parameters.AddWithValue(contracts);
+            command.Parameters.AddWithValue((object?)receipt ?? DBNull.Value);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            var rows = new List<IssuedObligation>();
+            while (await reader.ReadAsync(ct))
+                rows.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetInt32(2),reader.GetGuid(3),reader.GetGuid(4),reader.GetGuid(5),reader.GetString(6)));
+            return rows;
+        }, ct);
+}

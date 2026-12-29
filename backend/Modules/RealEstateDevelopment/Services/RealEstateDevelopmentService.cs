@@ -554,7 +554,7 @@ public sealed class RealEstateDevelopmentService(
         var evidence = RealEstateCommercialRules.NormalizeReference(request.EvidenceReference, 500, "realestate.contract_evidence_required");
         var currency = RealEstateCommercialRules.NormalizeCurrency(request.CurrencyCode);
         if (request.TotalConsideration <= 0) throw new RealEstateDevelopmentException("realestate.contract_amount_invalid");
-        if (request.SignedOn > DateOnly.FromDateTime(DateTime.UtcNow)) throw new RealEstateDevelopmentException("realestate.contract_signature_date_invalid");
+        if (request.SignedOn == default || request.SignedOn > DateOnly.FromDateTime(DateTime.UtcNow)) throw new RealEstateDevelopmentException("realestate.contract_signature_date_invalid");
         if (request.Parties.Count is < 1 or > 20 || request.Schedule.Count is < 1 or > 200)
             throw new RealEstateDevelopmentException("realestate.contract_parties_or_schedule_required");
 

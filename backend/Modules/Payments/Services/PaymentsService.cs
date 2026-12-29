@@ -579,7 +579,8 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
 
         var receivable = payment.Direction == PaymentDirection.Incoming;
         var direction = receivable ? SubledgerDirectionContract.Receivable : SubledgerDirectionContract.Payable;
-        var paymentItems = await subledger.ListOpenItemsAsync(tenant, new(new(legalEntityId), partyId, direction, true, 20, null,
+        // A lost response can leave the receipt fully consumed. Subledger checks replay before spendability.
+        var paymentItems = await subledger.ListOpenItemsAsync(tenant, new(new(legalEntityId), partyId, direction, false, 20, null,
             Search: payment.Id.ToString("D"), CurrencyCode: payment.CurrencyCode), ct);
         var paymentItem = paymentItems.Items.SingleOrDefault(item => item.SourceType == "Payment" && item.SourceReference == payment.Id.ToString("D"))
             ?? throw new PaymentException("payments.payment_open_item_missing", "The completed payment's available balance is not available for application.");

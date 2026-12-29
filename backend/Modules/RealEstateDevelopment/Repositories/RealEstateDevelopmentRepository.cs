@@ -3323,7 +3323,9 @@ public sealed class RealEstateDevelopmentRepository(NpgsqlDataSource dataSource,
         var schedule = JsonSerializer.Deserialize<List<ContractScheduleInput>>(scheduleJson, SnapshotJsonOptions)
             ?? throw new RealEstateDevelopmentException("realestate.contract_snapshot_unavailable", 409);
         return new(contractId, number, developmentId, propertyRightId, reservationId, offerId, state, legalState, financeState,
-            signedOn, effectiveOn, currency, total, parties, schedule, revision, depositPaymentId, depositAmount, depositCurrencyCode, "NotDelivered");
+            signedOn, effectiveOn, currency, total, parties,
+            schedule.Select(line => RealEstateCommercialRules.ResolveSignedMaturity(line, signedOn)).ToArray(),
+            revision, depositPaymentId, depositAmount, depositCurrencyCode, "NotDelivered");
     }
 
     private static async Task<int> ReadPropertyRightAtomCountAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,

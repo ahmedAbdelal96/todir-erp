@@ -9,7 +9,7 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.RealEstateDevelopment.Services;
 
-public static class RealEstateDevelopmentEndpoints
+public static partial class RealEstateDevelopmentEndpoints
 {
     public static IEndpointRouteBuilder MapRealEstateDevelopmentOperations(this IEndpointRouteBuilder app)
     {
@@ -19,6 +19,7 @@ public static class RealEstateDevelopmentEndpoints
             .RequireRateLimiting("api")
             .AddModuleLifecycleEnforcement();
 
+        MapCollections(group);
         group.MapGet("/developments", async (Guid legalEntityId, HttpContext http, RealEstateDevelopmentService service,
             IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

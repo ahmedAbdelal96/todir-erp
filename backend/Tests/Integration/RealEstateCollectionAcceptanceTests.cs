@@ -1,0 +1,141 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Invoicing.Entities;
+using Modules.Invoicing.Services;
+using Modules.Payments.DTOs;
+using Modules.Payments.Entities;
+using Shared.Contracts.Subledger;
+using Xunit;
+
+namespace KernelIntegrationTests;
+
+public sealed partial class RealEstateDevelopmentApiAcceptanceTests
+{
+    [Fact]
+    public async Task T07IssuedObligationsReconcileWithOneSplitReceiptAndRetainedCredit()
+    {
+        var (runtime, admin) = RequireConnections();
+        using var factory = CreateFactory(runtime);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        await ResetAndLoginAsync(admin, client, AtlasTenant, "admin@atlas.com");
+        var f = await PaymentsPostgresIntegrationTests.ReadFixtureAsync(admin);
+        Assert.Equal(AtlasEntity, f.LegalEntityId);
+        var (development, version, _, right, _, _) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T07");
+        var url = $"/api/v1/real-estate-development/legal-entities/{AtlasEntity:D}";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var ct = CancellationToken.None;
+        var invoicing = factory.Services.GetRequiredService<InvoicingService>();
+        var paymentUrl = $"/api/v1/payments/legal-entities/{AtlasEntity:D}";
+        var ledger = factory.Services.GetRequiredService<ISubledgerCapabilities>();
+        var product = await PaymentsPostgresIntegrationTests.ReadInvoiceLineFixtureAsync(admin,f.TenantId,f.PartyId);
+        var term = (Guid)(await ScalarAsync(admin,AtlasTenant,
+            "select id from foundation_finbase.payment_term where tenant_id=$1 and code='SPLIT50' and status='Active'",f.TenantId))!;
+        static string Key() => $"t07-{Guid.NewGuid():N}";
+        async Task<JsonElement> Send(string route, object payload, string key)
+        {
+            using var response = await PostAsync(client,route.StartsWith("/api/",StringComparison.Ordinal) ? route : url + route,key,payload);
+            Assert.True(response.IsSuccessStatusCode, $"{route} {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return await ReadJsonAsync(response);
+        }
+
+        var hold = await Send("/holds",new { developmentId = development, propertyRightIds = new[] { right },
+            customerPartyId = f.PartyId, holdMinutes = 60, sourceReference = "T07", expectedDevelopmentVersion = version },Key());
+        await Send($"/holds/{hold.GetProperty("claimId").GetGuid()}/confirm",new { reservationNumber = Key(), expectedVersion = 1L },Key());
+        using var reservations = await client.GetAsync($"{url}/reservations?developmentId={development}");
+        var reservationId = (await ReadJsonAsync(reservations)).GetProperty("items")[0].GetProperty("id").GetGuid();
+        var deposit = await Receive("20000.00");
+        await Send($"/reservations/{reservationId}/deposit",new { paymentId = deposit,expectedVersion = 1L },Key());
+        var contract = await Send("/contracts",new
+        {
+            reservationId,
+            developmentId = development, propertyRightId = right, contractNumber = Key(), signedOn = today,
+            evidenceReference = "SIGNED-T07", currencyCode = "EGP", totalConsideration = 160000m,
+            parties = new[] { new { partyId = f.PartyId, roleCode = "Buyer", ownershipShare = 100m, liabilityBasis = "Individual" } },
+            schedule = Enumerable.Range(1,2).Select(i => new { sequence = i, amount = 80000m, currencyCode = "EGP",
+                dueDateBasis = "FixedDate", dueDate = today.AddDays((i-1)*30), componentCode = "INSTALLMENT" })
+        },Key());
+        var contractId = contract.GetProperty("id").GetGuid();
+        Assert.Equal(deposit,contract.GetProperty("depositPaymentId").GetGuid());
+        var draftId = await invoicing.CreateDraftAsync(AtlasTenant,f.ActorId,f.MembershipId,
+            new(AtlasEntity,null,f.PartyId,null,today,today,today,null,"EGP",term,null,
+                [new(product.ProductVariantId,product.UnitOfMeasureId,product.UnitCode,"T07 issued invoice","1","160000.00","0",null,"T07 agreement")]),
+            InvoiceDirection.Receivable,Guid.NewGuid(),ct);
+        var draft = await invoicing.GetDraftAsync(AtlasTenant,AtlasEntity,draftId,ct);
+        var invoice = await invoicing.FinalizeAsync(AtlasTenant,f.ActorId,f.MembershipId,draftId,AtlasEntity,
+            new(draft.Version,Key()),Guid.NewGuid(),ct);
+        Assert.Equal(2, invoice.OpenItemIds.Count);
+        foreach (var id in invoice.OpenItemIds)
+        {
+            var item = (await ledger.GetOpenItemAsync(AtlasTenant,new(AtlasEntity),id,ct))!;
+            var link = new { contractId, revision = 1, sequence = item.DueDate == today ? 1 : 2, invoiceId = draftId,
+                openItemId = id, buyerId = f.PartyId, evidence = "Signed invoice schedule reconciliation" };
+            var key = Key();
+            await Send("/issued-obligations",link,key);
+            await Send("/issued-obligations",link,key);
+            using var duplicate = await PostAsync(client,url + "/issued-obligations",Key(),link);
+            Assert.Equal(HttpStatusCode.Conflict,duplicate.StatusCode);
+        }
+
+        async Task<Guid> Receive(string amount)
+        {
+            var receipt = await Send(paymentUrl + "/incoming",
+                new CreatePaymentRequest(AtlasEntity,null,PaymentType.CustomerReceipt,f.PartyId,amount,"EGP",PaymentMethod.BankTransfer,
+                    f.PaymentAccountId,today,today,null,null,null,null,null,null),Key());
+            var id = receipt.GetProperty("id").GetGuid();
+            await Send($"{paymentUrl}/{id}/complete",new {},Key());
+            return id;
+        }
+        object Target(int sequence,decimal amount) => new { contractId,revision = 1,sequence,amount };
+        async Task<JsonElement> Positions()
+        {
+            using var response = await client.GetAsync($"{url}/contracts/{contractId}/issued-obligations");
+            response.EnsureSuccessStatusCode();
+            return await ReadJsonAsync(response);
+        }
+        var first = await Receive("50000.00");
+        await Send("/receipt-applications",new { paymentId = first,applicationDate = today,settlementDate = today,lines = new[] { Target(1,50000m) } },Key());
+        Assert.Equal(30000m,(await Positions())[0].GetProperty("outstanding").GetDecimal());
+        var split = await Receive("100000.00");
+        var command = new { paymentId = split,applicationDate = today,settlementDate = today,lines = new[] { Target(1,30000m),Target(2,60000m) } };
+        var operation = Key();
+        var race = await Task.WhenAll(Send("/receipt-applications",command,operation),Send("/receipt-applications",command,operation));
+        var applied = race.Single(r => !r.GetProperty("alreadyApplied").GetBoolean());
+        var retry = race.Single(r => r.GetProperty("alreadyApplied").GetBoolean());
+        Assert.Equal(applied.GetProperty("batchId").GetGuid(),retry.GetProperty("batchId").GetGuid());
+        Assert.True(retry.GetProperty("alreadyApplied").GetBoolean());
+        using var changed = await PostAsync(client,url + "/receipt-applications",operation,
+            new { paymentId = split,applicationDate = today,settlementDate = today,lines = new[] { Target(2,1m) } });
+        Assert.Equal(HttpStatusCode.Conflict,changed.StatusCode);
+        using var overdraw = await PostAsync(client,url + "/receipt-applications",Key(),
+            new { paymentId = split,applicationDate = today,settlementDate = today,lines = new[] { Target(2,10001m) } });
+        Assert.Equal(HttpStatusCode.Conflict,overdraw.StatusCode);
+        var rows = await Positions();
+        Assert.Equal(0m,rows[0].GetProperty("outstanding").GetDecimal());
+        Assert.Equal(20000m,rows[1].GetProperty("outstanding").GetDecimal());
+        var sources = rows.EnumerateArray().SelectMany(r => r.GetProperty("applications").EnumerateArray())
+            .Where(a => a.GetProperty("creditReference").GetGuid() == split).ToArray();
+        Assert.Equal(2,sources.Length);
+        Assert.Equal(90000m,sources.Sum(a => a.GetProperty("applied").GetDecimal()));
+        Assert.Single(sources.Select(a => a.GetProperty("creditItemId").GetGuid()).Distinct());
+        Assert.All(sources,a => Assert.Equal(10000m,a.GetProperty("creditRemaining").GetDecimal()));
+        var firstApplication = rows[0].GetProperty("applications").EnumerateArray()
+            .Single(a => a.GetProperty("creditReference").GetGuid() == first).GetProperty("applicationId").GetGuid();
+        var reversalKey = Key();
+        await Send($"/api/v1/subledger/applications/{firstApplication}/reverse",
+            new ReverseApplicationCommand(new(AtlasEntity),firstApplication,reversalKey,today,"T07 correction",f.ActorId,Guid.NewGuid()),reversalKey);
+        await Send($"{paymentUrl}/{first}/reverse",new ReversePaymentRequest(today,today,"T07 correction"),Key());
+        var corrected = (await Positions())[0];
+        Assert.Equal(50000m,corrected.GetProperty("outstanding").GetDecimal());
+        Assert.Contains(corrected.GetProperty("applications").EnumerateArray(),
+            a => a.GetProperty("applicationId").GetGuid() == firstApplication && a.GetProperty("reversedOn").Deserialize<DateOnly>() == today);
+        var carry = new { paymentId = deposit, applicationDate = today, settlementDate = today, lines = new[] { Target(1,20000m) } };
+        var carryKey = Key();
+        await Send("/receipt-applications",carry,carryKey);
+        Assert.True((await Send("/receipt-applications",carry,carryKey)).GetProperty("alreadyApplied").GetBoolean());
+        var final = (await Positions())[0];
+        Assert.Equal(30000m,final.GetProperty("outstanding").GetDecimal());
+        Assert.Single(final.GetProperty("applications").EnumerateArray(),a => a.GetProperty("creditReference").GetGuid() == deposit);
+    }
+}

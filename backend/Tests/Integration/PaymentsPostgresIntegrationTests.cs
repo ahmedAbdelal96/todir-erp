@@ -394,8 +394,10 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         output.WriteLine($"receive_apply_samples={ordered.Length} p50_ms={Percentile(ordered, .50):F2} p95_ms={Percentile(ordered, .95):F2} p99_ms={Percentile(ordered, .99):F2} errors=0");
     }
 
-    [Fact]
-    public async Task CompletedReceiptCanBeAppliedAcrossMultipleOpenItemsAndReplayedOnce()
+    [Theory]
+    [InlineData("40.00")]
+    [InlineData("25.00")]
+    public async Task CompletedReceiptCanBeAppliedAcrossMultipleOpenItemsAndReplayedOnce(string receiptAmount)
     {
         var adminConnectionString = Environment.GetEnvironmentVariable("TODIR_P04_ADMIN_CONNECTION")
             ?? throw new InvalidOperationException("Set TODIR_P04_ADMIN_CONNECTION for payment integration tests.");
@@ -424,7 +426,7 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         Assert.Equal(3, finalizedInvoice.OpenItemIds.Count);
 
         var command = new CreatePaymentRequest(fixture.LegalEntityId, null, PaymentType.CustomerReceipt, fixture.PartyId,
-            "40.00", "EGP", PaymentMethod.BankTransfer, fixture.PaymentAccountId,
+            receiptAmount, "EGP", PaymentMethod.BankTransfer, fixture.PaymentAccountId,
             invoiceDate, invoiceDate, null, null, null, null, "MultiItemAcceptance", null);
         var draft = await payments.CreateDraftAsync(tenant, fixture.ActorId, fixture.MembershipId, Guid.CreateVersion7(), command,
             $"multi-item-create-{Guid.CreateVersion7():N}", CancellationToken.None);
@@ -1058,7 +1060,7 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         Assert.Equal(1L, await CountAsync(admin, "select count(*) from finance_ledger.accounting_fact where tenant_id=$1 and legal_entity_id=$2 and id=$3 and fact_type='PaymentMade' and status='Posted'", fixture.TenantId, fixture.LegalEntityId, issuedAdvance.IssuancePaymentId!));
     }
 
-    private static async Task<Fixture> ReadFixtureAsync(string adminConnectionString)
+    internal static async Task<Fixture> ReadFixtureAsync(string adminConnectionString)
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
         await connection.OpenAsync();
@@ -1085,7 +1087,7 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         return new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetGuid(4), reader.GetGuid(5), reader.GetGuid(6), reader.GetGuid(7), reader.GetGuid(8));
     }
 
-    private static async Task<(Guid ProductVariantId, Guid UnitOfMeasureId, string UnitCode)> ReadInvoiceLineFixtureAsync(
+    internal static async Task<(Guid ProductVariantId, Guid UnitOfMeasureId, string UnitCode)> ReadInvoiceLineFixtureAsync(
         string adminConnectionString, Guid tenantId, Guid partyId)
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
@@ -1373,6 +1375,6 @@ public sealed class PaymentsPostgresIntegrationTests : DatabaseIntegrationTestBa
         await function.ExecuteNonQueryAsync();
     }
 
-    private sealed record Fixture(Guid TenantId, Guid LegalEntityId, Guid PartyId, Guid PaymentAccountId, Guid ActorId, Guid MembershipId,
+    internal sealed record Fixture(Guid TenantId, Guid LegalEntityId, Guid PartyId, Guid PaymentAccountId, Guid ActorId, Guid MembershipId,
         Guid TargetOpenItemId, Guid UsdPaymentAccountId, Guid OtherTenantId);
 }
