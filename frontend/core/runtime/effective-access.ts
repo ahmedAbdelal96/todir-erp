@@ -138,6 +138,7 @@ export function getOwningModuleForPermission(permission: string): string {
   if (dotIndex <= 0) return permission.toLowerCase();
   const prefix = permission.slice(0, dotIndex).toLowerCase();
   if (prefix === "assets") return "fixed-assets";
+  if (prefix === "realestate") return "real-estate-development";
   return prefix;
 }
 

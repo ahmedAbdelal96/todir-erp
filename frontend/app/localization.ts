@@ -43,6 +43,8 @@ import { ar as projectsAr } from "../modules/projects/i18n/ar.ts";
 import { en as projectsEn } from "../modules/projects/i18n/en.ts";
 import { ar as constructionAr } from "../modules/construction/i18n/ar.ts";
 import { en as constructionEn } from "../modules/construction/i18n/en.ts";
+import { ar as realEstateDevelopmentAr } from "../modules/real-estate-development/i18n/ar.ts";
+import { en as realEstateDevelopmentEn } from "../modules/real-estate-development/i18n/en.ts";
 import { serviceAr } from "../modules/service/i18n/ar.ts";
 import { serviceEn } from "../modules/service/i18n/en.ts";
 import { ar as bankingAr } from "../modules/banking/i18n/ar.ts";
@@ -82,6 +84,7 @@ const resources = {
     fixedAssets: fixedAssetsAr,
     projects: projectsAr,
     construction: constructionAr,
+    realEstateDevelopment: realEstateDevelopmentAr,
     service: serviceAr,
     banking: bankingAr,
     manufacturing: manufacturingAr,
@@ -113,6 +116,7 @@ const resources = {
     fixedAssets: fixedAssetsEn,
     projects: projectsEn,
     construction: constructionEn,
+    realEstateDevelopment: realEstateDevelopmentEn,
     service: serviceEn,
     banking: bankingEn,
     manufacturing: manufacturingEn,
