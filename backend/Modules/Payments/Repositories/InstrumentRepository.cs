@@ -7,12 +7,13 @@ using Npgsql;
 using Shared.Primitives.Identifiers;
 using Shared.Contracts.Payments;
 using Shared.Contracts.Banking;
+using Shared.Contracts.Subledger;
 
 namespace Modules.Payments.Repositories;
 
 public sealed class InstrumentRepository(ITransactionCoordinator transactions, IInstrumentBankEvidenceReader banking,
     IBankingTreasuryAccountCapability accounts, TimeProvider clock,
-    Shared.Contracts.Subledger.IReceivableEvidenceReader receivables) : ICustomerInstrumentReader
+    IReceivableEvidenceReader receivables, ISubledgerCapabilities subledger) : ICustomerInstrumentReader
 {
     public Task<IReadOnlyList<CustomerInstrument>> ReadAsync(TenantId tenant, Guid entity, Guid buyer, int offset, int limit, CancellationToken ct) =>
         transactions.ExecuteAsync<IReadOnlyList<CustomerInstrument>>(tenant,async (context,token) =>
@@ -150,9 +151,22 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions, I
             var live = (await CoverageAsync(tenant,entity,ids,token)).ToLookup(i => i.OpenItemId);
             foreach (var allocation in allocations)
             {
-                if (!items.TryGetValue(allocation.OpenItemId,out var item) || item.BuyerId != next.Face.PartyId ||
-                    item.Currency != next.Face.Currency ||
-                    allocation.Amount > item.Outstanding-live[allocation.OpenItemId].Sum(i => i.ActiveCoverage))
+                decimal? available=null;
+                if (items.TryGetValue(allocation.OpenItemId,out var item))
+                {
+                    if(item.BuyerId==next.Face.PartyId && item.Currency==next.Face.Currency)
+                        available=item.Outstanding;
+                }
+                else
+                {
+                    // Opening receivables have no historical invoice to recreate.
+                    var opening=await subledger.GetOpenItemAsync(tenant,new(entity),allocation.OpenItemId,token);
+                    if(opening is { SourceType:"OpeningBalance", Direction:SubledgerDirectionContract.Receivable,
+                        Polarity:SubledgerPolarityContract.Debit } && opening.PartyId==next.Face.PartyId &&
+                        opening.LegalEntityId==entity && opening.TransactionCurrency==next.Face.Currency)
+                        available=decimal.Parse(opening.OpenTransactionAmount,System.Globalization.CultureInfo.InvariantCulture);
+                }
+                if (!available.HasValue || allocation.Amount > available.Value-live[allocation.OpenItemId].Sum(i => i.ActiveCoverage))
                     throw new PaymentException("payments.instrument_allocation_invalid","Check the remaining uncovered invoice amount.");
             }
         }

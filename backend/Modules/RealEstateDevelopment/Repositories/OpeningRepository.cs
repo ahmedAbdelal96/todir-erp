@@ -7,6 +7,31 @@ namespace Modules.RealEstateDevelopment.Repositories;
 
 public sealed class OpeningRepository(NpgsqlDataSource source)
 {
+    public async Task<Dictionary<Guid,(Guid Item,DateOnly Cutoff,OpeningRow Row)>> LinksAsync(
+        TenantId tenant, Guid entity, Guid[] contracts, CancellationToken ct)
+    {
+        await using var db=await source.OpenConnectionAsync(ct);
+        await using var tx=await db.BeginTransactionAsync(ct);
+        await using var scope=new NpgsqlCommand("select set_config('app.tenant_id',$1,true),set_config('app.legal_entity_id',$2,true)",db,tx);
+        scope.Parameters.AddWithValue(tenant.Value.ToString());
+        scope.Parameters.AddWithValue(entity.ToString());
+        await scope.ExecuteNonQueryAsync(ct);
+        await using var query=new NpgsqlCommand("""
+            select l.contract_id,l.item_id,(m.payload->>'Cutoff')::date,r.value::text
+            from business_real_estate.opening_link l join business_real_estate.opening_manifest m
+            on m.tenant_id=l.tenant_id and m.legal_entity_id=l.legal_entity_id and m.id=l.batch_id
+            cross join lateral jsonb_array_elements(m.payload->'Rows') r
+            where l.contract_id=any($1) and r.value->>'RowKey'=l.row_key
+            """,db,tx);
+        query.Parameters.AddWithValue(contracts);
+        await using var reader=await query.ExecuteReaderAsync(ct);
+        var result=new Dictionary<Guid,(Guid,DateOnly,OpeningRow)>();
+        while(await reader.ReadAsync(ct))
+            result.Add(reader.GetGuid(0),(reader.GetGuid(1),reader.GetFieldValue<DateOnly>(2),
+                JsonSerializer.Deserialize<OpeningRow>(reader.GetString(3))!));
+        return result;
+    }
+
     public async Task<(Guid Id, OpeningManifest Data, bool Linked)> AccessAsync(TenantId tenant, Guid entity,
         Guid actor, Guid id, string? key, OpeningManifest? input, Dictionary<Guid,Guid>? items, CancellationToken ct)
     {

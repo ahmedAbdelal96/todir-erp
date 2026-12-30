@@ -7,7 +7,7 @@ using Shared.Primitives.Identifiers;
 namespace Modules.RealEstateDevelopment.Services;
 
 public sealed class OpeningService(OpeningRepository repo, RealEstateDevelopmentService contracts,
-    ISubledgerCapabilities ledger, CollectionService collections)
+    ISubledgerCapabilities ledger, CollectionService collections, Shared.Contracts.Payments.ICustomerInstrumentReader instruments)
 {
     public async Task<OpeningResult> ProcessAsync(TenantId tenant, Guid entity, Guid actor, Guid membership,
         Guid id, string? key, OpeningManifest? input, bool commit, CancellationToken ct)
@@ -48,7 +48,15 @@ public sealed class OpeningService(OpeningRepository repo, RealEstateDevelopment
                 decimal.TryParse(line.Command.TransactionAmount,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var amount)
                 && amount==row.OpeningAr) items.Add(row.ContractId,item);
             else issues.Add($"{row.RowKey}:OwnerLineRequired");
-            if(row.PendingChequeReference!=null) issues.Add($"{row.RowKey}:InstrumentReviewRequired");
+            if(row.PendingChequeReference!=null)
+            {
+                if(!items.TryGetValue(row.ContractId,out var openId) ||
+                    !Guid.TryParse(row.PendingChequeReference,out var series) ||
+                    !(await instruments.CoverageAsync(tenant,entity,[openId],ct)).Any(i=>
+                        i.SeriesId==series && i.OpenItemId==openId && i.BuyerId==row.BuyerId &&
+                        i.Currency==data.Currency && i.ActiveCoverage>0 && i.Maturity>data.Cutoff))
+                    issues.Add($"{row.RowKey}:InstrumentReviewRequired");
+            }
         }
         if(commit && issues.Count==0)
             batch=await repo.AccessAsync(tenant,entity,actor,id,null,null,items,ct);

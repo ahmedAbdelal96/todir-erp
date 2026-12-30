@@ -40,16 +40,27 @@ public static partial class RealEstateDevelopmentEndpoints
             if(read) endpoint.RequireModuleRead("real-estate-development",permission);
             else endpoint.RequireModuleMutation("real-estate-development",permission);
         }
-        group.MapGet("/portfolio/collections",async(Guid legalEntityId,DateOnly asOfDate,string currencyCode,Guid? developmentId,
+        foreach(var route in new[]{"/portfolio/collections","/portfolio","/portfolio/export"})
+        {
+        group.MapGet(route,async(Guid legalEntityId,DateOnly asOfDate,string currencyCode,Guid? developmentId,
             HttpContext http,PortfolioService service,IAuthorizationSubjectStore subjects,
             IPermissionAuthorizer authorizer,CancellationToken ct)=>
         {
             var access=await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.read",legalEntityId,ct);
             if(access is null) return Results.Unauthorized();
             if(!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct)) return Results.Forbid();
-            try{return Results.Ok(await service.ReadAsync(access.Tenant,legalEntityId,asOfDate,currencyCode,developmentId,ct));}
+            try
+            {
+                http.Response.Headers.CacheControl="private, no-store";
+                var snapshot=await service.ReadAsync(access.Tenant,legalEntityId,asOfDate,currencyCode,developmentId,ct,
+                    route!="/portfolio/collections");
+                if(route=="/portfolio/export")
+                    http.Response.Headers.ContentDisposition="attachment; filename=portfolio.json";
+                return Results.Ok(snapshot);
+            }
             catch(RealEstateDevelopmentException error){return Error(error);}
         }).RequireModuleRead("real-estate-development","realestate.contract.read")
           .Produces<PortfolioCollectionSnapshot>();
+        }
     }
 }

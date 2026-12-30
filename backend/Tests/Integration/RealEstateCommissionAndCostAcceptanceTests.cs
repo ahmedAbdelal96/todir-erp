@@ -830,6 +830,7 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
     public async Task R08OutsourcedSupplierCostPaidAndPayableReconcileToOneProjectFact()
     {
         var (runtime,admin)=RequireConnections();
+        await using var constructionScope=await DisableConstructionForAcceptanceAsync(admin);
         using var factory=CreateFactory(runtime);
         using var client=factory.CreateClient(new WebApplicationFactoryClientOptions
         { BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false,HandleCookies=true });
@@ -895,6 +896,7 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         Assert.Equal(120_000m,summary.GetProperty("projectActualCost").GetDecimal());
         Assert.Equal(0m,summary.GetProperty("sharedAllocatedCost").GetDecimal());
         Assert.Equal("Complete",summary.GetProperty("coverage").GetString());
+        Assert.False(summary.GetProperty("constructionActive").GetBoolean());
     }
 
     [Fact]

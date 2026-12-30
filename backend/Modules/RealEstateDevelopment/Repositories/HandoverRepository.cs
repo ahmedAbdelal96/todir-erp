@@ -15,7 +15,7 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
         await Scope(db,tx,tenant,entity,ct);
         await using var cmd=new NpgsqlCommand("""
             select id,contract_revision,property_right_id,event_kind,occurred_on,evidence_reference,
-                   support_case_id,project_state,created_at,appointment_on,recipient_party_id,authority_reference,checklist_reference
+                   support_case_id,project_state,created_at,appointment_on,recipient_party_id,authority_reference,checklist_reference,file_ref,file_sha256
             from business_real_estate.handover_event
             where tenant_id=$1 and legal_entity_id=$2 and contract_id=$3 order by created_at,id
             """,db,tx);
@@ -27,12 +27,13 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
                 reader.GetFieldValue<DateOnly>(4),reader.GetString(5),reader.IsDBNull(6)?null:reader.GetGuid(6),
                 reader.GetString(7),reader.GetFieldValue<DateTimeOffset>(8),
                 reader.IsDBNull(9)?null:reader.GetFieldValue<DateOnly>(9),reader.IsDBNull(10)?null:reader.GetGuid(10),
-                reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12)));
+                reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetString(12),
+                reader.IsDBNull(13)?null:reader.GetGuid(13),reader.IsDBNull(14)?null:reader.GetString(14)));
         return rows;
     }
 
     public async Task<HandoverEvent> RecordAsync(TenantId tenant,Guid entity,Guid contract,Guid right,int revision,
-        Guid actor,string key,string projectState,RecordHandoverEvent request,CancellationToken ct)
+        Guid actor,string key,string projectState,RecordHandoverEvent request,string? digest,CancellationToken ct)
     {
         var hash=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {contract,request})));
         await using var db=await source.OpenConnectionAsync(ct);
@@ -51,7 +52,7 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
         }
         await using(var prior=new NpgsqlCommand("""
             select id,contract_revision,property_right_id,event_kind,occurred_on,evidence_reference,
-                   support_case_id,project_state,created_at,request_hash,appointment_on,recipient_party_id,authority_reference,checklist_reference
+                   support_case_id,project_state,created_at,request_hash,appointment_on,recipient_party_id,authority_reference,checklist_reference,file_ref,file_sha256
             from business_real_estate.handover_event
             where tenant_id=$1 and legal_entity_id=$2 and operation_key=$3
             """,db,tx))
@@ -65,36 +66,43 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
                     reader.GetFieldValue<DateOnly>(4),reader.GetString(5),reader.IsDBNull(6)?null:reader.GetGuid(6),
                     reader.GetString(7),reader.GetFieldValue<DateTimeOffset>(8),
                     reader.IsDBNull(10)?null:reader.GetFieldValue<DateOnly>(10),reader.IsDBNull(11)?null:reader.GetGuid(11),
-                    reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13));
+                    reader.IsDBNull(12)?null:reader.GetString(12),reader.IsDBNull(13)?null:reader.GetString(13),
+                    reader.IsDBNull(14)?null:reader.GetGuid(14),reader.IsDBNull(15)?null:reader.GetString(15));
             }
         }
         await using(var history=new NpgsqlCommand("""
-            select event_kind,occurred_on,support_case_id from business_real_estate.handover_event where tenant_id=$1 and legal_entity_id=$2
+            select event_kind,occurred_on,support_case_id,file_ref,contract_revision,property_right_id,appointment_on from business_real_estate.handover_event where tenant_id=$1 and legal_entity_id=$2
               and contract_id=$3 order by created_at,id
             """,db,tx))
         {
             Add(history,tenant.Value,entity,contract);
             var kinds=new List<string>();
+            DateOnly? appointment=null;
             await using var reader=await history.ExecuteReaderAsync(ct);
             while(await reader.ReadAsync(ct))
             {
                 var kind=reader.GetString(0);
+                if(request.FileRef.HasValue && !reader.IsDBNull(3) && reader.GetGuid(3)==request.FileRef)
+                    throw new RealEstateDevelopmentException("realestate.handover_file_already_linked",409);
+                if(reader.GetGuid(5)!=right || kind=="ClearanceRecorded" && reader.GetInt32(4)!=revision) continue;
+                if(kind=="AppointmentScheduled") appointment=reader.GetFieldValue<DateOnly>(6);
                 if(request.SupportCaseId.HasValue && !reader.IsDBNull(2) && reader.GetGuid(2)==request.SupportCaseId)
                     throw new RealEstateDevelopmentException("realestate.handover_case_already_linked",409);
                 if(kind is "KeysDelivered" or "KeysReturned" &&
-                   request.EventKind is "KeysDelivered" or "KeysReturned" or "DefectReported" &&
+                   request.EventKind is "KeysDelivered" or "KeysReturned" or "DefectReported" or "SignedHandoverEvidence" &&
                    reader.GetFieldValue<DateOnly>(1)>request.OccurredOn)
                     throw new RealEstateDevelopmentException("realestate.handover_sequence_invalid",409);
                 kinds.Add(kind);
             }
-            var scheduled=kinds.LastOrDefault(k=>k is "AppointmentScheduled" or "AppointmentCancelled" or "InspectionDeclined" or "KeysDelivered")=="AppointmentScheduled";
+            var scheduled=kinds.LastOrDefault(k=>k is "AppointmentScheduled" or "AppointmentCancelled" or "InspectionDeclined" or "NoShow" or "KeysDelivered")=="AppointmentScheduled";
             var delivered=kinds.LastOrDefault(k=>k is "KeysDelivered" or "KeysReturned")=="KeysDelivered";
             if(request.EventKind=="KeysDelivered" && delivered ||
                request.EventKind=="KeysReturned" && !delivered ||
                request.EventKind=="ClearanceRecorded" && kinds.Contains("ClearanceRecorded") ||
-               request.EventKind=="DefectReported" && !delivered ||
+               request.EventKind is "DefectReported" or "SignedHandoverEvidence" && !delivered ||
                request.EventKind=="AppointmentScheduled" && (scheduled || delivered) ||
-               request.EventKind=="AppointmentCancelled" && !scheduled)
+               request.EventKind is "AppointmentCancelled" or "NoShow" && !scheduled ||
+               request.EventKind=="NoShow" && appointment>request.OccurredOn)
                 throw new RealEstateDevelopmentException("realestate.handover_sequence_invalid",409);
         }
         var id=Guid.CreateVersion7();
@@ -103,8 +111,8 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
             insert into business_real_estate.handover_event
               (tenant_id,legal_entity_id,id,contract_id,contract_revision,property_right_id,event_kind,
                occurred_on,evidence_reference,support_case_id,actor_id,operation_key,request_hash,project_state,
-               appointment_on,recipient_party_id,authority_reference,checklist_reference)
-            select $1,$2,$3,c.id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15,$16,$17,$18
+               appointment_on,recipient_party_id,authority_reference,checklist_reference,file_ref,file_sha256)
+            select $1,$2,$3,c.id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15,$16,$17,$18,$19,$20
             from business_real_estate.sale_contract c where c.tenant_id=$1 and c.legal_entity_id=$2
               and c.id=$14 and c.current_revision=$4 and c.property_right_id=$5 and c.state='Recorded'
             for share of c
@@ -114,7 +122,8 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
             Add(insert,tenant.Value,entity,id,revision,right,request.EventKind,request.OccurredOn,
                 request.EvidenceReference,(object?)request.SupportCaseId??DBNull.Value,actor,key,hash,projectState,contract,
                 (object?)request.AppointmentOn??DBNull.Value,(object?)request.RecipientPartyId??DBNull.Value,
-                (object?)request.AuthorityReference??DBNull.Value,(object?)request.ChecklistReference??DBNull.Value);
+                (object?)request.AuthorityReference??DBNull.Value,(object?)request.ChecklistReference??DBNull.Value,
+                (object?)request.FileRef??DBNull.Value,(object?)digest??DBNull.Value);
             await using var saved=await insert.ExecuteReaderAsync(ct);
             if(!await saved.ReadAsync(ct))
                 throw new RealEstateDevelopmentException("realestate.handover_contract_changed",409);
@@ -123,7 +132,7 @@ public sealed class HandoverRepository(NpgsqlDataSource source)
         await tx.CommitAsync(ct);
         return new(id,contract,revision,right,request.EventKind,request.OccurredOn,request.EvidenceReference,
             request.SupportCaseId,projectState,recordedAt,request.AppointmentOn,request.RecipientPartyId,
-            request.AuthorityReference,request.ChecklistReference);
+            request.AuthorityReference,request.ChecklistReference,request.FileRef,digest);
     }
 
     private static async Task Scope(NpgsqlConnection db,NpgsqlTransaction tx,TenantId tenant,Guid entity,CancellationToken ct)
